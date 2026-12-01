@@ -370,7 +370,7 @@ for c in 'gh pr status' 'gh pr checks 1 --watch' 'gh issue list --label bug' 'gh
   "gh release download v1 -p '*.tgz'" 'gh run view 123 --log' 'gh run list -L 5' 'gh run watch 123' \
   'gh auth status' 'gh auth status -h github.com' 'gh search prs --author @me' 'gh pr view "$N"' \
   '/opt/homebrew/bin/gh pr view 1' 'gh pr create --title "gh alias import notes" --body-file b.md'; do
-  rc=0; GUARD_CWD="$R" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows gh: $c"
+  rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows gh: $c"
 done
 for c in 'git format-patch -ko /tmp HEAD~1' 'git format-patch -no /tmp HEAD~1' 'git format-patch -so/tmp HEAD~1' \
   'git format-patch HEAD~1' 'git -c format.outputDirectory=/tmp format-patch HEAD~1' \
@@ -378,21 +378,46 @@ for c in 'git format-patch -ko /tmp HEAD~1' 'git format-patch -no /tmp HEAD~1' '
   'gh extension install x/y' 'gh ext install x/y' 'gh secret set X' 'gh variable set X' 'gh workflow run x.yml' \
   'gh repo rename y' 'gh repo archive' 'gh auth token' 'gh auth status --show-token' 'gh auth status -t' \
   'gh release download v1 -D /tmp' 'gh release download v1 --dir=/tmp' 'gh release download v1 -O /tmp/x' \
-  'gh --repo o/r pr view 1' 'gh' 'gh pr' 'xargs gh alias delete x' 'echo x | gh alias import -' \
+  'gh' 'gh pr' 'xargs gh alias delete x' 'echo x | gh alias import -' \
   'cdamux msg send --to a-x "ok" && gh up v1' '/opt/homebrew/bin/gh alias import a.yml' \
   'gh pr view 1 > /tmp/x; gh up v1' 'git log $(gh alias set x y)' "find . -exec gh extension install x/y ';'"; do
   rc=0; GUARD_CWD="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks: $c"
 done
+# #457 review 3: computed command names, --show-token=, method override headers, more worker
+# gh commands (own PR edit, downloads into the worktree, -R/--repo, help, version).
+mkdir -p "$R/artifacts" && ln -s /tmp "$R/link"
+for c in 'gh pr comment 1 --body-file c.md' 'gh pr edit --title "x y" --add-label bug' 'gh pr edit --body-file b.md' \
+  'gh issue comment 3 --body ok' 'gh issue create --title t --body-file b.md' 'gh pr checkout 12' \
+  'gh run download 123' 'gh run download 123 -D artifacts' 'gh run download 123 --dir=artifacts/new/sub' \
+  'gh release download v1 -O x.tgz' 'gh --version' 'gh version' 'gh help' 'gh help pr' 'gh -R o/r pr view 1' \
+  'gh --repo o/r issue list' 'gh --repo=o/r pr checks 1' 'gh -Ro/r pr view 1' \
+  'N=$(gh pr view --json number -q .number)' 'ls "$HOME" && wc -l "$F"'; do
+  rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows gh: $c"
+done
+for c in 'G=gh; $G pr merge 1' '${x}h pr merge 1' '$(printf g)h pr merge 1' '`printf g`h pr merge 1' \
+  '"$G" pr merge 1' 'env $G pr merge 1' 'X=1 $G pr view 1' 'timeout 5 $G pr merge 1' 'echo $( $G pr merge 1 )' \
+  'ls; $G alias set x y' 'eval "gh pr merge 1"' "eval 'gh alias set x y'" 'G=gh; echo ok' \
+  'gh auth status --show-token=true' 'gh auth status --show-token=1' 'gh auth status -h github.com -t' \
+  'gh api -H "X-HTTP-Method-Override: DELETE" repos/o/r/issues/1' 'gh api --header=x-http-method-override:PUT repos/o/r' \
+  "gh api -H'X-Http-Method-Override: PATCH' repos/o/r" 'gh pr edit 12 --title x' 'gh pr edit other --add-label x' \
+  'gh pr edit --title x 12' 'gh run download 123 -D /tmp' 'gh run download 123 --dir=../x' 'gh run download 123 -D=/tmp' \
+  'gh run download 123 -D/tmp' 'gh run download 123 -D link/x' 'gh release download v1 -O link/x.tgz' \
+  'cd /tmp && gh run download 123' 'gh run download 123 > log' 'gh -R o/r alias set x y' 'gh --repo o/r pr merge 1' \
+  'gh -R'; do
+  rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks: $c"
+done
+rc=0; GUARD_CWD=/ GUARD_WT="$R" guard 'gh run download 123' || rc=$?; assert_eq "$rc" "2" "gh download outside the worktree cwd"
+rc=0; GUARD_CWD="$R" guard 'gh run download 123' || rc=$?; assert_eq "$rc" "2" "gh download with no worktree"
 
 # Shells (`bash *`, `sh *`, `./*` text rules): one plain line running a script file of the
 # worktree by relative path, or a listed read-only kit script with its exact arguments.
 W="$(mktemp -d)"; O="$(mktemp -d)"; K=/kit
-mkdir -p "$W/scripts" "$W/cdamux/hooks" "$W/sub"
-touch "$W/scripts/verify.sh" "$W/cdamux/hooks/test.sh" "$O/x.sh"
+mkdir -p "$W/scripts" "$W/cdamux/hooks" "$W/sub" "$W/lab"
+touch "$W/scripts/verify.sh" "$W/cdamux/hooks/test.sh" "$O/x.sh" "$W/lab/e2e.sh" "$W/a.sh"
 ln -s "$O/x.sh" "$W/scripts/out.sh"
 DH="$K/skills/core/cda-doc-hygiene/scripts/doc-hygiene.sh"; FB="$K/skills/core/cda-kanban/scripts/foam-board.sh"
 for c in 'bash scripts/verify.sh' 'bash cdamux/hooks/test.sh' 'sh scripts/verify.sh --fast' './scripts/verify.sh' \
-  'bash ./scripts/verify.sh' 'nix develop -c bash scripts/verify.sh' 'bash -n lab/e2e.sh' 'sh -n lab/e2e.sh' \
+  'bash ./scripts/verify.sh' 'nix develop -c bash scripts/verify.sh' 'bash -n lab/e2e.sh' 'sh -n lab/e2e.sh' 'bash -n a.sh' 'sh -n a.sh' \
   'shellcheck lab/e2e.sh scripts/ci-local.sh' 'shellcheck -x scripts/verify.sh && git status' \
   "bash $DH --check" "bash $DH --report $W" "bash $FB list-ready --json" "bash $FB reconcile"; do
   rc=0; GUARD_CWD="$W" GUARD_WT="$W" GUARD_KIT="$K" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows shell: $c"
@@ -404,7 +429,8 @@ for c in 'bash ../x.sh' 'bash scripts/../../x.sh' "bash $O/x.sh" 'bash scripts/o
   "bash $K/skills/core/cda-dev/scripts/orch.sh" "sh $O/x.sh" 'zsh -c "echo hi"' "bash $W/scripts/verify.sh" \
   'git add -A && bash scripts/verify.sh' 'bash scripts/verify.sh 2>&1' 'true && ./../x.sh' '/bin/sh scripts/verify.sh' \
   'bash -n' 'bash -n -c x' 'bash -n lab/e2e.sh -c x' 'sh -n -x lab/e2e.sh' 'bash -n lab/e2e.sh; bash x.sh' \
-  'bash -nc x' 'shellcheck x.sh && bash x.sh'; do
+  'bash -nc x' 'shellcheck x.sh && bash x.sh' 'bash -n ../x.sh' "bash -n $O/x.sh" 'bash -n lab/missing.sh' \
+  'bash -n scripts/out.sh' 'bash -n lab/e2e.sh extra' 'sh -n lab'; do
   rc=0; GUARD_CWD="$W" GUARD_WT="$W" GUARD_KIT="$K" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks shell: $c"
 done
 # Repo tooling a neomind worker was denied (P2): the literal commands, as plain lines.

@@ -364,6 +364,25 @@ for c in 'rg --hostname-bin x foo .' 'rg --hostname-bin=x foo .' 'rg -n x . --pr
   'git log -p --output=/tmp/x > y'; do
   rc=0; GUARD_CWD="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks: $c"
 done
+# #457 re-review: gh is an allowlist (aliases, extensions, unknown subcommands refused) and
+# git format-patch is refused (-o inside short clusters, format.outputDirectory).
+for c in 'gh pr status' 'gh pr checks 1 --watch' 'gh issue list --label bug' 'gh release list' \
+  "gh release download v1 -p '*.tgz'" 'gh run view 123 --log' 'gh run list -L 5' 'gh run watch 123' \
+  'gh auth status' 'gh auth status -h github.com' 'gh search prs --author @me' 'gh pr view "$N"' \
+  '/opt/homebrew/bin/gh pr view 1' 'gh pr create --title "gh alias import notes" --body-file b.md'; do
+  rc=0; GUARD_CWD="$R" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows gh: $c"
+done
+for c in 'git format-patch -ko /tmp HEAD~1' 'git format-patch -no /tmp HEAD~1' 'git format-patch -so/tmp HEAD~1' \
+  'git format-patch HEAD~1' 'git -c format.outputDirectory=/tmp format-patch HEAD~1' \
+  'gh alias import a.yml' 'gh alias set up "release upload"' 'gh up v1 x.tgz' 'gh co 1' 'gh "alias" import a.yml' \
+  'gh extension install x/y' 'gh ext install x/y' 'gh secret set X' 'gh variable set X' 'gh workflow run x.yml' \
+  'gh repo rename y' 'gh repo archive' 'gh auth token' 'gh auth status --show-token' 'gh auth status -t' \
+  'gh release download v1 -D /tmp' 'gh release download v1 --dir=/tmp' 'gh release download v1 -O /tmp/x' \
+  'gh --repo o/r pr view 1' 'gh' 'gh pr' 'xargs gh alias delete x' 'echo x | gh alias import -' \
+  'cdamux msg send --to a-x "ok" && gh up v1' '/opt/homebrew/bin/gh alias import a.yml' \
+  'gh pr view 1 > /tmp/x; gh up v1' 'git log $(gh alias set x y)' "find . -exec gh extension install x/y ';'"; do
+  rc=0; GUARD_CWD="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks: $c"
+done
 
 # Shells (`bash *`, `sh *`, `./*` text rules): one plain line running a script file of the
 # worktree by relative path, or a listed read-only kit script with its exact arguments.

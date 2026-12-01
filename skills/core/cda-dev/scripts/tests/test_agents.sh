@@ -247,8 +247,8 @@ assert_eq "$rc" "2" "no node: the hook blocks instead of letting the command thr
 rc=0; orch_render_settings feat/a main "/w/(t)" /g <"$ORCH_SETTINGS_TEMPLATE" >/dev/null || rc=$?
 assert_eq "$rc" "1" "unsafe worktree path refused"
 
-# Push guard (PreToolUse hook): strict whitelist, no shell parsing. Text that mentions a push
-# runs only as one plain `git push` line to the own branch.
+# Push guard (PreToolUse hook): strict whitelist, push detection by text. Text that mentions a
+# push runs only as one plain `git push` line to the own branch.
 guard() { jq -Rn --arg c "$1" --arg d "${GUARD_CWD:-/}" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' \
   | GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
     node "$(dirname "$ORCH_SETTINGS_TEMPLATE")/worker-push-guard.mjs" "${GUARD_OWN:-feat/a}" main "${GUARD_WT:-}" "${GUARD_KIT:-}" 2>/dev/null; }
@@ -310,6 +310,35 @@ for c in \
   'git `printf pu`sh origin main' 'gh pr merge 3' 'gh -R o/r pr merge 3' 'gh api -X PUT repos/o/r/pulls/3/merge' \
   'gh api repos/o/r/git/refs/heads/main -X PATCH' 'gh api graphql -f query=mutation{updateRef}' \
   'git pu* origin HEAD:refs/heads/main' 'git pu? origin HEAD:refs/heads/main' 'git p[u]sh origin HEAD:refs/heads/main'; do
+  rc=0; GUARD_CWD="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks: ${c//[$'\n\r\t']/⏎}"
+done
+# Literal fast path (false positives of 2026-12-01): a line of literal words joined by ; && || |
+# whose every command is a listed reader or git / gh / cdamux subcommand is judged by its argv,
+# not by words (merge, node, sh) inside its arguments.
+for c in 'gh pr view 224 --json state,mergedAt' \
+  'gh pr create --base main --head worker/r-x/fix --title "docs(foam): reconcile board with merged audit work" --body-file b.md' \
+  'git add crates/neomind-ffi/src/lib.rs crates/neomind/src/daemon.rs crates/neomind/src/mesh/mod.rs crates/neomind/src/mesh/node.rs foam/board/x.md' \
+  'grep -n -i -e presence -e interval crates/neomind/src/mesh/node.rs crates/neomind/src/mesh/mod.rs' \
+  'grep -n "presence\|INTERVAL" crates/neomind/src/mesh/node.rs crates/neomind/src/mesh/mod.rs | head -60' \
+  'cdamux msg send --to a-x --kind ask "text (with parentheses) about node.rs and gh merge"' \
+  "rg -n 'fn main' crates/node.rs | wc -l" 'find crates -name node.rs' 'ls crates/node' \
+  'sed -n 1,40p crates/neomind/src/mesh/node.rs' "jq -r '.merged' x.json" 'git commit -m "fix(sh): node merge"' \
+  'git status && git diff -- node.rs' "cat x.md | grep -c 'sh -c'" 'cdamux state get agents a-x; tail -5 node.log'; do
+  rc=0; GUARD_CWD="$R" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows literal: $c"
+done
+# Anything else stays with the text rules: hidden merges, pushes, quoted program names,
+# substitutions, runners after an operator, readers in a form that runs a program.
+for c in 'ls; gh pr merge 1' 'git status && gh pr merge 1' 'gh pr view 1 || gh pr merge 1' \
+  'grep x f | gh pr merge 1' '"gh" pr merge 1' "'gh' api repos/o/r/pulls/1/merge -X PUT" 'gh pr merge --auto 1' \
+  'bash -c "gh pr merge 1"' 'git commit -m "$(gh pr merge 1)"' 'git commit -m "`gh pr merge 1`"' \
+  'ls; "git" push origin HEAD:main' "'git' pu''sh --force origin HEAD:refs/heads/feat/a" \
+  'git push origin HEAD:main' 'git push --force origin HEAD:refs/heads/feat/a' \
+  'git -c core.x=y push origin HEAD:refs/heads/feat/a' 'git status; git push origin HEAD:refs/heads/feat/a' \
+  'cat node.rs | node x.js' 'grep -l x . | xargs bash' 'find . -name x -exec bash x.sh {} +' \
+  "find . -name x -exec gh pr merge 1 ';'" 'rg --pre bash x .' 'rg --pre=bash x .' 'sed -n 1p f; bash x.sh' \
+  "sed -n 'e bash x.sh' f" 'git rebase -x "bash x.sh" main' 'git -c alias.s=status s && bash x.sh' \
+  'cdamux msg send --to a-x "ok" ; bash x.sh' 'grep -n "a\" ; bash x.sh ; \"" f' 'gh pr view 1 & bash x.sh' \
+  'ls > node.rs; bash x.sh' $'ls\nbash x.sh' 'cdamux msg send --to a-x "pushed"'; do
   rc=0; GUARD_CWD="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks: ${c//[$'\n\r\t']/⏎}"
 done
 

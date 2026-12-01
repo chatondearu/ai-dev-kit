@@ -15,6 +15,10 @@
 // `nix build|eval .#<attr>`) only in its listed forms from the worktree. Git with $,
 // backticks, globs, xargs or eval, git alias / config-env / include, and `gh` merge or ref
 // updates are refused. Exit 2 with the reason on stderr.
+// Literal fast path (owner GO 2026-12-01): a line of literal words only (no expansion,
+// redirect, heredoc or comment) whose every command is a listed reader or a listed git / gh /
+// cdamux subcommand is judged by its argv, not by words inside its arguments; push
+// detection above it stays text-only, and any other line keeps the text rules.
 // Text is not a sandbox: a script the worker writes can still push; branch protection is
 // the real guard.
 import { spawnSync } from 'node:child_process';
@@ -210,6 +214,63 @@ function toolReason(w, cwd, wrapped = false) {
   return TOOL_FORM;
 }
 
+// Simple commands (argv lists) of `t` when it is only literal words: unquoted [\w./:@%+,=-],
+// '…', and "…" without $, ` or a live \, joined by spaces, ;, &&, || or |. bash runs exactly
+// these argvs. Null for any other line.
+function literalCommands(t) {
+  const cmds = [[]];
+  let word = null;
+  const end = () => {
+    if (word !== null) cmds.at(-1).push(word);
+    word = null;
+  };
+  for (let i = 0; i < t.length;) {
+    const c = t[i];
+    const op = /^(&&|\|\||[;|])/.exec(t.slice(i))?.[0];
+    if (c === ' ' || op) {
+      end();
+      if (op && !cmds.at(-1).length) return null;
+      if (op) cmds.push([]);
+      i += op ? op.length : 1;
+    } else if (c === "'" || c === '"') {
+      const j = t.indexOf(c, i + 1);
+      const s = j < 0 ? null : t.slice(i + 1, j);
+      if (s === null || (c === '"' && /[$`]|\\([$`"\\\n]|$)/.test(s))) return null;
+      word = (word ?? '') + s;
+      i = j + 1;
+    } else if (/[\w./:@%+,=-]/.test(c)) {
+      word = (word ?? '') + c;
+      i += 1;
+    } else {
+      return null;
+    }
+  }
+  end();
+  return cmds.at(-1).length ? cmds : null;
+}
+
+// Commands the literal fast path accepts: they read or report and start no other program in
+// these forms (rg --pre, find -exec/-delete/-fprint, sed scripts other than `Np` do).
+const READ_ONLY = new Set(['cat', 'grep', 'head', 'jq', 'ls', 'tail', 'wc']);
+const GIT_SAFE = new Set(['add', 'commit', 'diff', 'log', 'ls-files', 'merge-base', 'mv', 'restore',
+  'rev-parse', 'rm', 'show', 'status']);
+const GH_SAFE = new Set(['pr create', 'pr view', 'pr checks', 'pr diff', 'pr list', 'issue view',
+  'repo view']);
+const FIND_RUNS = /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/;
+function literalSafe([cmd, ...a]) {
+  if (READ_ONLY.has(cmd)) return true;
+  if (cmd === 'rg') return !a.some((x) => /^--pre(=|$)/.test(x));
+  if (cmd === 'find') return !a.some((x) => FIND_RUNS.test(x));
+  if (cmd === 'sed') {
+    return a[0] === '-n' && /^(\d+|\$)(,(\d+|\$))?p$/.test(a[1] ?? '')
+      && a.slice(2).every((x) => !x.startsWith('-'));
+  }
+  if (cmd === 'git') return GIT_SAFE.has(a[0]);
+  if (cmd === 'gh') return GH_SAFE.has(`${a[0]} ${a[1]}`);
+  if (cmd === 'cdamux') return a[0] === 'msg' || (a[0] === 'state' && a[1] === 'get');
+  return false;
+}
+
 // Reason the command text is refused, or null.
 function reason(cmd, cwd) {
   const t = cmd.trim();
@@ -219,6 +280,7 @@ function reason(cmd, cwd) {
     return 'git aliases, --config-env and config includes are not allowed';
   }
   if (/push|send-pack|receive-pack/i.test(flat)) return pushReason(t, cwd);
+  if (literalCommands(t)?.every(literalSafe)) return null;
   if (git && (/[$`*?[]/.test(t) || /\b(xargs|eval)\b/.test(flat))) {
     return 'git with $, backticks, globs, xargs or eval cannot be checked';
   }

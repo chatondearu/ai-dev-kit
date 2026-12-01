@@ -184,7 +184,11 @@ optionally behind `mise exec --` / `nix develop [.#<attr>] -c`, plus the read-on
 checkout `install.sh` linked, and flake maintenance in the worktree (`nix flake update
 <input>`, `nix flake lock --update-input <input>`, `nix flake check`, `nix build .#<attr>
 [--no-link] [-L] [--dry-run]`, `nix eval .#<attr> [--raw|--json]`; no `nix run|shell|
-profile|copy`, `darwin-rebuild`, `nixos-rebuild`).
+profile|copy`, `darwin-rebuild`, `nixos-rebuild`). Reads and reports typed as literal
+words (no `$`, redirect or substitution; `;` `&&` `||` `|` allowed) — `grep`, `rg`, `cat`,
+`head`, `tail`, `wc`, `ls`, `find`, `jq`, `sed -n Np`, read/stage `git` subcommands, `gh pr
+create|view|checks|diff|list`, `cdamux msg` — are judged by their command, not by words
+such as "merge" or "node" in their arguments (ADR-019 amendment 2026-12-01).
 Anything else is denied, headless and interactive alike (no dialog); the worker
 escalates to the maintainer, the orchestrator never relays an approval
 ([ADR-019](../foam/decisions/ADR-019-worker-permission-boundary.md)). Your own Claude

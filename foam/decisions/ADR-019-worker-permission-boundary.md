@@ -237,14 +237,23 @@ parentheses in its text.
   `;`, `&&`, `||` or `|`, bash runs exactly those argvs: no expansion, substitution,
   heredoc, redirect, comment, glob, background `&` or newline can appear, so the 2026-11-24
   tokenizer bypasses cannot be written in it. If every simple command is `cat`, `grep`,
-  `head`, `jq`, `ls`, `tail`, `wc`, `rg` (no `--pre`), `find` (no `-exec*`/`-ok*`/
-  `-delete`/`-fprint*`/`-fls`), `sed -n <N[,M]>p [files]`, `git add|commit|diff|log|
-  ls-files|merge-base|mv|restore|rev-parse|rm|show|status`, `gh pr create|view|checks|diff|
-  list`, `gh issue view`, `gh repo view`, `cdamux msg …` or `cdamux state get …` (argv[0]
+  `head`, `jq`, `ls`, `tail`, `wc`, `rg` (no `--pre`/`--hostname-bin`), `find` (no
+  `-exec*`/`-ok*`/`-delete`/`-fprint*`/`-fls`), `sed -n <N[,M]>p [files]`, `git add|commit|
+  diff|log|ls-files|merge-base|mv|restore|rev-parse|rm|show|status` (no `--output`), `gh pr
+  create|view|checks|diff|list`, `gh issue view`, `gh repo view`, a read-only `gh api` GET,
+  `cdamux msg …` or `cdamux state get …` (argv[0]
   after quote removal, so `"gh" pr merge` is `gh pr merge`), the line is allowed. Any other
   line, including one where a single command falls outside that list, is judged by the
   2026-11-24 text rules exactly as before: the fast path can only turn a refusal into an
   allow for those commands, never add a program.
+- **Holes closed on review of #457** (orchestrator, same PR): `rg --hostname-bin` (runs a
+  command, like `--pre`); `gh api` writes (`-X`/`--method` other than GET, `-f`/`-F`/
+  `--field`/`--raw-field`/`--input`, short clusters such as `-iXPOST` included; this covers
+  graphql `-F query=@file` and a contents PUT on the default branch); `gh release create|
+  edit|delete|upload`; `gh repo sync|edit|delete`; `git … --output[=]<path>` (any
+  abbreviation from `--ou`) and `git format-patch -o|--output-directory`, which write files
+  anywhere. A literal line is checked by argv (read-only `gh api` GET calls stay allowed);
+  any other line by text, where a false positive is a refusal.
 - Repo tooling (cargo, make, just, npm, pnpm, node, shells, `mise`, `nix`) keeps the
   plain-line rule; `gh pr merge`, `gh api`, git global options, `git rebase|fetch|merge` and
   every other form stay with the text rules.

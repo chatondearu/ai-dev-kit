@@ -188,7 +188,10 @@ profile|copy`, `darwin-rebuild`, `nixos-rebuild`). Reads and reports typed as li
 words (no `$`, redirect or substitution; `;` `&&` `||` `|` allowed) — `grep`, `rg`, `cat`,
 `head`, `tail`, `wc`, `ls`, `find`, `jq`, `sed -n Np`, read/stage `git` subcommands, `gh pr
 create|view|checks|diff|list`, `cdamux msg` — are judged by their command, not by words
-such as "merge" or "node" in their arguments (ADR-019 amendment 2026-12-01).
+such as "merge" or "node" in their arguments (ADR-019 amendment 2026-12-01). `gh api`
+writes (non-GET method, fields, `--input`), `gh release create|edit|delete|upload`, `gh repo
+sync|edit|delete`, `rg --pre|--hostname-bin` and `git --output` / `format-patch -o` are
+refused.
 Anything else is denied, headless and interactive alike (no dialog); the worker
 escalates to the maintainer, the orchestrator never relays an approval
 ([ADR-019](../foam/decisions/ADR-019-worker-permission-boundary.md)). Your own Claude

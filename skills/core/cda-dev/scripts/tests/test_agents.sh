@@ -341,6 +341,29 @@ for c in 'ls; gh pr merge 1' 'git status && gh pr merge 1' 'gh pr view 1 || gh p
   'ls > node.rs; bash x.sh' $'ls\nbash x.sh' 'cdamux msg send --to a-x "pushed"'; do
   rc=0; GUARD_CWD="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks: ${c//[$'\n\r\t']/⏎}"
 done
+# #457 review: read-only gh api GET stays allowed; api writes, release / repo changes,
+# rg --hostname-bin and git --output are refused, literal or not.
+for c in 'gh api repos/o/r/pulls/1 --jq .merged_at' 'gh api -X GET repos/o/r/pulls' \
+  'gh api --method get repos/o/r' "gh api repos/o/r/commits --paginate -q '.[].sha' | head -5" \
+  "gh api -H 'Accept: application/vnd.github.raw' repos/o/r/contents/README.md" \
+  "rg -n --pre-glob '*.gz' x ." 'git log --oneline -5 -- node.rs' 'gh release view v1'; do
+  rc=0; GUARD_CWD="$R" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows read: $c"
+done
+for c in 'rg --hostname-bin x foo .' 'rg --hostname-bin=x foo .' 'rg -n x . --pre=y' '"rg" --hostname-bin x y .' \
+  'rg --hostname-bin "$X" y .' 'gh api -X POST repos/o/r/issues' 'gh api -XDELETE repos/o/r/issues/comments/1' \
+  'gh api -X=PUT repos/o/r/contents/x' 'gh api -iX POST repos/o/r/issues' 'gh api -X GET repos/o/r -X POST' \
+  'gh api --method PUT repos/o/r/contents/README.md --input b.json' 'gh api --method=DELETE repos/o/r/releases/1' \
+  'gh api repos/o/r/issues -f title=x' 'gh api repos/o/r/issues -ftitle=x' 'gh api graphql -F query=@q.graphql' \
+  'gh api repos/o/r/issues --raw-field title=x' 'gh api repos/o/r/issues --field=title=x' \
+  'gh api repos/o/r/contents/a --input=b.json' 'gh api repos/o/r/issues -X' 'gh api -X POST "repos/$R/issues"' \
+  'gh api repos/o/r/issues -f title="$T"' 'ls; gh api -X PATCH repos/o/r' 'gh release create v1' \
+  'gh release edit v1 --draft=false' 'gh release delete v1 -y' 'gh release upload v1 x.tgz' \
+  'gh release -R o/r delete v1' 'gh repo sync' 'gh repo edit --default-branch x' 'gh repo delete o/r --yes' \
+  'gh repo sync o/r -b main --force' 'git diff --output=/tmp/x' 'git log --output /tmp/x' 'git show --output=../x HEAD' \
+  'git diff --outp=/tmp/x' 'git format-patch -o /tmp HEAD~1' 'git format-patch --output-directory=/tmp HEAD~1' \
+  'git log -p --output=/tmp/x > y'; do
+  rc=0; GUARD_CWD="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks: $c"
+done
 
 # Shells (`bash *`, `sh *`, `./*` text rules): one plain line running a script file of the
 # worktree by relative path, or a listed read-only kit script with its exact arguments.

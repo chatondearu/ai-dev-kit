@@ -13,8 +13,9 @@
 // follows the same plain-line rule, files inside the worktree; read-only kit scripts run
 // only in their listed forms, flake maintenance (`nix flake update|lock|check`,
 // `nix build|eval .#<attr>`) only in its listed forms from the worktree. Git with $,
-// backticks, globs, xargs or eval, git alias / config-env / include, and `gh` merge or ref
-// updates are refused. Exit 2 with the reason on stderr.
+// backticks, globs, xargs or eval, git alias / config-env / include, `gh` merge or ref
+// updates, `gh api` writes, `gh release|repo` changes, `rg --pre|--hostname-bin` and
+// `git --output` / `format-patch -o` are refused. Exit 2 with the reason on stderr.
 // Literal fast path (owner GO 2026-12-01): a line of literal words only (no expansion,
 // redirect, heredoc or comment) whose every command is a listed reader or a listed git / gh /
 // cdamux subcommand is judged by its argv, not by words inside its arguments; push
@@ -252,26 +253,49 @@ function literalCommands(t) {
 }
 
 // Commands the literal fast path accepts: they read or report and start no other program in
-// these forms (rg --pre, find -exec/-delete/-fprint, sed scripts other than `Np` do).
+// these forms (rg --pre/--hostname-bin, find -exec/-delete/-fprint, sed scripts other than
+// `Np`, git --output, gh api writes do).
 const READ_ONLY = new Set(['cat', 'grep', 'head', 'jq', 'ls', 'tail', 'wc']);
 const GIT_SAFE = new Set(['add', 'commit', 'diff', 'log', 'ls-files', 'merge-base', 'mv', 'restore',
   'rev-parse', 'rm', 'show', 'status']);
 const GH_SAFE = new Set(['pr create', 'pr view', 'pr checks', 'pr diff', 'pr list', 'issue view',
   'repo view']);
 const FIND_RUNS = /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/;
+// `gh api` arguments that send a write: a field or input (POST by default) or a method other
+// than GET. Short flags are read as pflag clusters (`-iXPOST`, `-ftitle=x`); every word is
+// checked, so a value that looks like a flag only refuses more.
+function ghApiWrite(a) {
+  return a.some((x, i) => {
+    if (/^--(field|raw-field|input)(=|$)/.test(x)) return true;
+    let m = null;
+    if (/^--method(=|$)/.test(x)) m = x.includes('=') ? x.slice('--method='.length) : a[i + 1];
+    for (let j = 1; m === null && /^-[^-]/.test(x) && j < x.length; j++) {
+      if ('fF'.includes(x[j])) return true;
+      if (x[j] === 'X') m = x.slice(j + 1).replace(/^=/, '') || a[i + 1];
+      else if ('Hpqt'.includes(x[j])) break; // the rest is that flag's value
+    }
+    return m !== null && String(m).toUpperCase() !== 'GET';
+  });
+}
 function literalSafe([cmd, ...a]) {
   if (READ_ONLY.has(cmd)) return true;
-  if (cmd === 'rg') return !a.some((x) => /^--pre(=|$)/.test(x));
+  if (cmd === 'rg') return !a.some((x) => /^--(pre|hostname-bin)(=|$)/.test(x));
   if (cmd === 'find') return !a.some((x) => FIND_RUNS.test(x));
   if (cmd === 'sed') {
     return a[0] === '-n' && /^(\d+|\$)(,(\d+|\$))?p$/.test(a[1] ?? '')
       && a.slice(2).every((x) => !x.startsWith('-'));
   }
-  if (cmd === 'git') return GIT_SAFE.has(a[0]);
-  if (cmd === 'gh') return GH_SAFE.has(`${a[0]} ${a[1]}`);
+  if (cmd === 'git') return GIT_SAFE.has(a[0]) && !a.some((x) => /^--ou(t|=|$)/.test(x));
+  if (cmd === 'gh') {
+    return GH_SAFE.has(`${a[0]} ${a[1]}`) || (a[0] === 'api' && !ghApiWrite(a.slice(1)));
+  }
   if (cmd === 'cdamux') return a[0] === 'msg' || (a[0] === 'state' && a[1] === 'get');
   return false;
 }
+
+// By text, for lines the literal fast path did not accept (a false positive is a refusal).
+const GH_WRITE = new RegExp('\\bapi\\b.*(\\s-[^-\\s]*[XfF]|\\s--(method|field|raw-field|input)\\b)'
+  + '|\\brelease\\b.*\\b(create|edit|delete|upload)\\b|\\brepo\\b.*\\b(sync|edit|delete)\\b');
 
 // Reason the command text is refused, or null.
 function reason(cmd, cwd) {
@@ -288,6 +312,15 @@ function reason(cmd, cwd) {
   }
   if (/\bgh\b/.test(flat) && /merge|git\/refs|updateref|deleteref|createref/i.test(flat)) {
     return 'gh merge / ref updates are not allowed';
+  }
+  if (/\bgh\b/.test(flat) && GH_WRITE.test(flat)) {
+    return 'gh api writes and gh release / repo changes are not allowed';
+  }
+  if (/\brg\b/.test(flat) && /\s--(pre|hostname-bin)(=|\s|$)/.test(flat)) {
+    return 'rg --pre / --hostname-bin run a command';
+  }
+  if (git && /\s--ou(t|=|\s|$)|\sformat-patch\b.*\s-o/.test(flat)) {
+    return 'git --output / format-patch -o write files anywhere';
   }
   // A shell, a runner or node anywhere, or a `./` / `scripts/` path at a command start.
   if (/(^|[^\w.-])(bash|sh|zsh|dash|ksh|node|mise|nix)\b/.test(flat)

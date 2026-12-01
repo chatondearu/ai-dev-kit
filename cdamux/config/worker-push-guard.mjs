@@ -289,8 +289,17 @@ const GH_ALLOW = new Set(['pr view', 'pr create', 'pr checks', 'pr list', 'pr di
   'issue create', 'repo view', 'release view', 'release list', 'release download', 'run view',
   'run list', 'run watch', 'run download', 'auth status']);
 const GH_FREE = ['search', 'help', 'version', '--version'];
-// Writes a worker makes only on the repo it works in.
-const GH_OWN_REPO = new Set(['pr comment', 'pr edit', 'issue comment', 'issue create']);
+// Writes: only from a literal fast-path line, on the worktree's own repo (no -R/--repo), with
+// body / recover files of the worktree (no exfiltration through --body-file).
+const GH_WRITE = new Set(['pr create', 'pr comment', 'pr edit', 'pr checkout', 'issue comment',
+  'issue create']);
+// Files a gh write reads into what it posts: --body-file / --recover, and -F in any cluster.
+function ghBodyFiles(rest) {
+  return rest.flatMap((x, i) => {
+    const m = /^--(?:body-file|recover)(?:=(.*))?$/.exec(x) ?? /^-[^-]*?F(.*)$/.exec(x);
+    return m ? [(m[1] ?? '').replace(/^=/, '') || rest[i + 1] || ''] : [];
+  });
+}
 // `gh pr edit` flags whose next word is their value, not the PR to edit.
 const PR_EDIT_VALUE = /^(-[tbFBmR]|--(title|body|body-file|base|milestone|repo|(add|remove)-(label|reviewer|assignee|project)))$/;
 const isGh = (x) => /(^|\/)gh$/.test(x);
@@ -337,8 +346,16 @@ function ghReason([, ...args], cwd, precise) {
     return `gh ${group} ${sub} is not allowed: gh ${[...GH_ALLOW].join(' | ')} | ${GH_FREE.join(' | ')} | api (GET)`;
   }
   if (sub === 'download') return downloadReason(rest, cwd, precise);
-  if (GH_OWN_REPO.has(`${group} ${sub}`) && (a.length < args.length || rest.some((x) => /^(-R|--repo)/.test(x)))) {
-    return `gh ${group} ${sub} only on the current repo (no -R/--repo)`;
+  if (GH_WRITE.has(`${group} ${sub}`)) {
+    if (!precise) return `gh ${group} ${sub} runs only as a literal line (no $, redirect or cd)`;
+    if (a.length < args.length || rest.some((x) => /^(-R|--repo)/.test(x))) {
+      return `gh ${group} ${sub} only on the worktree's own repo (no -R/--repo)`;
+    }
+    if (rest.some((x) => /^--(delete-last|edit-last)(=|$)/.test(x))) {
+      return 'gh comment --delete-last / --edit-last are not allowed';
+    }
+    const f = ghBodyFiles(rest).map((p) => pathReason(p, cwd)).find(Boolean);
+    if (f) return `gh ${group} ${sub} posts only files of the worktree: ${f}`;
   }
   if (group === 'auth' && rest.some((x) => /^--show-token(=|$)|^-[^-]*t/.test(x))) {
     return 'gh auth status --show-token is not allowed';
@@ -350,63 +367,23 @@ function ghReason([, ...args], cwd, precise) {
   return null;
 }
 
-// Wrappers that run their arguments: the word after them (and their options, numbers and
-// VAR=value words) is still a command name.
-const WRAPPERS = new Set(['!', 'builtin', 'command', 'do', 'elif', 'else', 'env', 'eval', 'exec',
-  'if', 'nice', 'nohup', 'sudo', 'then', 'time', 'timeout', 'until', 'while', 'xargs']);
-// True when a command name is computed (`G=gh; $G pr merge`, `${x}h …`, `$(printf g)h …`): a
-// word in command position (line start, after ; & | ( ) { } or a newline, inside $(…) or
-// backticks, after VAR=value or a wrapper) holding $ or a backtick outside single quotes.
-function computedCommand(t) {
-  let q = '';
-  let word = '';
-  let dyn = false;
-  let pos = true;
-  let wrapped = false;
-  const close = () => { // ends the current word; true when it is a computed command name
-    const assign = /^[A-Za-z_]\w*=/.test(word);
-    const hit = pos && dyn && !assign;
-    if (word || dyn) {
-      const keep = assign || WRAPPERS.has(word) || (wrapped && /^[-\d]/.test(word));
-      wrapped = (wrapped || WRAPPERS.has(word)) && keep;
-      pos = pos && keep;
-    }
-    word = '';
-    dyn = false;
-    return hit;
-  };
-  for (let i = 0; i < t.length; i++) {
-    const c = t[i];
-    if (q === "'") {
-      if (c === "'") q = '';
-      else word += c;
-    } else if (c === '\\') {
-      word += t[i + 1] ?? '';
-      i += 1;
-    } else if (c === '$' || c === '`') {
-      dyn = true;
-      if (c === '`' || t[i + 1] === '(') { // a command starts inside
-        if (close()) return true;
-        pos = true;
-        wrapped = false;
-        if (c === '$') i += 1;
-      }
-    } else if (q === '"') {
-      if (c === '"') q = '';
-      else word += c;
-    } else if (c === "'" || c === '"') {
-      q = c;
-    } else if (/[\s;&|(){}<>]/.test(c)) {
-      if (close()) return true;
-      if (/[\n;&|(){}]/.test(c)) {
-        pos = true;
-        wrapped = false;
-      }
-    } else {
-      word += c;
-    }
+// Programs that run another command. A worker needs none of them (`mise exec --` and `nix
+// develop -c` are judged by toolReason), so any of them as a command name refuses the line.
+const WRAPPERS = new Set(['builtin', 'caffeinate', 'chrt', 'command', 'doas', 'env', 'eval', 'exec',
+  'ionice', 'nice', 'nohup', 'parallel', 'script', 'setsid', 'stdbuf', 'sudo', 'taskset', 'time',
+  'timeout', 'unbuffer', 'watch', 'xargs']);
+const KEYWORDS = new Set(['!', 'if', 'then', 'else', 'elif', 'do', 'while', 'until']);
+// The wrapper named first in a segment of `flat` (split on shell operators, after keywords and
+// VAR=value words), or null. Quotes inside the text only split more.
+function wrapperIn(flat) {
+  for (const seg of flat.split(/[;&|(){}\n]+/)) {
+    const w = seg.trim().split(/\s+/);
+    let i = 0;
+    while (i < w.length && (KEYWORDS.has(w[i]) || /^[A-Za-z_]\w*=/.test(w[i]))) i += 1;
+    const cmd = (w[i] ?? '').split('/').pop();
+    if (WRAPPERS.has(cmd)) return cmd;
   }
-  return close();
+  return null;
 }
 
 function literalSafe([cmd, ...a]) {
@@ -432,9 +409,15 @@ function reason(cmd, cwd) {
     return 'git aliases, --config-env and config includes are not allowed';
   }
   if (/push|send-pack|receive-pack/i.test(flat)) return pushReason(t, cwd);
-  if (computedCommand(t)) return 'a command name built from $…, ${…}, $(…) or backticks cannot be checked';
   const cmds = literalCommands(t);
   const precise = Boolean(cmds?.every(literalSafe));
+  // Blunt refusals for any line off the literal fast path.
+  if (!precise && /[$`]/.test(t)) return '$ and backticks run only on a literal read line';
+  const wrapper = precise ? null : wrapperIn(flat);
+  if (wrapper) return `${wrapper} runs another command and is not allowed`;
+  if (!precise && /(^|\s)-(exec|execdir|ok|okdir)(\s|$)/.test(flat)) {
+    return 'find -exec / -execdir / -ok / -okdir are not allowed';
+  }
   // Every `gh` word starts a gh argv. Unless the line is fast-path commands only, it is split
   // on spaces, `=`, `$` and shell operators (`G=gh`, `xargs gh …`, `eval "gh …"`), so the
   // words after a `gh` only refuse more.

@@ -256,8 +256,7 @@ parentheses in its text.
   upload`, and `!` aliases run a shell), after an optional global `-R`/`--repo`: `gh pr
   view|create|checks|list|diff|status|comment|checkout`, `gh pr edit` with no PR argument
   (the current branch's PR, i.e. the worker's own), `gh issue view|list|comment|create`
-  (`pr comment|edit` and `issue comment|create` only on the current repo: no `-R`/`--repo`;
-  a `pr checkout` does not widen the own-branch push rule), `gh
+  (writes: see below; a `pr checkout` does not widen the own-branch push rule), `gh
   repo view`, `gh release view|list|download`, `gh run view|list|watch|download`, `gh auth
   status` (no `--show-token[=…]`, no `-t` in a short cluster), `gh search|help|version|
   --version` and a read-only `gh api` (GET, no field, no `--input`, no
@@ -269,11 +268,18 @@ parentheses in its text.
   basename, so `/opt/homebrew/bin/gh` too) starts a checked argv; unless the line is
   fast-path commands only, it is split on spaces, `=`, `$` and shell operators (`G=gh`,
   `xargs gh …`, `eval "gh …"`), so the words after a `gh` only refuse more.
-- **Computed command names are refused** (review 3 of #457: `G=gh; $G pr merge 1`,
-  `${x}h …`, `$(printf g)h …`): a word in command position (line start, after `;` `&` `|`
-  `(` `)` `{` `}` or a newline, inside `$(…)` or backticks, after `VAR=value` words or a
-  wrapper such as `env`, `exec`, `xargs`, `timeout`, `eval`) holding `$` or a backtick
-  outside single quotes refuses the line. `$` in arguments (`ls "$HOME"`) is unaffected.
+- **Blunt refusals off the fast path** (reviews 3 and 5 of #457: `G=gh; $G pr merge 1`,
+  `${x}h …`, `env -S 'g${X}h …'`, `eval`, `stdbuf -o0 ${G}h …`, `find -exec g${X}h …`): a
+  line that is not literal fast-path commands only is refused when it holds any `$` or
+  backtick, names a wrapper as a command (`builtin caffeinate chrt command doas env eval
+  exec ionice nice nohup parallel script setsid stdbuf sudo taskset time timeout unbuffer
+  watch xargs`, after keywords and `VAR=value` words; `mise exec --` / `nix develop -c`
+  stay with toolReason), or holds `-exec`, `-execdir`, `-ok` or `-okdir`.
+- **gh writes** (`pr create|comment|edit|checkout`, `issue create|comment`) run only from a
+  literal fast-path line, on the worktree's own repo (no `-R`/`--repo`), and every
+  `--body-file`, `-F` (any short cluster) or `--recover` names a file of the worktree
+  (relative, symlinks resolved; `-` for stdin is refused): no exfiltration through a body
+  file. `--delete-last` / `--edit-last` are refused.
 - **Read-only syntax checks**: `bash -n <file>` / `sh -n <file>` (parse, run nothing; plain
   line, one file of the worktree, no other option) and `shellcheck <files>` (text rule
   `Bash(shellcheck *)`, and a reader of the literal fast path).

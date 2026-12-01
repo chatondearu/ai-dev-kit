@@ -194,9 +194,10 @@ allowlist (optional `-R/--repo` first): `pr view|create|checks|list|diff|status|
 checkout`, `pr edit` of the current branch's PR, `issue view|list|comment|create`, `repo
 view`, `release view|list|download`, `run view|list|watch|download` (downloads only into
 the worktree), `auth status`, `search`, `help`, `version`, read-only `api` (GET, no method
-override); aliases, extensions and every other subcommand are refused, as are command
-names built from `$`/backticks, `rg --pre|--hostname-bin`, `git --output` and `git
-format-patch`.
+override); gh writes post only body files of the worktree, on its own repo. Aliases,
+extensions and every other subcommand are refused, as are `$`/backticks outside the
+literal read lines, wrappers (`env`, `eval`, `xargs`, `timeout`, `nohup`, `sudo`, …),
+`find -exec*`, `rg --pre|--hostname-bin`, `git --output` and `git format-patch`.
 Anything else is denied, headless and interactive alike (no dialog); the worker
 escalates to the maintainer, the orchestrator never relays an approval
 ([ADR-019](../foam/decisions/ADR-019-worker-permission-boundary.md)). Your own Claude

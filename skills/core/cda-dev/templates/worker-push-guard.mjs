@@ -13,9 +13,9 @@
 // follows the same plain-line rule, files inside the worktree; read-only kit scripts run
 // only in their listed forms, flake maintenance (`nix flake update|lock|check`,
 // `nix build|eval .#<attr>`) only in its listed forms from the worktree. Git with $,
-// backticks, globs, xargs or eval, git alias / config-env / include, `gh` merge or ref
-// updates, `gh api` writes, `gh release|repo` changes, `rg --pre|--hostname-bin` and
-// `git --output` / `format-patch -o` are refused. Exit 2 with the reason on stderr.
+// backticks, globs, xargs or eval, git alias / config-env / include, `gh` outside its
+// allowlist (ghReason: no merge, alias, extension, api write…), `rg --pre|--hostname-bin`,
+// `git --output` and `git format-patch` are refused. Exit 2 with the reason on stderr.
 // Literal fast path (owner GO 2026-12-01): a line of literal words only (no expansion,
 // redirect, heredoc or comment) whose every command is a listed reader or a listed git / gh /
 // cdamux subcommand is judged by its argv, not by words inside its arguments; push
@@ -254,12 +254,10 @@ function literalCommands(t) {
 
 // Commands the literal fast path accepts: they read or report and start no other program in
 // these forms (rg --pre/--hostname-bin, find -exec/-delete/-fprint, sed scripts other than
-// `Np`, git --output, gh api writes do).
+// `Np`, git --output do); gh commands are checked by ghReason first.
 const READ_ONLY = new Set(['cat', 'grep', 'head', 'jq', 'ls', 'tail', 'wc']);
 const GIT_SAFE = new Set(['add', 'commit', 'diff', 'log', 'ls-files', 'merge-base', 'mv', 'restore',
   'rev-parse', 'rm', 'show', 'status']);
-const GH_SAFE = new Set(['pr create', 'pr view', 'pr checks', 'pr diff', 'pr list', 'issue view',
-  'repo view']);
 const FIND_RUNS = /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/;
 // `gh api` arguments that send a write: a field or input (POST by default) or a method other
 // than GET. Short flags are read as pflag clusters (`-iXPOST`, `-ftitle=x`); every word is
@@ -277,6 +275,31 @@ function ghApiWrite(a) {
     return m !== null && String(m).toUpperCase() !== 'GET';
   });
 }
+
+// gh is an allowlist: these subcommands, `gh search …` and a read-only `gh api`. Aliases
+// (`gh alias import` can map `up` to `release upload`, `!` aliases run a shell), extensions
+// and every other subcommand are refused. Reason the `gh …` argv is refused, or null.
+const GH_ALLOW = new Set(['pr view', 'pr create', 'pr checks', 'pr list', 'pr diff', 'pr status',
+  'issue view', 'issue list', 'repo view', 'release view', 'release list', 'release download',
+  'run view', 'run list', 'run watch', 'auth status']);
+const isGh = (x) => /(^|\/)gh$/.test(x);
+function ghReason([, group = '', sub = '', ...rest]) {
+  if (group === 'search') return null;
+  if (group === 'api') {
+    return ghApiWrite([sub, ...rest]) ? 'gh api is read-only: GET, no fields or --input' : null;
+  }
+  if (!GH_ALLOW.has(`${group} ${sub}`)) {
+    return `gh ${group} ${sub} is not allowed: gh ${[...GH_ALLOW].join(' | ')} | search | api (GET)`;
+  }
+  if (sub === 'download' && rest.some((x) => /^--(dir|output)(=|$)|^-[^-]*[DO]/.test(x))) {
+    return 'gh release download writes only into the current directory';
+  }
+  if (group === 'auth' && rest.some((x) => /^--show-token$|^-[^-]*t/.test(x))) {
+    return 'gh auth status --show-token is not allowed';
+  }
+  return null;
+}
+
 function literalSafe([cmd, ...a]) {
   if (READ_ONLY.has(cmd)) return true;
   if (cmd === 'rg') return !a.some((x) => /^--(pre|hostname-bin)(=|$)/.test(x));
@@ -286,16 +309,10 @@ function literalSafe([cmd, ...a]) {
       && a.slice(2).every((x) => !x.startsWith('-'));
   }
   if (cmd === 'git') return GIT_SAFE.has(a[0]) && !a.some((x) => /^--ou(t|=|$)/.test(x));
-  if (cmd === 'gh') {
-    return GH_SAFE.has(`${a[0]} ${a[1]}`) || (a[0] === 'api' && !ghApiWrite(a.slice(1)));
-  }
+  if (isGh(cmd)) return true; // ghReason accepted it
   if (cmd === 'cdamux') return a[0] === 'msg' || (a[0] === 'state' && a[1] === 'get');
   return false;
 }
-
-// By text, for lines the literal fast path did not accept (a false positive is a refusal).
-const GH_WRITE = new RegExp('\\bapi\\b.*(\\s-[^-\\s]*[XfF]|\\s--(method|field|raw-field|input)\\b)'
-  + '|\\brelease\\b.*\\b(create|edit|delete|upload)\\b|\\brepo\\b.*\\b(sync|edit|delete)\\b');
 
 // Reason the command text is refused, or null.
 function reason(cmd, cwd) {
@@ -306,21 +323,23 @@ function reason(cmd, cwd) {
     return 'git aliases, --config-env and config includes are not allowed';
   }
   if (/push|send-pack|receive-pack/i.test(flat)) return pushReason(t, cwd);
-  if (literalCommands(t)?.every(literalSafe)) return null;
+  const cmds = literalCommands(t);
+  // Every `gh` word starts a gh argv (`xargs gh …`, `-exec gh …`); a line that is not literal
+  // is split on spaces and shell operators, so its following words only refuse more.
+  for (const w of cmds ?? [flat.split(/[\s;&|()<>`{}]+/)]) {
+    const g = w.map((x, i) => (isGh(x) ? ghReason(w.slice(i)) : null)).find(Boolean);
+    if (g) return g;
+  }
+  if (cmds?.every(literalSafe)) return null;
   if (git && (/[$`*?[]/.test(t) || /\b(xargs|eval)\b/.test(flat))) {
     return 'git with $, backticks, globs, xargs or eval cannot be checked';
-  }
-  if (/\bgh\b/.test(flat) && /merge|git\/refs|updateref|deleteref|createref/i.test(flat)) {
-    return 'gh merge / ref updates are not allowed';
-  }
-  if (/\bgh\b/.test(flat) && GH_WRITE.test(flat)) {
-    return 'gh api writes and gh release / repo changes are not allowed';
   }
   if (/\brg\b/.test(flat) && /\s--(pre|hostname-bin)(=|\s|$)/.test(flat)) {
     return 'rg --pre / --hostname-bin run a command';
   }
-  if (git && /\s--ou(t|=|\s|$)|\sformat-patch\b.*\s-o/.test(flat)) {
-    return 'git --output / format-patch -o write files anywhere';
+  // format-patch writes where -o (also inside -ko, -so/x) or format.outputDirectory says.
+  if (git && /\s--ou(t|=|\s|$)|\bformat-patch\b/.test(flat)) {
+    return 'git --output and git format-patch write files anywhere';
   }
   // A shell, a runner or node anywhere, or a `./` / `scripts/` path at a command start.
   if (/(^|[^\w.-])(bash|sh|zsh|dash|ksh|node|mise|nix)\b/.test(flat)

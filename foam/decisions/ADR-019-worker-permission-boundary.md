@@ -239,9 +239,8 @@ parentheses in its text.
   tokenizer bypasses cannot be written in it. If every simple command is `cat`, `grep`,
   `head`, `jq`, `ls`, `tail`, `wc`, `rg` (no `--pre`/`--hostname-bin`), `find` (no
   `-exec*`/`-ok*`/`-delete`/`-fprint*`/`-fls`), `sed -n <N[,M]>p [files]`, `git add|commit|
-  diff|log|ls-files|merge-base|mv|restore|rev-parse|rm|show|status` (no `--output`), `gh pr
-  create|view|checks|diff|list`, `gh issue view`, `gh repo view`, a read-only `gh api` GET,
-  `cdamux msg …` or `cdamux state get …` (argv[0]
+  diff|log|ls-files|merge-base|mv|restore|rev-parse|rm|show|status` (no `--output`), a `gh`
+  command of the allowlist below, `cdamux msg …` or `cdamux state get …` (argv[0]
   after quote removal, so `"gh" pr merge` is `gh pr merge`), the line is allowed. Any other
   line, including one where a single command falls outside that list, is judged by the
   2026-11-24 text rules exactly as before: the fast path can only turn a refusal into an
@@ -249,14 +248,24 @@ parentheses in its text.
 - **Holes closed on review of #457** (orchestrator, same PR): `rg --hostname-bin` (runs a
   command, like `--pre`); `gh api` writes (`-X`/`--method` other than GET, `-f`/`-F`/
   `--field`/`--raw-field`/`--input`, short clusters such as `-iXPOST` included; this covers
-  graphql `-F query=@file` and a contents PUT on the default branch); `gh release create|
-  edit|delete|upload`; `gh repo sync|edit|delete`; `git … --output[=]<path>` (any
-  abbreviation from `--ou`) and `git format-patch -o|--output-directory`, which write files
-  anywhere. A literal line is checked by argv (read-only `gh api` GET calls stay allowed);
-  any other line by text, where a false positive is a refusal.
+  graphql `-F query=@file` and a contents PUT on the default branch); `git …
+  --output[=]<path>` (any abbreviation from `--ou`) and every `git format-patch` (`-o` hides
+  in short clusters such as `-ko`, `-so/tmp`, and `format.outputDirectory` moves it), which
+  write files anywhere.
+- **gh is an allowlist** (re-review of #457: `gh alias import` mapped `up` to `release
+  upload`, and `!` aliases run a shell): `gh pr view|create|checks|list|diff|status`, `gh
+  issue view|list`, `gh repo view`, `gh release view|list|download` (no `-D`/`--dir`/`-O`/
+  `--output`), `gh run view|list|watch`, `gh auth status` (no `--show-token`), `gh search …`
+  and a read-only `gh api` (GET, no field, no `--input`). Everything else is refused:
+  aliases, extensions, secrets, variables, `workflow run`, release writes, `repo
+  rename|archive|edit|delete|sync`, any unknown subcommand. Every `gh` word (by basename, so
+  `/opt/homebrew/bin/gh` too) starts a checked argv, including after `xargs` or `-exec`; a
+  line that is not literal is split on spaces and shell operators, so the words after a `gh`
+  only refuse more. A program name computed at run time (`$x alias …`) is not seen: accepted
+  residual risk, as before.
 - Repo tooling (cargo, make, just, npm, pnpm, node, shells, `mise`, `nix`) keeps the
-  plain-line rule; `gh pr merge`, `gh api`, git global options, `git rebase|fetch|merge` and
-  every other form stay with the text rules.
+  plain-line rule; git global options, `git rebase|fetch|merge` and every other form stay
+  with the text rules.
 
 ## Alternatives considered
 

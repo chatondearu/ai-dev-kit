@@ -24,7 +24,7 @@
 // the real guard.
 import { spawnSync } from 'node:child_process';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
-import { resolve, sep } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 
 const [own = '', dflt = '', worktree = '', kit = ''] = process.argv.slice(2);
 let root = '';
@@ -211,9 +211,8 @@ function toolReason(w, cwd, wrapped = false) {
   }
   if (cmd === 'node') return pathReason(args[0], cwd);
   if ((cmd === 'bash' || cmd === 'sh') && args[0] === '-n') {
-    // -n parses without running anything: a read-only syntax check of the named file.
-    const ok = args.length > 1 && args.slice(1).every((a) => !a.startsWith('-'));
-    return ok ? null : `${cmd} -n <file> only`;
+    // -n parses without running anything: a syntax check of one worktree file.
+    return args.length === 2 ? pathReason(args[1], cwd) : `${cmd} -n <file of the worktree>`;
   }
   if (cmd === 'bash' || cmd === 'sh') return kitForm(args) ? null : pathReason(args[0], cwd);
   if (cmd.startsWith('./') || cmd.startsWith('scripts/')) return pathReason(cmd, cwd);
@@ -269,7 +268,7 @@ const FIND_RUNS = /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/
 // checked, so a value that looks like a flag only refuses more.
 function ghApiWrite(a) {
   return a.some((x, i) => {
-    if (/^--(field|raw-field|input)(=|$)/.test(x)) return true;
+    if (/^--(field|raw-field|input)(=|$)|x-http-method-override/i.test(x)) return true;
     let m = null;
     if (/^--method(=|$)/.test(x)) m = x.includes('=') ? x.slice('--method='.length) : a[i + 1];
     for (let j = 1; m === null && /^-[^-]/.test(x) && j < x.length; j++) {
@@ -281,28 +280,126 @@ function ghApiWrite(a) {
   });
 }
 
-// gh is an allowlist: these subcommands, `gh search …` and a read-only `gh api`. Aliases
-// (`gh alias import` can map `up` to `release upload`, `!` aliases run a shell), extensions
-// and every other subcommand are refused. Reason the `gh …` argv is refused, or null.
+// gh is an allowlist: these subcommands (after an optional -R/--repo), `gh search|help|version`
+// and a read-only `gh api`. Aliases (`gh alias import` can map `up` to `release upload`, `!`
+// aliases run a shell), extensions and every other subcommand are refused.
 const GH_ALLOW = new Set(['pr view', 'pr create', 'pr checks', 'pr list', 'pr diff', 'pr status',
-  'issue view', 'issue list', 'repo view', 'release view', 'release list', 'release download',
-  'run view', 'run list', 'run watch', 'auth status']);
+  'pr comment', 'pr edit', 'pr checkout', 'issue view', 'issue list', 'issue comment',
+  'issue create', 'repo view', 'release view', 'release list', 'release download', 'run view',
+  'run list', 'run watch', 'run download', 'auth status']);
+const GH_FREE = ['search', 'help', 'version', '--version'];
+// `gh pr edit` flags whose next word is their value, not the PR to edit.
+const PR_EDIT_VALUE = /^(-[tbFBmR]|--(title|body|body-file|base|milestone|repo|(add|remove)-(label|reviewer|assignee|project)))$/;
 const isGh = (x) => /(^|\/)gh$/.test(x);
-function ghReason([, group = '', sub = '', ...rest]) {
-  if (group === 'search') return null;
+
+// Reason `gh release|run download` may write outside the worktree, or null: only from a
+// literal fast-path line (no `cd` before it) run in the worktree, into a -D/--dir/-O/--output
+// target whose deepest existing directory resolves (symlinks included) inside the worktree.
+function downloadReason(rest, cwd, precise) {
+  let real = '';
+  try {
+    real = realpathSync(cwd);
+  } catch {
+    real = '';
+  }
+  if (!precise || !inRoot(real)) return 'gh … download runs only as a plain read line from the worktree';
+  const inside = (p) => {
+    for (let d = resolve(real, p); ; d = dirname(d)) {
+      try {
+        return inRoot(realpathSync(d));
+      } catch {
+        if (d === dirname(d)) return false;
+      }
+    }
+  };
+  const bad = rest.some((x, i) => {
+    const v = /^(-[DO]|--(dir|output))$/.test(rest[i - 1] ?? '') ? x
+      : (/^--(dir|output)=(.*)$/.exec(x)?.[2] ?? /^-[DO](.+)$/.exec(x)?.[1]?.replace(/^=/, ''));
+    return v !== undefined && !inside(v);
+  });
+  return bad ? 'gh … download writes only inside the worktree' : null;
+}
+
+// Reason the `gh …` argv is refused, or null. `precise`: the line is literal fast-path
+// commands only, so the argv is exactly what runs.
+function ghReason([, ...a], cwd, precise) {
+  while (/^(-R|--repo)/.test(a[0] ?? '')) a = a.slice(/^(-R|--repo)$/.test(a[0]) ? 2 : 1);
+  const [group = '', sub = '', ...rest] = a;
+  if (GH_FREE.includes(group)) return null;
   if (group === 'api') {
-    return ghApiWrite([sub, ...rest]) ? 'gh api is read-only: GET, no fields or --input' : null;
+    return ghApiWrite([sub, ...rest]) ? 'gh api is read-only: GET, no fields, --input or method override' : null;
   }
   if (!GH_ALLOW.has(`${group} ${sub}`)) {
-    return `gh ${group} ${sub} is not allowed: gh ${[...GH_ALLOW].join(' | ')} | search | api (GET)`;
+    return `gh ${group} ${sub} is not allowed: gh ${[...GH_ALLOW].join(' | ')} | ${GH_FREE.join(' | ')} | api (GET)`;
   }
-  if (sub === 'download' && rest.some((x) => /^--(dir|output)(=|$)|^-[^-]*[DO]/.test(x))) {
-    return 'gh release download writes only into the current directory';
-  }
-  if (group === 'auth' && rest.some((x) => /^--show-token$|^-[^-]*t/.test(x))) {
+  if (sub === 'download') return downloadReason(rest, cwd, precise);
+  if (group === 'auth' && rest.some((x) => /^--show-token(=|$)|^-[^-]*t/.test(x))) {
     return 'gh auth status --show-token is not allowed';
   }
+  if (`${group} ${sub}` === 'pr edit'
+    && rest.some((x, i) => !x.startsWith('-') && !PR_EDIT_VALUE.test(rest[i - 1] ?? ''))) {
+    return 'gh pr edit only edits the PR of the current branch (no PR argument)';
+  }
   return null;
+}
+
+// Wrappers that run their arguments: the word after them (and their options, numbers and
+// VAR=value words) is still a command name.
+const WRAPPERS = new Set(['!', 'builtin', 'command', 'do', 'elif', 'else', 'env', 'eval', 'exec',
+  'if', 'nice', 'nohup', 'sudo', 'then', 'time', 'timeout', 'until', 'while', 'xargs']);
+// True when a command name is computed (`G=gh; $G pr merge`, `${x}h …`, `$(printf g)h …`): a
+// word in command position (line start, after ; & | ( ) { } or a newline, inside $(…) or
+// backticks, after VAR=value or a wrapper) holding $ or a backtick outside single quotes.
+function computedCommand(t) {
+  let q = '';
+  let word = '';
+  let dyn = false;
+  let pos = true;
+  let wrapped = false;
+  const close = () => { // ends the current word; true when it is a computed command name
+    const assign = /^[A-Za-z_]\w*=/.test(word);
+    const hit = pos && dyn && !assign;
+    if (word || dyn) {
+      const keep = assign || WRAPPERS.has(word) || (wrapped && /^[-\d]/.test(word));
+      wrapped = (wrapped || WRAPPERS.has(word)) && keep;
+      pos = pos && keep;
+    }
+    word = '';
+    dyn = false;
+    return hit;
+  };
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q === "'") {
+      if (c === "'") q = '';
+      else word += c;
+    } else if (c === '\\') {
+      word += t[i + 1] ?? '';
+      i += 1;
+    } else if (c === '$' || c === '`') {
+      dyn = true;
+      if (c === '`' || t[i + 1] === '(') { // a command starts inside
+        if (close()) return true;
+        pos = true;
+        wrapped = false;
+        if (c === '$') i += 1;
+      }
+    } else if (q === '"') {
+      if (c === '"') q = '';
+      else word += c;
+    } else if (c === "'" || c === '"') {
+      q = c;
+    } else if (/[\s;&|(){}<>]/.test(c)) {
+      if (close()) return true;
+      if (/[\n;&|(){}]/.test(c)) {
+        pos = true;
+        wrapped = false;
+      }
+    } else {
+      word += c;
+    }
+  }
+  return close();
 }
 
 function literalSafe([cmd, ...a]) {
@@ -314,7 +411,7 @@ function literalSafe([cmd, ...a]) {
       && a.slice(2).every((x) => !x.startsWith('-'));
   }
   if (cmd === 'git') return GIT_SAFE.has(a[0]) && !a.some((x) => /^--ou(t|=|$)/.test(x));
-  if (isGh(cmd)) return true; // ghReason accepted it
+  if (isGh(cmd)) return true; // ghReason judges it
   if (cmd === 'cdamux') return a[0] === 'msg' || (a[0] === 'state' && a[1] === 'get');
   return false;
 }
@@ -328,14 +425,17 @@ function reason(cmd, cwd) {
     return 'git aliases, --config-env and config includes are not allowed';
   }
   if (/push|send-pack|receive-pack/i.test(flat)) return pushReason(t, cwd);
+  if (computedCommand(t)) return 'a command name built from $…, ${…}, $(…) or backticks cannot be checked';
   const cmds = literalCommands(t);
-  // Every `gh` word starts a gh argv (`xargs gh …`, `-exec gh …`); a line that is not literal
-  // is split on spaces and shell operators, so its following words only refuse more.
-  for (const w of cmds ?? [flat.split(/[\s;&|()<>`{}]+/)]) {
-    const g = w.map((x, i) => (isGh(x) ? ghReason(w.slice(i)) : null)).find(Boolean);
+  const precise = Boolean(cmds?.every(literalSafe));
+  // Every `gh` word starts a gh argv. Unless the line is fast-path commands only, it is split
+  // on spaces, `=`, `$` and shell operators (`G=gh`, `xargs gh …`, `eval "gh …"`), so the
+  // words after a `gh` only refuse more.
+  for (const w of precise ? cmds : [flat.split(/[\s;&|()<>`{}$=]+/)]) {
+    const g = w.map((x, i) => (isGh(x) ? ghReason(w.slice(i), cwd, precise) : null)).find(Boolean);
     if (g) return g;
   }
-  if (cmds?.every(literalSafe)) return null;
+  if (precise) return null;
   if (git && (/[$`*?[]/.test(t) || /\b(xargs|eval)\b/.test(flat))) {
     return 'git with $, backticks, globs, xargs or eval cannot be checked';
   }

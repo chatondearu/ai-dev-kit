@@ -190,10 +190,13 @@ words (no `$`, redirect or substitution; `;` `&&` `||` `|` allowed) — `grep`, 
 `head`, `tail`, `wc`, `ls`, `find`, `jq`, `sed -n Np`, read/stage `git` subcommands, `gh pr
 create|view|checks|diff|list`, `cdamux msg` — are judged by their command, not by words
 such as "merge" or "node" in their arguments (ADR-019 amendment 2026-12-01). `gh` is an
-allowlist: `pr view|create|checks|list|diff|status`, `issue view|list`, `repo view`,
-`release view|list|download`, `run view|list|watch`, `auth status`, `search`, read-only
-`api` (GET); aliases, extensions and every other subcommand are refused, as are `rg
---pre|--hostname-bin`, `git --output` and `git format-patch`.
+allowlist (optional `-R/--repo` first): `pr view|create|checks|list|diff|status|comment|
+checkout`, `pr edit` of the current branch's PR, `issue view|list|comment|create`, `repo
+view`, `release view|list|download`, `run view|list|watch|download` (downloads only into
+the worktree), `auth status`, `search`, `help`, `version`, read-only `api` (GET, no method
+override); aliases, extensions and every other subcommand are refused, as are command
+names built from `$`/backticks, `rg --pre|--hostname-bin`, `git --output` and `git
+format-patch`.
 Anything else is denied, headless and interactive alike (no dialog); the worker
 escalates to the maintainer, the orchestrator never relays an approval
 ([ADR-019](../foam/decisions/ADR-019-worker-permission-boundary.md)). Your own Claude

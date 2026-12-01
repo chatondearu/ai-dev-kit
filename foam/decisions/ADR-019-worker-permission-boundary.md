@@ -253,18 +253,27 @@ parentheses in its text.
   in short clusters such as `-ko`, `-so/tmp`, and `format.outputDirectory` moves it), which
   write files anywhere.
 - **gh is an allowlist** (re-review of #457: `gh alias import` mapped `up` to `release
-  upload`, and `!` aliases run a shell): `gh pr view|create|checks|list|diff|status`, `gh
-  issue view|list`, `gh repo view`, `gh release view|list|download` (no `-D`/`--dir`/`-O`/
-  `--output`), `gh run view|list|watch`, `gh auth status` (no `--show-token`), `gh search …`
-  and a read-only `gh api` (GET, no field, no `--input`). Everything else is refused:
-  aliases, extensions, secrets, variables, `workflow run`, release writes, `repo
-  rename|archive|edit|delete|sync`, any unknown subcommand. Every `gh` word (by basename, so
-  `/opt/homebrew/bin/gh` too) starts a checked argv, including after `xargs` or `-exec`; a
-  line that is not literal is split on spaces and shell operators, so the words after a `gh`
-  only refuse more. A program name computed at run time (`$x alias …`) is not seen: accepted
-  residual risk, as before.
+  upload`, and `!` aliases run a shell), after an optional global `-R`/`--repo`: `gh pr
+  view|create|checks|list|diff|status|comment|checkout`, `gh pr edit` with no PR argument
+  (the current branch's PR, i.e. the worker's own), `gh issue view|list|comment|create`, `gh
+  repo view`, `gh release view|list|download`, `gh run view|list|watch|download`, `gh auth
+  status` (no `--show-token[=…]`, no `-t` in a short cluster), `gh search|help|version|
+  --version` and a read-only `gh api` (GET, no field, no `--input`, no
+  `X-HTTP-Method-Override` header in any case). Downloads run only from a literal fast-path
+  line (no `cd` before them) whose cwd is in the worktree, and a `-D`/`--dir`/`-O`/`--output`
+  target must resolve inside it (deepest existing directory, symlinks resolved). Everything
+  else is refused: aliases, extensions, secrets, variables, `workflow run`, release writes,
+  `repo rename|archive|edit|delete|sync`, any unknown subcommand. Every `gh` word (by
+  basename, so `/opt/homebrew/bin/gh` too) starts a checked argv; unless the line is
+  fast-path commands only, it is split on spaces, `=`, `$` and shell operators (`G=gh`,
+  `xargs gh …`, `eval "gh …"`), so the words after a `gh` only refuse more.
+- **Computed command names are refused** (review 3 of #457: `G=gh; $G pr merge 1`,
+  `${x}h …`, `$(printf g)h …`): a word in command position (line start, after `;` `&` `|`
+  `(` `)` `{` `}` or a newline, inside `$(…)` or backticks, after `VAR=value` words or a
+  wrapper such as `env`, `exec`, `xargs`, `timeout`, `eval`) holding `$` or a backtick
+  outside single quotes refuses the line. `$` in arguments (`ls "$HOME"`) is unaffected.
 - **Read-only syntax checks**: `bash -n <file>` / `sh -n <file>` (parse, run nothing; plain
-  line, no other option) and `shellcheck <files>` (text rule `Bash(shellcheck *)`, and a
+  line, one file of the worktree, no other option) and `shellcheck <files>` (text rule `Bash(shellcheck *)`, and a
   reader of the literal fast path).
 - Repo tooling (cargo, make, just, npm, pnpm, node, shells, `mise`, `nix`) keeps the
   plain-line rule; git global options, `git rebase|fetch|merge` and every other form stay

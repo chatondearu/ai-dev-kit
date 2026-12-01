@@ -197,7 +197,10 @@ the worktree), `auth status`, `search`, `help`, `version`, read-only `api` (GET,
 override); gh writes post only body files of the worktree, on its own repo. Aliases,
 extensions and every other subcommand are refused, as are `$`/backticks outside the
 literal read lines, wrappers (`env`, `eval`, `xargs`, `timeout`, `nohup`, `sudo`, …),
-`find -exec*`, `rg --pre|--hostname-bin`, `git --output` and `git format-patch`.
+`VAR=` prefixes other than `UPDATE_GOLDEN` / `CDAMUX_UPDATE_SNAPSHOTS`, `cargo --config|-Z`,
+inline interpreter code (`python -c`, `perl -e` …), `awk`, `sed` beyond `sed -n Np`, `npx`
+/ `pnpm dlx`, git global options, `find -exec*`, `rg --pre|--hostname-bin`, `git --output`
+and `git format-patch`. gh writes target only a number of the current repo.
 Anything else is denied, headless and interactive alike (no dialog); the worker
 escalates to the maintainer, the orchestrator never relays an approval
 ([ADR-019](../foam/decisions/ADR-019-worker-permission-boundary.md)). Your own Claude

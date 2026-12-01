@@ -223,6 +223,32 @@ and `bash <kit>/…/doc-hygiene.sh --check <repo>`.
   guard accepts `nix develop .#<attr> -c|--command <tool>` (`#` only in that word), and the
   wrapped tool passes the same plain-line checks as behind `nix develop -c`.
 
+## Amendment 2026-12-01 — literal fast path (false positives)
+
+Owner GO 2026-12-01: the text rules refused reads and reports for words inside their
+arguments: `gh pr view --json state,mergedAt` and a PR title with "merged" (gh merge rule),
+`git add …/mesh/node.rs` and greps of that path (the `node` word), a `cdamux msg` with
+parentheses in its text.
+
+- **Push detection is unchanged and runs first**: any text that mentions a push still goes
+  to the plain-line push whitelist (a message that says "pushed" is still refused).
+- **Literal fast path, allow only**: when the whole line is literal words (unquoted
+  `[A-Za-z0-9_./:@%+,=-]`, `'…'`, `"…"` with no `$`, backtick or live `\`) joined by spaces,
+  `;`, `&&`, `||` or `|`, bash runs exactly those argvs: no expansion, substitution,
+  heredoc, redirect, comment, glob, background `&` or newline can appear, so the 2026-11-24
+  tokenizer bypasses cannot be written in it. If every simple command is `cat`, `grep`,
+  `head`, `jq`, `ls`, `tail`, `wc`, `rg` (no `--pre`), `find` (no `-exec*`/`-ok*`/
+  `-delete`/`-fprint*`/`-fls`), `sed -n <N[,M]>p [files]`, `git add|commit|diff|log|
+  ls-files|merge-base|mv|restore|rev-parse|rm|show|status`, `gh pr create|view|checks|diff|
+  list`, `gh issue view`, `gh repo view`, `cdamux msg …` or `cdamux state get …` (argv[0]
+  after quote removal, so `"gh" pr merge` is `gh pr merge`), the line is allowed. Any other
+  line, including one where a single command falls outside that list, is judged by the
+  2026-11-24 text rules exactly as before: the fast path can only turn a refusal into an
+  allow for those commands, never add a program.
+- Repo tooling (cargo, make, just, npm, pnpm, node, shells, `mise`, `nix`) keeps the
+  plain-line rule; `gh pr merge`, `gh api`, git global options, `git rebase|fetch|merge` and
+  every other form stay with the text rules.
+
 ## Alternatives considered
 
 | Alternative | Why rejected |

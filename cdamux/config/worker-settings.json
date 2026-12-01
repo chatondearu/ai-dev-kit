@@ -27,6 +27,7 @@
       "Bash(cdamux msg *)",
       "Bash(cdamux state get *)",
       "Bash(jq *)",
+      "Bash(shellcheck *)",
       "Bash(foam-board.sh list-ready)",
       "Bash(foam-board.sh list-ready --json)",
       "Bash(foam-board.sh path *)",

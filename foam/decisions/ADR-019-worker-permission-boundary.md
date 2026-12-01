@@ -263,6 +263,9 @@ parentheses in its text.
   line that is not literal is split on spaces and shell operators, so the words after a `gh`
   only refuse more. A program name computed at run time (`$x alias …`) is not seen: accepted
   residual risk, as before.
+- **Read-only syntax checks**: `bash -n <file>` / `sh -n <file>` (parse, run nothing; plain
+  line, no other option) and `shellcheck <files>` (text rule `Bash(shellcheck *)`, and a
+  reader of the literal fast path).
 - Repo tooling (cargo, make, just, npm, pnpm, node, shells, `mise`, `nix`) keeps the
   plain-line rule; git global options, `git rebase|fetch|merge` and every other form stay
   with the text rules.

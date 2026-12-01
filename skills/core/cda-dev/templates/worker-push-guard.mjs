@@ -269,7 +269,7 @@ const FIND_RUNS = /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/
 // checked, so a value that looks like a flag only refuses more.
 function ghApiWrite(a) {
   return a.some((x, i) => {
-    if (/^--(field|raw-field|input)(=|$)|x-http-method-override/i.test(x)) return true;
+    if (/^--(field|raw-field|input|hostname)(=|$)|x-http-method-override/i.test(x)) return true;
     let m = null;
     if (/^--method(=|$)/.test(x)) m = x.includes('=') ? x.slice('--method='.length) : a[i + 1];
     for (let j = 1; m === null && /^-[^-]/.test(x) && j < x.length; j++) {
@@ -300,8 +300,12 @@ function ghBodyFiles(rest) {
     return m ? [(m[1] ?? '').replace(/^=/, '') || rest[i + 1] || ''] : [];
   });
 }
-// `gh pr edit` flags whose next word is their value, not the PR to edit.
-const PR_EDIT_VALUE = /^(-[tbFBmR]|--(title|body|body-file|base|milestone|repo|(add|remove)-(label|reviewer|assignee|project)))$/;
+// gh write flags whose next word is their value (also last in a short cluster), not a target.
+const WRITE_VALUE = new RegExp('^(-[^-]*[tbFBHmlarpTR]|--(title|body|body-file|base|head|milestone'
+  + '|label|assignee|reviewer|project|template|repo|recover|branch'
+  + '|(add|remove)-(label|reviewer|assignee|project)))$');
+// Writes that take a target: a PR / issue number of the current repo, never a URL or branch.
+const GH_NUMBER_TARGET = new Set(['pr comment', 'pr checkout', 'issue comment']);
 const isGh = (x) => /(^|\/)gh$/.test(x);
 
 // Reason `gh release|run download` may write outside the worktree, or null: only from a
@@ -340,7 +344,7 @@ function ghReason([, ...args], cwd, precise) {
   const [group = '', sub = '', ...rest] = a;
   if (GH_FREE.includes(group)) return null;
   if (group === 'api') {
-    return ghApiWrite([sub, ...rest]) ? 'gh api is read-only: GET, no fields, --input or method override' : null;
+    return ghApiWrite([sub, ...rest]) ? 'gh api is read-only: GET, no fields, --input, --hostname or method override' : null;
   }
   if (!GH_ALLOW.has(`${group} ${sub}`)) {
     return `gh ${group} ${sub} is not allowed: gh ${[...GH_ALLOW].join(' | ')} | ${GH_FREE.join(' | ')} | api (GET)`;
@@ -348,8 +352,13 @@ function ghReason([, ...args], cwd, precise) {
   if (sub === 'download') return downloadReason(rest, cwd, precise);
   if (GH_WRITE.has(`${group} ${sub}`)) {
     if (!precise) return `gh ${group} ${sub} runs only as a literal line (no $, redirect or cd)`;
-    if (a.length < args.length || rest.some((x) => /^(-R|--repo)/.test(x))) {
+    if (a.length < args.length || rest.some((x) => /^(-[^-]*R|--repo)/.test(x))) {
       return `gh ${group} ${sub} only on the worktree's own repo (no -R/--repo)`;
+    }
+    const targets = rest.filter((x, i) => !x.startsWith('-') && !WRITE_VALUE.test(rest[i - 1] ?? ''));
+    const numberOk = GH_NUMBER_TARGET.has(`${group} ${sub}`) && targets.length <= 1;
+    if (targets.length && !(numberOk && /^\d+$/.test(targets[0]))) {
+      return `gh ${group} ${sub} targets only a number of the current repo (no URL, owner/repo or branch)`;
     }
     if (rest.some((x) => /^--(delete-last|edit-last)(=|$)/.test(x))) {
       return 'gh comment --delete-last / --edit-last are not allowed';
@@ -360,10 +369,6 @@ function ghReason([, ...args], cwd, precise) {
   if (group === 'auth' && rest.some((x) => /^--show-token(=|$)|^-[^-]*t/.test(x))) {
     return 'gh auth status --show-token is not allowed';
   }
-  if (`${group} ${sub}` === 'pr edit'
-    && rest.some((x, i) => !x.startsWith('-') && !PR_EDIT_VALUE.test(rest[i - 1] ?? ''))) {
-    return 'gh pr edit only edits the PR of the current branch (no PR argument)';
-  }
   return null;
 }
 
@@ -371,17 +376,40 @@ function ghReason([, ...args], cwd, precise) {
 // develop -c` are judged by toolReason), so any of them as a command name refuses the line.
 const WRAPPERS = new Set(['builtin', 'caffeinate', 'chrt', 'command', 'doas', 'env', 'eval', 'exec',
   'ionice', 'nice', 'nohup', 'parallel', 'script', 'setsid', 'stdbuf', 'sudo', 'taskset', 'time',
-  'timeout', 'unbuffer', 'watch', 'xargs']);
+  'timeout', 'unbuffer', 'watch', 'xargs', 'export', 'declare', 'typeset', 'readonly', 'alias']);
 const KEYWORDS = new Set(['!', 'if', 'then', 'else', 'elif', 'do', 'while', 'until']);
-// The wrapper named first in a segment of `flat` (split on shell operators, after keywords and
-// VAR=value words), or null. Quotes inside the text only split more.
-function wrapperIn(flat) {
+// The only variables a line may set (RUSTC_WRAPPER, PATH, GIT_*, GH_* … would pick the program).
+const ENV_OK = new Set(['UPDATE_GOLDEN', 'CDAMUX_UPDATE_SNAPSHOTS']);
+const INTERP = /^(python[\d.]*|perl|ruby|php|lua|osascript)$/;
+// Reason a segment of `flat` (split on shell operators; quotes only split more) is refused:
+// a VAR=value other than ENV_OK, a wrapper or variable builtin as the command, or cargo
+// --config / -Z (a runner or linker runs any program). Null when none.
+function segmentReason(flat) {
   for (const seg of flat.split(/[;&|(){}\n]+/)) {
     const w = seg.trim().split(/\s+/);
     let i = 0;
-    while (i < w.length && (KEYWORDS.has(w[i]) || /^[A-Za-z_]\w*=/.test(w[i]))) i += 1;
+    for (; i < w.length && (KEYWORDS.has(w[i]) || /^[A-Za-z_]\w*=/.test(w[i])); i += 1) {
+      const name = w[i].split('=')[0];
+      if (!KEYWORDS.has(w[i]) && !ENV_OK.has(name)) return `${name}= is not allowed (only ${[...ENV_OK].join(', ')})`;
+    }
     const cmd = (w[i] ?? '').split('/').pop();
-    if (WRAPPERS.has(cmd)) return cmd;
+    if (WRAPPERS.has(cmd)) return `${cmd} runs another command or sets variables and is not allowed`;
+    if (cmd === 'cargo' && w.some((x) => /^--config(=|$)|^-Z/.test(x))) {
+      return 'cargo --config / -Z are not allowed (a runner or linker runs any program)';
+    }
+    const next = w[i + 1] ?? '';
+    if (INTERP.test(cmd) && w.slice(i + 1).some((x) => /^-[^-]*[ceE]/.test(x))) {
+      return `${cmd} -c / -e runs inline code`;
+    }
+    if (/^(awk|gawk|mawk|nawk|sed|gsed)$/.test(cmd)) {
+      return `${cmd} can run commands (system, e, w); only sed -n <N[,M]>p runs`;
+    }
+    if (/^(npx|pnpx|bunx)$/.test(cmd) || (/^(npm|pnpm|yarn|bun)$/.test(cmd) && /^(exec|dlx|x)$/.test(next))) {
+      return `${cmd} ${next} runs any package`;
+    }
+    if (cmd === 'git' && next.startsWith('-') && !/^(--version|--help|--no-pager|-P)$/.test(next)) {
+      return 'git global options (-c, -C, --exec-path, --git-dir …) are not allowed';
+    }
   }
   return null;
 }
@@ -413,15 +441,15 @@ function reason(cmd, cwd) {
   const precise = Boolean(cmds?.every(literalSafe));
   // Blunt refusals for any line off the literal fast path.
   if (!precise && /[$`]/.test(t)) return '$ and backticks run only on a literal read line';
-  const wrapper = precise ? null : wrapperIn(flat);
-  if (wrapper) return `${wrapper} runs another command and is not allowed`;
+  const seg = precise ? null : segmentReason(flat);
+  if (seg) return seg;
   if (!precise && /(^|\s)-(exec|execdir|ok|okdir)(\s|$)/.test(flat)) {
     return 'find -exec / -execdir / -ok / -okdir are not allowed';
   }
   // Every `gh` word starts a gh argv. Unless the line is fast-path commands only, it is split
-  // on spaces, `=`, `$` and shell operators (`G=gh`, `xargs gh …`, `eval "gh …"`), so the
-  // words after a `gh` only refuse more.
-  for (const w of precise ? cmds : [flat.split(/[\s;&|()<>`{}$=]+/)]) {
+  // on every character outside [\w./-] (`G=gh`, `xargs gh …`, `runner=["gh","pr",…]`), so
+  // the words after a `gh` only refuse more.
+  for (const w of precise ? cmds : [flat.split(/[^\w./-]+/)]) {
     const g = w.map((x, i) => (isGh(x) ? ghReason(w.slice(i), cwd, precise) : null)).find(Boolean);
     if (g) return g;
   }

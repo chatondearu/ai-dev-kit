@@ -440,6 +440,29 @@ for c in 'gh pr comment 1 --body-file c.md' 'gh pr comment 1 -F c.md' 'gh issue 
   "sed -n '\$p' c.md"; do
   rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows: $c"
 done
+# #457 review 6: gh hidden in cargo --config values, env prefixes, -R in short clusters,
+# write targets other than a number of the current repo, gh api --hostname.
+for c in "cargo --config 'target.aarch64-apple-darwin.runner=[\"gh\",\"pr\",\"merge\",\"1\"]' run" \
+  "cargo --config 'target.aarch64-apple-darwin.runner=[\"gh\",\"api\",\"-XPUT\",\"repos/o/r/contents/x\"]' run" \
+  'cargo --config build.rustc-wrapper=/tmp/x build' 'cargo --config=x run' 'cargo -Zunstable-options build' \
+  'cargo build -Z build-std' 'RUSTC_WRAPPER=/tmp/x cargo build' 'PATH=/tmp cargo test' 'PATH=/tmp; cargo test' \
+  'GH_REPO=a/b gh pr view 1' 'export PATH=/tmp; cargo test' 'declare -x X=1; ls' 'alias ls=gh; ls' \
+  'gh pr create -dR attacker/fork --title t --body-file b.md' 'gh issue comment 1 -bxR o/r' \
+  'gh pr comment https://github.com/attacker/public/pull/1 --body x' \
+  'gh issue comment https://github.com/attacker/public/issues/1 --body x' 'gh pr checkout attacker:branch' \
+  'gh pr comment feat/x --body x' 'gh pr comment 1 2 --body x' 'gh issue create extra --title t' \
+  'gh pr comment --body x https://github.com/a/b/pull/1' 'gh pr checkout o/r#1' \
+  'gh api --hostname evil.example repos/o/r' 'gh api --hostname=evil.example repos/o/r' \
+  'python3 -c "import os"' "perl -e 'system 1'" 'ruby -e x' "awk 'BEGIN{system(\"id\")}'" "sed 'e id' f" \
+  'sed -i s/a/b/ f' 'pnpm dlx x' 'npm exec x' 'npx x' 'git -c core.pager=less log' 'git -C /tmp status' \
+  'git --exec-path=/tmp status' 'git --git-dir=/x/.git log'; do
+  rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks: $c"
+done
+for c in 'UPDATE_GOLDEN=1 cargo test -p x' 'CDAMUX_UPDATE_SNAPSHOTS=1 cargo test' 'cargo test --release' \
+  'gh pr comment 12 --body x' 'gh pr comment --body-file c.md 12' 'gh issue comment 3 -F c.md' 'gh pr checkout 12 --force' \
+  'gh pr create -d --title t --body-file b.md' 'gh pr create --title t --label bug --body-file b.md'; do
+  rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows: $c"
+done
 rc=0; GUARD_CWD=/ GUARD_WT="$R" guard 'gh run download 123' || rc=$?; assert_eq "$rc" "2" "gh download outside the worktree cwd"
 rc=0; GUARD_CWD="$R" guard 'gh run download 123' || rc=$?; assert_eq "$rc" "2" "gh download with no worktree"
 
@@ -526,7 +549,7 @@ done
 # darwin-rebuild / nixos-rebuild / sudo: refused by the template denies (deny wins in every scope).
 r="$(render feat/a main)"
 for rule in 'Bash(nix flake update *)' 'Bash(nix flake lock --update-input *)' 'Bash(nix flake check)' \
-  'Bash(nix build .#*)' 'Bash(nix eval .#*)' 'Bash(nix develop .#*)' 'Bash(shellcheck *)'; do
+  'Bash(nix build .#*)' 'Bash(nix eval .#*)' 'Bash(nix develop .#*)' 'Bash(shellcheck *)' 'Bash(gh pr comment *)'; do
   assert_eq "$(jq -r --arg r "$rule" '.permissions.allow | index($r) != null' <<<"$r")" "true" "settings allow $rule"
 done
 for rule in 'Bash(nix run *)' 'Bash(nix shell *)' 'Bash(nix profile *)' 'Bash(nix-env *)' 'Bash(nix copy *)' \

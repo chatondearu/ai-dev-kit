@@ -259,8 +259,8 @@ parentheses in its text.
   (writes: see below; a `pr checkout` does not widen the own-branch push rule), `gh
   repo view`, `gh release view|list|download`, `gh run view|list|watch|download`, `gh auth
   status` (no `--show-token[=…]`, no `-t` in a short cluster), `gh search|help|version|
-  --version` and a read-only `gh api` (GET, no field, no `--input`, no
-  `X-HTTP-Method-Override` header in any case). Downloads run only from a literal fast-path
+  --version` and a read-only `gh api` (GET, no field, no `--input`, no `--hostname`, no
+  `X-HTTP-Method-Override` header in any case). Template text rule `Bash(gh pr comment *)`. Downloads run only from a literal fast-path
   line (no `cd` before them) whose cwd is in the worktree, and a `-D`/`--dir`/`-O`/`--output`
   target must resolve inside it (deepest existing directory, symlinks resolved). Everything
   else is refused: aliases, extensions, secrets, variables, `workflow run`, release writes,
@@ -275,8 +275,23 @@ parentheses in its text.
   exec ionice nice nohup parallel script setsid stdbuf sudo taskset time timeout unbuffer
   watch xargs`, after keywords and `VAR=value` words; `mise exec --` / `nix develop -c`
   stay with toolReason), or holds `-exec`, `-execdir`, `-ok` or `-okdir`.
+- **Per segment, off the fast path** (review 6 of #457; segments split on shell operators):
+  a `VAR=value` other than `UPDATE_GOLDEN` / `CDAMUX_UPDATE_SNAPSHOTS` (`RUSTC_WRAPPER`,
+  `PATH`, `GH_REPO` …), `export|declare|typeset|readonly|alias`, `cargo --config` / `-Z`
+  (a runner or linker runs any program, e.g. `runner=["gh","pr","merge","1"]`), `python*|
+  perl|ruby|php|lua|osascript` with `-c`/`-e`, `awk` and `sed` beyond `sed -n <N[,M]>p`,
+  `npx` / `npm|pnpm|yarn|bun exec|dlx|x`, and git global options (`-c`, `-C`,
+  `--exec-path`, `--git-dir` …) are refused. The `gh` word scan splits a non-fast-path line
+  on every character outside `[\w./-]`, so a `gh` inside brackets or commas is seen.
+- **Residual** (not modeled by the guard; branch protection and the allowlist remain):
+  globs outside git lines, interpreters running a script file the worker wrote (`python
+  x.py`), a worktree `.cargo/config.toml` or `build.rs` setting a runner, and any code the
+  worker writes and runs through the repo's tooling.
 - **gh writes** (`pr create|comment|edit|checkout`, `issue create|comment`) run only from a
-  literal fast-path line, on the worktree's own repo (no `-R`/`--repo`), and every
+  literal fast-path line, on the worktree's own repo (no `-R`/`--repo`, also inside a short
+  cluster such as `-dR`), target at most a number of the current repo (`pr comment|checkout`,
+  `issue comment`; no URL, `owner/repo`, branch or second target; `pr edit` and the creates
+  take none), and every
   `--body-file`, `-F` (any short cluster) or `--recover` names a file of the worktree
   (relative, symlinks resolved; `-` for stdin is refused): no exfiltration through a body
   file. `--delete-last` / `--edit-last` are refused.

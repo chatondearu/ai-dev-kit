@@ -22,6 +22,7 @@
       "Bash(gh pr checks *)",
       "Bash(gh pr diff *)",
       "Bash(gh pr list *)",
+      "Bash(gh pr comment *)",
       "Bash(gh issue view *)",
       "Bash(gh repo view *)",
       "Bash(cdamux msg *)",

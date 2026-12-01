@@ -36,6 +36,8 @@
       "Bash(foam-board.sh set-status *)",
       "Bash(bash *)",
       "Bash(sh *)",
+      "Bash(source *)",
+      "Bash(. *)",
       "Bash(./*)",
       "Bash(cargo *)",
       "Bash(UPDATE_GOLDEN=1 cargo *)",

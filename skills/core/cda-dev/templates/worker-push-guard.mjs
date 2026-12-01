@@ -210,6 +210,11 @@ function toolReason(w, cwd, wrapped = false) {
     return ok ? null : `${cmd} ${args[0] ?? ''} is not allowed`;
   }
   if (cmd === 'node') return pathReason(args[0], cwd);
+  if ((cmd === 'bash' || cmd === 'sh') && args[0] === '-n') {
+    // -n parses without running anything: a read-only syntax check of the named file.
+    const ok = args.length > 1 && args.slice(1).every((a) => !a.startsWith('-'));
+    return ok ? null : `${cmd} -n <file> only`;
+  }
   if (cmd === 'bash' || cmd === 'sh') return kitForm(args) ? null : pathReason(args[0], cwd);
   if (cmd.startsWith('./') || cmd.startsWith('scripts/')) return pathReason(cmd, cwd);
   return TOOL_FORM;
@@ -255,7 +260,7 @@ function literalCommands(t) {
 // Commands the literal fast path accepts: they read or report and start no other program in
 // these forms (rg --pre/--hostname-bin, find -exec/-delete/-fprint, sed scripts other than
 // `Np`, git --output do); gh commands are checked by ghReason first.
-const READ_ONLY = new Set(['cat', 'grep', 'head', 'jq', 'ls', 'tail', 'wc']);
+const READ_ONLY = new Set(['cat', 'grep', 'head', 'jq', 'ls', 'shellcheck', 'tail', 'wc']);
 const GIT_SAFE = new Set(['add', 'commit', 'diff', 'log', 'ls-files', 'merge-base', 'mv', 'restore',
   'rev-parse', 'rm', 'show', 'status']);
 const FIND_RUNS = /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/;

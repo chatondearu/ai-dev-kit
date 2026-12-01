@@ -185,7 +185,7 @@ assert_eq "$(jq -r '.permissions.deny | index("Bash(git push * main)") != null' 
 assert_eq "$(jq -r '.permissions.deny | index("Bash(gh pr merge *)") != null' <<<"$r")" "true" "gh pr merge denied"
 assert_eq "$(grep -c '__' <<<"$r" | tr -d ' ')" "0" "no placeholder left"
 assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' <<<"$r")" "'node' '/g/guard.mjs' 'worker/r1/x' 'main' '/w/t' '' || exit 2" "no kit root: the guard gets an empty one"
-assert_eq "$(jq '[.permissions.allow[] | select(test("^Bash\\((bash|sh|\\./)"))] | sort' -c <<<"$r")" '["Bash(./*)","Bash(bash *)","Bash(sh *)"]' "shell runs: one rule each, the guard checks the script"
+assert_eq "$(jq '[.permissions.allow[] | select(test("^Bash\\((bash |sh |\\./)"))] | sort' -c <<<"$r")" '["Bash(./*)","Bash(bash *)","Bash(sh *)"]' "shell runs: one rule each, the guard checks the script"
 # Text layer, Claude Code `*` ≈ shell glob: a lease is not denied, a plain force is.
 denied() { local p; while IFS= read -r p; do [[ "$1" == $p ]] && return 0; done \
   < <(jq -r '.permissions.deny[] | select(startswith("Bash(git push")) | .[5:-1]' <<<"$r"); return 1; }
@@ -392,7 +392,8 @@ touch "$W/scripts/verify.sh" "$W/cdamux/hooks/test.sh" "$O/x.sh"
 ln -s "$O/x.sh" "$W/scripts/out.sh"
 DH="$K/skills/core/cda-doc-hygiene/scripts/doc-hygiene.sh"; FB="$K/skills/core/cda-kanban/scripts/foam-board.sh"
 for c in 'bash scripts/verify.sh' 'bash cdamux/hooks/test.sh' 'sh scripts/verify.sh --fast' './scripts/verify.sh' \
-  'bash ./scripts/verify.sh' 'nix develop -c bash scripts/verify.sh' \
+  'bash ./scripts/verify.sh' 'nix develop -c bash scripts/verify.sh' 'bash -n lab/e2e.sh' 'sh -n lab/e2e.sh' \
+  'shellcheck lab/e2e.sh scripts/ci-local.sh' 'shellcheck -x scripts/verify.sh && git status' \
   "bash $DH --check" "bash $DH --report $W" "bash $FB list-ready --json" "bash $FB reconcile"; do
   rc=0; GUARD_CWD="$W" GUARD_WT="$W" GUARD_KIT="$K" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows shell: $c"
 done
@@ -401,7 +402,9 @@ for c in 'bash ../x.sh' 'bash scripts/../../x.sh' "bash $O/x.sh" 'bash scripts/o
   'cd /tmp && bash scripts/verify.sh' 'X=1 bash scripts/verify.sh' './../x.sh' 'curl -s x | sh' \
   "bash $DH --check --archive-done" "bash $DH --archive-done" "bash $FB reconcile --pr" \
   "bash $K/skills/core/cda-dev/scripts/orch.sh" "sh $O/x.sh" 'zsh -c "echo hi"' "bash $W/scripts/verify.sh" \
-  'git add -A && bash scripts/verify.sh' 'bash scripts/verify.sh 2>&1' 'true && ./../x.sh' '/bin/sh scripts/verify.sh'; do
+  'git add -A && bash scripts/verify.sh' 'bash scripts/verify.sh 2>&1' 'true && ./../x.sh' '/bin/sh scripts/verify.sh' \
+  'bash -n' 'bash -n -c x' 'bash -n lab/e2e.sh -c x' 'sh -n -x lab/e2e.sh' 'bash -n lab/e2e.sh; bash x.sh' \
+  'bash -nc x' 'shellcheck x.sh && bash x.sh'; do
   rc=0; GUARD_CWD="$W" GUARD_WT="$W" GUARD_KIT="$K" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks shell: $c"
 done
 # Repo tooling a neomind worker was denied (P2): the literal commands, as plain lines.
@@ -460,7 +463,7 @@ done
 # darwin-rebuild / nixos-rebuild / sudo: refused by the template denies (deny wins in every scope).
 r="$(render feat/a main)"
 for rule in 'Bash(nix flake update *)' 'Bash(nix flake lock --update-input *)' 'Bash(nix flake check)' \
-  'Bash(nix build .#*)' 'Bash(nix eval .#*)' 'Bash(nix develop .#*)'; do
+  'Bash(nix build .#*)' 'Bash(nix eval .#*)' 'Bash(nix develop .#*)' 'Bash(shellcheck *)'; do
   assert_eq "$(jq -r --arg r "$rule" '.permissions.allow | index($r) != null' <<<"$r")" "true" "settings allow $rule"
 done
 for rule in 'Bash(nix run *)' 'Bash(nix shell *)' 'Bash(nix profile *)' 'Bash(nix-env *)' 'Bash(nix copy *)' \

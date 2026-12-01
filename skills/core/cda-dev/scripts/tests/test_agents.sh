@@ -406,6 +406,16 @@ for c in 'G=gh; $G pr merge 1' '${x}h pr merge 1' '$(printf g)h pr merge 1' '`pr
   'gh -R'; do
   rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks: $c"
 done
+# #457 review 4, the reviewer's exact cases: computed names, --show-token=, glued override
+# headers, writes on another repo; a pr checkout does not widen the push rule.
+for c in 'G=gh; $G pr merge 1' '${x}h pr merge 1' '$(printf g)h pr merge 1' '`printf g`h pr merge 1' \
+  'gh auth status --show-token=true' 'gh auth status --show-token=1' \
+  'gh api -H"X-HTTP-Method-Override: PUT" repos/o/r/contents/a' 'gh api --header=X-Http-Method-Override:PUT repos/o/r' \
+  'gh issue create -R other/repo --title t --body-file b.md' 'gh -R other/repo issue create --title t' \
+  'gh pr comment --repo o/r 1 --body x' 'gh issue comment 1 -Ro/r --body x' 'gh --repo=o/r pr edit --title x' \
+  'git push -u origin HEAD:refs/heads/pr-12' 'gh pr checkout 12 && git push origin HEAD:refs/heads/feat/a'; do
+  rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks: $c"
+done
 rc=0; GUARD_CWD=/ GUARD_WT="$R" guard 'gh run download 123' || rc=$?; assert_eq "$rc" "2" "gh download outside the worktree cwd"
 rc=0; GUARD_CWD="$R" guard 'gh run download 123' || rc=$?; assert_eq "$rc" "2" "gh download with no worktree"
 
@@ -418,6 +428,7 @@ ln -s "$O/x.sh" "$W/scripts/out.sh"
 DH="$K/skills/core/cda-doc-hygiene/scripts/doc-hygiene.sh"; FB="$K/skills/core/cda-kanban/scripts/foam-board.sh"
 for c in 'bash scripts/verify.sh' 'bash cdamux/hooks/test.sh' 'sh scripts/verify.sh --fast' './scripts/verify.sh' \
   'bash ./scripts/verify.sh' 'nix develop -c bash scripts/verify.sh' 'bash -n lab/e2e.sh' 'sh -n lab/e2e.sh' 'bash -n a.sh' 'sh -n a.sh' \
+  'source scripts/verify.sh' '. scripts/verify.sh' 'source ./scripts/verify.sh --fast' \
   'shellcheck lab/e2e.sh scripts/ci-local.sh' 'shellcheck -x scripts/verify.sh && git status' \
   "bash $DH --check" "bash $DH --report $W" "bash $FB list-ready --json" "bash $FB reconcile"; do
   rc=0; GUARD_CWD="$W" GUARD_WT="$W" GUARD_KIT="$K" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows shell: $c"
@@ -430,7 +441,9 @@ for c in 'bash ../x.sh' 'bash scripts/../../x.sh' "bash $O/x.sh" 'bash scripts/o
   'git add -A && bash scripts/verify.sh' 'bash scripts/verify.sh 2>&1' 'true && ./../x.sh' '/bin/sh scripts/verify.sh' \
   'bash -n' 'bash -n -c x' 'bash -n lab/e2e.sh -c x' 'sh -n -x lab/e2e.sh' 'bash -n lab/e2e.sh; bash x.sh' \
   'bash -nc x' 'shellcheck x.sh && bash x.sh' 'bash -n ../x.sh' "bash -n $O/x.sh" 'bash -n lab/missing.sh' \
-  'bash -n scripts/out.sh' 'bash -n lab/e2e.sh extra' 'sh -n lab'; do
+  'bash -n scripts/out.sh' 'bash -n lab/e2e.sh extra' 'sh -n lab' 'bash -n /etc/passwd' \
+  'source ../x.sh' ". $O/x.sh" 'source scripts/out.sh' 'source' '.' '. scripts/missing.sh' \
+  'source scripts/verify.sh; bash x.sh' 'source "$F"' 'git status && . ../x.sh'; do
   rc=0; GUARD_CWD="$W" GUARD_WT="$W" GUARD_KIT="$K" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks shell: $c"
 done
 # Repo tooling a neomind worker was denied (P2): the literal commands, as plain lines.

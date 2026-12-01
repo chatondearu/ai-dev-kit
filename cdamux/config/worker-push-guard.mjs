@@ -215,6 +215,7 @@ function toolReason(w, cwd, wrapped = false) {
     return args.length === 2 ? pathReason(args[1], cwd) : `${cmd} -n <file of the worktree>`;
   }
   if (cmd === 'bash' || cmd === 'sh') return kitForm(args) ? null : pathReason(args[0], cwd);
+  if (cmd === 'source' || cmd === '.') return pathReason(args[0], cwd);
   if (cmd.startsWith('./') || cmd.startsWith('scripts/')) return pathReason(cmd, cwd);
   return TOOL_FORM;
 }
@@ -288,6 +289,8 @@ const GH_ALLOW = new Set(['pr view', 'pr create', 'pr checks', 'pr list', 'pr di
   'issue create', 'repo view', 'release view', 'release list', 'release download', 'run view',
   'run list', 'run watch', 'run download', 'auth status']);
 const GH_FREE = ['search', 'help', 'version', '--version'];
+// Writes a worker makes only on the repo it works in.
+const GH_OWN_REPO = new Set(['pr comment', 'pr edit', 'issue comment', 'issue create']);
 // `gh pr edit` flags whose next word is their value, not the PR to edit.
 const PR_EDIT_VALUE = /^(-[tbFBmR]|--(title|body|body-file|base|milestone|repo|(add|remove)-(label|reviewer|assignee|project)))$/;
 const isGh = (x) => /(^|\/)gh$/.test(x);
@@ -322,7 +325,8 @@ function downloadReason(rest, cwd, precise) {
 
 // Reason the `gh …` argv is refused, or null. `precise`: the line is literal fast-path
 // commands only, so the argv is exactly what runs.
-function ghReason([, ...a], cwd, precise) {
+function ghReason([, ...args], cwd, precise) {
+  let a = args;
   while (/^(-R|--repo)/.test(a[0] ?? '')) a = a.slice(/^(-R|--repo)$/.test(a[0]) ? 2 : 1);
   const [group = '', sub = '', ...rest] = a;
   if (GH_FREE.includes(group)) return null;
@@ -333,6 +337,9 @@ function ghReason([, ...a], cwd, precise) {
     return `gh ${group} ${sub} is not allowed: gh ${[...GH_ALLOW].join(' | ')} | ${GH_FREE.join(' | ')} | api (GET)`;
   }
   if (sub === 'download') return downloadReason(rest, cwd, precise);
+  if (GH_OWN_REPO.has(`${group} ${sub}`) && (a.length < args.length || rest.some((x) => /^(-R|--repo)/.test(x)))) {
+    return `gh ${group} ${sub} only on the current repo (no -R/--repo)`;
+  }
   if (group === 'auth' && rest.some((x) => /^--show-token(=|$)|^-[^-]*t/.test(x))) {
     return 'gh auth status --show-token is not allowed';
   }
@@ -446,9 +453,10 @@ function reason(cmd, cwd) {
   if (git && /\s--ou(t|=|\s|$)|\bformat-patch\b/.test(flat)) {
     return 'git --output and git format-patch write files anywhere';
   }
-  // A shell, a runner or node anywhere, or a `./` / `scripts/` path at a command start.
-  if (/(^|[^\w.-])(bash|sh|zsh|dash|ksh|node|mise|nix)\b/.test(flat)
-    || /(^|[;&|(){}\n`]\s*)(\.\.?\/|scripts\/)/.test(t)) {
+  // A shell, a runner, node or `source` anywhere, or a `./` / `scripts/` path or `.` at a
+  // command start.
+  if (/(^|[^\w.-])(bash|sh|zsh|dash|ksh|node|mise|nix|source)\b/.test(flat)
+    || /(^|[;&|(){}\n`]\s*)(\.\.?\/|scripts\/|\.(\s|$))/.test(t)) {
     const w = t.split(/ +/);
     if (w[0] === 'nix' && w[1] !== 'develop') return nixReason(w, cwd);
     // `nix develop .#<attr> -c …`: the devShell attr is the only word that may hold a `#`.

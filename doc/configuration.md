@@ -178,7 +178,7 @@ guard hook in
 [--force-with-lease[=refs/heads/<own>[:<sha>]]] origin HEAD:refs/heads/<own>` (one plain
 line, no push-redirecting git config), no merge, no plain force push, no push to the
 default branch, no `sudo`, no global install. Repo tooling runs as plain lines: cargo,
-make, just, `npm|pnpm run`, `node <file>`, worktree scripts (`bash|sh|./|scripts/`),
+make, just, `npm|pnpm run`, `node <file>`, worktree scripts (`bash|sh|source|.|./|scripts/`),
 optionally behind `mise exec --` / `nix develop [.#<attr>] -c`, syntax checks (`bash|sh -n
 <file>`, `shellcheck <files>`), plus the read-only kit scripts
 (`doc-hygiene.sh --check|--report`, `foam-board.sh list-ready|reconcile`) of the kit

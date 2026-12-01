@@ -255,7 +255,9 @@ parentheses in its text.
 - **gh is an allowlist** (re-review of #457: `gh alias import` mapped `up` to `release
   upload`, and `!` aliases run a shell), after an optional global `-R`/`--repo`: `gh pr
   view|create|checks|list|diff|status|comment|checkout`, `gh pr edit` with no PR argument
-  (the current branch's PR, i.e. the worker's own), `gh issue view|list|comment|create`, `gh
+  (the current branch's PR, i.e. the worker's own), `gh issue view|list|comment|create`
+  (`pr comment|edit` and `issue comment|create` only on the current repo: no `-R`/`--repo`;
+  a `pr checkout` does not widen the own-branch push rule), `gh
   repo view`, `gh release view|list|download`, `gh run view|list|watch|download`, `gh auth
   status` (no `--show-token[=…]`, no `-t` in a short cluster), `gh search|help|version|
   --version` and a read-only `gh api` (GET, no field, no `--input`, no
@@ -273,8 +275,10 @@ parentheses in its text.
   wrapper such as `env`, `exec`, `xargs`, `timeout`, `eval`) holding `$` or a backtick
   outside single quotes refuses the line. `$` in arguments (`ls "$HOME"`) is unaffected.
 - **Read-only syntax checks**: `bash -n <file>` / `sh -n <file>` (parse, run nothing; plain
-  line, one file of the worktree, no other option) and `shellcheck <files>` (text rule `Bash(shellcheck *)`, and a
-  reader of the literal fast path).
+  line, one file of the worktree, no other option) and `shellcheck <files>` (text rule
+  `Bash(shellcheck *)`, and a reader of the literal fast path).
+- **`source <file>` / `. <file>`** follow the `bash <file>` rule (plain line, a file of the
+  worktree; text rules `Bash(source *)`, `Bash(. *)`).
 - Repo tooling (cargo, make, just, npm, pnpm, node, shells, `mise`, `nix`) keeps the
   plain-line rule; git global options, `git rebase|fetch|merge` and every other form stay
   with the text rules.

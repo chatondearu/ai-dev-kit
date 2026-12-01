@@ -219,6 +219,7 @@ function toolReason(w, cwd, wrapped = false) {
 // these argvs. Null for any other line.
 function literalCommands(t) {
   const cmds = [[]];
+  const OP = /&&|\|\||[;|]/y;
   let word = null;
   const end = () => {
     if (word !== null) cmds.at(-1).push(word);
@@ -226,7 +227,8 @@ function literalCommands(t) {
   };
   for (let i = 0; i < t.length;) {
     const c = t[i];
-    const op = /^(&&|\|\||[;|])/.exec(t.slice(i))?.[0];
+    OP.lastIndex = i;
+    const op = OP.exec(t)?.[0];
     if (c === ' ' || op) {
       end();
       if (op && !cmds.at(-1).length) return null;

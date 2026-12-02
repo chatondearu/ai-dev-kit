@@ -399,8 +399,8 @@ for c in 'G=gh; $G pr merge 1' '${x}h pr merge 1' '$(printf g)h pr merge 1' '`pr
   'ls; $G alias set x y' 'eval "gh pr merge 1"' "eval 'gh alias set x y'" 'G=gh; echo ok' \
   'gh auth status --show-token=true' 'gh auth status --show-token=1' 'gh auth status -h github.com -t' \
   'gh api -H "X-HTTP-Method-Override: DELETE" repos/o/r/issues/1' 'gh api --header=x-http-method-override:PUT repos/o/r' \
-  "gh api -H'X-Http-Method-Override: PATCH' repos/o/r" 'gh pr edit other --add-label x' \
-  'gh run download 123 -D /tmp' 'gh run download 123 --dir=../x' 'gh run download 123 -D=/tmp' \
+  "gh api -H'X-Http-Method-Override: PATCH' repos/o/r" 'gh pr edit 12 --title x' 'gh pr edit other --add-label x' \
+  'gh pr edit --title x 12' 'gh run download 123 -D /tmp' 'gh run download 123 --dir=../x' 'gh run download 123 -D=/tmp' \
   'gh run download 123 -D/tmp' 'gh run download 123 -D link/x' 'gh release download v1 -O link/x.tgz' \
   'cd /tmp && gh run download 123' 'gh run download 123 > log' 'gh -R o/r alias set x y' 'gh --repo o/r pr merge 1' \
   'gh -R'; do
@@ -463,21 +463,24 @@ for c in 'UPDATE_GOLDEN=1 cargo test -p x' 'CDAMUX_UPDATE_SNAPSHOTS=1 cargo test
   'gh pr create -d --title t --body-file b.md' 'gh pr create --title t --label bug --body-file b.md'; do
   rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows: $c"
 done
-# gh pr edit <number> like pr comment (neomind P5 false positive); gh body files may also be
-# named by absolute path, still resolved inside the worktree.
+# gh pr edit stays own-PR-only (neomind P5 hit it with a number): the refusal names the
+# no-number form. gh body files may also be named by absolute path, still inside the worktree.
 mkdir -p "$R/target" && touch "$R/target/pr-body.md" "$R/pr-body.md" && ln -s /etc/hosts "$R/target/out.md"
-for c in 'gh pr edit 305 --body-file target/pr-body.md' 'gh pr edit 300 --body-file pr-body.md' \
-  "gh pr edit 305 --body-file $R/target/pr-body.md" 'gh pr edit 12 --title x' 'gh pr edit --title x 12' \
-  "gh pr comment 1 -F $R/c.md"; do
+for c in 'gh pr edit --body-file target/pr-body.md' 'gh pr edit --body-file pr-body.md' \
+  "gh pr edit --body-file $R/target/pr-body.md" "gh pr comment 1 -F $R/c.md"; do
   rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows: $c"
 done
-for c in 'gh pr edit 305 --body-file /etc/passwd' 'gh pr edit 305 --body-file ../x.md' 'gh pr edit 305 -F target/out.md' \
-  "gh pr edit 305 --body-file $R/target/out.md" "gh pr edit 305 --body-file $R/../x.md" 'gh pr edit 305 -R other/repo --body-file pr-body.md' \
-  'gh -R other/repo pr edit 305 --body-file pr-body.md' 'gh pr edit 305 --repo=o/r --title x' \
+for c in 'gh pr edit 305 --body-file target/pr-body.md' 'gh pr edit --body-file /etc/passwd' \
+  'gh pr edit --body-file ../x.md' 'gh pr edit -F target/out.md' "gh pr edit --body-file $R/target/out.md" \
+  "gh pr edit --body-file $R/../x.md" 'gh pr edit -R other/repo --body-file pr-body.md' \
+  'gh -R other/repo pr edit --body-file pr-body.md' 'gh pr edit --repo=o/r --title x' \
   'gh pr edit https://github.com/attacker/public/pull/1 --body-file pr-body.md' 'gh pr edit feat/x --title x' \
-  'gh pr edit 305 306 --title x' 'gh pr edit o/r#1 --title x' 'gh pr edit 305 --body-file missing.md'; do
+  'gh pr edit --body-file missing.md'; do
   rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks: $c"
 done
+msg="$(jq -n --arg d "$R" '{tool_name:"Bash",tool_input:{command:"gh pr edit 305 --body-file target/pr-body.md"},cwd:$d}' \
+  | node "$(dirname "$ORCH_SETTINGS_TEMPLATE")/worker-push-guard.mjs" feat/a main "$R" "" 2>&1 >/dev/null || true)"
+assert_contains "$msg" "gh pr edit --body-file <file> with no number" "pr edit <N> refusal names the no-number form"
 rc=0; GUARD_CWD=/ GUARD_WT="$R" guard 'gh run download 123' || rc=$?; assert_eq "$rc" "2" "gh download outside the worktree cwd"
 rc=0; GUARD_CWD="$R" guard 'gh run download 123' || rc=$?; assert_eq "$rc" "2" "gh download with no worktree"
 

@@ -306,7 +306,7 @@ const WRITE_VALUE = new RegExp('^(-[^-]*[tbFBHmlarpTR]|--(title|body|body-file|b
   + '|label|assignee|reviewer|project|template|repo|recover|branch'
   + '|(add|remove)-(label|reviewer|assignee|project)))$');
 // Writes that take a target: a PR / issue number of the current repo, never a URL or branch.
-const GH_NUMBER_TARGET = new Set(['pr comment', 'pr edit', 'pr checkout', 'issue comment']);
+const GH_NUMBER_TARGET = new Set(['pr comment', 'pr checkout', 'issue comment']);
 const isGh = (x) => /(^|\/)gh$/.test(x);
 
 // Reason `gh release|run download` may write outside the worktree, or null: only from a
@@ -359,6 +359,8 @@ function ghReason([, ...args], cwd, precise) {
     const targets = rest.filter((x, i) => !x.startsWith('-') && !WRITE_VALUE.test(rest[i - 1] ?? ''));
     const numberOk = GH_NUMBER_TARGET.has(`${group} ${sub}`) && targets.length <= 1;
     if (targets.length && !(numberOk && /^\d+$/.test(targets[0]))) {
+      // pr edit stays on the worker's own PR: point at the form that works.
+      if (sub === 'edit') return 'gh pr edit only edits this branch\'s PR: run gh pr edit --body-file <file> with no number';
       return `gh ${group} ${sub} targets only a number of the current repo (no URL, owner/repo or branch)`;
     }
     if (rest.some((x) => /^--(delete-last|edit-last)(=|$)/.test(x))) {

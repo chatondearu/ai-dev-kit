@@ -134,9 +134,10 @@ const TOOL_FORM = 'run repo tooling as one plain line, no pipe/redirect/$/quotes
 
 const inRoot = (real) => Boolean(root) && (real === root || real.startsWith(root + sep));
 
-// Reason `p` is not a file inside the worktree (relative, symlinks resolved, no `..`).
-function pathReason(p, cwd) {
-  if (!p || p.startsWith('-') || p.startsWith('/')) {
+// Reason `p` is not a file inside the worktree (relative unless `abs`, symlinks resolved,
+// no `..`).
+function pathReason(p, cwd, abs = false) {
+  if (!p || p.startsWith('-') || (p.startsWith('/') && !abs)) {
     return `name a file of the worktree by relative path: ${p}`;
   }
   if (p.split('/').includes('..')) return `path ${p} contains ..`;
@@ -305,7 +306,7 @@ const WRITE_VALUE = new RegExp('^(-[^-]*[tbFBHmlarpTR]|--(title|body|body-file|b
   + '|label|assignee|reviewer|project|template|repo|recover|branch'
   + '|(add|remove)-(label|reviewer|assignee|project)))$');
 // Writes that take a target: a PR / issue number of the current repo, never a URL or branch.
-const GH_NUMBER_TARGET = new Set(['pr comment', 'pr checkout', 'issue comment']);
+const GH_NUMBER_TARGET = new Set(['pr comment', 'pr edit', 'pr checkout', 'issue comment']);
 const isGh = (x) => /(^|\/)gh$/.test(x);
 
 // Reason `gh release|run download` may write outside the worktree, or null: only from a
@@ -363,7 +364,7 @@ function ghReason([, ...args], cwd, precise) {
     if (rest.some((x) => /^--(delete-last|edit-last)(=|$)/.test(x))) {
       return 'gh comment --delete-last / --edit-last are not allowed';
     }
-    const f = ghBodyFiles(rest).map((p) => pathReason(p, cwd)).find(Boolean);
+    const f = ghBodyFiles(rest).map((p) => pathReason(p, cwd, true)).find(Boolean);
     if (f) return `gh ${group} ${sub} posts only files of the worktree: ${f}`;
   }
   if (group === 'auth' && rest.some((x) => /^--show-token(=|$)|^-[^-]*t/.test(x))) {

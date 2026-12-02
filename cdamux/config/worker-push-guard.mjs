@@ -301,12 +301,25 @@ function ghBodyFiles(rest) {
     return m ? [(m[1] ?? '').replace(/^=/, '') || rest[i + 1] || ''] : [];
   });
 }
-// gh write flags whose next word is their value (also last in a short cluster), not a target.
-const WRITE_VALUE = new RegExp('^(-[^-]*[tbFBHmlarpTR]|--(title|body|body-file|base|head|milestone'
-  + '|label|assignee|reviewer|project|template|repo|recover|branch'
+// gh write flags whose next word is their value, not a target. In a short cluster the first
+// value letter takes the rest of the word (`-tF` = title "F"), so only a cluster whose sole
+// value letter is the last one takes the next word.
+const WRITE_VALUE = new RegExp('^(-[^-tbFBHmlarpTR]*[tbFBHmlarpTR]'
+  + '|--(title|body|body-file|base|head|milestone|label|assignee|reviewer|project|template|repo|recover|branch'
   + '|(add|remove)-(label|reviewer|assignee|project)))$');
 // Writes that take a target: a PR / issue number of the current repo, never a URL or branch.
 const GH_NUMBER_TARGET = new Set(['pr comment', 'pr checkout', 'issue comment']);
+// Positional words of a gh write, read left to right like pflag: a value flag takes the next
+// word whatever it is (`--title -t 305` targets 305), and every word after `--` is positional.
+function ghTargets(rest) {
+  const targets = [];
+  for (let i = 0; i < rest.length; i += 1) {
+    if (rest[i] === '--') return [...targets, ...rest.slice(i + 1)];
+    if (WRITE_VALUE.test(rest[i])) i += 1;
+    else if (!rest[i].startsWith('-')) targets.push(rest[i]);
+  }
+  return targets;
+}
 const isGh = (x) => /(^|\/)gh$/.test(x);
 
 // Reason `gh release|run download` may write outside the worktree, or null: only from a
@@ -356,7 +369,7 @@ function ghReason([, ...args], cwd, precise) {
     if (a.length < args.length || rest.some((x) => /^(-[^-]*R|--repo)/.test(x))) {
       return `gh ${group} ${sub} only on the worktree's own repo (no -R/--repo)`;
     }
-    const targets = rest.filter((x, i) => !x.startsWith('-') && !WRITE_VALUE.test(rest[i - 1] ?? ''));
+    const targets = ghTargets(rest);
     const numberOk = GH_NUMBER_TARGET.has(`${group} ${sub}`) && targets.length <= 1;
     if (targets.length && !(numberOk && /^\d+$/.test(targets[0]))) {
       // pr edit stays on the worker's own PR: point at the form that works.

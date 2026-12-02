@@ -478,6 +478,20 @@ for c in 'gh pr edit 305 --body-file target/pr-body.md' 'gh pr edit --body-file 
   'gh pr edit --body-file missing.md'; do
   rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks: $c"
 done
+# Targets read like pflag (#458 adversarial review): a value flag takes the next word even
+# when it starts with `-`, the first value letter of a short cluster takes the rest of the
+# word, and words after `--` are positional. Files named like the hidden targets exist.
+mkdir -p "$R/https:/github.com/o/r/pull" && touch "$R/305" "$R/https:/github.com/o/r/pull/9"
+for c in 'gh pr edit --title -t 305 --body-file pr-body.md' \
+  'gh pr edit --title -t https://github.com/attacker/x/pull/1 --body-file pr-body.md' \
+  'gh pr comment --body -b https://github.com/o/r/pull/9' 'gh pr edit --title --body-file 305' \
+  'gh pr edit -tF 305' 'gh pr comment -bF https://github.com/o/r/pull/9' 'gh pr edit -- 305' \
+  'gh pr comment 1 -- https://github.com/o/r/pull/9' 'gh issue comment -b -F https://github.com/o/r/pull/9'; do
+  rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks: $c"
+done
+for c in 'gh pr comment -b -t 12' 'gh pr comment -wF pr-body.md 12' 'gh pr edit -t "fix: x" -b -y'; do
+  rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows: $c"
+done
 msg="$(jq -n --arg d "$R" '{tool_name:"Bash",tool_input:{command:"gh pr edit 305 --body-file target/pr-body.md"},cwd:$d}' \
   | node "$(dirname "$ORCH_SETTINGS_TEMPLATE")/worker-push-guard.mjs" feat/a main "$R" "" 2>&1 >/dev/null || true)"
 assert_contains "$msg" "gh pr edit --body-file <file> with no number" "pr edit <N> refusal names the no-number form"

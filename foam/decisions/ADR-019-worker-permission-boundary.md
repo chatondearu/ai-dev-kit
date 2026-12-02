@@ -292,7 +292,9 @@ parentheses in its text.
   cluster such as `-dR`), target at most a number of the current repo (`pr comment|checkout`,
   `issue comment`; no URL, `owner/repo`, branch or second target; `pr edit` and the creates
   take none, so a worker cannot rewrite another PR — the `pr edit <N>` refusal names `gh pr
-  edit --body-file <file>`), and every
+  edit --body-file <file>`; targets are read left to right like pflag: a value flag takes
+  the next word even when it starts with `-`, the first value letter of a short cluster takes
+  the rest of the word, every word after `--` is positional), and every
   `--body-file`, `-F` (any short cluster) or `--recover` names a file of the worktree
   (relative or absolute, symlinks resolved, no `..`; `-` for stdin is refused): no
   exfiltration through a body file. `--delete-last` / `--edit-last` are refused.

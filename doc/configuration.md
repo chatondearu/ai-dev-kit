@@ -191,7 +191,7 @@ words (no `$`, redirect or substitution; `;` `&&` `||` `|` allowed) — `grep`, 
 create|view|checks|diff|list`, `cdamux msg` — are judged by their command, not by words
 such as "merge" or "node" in their arguments (ADR-019 amendment 2026-12-01). `gh` is an
 allowlist (optional `-R/--repo` first): `pr view|create|checks|list|diff|status|comment|
-checkout`, `pr edit` of the current branch's PR, `issue view|list|comment|create`, `repo
+checkout|edit` (writes target at most a PR number), `issue view|list|comment|create`, `repo
 view`, `release view|list|download`, `run view|list|watch|download` (downloads only into
 the worktree), `auth status`, `search`, `help`, `version`, read-only `api` (GET, no method
 override); gh writes post only body files of the worktree, on its own repo. Aliases,

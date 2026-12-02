@@ -254,8 +254,7 @@ parentheses in its text.
   write files anywhere.
 - **gh is an allowlist** (re-review of #457: `gh alias import` mapped `up` to `release
   upload`, and `!` aliases run a shell), after an optional global `-R`/`--repo`: `gh pr
-  view|create|checks|list|diff|status|comment|checkout`, `gh pr edit` with no PR argument
-  (the current branch's PR, i.e. the worker's own), `gh issue view|list|comment|create`
+  view|create|checks|list|diff|status|comment|checkout|edit`, `gh issue view|list|comment|create`
   (writes: see below; a `pr checkout` does not widen the own-branch push rule), `gh
   repo view`, `gh release view|list|download`, `gh run view|list|watch|download`, `gh auth
   status` (no `--show-token[=…]`, no `-t` in a short cluster), `gh search|help|version|
@@ -289,12 +288,13 @@ parentheses in its text.
   worker writes and runs through the repo's tooling.
 - **gh writes** (`pr create|comment|edit|checkout`, `issue create|comment`) run only from a
   literal fast-path line, on the worktree's own repo (no `-R`/`--repo`, also inside a short
-  cluster such as `-dR`), target at most a number of the current repo (`pr comment|checkout`,
-  `issue comment`; no URL, `owner/repo`, branch or second target; `pr edit` and the creates
-  take none), and every
+  cluster such as `-dR`), target at most a number of the current repo (`pr
+  comment|edit|checkout`, `issue comment`; no URL, `owner/repo`, branch or second target; the
+  creates take none — `pr edit <N>` since 2026-12-02: workers edit their PR description by
+  number after review, the same reach as `pr comment <N>`), and every
   `--body-file`, `-F` (any short cluster) or `--recover` names a file of the worktree
-  (relative, symlinks resolved; `-` for stdin is refused): no exfiltration through a body
-  file. `--delete-last` / `--edit-last` are refused.
+  (relative or absolute, symlinks resolved, no `..`; `-` for stdin is refused): no
+  exfiltration through a body file. `--delete-last` / `--edit-last` are refused.
 - **Read-only syntax checks**: `bash -n <file>` / `sh -n <file>` (parse, run nothing; plain
   line, one file of the worktree, no other option) and `shellcheck <files>` (text rule
   `Bash(shellcheck *)`, and a reader of the literal fast path).

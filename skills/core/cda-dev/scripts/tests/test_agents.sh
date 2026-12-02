@@ -489,6 +489,22 @@ for c in 'gh pr edit --title -t 305 --body-file pr-body.md' \
   'gh pr comment 1 -- https://github.com/o/r/pull/9' 'gh issue comment -b -F https://github.com/o/r/pull/9'; do
   rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks: $c"
 done
+# #458 re-review (gh 2.104 flag tables): known flags only, --attach files stay in the worktree,
+# pr checkout --worktree and other unknown flags are refused.
+for c in 'gh pr edit --attach -t 305 --body-file pr-body.md' \
+  'gh pr comment --attach -b https://github.com/attacker/x/pull/1 --body-file pr-body.md' \
+  'gh pr edit --attach=/etc/hosts' "gh pr edit --attach '/etc/hosts#alt'" 'gh pr edit --attach target/out.md' \
+  "gh issue comment 1 --attach 'pr-body.md#a#b'" 'gh pr checkout 12 --worktree=/tmp/evil' \
+  'gh pr checkout 12 --worktree /tmp/evil' 'gh issue create --title t --parent https://github.com/o/r/issues/1' \
+  'gh issue create --title t --blocked-by 1' 'gh pr create -T /etc/passwd --title t' 'gh pr comment 1 -wq' \
+  'gh pr comment 1 --yes' 'gh pr edit --unknown x'; do
+  rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks: $c"
+done
+for c in "gh pr edit --attach 'target/pr-body.md#Login error'" "gh pr comment 12 --attach $R/pr-body.md" \
+  'gh pr create -d=false --title t --body-file b.md' 'gh pr edit --remove-milestone' 'gh pr checkout 12 --detach' \
+  'gh issue create --title t --type Bug -l bug --body-file b.md' 'gh pr create --help'; do
+  rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows: $c"
+done
 for c in 'gh pr comment -b -t 12' 'gh pr comment -wF pr-body.md 12' 'gh pr edit -t "fix: x" -b -y'; do
   rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows: $c"
 done

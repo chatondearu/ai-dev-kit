@@ -521,6 +521,22 @@ done
 for c in 'gh pr comment 12 --body x' 'gh pr create --title t --body x' 'gh pr edit --body-file /etc/hosts'; do
   rc=0; GUARD_CWD=/ GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "gh write outside the worktree cwd: $c"
 done
+# #458 4th review: remote subcommands after options, branch.<b>.remote|pushRemote, and gh
+# writes only from the worktree's own repo (not a bare repo, .git file or nested repo in it).
+for c in 'git remote -v set-url origin https://github.com/x/y' 'git remote --verbose add evil https://github.com/a/b' \
+  'git config branch.feat/a.remote evil' 'git config branch.main.pushRemote evil' \
+  'git config --local Branch.x.PushRemote y'; do
+  rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks: $c"
+done
+O2="$(mktemp -d)"; git -C "$O2" init -q
+git init -q --bare "$R/evil" && git init -q "$R/nested" && mkdir -p "$R/sub2"
+printf 'gitdir: %s/.git\n' "$O2" >"$R/sub2/.git"
+for d in evil sub2 nested; do
+  rc=0; GUARD_CWD="$R/$d" GUARD_WT="$R" guard 'gh pr comment 1 --body hi' || rc=$?
+  assert_eq "$rc" "2" "gh write from a foreign repo inside the worktree: $d"
+done
+rc=0; GUARD_CWD="$R/target" GUARD_WT="$R" guard 'gh pr comment 12 --body x' || rc=$?
+assert_eq "$rc" "0" "gh write from a subdirectory of the worktree"
 for c in "gh pr comment 12 --attach 'secret#Alt text'" 'git remote -v' 'git remote get-url origin'; do
   rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows: $c"
 done

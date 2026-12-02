@@ -290,13 +290,18 @@ parentheses in its text.
   checked-out branch: after `gh pr checkout <N>` (or a git checkout of another branch) it
   edits PR N, so "own PR only" is not a real boundary. Remote rewrites are refused (below),
   but other git state gh reads (`branch.<b>.merge`, `branch.<b>.remote`) still picks which
-  PR of the own repo `gh pr edit` reaches.
-- **Remotes are fixed**: `git remote add|set-url|rename|remove|rm|set-head|set-branches` and
-  any `git config` line naming `remote.*` or `url.*` (any case; `remote.origin.gh-resolved`,
-  `url.*.insteadOf`) are refused, read or write: a rewritten remote would aim own-repo gh
-  writes and `git push origin` at another repo. `git remote -v|get-url|show` stay.
+  PR of the own repo `gh pr edit` reaches. And the hook judges Bash only: a worker editing
+  `.git/config` (or the worktree's `.git` file) with its file-writing tools can still rewrite
+  remotes or the git dir; branch protection and review remain the guard there.
+- **Remotes are fixed**: `git remote … add|set-url|rename|remove|rm|set-head|set-branches`
+  (also after options such as `-v`) and any `git config` line naming `remote.*`, `url.*` or
+  `branch.*.remote|pushRemote` (any case; `remote.origin.gh-resolved`, `url.*.insteadOf`)
+  are refused, read or write: a rewritten remote would aim own-repo gh writes and `git push
+  origin` at another repo. `git remote -v|get-url|show` stay.
 - **gh writes** (`pr create|comment|edit|checkout`, `issue create|comment`) run only from a
-  literal fast-path line whose cwd resolves inside the worktree, on the worktree's own repo
+  literal fast-path line whose cwd is in the worktree's own repo (from cwd, `git rev-parse
+  --show-toplevel` and `--absolute-git-dir` resolve to the worktree root and its git dir, so
+  a bare repo, `.git` file or nested repo written inside it is refused), on that repo
   (no `-R`/`--repo`, also inside a short cluster such as `-dR`), with **known flags only** (a
   per-subcommand table from gh 2.104 help, value vs boolean; any other flag is refused, e.g.
   `pr checkout --worktree|-f|--force`, `issue

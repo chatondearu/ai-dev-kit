@@ -397,6 +397,23 @@ function downloadReason(rest, cwd, precise) {
   return bad ? 'gh … download writes only inside the worktree' : null;
 }
 
+// gh resolves its repo from the git repo around cwd: a bare repo or a `.git` file the worker
+// writes inside the worktree would aim gh writes elsewhere. True only when, from cwd, both
+// the top level and the git dir are the worktree's own (realpaths; false when git fails).
+function ownRepo(cwd) {
+  const real = (dir, flag) => {
+    const { status, out } = gitRun(dir, 'rev-parse', flag);
+    try {
+      return status === 0 && out ? realpathSync(out) : '';
+    } catch {
+      return '';
+    }
+  };
+  const top = real(cwd, '--show-toplevel');
+  const gitDir = real(cwd, '--absolute-git-dir');
+  return Boolean(root) && top === root && gitDir !== '' && gitDir === real(root, '--absolute-git-dir');
+}
+
 // Reason the `gh …` argv is refused, or null. `precise`: the line is literal fast-path
 // commands only, so the argv is exactly what runs.
 function ghReason([, ...args], cwd, precise) {
@@ -414,13 +431,7 @@ function ghReason([, ...args], cwd, precise) {
   const table = GH_WRITE_FLAGS[`${group} ${sub}`];
   if (table) {
     if (!precise) return `gh ${group} ${sub} runs only as a literal line (no $, redirect or cd)`;
-    let real = '';
-    try {
-      real = realpathSync(cwd);
-    } catch {
-      real = '';
-    }
-    if (!inRoot(real)) return `gh ${group} ${sub} runs only from inside the worktree`;
+    if (!ownRepo(cwd)) return `gh ${group} ${sub} runs only from inside the worktree's own repo`;
     if (a.length < args.length || rest.some((x) => /^(-[^-]*R|--repo)/.test(x))) {
       return `gh ${group} ${sub} only on the worktree's own repo (no -R/--repo)`;
     }
@@ -512,10 +523,12 @@ function reason(cmd, cwd) {
   if (git && /alias\.|--config-env|include\.?path|includeif/i.test(flat)) {
     return 'git aliases, --config-env and config includes are not allowed';
   }
-  // A rewritten remote aims own-repo gh writes and `git push origin` at another repo.
-  if (git && (/\bremote\s+(add|set-url|rename|remove|rm|set-head|set-branches)\b/.test(flat)
-    || /\bconfig\b.*\b(remote|url)\./i.test(flat))) {
-    return 'git remote add|set-url|rename|remove and git config remote.* / url.* are not allowed';
+  // A rewritten remote aims own-repo gh writes and `git push origin` at another repo (the
+  // subcommand may follow options: `git remote -v set-url …`).
+  if (git && (/\bremote\b[^;&|\n]*\b(add|set-url|rename|remove|rm|set-head|set-branches)\b/.test(flat)
+    || /\bconfig\b.*\b(remote\.|url\.|branch\.\S*\.(remote|pushremote)\b)/i.test(flat))) {
+    return 'git remote add|set-url|rename|remove and git config remote.* / url.* / '
+      + 'branch.*.remote|pushRemote are not allowed';
   }
   if (/push|send-pack|receive-pack/i.test(flat)) return pushReason(t, cwd);
   const cmds = literalCommands(t);

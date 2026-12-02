@@ -291,34 +291,77 @@ const GH_ALLOW = new Set(['pr view', 'pr create', 'pr checks', 'pr list', 'pr di
   'run list', 'run watch', 'run download', 'auth status']);
 const GH_FREE = ['search', 'help', 'version', '--version'];
 // Writes: only from a literal fast-path line, on the worktree's own repo (no -R/--repo), with
-// body / recover files of the worktree (no exfiltration through --body-file).
-const GH_WRITE = new Set(['pr create', 'pr comment', 'pr edit', 'pr checkout', 'issue comment',
-  'issue create']);
-// Files a gh write reads into what it posts: --body-file / --recover, and -F in any cluster.
-function ghBodyFiles(rest) {
-  return rest.flatMap((x, i) => {
-    const m = /^--(?:body-file|recover)(?:=(.*))?$/.exec(x) ?? /^-[^-]*?F(.*)$/.exec(x);
-    return m ? [(m[1] ?? '').replace(/^=/, '') || rest[i + 1] || ''] : [];
-  });
-}
-// gh write flags whose next word is their value, not a target. In a short cluster the first
-// value letter takes the rest of the word (`-tF` = title "F"), so only a cluster whose sole
-// value letter is the last one takes the next word.
-const WRITE_VALUE = new RegExp('^(-[^-tbFBHmlarpTR]*[tbFBHmlarpTR]'
-  + '|--(title|body|body-file|base|head|milestone|label|assignee|reviewer|project|template|repo|recover|branch'
-  + '|(add|remove)-(label|reviewer|assignee|project)))$');
+// known flags only and files of the worktree (no exfiltration through --body-file / --attach).
+// Flags per write, from gh 2.104 help, `[<short>:]<long>:<kind>`: v takes a value, f a file it
+// posts, a an --attach `<file>[#alt]`, b a boolean. Any other flag is refused (fail closed:
+// --worktree, --parent, --blocked-by, --delete-last, pr create --template …).
+const flagTable = (spec) => Object.fromEntries(`${spec} help:b`.split(' ').flatMap((f) => {
+  const names = f.split(':');
+  const kind = names.pop();
+  return names.map((n) => [n.length === 1 ? `-${n}` : `--${n}`, kind]);
+}));
+const COMMENT_FLAGS = flagTable('attach:a b:body:v F:body-file:f e:editor:b w:web:b');
+const GH_WRITE_FLAGS = {
+  'pr create': flagTable('a:assignee:v attach:a B:base:v b:body:v F:body-file:f d:draft:b dry-run:b '
+    + 'e:editor:b f:fill:b fill-first:b fill-verbose:b H:head:v l:label:v m:milestone:v '
+    + 'no-maintainer-edit:b p:project:v recover:f r:reviewer:v t:title:v w:web:b'),
+  'pr comment': COMMENT_FLAGS,
+  'pr edit': flagTable('add-assignee:v add-label:v add-project:v add-reviewer:v attach:a B:base:v '
+    + 'b:body:v F:body-file:f m:milestone:v remove-assignee:v remove-label:v remove-milestone:b '
+    + 'remove-project:v remove-reviewer:v t:title:v'),
+  'pr checkout': flagTable('b:branch:v detach:b f:force:b recurse-submodules:b'),
+  'issue comment': COMMENT_FLAGS,
+  'issue create': flagTable('a:assignee:v attach:a b:body:v F:body-file:f e:editor:b l:label:v '
+    + 'm:milestone:v p:project:v recover:f T:template:v t:title:v type:v w:web:b'),
+};
 // Writes that take a target: a PR / issue number of the current repo, never a URL or branch.
 const GH_NUMBER_TARGET = new Set(['pr comment', 'pr checkout', 'issue comment']);
-// Positional words of a gh write, read left to right like pflag: a value flag takes the next
-// word whatever it is (`--title -t 305` targets 305), and every word after `--` is positional.
-function ghTargets(rest) {
-  const targets = [];
+// A gh write argv read like pflag: its targets, the files it posts, and `bad`, the first flag
+// outside `table`. A value flag takes the next word whatever it is (`--title -t 305` targets
+// 305); in a short cluster the first value letter (or `=`) takes the rest of the word (`-tF`
+// is title "F"); words after `--` are positional.
+function ghWriteArgs(rest, table) {
+  const out = { targets: [], files: [], bad: null };
   for (let i = 0; i < rest.length; i += 1) {
-    if (rest[i] === '--') return [...targets, ...rest.slice(i + 1)];
-    if (WRITE_VALUE.test(rest[i])) i += 1;
-    else if (!rest[i].startsWith('-')) targets.push(rest[i]);
+    const x = rest[i];
+    if (x === '--') {
+      out.targets.push(...rest.slice(i + 1));
+      break;
+    }
+    if (x === '-' || !x.startsWith('-')) {
+      out.targets.push(x);
+      continue;
+    }
+    const flags = []; // [flag, inline value?]
+    if (x.startsWith('--')) {
+      const eq = x.indexOf('=');
+      flags.push(eq < 0 ? [x] : [x.slice(0, eq), x.slice(eq + 1)]);
+    } else {
+      for (let j = 1; j < x.length; j += 1) {
+        const f = `-${x[j]}`;
+        const tail = x.slice(j + 1);
+        if (table[f] === 'b' && !tail.startsWith('=')) {
+          flags.push([f]);
+        } else {
+          flags.push([f, tail ? tail.replace(/^=/, '') : undefined]);
+          break;
+        }
+      }
+    }
+    for (const [f, inline] of flags) {
+      const kind = table[f];
+      if (!kind) {
+        out.bad = f;
+        return out;
+      }
+      if (kind === 'b') continue;
+      const v = inline ?? rest[++i] ?? '';
+      // --attach '<file>#<alt>': one `#` at most, so the file part is unambiguous.
+      if (kind === 'a') out.files.push(v.split('#').length > 2 ? '' : v.split('#')[0]);
+      if (kind === 'f') out.files.push(v);
+    }
   }
-  return targets;
+  return out;
 }
 const isGh = (x) => /(^|\/)gh$/.test(x);
 
@@ -364,22 +407,21 @@ function ghReason([, ...args], cwd, precise) {
     return `gh ${group} ${sub} is not allowed: gh ${[...GH_ALLOW].join(' | ')} | ${GH_FREE.join(' | ')} | api (GET)`;
   }
   if (sub === 'download') return downloadReason(rest, cwd, precise);
-  if (GH_WRITE.has(`${group} ${sub}`)) {
+  const table = GH_WRITE_FLAGS[`${group} ${sub}`];
+  if (table) {
     if (!precise) return `gh ${group} ${sub} runs only as a literal line (no $, redirect or cd)`;
     if (a.length < args.length || rest.some((x) => /^(-[^-]*R|--repo)/.test(x))) {
       return `gh ${group} ${sub} only on the worktree's own repo (no -R/--repo)`;
     }
-    const targets = ghTargets(rest);
+    const { targets, files, bad } = ghWriteArgs(rest, table);
+    if (bad) return `gh ${group} ${sub} ${bad} is not allowed: ${Object.keys(table).join(' ')}`;
     const numberOk = GH_NUMBER_TARGET.has(`${group} ${sub}`) && targets.length <= 1;
     if (targets.length && !(numberOk && /^\d+$/.test(targets[0]))) {
       // pr edit stays on the worker's own PR: point at the form that works.
       if (sub === 'edit') return 'gh pr edit only edits this branch\'s PR: run gh pr edit --body-file <file> with no number';
       return `gh ${group} ${sub} targets only a number of the current repo (no URL, owner/repo or branch)`;
     }
-    if (rest.some((x) => /^--(delete-last|edit-last)(=|$)/.test(x))) {
-      return 'gh comment --delete-last / --edit-last are not allowed';
-    }
-    const f = ghBodyFiles(rest).map((p) => pathReason(p, cwd, true)).find(Boolean);
+    const f = files.map((p) => pathReason(p, cwd, true)).find(Boolean);
     if (f) return `gh ${group} ${sub} posts only files of the worktree: ${f}`;
   }
   if (group === 'auth' && rest.some((x) => /^--show-token(=|$)|^-[^-]*t/.test(x))) {

@@ -194,7 +194,8 @@ allowlist (optional `-R/--repo` first): `pr view|create|checks|list|diff|status|
 checkout`, `pr edit` of the current branch's PR, `issue view|list|comment|create`, `repo
 view`, `release view|list|download`, `run view|list|watch|download` (downloads only into
 the worktree), `auth status`, `search`, `help`, `version`, read-only `api` (GET, no method
-override); gh writes post only body files of the worktree, on its own repo. Aliases,
+override); gh writes take known flags only and post only files of the worktree, on its own
+repo. Aliases,
 extensions and every other subcommand are refused, as are `$`/backticks outside the
 literal read lines, wrappers (`env`, `eval`, `xargs`, `timeout`, `nohup`, `sudo`, …),
 `VAR=` prefixes other than `UPDATE_GOLDEN` / `CDAMUX_UPDATE_SNAPSHOTS`, `cargo --config|-Z`,

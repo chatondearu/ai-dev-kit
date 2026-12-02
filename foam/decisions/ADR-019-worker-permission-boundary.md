@@ -286,18 +286,22 @@ parentheses in its text.
 - **Residual** (not modeled by the guard; branch protection and the allowlist remain):
   globs outside git lines, interpreters running a script file the worker wrote (`python
   x.py`), a worktree `.cargo/config.toml` or `build.rs` setting a runner, and any code the
-  worker writes and runs through the repo's tooling.
+  worker writes and runs through the repo's tooling. Also `gh pr edit` acts on the PR of the
+  checked-out branch: after `gh pr checkout <N>` (or a git checkout of another branch) it
+  edits PR N, so "own PR only" is not a real boundary.
 - **gh writes** (`pr create|comment|edit|checkout`, `issue create|comment`) run only from a
   literal fast-path line, on the worktree's own repo (no `-R`/`--repo`, also inside a short
-  cluster such as `-dR`), target at most a number of the current repo (`pr comment|checkout`,
+  cluster such as `-dR`), with **known flags only** (a per-subcommand table from gh 2.104
+  help, value vs boolean; any other flag is refused, e.g. `pr checkout --worktree`, `issue
+  create --parent|--blocked-by|--blocking`, `pr create --template`, `--delete-last`,
+  `--edit-last`). They target at most a number of the current repo (`pr comment|checkout`,
   `issue comment`; no URL, `owner/repo`, branch or second target; `pr edit` and the creates
-  take none, so a worker cannot rewrite another PR — the `pr edit <N>` refusal names `gh pr
-  edit --body-file <file>`; targets are read left to right like pflag: a value flag takes
-  the next word even when it starts with `-`, the first value letter of a short cluster takes
-  the rest of the word, every word after `--` is positional), and every
-  `--body-file`, `-F` (any short cluster) or `--recover` names a file of the worktree
-  (relative or absolute, symlinks resolved, no `..`; `-` for stdin is refused): no
-  exfiltration through a body file. `--delete-last` / `--edit-last` are refused.
+  take none — the `pr edit <N>` refusal names `gh pr edit --body-file <file>`). The argv is
+  read left to right like pflag: a value flag takes the next word even when it starts with
+  `-`, the first value letter of a short cluster takes the rest of the word, every word after
+  `--` is positional. Every `--body-file`/`-F`, `--recover` and `--attach` (the part before
+  its one allowed `#`) names a file of the worktree (relative or absolute, symlinks resolved,
+  no `..`; `-` for stdin is refused): no exfiltration through a posted file.
 - **Read-only syntax checks**: `bash -n <file>` / `sh -n <file>` (parse, run nothing; plain
   line, one file of the worktree, no other option) and `shellcheck <files>` (text rule
   `Bash(shellcheck *)`, and a reader of the literal fast path).

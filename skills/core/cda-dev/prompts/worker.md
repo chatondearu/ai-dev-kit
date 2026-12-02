@@ -130,7 +130,9 @@ Do not invent product decisions. Do not merge yourself. Do not start another chi
   sha>]]] origin HEAD:refs/heads/<branch>` (`<branch>` = the branch you were spawned on).
   `git push`, `git push origin <branch>` and any other text that mentions a push (even
   inside a message) are refused: write such commit messages to a file and use
-  `git commit -F <file>`; PR bodies via `--body-file`.
+  `git commit -F <file>`; PR bodies via `--body-file`. To update your PR's body, run
+  `gh pr edit --body-file <file>` with no PR number (it edits this branch's PR; a number is
+  refused).
 - Prefer reporting `blocked` with reason `needs rebase onto {{DEFAULT_BRANCH}} / stack base`
   over leaving a dirty PR for the human to discover at merge time.
 

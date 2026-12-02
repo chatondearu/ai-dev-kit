@@ -459,7 +459,7 @@ for c in "cargo --config 'target.aarch64-apple-darwin.runner=[\"gh\",\"pr\",\"me
   rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks: $c"
 done
 for c in 'UPDATE_GOLDEN=1 cargo test -p x' 'CDAMUX_UPDATE_SNAPSHOTS=1 cargo test' 'cargo test --release' \
-  'gh pr comment 12 --body x' 'gh pr comment --body-file c.md 12' 'gh issue comment 3 -F c.md' 'gh pr checkout 12 --force' \
+  'gh pr comment 12 --body x' 'gh pr comment --body-file c.md 12' 'gh issue comment 3 -F c.md' 'gh pr checkout 12 --detach' \
   'gh pr create -d --title t --body-file b.md' 'gh pr create --title t --label bug --body-file b.md'; do
   rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows: $c"
 done
@@ -503,6 +503,25 @@ done
 for c in "gh pr edit --attach 'target/pr-body.md#Login error'" "gh pr comment 12 --attach $R/pr-body.md" \
   'gh pr create -d=false --title t --body-file b.md' 'gh pr edit --remove-milestone' 'gh pr checkout 12 --detach' \
   'gh issue create --title t --type Bug -l bug --body-file b.md' 'gh pr create --help'; do
+  rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows: $c"
+done
+# #458 3rd review: gh uploads the whole --attach value when it exists (`secret#` dir), remote
+# rewrites aim gh writes and pushes elsewhere, gh writes run from the worktree, no checkout -f.
+mkdir -p "$R/secret#" && touch "$R/secret"
+UP=../../../../../../../../../../../..
+for c in "gh pr comment 12 --attach 'secret#/$UP/etc/hosts'" "gh pr edit '--attach=secret#/$UP/etc/hosts'" \
+  'gh pr checkout 12 --force' 'gh pr checkout 12 -f' 'gh pr checkout -fb x 12' \
+  'git remote set-url origin https://github.com/attacker/x' 'git remote add evil https://github.com/a/b' \
+  'git remote rename origin old' 'git remote remove origin' 'git remote rm origin' \
+  'git remote set-url --add origin https://github.com/a/b' 'git config remote.origin.url https://github.com/a/b' \
+  'git config --local remote.origin.gh-resolved base' 'git config Remote.Origin.URL x' \
+  'git config url.https://github.com/attacker/.insteadOf https://github.com/chatondearu/'; do
+  rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks: $c"
+done
+for c in 'gh pr comment 12 --body x' 'gh pr create --title t --body x' 'gh pr edit --body-file /etc/hosts'; do
+  rc=0; GUARD_CWD=/ GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "gh write outside the worktree cwd: $c"
+done
+for c in "gh pr comment 12 --attach 'secret#Alt text'" 'git remote -v' 'git remote get-url origin'; do
   rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows: $c"
 done
 for c in 'gh pr comment -b -t 12' 'gh pr comment -wF pr-body.md 12' 'gh pr edit -t "fix: x" -b -y'; do

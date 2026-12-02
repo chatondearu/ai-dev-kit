@@ -309,7 +309,7 @@ const GH_WRITE_FLAGS = {
   'pr edit': flagTable('add-assignee:v add-label:v add-project:v add-reviewer:v attach:a B:base:v '
     + 'b:body:v F:body-file:f m:milestone:v remove-assignee:v remove-label:v remove-milestone:b '
     + 'remove-project:v remove-reviewer:v t:title:v'),
-  'pr checkout': flagTable('b:branch:v detach:b f:force:b recurse-submodules:b'),
+  'pr checkout': flagTable('b:branch:v detach:b recurse-submodules:b'),
   'issue comment': COMMENT_FLAGS,
   'issue create': flagTable('a:assignee:v attach:a b:body:v F:body-file:f e:editor:b l:label:v '
     + 'm:milestone:v p:project:v recover:f T:template:v t:title:v type:v w:web:b'),
@@ -321,7 +321,7 @@ const GH_NUMBER_TARGET = new Set(['pr comment', 'pr checkout', 'issue comment'])
 // 305); in a short cluster the first value letter (or `=`) takes the rest of the word (`-tF`
 // is title "F"); words after `--` are positional.
 function ghWriteArgs(rest, table) {
-  const out = { targets: [], files: [], bad: null };
+  const out = { targets: [], files: [], attach: [], bad: null };
   for (let i = 0; i < rest.length; i += 1) {
     const x = rest[i];
     if (x === '--') {
@@ -356,8 +356,12 @@ function ghWriteArgs(rest, table) {
       }
       if (kind === 'b') continue;
       const v = inline ?? rest[++i] ?? '';
-      // --attach '<file>#<alt>': one `#` at most, so the file part is unambiguous.
-      if (kind === 'a') out.files.push(v.split('#').length > 2 ? '' : v.split('#')[0]);
+      // --attach '<file>#<alt>': one `#` at most, so the file part is unambiguous; the whole
+      // value is kept too (gh uploads it as is when that path exists).
+      if (kind === 'a') {
+        out.files.push(v.split('#').length > 2 ? '' : v.split('#')[0]);
+        out.attach.push(v);
+      }
       if (kind === 'f') out.files.push(v);
     }
   }
@@ -410,10 +414,17 @@ function ghReason([, ...args], cwd, precise) {
   const table = GH_WRITE_FLAGS[`${group} ${sub}`];
   if (table) {
     if (!precise) return `gh ${group} ${sub} runs only as a literal line (no $, redirect or cd)`;
+    let real = '';
+    try {
+      real = realpathSync(cwd);
+    } catch {
+      real = '';
+    }
+    if (!inRoot(real)) return `gh ${group} ${sub} runs only from inside the worktree`;
     if (a.length < args.length || rest.some((x) => /^(-[^-]*R|--repo)/.test(x))) {
       return `gh ${group} ${sub} only on the worktree's own repo (no -R/--repo)`;
     }
-    const { targets, files, bad } = ghWriteArgs(rest, table);
+    const { targets, files, attach, bad } = ghWriteArgs(rest, table);
     if (bad) return `gh ${group} ${sub} ${bad} is not allowed: ${Object.keys(table).join(' ')}`;
     const numberOk = GH_NUMBER_TARGET.has(`${group} ${sub}`) && targets.length <= 1;
     if (targets.length && !(numberOk && /^\d+$/.test(targets[0]))) {
@@ -421,7 +432,14 @@ function ghReason([, ...args], cwd, precise) {
       if (sub === 'edit') return 'gh pr edit only edits this branch\'s PR: run gh pr edit --body-file <file> with no number';
       return `gh ${group} ${sub} targets only a number of the current repo (no URL, owner/repo or branch)`;
     }
-    const f = files.map((p) => pathReason(p, cwd, true)).find(Boolean);
+    const exists = (p) => {
+      try {
+        return Boolean(statSync(p.startsWith('/') ? p : `${cwd}/${p}`)); // the OS resolves `..`
+      } catch {
+        return false;
+      }
+    };
+    const f = [...files, ...attach.filter(exists)].map((p) => pathReason(p, cwd, true)).find(Boolean);
     if (f) return `gh ${group} ${sub} posts only files of the worktree: ${f}`;
   }
   if (group === 'auth' && rest.some((x) => /^--show-token(=|$)|^-[^-]*t/.test(x))) {
@@ -493,6 +511,11 @@ function reason(cmd, cwd) {
   const git = /\bgit\b/i.test(flat);
   if (git && /alias\.|--config-env|include\.?path|includeif/i.test(flat)) {
     return 'git aliases, --config-env and config includes are not allowed';
+  }
+  // A rewritten remote aims own-repo gh writes and `git push origin` at another repo.
+  if (git && (/\bremote\s+(add|set-url|rename|remove|rm|set-head|set-branches)\b/.test(flat)
+    || /\bconfig\b.*\b(remote|url)\./i.test(flat))) {
+    return 'git remote add|set-url|rename|remove and git config remote.* / url.* are not allowed';
   }
   if (/push|send-pack|receive-pack/i.test(flat)) return pushReason(t, cwd);
   const cmds = literalCommands(t);

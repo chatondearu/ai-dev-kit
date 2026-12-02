@@ -288,11 +288,18 @@ parentheses in its text.
   x.py`), a worktree `.cargo/config.toml` or `build.rs` setting a runner, and any code the
   worker writes and runs through the repo's tooling. Also `gh pr edit` acts on the PR of the
   checked-out branch: after `gh pr checkout <N>` (or a git checkout of another branch) it
-  edits PR N, so "own PR only" is not a real boundary.
+  edits PR N, so "own PR only" is not a real boundary. Remote rewrites are refused (below),
+  but other git state gh reads (`branch.<b>.merge`, `branch.<b>.remote`) still picks which
+  PR of the own repo `gh pr edit` reaches.
+- **Remotes are fixed**: `git remote add|set-url|rename|remove|rm|set-head|set-branches` and
+  any `git config` line naming `remote.*` or `url.*` (any case; `remote.origin.gh-resolved`,
+  `url.*.insteadOf`) are refused, read or write: a rewritten remote would aim own-repo gh
+  writes and `git push origin` at another repo. `git remote -v|get-url|show` stay.
 - **gh writes** (`pr create|comment|edit|checkout`, `issue create|comment`) run only from a
-  literal fast-path line, on the worktree's own repo (no `-R`/`--repo`, also inside a short
-  cluster such as `-dR`), with **known flags only** (a per-subcommand table from gh 2.104
-  help, value vs boolean; any other flag is refused, e.g. `pr checkout --worktree`, `issue
+  literal fast-path line whose cwd resolves inside the worktree, on the worktree's own repo
+  (no `-R`/`--repo`, also inside a short cluster such as `-dR`), with **known flags only** (a
+  per-subcommand table from gh 2.104 help, value vs boolean; any other flag is refused, e.g.
+  `pr checkout --worktree|-f|--force`, `issue
   create --parent|--blocked-by|--blocking`, `pr create --template`, `--delete-last`,
   `--edit-last`). They target at most a number of the current repo (`pr comment|checkout`,
   `issue comment`; no URL, `owner/repo`, branch or second target; `pr edit` and the creates
@@ -300,7 +307,8 @@ parentheses in its text.
   read left to right like pflag: a value flag takes the next word even when it starts with
   `-`, the first value letter of a short cluster takes the rest of the word, every word after
   `--` is positional. Every `--body-file`/`-F`, `--recover` and `--attach` (the part before
-  its one allowed `#`) names a file of the worktree (relative or absolute, symlinks resolved,
+  its one allowed `#`, and the whole value too when that path exists: gh uploads it as is
+  then) names a file of the worktree (relative or absolute, symlinks resolved,
   no `..`; `-` for stdin is refused): no exfiltration through a posted file.
 - **Read-only syntax checks**: `bash -n <file>` / `sh -n <file>` (parse, run nothing; plain
   line, one file of the worktree, no other option) and `shellcheck <files>` (text rule

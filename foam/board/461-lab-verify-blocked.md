@@ -1,6 +1,6 @@
 ---
 title: "fix(orch): treat lab and daemon verify failures as blocked"
-status: ready
+status: in-progress
 priority: P0
 updated: 2026-12-03
 github_issue: 461

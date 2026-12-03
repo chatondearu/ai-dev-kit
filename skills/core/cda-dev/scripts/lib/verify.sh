@@ -149,3 +149,78 @@ orch_run_verify() {
   # set -e: a multi-line Verify block must fail on its first failing command.
   (cd "$dir" && set -e && eval "$cmd")
 }
+
+# Map a ci-local step name to an infra class, or product when the step is a test.
+_orch_verify_step_class() {
+  local n
+  n="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr '_-' '  ')"
+  n="$(printf '%s' "$n" | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//')"
+  case "$n" in
+    "lab up") printf 'lab-up\n' ;;
+    "lab down") printf 'lab-down\n' ;;
+    compose|"docker compose"|"podman compose") printf 'compose\n' ;;
+    *) printf 'product\n' ;;
+  esac
+}
+
+# The verify command is the failing step only when it is that one step.
+# A suite (newlines, &&, ;) stays product: the log names the step (ADR-020).
+_orch_verify_cmd_class() {
+  local c="$1"
+  case "$c" in
+    *$'\n'*|*'&&'*|*';'*) printf 'product\n'; return 0 ;;
+  esac
+  c="${c#"${c%%[![:space:]]*}"}"
+  case "$c" in
+    "bash "*|"sh "*) c="${c#* }" ;;
+  esac
+  case "$c" in
+    lab/up.sh|lab/up.sh\ *|*/lab/up.sh|*/lab/up.sh\ *) printf 'lab-up\n' ;;
+    lab/down.sh|lab/down.sh\ *|*/lab/down.sh|*/lab/down.sh\ *) printf 'lab-down\n' ;;
+    "podman compose"*|"docker compose"*|"podman-compose"*|"docker-compose"*) printf 'compose\n' ;;
+    *) printf 'product\n' ;;
+  esac
+}
+
+# Class of a non-zero verify. Prints lab-up, lab-down, compose, containers,
+# daemon, or product. Empty or unreadable log is product. A named product step
+# stays product even when the log mentions a runtime. Unknown text is product.
+# Args: command log-path
+orch_verify_failure_class() {
+  local cmd="$1" log="$2" line name
+  if [ ! -r "$log" ] || [ ! -s "$log" ]; then
+    printf 'product\n'
+    return 0
+  fi
+  line="$(grep -E 'step "[^"]+" failed' "$log" | tail -n 1 || true)"
+  if [ -n "$line" ]; then
+    name="$(printf '%s\n' "$line" | sed -n 's/.*step "\([^"]*\)" failed.*/\1/p')"
+    _orch_verify_step_class "$name"
+    return 0
+  fi
+  # ci-local summary line ("FAIL  lab up (3s)"), not a test runner's "FAIL path".
+  line="$(grep -E '^FAIL  .+ \([0-9]+s\)$' "$log" | tail -n 1 || true)"
+  if [ -n "$line" ]; then
+    name="$(printf '%s\n' "$line" | sed -E 's/^FAIL  //; s/ \([0-9]+s\)$//')"
+    _orch_verify_step_class "$name"
+    return 0
+  fi
+  # The failing step is a test. Do not read runtime words inside it.
+  if grep -E -q 'test result: FAILED|assertion failed|AssertionError|panicked at|^FAIL [^ ]' "$log"; then
+    printf 'product\n'
+    return 0
+  fi
+  if grep -E -q 'Cannot connect to the Docker daemon|Is the docker daemon running|cannot connect to Podman|cannot connect to the Podman socket|failed to connect to the docker daemon' "$log"; then
+    printf 'daemon\n'
+    return 0
+  fi
+  if grep -E -q 'No such container|no such container|no container with name or ID' "$log"; then
+    printf 'containers\n'
+    return 0
+  fi
+  if grep -E -q 'failed to start containers:|executing .*compose.*exit status|error while interpolating services' "$log"; then
+    printf 'compose\n'
+    return 0
+  fi
+  _orch_verify_cmd_class "$cmd"
+}

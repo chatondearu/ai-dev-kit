@@ -137,6 +137,10 @@ found at all, the issue ends `blocked` with
 Put the literal `orch: allow-no-verify` in the issue body to accept `true` for
 that issue (e.g. docs-only repos), or set `ORCH_VERIFY` to a command. The marker
 is ignored when the issue author is not `OWNER`/`MEMBER`/`COLLABORATOR`.
+A verify failure whose failing step is lab up, lab down, compose, missing
+containers, or an unavailable podman or docker daemon ends the issue `blocked`
+with one parent `kind=report` naming that class and the issue id; a product-test
+failure in the same command still enters graph-fix.
 
 ### Watch progress (agents / humans)
 

@@ -1,6 +1,6 @@
 ---
 title: "fix(orch): retry exit 75 only after the repo lock is released"
-status: ready
+status: in-progress
 priority: P1
 updated: 2026-12-03
 github_issue: 462

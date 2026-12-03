@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): wire Cursor pre-execution hooks so turn is reliable"
-status: in-review
+status: done
 priority: P1
-updated: 2026-11-25
+updated: 2026-12-03
 github_issue: 445
 ---
 

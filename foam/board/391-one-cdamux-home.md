@@ -1,8 +1,8 @@
 ---
 title: "fix(cdamux): one CDAMUX_HOME regardless of the env that started tmux"
-status: in-review
+status: done
 priority: P1
-updated: 2026-11-25
+updated: 2026-12-03
 github_issue: 391
 ---
 

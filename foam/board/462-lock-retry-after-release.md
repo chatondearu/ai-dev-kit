@@ -1,6 +1,6 @@
 ---
 title: "fix(orch): retry exit 75 only after the repo lock is released"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-03
 github_issue: 462
@@ -12,7 +12,7 @@ On exit 75, report `lock held by run <id>`, wait until `.orch/orch.lock` is rele
 
 ## Acceptance
 
-- [ ] The second start happens only after the flock is released
-- [ ] A second 75 does not start a third run
-- [ ] No worker spawn while the lock is held
-- [ ] Plan: `plans/PLAN-462-lock-retry-after-release.md`
+- [x] The second start happens only after the flock is released
+- [x] A second 75 does not start a third run
+- [x] No worker spawn while the lock is held
+- [x] Plan: `plans/PLAN-462-lock-retry-after-release.md`

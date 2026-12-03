@@ -1,6 +1,6 @@
 # PLAN-460 — fix(orch): replace a mode-0444 worker push guard on re-spawn
 
-- **Status**: draft
+- **Status**: implemented
 - **PRD**: [[../prd/PRD-459-orch-run-liveness|PRD-459]]
 - **GitHub**: [#460](https://github.com/chatondearu/ai-dev-kit/issues/460)
 - **Date**: 2026-12-03
@@ -44,10 +44,10 @@ settings is the one whose mode is checked.
 
 ## Tasks
 
-- [ ] A second install succeeds when the destination guard is mode `0444`
-- [ ] After install, that guard is owner-writable and its bytes equal the template
-- [ ] Settings still name that installed guard (a new filename is fine only if the settings follow it)
-- [ ] A test seeds mode `0444`, runs the install twice, and asserts mode plus bytes
+- [x] A second install succeeds when the destination guard is mode `0444`
+- [x] After install, that guard is owner-writable and its bytes equal the template
+- [x] Settings still name that installed guard (a new filename is fine only if the settings follow it)
+- [x] A test seeds mode `0444`, runs the install twice, and asserts mode plus bytes
 
 ## Risks & mitigations
 
@@ -60,10 +60,10 @@ settings is the one whose mode is checked.
 
 Seam: the settings-install function (public to the orch library tests).
 
-- [ ] Seed the destination as mode `0444` with different bytes; install; mode is not `0444`; bytes match the template; a second install still succeeds
-- [ ] Existing settings tests still pass (branch, default branch, reviewer verdict glob)
+- [x] Seed the destination as mode `0444` with different bytes; install; mode is not `0444`; bytes match the template; a second install still succeeds
+- [x] Existing settings tests still pass (branch, default branch, reviewer verdict glob)
 
 ## Verification
 
-- [ ] `bash scripts/verify.sh`
-- [ ] No ADR-019 template drift between the two guard copies
+- [x] `bash scripts/verify.sh`
+- [x] No ADR-019 template drift between the two guard copies

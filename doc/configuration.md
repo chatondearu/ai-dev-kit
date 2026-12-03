@@ -162,6 +162,7 @@ Under foam / `CDA_FOAM_HOME`, commit `architecture.json`, `descriptions/`, and t
 | `$CDAMUX_HOME/runs/<run_id>.json` | Live orchestration graph (via `cdamux state`; Fleet / API) |
 | `.orch/integrator-report.md` | Post-run synthesis (multi-worker); the integrator itself runs in a throwaway `.orch/worktrees/integrator-<run>` |
 | `.orch/run/settings-<worktree>.json` | Claude Code permission allowlist rendered for that worktree (`--settings`) |
+| `.orch/run/worker-push-guard.mjs` | Installed copy of the push-guard hook. Re-install replaces it even when the file is mode `0444`, and leaves that copy owner-writable (ADR-020) |
 | `.orch/headless/` | Headless prompt copy |
 | `.orch/auto.lock` | orch-auto mutex (same `flock` / `.d/` fallback as `orch.lock`) |
 | `.orch/orch.lock` | orch ready-pickup / pr-fix mutex. Without `flock` it is the dir `.orch/orch.lock.d/` holding the owner `pid`; a dead pid is taken over |

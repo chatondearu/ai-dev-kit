@@ -237,13 +237,20 @@ declare -F orch_default_branch >/dev/null || source "$(dirname "${BASH_SOURCE[0]
 # checked-out branch), never to the default one. Prints the settings file path; fails
 # without ORCH_REPO (the files never go inside the worktree), jq, node or the template.
 orch_agent_settings() {
-  local wt="$1" out dir branch="" default="" tdir kit=""
+  local wt="$1" out dir branch="" default="" tdir kit="" guard tmp
   [ -n "${ORCH_REPO:-}" ] || return 1
   command -v jq >/dev/null 2>&1 && command -v node >/dev/null 2>&1 && [ -f "$ORCH_SETTINGS_TEMPLATE" ] || return 1
   dir="$ORCH_REPO/.orch/run"
   out="$dir/settings-$(command -p basename "$wt").json"
   tdir="$(dirname "$ORCH_SETTINGS_TEMPLATE")"
-  mkdir -p "$dir" && cp "$tdir/worker-push-guard.mjs" "$dir/worker-push-guard.mjs" || return 1
+  guard="$dir/worker-push-guard.mjs"
+  mkdir -p "$dir" || return 1
+  # -T: replace a mode-0444 file. A directory at this path is left alone (ADR-020).
+  tmp="$(mktemp "$dir/.worker-push-guard.XXXXXX")" || return 1
+  if ! cp -- "$tdir/worker-push-guard.mjs" "$tmp" || ! chmod u+w -- "$tmp" || ! mv -fT -- "$tmp" "$guard"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
   if git -C "$wt" rev-parse --git-dir >/dev/null 2>&1; then
     branch="${ORCH_PUSH_BRANCH:-$(git -C "$wt" branch --show-current 2>/dev/null || true)}"
     default="$(orch_default_branch "$wt")" || default=""
@@ -252,7 +259,7 @@ orch_agent_settings() {
   # read-only scripts run.
   [ -f "$tdir/../../cda-kanban/scripts/foam-board.sh" ] && kit="$(cd "$tdir/../../../.." && pwd -P)"
   # Absolute node: the hook fails closed (`|| exit 2`), and a worker PATH may lack node.
-  orch_render_settings "$branch" "$default" "$(cd "$wt" && pwd -P)" "$dir/worker-push-guard.mjs" "$kit" \
+  orch_render_settings "$branch" "$default" "$(cd "$wt" && pwd -P)" "$guard" "$kit" \
     "$(command -v node)" <"$ORCH_SETTINGS_TEMPLATE" >"$out" || return 1
   # The reviewer writes its verdict in a mktemp dir outside the worktree (orch.sh review
   # gate): allow that one file by glob, so the settings never name the random dir.

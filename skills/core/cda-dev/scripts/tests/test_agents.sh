@@ -224,6 +224,44 @@ sf="$(ORCH_REPO="$G" ORCH_PUSH_BRANCH=pr-head orch_agent_settings "$G")"
 assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command | contains("'"'pr-head'"'")' "$sf")" "true" "ORCH_PUSH_BRANCH overrides the checked-out branch"
 rm -rf "$G"
 
+# ADR-020: a mode-0444 installed guard is replaced; the copy stays owner-writable and matches the template.
+G0444="$(mktemp -d)"
+git -C "$G0444" init -q -b main
+git -C "$G0444" commit -q --allow-empty -m init
+git -C "$G0444" switch -q -c feat/a
+guard0444="$G0444/.orch/run/worker-push-guard.mjs"
+mkdir -p "$G0444/.orch/run"
+printf 'stale-guard\n' >"$guard0444"
+chmod 0444 "$guard0444"
+sf0444="$(ORCH_REPO="$G0444" orch_agent_settings "$G0444")"
+writable=no
+[ -w "$guard0444" ] && writable=yes
+assert_eq "$writable" "yes" "0444 guard replaced and left owner-writable"
+perm="$(stat -c '%a' "$guard0444")"
+not444=no
+[ "$perm" != 444 ] && not444=yes
+assert_eq "$not444" "yes" "installed guard is not mode 0444"
+same=no
+cmp -s "$guard0444" "$(dirname "$ORCH_SETTINGS_TEMPLATE")/worker-push-guard.mjs" && same=yes
+assert_eq "$same" "yes" "installed guard bytes match the template"
+assert_eq "$(jq -r --arg g "$guard0444" '.hooks.PreToolUse[0].hooks[0].command | contains($g)' "$sf0444")" "true" "settings name the installed guard"
+sf0444="$(ORCH_REPO="$G0444" orch_agent_settings "$G0444")"
+assert_eq "$(jq -r --arg g "$guard0444" '.hooks.PreToolUse[0].hooks[0].command | contains($g)' "$sf0444")" "true" "second install still names the guard"
+same=no
+cmp -s "$guard0444" "$(dirname "$ORCH_SETTINGS_TEMPLATE")/worker-push-guard.mjs" && same=yes
+assert_eq "$same" "yes" "second install keeps the template bytes"
+rm -rf "$G0444"
+Gdir="$(mktemp -d)"
+git -C "$Gdir" init -q -b main && git -C "$Gdir" commit -q --allow-empty -m init && git -C "$Gdir" switch -q -c feat/a
+mkdir -p "$Gdir/.orch/run/worker-push-guard.mjs"
+rc=0
+ORCH_REPO="$Gdir" orch_agent_settings "$Gdir" >/dev/null 2>&1 || rc=$?
+assert_eq "$rc" "1" "a directory at the guard path is not replaced"
+still=no
+[ -d "$Gdir/.orch/run/worker-push-guard.mjs" ] && still=yes
+assert_eq "$still" "yes" "guard-path directory left in place"
+rm -rf "$Gdir"
+
 # Agents run in a child `bash -c` (orch_sandbox_wrap): the template path must reach it.
 for f in $(declare -F | awk '{print $3}' | grep -E '^_?orch_'); do export -f "$f"; done
 out_t="$(PATH="$P2" ORCH_AGENT=claude ORCH_REPO="$FAKE2" bash -c 'orch_agent_run "$1" "$2"' _ "$FAKE" "$PROMPT")"

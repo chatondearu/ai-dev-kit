@@ -6,7 +6,7 @@
 | ---- | ------- |
 | Agent CLI (`agent`, `cursor-agent`, `claude`, `opencode`, `codex`) | `orch.sh`, `headless.sh` |
 | `gh`, `git` | Kanban / CI modes of orch |
-| `jq`, `flock` (optional: mkdir lock fallback) | `orch-auto.sh`, `orch.sh` (ready-pickup / pr-fix) |
+| `jq`, `flock` (optional: mkdir lock fallback) | `orch-auto.sh`, `orch.sh`, `orch-lock-retry.sh` (ready-pickup / pr-fix) |
 | `bwrap` (required for `--sandbox`) | `--sandbox` exits if missing (no unsandboxed fallback) |
 | Optional `mise` | Pins Node/Rust from root `mise.toml` (ADR-013); not required |
 

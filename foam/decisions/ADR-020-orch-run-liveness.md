@@ -1,0 +1,85 @@
+# ADR-020 — orch run liveness: visible runs, no host-lab fix loop
+
+- **Status**: accepted
+- **Date**: 2026-12-03
+- **Tags**: #architecture #tooling #autonomy #cdamux
+- **Amends**: [[ADR-011-cdamux-unified-state-model|ADR-011]] §3 (hang display) and §5 (parent messages)
+
+## Context
+
+Owner GO 2026-12-03, from neomind ready-pickup #323 #324 #325. `orch.sh` run
+`20261203T160629Z` ran about 1 h 45 min. `scripts/check.sh` passed. `ci-local`
+failed on lab up (podman compose). The run sat at `graph fix 2/10` with no log
+for about 45 min. The nested orchestrator was idle because print-mode `orch.sh`
+sends a parent message only when a worker finishes and once at run end
+([[ADR-011-cdamux-unified-state-model|ADR-011]] §5).
+
+The same run left `.orch/run/worker-push-guard.mjs` mode `0444`, so every later
+settings copy printed `Permission denied`. A second `orch.sh` for #331/#332
+exited 75 and was retried at once while `.orch/orch.lock` was still held.
+
+[[ADR-011-cdamux-unified-state-model|ADR-011]] §3 shows `working ⚠` when a pane
+is quiet and does not change the stored status. Its 2026-11-23 amendment also
+sends one reminder when a worker is **already** `blocked` for 15 minutes. Neither
+rule stops a silent graph-fix, nor marks the issue `blocked`.
+
+Closed #360 and shipped [[../../prd/PRD-356-orchestrator-actually-orchestrates|PRD-356]]
+rejected an exit-75 fallback that spawns workers while the lock is held. That
+rejection stands.
+
+## Decision
+
+1. **Installed push guard is replaceable.** The orch settings install replaces
+   `.orch/run/worker-push-guard.mjs` even when the existing file is mode `0444`.
+   The file that install leaves in place is owner-writable (not `0444`). The
+   template bytes stay the ADR-019 pair. The cdamux copy under
+   `$CDAMUX_HOME/settings/` is a different path and is unchanged here.
+2. **Host lab is not a product bug.** When verify fails and the failing step is
+   lab up/down, compose, missing containers, or the podman/docker daemon, the
+   issue becomes `blocked` and the parent receives `kind=report`. Graph-fix does
+   not start. A product failure in the same command still uses the fix budget.
+   An unrecognised failure keeps today's loop.
+3. **Silent graph phase.** While the phase is `graph fix N/M` or
+   `graph implement N/M`, no new pane output and no log growth for
+   `ORCH_SILENT_GRAPH_SECS` (default **900**) sends one parent `kind=report`,
+   marks the issue `blocked`, and does not start another fix hop. A growing log
+   does not trip it. This is not the ADR-011 reminder for an already-blocked
+   worker.
+4. **Exit 75 waits, then one retry.** The launcher reports `lock held by run <id>`
+   to the parent, waits until the flock on `.orch/orch.lock` is released (poll
+   or inotify), then runs the same `orch.sh` once. A second 75 reports and
+   stops. The wait is in that background launcher, not a foreground sleep in
+   the orchestrator turn. No worker is spawned as a fallback. orch-auto's timer
+   is unchanged. The merge lock is unchanged.
+5. **Heartbeat.** Print-mode `orch.sh` with `CDAMUX_AGENT_ID` set sends a short
+   parent `kind=report` every `ORCH_HEARTBEAT_SECS` (default **300**): phase,
+   age, issue ids. It does not replace the per-worker terminal message or the
+   run-end message. No parent means no heartbeat.
+
+Parent text for decisions 2 and 3 is `kind=report` even though the issue is
+`blocked`. Do not rely on the mapping that turns a `blocked` progress phase
+into `kind=error`.
+
+## Alternatives considered
+
+| Alternative | Why rejected |
+| ----------- | ------------ |
+| Keep ADR-011 §3 (`working ⚠`, status unchanged) for a silent graph-fix | The 2026-12-03 run stayed silent for ~45 min with a live `orch.sh` and an idle parent |
+| Treat every `ci-local` failure as infrastructure | A product test in that command must still enter graph-fix |
+| Retry exit 75 immediately | The #331/#332 retry ran while the lock was still held |
+| On exit 75, spawn workers anyway | Rejected by #360 and PRD-356; two workers on one issue race |
+| Heartbeat on every progress tick | Floods the parent inbox (open #273) |
+| One issue that only updates the skill prompt | The 2026-11-23 audit showed prompt-only rules do not hold; the wait, the classifier, and the watchdog are code |
+
+## Consequences
+
+- **Positive**: a nested orchestrator sees a long run; a host lab stops burning the fix budget; a `0444` guard does not break the next spawn.
+- **Negative**: two new timers (`900` s silence, `300` s heartbeat) can mark a slow-but-live agent `blocked` if its pane and logs stay empty. The silence signal is bytes, not the phase label.
+- **Constraint**: exit 75 still means one run at a time ([[ADR-002-orch-auto-and-fast-lane|ADR-002]]). The retry starts only after release.
+- **Constraint**: messages stay within the inbox limit ([[ADR-018-message-delivery-wake-line|ADR-018]]).
+
+## References
+
+- Epic [#459](https://github.com/chatondearu/ai-dev-kit/issues/459), [[../../prd/PRD-459-orch-run-liveness|PRD-459]]
+- Children [#460](https://github.com/chatondearu/ai-dev-kit/issues/460) [#461](https://github.com/chatondearu/ai-dev-kit/issues/461) [#462](https://github.com/chatondearu/ai-dev-kit/issues/462) [#463](https://github.com/chatondearu/ai-dev-kit/issues/463) [#464](https://github.com/chatondearu/ai-dev-kit/issues/464)
+- [[ADR-019-worker-permission-boundary|ADR-019]], [[ADR-015-global-and-nested-orchestrators|ADR-015]]

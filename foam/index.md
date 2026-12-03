@@ -52,6 +52,7 @@ Index: [[decisions/index|All ADRs]]
 - [[decisions/ADR-017-worktree-build-cache-cleanup|ADR-017 — Worktree build-cache cleanup and spawn disk guard]]
 - [[decisions/ADR-018-message-delivery-wake-line|ADR-018 — Message delivery: wake line, never a pasted body]]
 - [[decisions/ADR-019-worker-permission-boundary|ADR-019 — Worker permission boundary]]
+- [[decisions/ADR-020-orch-run-liveness|ADR-020 — orch run liveness]]
 - [[board/README|Foam board]] (execution status; ADR-016)
 - [[graph/README|Foam machine graph + orch overlay]]
 
@@ -59,6 +60,7 @@ Index: [[decisions/index|All ADRs]]
 
 | PRD | Status |
 | --- | ------ |
+| [[../prd/PRD-459-orch-run-liveness|PRD-459]] orch run liveness: replaceable push guard, lab verify blocks, silent graph-fix watchdog, lock retry after release, parent heartbeat (plans: [[../plans/PLAN-460-guard-mode-0444|PLAN-460]], [[../plans/PLAN-461-lab-verify-blocked|PLAN-461]], [[../plans/PLAN-462-lock-retry-after-release|PLAN-462]], [[../plans/PLAN-463-silent-graph-fix-watchdog|PLAN-463]], [[../plans/PLAN-464-orch-parent-heartbeat|PLAN-464]]) | approved |
 | [[../prd/PRD-403-foam-first-kanban|PRD-403]] foam-first kanban, worker meta auto-merge, global resume index (plans: [[../plans/PLAN-404-adr-016-foam-first-kanban|PLAN-404]], [[../plans/PLAN-405-skills-foam-board|PLAN-405]], [[../plans/PLAN-406-worker-meta-automerge|PLAN-406]], [[../plans/PLAN-407-cdamux-board-index|PLAN-407]], [[../plans/PLAN-408-foam-board-rollout|PLAN-408]]) | approved |
 | [[../prd/PRD-357-global-orchestrator|PRD-357]] global orchestrator across cdamux projects (plans: [[../plans/PLAN-363-worker-spawn-repo|PLAN-363]], [[../plans/PLAN-364-orch-new-global|PLAN-364]], [[../plans/PLAN-366-global-worker-cap|PLAN-366]], [[../plans/PLAN-367-orchestrator-global-section|PLAN-367]], [[../plans/PLAN-365-nested-project-orchestrator|PLAN-365]]) | shipped |
 | [[../prd/PRD-356-orchestrator-actually-orchestrates|PRD-356]] orchestrator sessions actually orchestrate (plans: [[../plans/PLAN-358-cdamux-orch-boot-prompt-file|PLAN-358]], [[../plans/PLAN-359-role-aware-routing|PLAN-359]], [[../plans/PLAN-360-orchestrator-hard-rules|PLAN-360]], [[../plans/PLAN-361-isolate-tests-cdamux-home|PLAN-361]], [[../plans/PLAN-362-merge-no-harness-fallbacks|PLAN-362]]) | shipped |

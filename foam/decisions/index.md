@@ -25,6 +25,7 @@ Status values: `proposed` | `accepted` | `deprecated` | `superseded`.
 | [[ADR-017-worktree-build-cache-cleanup|ADR-017]] | Free build caches of finished worktrees; disk guard at spawn | accepted | #tooling #cdamux #disk |
 | [[ADR-018-message-delivery-wake-line|ADR-018]] | Message delivery: wake line and hook hand-over, never a pasted body | accepted | #architecture #cdamux #security |
 | [[ADR-019-worker-permission-boundary|ADR-019]] | Worker permission boundary: dontAsk + allowlist + push guard, no relay, tailnet token | accepted | #security #tooling #cdamux #autonomy |
+| [[ADR-020-orch-run-liveness|ADR-020]] | orch run liveness: visible runs, no host-lab fix loop | accepted | #architecture #tooling #autonomy #cdamux |
 
 ## Template
 

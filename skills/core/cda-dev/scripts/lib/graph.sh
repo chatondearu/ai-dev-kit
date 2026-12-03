@@ -238,7 +238,7 @@ orch_graph_worker() {
   local wt="$1" prompt="$2"
   local max="${ORCH_MAX_ITER:-10}" i=1
   local agent_rc verify_rc vcmd wid="${ORCH_WORKER_ID:-worker}"
-  local role="${ORCH_ROLE:-worker}" fail esc_rc reason
+  local role="${ORCH_ROLE:-worker}" fail esc_rc reason vclass
   local node_prefix="worker-${wid}"
   local base_prompt="$prompt" vlog="$wt/.orch/verify.log"
 
@@ -340,12 +340,35 @@ orch_graph_worker() {
         esac
       else
         fail="verify failed"
-        orch_graph_upsert_node "$verify_node" verify verify failed "$fail" "$node_prefix"
-        orch_graph_upsert_node "$node_prefix" worker verify retry "verify failed iter $i" ""
-        # Retry with the failing output instead of re-sending the same prompt blind.
-        if type orch_verify_retry_prompt >/dev/null 2>&1; then
-          prompt="$(orch_verify_retry_prompt "$base_prompt" "$wt" "$vlog")"
+        vclass="product"
+        if type orch_verify_failure_class >/dev/null 2>&1; then
+          vclass="$(orch_verify_failure_class "$vcmd" "$vlog")" || vclass="product"
         fi
+        case "$vclass" in
+          product|"")
+            orch_graph_upsert_node "$verify_node" verify verify failed "$fail" "$node_prefix"
+            orch_graph_upsert_node "$node_prefix" worker verify retry "verify failed iter $i" ""
+            # Retry with the failing output instead of re-sending the same prompt blind.
+            if type orch_verify_retry_prompt >/dev/null 2>&1; then
+              prompt="$(orch_verify_retry_prompt "$base_prompt" "$wt" "$vlog")"
+            fi
+            ;;
+          *)
+            # Host lab is not a product bug (ADR-020): no graph-fix hop.
+            fail="verify blocked: $vclass"
+            orch_graph_upsert_node "$verify_node" verify verify failed "$fail" "$node_prefix"
+            orch_graph_upsert_node "$node_prefix" worker blocked blocked "$fail" ""
+            if type orch_cdamux_parent_report >/dev/null 2>&1; then
+              orch_cdamux_parent_report "$wid" "$vclass"
+            fi
+            if type orch_progress_set >/dev/null 2>&1 && [ -n "${ORCH_WORKER_ID:-}" ]; then
+              orch_progress_set "$ORCH_WORKER_ID" blocked "$fail"
+            else
+              printf 'blocked: %s\n' "$fail" >&2
+            fi
+            return 5
+            ;;
+        esac
       fi
     fi
     # Red verify or failed verifier: the next iteration runs one tier up, bounded by

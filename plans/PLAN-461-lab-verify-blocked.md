@@ -1,6 +1,6 @@
 # PLAN-461 — fix(orch): treat lab and daemon verify failures as blocked
 
-- **Status**: draft
+- **Status**: in progress
 - **PRD**: [[../prd/PRD-459-orch-run-liveness|PRD-459]]
 - **GitHub**: [#461](https://github.com/chatondearu/ai-dev-kit/issues/461)
 - **Date**: 2026-12-03
@@ -47,11 +47,11 @@ silently blocked. Record the class in `doc/orchestration.md` in one sentence.
 
 ## Tasks
 
-- [ ] Infra class covers lab up, lab down, compose, missing containers, and a missing podman or docker daemon
-- [ ] That class does not match a failing product test that merely mentions a container in passing
-- [ ] On infra: issue phase `blocked`, one parent `kind=report`, no following `graph fix` hop
-- [ ] On product: the next hop is still `graph fix` within the existing iteration budget
-- [ ] Tests feed a lab-up log (check script green, ci-local failed on lab up) and a failing test log
+- [x] Infra class covers lab up, lab down, compose, missing containers, and a missing podman or docker daemon
+- [x] That class does not match a failing product test that merely mentions a container in passing
+- [x] On infra: issue phase `blocked`, one parent `kind=report`, no following `graph fix` hop
+- [x] On product: the next hop is still `graph fix` within the existing iteration budget
+- [x] Tests feed a lab-up log (check script green, ci-local failed on lab up) and a failing test log
 
 ## Risks & mitigations
 
@@ -64,11 +64,11 @@ silently blocked. Record the class in `doc/orchestration.md` in one sentence.
 
 Seam: the classifier, and the worker loop's choice of the next hop.
 
-- [ ] Lab-up failure → `blocked`, report recorded, fix hop not scheduled
-- [ ] Failing test → fix hop scheduled
-- [ ] Empty or unreadable log → product (today's loop), not infra
+- [x] Lab-up failure → `blocked`, report recorded, fix hop not scheduled
+- [x] Failing test → fix hop scheduled
+- [x] Empty or unreadable log → product (today's loop), not infra
 
 ## Verification
 
-- [ ] `bash scripts/verify.sh`
-- [ ] Operator doc one-liner: a lab-step verify failure is `blocked` (doc path the kit already uses for orch)
+- [x] `bash scripts/verify.sh`
+- [x] Operator doc one-liner: a lab-step verify failure is `blocked` (doc path the kit already uses for orch)

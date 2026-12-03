@@ -67,17 +67,20 @@ cdamux orch new --child --path <path|project>
 
 It gets `parent` = you, its own run, and project boot prompt (ADR-015 depth ≤ 2:
 you cannot nest further). Relays its `report` / `done` / `ask` summaries. For
-lighter work use `orch.sh --repo <path>` or `worker spawn --repo` directly.
+lighter work use `orch-lock-retry.sh --repo <path>` (it runs `orch.sh`) or
+`worker spawn --repo` directly.
 
 Dispatch:
 
 ```bash
 cdamux worker spawn <name> --repo <path|project> --prompt-file <spec.md>
-bash "$CDA_DEV/scripts/orch.sh" --mode ready-pickup --repo <path> --issue 12 --issue 15
+bash "$CDA_DEV/scripts/orch-lock-retry.sh" --mode ready-pickup --repo <path> --issue 12 --issue 15
 ```
 
-Several issues of one repo → one `orch.sh --repo` call (background). Exit 75 →
-report `lock held by run <id>`, never spawn (below). Respect
+Several issues of one repo → one `orch-lock-retry.sh --repo` call (background).
+On exit 75 that launcher reports `lock held by run <id>`, waits until the flock
+is released, and runs the same `orch.sh` once. This turn does not start another
+`orch.sh` and does not sleep. Never spawn workers on 75 (below). Respect
 `[orchestrator].max_workers`: on the cap error, wait or report — no retry loop.
 On the `low disk` error, run `cdamux worker clean` (finished worktrees only) and retry
 once; still low → report to the owner.
@@ -87,7 +90,7 @@ Report per project (repo → workers → PRs); refs, not pasted transcripts.
 
 | Work | How |
 | ---- | --- |
-| Kanban issue with a plan or agent brief | `orch.sh` sub-run (below); exit 75 → report, never spawn |
+| Kanban issue with a plan or agent brief | `orch-lock-retry.sh` sub-run (below); exit 75 → the launcher waits, retries once, never spawn |
 | Feature or fix in chat, no issue yet | One question round + GO here → **planner worker** (or fast-lane brief for small work, ADR-002) → then dispatch |
 | Research, spike, or trivial fix | `cdamux worker spawn` with a spec (below) |
 | A quick lookup or answer | Do it yourself; no worker |
@@ -104,21 +107,23 @@ Acceptance: issue numbers exist with plan or fast-lane brief linked
 Report: issue numbers (and PRD/plan paths)
 ```
 
-Then dispatch those issues (`orch.sh` or `worker spawn`).
+Then dispatch those issues (`orch-lock-retry.sh` or `worker spawn`).
 
-`orch.sh` sub-run: one call per repo with every issue, **in the background**
-(Claude Code `run_in_background`; elsewhere `setsid … &`): it runs for long and
-kills its workers if cut off. `CDA_DEV` is the `cda-dev` skill folder
-(`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/cda-dev` in Claude Code).
+`orch.sh` sub-run: one `orch-lock-retry.sh` call per repo with every issue,
+**in the background** (Claude Code `run_in_background`; elsewhere `setsid … &`):
+it runs for long and kills its workers if cut off. `CDA_DEV` is the `cda-dev`
+skill folder (`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/cda-dev` in Claude Code).
 
 ```bash
-bash "$CDA_DEV/scripts/orch.sh" --mode ready-pickup --repo <repo> --issue 12 --issue 15
+bash "$CDA_DEV/scripts/orch-lock-retry.sh" --mode ready-pickup --repo <repo> --issue 12 --issue 15
 ```
 
-Exit **75** (per-repo lock held): another run is already working that repo,
-maybe on the same issues. Report `lock held by run <id>` (orch.sh prints the id
-on stderr) to the maintainer and stop there. Never spawn workers for those
-issues as a fallback: two workers on one issue race each other's PRs.
+Exit **75** (per-repo lock held): another run already holds `.orch/orch.lock`.
+The launcher parses `lock held by run <id>` (the line `orch.sh` prints on
+stderr), sends that text to the parent as `kind=report`, and waits until the
+flock is released. Then it runs the same `orch.sh` once. A second 75 reports
+and stops. This turn does not retry and does not `sleep`. Never spawn workers
+for those issues as a fallback: two workers on one issue race each other's PRs.
 
 One message per worker (`done` / `blocked` / `error`) and one at run end reach
 your inbox.
@@ -241,7 +246,7 @@ right before you say it:
 CI. If orch.sh already merged it (ADR-016 allowlist), report merged. A merge
 failure is an `error`, never `done`. Otherwise apply the pre-merge rule, then
 report it ready to merge. `blocked` / `error` → read the `ref`, then
-`orch.sh --mode pr-fix --pr <N>` (background) or escalate.
+`orch-lock-retry.sh --mode pr-fix --pr <N>` (background) or escalate.
 
 **From a spawned worker**, on `done` with a PR:
 

@@ -17,9 +17,12 @@ Host readiness (checks only, never installs):
 `cdamux orch new [--agent X]` starts one long-lived session you chat with; it
 follows skill `cda-orchestrator`: it never edits or verifies itself. Chat
 requests get one question round + GO, then a planner worker (or fast-lane brief)
-before dispatch. Kanban issues go to an `orch.sh` sub-run (exit 75 → report
-`lock held by run <id>`, never spawn duplicates); research and small fixes to
-interactive workers; results via `cdamux msg`. After dispatch it ends the turn
+before dispatch. Kanban issues go to an `orch-lock-retry.sh` sub-run (it runs
+`orch.sh`). Exit 75 reports `lock held by run <id>`, waits until `.orch/orch.lock`
+is released, then retries that `orch.sh` once; a second 75 reports and stops.
+The wait is in that background launcher. Never spawn duplicates. A direct
+`orch.sh` that finds the lock held still exits 75 at once. Research and small
+fixes go to interactive workers; results via `cdamux msg`. After dispatch it ends the turn
 and waits for a nudge. The boot prompt is delivered via
 `$CDAMUX_HOME/prompts/<host>.md` on the client command line (same path as
 workers); the pane exports `CDA_ROLE=orchestrator` next to `CDAMUX_AGENT_ID`.

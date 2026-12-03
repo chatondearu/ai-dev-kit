@@ -1,6 +1,6 @@
 # PLAN-462 — fix(orch): retry exit 75 only after the repo lock is released
 
-- **Status**: draft
+- **Status**: in-review
 - **PRD**: [[../prd/PRD-459-orch-run-liveness|PRD-459]]
 - **GitHub**: [#462](https://github.com/chatondearu/ai-dev-kit/issues/462)
 - **Date**: 2026-12-03
@@ -50,11 +50,11 @@ the first exit is 75. Update that skill and the exit-75 paragraph in
 
 ## Tasks
 
-- [ ] Exit 75 parses the existing `lock held by run <id>` line and sends that text to the parent before waiting
-- [ ] The second `orch.sh` does not start until the flock can be taken by a new process
-- [ ] If that retry exits 75, the launcher stops and reports; it does not loop
-- [ ] The orchestrator contract no longer says to retry immediately or to spawn workers on 75
-- [ ] Operator doc states: exit 75 waits for release, then one retry
+- [x] Exit 75 parses the existing `lock held by run <id>` line and sends that text to the parent before waiting
+- [x] The second `orch.sh` does not start until the flock can be taken by a new process
+- [x] If that retry exits 75, the launcher stops and reports; it does not loop
+- [x] The orchestrator contract no longer says to retry immediately or to spawn workers on 75
+- [x] Operator doc states: exit 75 waits for release, then one retry
 
 ## Risks & mitigations
 
@@ -68,11 +68,11 @@ the first exit is 75. Update that skill and the exit-75 paragraph in
 
 Seam: the launcher's decision to start the second run.
 
-- [ ] Hold the flock in a fixture process; the launcher reports the run id and does not start `orch.sh`
-- [ ] Release the flock; exactly one `orch.sh` starts
-- [ ] That run exits 75 again; no further start
+- [x] Hold the flock in a fixture process; the launcher reports the run id and does not start `orch.sh`
+- [x] Release the flock; exactly one `orch.sh` starts
+- [x] That run exits 75 again; no further start
 
 ## Verification
 
-- [ ] `bash scripts/verify.sh`
-- [ ] Skill text and the orch operator doc agree with ADR-020 decision 4
+- [x] `bash scripts/verify.sh`
+- [x] Skill text and the orch operator doc agree with ADR-020 decision 4

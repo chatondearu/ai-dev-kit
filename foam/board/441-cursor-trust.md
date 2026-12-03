@@ -1,8 +1,8 @@
 ---
 title: "fix(cdamux): pass cursor-agent --trust so workers skip workspace-trust prompt"
-status: in-review
+status: done
 priority: P1
-updated: 2026-11-25
+updated: 2026-12-03
 github_issue: 441
 ---
 

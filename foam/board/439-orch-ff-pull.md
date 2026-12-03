@@ -1,8 +1,8 @@
 ---
 title: "fix(cda-orchestrator): allow git fetch and git pull --ff-only on the orch checkout"
-status: in-review
+status: done
 priority: P1
-updated: 2026-11-25
+updated: 2026-12-03
 github_issue: 439
 ---
 

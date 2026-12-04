@@ -28,7 +28,7 @@ for #331/#332 exited 75 and retried while that lock was still held.
 - Repairing the neomind lab, podman, or compose
 - Treating every `ci-local` failure as infrastructure
 - Spawning workers while the repo lock is held (closed #360, [[PRD-356-orchestrator-actually-orchestrates|PRD-356]])
-- Changing orch-auto's timer, the merge lock, or ADR-019 push-guard rules
+- Changing orch-auto's timer, merge-lock acquire / wait / release, or ADR-019 push-guard rules (#471 calls `orch_board_reconcile` only after that release; it does not change the lock)
 - Redesigning inbox transport, nudge policy (#278), or the signal-hygiene map (#273)
 - Implementation inside this PRD's own pull request (plans only)
 
@@ -74,9 +74,19 @@ for #331/#332 exited 75 and retried while that lock was still held.
 loop and the parent-report surface with #461, so they stack instead of landing
 in parallel.
 
+## Follow-on
+
+Not one of the five liveness children. Lock acquire, wait, and release stay as
+they are.
+
+| Issue | Scope | Blocked by |
+| ----- | ----- | ---------- |
+| [#471](https://github.com/chatondearu/ai-dev-kit/issues/471) | After `merge-lock.sh` merges and releases the lock, call `orch_board_reconcile` (ADR-016 §3b) | — |
+
 ## Related project memory
 
 - ADRs: [[../foam/decisions/ADR-020-orch-run-liveness|ADR-020]], [[../foam/decisions/ADR-011-cdamux-unified-state-model|ADR-011]], [[../foam/decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]], [[../foam/decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]], [[../foam/decisions/ADR-015-global-and-nested-orchestrators|ADR-015]], [[../foam/decisions/ADR-018-message-delivery-wake-line|ADR-018]], [[../foam/decisions/ADR-019-worker-permission-boundary|ADR-019]]
+- Follow-on #471: [[../foam/decisions/ADR-016-foam-first-kanban|ADR-016]] §3b
 - Prior epic: [[PRD-356-orchestrator-actually-orchestrates|PRD-356]] (no worker-spawn fallback on exit 75)
 - Open, not duplicates: [#273](https://github.com/chatondearu/ai-dev-kit/issues/273), [#277](https://github.com/chatondearu/ai-dev-kit/issues/277), [#278](https://github.com/chatondearu/ai-dev-kit/issues/278)
 
@@ -92,4 +102,4 @@ None. Bounds are the ADR-020 defaults (900 s silence, 300 s heartbeat).
 
 ## Implementation pointer
 
-Plans: `plans/PLAN-460-guard-mode-0444.md`, `plans/PLAN-461-lab-verify-blocked.md`, `plans/PLAN-462-lock-retry-after-release.md`, `plans/PLAN-463-silent-graph-fix-watchdog.md`, `plans/PLAN-464-orch-parent-heartbeat.md`.
+Plans: `plans/PLAN-460-guard-mode-0444.md`, `plans/PLAN-461-lab-verify-blocked.md`, `plans/PLAN-462-lock-retry-after-release.md`, `plans/PLAN-463-silent-graph-fix-watchdog.md`, `plans/PLAN-464-orch-parent-heartbeat.md`, `plans/PLAN-471-merge-lock-board-reconcile.md`.

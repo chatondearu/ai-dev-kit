@@ -232,6 +232,195 @@ orch_graph_add_edge() {
     '
 }
 
+# Bound for a silent graph implement or graph fix (ADR-020).
+# Default 900s matches the 2026-12-03 run that wrote no log bytes for ~45 min.
+# Not the ADR-011 reminder for a worker that is already blocked.
+# Tests set a fraction of a second. Anything that is not a number falls back to 900.
+orch_silent_graph_secs() {
+  local s="${ORCH_SILENT_GRAPH_SECS:-900}"
+  case "$s" in
+    ''|*[!0-9.]*|*.*.*|.*) printf '900\n' ;;
+    *) printf '%s\n' "$s" ;;
+  esac
+}
+
+# Milliseconds since epoch. GNU date; whole seconds when %N is unavailable.
+orch_epoch_ms() {
+  local n
+  n="$(date +%s%3N 2>/dev/null || true)"
+  case "$n" in
+    ''|*[!0-9]*) printf '%s000\n' "$(date +%s)" ;;
+    *) printf '%s\n' "$n" ;;
+  esac
+}
+
+# 0 while pid is running. Zombies count as stopped so a dead child cannot spin the poll.
+orch_child_running() {
+  local pid="$1" st
+  kill -0 "$pid" 2>/dev/null || return 1
+  st="$(ps -o stat= -p "$pid" 2>/dev/null | awk 'NR==1 { print $1 }')"
+  case "$st" in
+    Z*) return 1 ;;
+  esac
+  return 0
+}
+
+# Bytes of progress for worker $1: worker log size, plus tmux history and the
+# visible pane. Missing log or pane counts as 0. Growth of either resets the clock.
+orch_graph_activity_bytes() {
+  local wid="$1" log n=0 hb vis s
+  log="${ORCH_REPO:-.}/.orch/run/${wid}.log"
+  if declare -F orch_tmux_log >/dev/null 2>&1; then
+    log="$(orch_tmux_log "$wid")"
+  fi
+  if [ -f "$log" ]; then
+    n="$(wc -c <"$log" | tr -d ' ')"
+  fi
+  case "$n" in ''|*[!0-9]*) n=0 ;; esac
+  if declare -F orch_tmux_on >/dev/null 2>&1 && orch_tmux_on \
+    && declare -F orch_tmux_session >/dev/null 2>&1; then
+    s="$(orch_tmux_session "$wid")"
+    if tmux has-session -t "=$s:" 2>/dev/null; then
+      hb="$(tmux display-message -p -t "=$s:" '#{history_bytes}' 2>/dev/null || true)"
+      case "$hb" in ''|*[!0-9]*) hb=0 ;; esac
+      vis="$(tmux capture-pane -p -J -t "=$s:" 2>/dev/null || true)"
+      n=$((n + hb + ${#vis}))
+    fi
+  fi
+  printf '%s\n' "$n"
+}
+
+# One parent kind=report for this implement/fix iteration. A second call in the
+# same iteration does not send again (ADR-020). Sets ORCH_SILENT_REASON.
+orch_graph_silence_report() {
+  local wid="$1" phase="$2" iter="$3" bound="$4" max="$5"
+  local dir marker reason
+  dir="${ORCH_REPO:-.}/.orch/run"
+  mkdir -p "$dir"
+  reason="silent graph ${phase} ${iter}/${max} (${bound}s)"
+  ORCH_SILENT_REASON="$reason"
+  marker="$dir/${ORCH_RUN_ID:-run}.${wid}.silent.${phase}.${iter}"
+  [ -f "$marker" ] && return 0
+  : >"$marker"
+  if declare -F orch_cdamux_parent_report >/dev/null 2>&1; then
+    orch_cdamux_parent_report "$wid" "$reason"
+  fi
+}
+
+# TERM pid and its children. The agent stays in orch's process group so a
+# run-level SIGTERM still reaches it (orch.sh `kill -TERM 0`).
+# /proc works inside the sandbox; pgrep is the macOS fallback.
+orch_kill_tree() {
+  local pid="$1" child kids=""
+  if [ -r "/proc/$pid/task/$pid/children" ]; then
+    kids="$(cat "/proc/$pid/task/$pid/children" 2>/dev/null || true)"
+  elif command -v pgrep >/dev/null 2>&1; then
+    kids="$(pgrep -P "$pid" 2>/dev/null || true)"
+  fi
+  for child in $kids; do
+    orch_kill_tree "$child"
+  done
+  kill -TERM "$pid" 2>/dev/null || true
+}
+
+# Stop the background agent and its tmux session, if any.
+orch_graph_stop_agent() {
+  local pid="$1" wid="$2" s
+  if declare -F orch_tmux_on >/dev/null 2>&1 && orch_tmux_on \
+    && declare -F orch_tmux_session >/dev/null 2>&1; then
+    s="$(orch_tmux_session "$wid")"
+    tmux kill-session -t "=$s:" 2>/dev/null || true
+  fi
+  orch_kill_tree "$pid"
+  wait "$pid" 2>/dev/null || true
+}
+
+# Run the agent for an implement or fix phase. Poll beside it: log or pane
+# growth resets the silence clock. On expiry, one report and return 6.
+# Other phases run the agent with no watchdog. The agent's own exit code
+# passes through when it finishes inside the bound.
+orch_graph_watch_agent() {
+  local wt="$1" prompt="$2" phase="$3" iter="$4" max="$5"
+  local wid="${ORCH_WORKER_ID:-worker}"
+  local bound log rcfile pid base start now bytes elapsed bound_ms poll
+  local agent_rc=0
+
+  # Cleared unless this call expires. Callers must not treat exit 6 as silence:
+  # that code is also a possible agent status.
+  ORCH_SILENT_REASON=""
+
+  case "$phase" in
+    implement|fix) ;;
+    *)
+      orch_agent_run "$wt" "$prompt"
+      return
+      ;;
+  esac
+
+  bound="$(orch_silent_graph_secs)"
+  log="${ORCH_REPO:-.}/.orch/run/${wid}.log"
+  if declare -F orch_tmux_log >/dev/null 2>&1; then
+    log="$(orch_tmux_log "$wid")"
+  fi
+  mkdir -p "$(dirname "$log")"
+  touch "$log"
+  rcfile="$(mktemp "${TMPDIR:-/tmp}/orch-silent-rc.XXXXXX")"
+  bound_ms="$(awk -v s="$bound" 'BEGIN { ms = int(s * 1000 + 0.5); if (ms < 1) ms = 1; print ms }')"
+  # Short bounds (tests) need a faster sample than a 900s production wait.
+  if [ "$bound_ms" -lt 2000 ]; then
+    poll="$(awk -v ms="$bound_ms" 'BEGIN { p = ms / 4000; if (p < 0.02) p = 0.02; if (p > 0.05) p = 0.05; printf "%.3f", p }')"
+  else
+    poll=0.2
+  fi
+
+  base="$(orch_graph_activity_bytes "$wid")"
+  start="$(orch_epoch_ms)"
+  (
+    set +e
+    rc=1
+    trap 'printf "%s\n" "$rc" >"$rcfile"' EXIT
+    if [ -n "${ORCH_WORKER_ID:-}" ] && declare -F orch_tmux_on >/dev/null 2>&1 && orch_tmux_on; then
+      ORCH_ROLE="${ORCH_ROLE:-worker}" orch_agent_run "$wt" "$prompt"
+      rc=$?
+    else
+      ORCH_ROLE="${ORCH_ROLE:-worker}" orch_agent_run "$wt" "$prompt" 2>&1 | tee -a "$log"
+      rc=${PIPESTATUS[0]}
+    fi
+    exit "$rc"
+  ) &
+  pid=$!
+
+  while [ ! -s "$rcfile" ]; do
+    if ! orch_child_running "$pid"; then
+      wait "$pid" 2>/dev/null || true
+      break
+    fi
+    bytes="$(orch_graph_activity_bytes "$wid")"
+    case "$bytes" in ''|*[!0-9]*) bytes=0 ;; esac
+    case "$base" in ''|*[!0-9]*) base=0 ;; esac
+    if [ "$bytes" -gt "$base" ]; then
+      base=$bytes
+      start="$(orch_epoch_ms)"
+    fi
+    now="$(orch_epoch_ms)"
+    elapsed=$((now - start))
+    if [ "$elapsed" -ge "$bound_ms" ]; then
+      orch_graph_silence_report "$wid" "$phase" "$iter" "$bound" "$max"
+      orch_graph_stop_agent "$pid" "$wid"
+      rm -f "$rcfile"
+      return 6
+    fi
+    sleep "$poll"
+  done
+  wait "$pid" 2>/dev/null || true
+  if [ -s "$rcfile" ]; then
+    agent_rc="$(cat "$rcfile")"
+  fi
+  rm -f "$rcfile"
+  case "$agent_rc" in ''|*[!0-9]*) agent_rc=1 ;; esac
+  return "$agent_rc"
+}
+
 # The worker loop (orch_loop_worker delegates here): implement/fix nodes + verify +
 # grounding verifier. Graph writes are no-ops when ORCH_GRAPH=0 (--no-graph).
 orch_graph_worker() {
@@ -277,7 +466,20 @@ orch_graph_worker() {
     rm -f "$wt/.orch/agent-ok" 2>/dev/null || true
     agent_rc=0
     # pr-fix runs this same loop with ORCH_ROLE=pr-fix (orch.sh).
-    ORCH_ROLE="$role" orch_agent_run "$wt" "$prompt" || agent_rc=$?
+    # Silence during implement/fix is blocked (ADR-020), not an agent failure.
+    # The reason is set only on expiry, so an agent that exits 6 is a normal failure.
+    ORCH_ROLE="$role" orch_graph_watch_agent "$wt" "$prompt" "$phase" "$i" "$max" || agent_rc=$?
+    if [ -n "${ORCH_SILENT_REASON:-}" ]; then
+      fail="$ORCH_SILENT_REASON"
+      orch_graph_upsert_node "$agent_node" agent "$phase" failed "$fail" "$node_prefix" agent
+      orch_graph_upsert_node "$node_prefix" worker blocked blocked "$fail" ""
+      if type orch_progress_set >/dev/null 2>&1 && [ -n "${ORCH_WORKER_ID:-}" ]; then
+        orch_progress_set "$ORCH_WORKER_ID" blocked "$fail"
+      else
+        printf 'blocked: %s\n' "$fail" >&2
+      fi
+      return 6
+    fi
 
     orch_graph_upsert_node "$agent_node" agent "$phase" done "agent exit $agent_rc" "$node_prefix" agent
 

@@ -85,8 +85,10 @@ already passes `--model` / `-m` is `pinned`. `--dry-run` adds a
 grounding verifier) re-runs one tier up (`small` → `medium` → `large`), bounded by
 `ORCH_TIER_MAX` (default `large`). A failure at the ceiling ends the worker `blocked`
 with `tier ceiling <tier> reached: <failure>`; a pinned command only stops at
-`ORCH_MAX_ITER`. Worker Agents and graph nodes under `$CDAMUX_HOME` show the tier
-of the latest run.
+`ORCH_MAX_ITER`. A `graph implement` or `graph fix` phase with no new worker-log or
+pane bytes for `ORCH_SILENT_GRAPH_SECS` (default 900) is `blocked` with one parent
+`kind=report` and does not start another fix hop. Worker Agents and graph nodes
+under `$CDAMUX_HOME` show the tier of the latest run.
 
 `pr-fix` only works on same-repo PRs: a cross-repository (fork) PR, a PR whose
 head branch is the default branch, or unreadable PR metadata ends `blocked`

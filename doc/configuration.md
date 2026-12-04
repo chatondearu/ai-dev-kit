@@ -48,6 +48,7 @@ binaries (`all_compile = false` in `mise.toml`).
 | `ORCH_ROLE` | `worker` | Internal: role of the current agent call, set by the harness at each call site (`pr-fix` loop runs with `ORCH_ROLE=pr-fix`) |
 | `ORCH_MAX_PARALLEL` | `3` (`1` for orch-auto default) | Parallel ready-pickup workers |
 | `ORCH_MAX_ITER` | `10` | Verify-loop retries per worker |
+| `ORCH_SILENT_GRAPH_SECS` | `900` | While `graph implement` or `graph fix` runs, no new bytes in the worker log (`.orch/run/<worker>.log`) or the tmux pane for this many seconds sends one parent `kind=report`, marks the issue `blocked`, and does not start another fix hop ([ADR-020](../foam/decisions/ADR-020-orch-run-liveness.md)). Growth resets the clock. Verify and CI are not watched. Not the [ADR-011](../foam/decisions/ADR-011-cdamux-unified-state-model.md) reminder for a worker that is already `blocked` |
 | `ORCH_PROGRESS` | `auto` | Set `0` to disable TTY dashboard |
 | `ORCH_SANDBOX` | off | `1` / `--sandbox` → bubblewrap required |
 | `ORCH_TMUX` | `1` | `1` → each worker's agent runs in a detached tmux session `orch-<run>-<worker>` (`@cdamux_*` options, log `.orch/run/<worker>.log`); set `0` for headless tests; ignored with `--sandbox` (the tmux server runs outside bwrap); see [ADR-007](../foam/decisions/ADR-007-cdamux-session-hierarchy.md) / [ADR-011](../foam/decisions/ADR-011-cdamux-unified-state-model.md) |

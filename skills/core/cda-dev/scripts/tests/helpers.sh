@@ -13,6 +13,9 @@ unset CLAUDECODE CODEX_THREAD_ID CODEX_SESSION_ID CURSOR_INVOKED_AS
 export ORCH_PS=false
 # Headless by default in unit tests (production default is ORCH_TMUX=1).
 export ORCH_TMUX=0
+# Fixture repos live under mktemp. /tmp is often a tmpfs smaller than the
+# 40 GiB production guard (ADR-017). Tests of the guard set the threshold.
+export ORCH_MIN_FREE_GIB=0
 # Never write live cdamux state or the live orch inbox (#361 / ADR-011).
 # Tests that need a specific home or id re-export after sourcing.
 export CDAMUX_HOME="$(mktemp -d)"

@@ -118,7 +118,9 @@ maintainer merge runs nothing). `foam-board.sh reconcile --pr` closes that gap:
   merge base is still status/updated lines; otherwise it is left alone.
 - **Callers**: orch.sh at run start (after syncing the default branch, before
   any merge, so repos with real CI land the previous run's PR), after a
-  successful ADR-016 merge and at the end of every run (`ORCH_BOARD_RECONCILE=0` turns it off). One reconcile per repo
+  successful ADR-016 merge and at the end of every run; `merge-lock.sh` after
+  a successful `merge`, once it has released the merge lock
+  (`ORCH_BOARD_RECONCILE=0` turns it off). One reconcile per repo
   (mkdir lock in the git common dir; dead pid, or no pid after a minute, is
   stale); the open-PR check runs under that lock, so no duplicate PRs.
 - **`cdamux board refresh` stays read-only**: it reports drift in the index

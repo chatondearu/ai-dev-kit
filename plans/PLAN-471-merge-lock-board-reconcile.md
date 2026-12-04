@@ -1,6 +1,6 @@
 # PLAN-471 — feat(orch): reconcile the board after a merge-lock merge
 
-- **Status**: draft
+- **Status**: in progress
 - **PRD**: [[../prd/PRD-459-orch-run-liveness|PRD-459]] (parent epic; this slice is ADR-016 §3b, not one of the five liveness children)
 - **GitHub**: [#471](https://github.com/chatondearu/ai-dev-kit/issues/471)
 - **Date**: 2026-12-04
@@ -49,13 +49,13 @@ only holds the lock for an arbitrary command; it is not a merge.
 
 ## Tasks
 
-- [ ] A successful `merge` calls `orch_board_reconcile` once for the repo, and the merge lock is already released when that call starts
-- [ ] A refused merge does not call it, and the process still exits 1
-- [ ] Exit 75 (lock still held) does not call it
-- [ ] `merge-lock.sh -- CMD` does not call it
-- [ ] When reconcile exits non-zero, a successful merge still exits 0
-- [ ] `ORCH_BOARD_RECONCILE=0` and a repo without `foam/board` do not run a reconcile
-- [ ] ADR-016 §3b Callers includes `merge-lock.sh` after a successful merge, after the lock is released
+- [x] A successful `merge` calls `orch_board_reconcile` once for the repo, and the merge lock is already released when that call starts
+- [x] A refused merge does not call it, and the process still exits 1
+- [x] Exit 75 (lock still held) does not call it
+- [x] `merge-lock.sh -- CMD` does not call it
+- [x] When reconcile exits non-zero, a successful merge still exits 0
+- [x] `ORCH_BOARD_RECONCILE=0` and a repo without `foam/board` do not run a reconcile
+- [x] ADR-016 §3b Callers includes `merge-lock.sh` after a successful merge, after the lock is released
 
 ## Risks & mitigations
 
@@ -69,12 +69,12 @@ only holds the lock for an arbitrary command; it is not a merge.
 
 Seam: the `merge` subcommand's decision to invoke `orch_board_reconcile`, observed after the lock is free.
 
-- [ ] Successful merge: the helper runs once, and this process does not hold the merge lock during that call
-- [ ] Refused merge (behind the base): the helper does not run; exit status is 1
-- [ ] `merge-lock.sh -- CMD`: the helper does not run
-- [ ] Helper exits non-zero: `merge-lock.sh` still exits 0
+- [x] Successful merge: the helper runs once, and this process does not hold the merge lock during that call
+- [x] Refused merge (behind the base): the helper does not run; exit status is 1
+- [x] `merge-lock.sh -- CMD`: the helper does not run
+- [x] Helper exits non-zero: `merge-lock.sh` still exits 0
 
 ## Verification
 
-- [ ] `bash scripts/verify.sh`
-- [ ] ADR-016 §3b Callers matches the new path
+- [x] `bash scripts/verify.sh`
+- [x] ADR-016 §3b Callers matches the new path

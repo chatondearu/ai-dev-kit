@@ -122,7 +122,11 @@ rebases + re-runs verify + pushes when the branch is behind, refuses
 disallows rebase merges, or any failed step, ends the issue `error`. The lock is
 `flock(2)` (flock(1), else a perl helper on stock macOS), so a dead holder never
 leaves it stale; merges by hand use `skills/core/cda-dev/scripts/merge-lock.sh --repo <repo> merge <N>`
-(same lock, fetch, behind → refused, `--rebase --match-head-commit`). Every `gh` call of
+(same lock, fetch, behind → refused, `--rebase --match-head-commit`). After that
+merge succeeds and the lock is released, `orch_board_reconcile` runs once
+(`ORCH_BOARD_RECONCILE=0` or a repo without `foam/board` skips it). A reconcile
+failure does not change the merge exit status. `merge-lock.sh -- CMD` only holds
+the lock. Every `gh` call of
 the merge path runs in the worktree (or `--repo`), never an inherited `GH_REPO`.
 Before each graph iteration, before PR lookup, and before each review round it
 checks the branch PR state (`gh pr list --state all`): **MERGED** → `done`

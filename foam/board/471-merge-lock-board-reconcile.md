@@ -14,7 +14,7 @@ Parent: #459. Not one of the five liveness children. `blocked_by` is clear.
 
 ## Acceptance
 
-- [ ] A successful `merge` calls `orch_board_reconcile` once, after the merge lock is released
-- [ ] A refused merge, a lock that is still held, and `merge-lock.sh -- CMD` do not reconcile
-- [ ] A reconcile failure does not change the merge exit status
-- [ ] Plan: `plans/PLAN-471-merge-lock-board-reconcile.md`
+- [x] A successful `merge` calls `orch_board_reconcile` once, after the merge lock is released
+- [x] A refused merge, a lock that is still held, and `merge-lock.sh -- CMD` do not reconcile
+- [x] A reconcile failure does not change the merge exit status
+- [x] Plan: `plans/PLAN-471-merge-lock-board-reconcile.md`

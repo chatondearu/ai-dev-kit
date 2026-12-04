@@ -1,6 +1,6 @@
 # PLAN-463 — fix(orch): block a silent graph-fix after a time bound
 
-- **Status**: draft
+- **Status**: in progress
 - **PRD**: [[../prd/PRD-459-orch-run-liveness|PRD-459]]
 - **GitHub**: [#463](https://github.com/chatondearu/ai-dev-kit/issues/463)
 - **Date**: 2026-12-03
@@ -47,11 +47,11 @@ iteration, using the same parent-report path #461 adds, with `kind=report`.
 
 ## Tasks
 
-- [ ] Default bound is 900 seconds under the ADR-020 name, overridable in tests
-- [ ] A phase whose log or pane grows before the bound stays in graph-fix
-- [ ] A silent phase past the bound sends one report and does not schedule the next fix hop
-- [ ] A second silent expiry in the same iteration does not send a second report
-- [ ] Verify and CI phases are not watched
+- [x] Default bound is 900 seconds under the ADR-020 name, overridable in tests
+- [x] A phase whose log or pane grows before the bound stays in graph-fix
+- [x] A silent phase past the bound sends one report and does not schedule the next fix hop
+- [x] A second silent expiry in the same iteration does not send a second report
+- [x] Verify and CI phases are not watched
 
 ## Risks & mitigations
 
@@ -64,11 +64,11 @@ iteration, using the same parent-report path #461 adds, with `kind=report`.
 
 Seam: the worker loop's phase watchdog.
 
-- [ ] Silent fix phase, short bound → one report, status `blocked`, no next hop
-- [ ] Log append before the bound → phase continues
-- [ ] Verify phase with no output → watchdog does not fire
+- [x] Silent fix phase, short bound → one report, status `blocked`, no next hop
+- [x] Log append before the bound → phase continues
+- [x] Verify phase with no output → watchdog does not fire
 
 ## Verification
 
-- [ ] `bash scripts/verify.sh`
-- [ ] ADR-011's existing blocked-worker reminder still has its own test
+- [x] `bash scripts/verify.sh`
+- [x] ADR-011's existing blocked-worker reminder still has its own test

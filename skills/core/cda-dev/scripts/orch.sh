@@ -431,9 +431,9 @@ orch_ready_pickup_one() {
   local worker_env="ORCH_WT=\"$path\" ORCH_WORKER_ID=\"$id\" ORCH_REPO=\"$ORCH_REPO\" ORCH_WORKER_BRANCH=\"$branch\" ORCH_PROGRESS=\"${ORCH_PROGRESS:-auto}\" ORCH_ALLOW_NO_VERIFY=\"$allow_no_verify\""
   orch_sandbox_wrap bash -c "$worker_env orch_loop_worker \"$path\" \"$worker_prompt\"" || loop_rc=$?
   if [ "$loop_rc" -ne 0 ]; then
-    # rc 3 = no verify command, rc 4 = tier ceiling, rc 5 = infra verify
-    # (loop already set the progress reason).
-    if [ "$loop_rc" -ne 3 ] && [ "$loop_rc" -ne 4 ] && [ "$loop_rc" -ne 5 ]; then
+    # rc 3 = no verify command, rc 4 = tier ceiling, rc 5 = infra verify,
+    # rc 6 = silent graph implement/fix (loop already set the progress reason).
+    if [ "$loop_rc" -ne 3 ] && [ "$loop_rc" -ne 4 ] && [ "$loop_rc" -ne 5 ] && [ "$loop_rc" -ne 6 ]; then
       orch_progress_set "$id" error "worker loop failed"
     fi
     if ! orch_progress_enabled; then
@@ -441,6 +441,8 @@ orch_ready_pickup_one() {
         printf 'blocked: issue %s %s\n' "$id" "$ORCH_NO_VERIFY_REASON" >&2
       elif [ "$loop_rc" -eq 5 ]; then
         printf 'blocked: issue %s verify blocked\n' "$id" >&2
+      elif [ "$loop_rc" -eq 6 ]; then
+        printf 'blocked: issue %s silent graph\n' "$id" >&2
       else
         printf 'blocked: worker loop failed for issue %s\n' "$id" >&2
       fi

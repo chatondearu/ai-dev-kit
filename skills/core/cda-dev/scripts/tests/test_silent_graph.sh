@@ -1,0 +1,202 @@
+#!/usr/bin/env bash
+# ADR-020: a silent graph implement / graph fix blocks once and skips the next hop.
+set -euo pipefail
+TROOT="$(cd "$(dirname "$0")" && pwd)"
+source "$TROOT/helpers.sh"
+source "$TROOT/../lib/agents.sh"
+source "$TROOT/../lib/verify.sh"
+source "$TROOT/../lib/loop.sh"
+source "$TROOT/../lib/graph.sh"
+source "$TROOT/../lib/progress.sh"
+export ORCH_GRAPH=0 ORCH_GRAPH_VERIFY=0 ORCH_PROGRESS=0 ORCH_TMUX=0
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+unset ORCH_SILENT_GRAPH_SECS
+assert_eq "$(orch_silent_graph_secs)" "900" "default silence bound is 900"
+
+FAKE="$TMP/fake"
+mkdir -p "$FAKE"
+PROMPT="$TMP/prompt.md"
+printf 'fix\n' >"$PROMPT"
+orch_test_stub_cdamux "$TMP"
+
+# Pane bytes count without a live server: fake tmux reports history + the visible pane.
+PANE="$TMP/pane.txt"
+HIST="$TMP/hist.txt"
+printf 'abc' >"$PANE"
+printf '10\n' >"$HIST"
+cat >"$FAKE/tmux" <<EOF
+#!/bin/sh
+case "\$1" in
+  has-session) exit 0 ;;
+  display-message) cat "$HIST" ;;
+  capture-pane) cat "$PANE" ;;
+  *) exit 0 ;;
+esac
+EOF
+chmod +x "$FAKE/tmux"
+log="$TMP/.orch/run/pane-worker.log"
+mkdir -p "$(dirname "$log")"
+printf 'xy' >"$log"
+saved_path="$PATH"
+export ORCH_TMUX=1 ORCH_REPO="$TMP" PATH="$FAKE:$PATH"
+assert_eq "$(orch_graph_activity_bytes pane-worker)" "15" "log plus pane history and visible text"
+printf 'abcd' >"$PANE"
+assert_eq "$(orch_graph_activity_bytes pane-worker)" "16" "a longer pane counts as growth"
+export ORCH_TMUX=0 PATH="$saved_path"
+
+# A second expiry in the same iteration does not send a second report.
+export CDAMUX_AGENT_ID="a-parent463" ORCH_RUN_ID="run-twice" ORCH_REPO="$TMP" ORCH_WORKER_ID=463
+orch_graph_silence_report 463 fix 2 0.25 3
+orch_graph_silence_report 463 fix 2 0.25 3
+inbox="$CDAMUX_HOME/inbox/a-parent463.jsonl"
+assert_file "$inbox" "first silence report recorded"
+assert_eq "$(wc -l <"$inbox" | tr -d ' ')" "1" "second expiry sends no second report"
+assert_eq "$(jq -r .kind "$inbox")" "report" "silence parent kind is report"
+assert_contains "$(jq -r .text "$inbox")" "463" "report names the issue"
+assert_contains "$(jq -r .text "$inbox")" "fix" "report names the phase"
+assert_contains "$(jq -r .text "$inbox")" "0.25" "report names the bound"
+
+# An agent exit of 6 is a failed agent, not the silence signal.
+cat >"$FAKE/exit6" <<'EOF'
+#!/usr/bin/env bash
+exit 6
+EOF
+chmod +x "$FAKE/exit6"
+exit6_wt="$TMP/exit6-wt"
+mkdir -p "$exit6_wt"
+export ORCH_WORKER_ID=463 ORCH_VERIFY='exit 0' ORCH_MAX_ITER=1 \
+  ORCH_AGENT="$FAKE/exit6" ORCH_SILENT_GRAPH_SECS=0.8 ORCH_RUN_ID="run-exit6" \
+  CDAMUX_AGENT_ID="a-parent463" ORCH_REPO="$TMP"
+: >"$inbox"
+set +e
+exit6_out="$(orch_loop_worker "$exit6_wt" "$PROMPT" 2>&1)"
+exit6_rc=$?
+set -e
+assert_eq "$exit6_rc" "1" "agent exit 6 is not a silence block"
+assert_contains "$exit6_out" "retry after agent fail" "agent exit 6 stays on the retry path"
+if [[ "$exit6_out" == *"silent graph"* ]]; then saw_silent=yes; else saw_silent=no; fi
+assert_eq "$saw_silent" "no" "agent exit 6 does not send a silence reason"
+assert_eq "$(wc -l <"$inbox" | tr -d ' ')" "0" "agent exit 6 sends no parent report"
+
+# Silent implement: no fix hop.
+cat >"$FAKE/sleep-agent" <<'EOF'
+#!/usr/bin/env bash
+sleep 2
+exit 0
+EOF
+chmod +x "$FAKE/sleep-agent"
+impl_wt="$TMP/impl-wt"
+mkdir -p "$impl_wt"
+export ORCH_WORKER_ID=463 ORCH_VERIFY='exit 0' ORCH_MAX_ITER=3 \
+  ORCH_AGENT="$FAKE/sleep-agent" ORCH_SILENT_GRAPH_SECS=0.8 ORCH_RUN_ID="run-impl"
+set +e
+impl_out="$(orch_loop_worker "$impl_wt" "$PROMPT" 2>&1)"
+impl_rc=$?
+set -e
+assert_eq "$impl_rc" "6" "silent implement returns blocked"
+if [[ "$impl_out" == *"graph fix"* ]]; then saw_fix=yes; else saw_fix=no; fi
+assert_eq "$saw_fix" "no" "silent implement does not schedule graph fix"
+assert_contains "$impl_out" "silent graph implement 1/3 (0.8s)" "implement reason names phase and bound"
+assert_eq "$(cat "$TMP/.orch/run/463.status")" "blocked|silent graph implement 1/3 (0.8s)" \
+  "implement phase blocked"
+assert_eq "$(jq -r .kind "$inbox")" "report" "implement silence is kind=report"
+assert_eq "$(wc -l <"$inbox" | tr -d ' ')" "1" "implement silence adds one report"
+
+# Silent fix: one report, no third hop.
+cat >"$FAKE/fix-agent" <<'EOF'
+#!/usr/bin/env bash
+nfile="${ORCH_REPO}/.orch/run/fix-count"
+mkdir -p "$(dirname "$nfile")"
+n=0
+[ -f "$nfile" ] && n="$(cat "$nfile")"
+n=$((n + 1))
+printf '%s\n' "$n" >"$nfile"
+if [ "$n" -eq 1 ]; then
+  exit 0
+fi
+sleep 2
+exit 0
+EOF
+chmod +x "$FAKE/fix-agent"
+fix_wt="$TMP/fix-wt"
+mkdir -p "$fix_wt"
+export ORCH_WORKER_ID=463 ORCH_VERIFY='exit 1' ORCH_MAX_ITER=3 \
+  ORCH_AGENT="$FAKE/fix-agent" ORCH_RUN_ID="run-fix"
+: >"$inbox"
+set +e
+fix_out="$(orch_loop_worker "$fix_wt" "$PROMPT" 2>&1)"
+fix_rc=$?
+set -e
+assert_eq "$fix_rc" "6" "silent fix returns blocked"
+assert_contains "$fix_out" "graph fix 2/3" "fix phase started"
+if [[ "$fix_out" == *"3/3"* ]]; then saw_next=yes; else saw_next=no; fi
+assert_eq "$saw_next" "no" "silent fix does not schedule the next hop"
+assert_contains "$fix_out" "silent graph fix 2/3 (0.8s)" "fix reason names phase and bound"
+assert_eq "$(cat "$TMP/.orch/run/463.status")" "blocked|silent graph fix 2/3 (0.8s)" \
+  "fix phase blocked"
+assert_eq "$(wc -l <"$inbox" | tr -d ' ')" "1" "silent fix sends one report"
+assert_eq "$(jq -r .kind "$inbox")" "report" "fix report kind"
+assert_contains "$(jq -r .text "$inbox")" "silent graph fix 2/3 (0.8s)" "fix report text"
+
+# Log growth before the bound: the fix phase continues and verify can pass.
+cat >"$FAKE/grow-agent" <<'EOF'
+#!/usr/bin/env bash
+nfile="${ORCH_REPO}/.orch/run/grow-count"
+log="${ORCH_REPO}/.orch/run/${ORCH_WORKER_ID}.log"
+mkdir -p "$(dirname "$nfile")"
+n=0
+[ -f "$nfile" ] && n="$(cat "$nfile")"
+n=$((n + 1))
+printf '%s\n' "$n" >"$nfile"
+if [ "$n" -eq 1 ]; then
+  exit 0
+fi
+i=0
+while [ "$i" -lt 6 ]; do
+  printf 'tick\n' >>"$log"
+  sleep 0.1
+  i=$((i + 1))
+done
+exit 0
+EOF
+chmod +x "$FAKE/grow-agent"
+grow_wt="$TMP/grow-wt"
+mkdir -p "$grow_wt"
+export ORCH_WORKER_ID=463 ORCH_MAX_ITER=2 ORCH_AGENT="$FAKE/grow-agent" \
+  ORCH_VERIFY='f="$ORCH_REPO/.orch/run/vcount"; n=0; [ -f "$f" ] && n=$(cat "$f"); n=$((n+1)); mkdir -p "$(dirname "$f")"; printf "%s\n" "$n" >"$f"; [ "$n" -ge 2 ]' \
+  ORCH_RUN_ID="run-grow" ORCH_SILENT_GRAPH_SECS=0.8
+: >"$inbox"
+set +e
+grow_out="$(orch_loop_worker "$grow_wt" "$PROMPT" 2>&1)"
+grow_rc=$?
+set -e
+assert_eq "$grow_rc" "0" "growing log lets the fix phase finish"
+assert_contains "$grow_out" "graph fix" "growing log stays in graph fix"
+if [[ "$grow_out" == *"silent graph"* ]]; then saw_silent=yes; else saw_silent=no; fi
+assert_eq "$saw_silent" "no" "growing log does not trip the watchdog"
+
+# Verify with no output is not watched: a product failure still schedules graph fix.
+cat >"$FAKE/ok-agent" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+chmod +x "$FAKE/ok-agent"
+ver_wt="$TMP/ver-wt"
+mkdir -p "$ver_wt"
+export ORCH_WORKER_ID=463 ORCH_MAX_ITER=2 ORCH_AGENT="$FAKE/ok-agent" \
+  ORCH_VERIFY='sleep 1.2; exit 1' ORCH_SILENT_GRAPH_SECS=0.8 ORCH_RUN_ID="run-verify"
+: >"$inbox"
+set +e
+ver_out="$(orch_loop_worker "$ver_wt" "$PROMPT" 2>&1)"
+ver_rc=$?
+set -e
+assert_eq "$ver_rc" "1" "quiet verify still exhausts the fix budget"
+assert_contains "$ver_out" "graph fix" "quiet verify schedules a fix hop"
+if [[ "$ver_out" == *"silent graph"* ]]; then saw_silent=yes; else saw_silent=no; fi
+assert_eq "$saw_silent" "no" "verify phase is not watched"
+assert_eq "$(wc -l <"$inbox" | tr -d ' ')" "0" "quiet verify sends no silence report"
+
+summary

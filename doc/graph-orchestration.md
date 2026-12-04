@@ -71,6 +71,14 @@ agent, and orch emits parent `cdamux msg` on each worker `done`/`blocked`/`error
 one run-end message (`ref` = `.orch/integrator-report.md`). Without `cdamux` on
 `PATH`, state and msg writes no-op (no Fleet visibility; ADR-001).
 
+While the phase is `graph implement` or `graph fix`, the loop watches the worker
+log and the tmux pane beside the agent. No new bytes for `ORCH_SILENT_GRAPH_SECS`
+(default 900, see [configuration](configuration.md)) sends one parent `kind=report`,
+marks the issue `blocked`, and does not start another fix hop. A growing log or
+pane resets that clock. Verify and CI are not watched. This is not the 15-minute
+reminder for a worker that is already `blocked`
+([ADR-020](../foam/decisions/ADR-020-orch-run-liveness.md)).
+
 ## Graph plan JSON
 
 Store plans under `plans/graph/` or `.orch/graph/` (gitignored). Example:

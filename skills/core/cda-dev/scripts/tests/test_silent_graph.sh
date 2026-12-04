@@ -42,9 +42,9 @@ mkdir -p "$(dirname "$log")"
 printf 'xy' >"$log"
 saved_path="$PATH"
 export ORCH_TMUX=1 ORCH_REPO="$TMP" PATH="$FAKE:$PATH"
-assert_eq "$(orch_graph_activity_bytes pane-worker)" "15" "log plus pane history and visible text"
+assert_eq "$(orch_graph_activity_bytes pane-worker)" "2 13" "log and pane bytes stay separate"
 printf 'abcd' >"$PANE"
-assert_eq "$(orch_graph_activity_bytes pane-worker)" "16" "a longer pane counts as growth"
+assert_eq "$(orch_graph_activity_bytes pane-worker)" "2 14" "a longer pane counts as growth"
 export ORCH_TMUX=0 PATH="$saved_path"
 
 # A second expiry in the same iteration does not send a second report.
@@ -198,5 +198,56 @@ assert_contains "$ver_out" "graph fix" "quiet verify schedules a fix hop"
 if [[ "$ver_out" == *"silent graph"* ]]; then saw_silent=yes; else saw_silent=no; fi
 assert_eq "$saw_silent" "no" "verify phase is not watched"
 assert_eq "$(wc -l <"$inbox" | tr -d ' ')" "0" "quiet verify sends no silence report"
+
+# History shrinks while the log gains a few bytes. A summed counter would fall
+# and the short bound would fire on a live agent.
+SHBIN="$TMP/shrink-bin"
+mkdir -p "$SHBIN"
+SHIST="$TMP/hist-shrink.txt"
+SPANE="$TMP/pane-shrink.txt"
+printf '10000\n' >"$SHIST"
+printf 'ab' >"$SPANE"
+cat >"$SHBIN/tmux" <<EOF
+#!/bin/sh
+last=""
+for a in "\$@"; do last="\$a"; done
+case "\$1" in
+  has-session) exit 0 ;;
+  display-message)
+    case "\$last" in
+      *history_bytes*) cat "$SHIST" ;;
+      *) printf '1\n' ;;
+    esac
+    ;;
+  capture-pane) cat "$SPANE" ;;
+  respawn-pane) sh -c "\$last" ;;
+  *) exit 0 ;;
+esac
+EOF
+chmod +x "$SHBIN/tmux"
+cat >"$FAKE/shrink-agent" <<EOF
+#!/usr/bin/env bash
+log="\${ORCH_REPO}/.orch/run/\${ORCH_WORKER_ID}.log"
+sleep 0.4
+printf '10\n' >"$SHIST"
+printf 'xy\n' >>"\$log"
+sleep 1.2
+exit 0
+EOF
+chmod +x "$FAKE/shrink-agent"
+shrink_wt="$TMP/shrink-wt"
+mkdir -p "$shrink_wt"
+export ORCH_WORKER_ID=4631 ORCH_MAX_ITER=1 ORCH_AGENT="$FAKE/shrink-agent" \
+  ORCH_VERIFY='exit 0' ORCH_TMUX=1 PATH="$SHBIN:$saved_path" \
+  ORCH_SILENT_GRAPH_SECS=1.5 ORCH_RUN_ID="run-shrink"
+: >"$inbox"
+set +e
+shrink_out="$(orch_loop_worker "$shrink_wt" "$PROMPT" 2>&1)"
+shrink_rc=$?
+set -e
+assert_eq "$shrink_rc" "0" "history shrink plus a few log bytes does not trip the watchdog"
+if [[ "$shrink_out" == *"silent graph"* ]]; then saw_silent=yes; else saw_silent=no; fi
+assert_eq "$saw_silent" "no" "shrinking history with a growing log is not silence"
+export ORCH_TMUX=0 PATH="$saved_path"
 
 summary

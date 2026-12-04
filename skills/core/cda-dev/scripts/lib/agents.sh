@@ -245,9 +245,14 @@ orch_agent_settings() {
   tdir="$(dirname "$ORCH_SETTINGS_TEMPLATE")"
   guard="$dir/worker-push-guard.mjs"
   mkdir -p "$dir" || return 1
-  # -T: replace a mode-0444 file. A directory at this path is left alone (ADR-020).
+  # A directory (or a symlink to one) stays. Rename onto a mode-0444 file:
+  # unlink needs a writable directory, not a writable file (ADR-020).
+  # Plain mv, not mv -T: stock macOS mv has no -T.
+  if [ -d "$guard" ]; then
+    return 1
+  fi
   tmp="$(mktemp "$dir/.worker-push-guard.XXXXXX")" || return 1
-  if ! cp -- "$tdir/worker-push-guard.mjs" "$tmp" || ! chmod u+w -- "$tmp" || ! mv -fT -- "$tmp" "$guard"; then
+  if ! cp -- "$tdir/worker-push-guard.mjs" "$tmp" || ! chmod u+w -- "$tmp" || ! mv -f -- "$tmp" "$guard"; then
     rm -f -- "$tmp"
     return 1
   fi

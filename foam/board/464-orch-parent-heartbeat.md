@@ -1,8 +1,8 @@
 ---
 title: "feat(orch): heartbeat print-mode runs to the parent orchestrator"
-status: ready
+status: in-progress
 priority: P1
-updated: 2026-12-03
+updated: 2026-12-04
 github_issue: 464
 blocked_by: [463]
 ---

@@ -1,6 +1,6 @@
 ---
 title: "fix(orch): block a silent graph-fix after a time bound"
-status: in-review
+status: done
 priority: P0
 updated: 2026-12-04
 github_issue: 463

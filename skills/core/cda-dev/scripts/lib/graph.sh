@@ -129,6 +129,10 @@ orch_graph_locked_jq() {
 # `interrupted [reason]` (crash / Ctrl-C): run blocked, parent msg kind error.
 orch_graph_finish() {
   local outcome="${1:-ok}" reason="${2:-}" status kind=report
+  # Drop the heartbeat before the run-end line (ADR-020: it does not replace it).
+  if declare -F orch_heartbeat_stop >/dev/null 2>&1; then
+    orch_heartbeat_stop || true
+  fi
   case "$outcome" in
     ok|done|success) status="ok";;
     interrupted) status="blocked"; kind=error;;

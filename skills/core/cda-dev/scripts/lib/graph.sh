@@ -265,10 +265,11 @@ orch_child_running() {
   return 0
 }
 
-# Bytes of progress for worker $1: worker log size, plus tmux history and the
-# visible pane. Missing log or pane counts as 0. Growth of either resets the clock.
+# Log size and pane bytes (tmux history + visible text) for worker $1, printed
+# as two integers. Missing log or pane is 0. Kept apart: history can shrink
+# while the log grows, and a sum would look like silence.
 orch_graph_activity_bytes() {
-  local wid="$1" log n=0 hb vis s
+  local wid="$1" log n=0 pane=0 hb vis s
   log="${ORCH_REPO:-.}/.orch/run/${wid}.log"
   if declare -F orch_tmux_log >/dev/null 2>&1; then
     log="$(orch_tmux_log "$wid")"
@@ -284,10 +285,10 @@ orch_graph_activity_bytes() {
       hb="$(tmux display-message -p -t "=$s:" '#{history_bytes}' 2>/dev/null || true)"
       case "$hb" in ''|*[!0-9]*) hb=0 ;; esac
       vis="$(tmux capture-pane -p -J -t "=$s:" 2>/dev/null || true)"
-      n=$((n + hb + ${#vis}))
+      pane=$((hb + ${#vis}))
     fi
   fi
-  printf '%s\n' "$n"
+  printf '%s %s\n' "$n" "$pane"
 }
 
 # One parent kind=report for this implement/fix iteration. A second call in the
@@ -342,8 +343,8 @@ orch_graph_stop_agent() {
 orch_graph_watch_agent() {
   local wt="$1" prompt="$2" phase="$3" iter="$4" max="$5"
   local wid="${ORCH_WORKER_ID:-worker}"
-  local bound log rcfile pid base start now bytes elapsed bound_ms poll
-  local agent_rc=0
+  local bound log rcfile pid start now elapsed bound_ms poll
+  local agent_rc=0 base_log=0 base_pane=0 log_b=0 pane_b=0
 
   # Cleared unless this call expires. Callers must not treat exit 6 as silence:
   # that code is also a possible agent status.
@@ -373,7 +374,9 @@ orch_graph_watch_agent() {
     poll=0.2
   fi
 
-  base="$(orch_graph_activity_bytes "$wid")"
+  read -r base_log base_pane <<<"$(orch_graph_activity_bytes "$wid")"
+  case "$base_log" in ''|*[!0-9]*) base_log=0 ;; esac
+  case "$base_pane" in ''|*[!0-9]*) base_pane=0 ;; esac
   start="$(orch_epoch_ms)"
   (
     set +e
@@ -395,13 +398,16 @@ orch_graph_watch_agent() {
       wait "$pid" 2>/dev/null || true
       break
     fi
-    bytes="$(orch_graph_activity_bytes "$wid")"
-    case "$bytes" in ''|*[!0-9]*) bytes=0 ;; esac
-    case "$base" in ''|*[!0-9]*) base=0 ;; esac
-    if [ "$bytes" -gt "$base" ]; then
-      base=$bytes
+    read -r log_b pane_b <<<"$(orch_graph_activity_bytes "$wid")"
+    case "$log_b" in ''|*[!0-9]*) log_b=0 ;; esac
+    case "$pane_b" in ''|*[!0-9]*) pane_b=0 ;; esac
+    # Either counter growing resets the clock. A shrink is the new baseline,
+    # so the next byte of log or pane still counts after history is trimmed.
+    if [ "$log_b" -gt "$base_log" ] || [ "$pane_b" -gt "$base_pane" ]; then
       start="$(orch_epoch_ms)"
     fi
+    base_log=$log_b
+    base_pane=$pane_b
     now="$(orch_epoch_ms)"
     elapsed=$((now - start))
     if [ "$elapsed" -ge "$bound_ms" ]; then
@@ -844,9 +850,22 @@ orch_graph_paths_violations() {
   done < <(orch_graph_changed_files "$wt" "$base")
 }
 
+# rc 6 already wrote blocked|<reason> on the task worker. Keep that reason on
+# the task node and the issue. Do not replace it with "agent failed".
+orch_graph_keep_silent() {
+  local issue="$1" tid="$2" line msg
+  line="$(cat "$(orch_progress_dir)/task-${tid}.status" 2>/dev/null || true)"
+  case "$line" in
+    blocked|*) msg="${line#blocked|}" ;;
+    *) return 0 ;;
+  esac
+  orch_graph_upsert_node "task-${tid}" worker task blocked "$msg" ""
+  orch_progress_set "$issue" blocked "$msg"
+}
+
 orch_graph_plan_run_task() {
   local plan_file="$1" path="$2" issue="$3" i="$4" parallel="${5:-0}"
-  local tid body paths prompt_file rc_task base baseline bad tier
+  local tid body paths prompt_file rc_task base baseline bad tier task_rc=0
   tid="$(jq -r ".tasks[$i].id" "$plan_file")"
   # Optional start tier of the task; the loop may still escalate from it (ORCH_TIER_MAX).
   tier="$(jq -r ".tasks[$i].tier // empty" "$plan_file")"
@@ -871,10 +890,15 @@ orch_graph_plan_run_task() {
   export ORCH_WT="$path"
   export ORCH_WORKER_ID="task-${tid}"
   orch_progress_set "$issue" agent "task ${tid}"
-  if ! orch_sandbox_wrap bash -c "${tier:+ORCH_TIER=$tier }ORCH_WT=\"$path\" ORCH_WORKER_ID=\"task-${tid}\" ORCH_REPO=\"$ORCH_REPO\" orch_graph_worker \"$path\" \"$prompt_file\""; then
-    orch_graph_upsert_node "task-${tid}" worker task failed "agent failed" ""
-    printf '1' >"$rc_task"
-    return 1
+  orch_sandbox_wrap bash -c "${tier:+ORCH_TIER=$tier }ORCH_WT=\"$path\" ORCH_WORKER_ID=\"task-${tid}\" ORCH_REPO=\"$ORCH_REPO\" orch_graph_worker \"$path\" \"$prompt_file\"" || task_rc=$?
+  if [ "$task_rc" -ne 0 ]; then
+    if [ "$task_rc" -eq 6 ]; then
+      orch_graph_keep_silent "$issue" "$tid"
+    else
+      orch_graph_upsert_node "task-${tid}" worker task failed "agent failed" ""
+    fi
+    printf '%s\n' "$task_rc" >"$rc_task"
+    return "$task_rc"
   fi
   bad="$(orch_graph_paths_violations "$plan_file" "$i" "$path" "$base" "$baseline" "$parallel" | paste -sd, -)"
   if [ -n "$bad" ]; then
@@ -894,7 +918,7 @@ orch_graph_plan_run() {
   # Split locals: bash expands ${slug} before assignment in the same `local` line.
   local slug="issue-$issue"
   local branch="feat/${issue}-${slug}"
-  local path n i rc_dir rc_file parallel=0 max_p
+  local path n i rc_dir rc_file parallel=0 max_p task_rc=0 trc
 
   command -v jq >/dev/null 2>&1 || {
     printf 'graph-plan: jq required\n' >&2
@@ -952,8 +976,13 @@ orch_graph_plan_run() {
   if [ "$parallel" = 0 ]; then
     i=0
     while [ "$i" -lt "$n" ]; do
-      if ! orch_graph_plan_run_task "$plan_file" "$path" "$issue" "$i"; then
-        orch_progress_set "$issue" blocked "graph-plan task failed"
+      task_rc=0
+      orch_graph_plan_run_task "$plan_file" "$path" "$issue" "$i" || task_rc=$?
+      if [ "$task_rc" -ne 0 ]; then
+        # rc 6: keep_silent already stored the watchdog reason.
+        if [ "$task_rc" -ne 6 ]; then
+          orch_progress_set "$issue" blocked "graph-plan task failed"
+        fi
         echo 1 >"$rc_file"
         return 1
       fi
@@ -977,8 +1006,12 @@ orch_graph_plan_run() {
     while [ "$i" -lt "$n" ]; do
       tid="$(jq -r ".tasks[$i].id" "$plan_file")"
       [ -n "$tid" ] && [ "$tid" != "null" ] || tid="task-$i"
-      if [ -f "$path/.orch/task-${tid}.rc" ] && [ "$(cat "$path/.orch/task-${tid}.rc")" != "0" ]; then
-        orch_progress_set "$issue" blocked "graph-plan parallel task ${tid} failed"
+      trc=""
+      [ -f "$path/.orch/task-${tid}.rc" ] && trc="$(cat "$path/.orch/task-${tid}.rc")"
+      if [ -n "$trc" ] && [ "$trc" != "0" ]; then
+        if [ "$trc" != "6" ]; then
+          orch_progress_set "$issue" blocked "graph-plan parallel task ${tid} failed"
+        fi
         echo 1 >"$rc_file"
         return 1
       fi

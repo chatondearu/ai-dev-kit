@@ -302,6 +302,10 @@ orch_review_gate() {
     loop_rc=0
     orch_sandbox_wrap bash -c "$worker_env ORCH_MAX_ITER=1 orch_loop_worker \"$path\" \"$fix_prompt\"" || loop_rc=$?
     if [ "$loop_rc" -ne 0 ]; then
+      # rc 6: the watchdog already marked the issue blocked (same as ready-pickup).
+      if [ "$loop_rc" -eq 6 ]; then
+        return 6
+      fi
       ORCH_REVIEW_FAIL="review fix iteration failed"
       return 1
     fi
@@ -525,6 +529,10 @@ EOF
   if [ "$gate_rc" -eq 2 ]; then
     orch_ready_done_merged "$id" "$path" "$rc_file"
     return 0
+  fi
+  if [ "$gate_rc" -eq 6 ]; then
+    echo 1 >"$rc_file"
+    return 1
   fi
   if [ "$gate_rc" -ne 0 ]; then
     orch_progress_set "$id" error "$ORCH_REVIEW_FAIL"
@@ -912,10 +920,15 @@ case "$MODE" in
 
       # Same independent review gate as ready-pickup (M12): pr-fix output is reviewed too.
       pr_title="$(gh pr view "$num" --json title -q .title 2>/dev/null || echo "N/A")"
-      if ! orch_review_gate "$path" "$prompt_file" "ORCH_WT=\"$path\" ORCH_ROLE=pr-fix" \
-        "ISSUE=pr-$num" "TITLE=$pr_title" "PLAN_PATH=N/A" "BRIEF_PATH=N/A" "PRD_PATH=none"; then
+      gate_rc=0
+      orch_review_gate "$path" "$prompt_file" "ORCH_WT=\"$path\" ORCH_ROLE=pr-fix" \
+        "ISSUE=pr-$num" "TITLE=$pr_title" "PLAN_PATH=N/A" "BRIEF_PATH=N/A" "PRD_PATH=none" || gate_rc=$?
+      if [ "$gate_rc" -ne 0 ]; then
         orch_graph_finish blocked
-        printf 'blocked: PR %s %s\n' "$num" "${ORCH_REVIEW_FAIL:-review gate failed}" >&2
+        # rc 6: the child already printed the watchdog reason.
+        if [ "$gate_rc" -ne 6 ]; then
+          printf 'blocked: PR %s %s\n' "$num" "${ORCH_REVIEW_FAIL:-review gate failed}" >&2
+        fi
         exit 1
       fi
 

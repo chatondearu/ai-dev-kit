@@ -83,6 +83,9 @@ cat >"$STUB_BIN/stub-agent" <<'EOF'
 #!/usr/bin/env bash
 prompt="$(cat)"
 mkdir -p .orch
+if [ -n "${STUB_FIX_SLEEP:-}" ] && printf '%s\n' "$prompt" | grep -q "Review findings"; then
+  sleep "$STUB_FIX_SLEEP"
+fi
 case "$prompt" in
   *"Verifier (grounding node)"*) touch .orch/verifier-ok ;;
   *"Reviewer prompt"*)
@@ -183,6 +186,19 @@ rc_fix=$?
 set -e
 assert_eq "$rc_fix" "0" "fix iteration then approved -> done"
 assert_contains "$out_fix" "done: issue 1 (PR 55" "done after fix + approval"
+
+echo "# 3c2. silent review-fix keeps the watchdog blocked reason"
+R3S="$TMP/r3s"; mkdir -p "$R3S"; mk_repo "$R3S" 1
+set +e
+out_sil="$(STUB_REVIEW_VERDICTS="changes_requested" STUB_FIX_SLEEP=2 ORCH_SILENT_GRAPH_SECS=0.8 \
+  bash "$SCRIPTS/orch.sh" --repo "$R3S" --mode ready-pickup --issue 1 2>&1)"
+rc_sil=$?
+set -e
+assert_eq "$rc_sil" "1" "silent review-fix still blocks the run"
+assert_eq "$(cat "$R3S/.orch/run/1.status")" "blocked|silent graph implement 1/1 (0.8s)" \
+  "rc 6 keeps the watchdog reason"
+if [[ "$out_sil" == *"review fix iteration failed"* ]]; then saw_relabel=yes; else saw_relabel=no; fi
+assert_eq "$saw_relabel" "no" "rc 6 is not relabelled review fix iteration failed"
 
 echo "# 3d. no verify command -> blocked; orch: allow-no-verify in the body -> done"
 R4="$TMP/r4"; mkdir -p "$R4"; mk_repo "$R4" 0

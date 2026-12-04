@@ -111,6 +111,9 @@ orch_progress_abort_open() {
 orch_on_exit() {
   local rc=$? reason
   trap - EXIT
+  if declare -F orch_heartbeat_stop >/dev/null 2>&1; then
+    orch_heartbeat_stop || true
+  fi
   if [ "$rc" -ne 0 ] && [ -n "${ORCH_RUN_LIVE:-}" ] && [ -z "${ORCH_RUN_FINISHED:-}" ]; then
     reason="${ORCH_ABORT_REASON:-exited (code $rc)}"
     orch_progress_abort_open "run $reason" || true
@@ -690,6 +693,7 @@ case "$MODE" in
       fi
       # The exit handler marks in-flight workers from this list.
       export ORCH_PROGRESS_IDS="${ISSUES[0]}"
+      orch_heartbeat_start "${ISSUES[0]}"
       if ! orch_graph_plan_run "$GRAPH_PLAN" "${ISSUES[0]}"; then
         orch_graph_finish blocked
         exit 1
@@ -734,6 +738,7 @@ case "$MODE" in
     for i in "${!HELD_IDS[@]}"; do
       orch_progress_set "${HELD_IDS[$i]}" blocked "waiting on #${HELD_REASON[$i]}"
     done
+    orch_heartbeat_start "$ORCH_PROGRESS_IDS"
     orch_progress_dashboard_start
 
     if [ "$MAX_P" -le 1 ]; then
@@ -910,6 +915,7 @@ case "$MODE" in
       orch_resolve_agent pr-fix >/dev/null
       # Finish the run graph on every exit path (#236: pr-fix used to leave live runs).
       orch_graph_init "$ORCH_RUN_ID"
+      orch_heartbeat_start ""
       loop_rc=0
       orch_sandbox_wrap bash -c "ORCH_WT=\"$path\" ORCH_ROLE=pr-fix orch_loop_worker \"$path\" \"$prompt_file\"" || loop_rc=$?
       if [ "$loop_rc" -ne 0 ]; then

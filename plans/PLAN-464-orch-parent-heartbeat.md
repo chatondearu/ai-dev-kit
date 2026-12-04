@@ -1,6 +1,6 @@
 # PLAN-464 — feat(orch): heartbeat print-mode runs to the parent orchestrator
 
-- **Status**: draft
+- **Status**: done
 - **PRD**: [[../prd/PRD-459-orch-run-liveness|PRD-459]]
 - **GitHub**: [#464](https://github.com/chatondearu/ai-dev-kit/issues/464)
 - **Date**: 2026-12-03
@@ -50,12 +50,12 @@ line before it finishes. Name the interval and the three fields in
 
 ## Tasks
 
-- [ ] Default interval is 300 seconds under the ADR-020 name
-- [ ] Each tick's text contains the phase, the age, and the issue ids, and stays short
-- [ ] Ticks are at least one interval apart
-- [ ] With no parent id, the tick sends nothing
-- [ ] A run that ends before the first interval sends the usual run-end message and no heartbeat
-- [ ] Operator doc names the interval and the three fields
+- [x] Default interval is 300 seconds under the ADR-020 name
+- [x] Each tick's text contains the phase, the age, and the issue ids, and stays short
+- [x] Ticks are at least one interval apart
+- [x] With no parent id, the tick sends nothing
+- [x] A run that ends before the first interval sends the usual run-end message and no heartbeat
+- [x] Operator doc names the interval and the three fields
 
 ## Risks & mitigations
 
@@ -68,11 +68,11 @@ line before it finishes. Name the interval and the three fields in
 
 Seam: the run loop's timer, with a fake parent sender.
 
-- [ ] Parent set, short interval, phase advances → reports show the new phase, age, and issue ids, spaced by the interval
-- [ ] Parent unset → zero sends
-- [ ] Run ends inside the first interval → run-end message only
+- [x] Parent set, short interval, phase advances → reports show the new phase, age, and issue ids, spaced by the interval
+- [x] Parent unset → zero sends
+- [x] Run ends inside the first interval → run-end message only
 
 ## Verification
 
-- [ ] `bash scripts/verify.sh`
-- [ ] Existing parent-message tests still expect one terminal message and one run-end message, plus heartbeats only when the interval elapses
+- [x] `bash scripts/verify.sh`
+- [x] Existing parent-message tests still expect one terminal message and one run-end message, plus heartbeats only when the interval elapses

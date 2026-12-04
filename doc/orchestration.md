@@ -90,6 +90,15 @@ pane bytes for `ORCH_SILENT_GRAPH_SECS` (default 900) is `blocked` with one pare
 `kind=report` and does not start another fix hop. Worker Agents and graph nodes
 under `$CDAMUX_HOME` show the tier of the latest run.
 
+Print-mode `orch.sh` with `CDAMUX_AGENT_ID` set sends the parent one more
+`kind=report` every `ORCH_HEARTBEAT_SECS` (default 300). The line names three
+fields: `phase` (latest worker progress phase, including `blocked`), `age`
+(seconds since the timer was armed), and `issues` (the issue ids of this
+invocation). The first report waits one interval, so a run that finishes
+sooner sends only the usual run-end message. No parent id sends nothing.
+Heartbeats do not replace the per-worker terminal message or the run-end
+message.
+
 `pr-fix` only works on same-repo PRs: a cross-repository (fork) PR, a PR whose
 head branch is the default branch, or unreadable PR metadata ends `blocked`
 before any agent run (and before the PR is checked out).

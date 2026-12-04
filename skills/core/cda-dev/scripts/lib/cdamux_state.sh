@@ -290,3 +290,127 @@ orch_cdamux_parent_msg_run_end() {
   orch_cdamux_msg_send "$parent" "$kind" "$text" "$parent" "$ref"
   printf '%s\n' "$status" >"$marker"
 }
+
+# ADR-020 name. Positive seconds (tests use a fraction); anything else is 300.
+orch_heartbeat_secs() {
+  local s="${ORCH_HEARTBEAT_SECS:-300}"
+  case "$s" in
+    *[!0-9.]*|*.*.*|.*|*.|'') s=300 ;;
+  esac
+  awk -v s="$s" 'BEGIN { exit (s+0 > 0) ? 0 : 1 }' || s=300
+  printf '%s\n' "$s"
+}
+
+# Latest progress phase of this invocation (the file the watchdog rewrites).
+# Other *.status files in the run dir are a previous run — leave them out.
+orch_heartbeat_phase() {
+  local dir id f line phase="running" token newest=-1 mtime
+  dir="${ORCH_REPO:-.}/.orch/run"
+  # shellcheck disable=SC2086
+  for id in ${ORCH_HEARTBEAT_IDS:-}; do
+    id="${id//[^A-Za-z0-9_-]/}"
+    [ -n "$id" ] || continue
+    f="$dir/${id}.status"
+    [ -f "$f" ] || continue
+    mtime="$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null || echo 0)"
+    case "$mtime" in ''|*[!0-9]*) mtime=0 ;; esac
+    if [ "$mtime" -ge "$newest" ]; then
+      line="$(cat "$f" 2>/dev/null || true)"
+      token="${line%%|*}"
+      [ -n "$token" ] || continue
+      newest="$mtime"
+      phase="$token"
+    fi
+  done
+  phase="${phase//[^A-Za-z0-9_-]/}"
+  [ -n "$phase" ] || phase="running"
+  printf '%s\n' "$phase"
+}
+
+# Issue ids captured when the run loop armed the timer (command order).
+orch_heartbeat_issues() {
+  local ids="${ORCH_HEARTBEAT_IDS:-}" out="" id
+  # shellcheck disable=SC2086
+  for id in $ids; do
+    id="${id//[^A-Za-z0-9_-]/}"
+    [ -n "$id" ] || continue
+    out="${out:+$out,}$id"
+  done
+  [ -n "$out" ] || out="-"
+  # shortcut: cut at 180 chars, raise if one run lists hundreds of issues
+  if [ "${#out}" -gt 180 ]; then
+    out="${out:0:180}"
+  fi
+  printf '%s\n' "$out"
+}
+
+# phase, age (seconds since the timer was armed), issue ids. One short line.
+orch_heartbeat_text() {
+  local now started age phase ids
+  now="$(date +%s)"
+  started="${ORCH_HEARTBEAT_STARTED:-$now}"
+  case "$started" in ''|*[!0-9]*) started="$now" ;; esac
+  age=$((now - started))
+  [ "$age" -ge 0 ] || age=0
+  phase="$(orch_heartbeat_phase)"
+  ids="$(orch_heartbeat_issues)"
+  printf 'heartbeat phase=%s age=%ss issues=%s\n' "$phase" "$age" "$ids"
+}
+
+# One parent kind=report. No parent id → no send. Not the terminal-message marker.
+orch_heartbeat_tick() {
+  local parent="${CDAMUX_AGENT_ID:-}"
+  [ -n "$parent" ] || return 0
+  orch_cdamux_available || return 0
+  orch_cdamux_msg_send "$parent" report "$(orch_heartbeat_text)" "$parent"
+}
+
+# First tick waits one full interval, then one report per interval until stopped.
+orch_heartbeat_loop() {
+  local secs stop
+  secs="$(orch_heartbeat_secs)"
+  stop="${ORCH_REPO:-.}/.orch/run/.heartbeat-stop"
+  while [ ! -f "$stop" ]; do
+    sleep "$secs" || return 0
+    [ -f "$stop" ] && return 0
+    orch_heartbeat_tick || true
+  done
+}
+
+# Arm the print-mode timer. Args: issue ids of this invocation (space-separated).
+# A fresh bash so the loop does not inherit orch.sh's EXIT/TERM trap.
+# No parent, or no cdamux → no process.
+orch_heartbeat_start() {
+  local ids="${1:-}" dir
+  [ -n "${CDAMUX_AGENT_ID:-}" ] || return 0
+  orch_cdamux_available || return 0
+  [ -z "${ORCH_HEARTBEAT_PID:-}" ] || return 0
+  dir="${ORCH_REPO:-.}/.orch/run"
+  mkdir -p "$dir"
+  rm -f "$dir/.heartbeat-stop"
+  export ORCH_HEARTBEAT_SECS="${ORCH_HEARTBEAT_SECS:-300}"
+  export ORCH_HEARTBEAT_STARTED="$(date +%s)"
+  export ORCH_HEARTBEAT_IDS="$ids"
+  export ORCH_REPO="${ORCH_REPO:-.}"
+  export -f orch_heartbeat_loop orch_heartbeat_secs orch_heartbeat_tick \
+    orch_heartbeat_text orch_heartbeat_phase orch_heartbeat_issues \
+    orch_cdamux_available orch_cdamux_msg_send
+  bash -c 'orch_heartbeat_loop' &
+  ORCH_HEARTBEAT_PID=$!
+}
+
+# Stop before run-end so a short run does not emit a heartbeat on the way out.
+orch_heartbeat_stop() {
+  local pid="${ORCH_HEARTBEAT_PID:-}" dir
+  [ -n "$pid" ] || return 0
+  dir="${ORCH_REPO:-.}/.orch/run"
+  mkdir -p "$dir"
+  : >"$dir/.heartbeat-stop"
+  if declare -F orch_kill_tree >/dev/null 2>&1; then
+    orch_kill_tree "$pid"
+  else
+    kill "$pid" 2>/dev/null || true
+  fi
+  wait "$pid" 2>/dev/null || true
+  unset ORCH_HEARTBEAT_PID
+}

@@ -101,6 +101,7 @@ ORCH_BASE=upstream orch_graph_plan_run "$PLAN1" 16 2>/dev/null || true
 assert_file "$(orch_worktree_path "$TMP" 16 issue-16)/up.txt" "graph-plan worktree starts from ORCH_BASE"
 
 # (f) a silent task (rc 6) keeps the watchdog reason. It is not "agent failed".
+# The issue copy is one parent kind=report. Progress must not add kind=error.
 orch_graph_worker() {
   mkdir -p "${ORCH_REPO}/.orch/run"
   printf '%s\n' "blocked|silent graph implement 1/1 (0.2s)" >"${ORCH_REPO}/.orch/run/${ORCH_WORKER_ID}.status"
@@ -109,11 +110,20 @@ orch_graph_worker() {
 export -f orch_graph_worker
 echo '{"issue":17,"tasks":[{"id":"a","paths":["src/a/"],"prompt":"a"}]}' >"$PLAN1"
 rc=0
+export CDAMUX_AGENT_ID="a-parent463" ORCH_RUN_ID="run-keep"
+inbox="$CDAMUX_HOME/inbox/a-parent463.jsonl"
+rm -f "$inbox"
 orch_graph_plan_run "$PLAN1" 17 2>/dev/null || rc=$?
 assert_eq "$rc" "1" "silent task still fails the plan"
 assert_eq "$(node_msg task-a)" "blocked silent graph implement 1/1 (0.2s)" \
   "rc 6 keeps the blocked reason on the task node"
 assert_eq "$(cat "$TMP/.orch/run/17.status")" "blocked|silent graph implement 1/1 (0.2s)" \
   "rc 6 is not relabelled graph-plan task failed"
+assert_file "$inbox" "issue parent report recorded"
+assert_eq "$(wc -l <"$inbox" | tr -d ' ')" "1" "issue copy is one parent line"
+assert_eq "$(jq -r .kind "$inbox")" "report" "issue inbox line is kind=report"
+assert_contains "$(jq -r .text "$inbox")" "silent graph implement 1/1 (0.2s)" \
+  "issue report keeps the watchdog reason"
+assert_eq "$(cat "$TMP/.orch/run/run-keep.17.parent_msg")" "report" "marker records report"
 
 summary

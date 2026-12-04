@@ -1,8 +1,8 @@
 ---
 title: "fix(orch): replace a mode-0444 worker push guard on re-spawn"
-status: in-review
+status: done
 priority: P0
-updated: 2026-12-03
+updated: 2026-12-04
 github_issue: 460
 ---
 

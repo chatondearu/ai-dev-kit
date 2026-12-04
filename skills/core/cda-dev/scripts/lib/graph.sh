@@ -852,6 +852,8 @@ orch_graph_paths_violations() {
 
 # rc 6 already wrote blocked|<reason> on the task worker. Keep that reason on
 # the task node and the issue. Do not replace it with "agent failed".
+# Report first: blocked progress maps to kind=error, and the shared marker
+# makes that second send a no-op (ADR-020).
 orch_graph_keep_silent() {
   local issue="$1" tid="$2" line msg
   line="$(cat "$(orch_progress_dir)/task-${tid}.status" 2>/dev/null || true)"
@@ -860,6 +862,7 @@ orch_graph_keep_silent() {
     *) return 0 ;;
   esac
   orch_graph_upsert_node "task-${tid}" worker task blocked "$msg" ""
+  orch_cdamux_parent_report "$issue" "$msg"
   orch_progress_set "$issue" blocked "$msg"
 }
 

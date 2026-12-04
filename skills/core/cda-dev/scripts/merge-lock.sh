@@ -5,12 +5,15 @@
 # `merge` refuses unless the PR head contains origin/<base> after a fetch (behind →
 # the worker rebases, re-runs verify, pushes), the repo allows rebase merges and
 # mergeable is MERGEABLE; then `gh pr merge --rebase --match-head-commit <fetched head>`.
+# A successful merge releases the lock, then calls orch_board_reconcile once (ADR-016 §3b).
 # Exit: CMD's status / 0 merged, 1 refused, 75 lock still held (ORCH_MERGE_LOCK_WAIT).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 source "$ROOT/lib/worktree.sh"
 source "$ROOT/lib/lock.sh"
 source "$ROOT/lib/ci.sh"
+# shellcheck source=lib/meta.sh
+source "$ROOT/lib/meta.sh"
 
 REPO="$(pwd)"
 MERGE_PR=""
@@ -19,7 +22,7 @@ while [ $# -gt 0 ]; do
     --repo) REPO="$2"; shift 2 ;;
     merge) MERGE_PR="${2:-}"; shift 2 || shift; break ;;
     --) shift; break ;;
-    -h|--help) sed -n '2,8p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
     *) echo "merge-lock: unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -65,4 +68,9 @@ else
   "$@" 9>&- || rc=$?
 fi
 orch_merge_lock_release
+# After release: the reconcile PR takes this same lock. A non-zero return must
+# not fail a merge GitHub already landed (set -e).
+if [ -n "$MERGE_PR" ] && [ "$rc" -eq 0 ]; then
+  ORCH_ROOT="${ORCH_ROOT:-$ROOT}" orch_board_reconcile "$ORCH_REPO" || true
+fi
 exit "$rc"

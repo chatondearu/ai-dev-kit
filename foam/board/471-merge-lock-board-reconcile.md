@@ -1,6 +1,6 @@
 ---
 title: "feat(orch): reconcile the board after a merge-lock merge"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-04
 github_issue: 471

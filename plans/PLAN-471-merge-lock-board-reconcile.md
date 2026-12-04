@@ -1,6 +1,6 @@
 # PLAN-471 — feat(orch): reconcile the board after a merge-lock merge
 
-- **Status**: in progress
+- **Status**: in-review
 - **PRD**: [[../prd/PRD-459-orch-run-liveness|PRD-459]] (parent epic; this slice is ADR-016 §3b, not one of the five liveness children)
 - **GitHub**: [#471](https://github.com/chatondearu/ai-dev-kit/issues/471)
 - **Date**: 2026-12-04

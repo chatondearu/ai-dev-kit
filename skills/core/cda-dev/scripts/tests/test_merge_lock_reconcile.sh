@@ -155,8 +155,8 @@ mkdir -p "$R/foam/board"
 
 # The script defines orch_board_reconcile itself. BASH_ENV replaces that
 # function once it exists, so a return of 1 is the caller's problem.
-# posix skips BASH_ENV. Force that mode, then drop SHELLOPTS for the child
-# (it is readonly inside bash, so only `env -u` can clear it).
+# posix skips BASH_ENV (SHELLOPTS or POSIXLY_CORRECT). Force SHELLOPTS, then
+# drop both for the child (SHELLOPTS is readonly; only `env -u` clears it).
 echo "# helper returns non-zero: merge still exits 0"
 cat >"$TMP/force-fail.bash" <<EOF
 trap '
@@ -169,8 +169,9 @@ EOF
 export BASH_ENV="$TMP/force-fail.bash"
 : >"$LOG"
 set +e
-out="$(cd /tmp && env SHELLOPTS=posix:braceexpand:hashall:interactive-comments \
-  bash -c 'exec env -u SHELLOPTS bash "$@"' _ \
+out="$(cd /tmp && env -u POSIXLY_CORRECT \
+  SHELLOPTS=posix:braceexpand:hashall:interactive-comments \
+  bash -c 'exec env -u SHELLOPTS -u POSIXLY_CORRECT bash "$@"' _ \
   "$TROOT/../merge-lock.sh" --repo "$R" merge 1 2>&1)"
 rc=$?
 set -e

@@ -34,7 +34,10 @@ cdamux restore --last-orch  # prune unrestorable, then last global orch + worker
 Resume command comes from the registry `agent_session_id` and `[agents.<id>].resume`
 (Cursor default: `cursor-agent --resume={id}`). No id → fresh conversation.
 
-`--all` skips `status=done` (`skipped (agent done; …)`). Restore that name to revive.
+`--all` skips `status=done` (`skipped (agent done; …)`) only when the registry
+row has `cdamux_id` and `agents/<id>.json` reports `done`/`error`
+(`is_done_record`). Missing id → restored. Restore that name to revive a skipped
+session.
 
 ## Reboot
 
@@ -45,11 +48,25 @@ an **explicit** CLI:
 cdamux restore --last-orch
 ```
 
+```systemd
+# user oneshot after login — never restore --all
+[Service]
+Type=oneshot
+ExecStart=/run/current-system/sw/bin/cdamux restore --last-orch
+```
+
 That prunes unrestorable **agent** stubs (not `runs/`), then restores a live
 `scope=global` orchestrator if one is already up (ADR-015), else the newest
 recorded global orch and its resumable workers. Point `cdamux-restore-dormant`
 at `--last-orch` rather than `--all` (`--all` would respawn every idle recorded
 worker).
+
+Do not also turn on `cda.aitools.tmux.persist` continuum restore
+(`@continuum-restore on` in `aitools/templates/tmux-persist.conf`). Continuum
+revives every saved pane in one burst, including `status=done`. ADR-009 rejected
+resurrect/continuum as the session restore path; PRD-195 lists tmux-start
+auto-restore as a non-goal. Persist **save** without restore is still fine for
+the home session (PLAN-177).
 
 A stub with empty `host` and no `sessions/*.json` cannot come back — prune it.
 

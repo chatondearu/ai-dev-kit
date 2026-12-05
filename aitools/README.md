@@ -39,7 +39,7 @@ cda.aitools = {
   # cdamux.home = "/home/chaton/.local/state/cdamux";
   tmux = {
     clipboard = "wayland";
-    persist.enable = true;
+    # persist.enable = true; # continuum restore revives done panes; login is `cdamux restore --last-orch` (ADR-009, cdamux/docs/restore.md)
   };
   mosh.enable = true;
   cdamuxd.enable = true;

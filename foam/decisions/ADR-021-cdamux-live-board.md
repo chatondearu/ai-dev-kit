@@ -23,9 +23,12 @@ The prototype is not in git. It lives at
    `{v:1, generated_at, scope, columns, cards, counts}` from local foam cards
    plus agent records. Nothing under `$CDAMUX_HOME` stores that snapshot.
    `board-index.json` is unchanged.
-2. **columnOf**, in order: live `blocked` wins over foam; foam `done` stays
-   done unless blocked; live `working` or `idle` pulls every non-`in-review`
-   card (including `ready` and `backlog`) to `in-progress`, and leaves
+2. **columnOf.** `live.status` is the reader-computed status: compute it
+   like `list_workers` (agent record, then `dormant` when the host is not
+   a live tmux session) before `columnOf`. In order: live `blocked` wins
+   over foam; foam `done` stays done unless blocked; live `working` or
+   `idle` pulls every non-`in-review` card (including `ready` and
+   `backlog`) to `in-progress`, and leaves
    `in-review` in review; otherwise the foam status maps to Ready, In
    progress, or In review. Anything else is omitted. There is no Backlog
    column. Foam `blocked_by` is not the Blocked column.

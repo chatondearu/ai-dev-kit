@@ -58,13 +58,15 @@ model. It does not implement it.
 - [ ] Each card is `{id, project, title, foam_status, priority, github_issue, pr, live, column}`
 - [ ] `id` is `{project}:{slug}`. `project` is the cdamux project name, never a filesystem path
 - [ ] `foam_status` is the foam frontmatter status, unchanged by the overlay
-- [ ] `live` is `null` or `{worker, orch, status, session}`: agent id, parent orchestrator id (or the agent itself when it is the orchestrator), agent status, tmux session name. No paths
+- [ ] `live` is `null` or `{worker, orch, status, session}`: agent id, parent orchestrator id (or the agent itself when it is the orchestrator), reader-computed status, tmux session name. No paths
 - [ ] `pr` is the agent's cached pull-request number, or `null`. The snapshot does not call `gh`
 - [ ] The snapshot is computed on read. It is not a new file under `$CDAMUX_HOME` and it does not overwrite `board-index.json`
 - [ ] Cards come from a local parse of each included project's `foam/board` (same project set and Beamy skip as the resume index). `GET` does not `git fetch`
 - [ ] `cdamux board` with no subcommand, and `cdamux board refresh`, keep printing and rebuilding the resume index
 
 #### columnOf
+
+`live.status` is the reader-computed status: compute it like `list_workers` (agent record, then `dormant` when the host is not a live tmux session) before `columnOf`.
 
 Apply in this order (the accepted reducer):
 

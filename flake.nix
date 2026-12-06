@@ -52,7 +52,7 @@
             description = "Path to the checked-out ai-dev-kit repo ({{home}} mustache allowed).";
           };
           tools = lib.mkOption {
-            type = lib.types.listOf (lib.types.enum ["cursor" "claude" "opencode" "agents"]);
+            type = lib.types.listOf (lib.types.enum ["cursor" "claude" "opencode" "agents" "antigravity"]);
             default = ["cursor"];
             description = "Agents to feed the shared skills into.";
           };
@@ -66,6 +66,7 @@
                 claude = ".claude/skills";
                 opencode = ".config/opencode/skills";
                 agents = ".agents/skills";
+                antigravity = ".gemini/config/skills";
               }.${t};
             in
             import ./nix/maid.nix {

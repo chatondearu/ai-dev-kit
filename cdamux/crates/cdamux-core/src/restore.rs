@@ -81,6 +81,7 @@ pub fn resume_command(agents: &AgentsConfig, agent: &str, id: &str) -> Option<St
                 "claude" => format!("{cmd} --resume {{id}}"),
                 "cursor" => format!("{cmd} --resume={{id}}"),
                 "opencode" => format!("{cmd} --session {{id}}"),
+                "antigravity" => format!("{cmd} --conversation {{id}}"),
                 _ => return None,
             }
         }
@@ -588,6 +589,7 @@ mod tests {
             opencode: entry("", None),
             claude: entry("/opt/bin/claude --model opus", None),
             pi: entry("pi", None),
+            antigravity: entry("agy", None),
         }
     }
 
@@ -629,6 +631,10 @@ mod tests {
         assert_eq!(
             resume_command(&a, "opencode", "s1").as_deref(),
             Some("opencode --session s1")
+        );
+        assert_eq!(
+            resume_command(&a, "agy", "u-1").as_deref(),
+            Some("agy --conversation u-1")
         );
         assert_eq!(resume_command(&a, "pi", "x"), None);
         assert_eq!(resume_command(&a, "nope", "x"), None);

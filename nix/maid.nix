@@ -4,6 +4,8 @@
 # (flattened: any directory under skills/ that contains SKILL.md).
 # Cursor-specific assets → ~/.cursor only.
 # Claude: claude/CLAUDE.md → ~/.claude/CLAUDE.md (run assemble-claude-md.sh first).
+# Hosts may add ".gemini/config/skills" (Antigravity App + CLI, binary `agy`)
+# to skillDirs; the default list is unchanged.
 #
 # Entries are derived from the repo tree at eval time.
 {

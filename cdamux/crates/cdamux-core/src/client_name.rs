@@ -1,4 +1,4 @@
-//! Product client names (ADR-011 §1): persist `claude|cursor|opencode|codex` only.
+//! Product client names (ADR-011 §1): persist `claude|cursor|opencode|codex|antigravity` only.
 
 /// Map a binary / alias / product id to the persisted product name.
 /// Unknown ids (`shell`, `pi`, …) pass through unchanged.
@@ -8,15 +8,16 @@ pub fn normalize_client_name(raw: &str) -> &str {
         "cursor" | "cursor-agent" | "agent" => "cursor",
         "opencode" => "opencode",
         "codex" => "codex",
+        "agy" | "antigravity" => "antigravity",
         other => other,
     }
 }
 
-/// True when `name` is one of the four product clients (after normalisation).
+/// True when `name` is one of the product clients (after normalisation).
 pub fn is_product_client(name: &str) -> bool {
     matches!(
         normalize_client_name(name),
-        "claude" | "cursor" | "opencode" | "codex"
+        "claude" | "cursor" | "opencode" | "codex" | "antigravity"
     )
 }
 
@@ -34,6 +35,8 @@ mod tests {
             ("agent", "cursor"),
             ("opencode", "opencode"),
             ("codex", "codex"),
+            ("agy", "antigravity"),
+            ("antigravity", "antigravity"),
             ("shell", "shell"),
             ("pi", "pi"),
         ];
@@ -41,6 +44,7 @@ mod tests {
             assert_eq!(normalize_client_name(raw), want, "raw={raw}");
         }
         assert!(is_product_client("agent"));
+        assert!(is_product_client("agy"));
         assert!(!is_product_client("shell"));
     }
 }

@@ -15,3 +15,7 @@ opencode	large	-m anthropic/claude-opus-5-5 --variant high
 codex	small	-m gpt-6-luna -c model_reasoning_effort=medium
 codex	medium	-m gpt-6.1-sol -c model_reasoning_effort=high
 codex	large	-m gpt-6-astra -c model_reasoning_effort=high
+# unverified: `agy models` not run (no auth in CI). Model slugs omitted; effort is documented (low…max).
+antigravity	small	--effort low
+antigravity	medium	--effort medium
+antigravity	large	--effort high

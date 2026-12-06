@@ -111,4 +111,27 @@ inst --uninstall
 grep -q '# keep-me' "$TMUX" || fail "foreign tmux.conf line removed by uninstall"
 ! grep -q 'cda-aitools nav-bind' "$TMUX" || fail "nav-bind markers left after uninstall"
 
+# Antigravity: flattened skills + named kiss hook; --no-cursor --no-claude stay off.
+G="$HOME/.gemini/config"
+mkdir -p "$G"
+jq -n '{reminder:{PreInvocation:[{type:"command",command:"echo mine"}]}}' > "$G/hooks.json"
+"$SH" ./install.sh --antigravity --no-cursor --no-claude --no-opencode --no-agents >"$tmp/out" 2>&1 \
+  || { cat "$tmp/out" >&2; fail "install.sh --antigravity"; }
+[ -L "$G/skills/cda-kiss" ] || fail "antigravity skills not linked"
+jq -e --arg k "$K" '.kiss.SessionStart[0].command | contains($k)' "$G/hooks.json" >/dev/null \
+  || fail "antigravity kiss SessionStart missing"
+jq -e --arg k "$K" '.kiss.PreInvocation[0].command | contains($k)' "$G/hooks.json" >/dev/null \
+  || fail "antigravity kiss PreInvocation missing"
+jq -e '.reminder.PreInvocation[0].command == "echo mine"' "$G/hooks.json" >/dev/null \
+  || fail "antigravity foreign named hook lost"
+"$SH" ./install.sh --antigravity --no-cursor --no-claude --no-opencode --no-agents --cdamux-hooks >"$tmp/out" 2>&1 \
+  || { cat "$tmp/out" >&2; fail "install.sh --antigravity --cdamux-hooks"; }
+jq -e '.cdamux.SessionStart and .kiss.SessionStart' "$G/hooks.json" >/dev/null \
+  || fail "antigravity kiss+cdamux named hooks not both present"
+"$SH" ./install.sh --antigravity --no-cursor --no-claude --no-opencode --no-agents --uninstall >"$tmp/out" 2>&1 \
+  || { cat "$tmp/out" >&2; fail "antigravity uninstall"; }
+[ ! -L "$G/skills/cda-kiss" ] || fail "antigravity skill link left after uninstall"
+jq -e '.kiss == null and .cdamux == null and .reminder.PreInvocation[0].command == "echo mine"' "$G/hooks.json" >/dev/null \
+  || fail "antigravity uninstall wrong"
+
 echo "ok: install.sh hook wiring"

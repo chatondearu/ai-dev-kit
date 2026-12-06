@@ -45,6 +45,7 @@ pub(crate) fn agent_entry<'a>(agents: &'a AgentsConfig, name: &str) -> Option<&'
         "opencode" => agents.opencode.as_ref(),
         "claude" => agents.claude.as_ref(),
         "pi" => agents.pi.as_ref(),
+        "antigravity" => agents.antigravity.as_ref(),
         _ => None,
     }
 }
@@ -518,6 +519,7 @@ pub fn configured_agent_ids(agents: &AgentsConfig) -> Vec<String> {
         ("opencode", agents.opencode.is_some()),
         ("claude", agents.claude.is_some()),
         ("pi", agents.pi.is_some()),
+        ("antigravity", agents.antigravity.is_some()),
     ] {
         if configured {
             out.push(id.to_string());
@@ -675,9 +677,27 @@ mod tests {
             opencode: None,
             claude: None,
             pi: None,
+            antigravity: None,
         };
         assert_eq!(resolve_agent_command(&agents, "agent").unwrap(), "cursor-agent");
         assert_eq!(resolve_agent_command(&agents, "cursor-agent").unwrap(), "cursor-agent");
+    }
+
+    #[test]
+    fn resolve_accepts_antigravity_aliases() {
+        let agents = AgentsConfig {
+            default: "cursor".into(),
+            cursor: None,
+            opencode: None,
+            claude: None,
+            pi: None,
+            antigravity: Some(AgentEntry {
+                command: "agy".into(),
+                resume: None,
+            }),
+        };
+        assert_eq!(resolve_agent_command(&agents, "agy").unwrap(), "agy");
+        assert_eq!(resolve_agent_command(&agents, "antigravity").unwrap(), "agy");
     }
 
     #[test]
@@ -777,6 +797,7 @@ mod tests {
                 resume: None,
             }),
             pi: None,
+            antigravity: None,
         };
         assert_eq!(resolve_agent_command(&agents, "claude").unwrap(), "claude");
     }

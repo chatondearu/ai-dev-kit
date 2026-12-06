@@ -15,13 +15,13 @@ orch_resolve_agent() {
   elif c="$(orch_parent_agent)" && command -v "$c" >/dev/null 2>&1; then
     printf '%s\t%s\n' "$c" parent
   else
-    for c in agent cursor-agent claude opencode; do
+    for c in agent cursor-agent claude opencode agy; do
       if command -v "$c" >/dev/null 2>&1; then
         printf '%s\t%s\n' "$c" path
         return 0
       fi
     done
-    printf 'No agent CLI found (tried agent, cursor-agent, claude, opencode). Set ORCH_AGENT.\n' >&2
+    printf 'No agent CLI found (tried agent, cursor-agent, claude, opencode, agy). Set ORCH_AGENT.\n' >&2
     return 1
   fi
 }
@@ -41,7 +41,7 @@ orch_parent_agent() {
     # comm, then the interpreter and script of args (e.g. `bash /x/bin/agent`).
     for t in "$comm" "$a1" "$a2"; do
       case "${t##*/}" in
-        claude|agent|cursor-agent|opencode|codex) echo "${t##*/}"; return 0 ;;
+        claude|agent|cursor-agent|opencode|codex|agy) echo "${t##*/}"; return 0 ;;
       esac
     done
     pid="$ppid"
@@ -100,7 +100,7 @@ orch_tier_escalate() {
 # it has no row for the pair.
 orch_tier_flags() {
   local cli="$1" tier="$2" f="${ORCH_TIERS_FILE:-$_ORCH_KIT_TIERS}"
-  case "$cli" in agent|cursor-agent) cli=cursor ;; esac
+  case "$cli" in agent|cursor-agent) cli=cursor ;; agy) cli=antigravity ;; esac
   if [ ! -r "$f" ]; then
     printf 'orch: tiers file not readable: %s\n' "$f" >&2
     return 1
@@ -180,6 +180,7 @@ orch_detect_agent() {
   fi
   case "$ORCH_AGENT_BIN" in
     agent|cursor-agent) printf 'cursor\n';;
+    agy) printf 'antigravity\n';;
     *) printf '%s\n' "$ORCH_AGENT_BIN";;
   esac
 }
@@ -333,6 +334,10 @@ _orch_agent_exec() {
       # Unapproved shell commands are still rejected; the allowlist lives in
       # ~/.cursor/cli-config.json (no per-branch rules).
       (cd "$wt" && "${bin[@]}" -p --trust ${tf[@]+"${tf[@]}"} "$(cat "$prompt_file")")
+      ;;
+    agy)
+      # Headless print mode (docs: unauthenticated CI exits; it does not hang).
+      (cd "$wt" && "${bin[@]}" -p ${tf[@]+"${tf[@]}"} "$(cat "$prompt_file")")
       ;;
     *)
       (cd "$wt" && "${bin[@]}" <"$prompt_file")

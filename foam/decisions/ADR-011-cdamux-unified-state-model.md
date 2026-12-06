@@ -36,8 +36,9 @@ Each section below records one resolved decision ticket of the map.
 - **Ids**: a short generated id per Agent (e.g. `a-7f3k2`), set at creation in
   `@cdamux_id` and in the agent's environment as `CDAMUX_AGENT_ID`. The tmux session name
   is only a label; renames never move state.
-- **Clients** use product names: `claude`, `cursor`, `opencode`, `codex`. The binary
-  (`agent`, `cursor-agent`, …) is resolved in one place at launch.
+- **Clients** use product names: `claude`, `cursor`, `opencode`, `codex`,
+  `antigravity`. The binary (`agent`, `cursor-agent`, `agy`, …) is resolved in one
+  place at launch.
 - **Resilience** comes from the Agent state file plus the client resume id, not from
   tmux: after a reboot, restore (ADR-009) rebuilds the host and resumes the conversation.
 - `orch.sh` workers run in tmux by default (`ORCH_TMUX=1`); headless mode stays for tests
@@ -233,6 +234,17 @@ and narrows the §3 hang rule for two phases:
   worker messages and the run-end message stay.
 - A lab, compose, or daemon verify failure is `blocked` with `kind=report`
   and does not enter graph-fix.
+
+## Amendment 2026-12-06 — Antigravity client (`agy`)
+
+Product name **`antigravity`**; aliases **`agy`**. Binary `agy`. Resume
+`agy --conversation <id>` (`-c` / `--continue` is the most recent conversation,
+not an id). Headless / print mode is `agy -p` (orch.sh / `headless.sh` only).
+Interactive spawn is the TUI `agy` (optional `-i` / `--prompt-interactive` for a
+first prompt). Status hooks live in `~/.gemini/config/hooks.json` as **named hook
+objects** (CLI does not load hooks from `antigravity-cli/settings.json`):
+`SessionStart` (conversation id), `PreInvocation` (`working`),
+`PostInvocation` / `Stop` (`idle`).
 
 ## References
 

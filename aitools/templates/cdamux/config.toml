@@ -37,6 +37,9 @@ command = "claude"
 [agents.pi]
 command = "pi"
 
+[agents.antigravity]
+command = "agy"
+
 [ui]
 default_mode = "dashboard"
 preview_max_lines = 80

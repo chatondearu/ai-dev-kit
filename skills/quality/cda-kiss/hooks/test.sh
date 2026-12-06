@@ -142,6 +142,12 @@ echo '{"source":"startup"}' | HOME="$tmp" CURSOR_VERSION=1 KISS_MAP=0 node activ
 echo '{"source":"startup"}' | HOME="$tmp" CURSOR_VERSION=1 CDA_ROLE=orchestrator KISS_MAP=0 node activate.js \
   | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const c=JSON.parse(s).additional_context;if(!c.includes("cdamux orchestrator")||c.includes("KISS MODE ACTIVE"))process.exit(1)})' \
   || { echo "FAIL: cursor additional_context lacks orch routing or still has KISS"; exit 1; }
+echo '{"hookEventName":"SessionStart","conversationId":"u"}' | HOME="$tmp" KISS_MAP=0 node activate.js \
+  | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const t=JSON.parse(s).injectSteps[0].systemMessage.systemMessage;if(!t.includes("KISS MODE ACTIVE")||!t.includes("CDA ROUTING"))process.exit(1)})' \
+  || { echo "FAIL: antigravity injectSteps missing KISS/routing"; exit 1; }
+echo '{"hookEventName":"PreInvocation","lastUserInput":"/kiss lite"}' | HOME="$tmp" node mode-tracker.js \
+  | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const t=JSON.parse(s).injectSteps[0].systemMessage.systemMessage;if(!t.includes("level: lite"))process.exit(1)})' \
+  || { echo "FAIL: antigravity PreInvocation /kiss lite injectSteps"; exit 1; }
 echo "kiss hooks: routing cases passed"
 
 # Graphify activate.js: on + graph injects pointer (cwd = fixture with graph.json)

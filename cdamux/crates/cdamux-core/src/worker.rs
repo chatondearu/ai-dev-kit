@@ -143,6 +143,7 @@ pub fn with_first_prompt(
     match (normalize_client_name(client), prompt_file) {
         ("opencode", Some(f)) => (format!("{command} --prompt {}", arg(f)), false),
         ("claude" | "cursor" | "codex", Some(f)) => (format!("{command} {}", arg(f)), false),
+        ("antigravity", Some(f)) => (format!("{command} -i {}", arg(f)), false),
         _ => (command.to_string(), true),
     }
 }
@@ -966,6 +967,8 @@ mod tests {
         assert_eq!(resume.as_deref(), Some("cursor-agent --resume=c1 --trust"));
         let other = with_worker_permissions("opencode", "opencode", "c-x", Path::new("/nonexistent"));
         assert_eq!(other.as_deref(), Some("opencode"));
+        let agy = with_worker_permissions("agy", "agy", "c-x", Path::new("/nonexistent"));
+        assert_eq!(agy.as_deref(), Some("agy"));
     }
 
     #[test]
@@ -1247,6 +1250,9 @@ mod tests {
         let (cmd, paste) = with_first_prompt("claude --x", "claude", Some("hi"), Some(f));
         assert!(!paste);
         assert_eq!(cmd, "claude --x \"$(cat /st/prompts/w1.md)\"");
+        let (cmd, paste) = with_first_prompt("agy", "agy", Some("hi"), Some(f));
+        assert!(!paste);
+        assert_eq!(cmd, "agy -i \"$(cat /st/prompts/w1.md)\"");
         // No file (no CDAMUX_HOME) or an unknown client: paste after spawn.
         let (cmd, paste) = with_first_prompt("claude", "claude", Some("hi"), None);
         assert_eq!(cmd, "claude");

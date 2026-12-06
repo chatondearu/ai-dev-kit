@@ -4,7 +4,7 @@
 
 | Tool | Used by |
 | ---- | ------- |
-| Agent CLI (`agent`, `cursor-agent`, `claude`, `opencode`, `codex`) | `orch.sh`, `headless.sh` |
+| Agent CLI (`agent`, `cursor-agent`, `claude`, `opencode`, `codex`, `agy`) | `orch.sh`, `headless.sh` |
 | `gh`, `git` | Kanban / CI modes of orch |
 | `jq`, `flock` (optional: mkdir lock fallback) | `orch-auto.sh`, `orch.sh`, `orch-lock-retry.sh` (ready-pickup / pr-fix) |
 | `bwrap` (required for `--sandbox`) | `--sandbox` exits if missing (no unsandboxed fallback) |
@@ -39,7 +39,7 @@ binaries (`all_compile = false` in `mise.toml`).
 
 | Variable | Default | Meaning |
 | -------- | ------- | ------- |
-| `ORCH_AGENT` | inherited | Agent CLI for every role. Unset → CLI of the session that launched `orch.sh` (`CLAUDECODE`, `CODEX_THREAD_ID`/`CODEX_SESSION_ID`, `CURSOR_INVOKED_AS`, else `ps` ancestry), then first of `agent`, `cursor-agent`, `claude`, `opencode` on `PATH` ([ADR-010](../foam/decisions/ADR-010-worker-cli-inheritance-and-tiers.md)). **Required** by `orch-auto.sh` (exit 2 when empty) |
+| `ORCH_AGENT` | inherited | Agent CLI for every role. Unset → CLI of the session that launched `orch.sh` (`CLAUDECODE`, `CODEX_THREAD_ID`/`CODEX_SESSION_ID`, `CURSOR_INVOKED_AS`, else `ps` ancestry including `agy`), then first of `agent`, `cursor-agent`, `claude`, `opencode`, `agy` on `PATH` ([ADR-010](../foam/decisions/ADR-010-worker-cli-inheritance-and-tiers.md)). **Required** by `orch-auto.sh` (exit 2 when empty) |
 | `ORCH_AGENT_<ROLE>` | unset | Per-role CLI, beats `ORCH_AGENT`: `ORCH_AGENT_WORKER`, `ORCH_AGENT_REVIEWER`, `ORCH_AGENT_VERIFIER`, `ORCH_AGENT_INTEGRATOR`, `ORCH_AGENT_PR_FIX` |
 | `ORCH_TIER_<ROLE>` | `medium` (`large` for `reviewer`, `small` for `integrator`) | Per-role tier (`small`, `medium`, `large`): `ORCH_TIER_WORKER`, `ORCH_TIER_REVIEWER`, `ORCH_TIER_VERIFIER`, `ORCH_TIER_INTEGRATOR`, `ORCH_TIER_PR_FIX`. A tier maps to model/effort flags per CLI in [`config/tiers.tsv`](../skills/core/cda-dev/config/tiers.tsv). An agent command that already passes `--model` / `-m` is `pinned` and gets no tier flags |
 | `ORCH_TIER` | unset | Current tier for every role, beats `ORCH_TIER_<ROLE>`. The worker / pr-fix loop sets it on escalation; a graph-plan task `tier` sets it as the start tier |

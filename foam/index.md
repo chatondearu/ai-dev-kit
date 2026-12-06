@@ -27,7 +27,7 @@ Map of Content (MOC). Start here before product or architecture decisions.
 ## Architecture
 
 - Operator docs (orch / headless / AFK): repo [`doc/`](../doc/README.md)
-- _(Add topic notes under `foam/architecture/` and link ADRs here.)_
+- [[architecture/live-board|Live Board projection]]
 
 ## Decisions (ADRs)
 
@@ -53,6 +53,7 @@ Index: [[decisions/index|All ADRs]]
 - [[decisions/ADR-018-message-delivery-wake-line|ADR-018 — Message delivery: wake line, never a pasted body]]
 - [[decisions/ADR-019-worker-permission-boundary|ADR-019 — Worker permission boundary]]
 - [[decisions/ADR-020-orch-run-liveness|ADR-020 — orch run liveness]]
+- [[decisions/ADR-021-cdamux-live-board|ADR-021 — Live Board is a projection]]
 - [[board/README|Foam board]] (execution status; ADR-016)
 - [[graph/README|Foam machine graph + orch overlay]]
 
@@ -60,6 +61,7 @@ Index: [[decisions/index|All ADRs]]
 
 | PRD | Status |
 | --- | ------ |
+| [[../prd/PRD-482-cdamux-live-board|PRD-482]] live Board projection (plan: [[../plans/PLAN-482-cdamux-live-board|PLAN-482]]) | approved |
 | [[../prd/PRD-459-orch-run-liveness|PRD-459]] orch run liveness: replaceable push guard, lab verify blocks, silent graph-fix watchdog, lock retry after release, parent heartbeat (plans: [[../plans/PLAN-460-guard-mode-0444|PLAN-460]], [[../plans/PLAN-461-lab-verify-blocked|PLAN-461]], [[../plans/PLAN-462-lock-retry-after-release|PLAN-462]], [[../plans/PLAN-463-silent-graph-fix-watchdog|PLAN-463]], [[../plans/PLAN-464-orch-parent-heartbeat|PLAN-464]], [[../plans/PLAN-471-merge-lock-board-reconcile|PLAN-471]]) | approved |
 | [[../prd/PRD-403-foam-first-kanban|PRD-403]] foam-first kanban, worker meta auto-merge, global resume index (plans: [[../plans/PLAN-404-adr-016-foam-first-kanban|PLAN-404]], [[../plans/PLAN-405-skills-foam-board|PLAN-405]], [[../plans/PLAN-406-worker-meta-automerge|PLAN-406]], [[../plans/PLAN-407-cdamux-board-index|PLAN-407]], [[../plans/PLAN-408-foam-board-rollout|PLAN-408]]) | approved |
 | [[../prd/PRD-357-global-orchestrator|PRD-357]] global orchestrator across cdamux projects (plans: [[../plans/PLAN-363-worker-spawn-repo|PLAN-363]], [[../plans/PLAN-364-orch-new-global|PLAN-364]], [[../plans/PLAN-366-global-worker-cap|PLAN-366]], [[../plans/PLAN-367-orchestrator-global-section|PLAN-367]], [[../plans/PLAN-365-nested-project-orchestrator|PLAN-365]]) | shipped |

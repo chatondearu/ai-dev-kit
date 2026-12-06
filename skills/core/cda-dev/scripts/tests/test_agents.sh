@@ -141,7 +141,7 @@ assert_contains "$out_t" "--model opus --effort high" "ORCH_TIER_REVIEWER=large"
 out_t="$(PATH="$P2" ORCH_AGENT=cursor-agent orch_agent_run "$FAKE" "$PROMPT" </dev/null)"
 assert_contains "$out_t" "cursor-agent-ok -p --trust --model grok-4.7-high-fast hi" "cursor --trust then medium flags before prompt"
 out_t="$(PATH="$P2" ORCH_AGENT=agy orch_agent_run "$FAKE" "$PROMPT")"
-assert_contains "$out_t" "agy-ok -p --effort medium hi" "agy -p + medium effort, no invented model"
+assert_contains "$out_t" "agy-ok -p hi --effort medium" "agy -p prompt then --effort, no invented model"
 
 # --model in the agent command → pinned, no tier flags.
 out_t="$(PATH="$P2" ORCH_AGENT="claude --model haiku" orch_agent_run "$FAKE" "$PROMPT")"

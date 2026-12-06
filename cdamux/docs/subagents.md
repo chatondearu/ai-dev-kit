@@ -69,6 +69,7 @@ failed read hands nothing over and acks nothing):
 | Claude Code | `UserPromptSubmit` | `hookSpecificOutput.additionalContext` with the bodies (the `📨` wake line, or any human prompt) |
 | Cursor | `stop` | digest `followup_message` (only when `loop_count` is 0; not acked — the agent runs `cdamux msg read --ack`) |
 | Cursor | `beforeSubmitPrompt` | **cannot inject** (output is `continue` / `user_message` only) — the wake line says `cdamux msg read --ack` |
+| Antigravity (`agy`) | `Stop` | `{"decision":"allow"}` only — no inbox bodies, no `additionalContext` |
 
 ## Session id capture (restore registry)
 
@@ -84,6 +85,7 @@ with (`/clear`, `/resume`, a new chat). Writer: `setAgentSessionId` in `ledger.j
 | Claude Code | `SessionStart` (`startup`, `resume`, `clear`, `compact`) → `cdamux/hooks/session-start.js` | `session_id` | supported; payload from the hook docs, not recorded live |
 | Cursor | `sessionStart` → `cdamux/hooks/session-start.js` | `session_id` (docs: "same as `conversation_id`"), else `conversation_id` | docs only: not run live, and the docs do not say whether `cursor-agent` (CLI) fires it |
 | opencode | plugin `session.created` with no `parentID` (main session) → `opencode-subagent.js` | `info.id` | SDK types only, not run live; resuming with `--session` fires no `session.created`, the recorded id is already right |
+| Antigravity (`agy`) | `SessionStart` → `cdamux/hooks/session-start.js` | `conversationId` | prints nothing; payload from the hook docs, not recorded live |
 | pi | none | — | gap: no adapter (as for sub-agents) |
 
 Rules (on top of the adapter rules below):

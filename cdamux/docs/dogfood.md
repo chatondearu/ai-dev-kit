@@ -229,10 +229,10 @@ Form pieces (Select, Toggle, TextInput, FieldList, text modal) live in
 
 | Key | Action |
 | --- | --- |
-| `j`/`k` (`↓`/`↑`) | Move the selection (always, whatever the sidecar tab) |
+| `j`/`k` (`↓`/`↑`) | Move the Fleet tree selection, except on the Board tab (see below) |
 | `l`/`→` · `h`/`←` | Expand · collapse the selected project or parent session |
 | `Tab` | Cycle Preview / Foam / Board / Review / Orch graph |
-| `j`/`k` (Board tab) | Move the Board card highlight (does not write foam) |
+| `j`/`k` (Board tab) | Move the Board card highlight only (tree stays put; does not write foam) |
 | `s` (Board tab) | Cycle Board scope `global` → `project` → `session` → `orch` (skip a step with no id) |
 | `PgUp`/`PgDn` · `[`/`]` | Scroll the preview into older / newer lines (page · 3 lines), clamped to the capture |
 | `Ctrl+R` | Open review TUI |

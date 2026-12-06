@@ -41,8 +41,10 @@ const {
 const MAP = {
   UserPromptSubmit: 'working',
   beforeSubmitPrompt: 'working',
+  PreInvocation: 'working',
   Stop: 'idle',
   stop: 'idle',
+  PostInvocation: 'idle',
   SessionStart: 'idle',
   sessionStart: 'idle',
   SessionEnd: 'idle',
@@ -57,6 +59,7 @@ const CURSOR_PERM = /^(preToolUse|beforeShellExecution|beforeMCPExecution|before
 
 let event = '';
 let answered = false;
+let antigravity = false;
 
 // Synchronous: printed before any slower step, so a hook killed later still hands it over.
 function writeJson(obj) {
@@ -68,6 +71,7 @@ function writeJson(obj) {
 function writeNoop(name) {
   if (name === 'beforeSubmitPrompt') writeJson({ continue: true });
   else if (CURSOR_PERM.test(name)) writeJson({ permission: 'allow' });
+  else if (name === 'Stop' && antigravity) writeJson({ decision: 'allow' });
   else if (/^(stop|sessionStart|sessionEnd|postToolUse|postToolUseFailure)$/.test(name)) writeJson({});
 }
 
@@ -83,7 +87,8 @@ function liftIdle() {
 
 function main() {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
-  event = input.hook_event_name || input.event || '';
+  event = input.hook_event_name || input.hookEventName || input.event || '';
+  antigravity = Boolean(input.hookEventName) && !input.hook_event_name;
   if (!isTopLevelHook(process.env)) {
     writeNoop(event);
     return;
@@ -140,7 +145,7 @@ function main() {
     writeJson({ continue: true });
     return;
   }
-  if (event === 'UserPromptSubmit' || (event === 'Stop' && !claude && !input.stop_hook_active)) {
+  if (event === 'UserPromptSubmit' || (event === 'Stop' && !claude && !antigravity && !input.stop_hook_active)) {
     const msgs = claude ? takeUnread(process.env) : [];
     const context = msgs.length ? formatMessages(msgs) : digest;
     if (context) {
@@ -150,7 +155,11 @@ function main() {
     }
     return;
   }
-  if (event === 'Stop') return;
+  if (event === 'Stop') {
+    // Antigravity Stop requires `decision`; any value other than continue allows stop.
+    if (antigravity) writeJson({ decision: 'allow' });
+    return;
+  }
   if (event === 'stop') {
     // Cursor stop: followup_message continues the turn. Cap at first auto-loop.
     const loop = Number(input.loop_count) || 0;

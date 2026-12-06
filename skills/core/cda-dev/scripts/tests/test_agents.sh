@@ -53,7 +53,7 @@ unset ORCH_AGENT
 TAB=$'\t'
 FAKE2="$(mktemp -d)"
 trap 'PATH="$_ORIG_PATH"; rm -rf "$FAKE" "$FAKE2"' EXIT
-for c in cursor-agent claude codex; do
+for c in cursor-agent claude codex agy; do
   printf '#!%s\necho "%s-ok $*"; cat\n' "$STUB_BASH" "$c" >"$FAKE2/$c"
   chmod +x "$FAKE2/$c"
 done
@@ -76,6 +76,9 @@ assert_eq "$r" "cursor-agent${TAB}path" "no marker, no ancestor -> PATH order"
 mkdir "$FAKE2/only"; cp "$FAKE2/cursor-agent" "$FAKE2/only/"
 r="$(PATH="$FAKE2/only" CLAUDECODE=1 orch_resolve_agent worker)"
 assert_eq "$r" "cursor-agent${TAB}path" "parent CLI not installed -> PATH"
+mkdir "$FAKE2/only-agy"; cp "$FAKE2/agy" "$FAKE2/only-agy/"
+r="$(PATH="$FAKE2/only-agy" orch_resolve_agent worker)"
+assert_eq "$r" "agy${TAB}path" "agy on PATH after other CLIs"
 
 # Fake ancestry: <start> -> 500 bash -> 400 node (args: cursor-agent script)
 cat >"$FAKE2/fake-ps" <<STUB
@@ -94,6 +97,20 @@ r="$(PATH="$P2" ORCH_PS="$FAKE2/fake-ps" orch_resolve_agent worker)"
 assert_eq "$r" "cursor-agent${TAB}parent" "ps ancestry -> cursor-agent"
 r="$(PATH="$P2" ORCH_PS="$FAKE2/fake-ps" CLAUDECODE=1 orch_resolve_agent worker)"
 assert_eq "$r" "claude${TAB}parent" "env marker beats ps ancestry"
+cat >"$FAKE2/fake-ps-agy" <<STUB
+#!$STUB_BASH
+pid="\${*: -1}"
+case "\$*:\$pid" in
+  *comm=*:400) echo "1 agy" ;;
+  *comm=*:500) echo "400 zsh" ;;
+  *comm=*) echo "500 bash" ;;
+  *args=*:400) echo "agy -i hi" ;;
+  *args=*) echo "zsh -c orch.sh" ;;
+esac
+STUB
+chmod +x "$FAKE2/fake-ps-agy"
+r="$(PATH="$P2" ORCH_PS="$FAKE2/fake-ps-agy" orch_resolve_agent worker)"
+assert_eq "$r" "agy${TAB}parent" "ps ancestry -> agy"
 
 # orch_agent_run picks the CLI of ORCH_ROLE; codex runs `exec -` on stdin
 out_role="$(PATH="$P2" ORCH_AGENT=claude ORCH_AGENT_REVIEWER="$FAKE/custom-stub" ORCH_ROLE=reviewer orch_agent_run "$FAKE" "$PROMPT")"
@@ -123,6 +140,8 @@ out_t="$(PATH="$P2" ORCH_AGENT=claude ORCH_TIER_REVIEWER=large ORCH_ROLE=reviewe
 assert_contains "$out_t" "--model opus --effort high" "ORCH_TIER_REVIEWER=large"
 out_t="$(PATH="$P2" ORCH_AGENT=cursor-agent orch_agent_run "$FAKE" "$PROMPT" </dev/null)"
 assert_contains "$out_t" "cursor-agent-ok -p --trust --model grok-4.7-high-fast hi" "cursor --trust then medium flags before prompt"
+out_t="$(PATH="$P2" ORCH_AGENT=agy orch_agent_run "$FAKE" "$PROMPT")"
+assert_contains "$out_t" "agy-ok -p --effort medium hi" "agy -p + medium effort, no invented model"
 
 # --model in the agent command → pinned, no tier flags.
 out_t="$(PATH="$P2" ORCH_AGENT="claude --model haiku" orch_agent_run "$FAKE" "$PROMPT")"

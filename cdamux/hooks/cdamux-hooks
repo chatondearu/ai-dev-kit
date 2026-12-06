@@ -4,10 +4,12 @@
 # logic for `install.sh --cdamux-hooks` (kit checkout) and the Nix `cda.aitools`
 # activation.
 #
-# Usage: cdamux-hooks wire|unwire [claude] [cursor] [opencode] [codex]
+# Usage: cdamux-hooks wire|unwire [claude] [cursor] [opencode] [codex] [antigravity]
 #   No target = every tool whose config dir exists.
 # Config dirs: ${CLAUDE_CONFIG_DIR:-~/.claude}, ${CURSOR_HOME:-~/.cursor},
-#   ${XDG_CONFIG_HOME:-~/.config}/opencode, ${CODEX_HOME:-~/.codex}.
+#   ${XDG_CONFIG_HOME:-~/.config}/opencode, ${CODEX_HOME:-~/.codex},
+#   ${GEMINI_HOME:-~/.gemini}/config/hooks.json (named hook objects, not Cursor's
+#   flat .hooks.sessionStart). CLI does not load antigravity-cli/settings.json.
 #
 # Packaged (a `node` sits next to this script, see cdamux/nix/package.nix): wire
 # points ${XDG_DATA_HOME:-~/.local/share}/cdamux/hooks at this dir and writes only
@@ -25,8 +27,10 @@ CLAUDE_HOME="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 CURSOR_HOME="${CURSOR_HOME:-$HOME/.cursor}"
 XDG="${XDG_CONFIG_HOME:-$HOME/.config}"
 CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
+GEMINI_HOME="${GEMINI_HOME:-$HOME/.gemini}"
 STABLE="${XDG_DATA_HOME:-$HOME/.local/share}/cdamux/hooks"
 OC_PLUGIN="$XDG/opencode/plugins/cdamux-subagent.js"
+AGY_HOOKS="$GEMINI_HOME/config/hooks.json"
 
 log() { printf '%s\n' "$*"; }
 
@@ -96,6 +100,32 @@ wire_cursor() {
   log "hook $f (cdamux: subagent + sessionStart/End + beforeSubmitPrompt + stop + postToolUse + pre-exec)"
 }
 
+# Named hook objects (not Cursor's flat .hooks.event). Keep other names intact.
+wire_antigravity() {
+  local f="$AGY_HOOKS"
+  mkdir -p "$(dirname "$f")"; [ -f "$f" ] || printf '{}\n' > "$f"
+  jq_inplace "$f" '
+    def drop_ours: to_entries | map(select(.value | tojson | contains($m) | not)) | from_entries;
+    drop_ours
+    | .cdamux = {
+        SessionStart: [{type:"command", command:$ss, timeout:5}],
+        PreInvocation: [{type:"command", command:$st, timeout:5}],
+        PostInvocation: [{type:"command", command:$st, timeout:5}],
+        Stop: [{type:"command", command:$st, timeout:5}]
+      }
+  ' --arg m "$MATCH" --arg ss "$(cmd session-start.js)" --arg st "$(cmd status.js)" || return 0
+  log "hook $f (cdamux named hook: SessionStart + Pre/PostInvocation + Stop)"
+}
+
+unwire_named() { # strip top-level keys whose commands contain MATCH
+  local f="$1"
+  [ -f "$f" ] || return 0
+  jq_inplace "$f" '
+    to_entries | map(select(.value | tojson | contains($m) | not)) | from_entries
+  ' --arg m "$MATCH" || return 0
+  log "unhook $f (cdamux named hook removed)"
+}
+
 # Codex hooks.json shape mirrors Claude (nested hooks[] with type/command).
 wire_codex() {
   local f="$CODEX_HOME/hooks.json"
@@ -132,15 +162,16 @@ target_on() { # explicit target list, or auto = the tool's config dir exists
     cursor) [ -d "$CURSOR_HOME" ];;
     opencode) [ -d "$XDG/opencode" ];;
     codex) [ -d "$CODEX_HOME" ];;
+    antigravity) [ -d "$GEMINI_HOME" ];;
   esac
 }
 
 ACTION="${1:-}"; shift || true
 for t in "$@"; do
-  case "$t" in claude|cursor|opencode|codex) ;; *) log "unknown target: $t"; exit 2;; esac
+  case "$t" in claude|cursor|opencode|codex|antigravity) ;; *) log "unknown target: $t"; exit 2;; esac
 done
 TARGETS="$*"
-case "$ACTION" in wire|unwire) ;; *) log "usage: cdamux-hooks wire|unwire [claude] [cursor] [opencode] [codex]"; exit 2;; esac
+case "$ACTION" in wire|unwire) ;; *) log "usage: cdamux-hooks wire|unwire [claude] [cursor] [opencode] [codex] [antigravity]"; exit 2;; esac
 command -v jq >/dev/null 2>&1 || { log "skip cdamux hooks: jq not found"; exit 0; }
 
 if [ "$ACTION" = wire ]; then
@@ -149,6 +180,7 @@ if [ "$ACTION" = wire ]; then
   if target_on cursor; then wire_cursor; fi
   if target_on opencode; then link "$DIR/opencode-subagent.js" "$OC_PLUGIN"; fi
   if target_on codex; then wire_codex; fi
+  if target_on antigravity; then wire_antigravity; fi
 else
   if target_on claude; then unwire_file "$CLAUDE_HOME/settings.json"; fi
   if target_on cursor; then unwire_file "$CURSOR_HOME/hooks.json"; fi
@@ -156,4 +188,5 @@ else
     case "$(readlink "$OC_PLUGIN")" in *"$MATCH"*) rm "$OC_PLUGIN"; log "rm   $OC_PLUGIN";; esac
   fi
   if target_on codex; then unwire_file "$CODEX_HOME/hooks.json"; fi
+  if target_on antigravity; then unwire_named "$AGY_HOOKS"; fi
 fi

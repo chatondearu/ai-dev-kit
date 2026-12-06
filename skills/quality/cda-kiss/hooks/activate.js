@@ -3,7 +3,7 @@
 // Injects the active-level ruleset + orientation (graphify pointer or cheap
 // repo map) as hidden session context.
 // Fresh session → default level; "off" drops the ruleset (routing stays); compact keeps the live level.
-const { readMode, setMode, getInstructions, buildSessionMap, buildRouting, writeHookOutput, DEFAULT_MODE } = require('./lib');
+const { readMode, setMode, getInstructions, buildSessionMap, buildRouting, writeHookOutput, setHost, DEFAULT_MODE } = require('./lib');
 
 function activate(source) {
   const live = readMode();
@@ -26,7 +26,11 @@ let input = '', done = false;
 function finish() {
   if (done) return; done = true;
   let source = '';
-  try { source = JSON.parse(input.replace(/^﻿/, '')).source; } catch (e) { /* fresh */ }
+  try {
+    const payload = JSON.parse(input.replace(/^﻿/, ''));
+    source = payload.source;
+    if (payload.hookEventName && !payload.hook_event_name) setHost('antigravity');
+  } catch (e) { /* fresh */ }
   activate(source);
 }
 // Decode as UTF-8 across chunk boundaries: a split BOM broke JSON.parse (ponytail ebd8654).

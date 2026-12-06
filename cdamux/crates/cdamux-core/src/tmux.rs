@@ -825,6 +825,7 @@ mod tests {
     fn looks_like_agent_process_rejects_shell_and_mise() {
         assert!(looks_like_agent_process("cursor-agent"));
         assert!(looks_like_agent_process("claude"));
+        assert!(looks_like_agent_process("agy"));
         assert!(!looks_like_agent_process("fish"));
         assert!(!looks_like_agent_process("-zsh"));
         assert!(!looks_like_agent_process("mise"));

@@ -10,7 +10,7 @@
 | `cda-graph` | Model + foam export; live `$CDAMUX_HOME/runs/<run_id>.json` (see [graph-orchestration.md](graph-orchestration.md)) |
 | `orch-auto.sh` | Opt-in poller: discover Ready → call `ready-pickup` |
 | `headless.sh` | One prompt + verify in the current tree — **no** issue / worktree / PR |
-| Host agent CLI | `agent` / `cursor-agent` / `claude` / `opencode` / `codex`: the launching session's CLI, `ORCH_AGENT` / `ORCH_AGENT_<ROLE>` overrides (ADR-010) |
+| Host agent CLI | `agent` / `cursor-agent` / `claude` / `opencode` / `codex` / `agy`: the launching session's CLI, `ORCH_AGENT` / `ORCH_AGENT_<ROLE>` overrides (ADR-010) |
 
 Boundary (accepted ADRs):
 

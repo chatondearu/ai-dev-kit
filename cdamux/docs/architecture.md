@@ -133,8 +133,8 @@ id that already has `agents/<id>.json` or `inbox/<id>.jsonl`.
 `.orch/` keeps work artefacts (locks, worker logs, progress) — not Fleet state.
 With `$CDAMUX_AGENT_ID` set the run's `parent` is that agent (sub-run). Spawn
 mints `a-xxxxx`, sets `@cdamux_id`, exports `CDAMUX_AGENT_ID`, and records the
-product client name (`claude` | `cursor` | `opencode` | `codex`; aliases like
-`agent` / `cursor-agent` normalise on write — orch `@cdamux_agent` uses the same
+product client name (`claude` | `cursor` | `opencode` | `codex` | `antigravity`; aliases like
+`agent` / `cursor-agent` / `agy` normalise on write — orch `@cdamux_agent` uses the same
 product names). Entity `parent` is the parent's agent id (resolved from the
 registry), or `null` when unknown; `@cdamux_parent` stays the tmux session name
 for Fleet nesting. Renaming a tmux session updates `host` via

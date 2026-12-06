@@ -18,15 +18,17 @@ append, trim).
 | Cursor | `cdamux/hooks/cursor-subagent.js` on `subagentStart` / `subagentStop` | supported (see notes: payloads from docs, not recorded live) |
 | opencode | `cdamux/hooks/opencode-subagent.js` plugin on `session.created` / `session.idle` / `session.error` / `session.deleted` | supported, no transcript preview (payloads from SDK types, not run live) |
 | pi | none | gap: pi has no sub-agents (see notes); revisit if pi or a pi package adds a sub-agent/child-session event |
+| Antigravity (`agy`) | none (status + session id only) | no SubagentStart event; `invoke_subagent` is a tool |
 
 Install (opt-in): `./install.sh --cdamux-hooks` wires every enabled tool (Claude
 `settings.json`, Cursor `hooks.json`, opencode plugin link in
-`~/.config/opencode/plugins/`), including the session id capture below.
+`~/.config/opencode/plugins/`, Antigravity named hook in
+`~/.gemini/config/hooks.json`), including the session id capture below.
 `./install.sh --uninstall` removes them. A plain `./install.sh` neither adds nor
 removes them.
 
 Both installers run one script, `cdamux/hooks/cdamux-hooks wire|unwire [claude]
-[cursor] [opencode]` (no target: every tool whose config dir exists; needs `jq`).
+[cursor] [opencode] [codex] [antigravity]` (no target: every tool whose config dir exists; needs `jq`).
 Before wiring it strips every entry whose command contains `/cdamux/hooks/`, so
 only one source is wired at a time; kiss and foreign entries are kept.
 
@@ -52,6 +54,7 @@ No-op without `CDAMUX_AGENT_ID` / `@cdamux_id` or without `cdamux` on `PATH`.
 | Claude Code | `UserPromptSubmit` → `working`; `Stop` → `idle`; `SessionStart` → `idle` (via `session-start.js`); `PermissionRequest` and `Notification` with `notification_type: permission_prompt` → `needs_input` (`idle_prompt` writes nothing). `turn` (never sticky, ADR-018): `running` at prompt submit and permission requests, `ended` at a `Stop` that ends the turn and at `SessionStart` from `resume` / `clear` (not `startup`, not `compact`), `exited` at `SessionEnd` (wired by `cdamux-hooks`). Only the pane's top-level CLI writes: a nested `claude -p` from a tool call has no effect |
 | Cursor | `beforeSubmitPrompt` → `working` + `turn: running`; `preToolUse` / `beforeShellExecution` / `beforeMCPExecution` / `beforeReadFile` → `turn: running` (always `permission: allow`; no Trust/Auto-review hook — `needs_input` is still the pane heuristic); `sessionStart` / `sessionEnd` → `idle` (`turn: exited` on `sessionEnd`); `stop` → `idle` + `turn: ended`, or `working` + `turn: running` when it returns a digest `followup_message`; `postToolUse` / `postToolUseFailure` → `working` only from `idle` (queued messages run without `beforeSubmitPrompt`). **Print-mode (`cursor-agent -p`) may omit `beforeSubmitPrompt`** — pre-exec still marks `running` when tools fire |
 | Codex | `UserPromptSubmit` → `working`; `Stop` → `idle`; `SessionStart` / `SessionEnd` → `idle`; `PermissionRequest` → `needs_input` (`~/.codex/hooks.json`) |
+| Antigravity (`agy`) | `PreInvocation` → `working`; `PostInvocation` / `Stop` → `idle`; `SessionStart` → `idle` + `conversationId` capture (`~/.gemini/config/hooks.json` named hook `cdamux`; CLI does not load `antigravity-cli/settings.json`) |
 | opencode | plugin: main `session.created` / `session.idle` → `idle`; `session.error` → `error` (no prompt-submit event in the plugin API) |
 
 ### Unread inbox hand-over (ADR-011 §4, ADR-018)

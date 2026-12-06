@@ -82,7 +82,7 @@
     hooks = {
       enable = lib.mkEnableOption ''
         cdamux agent hooks (sub-agent ledger + session id capture) for Claude Code,
-        Cursor and opencode: an activation oneshot runs `cdamux-hooks wire` at every
+        Cursor, opencode, Codex and Antigravity: an activation oneshot runs `cdamux-hooks wire` at every
         rebuild/login, so hook updates follow the cdamux package. Running agents
         keep the old hooks until restarted (`cdamux restart --all`)'';
 

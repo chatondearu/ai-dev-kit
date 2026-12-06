@@ -70,4 +70,22 @@ jq -e --arg c "node \"$CHECKOUT/claude-subagent.js\"" '[.hooks.SubagentStart[].h
 [ "$(n "$S" "$STABLE/" "$claude_cmds")" = 0 ] || fail "checkout wire kept stable entries"
 
 ! bash "$PKG/cdamux-hooks" bogus >/dev/null 2>&1 || fail "unknown action accepted"
+
+# Antigravity: named hook objects in ~/.gemini/config/hooks.json (not Cursor's .hooks).
+export GEMINI_HOME="$tmp/gemini"
+mkdir -p "$GEMINI_HOME/config"
+AGY="$GEMINI_HOME/config/hooks.json"
+jq -n '{reminder:{PreInvocation:[{type:"command",command:"echo mine"}]}}' > "$AGY"
+wire wire antigravity
+cp "$AGY" "$tmp/agy1"
+wire wire antigravity
+cmp -s "$AGY" "$tmp/agy1" || fail "antigravity second wire is not a no-op"
+jq -e '.reminder.PreInvocation[0].command == "echo mine"' "$AGY" >/dev/null || fail "foreign named hook lost"
+[ "$(n "$AGY" "$STABLE/" '[.cdamux[][].command]')" = 4 ] || fail "antigravity: expected 4 cdamux commands"
+jq -e '.cdamux.SessionStart and .cdamux.PreInvocation and .cdamux.PostInvocation and .cdamux.Stop' "$AGY" >/dev/null \
+  || fail "antigravity missing named events"
+wire unwire antigravity
+jq -e '.cdamux == null' "$AGY" >/dev/null || fail "empty cdamux named hook left"
+jq -e '.reminder.PreInvocation[0].command == "echo mine"' "$AGY" >/dev/null || fail "unwire touched foreign named hook"
+
 echo "ok: cdamux-hooks wire/unwire"

@@ -4,10 +4,11 @@
 # Skills use the shared SKILL.md format, so the SAME canonical skills/ tree is
 # linked into every detected agent. Only the install location differs per tool.
 # Each tool's root honors its own env var first, then the conventional default:
-#   Cursor    ${CURSOR_HOME:-~/.cursor}/skills
-#   Claude    ${CLAUDE_CONFIG_DIR:-~/.claude}/skills
-#   opencode  ${XDG_CONFIG_HOME:-~/.config}/opencode/skills
-#   agents    ${AGENTS_HOME:-~/.agents}/skills   (universal; opencode also reads this)
+#   Cursor       ${CURSOR_HOME:-~/.cursor}/skills
+#   Claude       ${CLAUDE_CONFIG_DIR:-~/.claude}/skills
+#   opencode     ${XDG_CONFIG_HOME:-~/.config}/opencode/skills
+#   agents       ${AGENTS_HOME:-~/.agents}/skills   (universal; opencode also reads this)
+#   antigravity  ${GEMINI_HOME:-~/.gemini}/config/skills  (App + CLI; binary `agy`)
 #
 # Cursor-specific assets (subagents, local plugins) → ~/.cursor only; rules/ are
 # not copied — paste rules/*.md into Cursor Settings → Rules for AI manually.
@@ -22,22 +23,25 @@
 #   ./install.sh [--dry-run] [--force] [--uninstall] [--no-hooks]
 #                [--cursor|--no-cursor] [--claude|--no-claude]
 #                [--opencode|--no-opencode] [--agents|--no-agents]
+#                [--antigravity|--no-antigravity]
 #                [--cursor-home DIR] [--cdamux-hooks] [--cdamux-nav-bind]
 #
 # Hooks: unless --no-hooks, the kiss code-attitude ruleset is wired into each
 # enabled tool's lifecycle hooks (needs jq; merge is idempotent). Cursor:
 # sessionStart + beforeSubmitPrompt. Claude Code: SessionStart, SubagentStart,
-# UserPromptSubmit. opencode: kiss.mjs plugin.
+# UserPromptSubmit. opencode: kiss.mjs plugin. Antigravity: named hook `kiss` in
+# ~/.gemini/config/hooks.json (SessionStart + PreInvocation injectSteps).
 # --cdamux-hooks (opt-in) also wires the cdamux adapters (sub-agent ledger +
 # session id capture + agent status, cdamux/docs/subagents.md) into each enabled
-# tool: Claude, Cursor, opencode, Codex. --uninstall removes them.
+# tool: Claude, Cursor, opencode, Codex, Antigravity. --uninstall removes them.
 # --cdamux-nav-bind (opt-in) installs a managed tmux fragment
 # ($CDA_AITOOLS_HOME/tmux-nav-bind.conf) and a marked source-file line in
 # ~/.tmux.conf for Alt-N → cdamux nav. --uninstall removes both.
 #
 # Tool selection: a tool defaults to ON when its config dir exists (Cursor is
 # always considered). --<tool> forces ON, --no-<tool> forces OFF. The universal
-# --agents target is OFF unless requested.
+# --agents target is OFF unless requested. Antigravity auto-on when ~/.gemini
+# exists.
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -48,6 +52,7 @@ DRY=0; FORCE=0; UNINSTALL=0; HOOKS=1; CDAMUX_HOOKS=0; CDAMUX_NAV_BIND=0
 CURSOR_HOME="${CURSOR_HOME:-$HOME/.cursor}"
 XDG="${XDG_CONFIG_HOME:-$HOME/.config}"
 CLAUDE_HOME="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+GEMINI_HOME="${GEMINI_HOME:-$HOME/.gemini}"
 AGENTS_HOME="${AGENTS_HOME:-$HOME/.agents}"
 AITOOLS_HOME="${CDA_AITOOLS_HOME:-$XDG/cda-aitools}"
 NAV_BIND_SRC="$REPO_DIR/aitools/templates/tmux-nav-bind.conf"
@@ -57,7 +62,7 @@ NAV_BIND_END="# END cda-aitools nav-bind"
 TMUX_CONF="${TMUX_CONF:-$HOME/.tmux.conf}"
 
 # tri-state per tool in WANT_<tool>: "" = auto, 1 = on, 0 = off (no `declare -A`: bash 3.2)
-WANT_cursor=""; WANT_claude=""; WANT_opencode=""; WANT_agents=""
+WANT_cursor=""; WANT_claude=""; WANT_opencode=""; WANT_agents=""; WANT_antigravity=""
 want_set() { printf -v "WANT_$1" '%s' "$2"; }
 
 log() { printf '%s\n' "$*"; }
@@ -129,6 +134,7 @@ skill_dir_for() {
     claude) printf '%s/skills' "$CLAUDE_HOME";;
     opencode) printf '%s/opencode/skills' "$XDG";;
     agents) printf '%s/skills' "$AGENTS_HOME";;
+    antigravity) printf '%s/config/skills' "$GEMINI_HOME";;
   esac
 }
 
@@ -184,12 +190,30 @@ wire_cursor_hooks() {
   log "hook $f (kiss: sessionStart/beforeSubmitPrompt)"
 }
 
+wire_antigravity_hooks() {
+  local f="$GEMINI_HOME/config/hooks.json" dir="$KISS_HOOKS_DIR"
+  command -v jq >/dev/null 2>&1 || { log "skip kiss hooks (antigravity): jq not found"; return 0; }
+  if [ "$DRY" = 1 ]; then log "DRY  wire kiss hooks → $f"; return 0; fi
+  mkdir -p "$(dirname "$f")"; [ -f "$f" ] || printf '{}\n' > "$f"
+  _kiss_jq_inplace "$f" '
+    def drop_ours: to_entries | map(select(.value | tojson | contains($dir) | not)) | from_entries;
+    drop_ours
+    | .kiss = {
+        SessionStart: [{type:"command", command:$act, timeout:5}],
+        PreInvocation: [{type:"command", command:$trk, timeout:5}]
+      }
+  ' --arg dir "$dir" --arg act "node \"$dir/activate.js\"" --arg trk "node \"$dir/mode-tracker.js\"" \
+    || return 0
+  log "hook $f (kiss named hook: SessionStart/PreInvocation injectSteps)"
+}
+
 # cdamux adapters (opt-in): sub-agent ledger + restore-registry session id (ADR-009).
 # Delegated to cdamux/hooks/cdamux-hooks (shared with the Nix package); it strips
 # only entries under /cdamux/hooks/, so the cdamux SessionStart entry sits next to kiss.
-cdamux_hooks() { # $1=wire|unwire  $2=claude|cursor|opencode
+cdamux_hooks() { # $1=wire|unwire  $2=claude|cursor|opencode|antigravity
   if [ "$DRY" = 1 ]; then log "DRY  cdamux-hooks $1 $2"; return 0; fi
   CLAUDE_CONFIG_DIR="$CLAUDE_HOME" CURSOR_HOME="$CURSOR_HOME" XDG_CONFIG_HOME="$XDG" \
+    GEMINI_HOME="$GEMINI_HOME" \
     bash "$REPO_DIR/cdamux/hooks/cdamux-hooks" "$1" "$2"
 }
 
@@ -261,13 +285,19 @@ unwire_hooks() { # strip one hook dir's entries (default: kiss) from a tool's ho
   command -v jq >/dev/null 2>&1 || return 0
   [ -f "$f" ] || return 0
   if [ "$DRY" = 1 ]; then log "DRY  unwire $(basename "$(dirname "$dir")") hooks ← $f"; return 0; fi
-  _kiss_jq_inplace "$f" '
-    .hooks //= {}
-    | .hooks |= with_entries(.value |= map(select(
-        ((.command? // "") | contains($dir)) or (any(.hooks[]?; (.command? // "") | contains($dir))) | not)))
-    | .hooks |= with_entries(select(.value | length > 0))
-    | if (.statusLine.command? // "") | contains($dir) then del(.statusLine) else . end
-  ' --arg dir "$dir" || return 0
+  if jq -e 'has("hooks")' "$f" >/dev/null 2>&1; then
+    _kiss_jq_inplace "$f" '
+      .hooks //= {}
+      | .hooks |= with_entries(.value |= map(select(
+          ((.command? // "") | contains($dir)) or (any(.hooks[]?; (.command? // "") | contains($dir))) | not)))
+      | .hooks |= with_entries(select(.value | length > 0))
+      | if (.statusLine.command? // "") | contains($dir) then del(.statusLine) else . end
+    ' --arg dir "$dir" || return 0
+  else
+    _kiss_jq_inplace "$f" '
+      to_entries | map(select(.value | tojson | contains($dir) | not)) | from_entries
+    ' --arg dir "$dir" || return 0
+  fi
   log "unhook $f ($(basename "$(dirname "$dir")") removed)"
 }
 
@@ -282,6 +312,7 @@ is_enabled() {
     cursor) [ -d "$CURSOR_HOME" ] || [ ! -e "$CURSOR_HOME" ];;  # always
     claude) [ -d "$CLAUDE_HOME" ];;
     opencode) [ -d "$XDG/opencode" ];;
+    antigravity) [ -d "$GEMINI_HOME" ];;
     agents) return 1;;  # opt-in only
   esac
 }
@@ -290,8 +321,8 @@ main() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --dry-run) DRY=1;; --force) FORCE=1;; --uninstall) UNINSTALL=1;;
-      --cursor|--claude|--opencode|--agents) want_set "${1#--}" 1;;
-      --no-cursor|--no-claude|--no-opencode|--no-agents) want_set "${1#--no-}" 0;;
+      --cursor|--claude|--opencode|--agents|--antigravity) want_set "${1#--}" 1;;
+      --no-cursor|--no-claude|--no-opencode|--no-agents|--no-antigravity) want_set "${1#--no-}" 0;;
       --hooks) HOOKS=1;; --no-hooks) HOOKS=0;;
       --cdamux-hooks) CDAMUX_HOOKS=1;;
       --cdamux-nav-bind) CDAMUX_NAV_BIND=1;;
@@ -309,7 +340,7 @@ main() {
 
   log "kit : $REPO_DIR"
   local tool enabled=()
-  for tool in cursor claude opencode agents; do
+  for tool in cursor claude opencode agents antigravity; do
     if is_enabled "$tool"; then enabled+=("$tool"); fi
   done
   log "tools: ${enabled[*]:-none}"
@@ -355,11 +386,16 @@ main() {
       if [ "$UNINSTALL" = 1 ]; then unlink_one "$mjs" "$XDG/opencode/plugin/kiss.mjs"
       else link_one "$mjs" "$XDG/opencode/plugin/kiss.mjs"; fi
     fi
+    if is_enabled antigravity; then
+      log "# kiss hooks → antigravity"
+      if [ "$UNINSTALL" = 1 ]; then unwire_hooks "$GEMINI_HOME/config/hooks.json"
+      else wire_antigravity_hooks; fi
+    fi
   fi
 
   # cdamux sub-agent ledger adapters: opt-in with --cdamux-hooks, always removed by --uninstall
   if [ "$HOOKS" = 1 ]; then
-    for tool in claude cursor opencode; do
+    for tool in claude cursor opencode antigravity; do
       is_enabled "$tool" || continue
       if [ "$UNINSTALL" = 1 ]; then cdamux_hooks unwire "$tool"
       elif [ "$CDAMUX_HOOKS" = 1 ]; then log "# cdamux hooks → $tool"; cdamux_hooks wire "$tool"; fi

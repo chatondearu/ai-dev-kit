@@ -35,7 +35,7 @@ orch_cdamux_state_get() {
 }
 
 # Product client name for Agent.client / @cdamux_agent (ADR-011 §1):
-# claude|cursor|opencode|codex. Unknown basenames pass through (tests / stubs).
+# claude|cursor|opencode|codex|antigravity. Unknown basenames pass through (tests / stubs).
 orch_cdamux_agent_name() {
   local base
   base="$(command -p basename "${1}")"
@@ -44,6 +44,7 @@ orch_cdamux_agent_name() {
     claude|claude-code) printf 'claude\n';;
     opencode) printf 'opencode\n';;
     codex) printf 'codex\n';;
+    agy|antigravity) printf 'antigravity\n';;
     *) printf '%s\n' "$base";;
   esac
 }

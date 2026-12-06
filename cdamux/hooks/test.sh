@@ -107,6 +107,12 @@ jq -e '.agent_session_id=="c-1" and .updated_ts > 100' "$R" >/dev/null || fail "
 kept claude
 start '{"session_id":"c-2","hook_event_name":"SessionStart","source":"clear"}' >/dev/null
 [ "$(jq -r .agent_session_id "$R")" = c-2 ] || fail "claude /clear id not stored"
+CHAIN="sh agy fish -fish" PANE_PID=90000004
+seed antigravity
+out="$(start '{"conversationId":"agy-1","hookEventName":"SessionStart"}')"
+[ -z "$out" ] || fail "antigravity SessionStart must print nothing, got: $out"
+jq -e '.agent_session_id=="agy-1"' "$R" >/dev/null || fail "antigravity conversationId not stored"
+CHAIN="sh claude fish -fish" PANE_PID=90000004
 ls "$(dirname "$R")" | grep -q tmp && fail "tmp file left behind"
 
 # skipped: other events, bad JSON, outside tmux, no id; a bad record is left as is
@@ -220,6 +226,12 @@ grep -q 'state append agents a-hook1 {"status":"working","turn":"running"}' "$CD
 grep -q 'state append agents a-hook1 {"status":"working","turn":"running"} --sticky' "$CDAMUX_LOG" || fail "status write must pass --sticky"
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$CDAMUX_LOG.tick" ] && break; sleep 0.1; done
 [ -s "$CDAMUX_LOG.tick" ] || fail "status write must kick cdamux state tick"
+printf '{"id":"a-hook1","status":"idle"}\n' > "$AF"
+out="$(run_status '{"hookEventName":"PreInvocation"}')"
+[ "$(jq -r .status "$AF")" = working ] || fail "antigravity PreInvocation not working"
+out="$(run_status '{"hookEventName":"Stop"}')"
+[ "$out" = '{"decision":"allow"}' ] || fail "antigravity Stop must allow, got: $out"
+[ "$(jq -r .status "$AF")" = idle ] || fail "antigravity Stop not idle"
 # An older cdamux without --sticky exits 2: the hook retries the plain append.
 cp "$tmp/bin/cdamux" "$tmp/bin/cdamux.new"
 cat > "$tmp/bin/cdamux" <<CD

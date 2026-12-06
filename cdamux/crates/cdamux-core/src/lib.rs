@@ -468,6 +468,8 @@ pub struct AgentsConfig {
     pub claude: Option<AgentEntry>,
     #[serde(default)]
     pub pi: Option<AgentEntry>,
+    #[serde(default)]
+    pub antigravity: Option<AgentEntry>,
 }
 
 fn default_agent() -> String {
@@ -482,6 +484,7 @@ impl Default for AgentsConfig {
             opencode: None,
             claude: None,
             pi: None,
+            antigravity: None,
         }
     }
 }

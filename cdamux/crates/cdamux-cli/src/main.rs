@@ -1797,6 +1797,7 @@ fn agent_configured(agents: &cdamux_core::AgentsConfig, id: &str) -> bool {
         "opencode" => agents.opencode.is_some(),
         "claude" => agents.claude.is_some(),
         "pi" => agents.pi.is_some(),
+        "antigravity" => agents.antigravity.is_some(),
         _ => false,
     }
 }

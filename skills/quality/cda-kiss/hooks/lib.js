@@ -19,11 +19,25 @@ function normalizeMode(s) {
   return MODES.has(m) ? m : null;
 }
 
-// Host detection: Cursor sets CURSOR_VERSION only in its hook env; otherwise Claude.
+// Host detection: Cursor sets CURSOR_VERSION only in its hook env; Antigravity
+// is set from the camelCase hook payload; otherwise Claude.
 const isCursor = Boolean(process.env.CURSOR_VERSION);
+let hostOverride = null; // 'cursor' | 'antigravity' | 'claude' | null (auto)
+
+function setHost(h) {
+  hostOverride = h || null;
+}
+
+function currentHost() {
+  if (hostOverride) return hostOverride;
+  if (isCursor) return 'cursor';
+  return 'claude';
+}
 
 function configDir() {
-  if (isCursor) return path.join(os.homedir(), '.cursor');
+  const h = currentHost();
+  if (h === 'cursor') return path.join(os.homedir(), '.cursor');
+  if (h === 'antigravity') return path.join(os.homedir(), '.gemini');
   return process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 }
 
@@ -194,6 +208,13 @@ function buildRouting(env = process.env) {
 // Synchronous: hooks call process.exit right after (a pending async pipe write
 // can die with the process).
 function writeHookOutput(event, context) {
+  if (currentHost() === 'antigravity') {
+    if (!context) { fs.writeSync(1, '{}'); return; }
+    fs.writeSync(1, JSON.stringify({
+      injectSteps: [{ systemMessage: { systemMessage: context } }],
+    }));
+    return;
+  }
   if (!context) { if (isCursor) fs.writeSync(1, '{}'); return; }
   if (isCursor) {
     const out = { additional_context: context };
@@ -220,7 +241,7 @@ function parseCommand(prompt) {
 }
 
 module.exports = {
-  DEFAULT_MODE, isCursor, normalizeMode,
+  DEFAULT_MODE, isCursor, normalizeMode, setHost, currentHost,
   readMode, setMode,
   getInstructions, buildMap, buildGraphPointer, buildSessionMap, buildRouting,
   writeHookOutput, parseCommand,

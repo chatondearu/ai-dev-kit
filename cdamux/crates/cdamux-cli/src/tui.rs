@@ -357,6 +357,9 @@ pub fn run_dashboard() -> ExitCode {
     let mut tree_iv = Interval::new(Duration::from_millis(2000));
     let mut preview_iv = Interval::new(Duration::from_millis(800));
     let mut graph_iv = Interval::new(Duration::from_millis(800));
+    let mut board_iv = Interval::new(Duration::from_millis(800));
+    let mut board_tab_open = false;
+    let mut board_snap_key = String::new();
     // Redraw on input or when a refresh changed something visible.
     let mut needs_draw = true;
 
@@ -572,22 +575,43 @@ pub fn run_dashboard() -> ExitCode {
             orch_graph_for_session = Some(graph_key);
         }
         if side_tab == SideTab::Board {
-            let projects = discover_projects(&cfg.projects);
-            match snapshot_for_projects(&projects, &board_scope) {
-                Ok(snap) => {
-                    if snap.cards.is_empty() {
-                        board_highlight = 0;
-                    } else {
-                        board_highlight = board_highlight.min(snap.cards.len() - 1);
+            let snap_key = format!("{board_scope}#{board_highlight}");
+            let opened = !board_tab_open;
+            board_tab_open = true;
+            match sidecar_step(
+                true,
+                opened || board_snap_key != snap_key,
+                true,
+                &mut board_iv,
+                now,
+            ) {
+                Sidecar::Idle => {}
+                Sidecar::Load | Sidecar::Poll => {
+                    let projects = discover_projects(&cfg.projects);
+                    match snapshot_for_projects(&projects, &board_scope) {
+                        Ok(snap) => {
+                            if snap.cards.is_empty() {
+                                board_highlight = 0;
+                            } else {
+                                board_highlight = board_highlight.min(snap.cards.len() - 1);
+                            }
+                            board_cards = snap.cards.len();
+                            let text = format_board(&snap, board_highlight);
+                            needs_draw |= text != board_text;
+                            board_text = text;
+                        }
+                        Err(e) => {
+                            board_cards = 0;
+                            let text = format!("board: {e}");
+                            needs_draw |= text != board_text;
+                            board_text = text;
+                        }
                     }
-                    board_cards = snap.cards.len();
-                    board_text = format_board(&snap, board_highlight);
-                }
-                Err(e) => {
-                    board_cards = 0;
-                    board_text = format!("board: {e}");
+                    board_snap_key = format!("{board_scope}#{board_highlight}");
                 }
             }
+        } else {
+            board_tab_open = false;
         }
         let review_text = review_sidecar_hint(session);
         let no_links = AgentLinks::default();

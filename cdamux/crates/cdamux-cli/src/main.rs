@@ -287,7 +287,7 @@ enum BoardCommands {
 enum OrchCommands {
     /// Start a client with `role=orchestrator`, a fresh run, and skill `cda-orchestrator`.
     New {
-        /// Product client (`claude`|`cursor`|`opencode`|`codex`); default: config `agents.default`.
+        /// Product client (`claude`|`cursor`|`opencode`|`codex`|`antigravity`); default: config `agents.default`.
         #[arg(long)]
         agent: Option<String>,
         /// Working directory or discovered project name (default: cwd). Incompatible with `--global`.
@@ -314,7 +314,7 @@ enum WorkerCommands {
     Spawn {
         /// Logical worker name (also used for `--to` / peek).
         name: String,
-        /// Product client (`claude`|`cursor`|`opencode`|`codex`); default: caller's client.
+        /// Product client (`claude`|`cursor`|`opencode`|`codex`|`antigravity`); default: caller's client.
         #[arg(long)]
         agent: Option<String>,
         /// First message (opencode: `--prompt`; others: paste after launch).
@@ -1774,7 +1774,7 @@ pub(crate) fn doctor_agent_lines(cfg: &cdamux_core::Config) -> Vec<String> {
             configured_agent_ids(&cfg.agents).join(", ")
         ),
     ];
-    for id in ["cursor", "opencode", "claude", "pi"] {
+    for id in ["cursor", "opencode", "claude", "pi", "antigravity"] {
         let configured = agent_configured(&cfg.agents, id);
         let exe = agent_executable_name(&cfg.agents, id);
         let on_path = command_on_path(&exe);
@@ -2442,7 +2442,7 @@ fn spawn_with_path_and_agent(
         Ok(c) => c,
         Err(SpawnError::UnknownAgent(a)) => {
             eprintln!(
-                "spawn: unknown agent '{a}' — add [agents.{a}] in config (cursor, opencode, claude, pi)"
+                "spawn: unknown agent '{a}' — add [agents.{a}] in config (cursor, opencode, claude, pi, antigravity)"
             );
             return ExitCode::from(1);
         }

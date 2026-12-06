@@ -337,7 +337,8 @@ _orch_agent_exec() {
       ;;
     agy)
       # Headless print mode (docs: unauthenticated CI exits; it does not hang).
-      (cd "$wt" && "${bin[@]}" -p ${tf[@]+"${tf[@]}"} "$(cat "$prompt_file")")
+      # `agy -p` takes the prompt next; tier flags (`--effort`) follow it.
+      (cd "$wt" && "${bin[@]}" -p "$(cat "$prompt_file")" ${tf[@]+"${tf[@]}"})
       ;;
     *)
       (cd "$wt" && "${bin[@]}" <"$prompt_file")

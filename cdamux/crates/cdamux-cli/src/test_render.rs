@@ -464,6 +464,7 @@ pub(crate) fn render_app_ex_foam(
         preview_text: PREVIEW,
         preview_scroll: 0,
         foam_text,
+        board_text: "scope global  ready:0  in-progress:0  in-review:0  blocked:0  done:0",
         review_text: "Select a session.",
         review_links: &review_links,
         orch_graph: &graph,
@@ -512,10 +513,18 @@ fn rename_fixture() -> RenameState {
 fn short_terminals_keep_tabs_composer_and_modal_hints() {
     // 99x14: stacked sidecar is too short for the chrome box; tabs and the input row stay.
     let screen = render_app(99, 14, AppTab::Fleet, SideTab::Preview).join("\n");
-    assert!(screen.contains("Preview  Foam") && screen.contains("→ alpha-main"), "{screen}");
+    assert!(screen.contains("Preview  Foam  Board") && screen.contains("→ alpha-main"), "{screen}");
     assert!(!screen.contains("┌ session"), "{screen}");
     let modal = render(80, 8, |f| draw_rename_modal(f, &rename_fixture())).join("\n");
     assert!(modal.contains("Enter save · Esc cancel"), "{modal}");
+}
+
+#[test]
+fn board_tab_sits_after_foam_and_is_read_only() {
+    let screen = render_app(99, 24, AppTab::Fleet, SideTab::Board).join("\n");
+    assert!(screen.contains("Preview  Foam  Board  Review  Orch graph"), "{screen}");
+    assert!(screen.contains("board: j/k highlight"), "{screen}");
+    assert!(screen.contains("read-only"), "{screen}");
 }
 
 #[test]
@@ -547,6 +556,7 @@ fn form_controls_render_input_bg_select_checkbox_and_active_tab() {
         preview_text: PREVIEW,
         preview_scroll: 0,
         foam_text: "(no foam)",
+        board_text: "scope global  ready:0  in-progress:0  in-review:0  blocked:0  done:0",
         review_text: "Select a session.",
         review_links: &no_links,
         orch_graph: &graph,
@@ -634,6 +644,7 @@ fn golden_screens() {
             ("rename-modal", render(w, h, |f| draw_rename_modal(f, &rename_fixture()))),
             ("settings", render_app(w, h, AppTab::Settings, SideTab::Preview)),
             ("fleet-foam", render_app(w, h, AppTab::Fleet, SideTab::Foam)),
+            ("fleet-board", render_app(w, h, AppTab::Fleet, SideTab::Board)),
             ("fleet-review", render_app(w, h, AppTab::Fleet, SideTab::Review)),
             (
                 "fleet-links",

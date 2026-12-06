@@ -1,5 +1,6 @@
 //! Tailnet HTTP API dispatch (testable without binding a socket).
 
+use crate::live_board::{snapshot_for_projects, BoardError, BoardSnapshot};
 use crate::msg::{reply_to_ask, resolve_agent_id, MsgError};
 use crate::orch_graph::{
     find_orch_graph_for_session_from_cwd, find_orch_run, list_live_orch_runs, list_orch_graph_runs,
@@ -9,7 +10,9 @@ use crate::orch_status::load_orch_run_status;
 use crate::tmux::{
     capture_pane_text, list_tmux_sessions, send_line_to_session, tmux_user_option, TmuxSession,
 };
-use crate::{grouped_for_list_ex, GroupedSessions, ProjectsConfig, SessionsConfig};
+use crate::{
+    discover_projects, grouped_for_list_ex, GroupedSessions, ProjectsConfig, SessionsConfig,
+};
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
@@ -284,6 +287,15 @@ pub trait TailnetApiBackend {
             "orch repo lookup not supported on this backend".into(),
         ))
     }
+
+    fn board_snapshot(&self, scope: &str) -> Result<BoardSnapshot, TailnetApiError> {
+        let cfg = crate::load_config().unwrap_or_default();
+        snapshot_for_projects(&discover_projects(&cfg.projects), scope).map_err(board_err)
+    }
+}
+
+fn board_err(e: BoardError) -> TailnetApiError {
+    TailnetApiError::BadRequest(e.to_string())
 }
 
 pub struct LiveTailnetBackend {
@@ -346,6 +358,10 @@ impl TailnetApiBackend for LiveTailnetBackend {
 
     fn resolve_orch_repo(&self, repo: &str) -> Result<PathBuf, TailnetApiError> {
         resolve_orch_repo_path(&self.projects, repo)
+    }
+
+    fn board_snapshot(&self, scope: &str) -> Result<BoardSnapshot, TailnetApiError> {
+        snapshot_for_projects(&discover_projects(&self.projects), scope).map_err(board_err)
     }
 }
 
@@ -451,6 +467,16 @@ pub fn dispatch_tailnet_request(
         Some((p, q)) => (p, Some(q)),
         None => (path, None),
     };
+    if path == "/v1/board" {
+        if method != "GET" {
+            return method_not_allowed();
+        }
+        let scope = query_param(query, "scope").unwrap_or_else(|| "global".into());
+        return match backend.board_snapshot(&scope) {
+            Ok(snap) => json_ok(200, &snap),
+            Err(e) => json_error(status_of(&e), e),
+        };
+    }
     if path == "/v1/health" {
         if method != "GET" {
             return method_not_allowed();
@@ -1041,5 +1067,67 @@ mod tests {
             let e = send_gate(id).unwrap_err();
             assert_eq!(status_of(&e), 403);
         }
+    }
+
+    #[test]
+    fn board_get_scope_post_and_matches_snapshot() {
+        let _g = crate::paths::env_lock();
+        let tmp = tempfile::tempdir().unwrap();
+        std::env::set_var("CDAMUX_HOME", tmp.path());
+        let kit = tmp.path().join("kit");
+        std::fs::create_dir_all(kit.join("foam/board")).unwrap();
+        std::fs::write(
+            kit.join("foam/board/1-ready.md"),
+            "---\nstatus: ready\npriority: P1\nupdated: 2026-12-01\ntitle: ready\ngithub_issue: 1\n---\n",
+        )
+        .unwrap();
+        assert!(std::process::Command::new("git")
+            .args(["-C", kit.to_str().unwrap(), "init", "-b", "main"])
+            .status()
+            .unwrap()
+            .success());
+        let cfg = tmp.path().join("config.toml");
+        std::fs::write(
+            &cfg,
+            format!(
+                "schema_version = 1\n[projects]\ndiscover = \"git_only\"\nmax_depth = 2\n[[projects.roots]]\npath = \"{}\"\nlabel = \"t\"\n",
+                tmp.path().display()
+            ),
+        )
+        .unwrap();
+        std::env::set_var("CDAMUX_CONFIG", &cfg);
+
+        let backend = mock_backend();
+        let post = dispatch_tailnet_request("POST", "/v1/board", "", &backend);
+        assert_eq!(post.status, 405);
+
+        let bad = dispatch_tailnet_request("GET", "/v1/board?scope=nope", "", &backend);
+        assert_eq!(bad.status, 400);
+        assert!(bad.body.contains("\"code\":\"bad_request\""), "{}", bad.body);
+
+        let slash = dispatch_tailnet_request("GET", "/v1/board?scope=project:a/b", "", &backend);
+        assert_eq!(slash.status, 400);
+
+        let resp = dispatch_tailnet_request("GET", "/v1/board", "", &backend);
+        assert_eq!(resp.status, 200, "{}", resp.body);
+        let got: serde_json::Value = serde_json::from_str(&resp.body).unwrap();
+        let cfg = crate::load_config().unwrap();
+        let snap = snapshot_for_projects(&crate::discover_projects(&cfg.projects), "global").unwrap();
+        let mut expect = serde_json::to_value(&snap).unwrap();
+        expect["generated_at"] = serde_json::Value::Null;
+        let mut got_n = got.clone();
+        got_n["generated_at"] = serde_json::Value::Null;
+        assert_eq!(got_n, expect);
+        assert_eq!(got["v"], 1);
+        assert!(got["generated_at"].as_str().is_some());
+
+        let events = crate::events::read_events(0).unwrap_or_default();
+        assert!(
+            events.iter().all(|v| v["type"] != "board.card" && v["type"] != "board.scope"),
+            "{events:?}"
+        );
+
+        std::env::remove_var("CDAMUX_HOME");
+        std::env::remove_var("CDAMUX_CONFIG");
     }
 }

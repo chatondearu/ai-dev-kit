@@ -24,7 +24,7 @@ One JSON object per line. Every item has:
 | ----- | ------- |
 | `v` | Schema version, `1`. New optional fields may appear without a bump; a removed or retyped field bumps it. |
 | `cursor` | Opaque string; pass it back as `--since`. Today a sequence number that keeps counting across rotation. |
-| `type` | `msg`, `status`, `lifecycle`, `reply`, `human`, `delivered`. Ignore unknown types. |
+| `type` | `msg`, `status`, `lifecycle`, `reply`, `human`, `delivered`, `board.card`, `board.scope`. Ignore unknown types. |
 | `ts` | Unix seconds. |
 
 | `type` | Fields | Written when |
@@ -35,10 +35,14 @@ One JSON object per line. Every item has:
 | `reply` | `agent, text, turn_id, truncated?` | An orchestrator's turn ends (`Stop` hook) with assistant prose: the **text blocks** of the last turn joined by a blank line — no thinking, tool calls or tool results. Never written for a turn without prose. |
 | `human` | `id, agent, from, text` | `cdamux say` accepted a human prompt for orchestrator `agent` (`id` = the `say` message id), whether it was pasted or queued — see [`say.md`](say.md) |
 | `delivered` | `id, agent` | That `human` prompt (same `id`) was pasted into orchestrator `agent`'s pane: at once by `say`, or later by the turn-end drain of a queued prompt. At most one per `id` unless a killed drain pasted it twice. Always after its `human` item. Best effort (fail-open journal write): a `human` without a `delivered` is *probably* still queued — the [hook log](#hook-log-cdamux_homelogshookslog) (`pasted` by id) is authoritative. |
+| `board.card` | `card, column, foam_status, live, pr?` | An agent status write or `cdamux board refresh` changed that card's foam status, attached live status, or column. `card` is the snapshot id (`{project}:{slug}`). `ts` is unix seconds. `GET /v1/board` does not emit. |
+| `board.scope` | `card: null, scope` | The Fleet Board tab cycled scope (`s`). Reads do not emit it. |
+
+Gap: `foam-board.sh` claim and `set-status` stay git-only. A foam-only edit emits `board.card` on the next `cdamux board refresh`, not at the git commit.
 
 Changes since the first `v: 1` (additive, no bump): `delivered` items; `status` items with
 `tool_only` / `turn_id` (a tool-only turn used to be a `reply` with text `tool-only turn`);
-exit code 3 for a refused cursor; `events --follow` reads incrementally.
+exit code 3 for a refused cursor; `events --follow` reads incrementally; `board.card` / `board.scope` (ADR-021).
 
 Example:
 

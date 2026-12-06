@@ -1,6 +1,10 @@
 //! Full-screen ratatui dashboard (default `cdamux` with no subcommand).
 
 use crate::app_tabs::{flat_sessions, tab_at_column, AppTab, cycle_group_by};
+use crate::board_tab::{
+    board_key, cycle_board_scope, format_board, initial_board_scope, move_board_highlight,
+    BoardKey, BoardScopeIds,
+};
 use crate::fleet_draw::{
     draw_app_screen, draw_rename_modal, review_sidecar_hint, row_index_from_mouse,
     scroll_preview, DrawState, FocusArea, RenameState, SideTab,
@@ -24,14 +28,16 @@ use crate::spawn_modal::{
     SpawnModalAction,
 };
 use cdamux_core::{
-    build_project_session_tree_ex, AgentLinks, capture_pane_text, config_path, current_tmux_session,
+    build_project_session_tree_ex, emit_board_scope, project_for_path, snapshot_for_projects,
+    state_get, AgentLinks, capture_pane_text, config_path, current_tmux_session,
     discover_projects, kill_permanent, load_config, preferred_spawn_agent,
     rename_tmux_session,
     configured_agent_ids, resolve_agent_command, reply_to_ask, restore_one, restore_targets,
     send_to_session,
     session_name_for_path, spawn_tmux_session_with_layout, switch_client_to_session, tail_lines,
     transcript_tail, unique_session_name, ChildKind, ChildRow, Config, EnrichedSession, GroupBy,
-    PaneLayout, PreviewSource, ProjectSessionTree, session_registry, SessionChrome,
+    PaneLayout, PreviewSource, Project, ProjectSessionTree, session_registry, SessionChrome,
+    StateKind,
 };
 use crossterm::event::{
     self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEvent, KeyModifiers,
@@ -116,6 +122,59 @@ fn fork_selected_session(cfg: &Config, s: &EnrichedSession) -> Result<String, St
         Ok(o) => Ok(format!("forked '{}' with {}{}", base, agent, o.note())),
         Err(e) => Err(e.to_string()),
     }
+}
+
+fn board_ids_at_row(rows: &[TreeRow], idx: usize, projects: &[Project]) -> BoardScopeIds {
+    let mut ids = BoardScopeIds::default();
+    match rows.get(idx) {
+        Some(TreeRow::Project { name, .. }) => ids.project = Some(name.clone()),
+        Some(TreeRow::Session { session: s, .. }) => {
+            ids.session = Some(s.name.clone());
+            ids.project = project_for_path(&s.path, projects).map(|p| p.name.clone());
+            ids.orch = if s.role.as_deref() == Some("orchestrator") {
+                s.cdamux_id.clone()
+            } else {
+                s.cdamux_id.as_ref().and_then(|id| {
+                    state_get(StateKind::Agents, id)
+                        .ok()
+                        .flatten()
+                        .and_then(|v| {
+                            v.get("parent")
+                                .and_then(|p| p.as_str())
+                                .filter(|p| !p.is_empty())
+                                .map(str::to_string)
+                        })
+                        .or_else(|| s.cdamux_id.clone())
+                })
+            };
+        }
+        Some(TreeRow::Child { row, project_path, .. }) => {
+            ids.project = project_for_path(project_path, projects).map(|p| p.name.clone());
+            ids.orch = row.agent_id.as_ref().and_then(|id| {
+                state_get(StateKind::Agents, id)
+                    .ok()
+                    .flatten()
+                    .and_then(|v| {
+                        if v.get("role").and_then(|r| r.as_str()) == Some("orchestrator") {
+                            Some(id.clone())
+                        } else {
+                            v.get("parent")
+                                .and_then(|p| p.as_str())
+                                .filter(|p| !p.is_empty())
+                                .map(str::to_string)
+                        }
+                    })
+            });
+        }
+        Some(TreeRow::Dormant { record, .. }) => {
+            ids.session = Some(record.name.clone());
+            ids.project = project_for_path(&record.cwd.to_string_lossy(), projects)
+                .map(|p| p.name.clone());
+            ids.orch = record.cdamux_id.clone();
+        }
+        _ => {}
+    }
+    ids
 }
 
 /// Spawn modal context from the Fleet selection (other tabs: none).
@@ -252,6 +311,10 @@ pub fn run_dashboard() -> ExitCode {
     let mut session_chrome: Option<SessionChrome> = None;
     let mut foam = FoamState::message("");
     let mut foam_for_session: Option<String> = None;
+    let mut board_scope = "global".to_string();
+    let mut board_highlight = 0usize;
+    let mut board_text = String::new();
+    let mut board_cards = 0usize;
     // Last foam path focused from preview capture (#269); reset on session change.
     let mut foam_deep_link_applied: Option<String> = None;
     let mut orch_graph = load_orch_graph_view(&GraphTarget::None, 0, 72);
@@ -508,6 +571,24 @@ pub fn run_dashboard() -> ExitCode {
             orch_graph = view;
             orch_graph_for_session = Some(graph_key);
         }
+        if side_tab == SideTab::Board {
+            let projects = discover_projects(&cfg.projects);
+            match snapshot_for_projects(&projects, &board_scope) {
+                Ok(snap) => {
+                    if snap.cards.is_empty() {
+                        board_highlight = 0;
+                    } else {
+                        board_highlight = board_highlight.min(snap.cards.len() - 1);
+                    }
+                    board_cards = snap.cards.len();
+                    board_text = format_board(&snap, board_highlight);
+                }
+                Err(e) => {
+                    board_cards = 0;
+                    board_text = format!("board: {e}");
+                }
+            }
+        }
         let review_text = review_sidecar_hint(session);
         let no_links = AgentLinks::default();
         let review_links = session.map_or(&no_links, |s| &s.links);
@@ -559,6 +640,7 @@ pub fn run_dashboard() -> ExitCode {
                                 preview_text: &preview_text,
                                 preview_scroll,
                                 foam_text: &foam.text,
+                                board_text: &board_text,
                                 review_text: &review_text,
                                 review_links,
                                 orch_graph: &orch_graph,
@@ -880,6 +962,36 @@ pub fn run_dashboard() -> ExitCode {
                     continue;
                 }
 
+                if side_tab == SideTab::Board
+                    && app_tab == AppTab::Fleet
+                    && graph_view.is_none()
+                    && key.modifiers.is_empty()
+                {
+                    if let Some(k) = board_key(key.code) {
+                        match k {
+                            BoardKey::Next => {
+                                board_highlight = move_board_highlight(board_highlight, 1, board_cards);
+                            }
+                            BoardKey::Prev => {
+                                board_highlight = move_board_highlight(board_highlight, -1, board_cards);
+                            }
+                            BoardKey::CycleScope => {
+                                let projects = discover_projects(&cfg.projects);
+                                let ids = board_ids_at_row(&rows, selected_row, &projects);
+                                let next = cycle_board_scope(&board_scope, &ids);
+                                if next != board_scope {
+                                    board_scope = next;
+                                    board_highlight = 0;
+                                    emit_board_scope(&board_scope);
+                                }
+                            }
+                        }
+                        pending_forget = None;
+                        pending_dismiss = None;
+                        continue;
+                    }
+                }
+
                 if side_tab == SideTab::Preview && focus == FocusArea::Tree {
                     let view = sidecar_preview_rect.map_or(1, |r| r.height);
                     let delta = match key.code {
@@ -934,6 +1046,15 @@ pub fn run_dashboard() -> ExitCode {
                         side_tab = side_tab.next();
                         if focus == FocusArea::Foam {
                             focus = FocusArea::Tree;
+                        }
+                        if side_tab == SideTab::Board {
+                            let projects = discover_projects(&cfg.projects);
+                            board_scope = initial_board_scope(&board_ids_at_row(
+                                &rows,
+                                selected_row,
+                                &projects,
+                            ));
+                            board_highlight = 0;
                         }
                     }
                     DashboardAction::FocusComposer => {
@@ -1256,6 +1377,12 @@ mod tests {
             state: crossterm::event::KeyEventState::NONE,
         };
         assert_eq!(map_key_event(key), DashboardAction::StartReview);
+    }
+
+    #[test]
+    fn board_tab_follows_foam() {
+        assert_eq!(SideTab::Foam.next(), SideTab::Board);
+        assert_eq!(SideTab::Board.label(), "Board");
     }
 
     #[test]

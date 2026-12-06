@@ -4,6 +4,7 @@ use crate::app_tabs::{
     draw_agents, draw_projects, draw_sessions_list, draw_tab_bar, help_for_tab, AppTab,
 };
 use crate::fleet_tree::TreeRow;
+use crate::board_tab::BOARD_FOOTER;
 use crate::foam_tab::FOAM_FOOTER;
 use crate::graph_view::{draw_graph_screen, draw_orch_graph_panel, OrchGraphView, GRAPH_FOOTER};
 use crate::keymap::{fit_footer, fleet_help_groups, fleet_help_text, HELP_LEFT, HELP_RIGHT};
@@ -89,6 +90,7 @@ pub(crate) enum FocusArea {
 pub(crate) enum SideTab {
     Preview,
     Foam,
+    Board,
     Review,
     OrchGraph,
 }
@@ -97,7 +99,8 @@ impl SideTab {
     pub(crate) fn next(self) -> Self {
         match self {
             SideTab::Preview => SideTab::Foam,
-            SideTab::Foam => SideTab::Review,
+            SideTab::Foam => SideTab::Board,
+            SideTab::Board => SideTab::Review,
             SideTab::Review => SideTab::OrchGraph,
             SideTab::OrchGraph => SideTab::Preview,
         }
@@ -107,6 +110,7 @@ impl SideTab {
         match self {
             SideTab::Preview => "Preview",
             SideTab::Foam => "Foam",
+            SideTab::Board => "Board",
             SideTab::Review => "Review",
             SideTab::OrchGraph => "Orch graph",
         }
@@ -157,10 +161,17 @@ pub(crate) fn scroll_preview(cur: usize, delta: isize, total: usize, view: u16) 
     cur.saturating_add_signed(delta).min(total.saturating_sub(view as usize))
 }
 
-pub(crate) fn sidecar_plain_body(tab: SideTab, foam: &str, review: &str, orch_graph: &str) -> String {
+pub(crate) fn sidecar_plain_body(
+    tab: SideTab,
+    foam: &str,
+    board: &str,
+    review: &str,
+    orch_graph: &str,
+) -> String {
     match tab {
         SideTab::Preview => String::new(),
         SideTab::Foam => foam.to_string(),
+        SideTab::Board => board.to_string(),
         SideTab::Review => review.to_string(),
         SideTab::OrchGraph => orch_graph.to_string(),
     }
@@ -256,6 +267,7 @@ pub(crate) struct DrawState<'a> {
     pub(crate) preview_text: &'a str,
     pub(crate) preview_scroll: usize,
     pub(crate) foam_text: &'a str,
+    pub(crate) board_text: &'a str,
     pub(crate) review_text: &'a str,
     /// PR / issue of the selected session, shown above the Review hint.
     pub(crate) review_links: &'a AgentLinks,
@@ -406,6 +418,8 @@ pub(crate) fn draw_app_screen(
         "composer: type · Enter send+↵ · Esc back".to_string()
     } else if app_tab == AppTab::Fleet && state.focus == FocusArea::Foam {
         FOAM_FOOTER.to_string()
+    } else if app_tab == AppTab::Fleet && state.side_tab == SideTab::Board {
+        BOARD_FOOTER.to_string()
     } else if app_tab == AppTab::Fleet && state.graph_view.is_some() {
         GRAPH_FOOTER.to_string()
     } else {
@@ -731,6 +745,7 @@ pub(crate) fn draw_sidecar(
         [
             SideTab::Preview,
             SideTab::Foam,
+            SideTab::Board,
             SideTab::Review,
             SideTab::OrchGraph,
         ]
@@ -795,6 +810,7 @@ pub(crate) fn draw_sidecar(
         Paragraph::new(sidecar_plain_body(
             state.side_tab,
             state.foam_text,
+            state.board_text,
             state.review_text,
             &state.orch_graph.text,
         ))
@@ -959,6 +975,8 @@ mod tests {
     #[test]
     fn side_tab_cycles() {
         assert_eq!(SideTab::Preview.next(), SideTab::Foam);
+        assert_eq!(SideTab::Foam.next(), SideTab::Board);
+        assert_eq!(SideTab::Board.next(), SideTab::Review);
         assert_eq!(SideTab::Review.next(), SideTab::OrchGraph);
         assert_eq!(SideTab::OrchGraph.next(), SideTab::Preview);
     }

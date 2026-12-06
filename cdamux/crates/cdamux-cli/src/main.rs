@@ -1,6 +1,7 @@
 //! cdamux — CLI for agent session orchestration on tmux.
 
 mod app_tabs;
+mod board_tab;
 mod dismiss;
 mod fleet_draw;
 mod foam_tab;
@@ -21,7 +22,8 @@ mod widgets;
 
 use cdamux_core::{
     board_index_file, cdamux_home, command_on_path, config_path, configured_agent_ids, default_agent_name,
-    discover_projects, ensure_home_session, ensure_note_file, format_unread_digest, git_diff_unified,
+    discover_projects, emit_refresh_foam_changes, ensure_home_session, ensure_note_file, format_unread_digest, git_diff_unified,
+    snapshot_for_projects, BoardIndex,
     git_toplevel, home_session_new_argv, list_tmux_sessions, list_worktrees, list_workers, load_config,
     refresh_board_index, resolve_spawn_repo, RefreshOptions,
     note_refs_for_projects, current_tmux_session, kill_tmux_session, list_panes_all, msg_send,
@@ -70,7 +72,7 @@ enum Commands {
     /// Discover configured project roots on disk.
     Projects,
     /// Foam-board resume index (`$CDAMUX_HOME/board-index.json`, ADR-016). Cache, not SoT.
-    #[command(after_help = "Read:\n  cat \"$CDAMUX_HOME/board-index.json\"\n  cdamux board\n\nRebuild (no TUI):\n  cdamux board refresh\n\nDefault refresh: git fetch + local foam/board. --pull runs git pull --ff-only.")]
+    #[command(after_help = "Read:\n  cat \"$CDAMUX_HOME/board-index.json\"\n  cdamux board\n\nLive projection (no write):\n  cdamux board snapshot [--scope global|project:<name>|orch:<id>|session:<id>]\n\nRebuild (no TUI):\n  cdamux board refresh\n\nDefault refresh: git fetch + local foam/board. --pull runs git pull --ff-only.")]
     Board {
         #[command(subcommand)]
         command: Option<BoardCommands>,
@@ -280,6 +282,12 @@ enum BoardCommands {
         /// Fast-forward each project (`git pull --ff-only`). Off by default.
         #[arg(long)]
         pull: bool,
+    },
+    /// Print the live Board projection JSON (read-only; does not write foam or the index).
+    Snapshot {
+        /// `global` (default), `project:<name>`, `orch:<id>`, or `session:<id>`.
+        #[arg(long)]
+        scope: Option<String>,
     },
 }
 
@@ -2002,6 +2010,7 @@ fn cmd_board(command: Option<BoardCommands>) -> ExitCode {
     match command {
         None => cmd_board_cat(),
         Some(BoardCommands::Refresh { pull }) => cmd_board_refresh(pull),
+        Some(BoardCommands::Snapshot { scope }) => cmd_board_snapshot(scope),
     }
 }
 
@@ -2037,6 +2046,34 @@ fn cmd_board_cat() -> ExitCode {
     }
 }
 
+fn cmd_board_snapshot(scope: Option<String>) -> ExitCode {
+    let scope = scope.unwrap_or_else(|| "global".into());
+    let cfg = match load_config() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(1);
+        }
+    };
+    let projects = discover_projects(&cfg.projects);
+    match snapshot_for_projects(&projects, &scope) {
+        Ok(snap) => match serde_json::to_string_pretty(&snap) {
+            Ok(raw) => {
+                println!("{raw}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("board: {e}");
+                ExitCode::from(1)
+            }
+        },
+        Err(e) => {
+            eprintln!("board: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
 fn cmd_board_refresh(pull: bool) -> ExitCode {
     let home = match cmd_board_home() {
         Ok(h) => h,
@@ -2050,6 +2087,9 @@ fn cmd_board_refresh(pull: bool) -> ExitCode {
         }
     };
     let projects = discover_projects(&cfg.projects);
+    let prev_index = std::fs::read_to_string(board_index_file(&home))
+        .ok()
+        .and_then(|s| serde_json::from_str::<BoardIndex>(&s).ok());
     let opts = RefreshOptions {
         pull,
         ..RefreshOptions::default()
@@ -2071,6 +2111,9 @@ fn cmd_board_refresh(pull: bool) -> ExitCode {
                         cards.join(", "),
                         p.path
                     );
+                }
+                if let Ok(after) = snapshot_for_projects(&projects, "global") {
+                    emit_refresh_foam_changes(prev_index.as_ref(), &after);
                 }
                 println!("{raw}");
                 ExitCode::SUCCESS
@@ -2773,6 +2816,13 @@ mod tests {
         assert!(matches!(
             cat.command,
             Some(Commands::Board { command: None })
+        ));
+        let snap = Cli::try_parse_from(["cdamux", "board", "snapshot", "--scope", "project:kit"]).unwrap();
+        assert!(matches!(
+            snap.command,
+            Some(Commands::Board {
+                command: Some(BoardCommands::Snapshot { scope: Some(s) })
+            }) if s == "project:kit"
         ));
     }
 

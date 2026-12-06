@@ -23,6 +23,8 @@
 │  PgUp PgDn [ ]  scroll preview                                                                                       │
 │  t (Foam tab)   focus Foam tree                                                                                      │
 │  m (Foam focus) Foam raw / rendered                                                                                  │
+│  j/k (Board tab) move Board card highlight                                                                           │
+│  s (Board tab)  cycle Board scope                                                                                    │
 │  w              waiting filter (◆)                                                                                   │
 │  g              Graph view (Tab: run)                                                                                │
 │  G              cycle group_by                                                                                       │
@@ -32,8 +34,6 @@
 │  ?              this help                                                                                            │
 │  q              quit                                                                                                 │
 │  Ctrl+C         quit                                                                                                 │
-│                                                                                                                      │
-│                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │

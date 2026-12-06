@@ -3,6 +3,7 @@
 mod agent_status;
 mod agents_util;
 mod board_index;
+mod live_board;
 mod client_name;
 mod daemon;
 mod diff;
@@ -49,8 +50,8 @@ use thiserror::Error;
 
 pub use daemon::{grouped_for_list, grouped_for_list_ex};
 pub use events::{
-    last_turn_reply, parse_cursor, read_events, record_reply, EventFilter, EventTail,
-    EventsError, EVENTS_SCHEMA_VERSION, EXIT_CURSOR_REFUSED, MAX_REPLY_BYTES,
+    emit_board_scope, last_turn_reply, parse_cursor, read_events, record_reply, EventFilter,
+    EventTail, EventsError, EVENTS_SCHEMA_VERSION, EXIT_CURSOR_REFUSED, MAX_REPLY_BYTES,
 };
 pub use diff::{
     format_review_prompt, git_diff_unified, parse_unified_diff, DiffError, DiffHunk,
@@ -82,6 +83,11 @@ pub use tailnet_api::{
 };
 pub use board_index::{
     board_index_file, refresh_board_index, BoardIndex, RefreshOptions, BOARD_INDEX_FILE,
+};
+pub use live_board::{
+    emit_board_diffs, emit_on_agent_status, emit_refresh_foam_changes, parse_scope,
+    snapshot_for_projects, BoardCardView, BoardCounts, BoardError, BoardLive, BoardScope,
+    BoardSnapshot, BOARD_COLUMNS, DONE_CAP,
 };
 pub use foam::{
     extract_foam_path_from_text, extract_wikilinks, find_foam_entry, foam_file_wikilinks,

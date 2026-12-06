@@ -4,18 +4,18 @@
 │  k ↑            previous row            PgUp PgDn [ ]  scroll preview        │
 │  h ←            collapse row            t (Foam tab)   focus Foam tree       │
 │  l →            expand row              m (Foam focus) Foam raw / rendered   │
-│  F              fold/unfold all groups  w              waiting filter (◆)    │
-│  click          select row              g              Graph view (Tab: run) │
-│                                         G              cycle group_by        │
-│Sessions                                                                      │
-│  Enter          attach / restore      App                                    │
-│  n              new session             1-5            app tabs              │
-│  m              rename session          ?              this help             │
-│  f              fork session            q              quit                  │
-│  x              kill / forget (x x)     Ctrl+C         quit                  │
-│  d              dismiss                                                      │
-│finished/orphan                                                               │
-│  o              open PR / issue                                              │
+│  F              fold/unfold all groups  j/k (Board tab) move Board card      │
+│  click          select row            highlight                              │
+│                                         s (Board tab)  cycle Board scope     │
+│Sessions                                 w              waiting filter (◆)    │
+│  Enter          attach / restore        g              Graph view (Tab: run) │
+│  n              new session             G              cycle group_by        │
+│  m              rename session                                               │
+│  f              fork session          App                                    │
+│  x              kill / forget (x x)     1-5            app tabs              │
+│  d              dismiss                 ?              this help             │
+│finished/orphan                          q              quit                  │
+│  o              open PR / issue         Ctrl+C         quit                  │
 │  Space          send text                                                    │
 │  Ctrl+R         hunk review TUI                                              │
 │                                                                              │

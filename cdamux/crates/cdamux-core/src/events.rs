@@ -158,6 +158,31 @@ pub fn emit_status(agent: &str, status: &str, prev: Option<&str>, record: &Value
     emit(item);
 }
 
+/// Additive `board.card` (schema `v: 1`). `live` is the snapshot object or `null`.
+pub fn emit_board_card(
+    card: &str,
+    column: &str,
+    foam_status: &str,
+    live: &Value,
+    pr: Option<u32>,
+) {
+    let mut item = json!({
+        "type": "board.card", "ts": now_ts(),
+        "card": card, "column": column, "foam_status": foam_status, "live": live,
+    });
+    if let Some(n) = pr {
+        item["pr"] = json!(n);
+    }
+    emit(item);
+}
+
+/// Additive `board.scope` when the Fleet Board tab cycles scope (`card` is always null).
+pub fn emit_board_scope(scope: &str) {
+    emit(json!({
+        "type": "board.scope", "ts": now_ts(), "card": Value::Null, "scope": scope,
+    }));
+}
+
 /// Lifecycle verbs of a `lifecycle` item (#398).
 pub const LIFECYCLE_EVENTS: &[&str] = &["spawn", "finalize", "dismiss", "kill", "archive"];
 

@@ -7,7 +7,7 @@ cdamux — fleet  ○ idle ● working ◆ needs ⊘ blocked ✓ done
     ○ alpha-9  #9  cursor  /src/alpha                                          │
     ⚙ #320 PR#321  running  implementing                                       │
 ───────────────────────────────────────────────────────────────────────────────┘
- Preview  Foam  Review  Orch graph
+ Preview  Foam  Board  Review  Orch graph
 PR #318 OPEN · issue #312
 feat(cdamux): show links
 

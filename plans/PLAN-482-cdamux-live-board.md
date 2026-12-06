@@ -55,18 +55,18 @@ The implementation PR uses `Closes #482`. This plan's spec PR must not.
 
 ## Tasks
 
-- [ ] A pure projection maps fixture cards to the PRD `columnOf` table: `blocked` beats foam `done`; `working` or `idle` on `ready` or `backlog` lands in `in-progress`; `working` on `in-review` stays `in-review`; `needs_input` does not pull; a `backlog` card with no qualifying live agent is omitted; foam `blocked_by` alone stays in the foam column; stored `working`, host not live, foam `ready` → not pulled, `live` null
-- [ ] Scope filter matches `global`, `project:`, `orch:`, and `session:` as in the PRD, and rejects an empty id, a `/` in the id, and any other shape
-- [ ] Within one scope, Done keeps the newest 20 by `updated` then slug; the 21st done card is absent from `cards` and from `counts.done`
-- [ ] Snapshot JSON has `v`, `generated_at`, `scope`, `columns`, `cards`, `counts`, and card ids `{project}:{slug}` with no filesystem path in any field
-- [ ] Agents join only when project name and cached issue number match `github_issue`. An agent with no card does not create one. Two agents: `blocked` beats `working`
-- [ ] `cdamux board snapshot --scope <spec>` prints that JSON. `cdamux board` and `cdamux board refresh` still read and write only the resume index
-- [ ] `GET /v1/board` returns that JSON, `401` without the token, `400` on a bad scope, `405` on POST, and does not append a journal line
-- [ ] An agent status write that changes `foam_status`, live status, or column appends one `board.card` (`v: 1`, unix `ts`). A refresh that sees a foam status change does too. A refresh that changes nothing does not
-- [ ] Changing the Fleet Board scope appends one `board.scope` with `card: null`. `foam-board.sh` claim still emits nothing; the gap is written in the events doc
-- [ ] Fleet Tab order is Preview, Foam, Board, Review, Orch graph. Board `j`/`k` moves highlight, `s` cycles scope, no key writes foam, `?` lists the keys. Web dashboard tabs are unchanged
-- [ ] Tailnet, events, and dogfood docs describe the route, the two event types, the claim gap, and the Tab order
-- [ ] Tests use a temp state dir and temp repos. `cargo test` and `bash scripts/verify.sh` pass. PR body contains `Closes #482`
+- [x] A pure projection maps fixture cards to the PRD `columnOf` table: `blocked` beats foam `done`; `working` or `idle` on `ready` or `backlog` lands in `in-progress`; `working` on `in-review` stays `in-review`; `needs_input` does not pull; a `backlog` card with no qualifying live agent is omitted; foam `blocked_by` alone stays in the foam column; stored `working`, host not live, foam `ready` → not pulled, `live` null
+- [x] Scope filter matches `global`, `project:`, `orch:`, and `session:` as in the PRD, and rejects an empty id, a `/` in the id, and any other shape
+- [x] Within one scope, Done keeps the newest 20 by `updated` then slug; the 21st done card is absent from `cards` and from `counts.done`
+- [x] Snapshot JSON has `v`, `generated_at`, `scope`, `columns`, `cards`, `counts`, and card ids `{project}:{slug}` with no filesystem path in any field
+- [x] Agents join only when project name and cached issue number match `github_issue`. An agent with no card does not create one. Two agents: `blocked` beats `working`
+- [x] `cdamux board snapshot --scope <spec>` prints that JSON. `cdamux board` and `cdamux board refresh` still read and write only the resume index
+- [x] `GET /v1/board` returns that JSON, `401` without the token, `400` on a bad scope, `405` on POST, and does not append a journal line
+- [x] An agent status write that changes `foam_status`, live status, or column appends one `board.card` (`v: 1`, unix `ts`). A refresh that sees a foam status change does too. A refresh that changes nothing does not
+- [x] Changing the Fleet Board scope appends one `board.scope` with `card: null`. `foam-board.sh` claim still emits nothing; the gap is written in the events doc
+- [x] Fleet Tab order is Preview, Foam, Board, Review, Orch graph. Board `j`/`k` moves highlight, `s` cycles scope, no key writes foam, `?` lists the keys. Web dashboard tabs are unchanged
+- [x] Tailnet, events, and dogfood docs describe the route, the two event types, the claim gap, and the Tab order
+- [x] Tests use a temp state dir and temp repos. `cargo test` and `bash scripts/verify.sh` pass. PR body contains `Closes #482`
 
 ## Risks & mitigations
 
@@ -82,11 +82,11 @@ The implementation PR uses `Closes #482`. This plan's spec PR must not.
 
 Seams: the pure projection; the join; `GET /v1/board` auth and query; the journal append; the Fleet tab does not write foam.
 
-- [ ] Table tests for `columnOf`, scope, Done cap, and the join tie-break
-- [ ] HTTP tests: token, bad scope, POST, body equals the pure snapshot
-- [ ] Journal tests: status change emits `board.card`; no-op refresh does not; scope change emits `board.scope`; GET does not
-- [ ] CLI test: snapshot JSON on a temp home; default board command still prints the index
-- [ ] Render or snapshot test: Board sits after Foam; a key on that tab does not create a foam write
+- [x] Table tests for `columnOf`, scope, Done cap, and the join tie-break
+- [x] HTTP tests: token, bad scope, POST, body equals the pure snapshot
+- [x] Journal tests: status change emits `board.card`; no-op refresh does not; scope change emits `board.scope`; GET does not
+- [x] CLI test: snapshot JSON on a temp home; default board command still prints the index
+- [x] Render or snapshot test: Board sits after Foam; a key on that tab does not create a foam write
 
 ## Verification
 

@@ -231,7 +231,9 @@ Form pieces (Select, Toggle, TextInput, FieldList, text modal) live in
 | --- | --- |
 | `j`/`k` (`↓`/`↑`) | Move the selection (always, whatever the sidecar tab) |
 | `l`/`→` · `h`/`←` | Expand · collapse the selected project or parent session |
-| `Tab` | Cycle Preview / Foam / Review / Orch graph |
+| `Tab` | Cycle Preview / Foam / Board / Review / Orch graph |
+| `j`/`k` (Board tab) | Move the Board card highlight (does not write foam) |
+| `s` (Board tab) | Cycle Board scope `global` → `project` → `session` → `orch` (skip a step with no id) |
 | `PgUp`/`PgDn` · `[`/`]` | Scroll the preview into older / newer lines (page · 3 lines), clamped to the capture |
 | `Ctrl+R` | Open review TUI |
 | `n` | Spawn modal |

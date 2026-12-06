@@ -94,6 +94,56 @@ fn board_refresh_writes_index_and_cat_reads_it() {
     assert!(help.status.success());
     let help_txt = String::from_utf8_lossy(&help.stdout);
     assert!(help_txt.contains("--pull"), "{help_txt}");
+
+    let snap = run(&["board", "snapshot"]);
+    assert!(
+        snap.status.success(),
+        "snapshot: {}",
+        String::from_utf8_lossy(&snap.stderr)
+    );
+    let snap_out = String::from_utf8_lossy(&snap.stdout);
+    assert!(snap_out.contains("\"v\": 1"), "{snap_out}");
+    assert!(snap_out.contains("\"columns\""), "{snap_out}");
+    assert!(snap_out.contains("kit:407-index"), "{snap_out}");
+    assert!(!snap_out.contains("beamy-v2"), "{snap_out}");
+    let parsed: serde_json::Value = serde_json::from_str(&snap_out).unwrap();
+    assert_eq!(parsed["scope"], "global");
+    assert_eq!(parsed["v"], 1);
+
+    let bad = run(&["board", "snapshot", "--scope", "nope"]);
+    assert_eq!(bad.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&bad.stderr);
+    assert!(err.contains("invalid scope"), "{err}");
+    assert_eq!(err.lines().count(), 1);
+
+    let cat_again = run(&["board"]);
+    let cat_again_out = String::from_utf8_lossy(&cat_again.stdout);
+    assert_eq!(cat_again_out, file, "default board still prints the index");
+
+    let events = home.join("events.jsonl");
+    let board_cards = |p: &std::path::Path| {
+        std::fs::read_to_string(p)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.contains("\"board.card\""))
+            .count()
+    };
+    assert_eq!(board_cards(&events), 0, "unchanged foam on first refresh");
+    fs::write(
+        kit.join("foam/board/407-index.md"),
+        "---\nstatus: in-progress\npriority: P1\nupdated: 2026-11-19\ntitle: \"index\"\n---\n",
+    )
+    .unwrap();
+    let refresh2 = run(&["board", "refresh"]);
+    assert!(
+        refresh2.status.success(),
+        "refresh2: {}",
+        String::from_utf8_lossy(&refresh2.stderr)
+    );
+    assert_eq!(board_cards(&events), 1, "foam status change emits board.card");
+    let refresh3 = run(&["board", "refresh"]);
+    assert!(refresh3.status.success());
+    assert_eq!(board_cards(&events), 1, "no-op refresh does not emit");
 }
 
 #[test]

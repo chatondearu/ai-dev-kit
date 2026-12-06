@@ -52,6 +52,7 @@ get `405`.
 | Path | Method | Description |
 | ---- | ------ | ----------- |
 | `/v1/health` | GET | Daemon version and whether tmux is reachable |
+| `/v1/board` | GET | Live Board projection `{v, generated_at, scope, columns, cards, counts}` (same JSON as `cdamux board snapshot`). Query `scope` is `global` (default), `project:<name>`, `orch:<id>`, or `session:<id>`. Bad scope → `400`. `POST` → `405`. Read-only: never writes foam, never appends the events journal |
 | `/v1/sessions` | GET | Grouped session list (same JSON as `cdamux list --json`, without its `v` and orchestrator `scope`) |
 | `/v1/sessions/:id/pane` | GET | Captured pane text (bounded tail, plain text without ANSI escapes) |
 | `/v1/sessions/:id/send` | POST | Send a literal line; optional Enter. Body may set `"kind":"answer"` to reply to a pending worker ask via `cdamux msg` (resolves session → agent id, uses the worker's parent as `from`) |
@@ -82,6 +83,7 @@ export CDAMUX_API="http://100.x.y.z:7480"
 # When CDAMUX_TAILNET_TOKEN is set on the daemon, add: -H "X-Cdamux-Token: $CDAMUX_TAILNET_TOKEN"
 
 curl -sS "$CDAMUX_API/v1/health" | jq .
+curl -sS "$CDAMUX_API/v1/board?scope=global" | jq .
 curl -sS "$CDAMUX_API/v1/sessions" | jq .
 curl -sS "$CDAMUX_API/v1/sessions/c-myapp/pane" | jq .
 curl -sS -X POST "$CDAMUX_API/v1/sessions/c-myapp/send" \

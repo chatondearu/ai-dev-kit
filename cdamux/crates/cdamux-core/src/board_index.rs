@@ -128,6 +128,20 @@ fn skipped_name_or_path(name: &str, _path: &Path) -> bool {
     SKIP_NAMES.iter().any(|n| *n == name)
 }
 
+/// Beamy skip used by the resume index and the live Board projection.
+pub(crate) fn skip_board_project(name: &str, path: &Path) -> bool {
+    skipped_name_or_path(name, path) || git_remotes(path).iter().any(|r| remote_is_beamy(r))
+}
+
+/// Local `foam/board` cards; no git fetch (GET / snapshot).
+pub(crate) fn foam_board_cards(project_path: &Path) -> Vec<BoardCard> {
+    read_cards(&project_path.join(BOARD_DIR))
+}
+
+pub(crate) fn rfc3339_now() -> String {
+    unix_rfc3339_utc(now_secs())
+}
+
 fn remote_is_beamy(remote: &str) -> bool {
     let lower = remote.to_ascii_lowercase();
     lower.contains("beamysoftware/")

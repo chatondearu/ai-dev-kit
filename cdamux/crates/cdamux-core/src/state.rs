@@ -227,7 +227,8 @@ fn update_locked(
     f: impl FnOnce(Option<Value>) -> Option<Value>,
 ) -> io::Result<bool> {
     let path = entity_path(kind, id)?;
-    with_entity_lock(&path, || {
+    let mut board_emit: Option<(Option<String>, Value)> = None;
+    let wrote = with_entity_lock(&path, || {
         let prev = match read_entity(&path) {
             // serde maps a syntax error to InvalidData and an empty file to UnexpectedEof.
             Err(e)
@@ -254,9 +255,14 @@ fn update_locked(
         write_atomic(&path, &serde_json::to_vec_pretty(&next)?)?;
         if let (true, Some(status)) = (changed, status.as_deref()) {
             crate::events::emit_status(id, status, prev_status.as_deref(), &next);
+            board_emit = Some((prev_status, next));
         }
         Ok(true)
-    })
+    })?;
+    if let Some((prev, next)) = board_emit {
+        crate::live_board::emit_on_agent_status(id, prev.as_deref(), &next);
+    }
+    Ok(wrote)
 }
 
 fn merge_shallow(existing: Value, patch: &Value) -> Value {

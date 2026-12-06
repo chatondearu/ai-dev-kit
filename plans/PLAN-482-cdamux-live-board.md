@@ -55,7 +55,7 @@ The implementation PR uses `Closes #482`. This plan's spec PR must not.
 
 ## Tasks
 
-- [ ] A pure projection maps fixture cards to the PRD `columnOf` table: `blocked` beats foam `done`; `working` or `idle` on `ready` or `backlog` lands in `in-progress`; `working` on `in-review` stays `in-review`; `needs_input` does not pull; a `backlog` card with no qualifying live agent is omitted; foam `blocked_by` alone stays in the foam column
+- [ ] A pure projection maps fixture cards to the PRD `columnOf` table: `blocked` beats foam `done`; `working` or `idle` on `ready` or `backlog` lands in `in-progress`; `working` on `in-review` stays `in-review`; `needs_input` does not pull; a `backlog` card with no qualifying live agent is omitted; foam `blocked_by` alone stays in the foam column; stored `working`, host not live, foam `ready` → not pulled, `live` null
 - [ ] Scope filter matches `global`, `project:`, `orch:`, and `session:` as in the PRD, and rejects an empty id, a `/` in the id, and any other shape
 - [ ] Within one scope, Done keeps the newest 20 by `updated` then slug; the 21st done card is absent from `cards` and from `counts.done`
 - [ ] Snapshot JSON has `v`, `generated_at`, `scope`, `columns`, `cards`, `counts`, and card ids `{project}:{slug}` with no filesystem path in any field

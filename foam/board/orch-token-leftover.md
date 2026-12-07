@@ -1,6 +1,6 @@
 ---
 title: "chore(cdamux): orch-token leftover after #485 (rollout, minors, deferred)"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-07
 ---
@@ -20,11 +20,13 @@ closed. Review Approved, 0 Critical/Important.
 - [ ] Rebuild/install `cdamux` from `origin/main` on operator hosts **before**
   orchestrators use `worker reap`, `--tier`, `restart --fresh` (old binary: `reap`
   unknown; hooks fail-open if `msg due` missing)
-- [ ] Owner decision: orch.sh blocked notices that are still `kind=report` (three
+- [x] Owner decision: orch.sh blocked notices that are still `kind=report` (three
   `graph.sh` paths, ADR-020) — keep the 30 min wake, or send `error`?
-- [ ] Minors if touching the binary: `restore_fresh` does not lift sticky `error`;
+  **Decided 2026-12-07: `error`** (ADR-020 amendment 2026-12-07).
+- [x] Minors if touching the binary: `restore_fresh` does not lift sticky `error`;
   waker process 6 h cap / reboot; document `worker ls` live+status default (`--all`
-  for dormant)
+  for dormant). `restore_fresh` lifts it; the waker limit is documented (no
+  supervisor: a design change, left out); `worker ls` help + skill.
 - [ ] Deferred (separate slices, not this PR unless trivial):
   `worker spawn --ephemeral`; no-model ack engine (explore/PRD)
 - [ ] Do not close #479 as part of this card unless the change is exactly that issue

@@ -135,19 +135,23 @@ pub fn restore_one(
 ) -> Result<RestoreOutcome, RestoreError> {
     let live = tmux_has_session(&rec.name).map_err(|_| RestoreError::LiveCheck)?;
     let outcome = restore_plan_run(rec, agents, live)?;
-    // A revived `error` agent runs again: drop the sticky `error` so it holds a cap slot
-    // and takes hook updates (L7). Its next prompt moves it to `working`.
     if !matches!(outcome, RestoreOutcome::SkippedLive) {
-        if let Some(id) = rec.cdamux_id.as_deref() {
-            let _ = crate::state::state_update(StateKind::Agents, id, |cur| {
-                let mut cur = cur?;
-                (cur.get("status")?.as_str()? == "error").then_some(())?;
-                cur.as_object_mut()?.insert("status".into(), "idle".into());
-                Some(cur)
-            });
-        }
+        lift_error(rec);
     }
     Ok(outcome)
+}
+
+/// A revived `error` agent runs again: drop the sticky `error` so it holds a cap slot
+/// and takes hook updates (L7). Its next prompt moves it to `working`. Other statuses stay.
+fn lift_error(rec: &SessionRecord) {
+    if let Some(id) = rec.cdamux_id.as_deref() {
+        let _ = crate::state::state_update(StateKind::Agents, id, |cur| {
+            let mut cur = cur?;
+            (cur.get("status")?.as_str()? == "error").then_some(())?;
+            cur.as_object_mut()?.insert("status".into(), "idle".into());
+            Some(cur)
+        });
+    }
 }
 
 fn restore_plan_run(
@@ -275,6 +279,7 @@ pub fn restore_fresh(
         ..rec.clone()
     };
     let spawn = respawn_recorded(&rec, &command)?;
+    lift_error(&rec);
     if paste_after {
         crate::send::send_to_session(&rec.name, start.prompt.trim(), true)
             .map_err(|e| RestoreError::Fresh(format!("first prompt paste failed: {e}")))?;
@@ -1101,6 +1106,31 @@ mod tests {
         assert!(!is_done_record(&with_id("c-none", "a-missing")));
         assert!(!is_done_record(&rec("c-noid", "claude", None, None)));
         std::env::remove_var("CDAMUX_HOME");
+    }
+
+    /// `restore_one` and `restore_fresh` share it: a respawned `error` agent is `idle`.
+    #[test]
+    fn lift_error_clears_only_sticky_error() {
+        let _g = env_lock();
+        let dir = tempfile::tempdir().unwrap();
+        std::env::set_var("CDAMUX_HOME", dir.path());
+        let with_id = |id: &str| SessionRecord {
+            cdamux_id: Some(id.into()),
+            ..rec("c", "claude", None, None)
+        };
+        for (id, status) in [("a-err", "error"), ("a-blk", "blocked"), ("a-done", "done")] {
+            state_set(StateKind::Agents, id, &serde_json::json!({"id": id, "status": status})).unwrap();
+            lift_error(&with_id(id));
+        }
+        lift_error(&with_id("a-missing"));
+        let status = |id: &str| state_get(StateKind::Agents, id).unwrap().map(|v| v["status"].clone());
+        let got = [status("a-err"), status("a-blk"), status("a-done"), status("a-missing")];
+        std::env::remove_var("CDAMUX_HOME");
+
+        assert_eq!(
+            got,
+            [Some("idle".into()), Some("blocked".into()), Some("done".into()), None]
+        );
     }
 
     #[test]

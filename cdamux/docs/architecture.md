@@ -178,7 +178,10 @@ same for workers and orchestrators. A message body is **never typed into a pane*
 - **At rest, pane not quiet yet**: `msg send` starts a detached `cdamux msg wake <id>`
   (one per agent; it also polls a mid-turn agent as a backstop for a line that missed
   the `Stop` hook, stops when the inbox is read, the pane is gone, or after 6 h). Output
-  `scheduled`.
+  `scheduled`. **Limit:** the waker is a plain process, not a service. After its 6 h cap
+  or a reboot (which also ends the tmux panes) no waker is left: unread lines wait until
+  the agent's next prompt or turn end, the next `msg send` to it, or a manual
+  `cdamux msg wake <id>` (hidden command). Nothing restarts a waker on its own.
 - **No live pane**, or no safe moment (`blocked` without `turn`, `turn: exited`): the
   line waits in the inbox. Output `inbox`. A live host whose plan is Now / After /
   TurnEnd is never reported `inbox` (`done` on a live Cursor pane was this bug, #444).

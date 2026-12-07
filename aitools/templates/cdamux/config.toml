@@ -21,7 +21,8 @@ listen_tailnet = true
 tailnet_port = 7480
 
 [agents]
-default = "cursor"
+# Claude: the only client whose workers get the full ADR-019 boundary.
+default = "claude"
 
 [agents.cursor]
 # If cursor-agent segfaults on --use-system-ca (Nix cursor-cli), use:

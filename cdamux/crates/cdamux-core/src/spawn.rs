@@ -117,6 +117,9 @@ pub struct SpawnExtra<'a> {
     /// Worker spawned with `--web`: stored on the agent doc as `web: true` so restore keeps
     /// the web tools (ADR-019 amendment 2026-12-07).
     pub web: bool,
+    /// Worker spawned without the ADR-019 boundary (opt-in): stored as `unguarded: true`,
+    /// so restore keeps the opt-in and the spawn item of the events journal shows it.
+    pub unguarded: bool,
 }
 
 /// Primary pane runs `primary_command`; optional split adds a second pane with a shell.
@@ -368,8 +371,10 @@ fn write_agent_state(
                 .map(|m| m.insert(key.into(), serde_json::Value::String(v.into())));
         }
     }
-    if extra.web {
-        value.as_object_mut().map(|m| m.insert("web".into(), serde_json::Value::Bool(true)));
+    for (key, on) in [("web", extra.web), ("unguarded", extra.unguarded)] {
+        if on {
+            value.as_object_mut().map(|m| m.insert(key.into(), serde_json::Value::Bool(true)));
+        }
     }
     if state_set(StateKind::Agents, id, &value).is_ok() {
         crate::events::emit_lifecycle("spawn", id, Some(&value));
@@ -686,6 +691,7 @@ mod tests {
                 command: "cursor-agent".into(),
                 resume: None,
                 enabled: true,
+                unguarded: false,
             }),
             opencode: None,
             claude: None,
@@ -708,6 +714,7 @@ mod tests {
                 command: "agy".into(),
                 resume: None,
                 enabled: true,
+                unguarded: false,
             }),
         };
         assert_eq!(resolve_agent_command(&agents, "agy").unwrap(), "agy");
@@ -810,6 +817,7 @@ mod tests {
                 command: String::new(),
                 resume: None,
                 enabled: true,
+                unguarded: false,
             }),
             pi: None,
             antigravity: None,
@@ -819,7 +827,7 @@ mod tests {
 
     #[test]
     fn disabled_agent_leaves_pickers_but_still_resolves() {
-        let entry = |enabled| Some(AgentEntry { command: String::new(), resume: None, enabled });
+        let entry = |enabled| Some(AgentEntry { command: String::new(), resume: None, enabled, unguarded: false });
         let mut agents = AgentsConfig {
             default: "claude".into(),
             claude: entry(true),

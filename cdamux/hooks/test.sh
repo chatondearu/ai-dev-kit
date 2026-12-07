@@ -307,7 +307,7 @@ before="$(cat "$AF")"
 [ -z "$(nested '{"hook_event_name":"UserPromptSubmit"}')" ] || fail "nested UserPromptSubmit must print nothing"
 [ -z "$(nested '{"hook_event_name":"Stop"}')" ] || fail "nested Stop must not block"
 [ "$(nested '{"hook_event_name":"beforeSubmitPrompt"}')" = '{"continue":true}' ] || fail "nested Cursor hook must answer continue"
-[ "$(nested '{"hook_event_name":"preToolUse"}')" = '{"permission":"allow"}' ] || fail "nested preToolUse must allow"
+[ -z "$(nested '{"hook_event_name":"preToolUse"}')" ] || fail "nested preToolUse must leave the decision to Cursor"
 [ "$(cat "$INBOX/a-hook1.cursor")" = 0 ] || fail "nested hook acked the parent's inbox"
 [ ! -s "$CDAMUX_LOG" ] && [ "$(cat "$AF")" = "$before" ] || fail "nested hook wrote the parent's state: $(cat "$CDAMUX_LOG")"
 # Consecutive Stop blocks are capped (3): then the turn ends and the line stays unread.
@@ -419,13 +419,59 @@ out="$(run_status '{"hook_event_name":"beforeSubmitPrompt"}')"
 for ev in preToolUse beforeShellExecution beforeMCPExecution beforeReadFile; do
   printf '{"id":"a-hook1","status":"idle","turn":"ended"}\n' > "$AF"
   out="$(run_status "{\"hook_event_name\":\"$ev\"}")"
-  [ "$out" = '{"permission":"allow"}' ] || fail "cursor $ev must allow, got: $out"
+  # Never `allow` on the user's behalf: no output, Cursor's own permissions decide.
+  [ -z "$out" ] || fail "cursor $ev must print nothing, got: $out"
   [ "$(jq -c '[.status, .turn]' "$AF")" = '["working","running"]' ] || fail "$ev must set turn=running, got: $(cat "$AF")"
 done
 printf '{"id":"a-hook1","status":"done","turn":"ended"}\n' > "$AF"
 out="$(run_status '{"hook_event_name":"preToolUse"}')"
-[ "$out" = '{"permission":"allow"}' ] || fail "preToolUse under done must allow, got: $out"
+[ -z "$out" ] || fail "preToolUse under done must print nothing, got: $out"
 [ "$(jq -c '[.status, .turn]' "$AF")" = '["done","running"]' ] || fail "preToolUse must not clear sticky done, got: $(cat "$AF")"
+
+# ADR-019 Cursor worker boundary (amendment 2026-12-07): a guarded worker's pre-exec events
+# get the push guard's verdict (deny + exit 2, or nothing); anyone else gets nothing.
+GD="$tmp/state/cdamux/settings"
+mkdir -p "$GD"
+jq -n --arg n "$(command -v node)" --arg g "$PWD/../config/worker-push-guard.mjs" --arg w "$tmp" \
+  '{node:$n, guard:$g, args:["worker/r1/w", "main", $w, ""]}' > "$GD/c-w1.guard.json"
+verdict() { # $1 = payload → "<exit code> <stdout>"
+  local rc=0 out
+  out="$(printf '%s' "$1" | node "$ST" 2>/dev/null)" || rc=$?
+  printf '%s %s' "$rc" "$out"
+}
+shell() { printf '{"hook_event_name":"beforeShellExecution","command":"%s","cwd":"%s"}' "$1" "$tmp"; }
+worker() { printf '{"id":"a-hook1","role":"worker","host":"%s","status":"working"%s}\n' "$1" "${2:-}" > "$AF"; }
+worker c-w1
+v="$(verdict "$(shell 'git push origin HEAD:refs/heads/main')")"
+case "$v" in 2\ *'"permission":"deny"'*) ;; *) fail "worker push to main must be denied, got: $v";; esac
+v="$(verdict "$(shell 'sudo ls')")"; case "$v" in 2\ *deny*) ;; *) fail "worker sudo must be denied, got: $v";; esac
+[ "$(verdict "$(shell 'cargo test')")" = '0 ' ] || fail "guard-approved command: no opinion"
+v="$(verdict '{"hook_event_name":"beforeShellExecution"}')"; case "$v" in 2\ *deny*) ;; *) fail "no command field must be denied, got: $v";; esac
+v="$(verdict '{"hook_event_name":"preToolUse","tool_name":"Shell","tool_input":{"command":"sudo ls"}}')"
+case "$v" in 2\ *deny*) ;; *) fail "preToolUse shell command must go through the guard, got: $v";; esac
+[ "$(verdict '{"hook_event_name":"preToolUse","tool_name":"Read","tool_input":{"path":"a"}}')" = '0 ' ] || fail "other tools: no opinion"
+v="$(verdict '{"hook_event_name":"beforeMCPExecution"}')"; case "$v" in 2\ *deny*) ;; *) fail "worker MCP must be denied, got: $v";; esac
+v="$(verdict "{\"hook_event_name\":\"beforeReadFile\",\"file_path\":\"$HOME/.ssh/id_ed25519\"}")"
+case "$v" in 2\ *deny*) ;; *) fail "worker ~/.ssh read must be denied, got: $v";; esac
+mkdir -p "$HOME/.ssh" && : > "$HOME/.ssh/id_rsa" && ln -s "$HOME/.ssh" "$tmp/ssh-link"
+v="$(verdict "{\"hook_event_name\":\"beforeReadFile\",\"file_path\":\"$tmp/ssh-link/id_rsa\"}")"
+case "$v" in 2\ *deny*) ;; *) fail "a link to ~/.ssh must be denied too, got: $v";; esac
+[ "$(verdict '{"hook_event_name":"beforeReadFile","file_path":"/w/src/a.rs"}')" = '0 ' ] || fail "worktree read: no opinion"
+v="$(verdict '{"hook_event_name":"preToolUse","tool_name":"WebFetch"}')"; case "$v" in 2\ *deny*) ;; *) fail "web tool without --web must be denied, got: $v";; esac
+worker c-w1 ',"web":true'
+[ "$(verdict '{"hook_event_name":"preToolUse","tool_name":"WebFetch"}')" = '0 ' ] || fail "--web worker: web tool left to Cursor"
+worker c-missing
+v="$(verdict "$(shell 'cargo test')")"; case "$v" in 2\ *deny*) ;; *) fail "worker without guard file must be denied (fail closed), got: $v";; esac
+worker c-missing ',"unguarded":true'
+[ "$(verdict "$(shell 'git push origin HEAD:refs/heads/main')")" = '0 ' ] || fail "unguarded worker: no opinion"
+printf '{"id":"a-hook1","role":"orchestrator","host":"c-w1","status":"working"}\n' > "$AF"
+[ "$(verdict "$(shell 'git push origin HEAD:refs/heads/main')")" = '0 ' ] || fail "non-worker cdamux session: no opinion"
+( unset CDAMUX_AGENT_ID; [ "$(verdict "$(shell 'git push origin HEAD:refs/heads/main')")" = '0 ' ] ) \
+  || fail "session outside cdamux: no opinion"
+worker c-w1
+[ "$(CHAIN="sh claude zsh claude fish" PANE_PID=90000005 verdict "$(shell 'sudo ls')" | cut -c1)" = 2 ] \
+  || fail "a nested CLI of a worker is guarded too"
+grep -q '"worker_guard_deny"' "$tmp/state/cdamux/logs/hooks.log" || fail "a deny must reach the hook log"
 : > "$INBOX/a-hook1.jsonl"
 printf '0\n' > "$INBOX/a-hook1.cursor"
 printf '{"id":"a-hook1","status":"working","turn":"running"}\n' > "$AF"

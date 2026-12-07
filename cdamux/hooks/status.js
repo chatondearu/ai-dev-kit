@@ -26,6 +26,9 @@
 // Print-mode (`cursor-agent -p`) may omit beforeSubmitPrompt — pre-exec still marks
 // running when tools fire. postToolUse lifts idle → working and `turn` to `running`.
 const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
 const {
   setAgentState,
   readAgentStatus,
@@ -44,6 +47,7 @@ const {
   turnKind,
   digestLine,
   logToolCall,
+  stateDir,
 } = require('./ledger');
 
 const MAP = {
@@ -62,12 +66,17 @@ const MAP = {
 
 // Cursor has no Trust/Auto-review hook (docs: permission events are preToolUse /
 // beforeShellExecution / beforeMCPExecution / beforeReadFile). needs_input stays
-// the pane heuristic. Empty or invalid output on these events blocks the action.
+// the pane heuristic. The hook never answers `allow` for the user: no output lets
+// Cursor's own permissions decide (docs: no output fails open unless `failClosed`);
+// only a guarded cdamux worker gets a `deny` (+ exit 2), see workerDenial.
 const CURSOR_PERM = /^(preToolUse|beforeShellExecution|beforeMCPExecution|beforeReadFile)$/;
+// Files a worker never reads (same as the Claude worker deny list, ADR-019).
+const SECRET_DIRS = ['.ssh', '.gnupg', '.aws', '.config/gh'];
 
 let event = '';
 let answered = false;
 let antigravity = false;
+let denied = false;
 
 // Synchronous: printed before any slower step, so a hook killed later still hands it over.
 function writeJson(obj) {
@@ -78,7 +87,6 @@ function writeJson(obj) {
 // What each client expects from a hook that does nothing.
 function writeNoop(name) {
   if (name === 'beforeSubmitPrompt') writeJson({ continue: true });
-  else if (CURSOR_PERM.test(name)) writeJson({ permission: 'allow' });
   else if (name === 'Stop' && antigravity) writeJson({ decision: 'allow' });
   else if (/^(stop|sessionStart|sessionEnd|postToolUse|postToolUseFailure)$/.test(name)) writeJson({});
 }
@@ -93,10 +101,82 @@ function liftIdle() {
   setAgentState(process.env, status, turn);
 }
 
+// ADR-019 boundary of a Cursor worker (amendment 2026-12-07): why this pre-exec event is
+// denied, or null (no opinion). Only a cdamux worker not spawned `unguarded` is judged:
+// its shell commands go through the push guard with the arguments `worker spawn` wrote
+// to `settings/<host>.guard.json`; MCP tools and secret dirs are refused, and tools named
+// *web* unless spawned with web. Once the session is known to be such a worker, any
+// failure denies (fail closed). Runs before the top-level check: a nested CLI of a worker
+// inherits its agent id and is guarded too.
+function workerDenial(input) {
+  const id = resolveAgentId(process.env);
+  if (!id) return null;
+  let rec;
+  try {
+    rec = JSON.parse(fs.readFileSync(path.join(stateDir(process.env, 'agents'), `${id}.json`), 'utf8'));
+  } catch (e) {
+    return null; // shortcut: no readable record, not known as a worker; fails open
+  }
+  if (!rec || rec.role !== 'worker' || rec.unguarded === true) return null;
+  try {
+    if (event === 'beforeMCPExecution') return 'MCP tools are not on the worker allowlist';
+    if (event === 'beforeReadFile') {
+      const p = path.resolve(String(input.file_path || ''));
+      // A link in the worktree to ~/.ssh is still ~/.ssh: compare real paths too.
+      const real = (f) => {
+        try {
+          return fs.realpathSync(f);
+        } catch (e) {
+          return f; // missing: judge the path as given
+        }
+      };
+      const homes = [os.homedir(), real(os.homedir())];
+      const secret = [p, real(p)].some((f) => homes.some((h) => SECRET_DIRS.some((d) => f.startsWith(path.join(h, d) + path.sep))));
+      return secret ? `${p} is outside what a worker may read` : null;
+    }
+    if (event === 'preToolUse') {
+      if (rec.web !== true && /web/i.test(String(input.tool_name || ''))) {
+        return 'web tools are off for this worker (no --web)';
+      }
+      // A shell tool seen here too: guarded even if beforeShellExecution never fires.
+      const cmd = input.tool_input && input.tool_input.command;
+      return typeof cmd === 'string' ? guardShell(rec, cmd, input.cwd) : null;
+    }
+    return guardShell(rec, input.command, input.cwd);
+  } catch (e) {
+    return 'worker guard failed to run';
+  }
+}
+
+// The push guard's verdict on shell command `cmd` of worker `rec` (throws when it cannot
+// be judged: the caller denies).
+function guardShell(rec, cmd, cwd) {
+  if (typeof cmd !== 'string' || !cmd.trim()) return 'worker guard: no command in the hook payload';
+  const host = String(rec.host || '');
+  if (!host || host.includes('/')) return 'worker guard: no host on the agent record';
+  const g = JSON.parse(fs.readFileSync(path.join(stateDir(process.env, 'settings'), `${host}.guard.json`), 'utf8'));
+  const payload = { tool_name: 'Bash', tool_input: { command: cmd }, cwd: cwd || process.cwd() };
+  const r = spawnSync(g.node, [g.guard, ...g.args], { input: JSON.stringify(payload), encoding: 'utf8', timeout: 4000 });
+  if (r.status === 0) return null;
+  return (r.stderr || '').trim() || 'worker push guard failed to run';
+}
+
+function deny(why) {
+  denied = true;
+  writeJson({ permission: 'deny', user_message: why, agent_message: why });
+  process.stderr.write(`${why}\n`);
+  hookLog(process.env, resolveAgentId(process.env), 'worker_guard_deny', { event });
+}
+
 function main() {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
   event = input.hook_event_name || input.hookEventName || input.event || '';
   antigravity = Boolean(input.hookEventName) && !input.hook_event_name;
+  if (CURSOR_PERM.test(event)) {
+    const why = workerDenial(input);
+    // Exit now: a hook killed at Cursor's timeout fails open.
+    if (why) return deny(why);
+  }
   // Claude fires this before every tool call in every session: leave non-cdamux panes
   // before the tmux / ps walk of isTopLevelHook.
   if (event === 'PreToolUse' && !process.env.CDAMUX_AGENT_ID) return;
@@ -217,4 +297,5 @@ function main() {
 
 try { main(); } catch (e) { /* fail-open */ }
 if (!answered) writeNoop(event);
-process.exit(0);
+// Cursor: exit 2 blocks the action whatever it makes of the JSON.
+process.exit(denied ? 2 : 0);

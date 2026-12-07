@@ -332,8 +332,8 @@ search the web, because `WebSearch` and `WebFetch` need an allow rule under `don
 - **`cdamux worker spawn --web`** adds `WebSearch` and `WebFetch` (bare: every domain) to
   that worker's rendered `allow`. Default (no flag) is unchanged: no web tool. The agent
   record keeps `web: true` (so the spawn event carries it and `restore` / `restart`
-  re-render the same settings); the spawn line prints `web=on`. Claude only: Cursor and
-  other clients keep their own approvals, `--web` changes nothing for them. `orch.sh`
+  re-render the same settings); the spawn line prints `web=on`. Claude only: refused for
+  other clients since amendment 2026-12-07 (b). `orch.sh`
   workers have no web flag. Use it for research / study workers only.
 - **Risk**: fetched pages and search results are untrusted input to an agent that runs
   `bash *` on worktree scripts, reads most of the disk (`Read(//**)`) and can post to its
@@ -360,6 +360,53 @@ search the web, because `WebSearch` and `WebFetch` need an allow rule under `don
   enforced by the guard; a text rule is left to the owner), `xmllint`, `qlmanage`.
   Claude Code built-ins need no rule: `Edit(…)` covers `Write` and `NotebookEdit`; `Agent`,
   `TodoWrite`, `ToolSearch`, `Read`/`Glob`/`Grep` need no permission.
+
+## Amendment 2026-12-07 (b) — non-Claude workers fail closed
+
+Owner decision 2026-12-07 ("sécurité CLI go"), cards `worker-boundary-non-claude` and
+`worker-web-non-claude`. Review of #502 found that only Claude workers got the boundary:
+Cursor got `--trust`, every other client ran bare, `[agents].default` was `cursor`, and
+`status.js` answered `permission: allow` to Cursor pre-exec hooks in every Cursor session.
+
+- **Default agent is `claude`** (`AgentsConfig`, example config). A user's
+  `[agents].default` still wins; orch.sh's PATH fallback tries `claude` first.
+- **Fail closed.** `cdamux worker spawn`, `restore` / `restart` of a worker and orch.sh
+  refuse a client with no boundary, naming the card, unless the owner opts in:
+  `worker spawn --unguarded` or `[agents.<id>] unguarded = true` (cdamux), or
+  `ORCH_UNGUARDED=1` (orch.sh, which also refuses custom `ORCH_AGENT` commands). The opt-in
+  prints a warning, sits on the agent record (`unguarded: true`, kept by restore) and on
+  the `spawn` lifecycle item of the events journal. Claude ignores the opt-in.
+- **Per client** (mechanisms checked 2026-12-07; Cursor docs now redirect to
+  docs.grok.com, Codex to learn.chatgpt.com):
+  - **claude**: unchanged (rendered allowlist + `dontAsk` + push guard).
+  - **cursor** (cdamux only): guarded when the user's Cursor hooks run `status.js` on
+    `beforeShellExecution` and `preToolUse` (`cdamux-hooks wire cursor`). Spawn writes
+    `$CDAMUX_HOME/settings/<host>.guard.json` (own branch, default branch, worktree, kit
+    root, node, guard path); for a worker record (not `unguarded`), `status.js` feeds every
+    shell command to `worker-push-guard.mjs` and answers `deny` + exit 2 on refusal,
+    denies MCP tools, reads under `~/.ssh` `~/.gnupg` `~/.aws` `~/.config/gh`, and tools
+    whose name contains `web`; anything else gets no answer, so Cursor's own permissions
+    (the user's `cli-config.json` and its prompts) decide. A missing guard file or a guard
+    that cannot run denies. Weaker than Claude: there is no rendered allowlist, so a
+    command the guard lets through and the user's Cursor config allows runs. orch.sh
+    Cursor workers stay refused (no guard file there).
+  - **codex**: refused. Hooks must be trusted per hash in `/hooks` before they run (a
+    per-worker hook is skipped until then) and rules files are experimental; no
+    `[agents.codex]` slot in cdamux anyway.
+  - **opencode**: refused. v1 (`permission`, `OPENCODE_PERMISSION`) and v2 (`permissions`
+    list) differ; card `opencode-v2-plugin` first.
+  - **antigravity**: refused. Permissions live in the global
+    `~/.gemini/antigravity-cli/settings.json`; no per-run config dir is documented, and
+    cdamux wires no `PreToolUse` for agy.
+- **`--web`** is refused for every client but Claude ("Claude-only"): only Claude's web
+  tools are mapped. A guarded Cursor worker without `--web` has its `*web*` tools denied by
+  name (best effort: tool names are not documented).
+- **`status.js` never answers `allow` for the user.** Cursor treats no output as a hook
+  failure and proceeds under its normal permissions (fail open unless `failClosed`);
+  outside a guarded worker the hook prints nothing on pre-exec events. The verdict runs
+  before the top-level check, so a nested CLI of a worker (same agent id) is guarded too.
+  `cursor-subagent.js` still answers `allow` on `subagentStart` (it starts a sub-agent,
+  not a command; unchanged).
 
 ## Alternatives considered
 

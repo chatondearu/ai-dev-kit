@@ -33,5 +33,7 @@ closed. Review Approved, 0 Critical/Important.
 
 ## Notes
 
+In review: items 2 and 3 in [PR #488](https://github.com/chatondearu/ai-dev-kit/pull/488).
+
 Refs: #485, #486, #278, #273 (parent map), ADR-018/009/010/016/011. Leftovers come from
 the #485 independent review comment (three minors + two owner questions).

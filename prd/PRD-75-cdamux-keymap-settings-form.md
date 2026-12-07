@@ -94,7 +94,8 @@ config pain) cannot be added/edited/deleted in the UI.
 │ [ui] preview_max_lines                              │
 │ [daemon] listen_tailnet / tailnet_port / idle_…     │
 │ [projects] discover / max_depth / roots list + add  │
-│ S save · Esc blur · 1-5 tabs                        │
+│ [agents] default + one checkbox per kind (ADR-022)  │
+│ S save · Esc blur · 1/2 tabs                        │
 └─────────────────────────────────────────────────────┘
 ```
 

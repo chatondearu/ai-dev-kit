@@ -19,7 +19,7 @@ fn foam_list_rows(height: u16) -> usize {
 
 /// Footer while the Foam tree has focus.
 pub(crate) const FOAM_FOOTER: &str =
-    "foam: j/k ↑↓ move · h/l ←→ fold · Enter open/follow · [ ] link · b back · m raw/rendered · click row · Esc leave";
+    "foam: j/k ↑↓ move · h/l ←→ fold · Enter open/follow · [ ] link · b back · m raw/rendered · click row · Esc leave · ? help · q quit";
 
 /// Max wikilinks kept per file, and painted at once (window around the selection).
 const FOAM_LINKS_MAX: usize = 20;

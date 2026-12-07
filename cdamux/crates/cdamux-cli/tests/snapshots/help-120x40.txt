@@ -9,7 +9,7 @@
 │                                                                                                                      │
 │Sessions                                                                                                              │
 │  Enter          attach / restore                                                                                     │
-│  n              new session                                                                                          │
+│  n              new session (Fleet)                                                                                  │
 │  m              rename session                                                                                       │
 │  f              fork session                                                                                         │
 │  x              kill / forget (x x)                                                                                  │
@@ -19,22 +19,22 @@
 │  Ctrl+R         hunk review TUI                                                                                      │
 │                                                                                                                      │
 │View                                                                                                                  │
-│  Tab            next sidecar tab                                                                                     │
-│  PgUp PgDn [ ]  scroll preview                                                                                       │
-│  t (Foam tab)   focus Foam tree                                                                                      │
-│  m (Foam focus) Foam raw / rendered                                                                                  │
-│  j/k (Board tab) move Board card highlight                                                                           │
-│  s (Board tab)  cycle Board scope                                                                                    │
+│  Tab            next side tab                                                                                        │
+│  g              Orch graph full screen                                                                               │
 │  w              waiting filter (◆)                                                                                   │
-│  g              Graph view (Tab: run)                                                                                │
-│  G              cycle group_by                                                                                       │
+│  G              group_by (not saved)                                                                                 │
+│                                                                                                                      │
+│Side tabs                                                                                                             │
+│  PgUp PgDn [ ]  Preview: scroll                                                                                      │
+│  t              Foam: focus tree                                                                                     │
+│  m (Foam focus) Foam: raw / rendered                                                                                 │
+│  s              Board: cycle scope                                                                                   │
+│  Enter          Review: hunk review                                                                                  │
 │                                                                                                                      │
 │App                                                                                                                   │
-│  1/2            Fleet / Settings                                                                                     │
+│  1 / 2          Fleet / Settings tab                                                                                 │
 │  ?              this help                                                                                            │
 │  q              quit                                                                                                 │
 │  Ctrl+C         quit                                                                                                 │
-│                                                                                                                      │
-│                                                                                                                      │
 │                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘

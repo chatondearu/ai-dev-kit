@@ -104,7 +104,7 @@ Apply in this order (the accepted reducer):
 
 - [ ] Sidecar Tab order becomes Preview → Foam → **Board** → Review → Orch graph. Foam is not removed
 - [ ] Board is read-only: no key writes foam, moves a card, or claims work
-- [ ] `j` / `k` move the card highlight in column order. `s`, only while Board is the side tab and no modal is open, cycles scope `global` → `project` → `session` → `orch`, skipping a step that has no id for the selected Fleet row
+- [ ] ~~`j` / `k` move the card highlight in column order~~ — dropped by ADR-022 slice 3: `j` / `k` keep moving the Fleet tree; no card highlight. `s`, only while Board is the side tab and no modal is open, cycles scope `global` → `project` → `session` → `orch`, skipping a step that has no id for the selected Fleet row
 - [ ] Opening the tab starts at `project:<selected project>` when the row has one, otherwise `global`
 - [ ] The header shows the scope and each column count. `?` lists the Board keys
 - [ ] No new tab in the web dashboard

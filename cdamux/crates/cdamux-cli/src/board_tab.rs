@@ -3,8 +3,7 @@
 use cdamux_core::{BoardSnapshot, BOARD_COLUMNS};
 use crossterm::event::KeyCode;
 
-pub(crate) const BOARD_FOOTER: &str =
-    "board: j/k highlight · s scope · ? keys (read-only, no foam write)";
+pub(crate) const BOARD_FOOTER: &str = "board: s scope (read-only) · ? help · q quit";
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct BoardScopeIds {
@@ -42,19 +41,10 @@ pub(crate) fn cycle_board_scope(current: &str, ids: &BoardScopeIds) -> String {
     order[(idx + 1) % order.len()].clone()
 }
 
-pub(crate) fn move_board_highlight(cur: usize, delta: i32, len: usize) -> usize {
-    if len == 0 {
-        return 0;
-    }
-    let next = cur as i32 + delta;
-    next.clamp(0, (len - 1) as i32) as usize
-}
-
-/// Board-only keys while the tab is open and no modal is up. `None` = leave to Fleet.
+/// Board-only keys while the tab is open and no modal is up. `None` = leave to Fleet
+/// (`j/k` keep moving the tree: the board has no card action).
 pub(crate) fn board_key(code: KeyCode) -> Option<BoardKey> {
     match code {
-        KeyCode::Char('j') | KeyCode::Down => Some(BoardKey::Next),
-        KeyCode::Char('k') | KeyCode::Up => Some(BoardKey::Prev),
         KeyCode::Char('s') => Some(BoardKey::CycleScope),
         _ => None,
     }
@@ -62,12 +52,10 @@ pub(crate) fn board_key(code: KeyCode) -> Option<BoardKey> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BoardKey {
-    Next,
-    Prev,
     CycleScope,
 }
 
-pub(crate) fn format_board(snap: &BoardSnapshot, highlight: usize) -> String {
+pub(crate) fn format_board(snap: &BoardSnapshot) -> String {
     let mut out = format!(
         "scope {}  ready:{}  in-progress:{}  in-review:{}  blocked:{}  done:{}\n",
         snap.scope,
@@ -78,12 +66,8 @@ pub(crate) fn format_board(snap: &BoardSnapshot, highlight: usize) -> String {
         snap.counts.done
     );
     for col in BOARD_COLUMNS {
-        let cards: Vec<(usize, &cdamux_core::BoardCardView)> = snap
-            .cards
-            .iter()
-            .enumerate()
-            .filter(|(_, c)| c.column == col)
-            .collect();
+        let cards: Vec<&cdamux_core::BoardCardView> =
+            snap.cards.iter().filter(|c| c.column == col).collect();
         out.push('\n');
         out.push_str(&col.to_uppercase());
         out.push('\n');
@@ -91,8 +75,7 @@ pub(crate) fn format_board(snap: &BoardSnapshot, highlight: usize) -> String {
             out.push_str("  (empty)\n");
             continue;
         }
-        for (i, c) in cards {
-            let mark = if i == highlight { ">" } else { " " };
+        for c in cards {
             let live = c
                 .live
                 .as_ref()
@@ -102,7 +85,7 @@ pub(crate) fn format_board(snap: &BoardSnapshot, highlight: usize) -> String {
                 .github_issue
                 .map(|n| format!(" #{n}"))
                 .unwrap_or_default();
-            out.push_str(&format!("{mark} {}{}  {}{live}\n", c.id, issue, c.priority));
+            out.push_str(&format!("  {}{}  {}{live}\n", c.id, issue, c.priority));
         }
     }
     out
@@ -127,12 +110,15 @@ mod tests {
 
     #[test]
     fn board_keys_do_not_include_write() {
-        assert_eq!(board_key(KeyCode::Char('j')), Some(BoardKey::Next));
         assert_eq!(board_key(KeyCode::Char('s')), Some(BoardKey::CycleScope));
         assert_eq!(board_key(KeyCode::Char('w')), None);
         assert_eq!(board_key(KeyCode::Enter), None);
-        assert_eq!(move_board_highlight(0, -1, 3), 0);
-        assert_eq!(move_board_highlight(0, 1, 3), 1);
-        assert_eq!(move_board_highlight(2, 1, 3), 2);
+    }
+
+    #[test]
+    fn board_leaves_tree_keys_to_fleet() {
+        for code in [KeyCode::Char('j'), KeyCode::Char('k'), KeyCode::Down, KeyCode::Up] {
+            assert_eq!(board_key(code), None, "{code:?}");
+        }
     }
 }

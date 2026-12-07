@@ -35,17 +35,21 @@ pub enum Group {
     Navigate,
     Session,
     View,
+    /// Keys that only act while a given side tab is open.
+    SideTabs,
     App,
 }
 
 impl Group {
-    const ALL: [Group; 4] = [Group::Navigate, Group::Session, Group::View, Group::App];
+    const ALL: [Group; 5] =
+        [Group::Navigate, Group::Session, Group::View, Group::SideTabs, Group::App];
 
     fn title(self) -> &'static str {
         match self {
             Group::Navigate => "Navigate",
             Group::Session => "Sessions",
             Group::View => "View",
+            Group::SideTabs => "Side tabs",
             Group::App => "App",
         }
     }
@@ -86,7 +90,7 @@ pub const FLEET_KEYMAP: &[Binding] = &[
     b(&[K::Char('F')], "F", A::FoldAll, "fold/unfold all groups", None, G::Navigate),
     b(&[], "click", A::None, "select row", None, G::Navigate),
     b(&[K::Enter], "Enter", A::Attach, "attach / restore", Some("Enter attach"), G::Session),
-    b(&[K::Char('n')], "n", A::Spawn, "new session", Some("n new"), G::Session),
+    b(&[K::Char('n')], "n", A::Spawn, "new session (Fleet)", Some("n new"), G::Session),
     b(&[K::Char('m')], "m", A::RenameSession, "rename session", Some("m rename"), G::Session),
     b(&[K::Char('f')], "f", A::ForkSession, "fork session", Some("f fork"), G::Session),
     b(&[K::Char('x')], "x", A::KillSession, "kill / forget (x x)", Some("x kill"), G::Session),
@@ -94,16 +98,18 @@ pub const FLEET_KEYMAP: &[Binding] = &[
     b(&[K::Char('o')], "o", A::OpenLink, "open PR / issue", Some("o open"), G::Session),
     b(&[K::Char(' ')], "Space", A::FocusComposer, "send text", Some("Space send"), G::Session),
     Binding { codes: &[K::Char('r')], ctrl: true, label: "Ctrl+R", action: A::StartReview, help: "hunk review TUI", footer: None, group: G::Session },
-    b(&[K::Tab], "Tab", A::CycleSideTab, "next sidecar tab", None, G::View),
-    b(&[], "PgUp PgDn [ ]", A::None, "scroll preview", None, G::View),
-    b(&[], "t (Foam tab)", A::None, "focus Foam tree", None, G::View),
-    b(&[], "m (Foam focus)", A::None, "Foam raw / rendered", None, G::View),
-    b(&[], "j/k (Board tab)", A::None, "move Board card highlight", None, G::View),
-    b(&[], "s (Board tab)", A::None, "cycle Board scope", None, G::View),
+    // Help text ≤ 22 chars: the two-column `?` overlay wraps longer rows at 80 cols.
+    // Graph view and Foam focus list their own keys in their footers.
+    b(&[K::Tab], "Tab", A::CycleSideTab, "next side tab", None, G::View),
+    b(&[K::Char('g')], "g", A::GraphView, "Orch graph full screen", Some("g graph"), G::View),
     b(&[K::Char('w')], "w", A::ToggleWaitingFilter, "waiting filter (◆)", None, G::View),
-    b(&[K::Char('g')], "g", A::GraphView, "Graph view (Tab: run)", Some("g graph"), G::View),
-    b(&[K::Char('G')], "G", A::CycleGroupBy, "cycle group_by", None, G::View),
-    b(&[], "1/2", A::None, "Fleet / Settings", Some("1/2 tabs"), G::App),
+    b(&[K::Char('G')], "G", A::CycleGroupBy, "group_by (not saved)", None, G::View),
+    b(&[], "PgUp PgDn [ ]", A::None, "Preview: scroll", None, G::SideTabs),
+    b(&[], "t", A::None, "Foam: focus tree", None, G::SideTabs),
+    b(&[], "m (Foam focus)", A::None, "Foam: raw / rendered", None, G::SideTabs),
+    b(&[], "s", A::None, "Board: cycle scope", None, G::SideTabs),
+    b(&[], "Enter", A::None, "Review: hunk review", None, G::SideTabs),
+    b(&[], "1 / 2", A::None, "Fleet / Settings tab", Some("1/2 tabs"), G::App),
     b(&[K::Char('?')], "?", A::ToggleHelp, "this help", Some("? help"), G::App),
     b(&[K::Char('q')], "q", A::Quit, "quit", Some("q quit"), G::App),
     Binding { codes: &[K::Char('c')], ctrl: true, label: "Ctrl+C", action: A::Quit, help: "quit", footer: None, group: G::App },
@@ -141,8 +147,8 @@ pub fn fleet_help_groups(groups: &[Group]) -> String {
     out
 }
 
-pub const HELP_LEFT: [Group; 2] = [Group::Navigate, Group::Session];
-pub const HELP_RIGHT: [Group; 2] = [Group::View, Group::App];
+pub const HELP_LEFT: &[Group] = &[Group::Navigate, Group::Session];
+pub const HELP_RIGHT: &[Group] = &[Group::View, Group::SideTabs, Group::App];
 
 pub fn fleet_help_text() -> String {
     fleet_help_groups(&Group::ALL)
@@ -211,15 +217,44 @@ mod tests {
     #[test]
     fn help_is_grouped_and_complete() {
         let help = fleet_help_text();
-        assert!(help.contains("Sessions\n"));
+        for title in ["Navigate\n", "Sessions\n", "View\n", "Side tabs\n", "App\n"] {
+            assert!(help.contains(title), "{help}");
+        }
         for line in [
             "rename session",
             "fork session",
             "kill / forget (x x)",
             "dismiss finished/orphan",
             "attach / restore",
+            "new session (Fleet)",
+            "Orch graph full screen",
+            "group_by (not saved)",
+            "Board: cycle scope",
+            "Review: hunk review",
         ] {
             assert!(help.contains(line), "{help}");
         }
+        // Removed by ADR-022 slice 3: Board highlight, tabs beyond 2.
+        assert!(!help.contains("highlight") && !help.contains("1-5"), "{help}");
+        for g in Group::ALL {
+            assert!(HELP_LEFT.contains(&g) ^ HELP_RIGHT.contains(&g), "{g:?} in exactly one column");
+        }
+    }
+
+    #[test]
+    fn context_footers_keep_the_way_out() {
+        for f in [crate::board_tab::BOARD_FOOTER, crate::foam_tab::FOAM_FOOTER] {
+            assert!(f.ends_with("? help · q quit"), "{f}");
+            // fit_footer keeps the last two items on narrow terminals.
+            assert!(fit_footer(f, 20).ends_with("? help · q quit"), "{f}");
+        }
+    }
+
+    #[test]
+    fn help_only_rows_never_match_keys() {
+        // `s`, `S`, Settings `d` are routed by their tab, never by the Fleet map.
+        assert_eq!(map_key_event(key(K::Char('s'))), A::None);
+        assert_eq!(map_key_event(key(K::Char('S'))), A::None);
+        assert_eq!(map_key_event(key(K::Char('n'))), A::Spawn);
     }
 }

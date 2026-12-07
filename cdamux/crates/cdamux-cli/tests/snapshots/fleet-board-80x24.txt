@@ -20,5 +20,5 @@ scope global  ready:0  in-progress:0  in-review:0  blocked:0  done:0
 
 
 
-board: j/k highlight · s scope · ? keys (read-only, no foam write)
+board: s scope (read-only) · ? help · q quit
 

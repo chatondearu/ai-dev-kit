@@ -2,8 +2,7 @@
 
 use crate::app_tabs::{tab_at_column, AppTab, cycle_group_by};
 use crate::board_tab::{
-    board_key, cycle_board_scope, format_board, initial_board_scope, move_board_highlight,
-    BoardKey, BoardScopeIds,
+    board_key, cycle_board_scope, format_board, initial_board_scope, BoardKey, BoardScopeIds,
 };
 use crate::fleet_draw::{
     draw_app_screen, draw_rename_modal, review_sidecar_hint, row_index_from_mouse,
@@ -176,11 +175,8 @@ fn board_ids_at_row(rows: &[TreeRow], idx: usize, projects: &[Project]) -> Board
     ids
 }
 
-/// Spawn modal context from the Fleet selection (other tabs: none).
-fn spawn_hint(app_tab: AppTab, tree: &ProjectSessionTree, rows: &[TreeRow], idx: usize) -> SpawnHint {
-    if app_tab != AppTab::Fleet {
-        return SpawnHint::default();
-    }
+/// Spawn modal context from the Fleet selection (`n` only reaches Fleet).
+fn spawn_hint(tree: &ProjectSessionTree, rows: &[TreeRow], idx: usize) -> SpawnHint {
     let selected = session_at_row(rows, idx);
     let repo = orch_repo_at_row(rows, idx);
     let node = tree.nodes.iter().find(|n| {
@@ -282,7 +278,9 @@ pub fn run_dashboard() -> ExitCode {
         .map(|p| p.display().to_string())
         .unwrap_or_else(|| "(unknown)".into());
 
-    let group_by = cfg.sessions.group_by;
+    // `G` changes this view only; Settings edits `cfg.sessions.group_by` (saved on `S`).
+    let mut view_group_by = cfg.sessions.group_by;
+    let group_by = view_group_by;
     let tree = build_project_session_tree_ex(
         &cfg.projects,
         cfg.daemon.idle_seconds_for_needs_input,
@@ -308,9 +306,7 @@ pub fn run_dashboard() -> ExitCode {
     let mut foam = FoamState::message("");
     let mut foam_for_session: Option<String> = None;
     let mut board_scope = "global".to_string();
-    let mut board_highlight = 0usize;
     let mut board_text = String::new();
-    let mut board_cards = 0usize;
     // Last foam path focused from preview capture (#269); reset on session change.
     let mut foam_deep_link_applied: Option<String> = None;
     let mut orch_graph = load_orch_graph_view(&GraphTarget::None, 0, 72);
@@ -358,7 +354,7 @@ pub fn run_dashboard() -> ExitCode {
 
     while !should_quit && attach_name.is_none() && review_session.is_none() {
         let now = Instant::now();
-        let group_by = cfg.sessions.group_by;
+        let group_by = view_group_by;
         let mut anchor: Option<String> = None;
         let repos = cached_tree.nodes.iter().map(|n| n.project.path.as_path());
         needs_draw |= status.refresh(repos, now);
@@ -554,12 +550,11 @@ pub fn run_dashboard() -> ExitCode {
             orch_graph_for_session = Some(graph_key);
         }
         if side_tab == SideTab::Board {
-            let snap_key = format!("{board_scope}#{board_highlight}");
             let opened = !board_tab_open;
             board_tab_open = true;
             match sidecar_step(
                 true,
-                opened || board_snap_key != snap_key,
+                opened || board_snap_key != board_scope,
                 true,
                 &mut board_iv,
                 now,
@@ -567,26 +562,13 @@ pub fn run_dashboard() -> ExitCode {
                 Sidecar::Idle => {}
                 Sidecar::Load | Sidecar::Poll => {
                     let projects = discover_projects(&cfg.projects);
-                    match snapshot_for_projects(&projects, &board_scope) {
-                        Ok(snap) => {
-                            if snap.cards.is_empty() {
-                                board_highlight = 0;
-                            } else {
-                                board_highlight = board_highlight.min(snap.cards.len() - 1);
-                            }
-                            board_cards = snap.cards.len();
-                            let text = format_board(&snap, board_highlight);
-                            needs_draw |= text != board_text;
-                            board_text = text;
-                        }
-                        Err(e) => {
-                            board_cards = 0;
-                            let text = format!("board: {e}");
-                            needs_draw |= text != board_text;
-                            board_text = text;
-                        }
-                    }
-                    board_snap_key = format!("{board_scope}#{board_highlight}");
+                    let text = match snapshot_for_projects(&projects, &board_scope) {
+                        Ok(snap) => format_board(&snap),
+                        Err(e) => format!("board: {e}"),
+                    };
+                    needs_draw |= text != board_text;
+                    board_text = text;
+                    board_snap_key = board_scope.clone();
                 }
             }
         } else {
@@ -657,6 +639,7 @@ pub fn run_dashboard() -> ExitCode {
                             &cfg,
                             &settings,
                             &config_path_display,
+                            group_by,
                             waiting_only,
                             show_help,
                             &mut fleet_tree_rect,
@@ -859,16 +842,6 @@ pub fn run_dashboard() -> ExitCode {
                     settings.handle_key(&mut cfg, key);
                     continue;
                 }
-                if spawn_overlay.is_none()
-                    && rename_overlay.is_none()
-                    && !show_help
-                    && key.modifiers.is_empty()
-                    && key.code == KeyCode::Char('n')
-                {
-                    let hint = spawn_hint(app_tab, tree, &rows, selected_row);
-                    spawn_overlay = Some(ModalState::new(&cfg, &hint));
-                    continue;
-                }
                 if let KeyCode::Char(c) = key.code {
                     if key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT {
                         if let Some(tab) = AppTab::from_digit(c) {
@@ -896,8 +869,12 @@ pub fn run_dashboard() -> ExitCode {
                 }
 
                 if app_tab == AppTab::Settings {
-                    // Unhandled keys must not fall through to Fleet actions (x kill, …).
+                    // Unhandled keys must not fall through to Fleet actions (x kill, n, …).
+                    let before = cfg.sessions.group_by;
                     settings.handle_key(&mut cfg, key);
+                    if cfg.sessions.group_by != before {
+                        view_group_by = cfg.sessions.group_by;
+                    }
                     continue;
                 }
 
@@ -941,19 +918,12 @@ pub fn run_dashboard() -> ExitCode {
                 {
                     if let Some(k) = board_key(key.code) {
                         match k {
-                            BoardKey::Next => {
-                                board_highlight = move_board_highlight(board_highlight, 1, board_cards);
-                            }
-                            BoardKey::Prev => {
-                                board_highlight = move_board_highlight(board_highlight, -1, board_cards);
-                            }
                             BoardKey::CycleScope => {
                                 let projects = discover_projects(&cfg.projects);
                                 let ids = board_ids_at_row(&rows, selected_row, &projects);
                                 let next = cycle_board_scope(&board_scope, &ids);
                                 if next != board_scope {
                                     board_scope = next;
-                                    board_highlight = 0;
                                     emit_board_scope(&board_scope);
                                 }
                             }
@@ -1026,7 +996,6 @@ pub fn run_dashboard() -> ExitCode {
                                 selected_row,
                                 &projects,
                             ));
-                            board_highlight = 0;
                         }
                     }
                     DashboardAction::FocusComposer => {
@@ -1092,7 +1061,7 @@ pub fn run_dashboard() -> ExitCode {
                         }
                     }
                     DashboardAction::Spawn => {
-                        let hint = spawn_hint(app_tab, tree, &rows, selected_row);
+                        let hint = spawn_hint(tree, &rows, selected_row);
                         spawn_overlay = Some(ModalState::new(&cfg, &hint));
                     }
                     DashboardAction::OpenLink => {
@@ -1194,20 +1163,20 @@ pub fn run_dashboard() -> ExitCode {
                         toggle_fold_all(&tree, &mut expanded, group_by);
                     }
                     DashboardAction::CycleGroupBy => {
-                        cfg.sessions.group_by = cycle_group_by(cfg.sessions.group_by);
+                        view_group_by = cycle_group_by(view_group_by);
                         expanded = default_expanded(
                             &build_project_session_tree_ex(
                                 &cfg.projects,
                                 cfg.daemon.idle_seconds_for_needs_input,
                                 cfg.daemon.working_warn_seconds,
-                                cfg.sessions.group_by,
+                                view_group_by,
                                 &[],
                             ),
-                            cfg.sessions.group_by,
+                            view_group_by,
                         );
                         selected_row = 0;
-                        settings.dirty = true;
-                        status_line = format!("group_by: {:?}", cfg.sessions.group_by);
+                        tree_dirty = true;
+                        status_line = format!("group_by: {view_group_by:?} (this view, not saved)");
                     }
                     DashboardAction::GraphView => graph_view = Some(0),
                     DashboardAction::ToggleHelp => show_help = !show_help,

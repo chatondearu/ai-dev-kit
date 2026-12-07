@@ -83,6 +83,8 @@ pub struct WorkerSpawnRequest<'a> {
     /// `--tier` / `--model`: model and effort flags for this worker (`None`: the
     /// configured command as is).
     pub launch: Option<crate::tiers::Launch<'a>>,
+    /// `--web`: Claude workers also get WebSearch / WebFetch (ADR-019 amendment 2026-12-07).
+    pub web: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -172,8 +174,9 @@ const WORKER_PUSH_GUARD: &str =
 /// read-only scripts of the kit at `kit` run (none when empty): push only to its own
 /// branch, never to the default one (same rule as orch.sh `orch_render_settings`). A branch
 /// name outside `[A-Za-z0-9._/@+-]` counts as unknown; no push when either is unknown or
-/// they are equal. The hook runs `node` (absolute path: it fails closed). `None` when a
-/// path holds a quote, paren or `*` (rule syntax).
+/// they are equal. The hook runs `node` (absolute path: it fails closed). `web` adds
+/// `WebSearch` and `WebFetch` to `allow` (`--web`). `None` when a path holds a quote,
+/// paren or `*` (rule syntax).
 pub fn worker_settings_json(
     branch: &str,
     default: &str,
@@ -181,6 +184,7 @@ pub fn worker_settings_json(
     guard: &str,
     kit: &str,
     node: &str,
+    web: bool,
 ) -> Option<String> {
     if worktree.is_empty()
         || guard.is_empty()
@@ -214,6 +218,11 @@ pub fn worker_settings_json(
             .map(|r| Value::from(fill(r)))
             .collect();
         v["permissions"][key] = Value::Array(rules);
+    }
+    if web {
+        if let Some(allow) = v["permissions"]["allow"].as_array_mut() {
+            allow.extend(["WebSearch", "WebFetch"].map(Value::from));
+        }
     }
     for hook in v["hooks"]["PreToolUse"].as_array_mut().into_iter().flatten() {
         for h in hook["hooks"].as_array_mut().into_iter().flatten() {
@@ -256,13 +265,14 @@ fn node_bin() -> PathBuf {
 /// it) and append `--permission-mode dontAsk --settings <file>` to `command`. Cursor
 /// workers get `--trust` so a new worktree does not prompt "Trust this workspace"
 /// (`--trust` is not `--force`; ADR-019). Other clients keep their own interactive
-/// approvals. `None` when the files cannot be written: the caller refuses to spawn
-/// rather than run Claude without the allowlist.
+/// approvals (`web` only changes the Claude settings). `None` when the files cannot be
+/// written: the caller refuses to spawn rather than run Claude without the allowlist.
 pub(crate) fn with_worker_permissions(
     command: &str,
     client: &str,
     host: &str,
     worktree: &Path,
+    web: bool,
 ) -> Option<String> {
     match normalize_client_name(client) {
         "claude" => {}
@@ -278,7 +288,7 @@ pub(crate) fn with_worker_permissions(
     let wt = worktree.canonicalize().ok()?;
     let kit = kit_root().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     let node = node_bin().to_string_lossy().into_owned();
-    let json = worker_settings_json(&branch, &default, &wt.to_string_lossy(), &guard.to_string_lossy(), &kit, &node)?;
+    let json = worker_settings_json(&branch, &default, &wt.to_string_lossy(), &guard.to_string_lossy(), &kit, &node, web)?;
     let file = dir.join(format!("{host}.json"));
     crate::state::write_atomic(&file, json.as_bytes()).ok()?;
     Some(format!(
@@ -955,7 +965,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         slug_session(&name)
     };
     let host = unique_session_name(&session_base);
-    let base_cmd = with_worker_permissions(&base_cmd, &client, &host, &spawn_path)
+    let base_cmd = with_worker_permissions(&base_cmd, &client, &host, &spawn_path, req.web)
         .ok_or_else(|| WorkerError::Other("cannot write worker permission settings".into()))?;
     let prompt_file = write_first_prompt(&host, &prompt);
     let (launch_cmd, paste_after) =
@@ -967,6 +977,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         parent_agent_id: Some(req.caller_id),
         name: Some(name.as_str()),
         launch_flags: flags.as_deref(),
+        web: req.web,
     };
     let outcome = match spawn_tmux_session_ex(
         &host,
@@ -1027,7 +1038,7 @@ mod tests {
 
     #[test]
     fn worker_settings_allow_own_branch_and_deny_default() {
-        let render = |b: &str, d: &str| worker_settings_json(b, d, "/w/t", "/g/guard.mjs", "/k", "/n/node").unwrap();
+        let render = |b: &str, d: &str| worker_settings_json(b, d, "/w/t", "/g/guard.mjs", "/k", "/n/node", false).unwrap();
         let v: Value = serde_json::from_str(&render("worker/r1/x", "dev")).unwrap();
         let has = |key: &str, rule: &str| {
             v["permissions"][key].as_array().unwrap().contains(&json!(rule))
@@ -1050,9 +1061,25 @@ mod tests {
             assert!(!s.contains("__"), "placeholder left for {branch:?}/{default:?}");
             assert!(!s.contains("a'b"), "unsafe branch kept");
         }
-        let s = worker_settings_json("b", "dev", "/w/t", "/g", "", "node").unwrap();
+        let s = worker_settings_json("b", "dev", "/w/t", "/g", "", "node", false).unwrap();
         assert!(s.contains("'/w/t' '' || exit 2"), "no kit: the guard gets an empty kit root: {s}");
-        assert!(worker_settings_json("b", "dev", "/w/(t)", "/g", "", "node").is_none(), "unsafe path refused");    }
+        assert!(worker_settings_json("b", "dev", "/w/(t)", "/g", "", "node", false).is_none(), "unsafe path refused");
+    }
+
+    #[test]
+    fn worker_settings_add_web_tools_only_with_web() {
+        let allow = |web| {
+            let s = worker_settings_json("worker/r1/x", "dev", "/w/t", "/g", "", "node", web).unwrap();
+            let v: Value = serde_json::from_str(&s).unwrap();
+            v["permissions"]["allow"].as_array().unwrap().clone()
+        };
+        let off = allow(false);
+        assert!(!off.contains(&json!("WebSearch")) && !off.contains(&json!("WebFetch")), "web is opt-in");
+        let on = allow(true);
+        assert!(on.contains(&json!("WebSearch")) && on.contains(&json!("WebFetch")));
+        assert!(on.contains(&json!("Bash(git push *)")), "--web keeps the rest of the allowlist");
+        assert_eq!(on.len(), off.len() + 2, "--web adds only the two web tools");
+    }
 
     #[test]
     fn here_refusal_follows_the_repo_default_branch() {
@@ -1064,18 +1091,19 @@ mod tests {
 
     #[test]
     fn cursor_workers_get_workspace_trust() {
-        let cmd = with_worker_permissions("cursor-agent", "cursor", "c-x", Path::new("/nonexistent"));
-        assert_eq!(cmd.as_deref(), Some("cursor-agent --trust"));
+        let cmd = with_worker_permissions("cursor-agent", "cursor", "c-x", Path::new("/nonexistent"), true);
+        assert_eq!(cmd.as_deref(), Some("cursor-agent --trust"), "--web changes nothing for cursor");
         let resume = with_worker_permissions(
             "cursor-agent --resume=c1",
             "agent",
             "c-x",
             Path::new("/nonexistent"),
+            false,
         );
         assert_eq!(resume.as_deref(), Some("cursor-agent --resume=c1 --trust"));
-        let other = with_worker_permissions("opencode", "opencode", "c-x", Path::new("/nonexistent"));
+        let other = with_worker_permissions("opencode", "opencode", "c-x", Path::new("/nonexistent"), false);
         assert_eq!(other.as_deref(), Some("opencode"));
-        let agy = with_worker_permissions("agy", "agy", "c-x", Path::new("/nonexistent"));
+        let agy = with_worker_permissions("agy", "agy", "c-x", Path::new("/nonexistent"), false);
         assert_eq!(agy.as_deref(), Some("agy"));
     }
 
@@ -1341,6 +1369,7 @@ mod tests {
             max_workers: 0,
             min_free_gib: 0,
             launch: None,
+            web: false,
         });
         std::env::remove_var("TMUX_TMPDIR");
         std::env::remove_var("CDAMUX_HOME");
@@ -1377,6 +1406,7 @@ mod tests {
             max_workers: 0,
             min_free_gib: 0,
             launch: None,
+            web: false,
         });
         std::env::remove_var("TMUX_TMPDIR");
         std::env::remove_var("CDAMUX_HOME");

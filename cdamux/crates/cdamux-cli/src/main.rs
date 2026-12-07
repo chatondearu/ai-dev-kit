@@ -367,6 +367,10 @@ enum WorkerCommands {
         /// Target repo: existing directory (git toplevel) or discovered project name.
         #[arg(long)]
         repo: Option<String>,
+        /// Claude workers: also allow WebSearch and WebFetch (research / study workers
+        /// only; ADR-019 amendment 2026-12-07). Other clients: no effect.
+        #[arg(long)]
+        web: bool,
         #[command(flatten)]
         launch: LaunchArgs,
     },
@@ -764,6 +768,7 @@ fn main() -> ExitCode {
                 prompt_file,
                 here,
                 repo,
+                web,
                 launch,
             } => cmd_worker_spawn(
                 &name,
@@ -771,6 +776,7 @@ fn main() -> ExitCode {
                 prompt_file.as_deref(),
                 here,
                 repo.as_deref(),
+                web,
                 launch.launch(),
             ),
             WorkerCommands::Ls { all } => cmd_worker_ls(all),
@@ -998,6 +1004,7 @@ fn cmd_worker_spawn(
     prompt_file: Option<&std::path::Path>,
     here: bool,
     repo: Option<&str>,
+    web: bool,
     launch: Option<cdamux_core::Launch<'_>>,
 ) -> ExitCode {
     let caller_id = match resolve_caller_agent_id("worker") {
@@ -1035,6 +1042,7 @@ fn cmd_worker_spawn(
         max_workers: cfg.orchestrator.max_workers,
         min_free_gib: cfg.worktrees.min_free_gib,
         launch,
+        web,
     };
     match spawn_worker(req) {
         Ok(r) => {
@@ -1045,12 +1053,13 @@ fn cmd_worker_spawn(
                 .map(|b| format!(" base={}@{}", b.rev, b.commit))
                 .unwrap_or_default();
             println!(
-                "spawned worker '{}' id={} host={} run={} path={}{base} home={}{}",
+                "spawned worker '{}' id={} host={} run={} path={}{base}{} home={}{}",
                 r.name,
                 r.agent_id,
                 r.host,
                 r.run,
                 r.path.display(),
+                if web { " web=on" } else { "" },
                 home_display(),
                 r.outcome.note()
             );
@@ -2941,6 +2950,16 @@ mod tests {
         assert!(Cli::try_parse_from(["cdamux", "restore"]).is_err());
         assert!(Cli::try_parse_from(["cdamux", "restore", "c-a", "--all"]).is_err());
         assert!(Cli::try_parse_from(["cdamux", "restore", "--all", "--last-orch"]).is_err());
+    }
+
+    #[test]
+    fn worker_spawn_web_is_opt_in() {
+        let web = |args: &[&str]| match Cli::try_parse_from(args).unwrap().command {
+            Some(Commands::Worker { command: WorkerCommands::Spawn { web, .. } }) => web,
+            _ => panic!("not worker spawn"),
+        };
+        assert!(!web(&["cdamux", "worker", "spawn", "w1"]));
+        assert!(web(&["cdamux", "worker", "spawn", "w1", "--web", "--tier", "small"]));
     }
 
     #[test]

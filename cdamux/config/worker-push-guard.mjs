@@ -10,7 +10,8 @@
 //   no push-redirecting git state (pushStateReason, fail closed).
 // Repo tooling with a shell, node or a command runner in it (`bash|sh|./|scripts/<file>`,
 // `node <file>`, `mise exec --` / `nix develop [.#<attr>] -c` + cargo, make, just, npm|pnpm run …)
-// follows the same plain-line rule, files inside the worktree; read-only kit scripts run
+// follows the same plain-line rule, files inside the worktree (`mise ls-remote|registry|install`
+// only in their listed forms); read-only kit scripts run
 // only in their listed forms, flake maintenance (`nix flake update|lock|check`,
 // `nix build|eval .#<attr>`) only in its listed forms from the worktree. Git with $,
 // backticks, globs, xargs or eval, git alias / config-env / include, `gh` outside its
@@ -184,6 +185,24 @@ function nixReason(w, cwd) {
   return ok ? null : NIX_FORM;
 }
 
+// mise outside `exec --`: read-only registry queries anywhere, and `mise install` from the
+// worktree (the tools its mise.toml pins, or named registry tools, into mise's own data
+// dir). Words are plain tool names / versions: no flag, backend (`npm:`, `ubi:`) or path.
+const MISE_FORM = 'mise ls-remote <tool> [<prefix>] | mise registry [<tool>] | '
+  + 'mise install [<tool>[@<version>] …] (from the worktree), one plain line';
+const MISE_WORD = /^[A-Za-z0-9][\w.@+-]*$/;
+function miseReason([sub = '', ...a], cwd) {
+  if (!a.every((x) => MISE_WORD.test(x))) return MISE_FORM;
+  if (sub === 'ls-remote') return a.length >= 1 && a.length <= 2 ? null : MISE_FORM;
+  if (sub === 'registry') return a.length <= 1 ? null : MISE_FORM;
+  if (sub !== 'install') return MISE_FORM;
+  try {
+    return inRoot(realpathSync(cwd)) ? null : `${MISE_FORM} (cwd outside the worktree)`;
+  } catch {
+    return MISE_FORM;
+  }
+}
+
 // npm / pnpm subcommands a worker may run (no exec/dlx: they run any package).
 const NPM_SUBS = {
   npm: ['run', 'test', 'ci', 'install'],
@@ -198,6 +217,7 @@ function toolReason(w, cwd, wrapped = false) {
   if (!wrapped && cmd === 'mise' && args[0] === 'exec' && args[1] === '--') {
     return toolReason(args.slice(2), cwd, true);
   }
+  if (!wrapped && cmd === 'mise') return miseReason(args, cwd);
   const c = NIX_ATTR.test(args[1] ?? '') ? 2 : 1; // index of -c after an optional .#<attr>
   const nixDevelop = cmd === 'nix' && args[0] === 'develop' && ['-c', '--command'].includes(args[c]);
   if (!wrapped && nixDevelop) {

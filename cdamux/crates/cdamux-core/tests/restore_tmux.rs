@@ -212,6 +212,7 @@ fn restore_orch_restores_workers_with_resume_and_parent() {
             parent_agent_id: Some(orch_id.as_str()),
             name: Some("w1"),
             launch_flags: None,
+            web: false,
         },
     )
     .expect("spawn worker");

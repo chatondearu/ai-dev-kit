@@ -192,7 +192,7 @@ irreversible step is an ask`. Research only: say "change nothing in the repo"
 and give a report path.
 
 ```bash
-cdamux worker spawn <name> --prompt-file spec.md [--agent X] [--tier small|medium|large] [--here] [--repo <path|project>]
+cdamux worker spawn <name> --prompt-file spec.md [--agent X] [--tier small|medium|large] [--here] [--repo <path|project>] [--web]
 cdamux worker ls [--all]    # live workers only: session, status, path; --all adds dormant (session gone)
 cdamux worker peek <name> [--lines N]
 cdamux worker kill <name> [--subtree]
@@ -204,6 +204,9 @@ client: `small` for mechanical work (rebase and push, board sync, closing
 issues), `medium` for a writer, `large` for a reviewer, research or a live
 operation. No flag = the configured default. `--model <id>` only on the
 maintainer's explicit GO. Restore keeps the choice.
+
+`--web` (Claude workers) allows WebSearch / WebFetch: use it only for research or
+study workers whose spec needs the web (ADR-019 amendment 2026-12-07).
 
 Default spawn creates a worktree + branch from a freshly fetched `origin/<default>`
 (output `base=<rev>@<commit>`); a `warning:` line means the fetch failed and the

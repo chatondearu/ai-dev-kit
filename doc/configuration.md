@@ -195,7 +195,11 @@ optionally behind `mise exec --` / `nix develop [.#<attr>] -c`, syntax checks (`
 checkout `install.sh` linked, and flake maintenance in the worktree (`nix flake update
 <input>`, `nix flake lock --update-input <input>`, `nix flake check`, `nix build .#<attr>
 [--no-link] [-L] [--dry-run]`, `nix eval .#<attr> [--raw|--json]`; no `nix run|shell|
-profile|copy`, `darwin-rebuild`, `nixos-rebuild`). Reads and reports typed as literal
+profile|copy`, `darwin-rebuild`, `nixos-rebuild`), `mise ls-remote <tool>`, `mise registry
+[<tool>]` and `mise install [<tool>[@<version>] …]` from the worktree, and read-only `git
+log|diff|show|ls-tree|hash-object` (no `-w`). No web tool by default: `cdamux worker spawn
+--web` adds `WebSearch` and `WebFetch` for that Claude worker only (research workers;
+other clients unchanged; ADR-019 amendment 2026-12-07). Reads and reports typed as literal
 words (no `$`, redirect or substitution; `;` `&&` `||` `|` allowed) — `grep`, `rg`, `cat`,
 `head`, `tail`, `wc`, `ls`, `find`, `jq`, `sed -n Np`, read/stage `git` subcommands, `gh pr
 create|view|checks|diff|list`, `cdamux msg` — are judged by their command, not by words

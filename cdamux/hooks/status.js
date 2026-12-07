@@ -25,7 +25,6 @@
 // (`turn` stays running when a followup is queued; ended when the turn ends).
 // Print-mode (`cursor-agent -p`) may omit beforeSubmitPrompt — pre-exec still marks
 // running when tools fire. postToolUse lifts idle → working and `turn` to `running`.
-const crypto = require('crypto');
 const fs = require('fs');
 const {
   setAgentState,
@@ -44,7 +43,7 @@ const {
   takeStopBlock,
   turnKind,
   digestLine,
-  kickTick,
+  logToolCall,
 } = require('./ledger');
 
 const MAP = {
@@ -94,20 +93,6 @@ function liftIdle() {
   setAgentState(process.env, status, turn);
 }
 
-// One `tool` line per worker tool call: name plus a hash of the input, never the input
-// itself. The stuck detector (cdamux `state tick`, ADR-023 guard 6b) counts identical
-// consecutive ones; the kick makes it run while a looping worker is the only one active.
-function logToolCall(input) {
-  const id = resolveAgentId(process.env);
-  if (!input.tool_name || readAgentField(process.env, id, 'role') !== 'worker') return;
-  const sig = crypto.createHash('sha1')
-    .update(`${input.tool_name}\0${JSON.stringify(input.tool_input ?? null)}`)
-    .digest('hex')
-    .slice(0, 12);
-  hookLog(process.env, id, 'tool', { tool: String(input.tool_name).slice(0, 64), sig });
-  kickTick(process.env);
-}
-
 function main() {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
   event = input.hook_event_name || input.hookEventName || input.event || '';
@@ -120,12 +105,12 @@ function main() {
     return;
   }
   if (event === 'PreToolUse') {
-    logToolCall(input);
+    logToolCall(process.env, input.tool_name, input.tool_input);
     return;
   }
   let status = MAP[event];
   if (event === 'postToolUse' || event === 'postToolUseFailure' || CURSOR_PERM.test(event)) {
-    if (event === 'postToolUse') logToolCall(input);
+    if (event === 'postToolUse') logToolCall(process.env, input.tool_name, input.tool_input);
     liftIdle();
     writeNoop(event);
     return;

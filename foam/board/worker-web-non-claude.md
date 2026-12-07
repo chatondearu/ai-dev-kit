@@ -1,0 +1,35 @@
+---
+title: "fix(cdamux): --web means the same for every worker client"
+status: backlog
+priority: P1
+updated: 2026-12-07
+---
+
+## Goal
+
+`worker spawn --web` (#491, ADR-019 amendment 2026-12-07) either controls web access for
+every client or is refused where it cannot.
+
+## Evidence
+
+- `worker.rs` `worker_settings_json`: `web` only adds `WebSearch` / `WebFetch` to the
+  Claude allowlist. For cursor / opencode / codex / antigravity `--web` is accepted,
+  recorded `web: true`, prints `web=on`, and changes nothing — and those clients have
+  web tools on by default (Codex `web_search = "cached"` by default; agy `search_web` /
+  `read_url`; Cursor `WebFetch`; opencode `webfetch`). So "no `--web`" does not mean
+  "no web" outside Claude.
+- Matrix: `cdamux/docs/client-parity.md` § Worker boundary.
+
+## Options
+
+1. Refuse `--web` for non-Claude clients and print that their web access follows the
+   user's own config (honest, tiny).
+2. Map it: Codex `-c web_search="disabled"` unless `--web`; Cursor `permissions.deny`
+   `WebFetch(*)`; agy `permissions.deny` `read_url(*)` + `PreToolUse` deny on
+   `search_web`; opencode `permission.webfetch = deny`. Depends on
+   `worker-boundary-non-claude` option 2.
+
+## Acceptance
+
+- [ ] Owner picks an option
+- [ ] `web=on/off` printed at spawn matches what the worker can actually do

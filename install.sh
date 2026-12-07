@@ -210,7 +210,7 @@ wire_antigravity_hooks() {
 # cdamux adapters (opt-in): sub-agent ledger + restore-registry session id (ADR-009).
 # Delegated to cdamux/hooks/cdamux-hooks (shared with the Nix package); it strips
 # only entries under /cdamux/hooks/, so the cdamux SessionStart entry sits next to kiss.
-cdamux_hooks() { # $1=wire|unwire  $2=claude|cursor|opencode|antigravity
+cdamux_hooks() { # $1=wire|unwire  $2=claude|cursor|opencode|antigravity|codex
   if [ "$DRY" = 1 ]; then log "DRY  cdamux-hooks $1 $2"; return 0; fi
   CLAUDE_CONFIG_DIR="$CLAUDE_HOME" CURSOR_HOME="$CURSOR_HOME" XDG_CONFIG_HOME="$XDG" \
     GEMINI_HOME="$GEMINI_HOME" \
@@ -395,8 +395,10 @@ main() {
 
   # cdamux sub-agent ledger adapters: opt-in with --cdamux-hooks, always removed by --uninstall
   if [ "$HOOKS" = 1 ]; then
-    for tool in claude cursor opencode antigravity; do
-      is_enabled "$tool" || continue
+    for tool in claude cursor opencode antigravity codex; do
+      # codex has no skills target here yet: its config dir alone enables its cdamux hooks.
+      if [ "$tool" = codex ]; then [ -d "${CODEX_HOME:-$HOME/.codex}" ] || continue
+      else is_enabled "$tool" || continue; fi
       if [ "$UNINSTALL" = 1 ]; then cdamux_hooks unwire "$tool"
       elif [ "$CDAMUX_HOOKS" = 1 ]; then log "# cdamux hooks → $tool"; cdamux_hooks wire "$tool"; fi
     done

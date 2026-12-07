@@ -144,6 +144,9 @@ worker reaching `done` / `blocked` / `error`, and one at run end with `ref` to
 `.orch/integrator-report.md` (at-most-once markers under `.orch/run/`; no-op
 without the binary or parent id).
 
+What each client supports (hooks, delivery, worker boundary, spawn / restore, kit
+install) and the known gaps: [client-parity.md](client-parity.md).
+
 ### Inbox messages (ADR-011 §4)
 
 `cdamux msg send --to <id|host|name> --kind report|ask|done|error|relay|answer [--ref path] "text"`

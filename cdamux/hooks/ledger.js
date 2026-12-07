@@ -1,6 +1,7 @@
 // cdamux — shared writers for every CLI adapter: the sub-agent ledger (schema:
 // cdamux/docs/subagents.md) and the agent session id in the restore registry
 // (ADR-009). Local files only; callers wrap them in fail-open try/catch.
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -240,6 +241,21 @@ function kickTick(env) {
   }
 }
 
+/// One `tool` line per worker tool call: name plus a hash of the input, never the input
+/// itself. The stuck detector (cdamux `state tick`, ADR-023 guard 6b) counts identical
+/// consecutive ones; the kick makes it run while a looping worker is the only one active.
+/// Every client's pre/post-tool hook feeds it (docs/client-parity.md).
+function logToolCall(env, tool, input) {
+  const id = resolveAgentId(env);
+  if (!tool || readAgentField(env, id, 'role') !== 'worker') return;
+  const sig = crypto.createHash('sha1')
+    .update(`${tool}\0${JSON.stringify(input ?? null)}`)
+    .digest('hex')
+    .slice(0, 12);
+  hookLog(env, id, 'tool', { tool: String(tool).slice(0, 64), sig });
+  kickTick(env);
+}
+
 /// One `state append` with `status` (when stickiness allows it) and `turn` (`running` /
 /// `ended` / `exited`, never sticky: msg wake reads it to know a pane is safe to type
 /// into, ADR-018). `--sticky` re-checks stickiness under the record lock (it drops only
@@ -437,6 +453,7 @@ module.exports = {
   inboxDue,
   isTopLevelHook,
   kickTick,
+  logToolCall,
   readAgentField,
   takeStopBlock,
   setAgentState,

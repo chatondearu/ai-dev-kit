@@ -142,8 +142,12 @@ wire_codex() {
     | .hooks.UserPromptSubmit = (strip("UserPromptSubmit") + [{hooks:[{type:"command", command:$st, timeout:5}]}])
     | .hooks.Stop = (strip("Stop") + [{hooks:[{type:"command", command:$st, timeout:5}]}])
     | .hooks.PermissionRequest = (strip("PermissionRequest") + [{hooks:[{type:"command", command:$st, timeout:5}]}])
-  ' --arg m "$MATCH" --arg ss "$(cmd session-start.js)" --arg st "$(cmd status.js)" || return 0
-  log "hook $f (cdamux: SessionStart/End + status)"
+    | .hooks.PreToolUse = (strip("PreToolUse") + [{hooks:[{type:"command", command:$pt, timeout:5}]}])
+  ' --arg m "$MATCH" --arg ss "$(cmd session-start.js)" --arg st "$(cmd status.js)" \
+    --arg pt "[ -z \"\$CDAMUX_AGENT_ID\" ] || $(cmd status.js)" || return 0
+  # PreToolUse: stuck detector feed, same shell test as Claude. Codex asks to trust a new or
+  # changed hook in /hooks before it runs (docs/client-parity.md).
+  log "hook $f (cdamux: SessionStart/End + status + PreToolUse)"
 }
 
 unwire_file() { # strip cdamux entries (both hook-file shapes), drop now-empty events

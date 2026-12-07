@@ -1,0 +1,115 @@
+# Client parity — cdamux and the kit per agent CLI
+
+What each supported client gets from cdamux and the kit, with the code that implements
+it and the client mechanism used. Audit of 2026-12-07 (owner: "no functional gap between
+the CLIs"). Clients: `claude` (Claude Code), `cursor` (`cursor-agent`), `opencode`,
+`codex` (OpenAI Codex CLI), `antigravity` (`agy`). Product names:
+`crates/cdamux-core/src/client_name.rs`.
+
+Legend: **yes** supported · **partial** works with a documented limit · **no** missing ·
+n/a the client has no such mechanism.
+
+Client mechanisms checked against the official docs on 2026-12-07: Codex
+`learn.chatgpt.com/docs/hooks.md`, Antigravity `antigravity.google/docs/hooks.md` and
+`/permissions.md`, opencode v1 plugin docs (repo `docs/v1/content/plugins.mdx`; the live
+site documents v2). cursor.com docs now redirect to docs.grok.com: the Cursor rows rest
+on the payloads seen live (#445) more than on docs.
+
+## Hooks (`cdamux/hooks/`, wired by `cdamux-hooks wire`)
+
+| Feature | claude | cursor | opencode | codex | antigravity |
+| ------- | ------ | ------ | -------- | ----- | ----------- |
+| Session start: id capture (ADR-009) + idle | yes `SessionStart` → `session-start.js` | yes `sessionStart` | yes plugin `session.created` (main session) | yes `SessionStart` (`session_id`) | yes `SessionStart` (`conversationId`) |
+| Prompt submit → working / `turn: running` | yes `UserPromptSubmit` | partial `beforeSubmitPrompt` (print mode may skip it; pre-exec hooks also mark running) | partial plugin `session.status` busy → working, no `turn` | yes `UserPromptSubmit` | yes `PreInvocation` |
+| Turn end → idle / `turn: ended` | yes `Stop` | yes `stop` | partial `session.idle` → idle, no `turn` | yes `Stop` | yes `Stop` (+ `PostInvocation` idle) |
+| Session end → `turn: exited` | yes `SessionEnd` | yes `sessionEnd` | no (`session.deleted` only ends children) | yes `SessionEnd` (client caps its timeout at 3 s) | n/a (no end event) |
+| Permission prompt → `needs_input` | yes `PermissionRequest`, `Notification` permission_prompt | n/a (no permission hook; pane heuristic) | no | yes `PermissionRequest` | no |
+| Pre-tool hook → stuck detector `tool` line (ADR-023 6b) | yes `PreToolUse` | yes `postToolUse` | **yes (this change)** plugin `tool.execute.before` | **yes (this change)** `PreToolUse` | no — see card `agy-stuck-feed` |
+| Sub-agent ledger (`docs/subagents.md`) | yes `SubagentStart/Stop` → `claude-subagent.js` | yes `subagentStart/Stop` → `cursor-subagent.js` | yes child sessions in `opencode-subagent.js` | no (client has `SubagentStart/Stop`) | n/a |
+
+Code: `cdamux-hooks` `wire_claude` (:61), `wire_cursor` (:84), `wire_antigravity` (:108),
+`wire_codex` (:134), opencode plugin link (`OC_PLUGIN`); event map `status.js` `MAP`
+(:49); tool line `ledger.js` `logToolCall` (shared by `status.js` :108/:113 and
+`opencode-subagent.js`).
+
+Both Claude and Codex `PreToolUse` run behind a shell test (`[ -z "$CDAMUX_AGENT_ID" ] ||
+…`): no node process per tool call of a session cdamux did not spawn. Codex asks the user
+to trust a new or changed hook in `/hooks` before it runs (hash-bound), so after
+`cdamux-hooks wire codex` the operator approves the hooks once in Codex.
+
+## Delivery (inbox, wake, say)
+
+| Feature | claude | cursor | opencode | codex | antigravity |
+| ------- | ------ | ------ | -------- | ----- | ----------- |
+| Wake line typed only at rest (`msg.rs` `wake_plan`, ADR-018) | yes (`turn` reliable) | yes (`turn` written) | partial (no `turn`: status + pane quiet) | yes (`turn` written) | yes (`turn` written) |
+| Presence hold (#493) | yes (per pane, client-agnostic) | yes | yes | yes | yes |
+| Turn-end hand-over of bodies (Stop block) | yes `decision: block` | partial `followup_message` digest, agent runs `msg read --ack` | no | partial digest as `additionalContext` on `Stop` (unverified for Codex `Stop`) | no |
+| Prompt-submit injection | yes bodies (worker / wake turn), digest line otherwise | no (Cursor cannot inject on `beforeSubmitPrompt`) | no | partial unacked digest | no |
+| Orchestrator `turn_kind` gating (#494, ADR-023 rules 2–3) | yes | n/a (Claude-only by design) | n/a | n/a | n/a |
+| `say` drain at turn end (`docs/say.md`) | yes `Stop` | partial `stop` (not while a followup runs) | **yes (this change)** `session.idle` | yes `Stop` | yes `Stop` |
+| Events feed reply of an orchestrator (`recordReply` → `cdamux events reply`) | yes | yes | no | yes (Claude-shaped `Stop`) | partial (`Stop` payload is camelCase: `transcriptPath` not read) |
+
+Gaps: card `inbox-handover-non-claude`.
+
+## Worker boundary (ADR-019), launch flags
+
+| Feature | claude | cursor | opencode | codex | antigravity |
+| ------- | ------ | ------ | -------- | ----- | ----------- |
+| Allowlist rendered per worker | yes `--permission-mode dontAsk --settings <host>.json` (`worker.rs` `with_worker_permissions` :270) | no: `--trust` only; the user's `~/.cursor/cli-config.json` applies | no | no | no |
+| Push guard (own branch only) | yes `PreToolUse` guard in the rendered settings | no | no | no | no |
+| `--web` | yes adds `WebSearch` / `WebFetch` to `allow` | accepted, no effect | accepted, no effect | accepted, no effect | accepted, no effect |
+| `--tier` / `--model` (`tiers.rs` :46) | yes `--model` (+ effort) | yes `--model` | yes `-m` (rows unverified) | yes `-m` (rows unverified) | yes effort only (unverified) |
+| Restore keeps the boundary (`restore.rs` `guarded` :190) | yes | yes `--trust` | n/a | n/a | n/a |
+
+Security gaps, not changed here: cards `worker-boundary-non-claude` (P1) and
+`worker-web-non-claude` (P1). orch.sh mirrors the same split (`lib/agents.sh`: Claude
+`--settings`, Cursor global config, `codex exec --sandbox workspace-write`, opencode and
+agy unconfined).
+
+## Spawn, restore, Fleet
+
+| Feature | claude | cursor | opencode | codex | antigravity |
+| ------- | ------ | ------ | -------- | ----- | ----------- |
+| `[agents.<id>]` slot (`lib.rs` `AgentsConfig` :538, `spawn.rs` `agent_entry` :42) | yes | yes | yes | **no** | yes |
+| First prompt on the command line (`worker.rs` `with_first_prompt` :147) | positional | positional | `--prompt` | positional (unreachable: no slot) | `-i` |
+| Resume command (`restore.rs` `resume_command` :77) | `--resume {id}` (+ pre-assigned `--session-id`) | `--resume={id}` | `--session {id}` | no | `--conversation {id}` |
+| Fleet Settings agent row (#498, `settings_form.rs` :224) | yes | yes | yes | no | yes |
+| `cdamux doctor` PATH verdict (`main.rs` :1964) | yes | yes | yes | no | yes |
+
+`worker spawn --agent codex` fails with "unknown agent" today, though the hooks, tiers and
+first-prompt code handle codex. Card `cdamux-agent-codex` (blocked by the boundary card:
+a spawnable codex worker would run without a guard).
+
+## Kit (install, rules, skills)
+
+| Feature | claude | cursor | opencode | codex | antigravity |
+| ------- | ------ | ------ | -------- | ----- | ----------- |
+| Skills linked by `install.sh` (`skill_dir_for`) | `~/.claude/skills` | `~/.cursor/skills` | `~/.config/opencode/skills` | no (`~/.agents/skills` is opt-in, not wired for codex) | `~/.gemini/config/skills` |
+| Skills via Nix (`flake.nix` `aiDevKit.tools` enum) | yes | yes | yes | no | yes |
+| Global rules (`rules/*.md`) | yes `CLAUDE.md` assembled + linked | partial manual paste | no | no | no |
+| kiss hooks (`install.sh --hooks`) | yes `SessionStart`, `SubagentStart`, `UserPromptSubmit` | yes `sessionStart`, `beforeSubmitPrompt` | yes `kiss.mjs` plugin (v1 API) | no | yes named hook `kiss` |
+| `install.sh --cdamux-hooks` | yes | yes | yes | **yes (this change**: was skipped though the header named it) | yes |
+| Nix `cdamux-hooks` activation | yes (`claudeConfigDir` passed) | yes | yes | yes, default `~/.codex` only (no `CODEX_HOME`) | yes, default `~/.gemini` only |
+
+Skills that need Claude-only features without a fallback: `cda-where` and
+`cda-hyperfocus` (read `~/.claude/projects` transcripts); `cda-architecture`,
+`cda-standards`, `cda-grill`, `cda-explore`, `cda-codebase`, `cda-retro` (sub-agents /
+Skill tool). With a fallback: `cda-review`, `cda-floorplan`, `cda-orchestrator`,
+`cda-body-double`. Card `kit-codex-first-class`.
+
+opencode v2 (2.4.x) replaced the plugin API (`Plugin.define`, `ctx.tool.hook`) and the
+permission format; `opencode-subagent.js` and `kiss.mjs` are v1-shaped. Card
+`opencode-v2-plugin`.
+
+## Cards from this audit
+
+| Card | Priority | Kind |
+| ---- | -------- | ---- |
+| [[foam/board/worker-boundary-non-claude]] | P1 | security |
+| [[foam/board/worker-web-non-claude]] | P1 | security |
+| [[foam/board/cdamux-agent-codex]] | P2 | feature |
+| [[foam/board/inbox-handover-non-claude]] | P2 | feature |
+| [[foam/board/agy-stuck-feed]] | P2 | feature |
+| [[foam/board/codex-subagent-ledger]] | P3 | feature |
+| [[foam/board/opencode-v2-plugin]] | P2 | compat |
+| [[foam/board/kit-codex-first-class]] | P2 | kit |

@@ -46,7 +46,9 @@ pt="$(jq -r '.hooks.PreToolUse[-1].hooks[0].command' "$S")"
 printf '{}' | env -u CDAMUX_AGENT_ID PATH=/nonexistent /bin/sh -c "$pt" || fail "PreToolUse must exit 0 without node outside cdamux"
 [ "$(n "$C" "$STABLE/" "$cursor_cmds")" = 12 ] || fail "cursor: expected 12 cdamux entries on the stable path"
 CX="$CODEX_HOME/hooks.json"
-[ "$(n "$CX" "$STABLE/" "$claude_cmds")" = 5 ] || fail "codex: expected 5 cdamux entries on the stable path"
+[ "$(n "$CX" "$STABLE/" "$claude_cmds")" = 6 ] || fail "codex: expected 6 cdamux entries on the stable path (incl. PreToolUse)"
+cpt="$(jq -r '.hooks.PreToolUse[-1].hooks[0].command' "$CX")"
+printf '{}' | env -u CDAMUX_AGENT_ID PATH=/nonexistent /bin/sh -c "$cpt" || fail "codex PreToolUse must exit 0 without node outside cdamux"
 [ "$(n "$S" "$tmp/store" "$claude_cmds")" = 0 ] && [ "$(n "$C" "$tmp/store" "$cursor_cmds")" = 0 ] || fail "store path written into settings"
 [ "$(n "$S" cda-kiss "$claude_cmds")" = 1 ] && [ "$(n "$C" cda-kiss "$cursor_cmds")" = 1 ] || fail "kiss entry changed"
 [ "$(n "$S" "echo mine" "$claude_cmds")" = 1 ] && [ "$(n "$C" "echo mine" "$cursor_cmds")" = 1 ] || fail "foreign entry lost"
@@ -63,6 +65,8 @@ rm -rf "$CURSOR_HOME"; wire wire; [ ! -e "$CURSOR_HOME" ] || fail "cursor config
 wire unwire
 [ "$(n "$S" /cdamux/hooks/ "$claude_cmds")" = 0 ] && [ "$(n "$C" /cdamux/hooks/ "$cursor_cmds")" = 0 ] || fail "cdamux entries left after unwire"
 jq -e '.hooks.SubagentStart == null and .hooks.SubagentStop == null' "$S" >/dev/null || fail "empty events left"
+[ "$(n "$CX" /cdamux/hooks/ "$claude_cmds")" = 0 ] && jq -e '.hooks.PreToolUse == null' "$CX" >/dev/null \
+  || fail "codex cdamux entries left after unwire"
 [ "$(n "$S" cda-kiss "$claude_cmds")" = 1 ] && [ "$(n "$C" "echo mine" "$cursor_cmds")" = 1 ] || fail "unwire touched kiss/foreign"
 [ ! -L "$OCL" ] || fail "opencode plugin link left after unwire"
 

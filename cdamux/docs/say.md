@@ -69,8 +69,8 @@ presence starts the same retry. Fail-open like the other hook steps.
 | Client | Queued prompts delivered at turn end |
 | ------ | ------------------------------------ |
 | Claude Code | Yes: `Stop` hook. |
-| Cursor, Codex | Best effort: the same adapter on `stop`; a Cursor `stop` that queues a followup keeps the turn running and does not drain. |
-| opencode | **Not yet**: its plugin does not call the drain. A prompt queued for an opencode orchestrator stays queued until a later `say` finds it idle. |
+| Cursor, Codex, Antigravity | Best effort: the same adapter on `stop` / `Stop`; a Cursor `stop` that queues a followup keeps the turn running and does not drain. |
+| opencode | Yes: its plugin drains when the main session reports `session.idle` (not on `session.error`). |
 
 A prompt is popped only after a successful paste: a drain killed mid-way may paste it
 twice, never lose it.

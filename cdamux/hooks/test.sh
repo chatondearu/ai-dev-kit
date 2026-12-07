@@ -396,6 +396,13 @@ run_status '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"co
 grep -q 'secret-arg' "$HL" && fail "hook log must never hold tool input"
 run_status '{"hook_event_name":"postToolUse","tool_name":"Shell","tool_input":{"command":"ls"}}' >/dev/null
 [ "$(tools)" = $((n0 + 4)) ] || fail "cursor postToolUse of a worker must log a tool line"
+# Codex PreToolUse has Claude's payload (tool_name / tool_input); no-op = empty stdout.
+printf '{"id":"a-hook1","client":"codex","role":"worker","status":"working"}\n' > "$AF"
+[ -z "$(run_status '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"t1","tool_input":{"command":"ls"}}')" ] \
+  || fail "codex PreToolUse must print nothing"
+[ "$(tools)" = $((n0 + 5)) ] || fail "codex PreToolUse of a worker must log a tool line"
+printf '{"id":"a-hook1","client":"claude","role":"worker","status":"working"}\n' > "$AF"
+n0=$((n0 + 1))
 printf '{"id":"a-hook1","client":"claude","role":"orchestrator","status":"working"}\n' > "$AF"
 run_status "$pre" >/dev/null
 ( unset CDAMUX_AGENT_ID; run_status "$pre" >/dev/null )
@@ -616,6 +623,38 @@ await event({ event: { type: "session.created", properties: { info: { id: "ses_m
 await event({ event: { type: "session.idle", properties: { sessionID: "ses_main" } } });
 ' "$PWD/opencode-subagent.js" || fail "opencode plugin threw"
 [ "$(jq -r .status "$AF")" = idle ] || fail "opencode idle not written after busy"
+# opencode orchestrator: the main session going idle drains the say queue (like a Stop).
+printf '{"id":"a-hook1","status":"working","role":"orchestrator"}\n' > "$AF"; : > "$CDAMUX_LOG"
+printf '{"id":"m-s2","ts":1,"from":"alice","text":"hi"}\n' > "$SAYQ"
+oc_idle='
+const { CdamuxSubagent } = await import(process.argv[1]);
+const { event } = await CdamuxSubagent();
+await event({ event: { type: "session.created", properties: { info: { id: "ses_main" } } } });
+await event({ event: { type: "session.idle", properties: { sessionID: "ses_main" } } });
+'
+node --input-type=module -e "$oc_idle" "$PWD/opencode-subagent.js" || fail "opencode plugin threw"
+grep -q 'msg drain a-hook1' "$CDAMUX_LOG" || fail "opencode idle did not drain the say queue"
+rm -f "$SAYQ"
+# opencode stuck detector feed: `tool.execute.before` of a worker logs one tool line per call;
+# a nested `opencode run` (tool call) and a session cdamux did not spawn log nothing.
+printf '{"id":"a-hook1","client":"opencode","role":"worker","status":"working"}\n' > "$AF"
+n0="$(tools)"
+oc_tools='
+const { CdamuxSubagent } = await import(process.argv[1]);
+const hooks = await CdamuxSubagent();
+const before = hooks["tool.execute.before"];
+await before({ tool: "bash", sessionID: "ses_main", callID: "c1" }, { args: { command: "gh pr checks 9 secret-arg" } });
+await before({ tool: "bash", sessionID: "ses_main", callID: "c2" }, { args: { command: "gh pr checks 9 secret-arg" } });
+await before({ tool: "read", sessionID: "ses_main", callID: "c3" }, { args: { filePath: "/x" } });
+'
+CHAIN="opencode fish" PANE_PID=90000002 node --input-type=module -e "$oc_tools" "$PWD/opencode-subagent.js" || fail "opencode plugin threw"
+[ "$(tools)" = $((n0 + 3)) ] || fail "opencode worker tool calls must log one tool line each: $(cat "$HL")"
+[ "$(jq -r 'select(.decision=="tool") | .sig' "$HL" | tail -3 | uniq | wc -l | tr -d ' ')" = 2 ] \
+  || fail "opencode: identical calls must share a sig"
+grep -q 'secret-arg' "$HL" && fail "hook log must never hold opencode tool args"
+CHAIN="opencode zsh opencode fish" PANE_PID=90000004 node --input-type=module -e "$oc_tools" "$PWD/opencode-subagent.js" || fail "opencode plugin threw"
+( unset CDAMUX_AGENT_ID; CHAIN="opencode fish" PANE_PID=90000002 node --input-type=module -e "$oc_tools" "$PWD/opencode-subagent.js" ) || fail "opencode plugin threw"
+[ "$(tools)" = $((n0 + 3)) ] || fail "nested opencode or no agent id must not log tool calls"
 
 # A 1s events-reply timeout must retry once (no transcript) and still exit 0.
 # The first reply sleeps; node kills it. Today, with the retry removed, only one call is logged.

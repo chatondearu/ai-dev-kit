@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): presence-aware paste — hold the wake line while a human types (ADR-023 slice 1)"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-07
 ---
@@ -19,16 +19,18 @@ Decision: [[../decisions/ADR-023-owner-presence-aware-delivery|ADR-023]] rule 1
 [[../research/orchestration-v2|orchestration-v2]] § 5 slice 1, § 6.3 F2 / F5.
 Size S (~1 day with tests). Ships alone.
 
+PR: [#493](https://github.com/chatondearu/ai-dev-kit/pull/493)
+
 ## Acceptance
 
-- [ ] `wake_plan` truth table rows for presence: keystroke younger than the
+- [x] `wake_plan` truth table rows for presence: keystroke younger than the
       window → `After(presence)`; older or no client → unchanged plan
-- [ ] F5: `delivery_tmux` with a fake attached client sending keys → no paste
+- [x] F5: `delivery_tmux` with a fake attached client sending keys → no paste
       until 30 s after the last key; a session with no client behaves as today
-- [ ] F2: with continuous keystrokes a due `ask` is never pasted; once
+- [x] F2: with continuous keystrokes a due `ask` is never pasted; once
       keystrokes stop the wake fires within presence + quiet, never later
-- [ ] Same check in `say` (immediate paste) and `drainSay`
-- [ ] `cdamux/docs/architecture.md` and ADR-018 cross-reference ADR-023 rule 1
+- [x] Same check in `say` (immediate paste) and `drainSay`
+- [x] `cdamux/docs/architecture.md` and ADR-018 cross-reference ADR-023 rule 1
 - [ ] `bash scripts/verify.sh` green
 
 ## Notes

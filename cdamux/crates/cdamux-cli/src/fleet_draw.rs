@@ -1,8 +1,6 @@
 //! Drawing code for the fleet dashboard: tabs, tree column, sidecar and overlays.
 
-use crate::app_tabs::{
-    draw_agents, draw_projects, draw_sessions_list, draw_tab_bar, help_for_tab, AppTab,
-};
+use crate::app_tabs::{draw_tab_bar, help_for_tab, AppTab};
 use crate::fleet_tree::TreeRow;
 use crate::board_tab::BOARD_FOOTER;
 use crate::foam_tab::FOAM_FOOTER;
@@ -360,12 +358,6 @@ pub(crate) fn draw_app_screen(
     cfg: &Config,
     settings: &SettingsForm,
     config_path: &str,
-    discovered: &[cdamux_core::Project],
-    projects_scroll: &mut usize,
-    flat_sessions: &[EnrichedSession],
-    sessions_selected: usize,
-    sessions_scroll: &mut usize,
-    agent_lines: &[String],
     waiting_only: bool,
     show_help: bool,
     fleet_tree_rect: &mut Option<ratatui::layout::Rect>,
@@ -380,37 +372,19 @@ pub(crate) fn draw_app_screen(
         ])
         .split(f.area());
 
-    draw_tab_bar(f, root[0], app_tab);
+    let fleet_body = app_tab == AppTab::Fleet && state.graph_view.is_none();
+    let legend = if fleet_body {
+        fleet_legend(cfg.sessions.group_by, waiting_only)
+    } else {
+        Vec::new()
+    };
+    draw_tab_bar(f, root[0], app_tab, legend);
 
     match app_tab {
         AppTab::Fleet if state.graph_view.is_some() => {
             draw_graph_screen(f, root[1], state.orch_graph, state.graph_view.unwrap_or(0));
         }
-        AppTab::Fleet => draw_fleet_body(
-            f,
-            root[1],
-            &state,
-            cfg.sessions.group_by,
-            waiting_only,
-            fleet_tree_rect,
-            sidecar_preview_rect,
-        ),
-        AppTab::Projects => draw_projects(
-            f,
-            root[1],
-            cfg,
-            discovered,
-            projects_scroll,
-            state.status_line,
-        ),
-        AppTab::Sessions => draw_sessions_list(
-            f,
-            root[1],
-            flat_sessions,
-            sessions_scroll,
-            sessions_selected,
-        ),
-        AppTab::Agents => draw_agents(f, root[1], agent_lines),
+        AppTab::Fleet => draw_fleet_body(f, root[1], &state, fleet_tree_rect, sidecar_preview_rect),
         AppTab::Settings => draw_settings(f, root[1], cfg, settings, config_path),
     }
 
@@ -464,23 +438,9 @@ pub(crate) fn draw_help_overlay(f: &mut Frame, area: ratatui::layout::Rect) {
     }
 }
 
-pub(crate) fn draw_fleet_body(
-    f: &mut Frame,
-    area: ratatui::layout::Rect,
-    state: &DrawState<'_>,
-    group_by: GroupBy,
-    waiting_only: bool,
-    tree_rect: &mut Option<ratatui::layout::Rect>,
-    preview_rect: &mut Option<ratatui::layout::Rect>,
-) {
-    let inner = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(2), Constraint::Min(4)])
-        .split(area);
-
-    let mut title_parts = vec![
-        Span::styled("cdamux", Style::default().fg(CLR_ACCENT).add_modifier(Modifier::BOLD)),
-        Span::styled(" — fleet", Style::default().fg(CLR_TEXT)),
+/// State legend shown after the tab chips on the Fleet screen.
+fn fleet_legend(group_by: GroupBy, waiting_only: bool) -> Vec<Span<'static>> {
+    let mut parts = vec![
         Span::styled("  ○ idle ", Style::default().fg(CLR_IDLE)),
         Span::styled("● working ", Style::default().fg(CLR_OK)),
         Span::styled("◆ needs ", Style::default().fg(CLR_WARN)),
@@ -488,16 +448,30 @@ pub(crate) fn draw_fleet_body(
         Span::styled("✓ done", Style::default().fg(node_state_color(NodeState::Done))),
     ];
     if waiting_only {
-        title_parts.push(Span::styled("  [waiting]", Style::default().fg(CLR_WARN)));
+        parts.push(Span::styled("  [waiting]", Style::default().fg(CLR_WARN)));
     }
     if group_by != GroupBy::Project {
-        title_parts.push(Span::styled(
+        parts.push(Span::styled(
             format!("  group:{:?}", group_by),
             Style::default().fg(CLR_PROJECT),
         ));
     }
-    let title = Paragraph::new(Line::from(title_parts)).block(Block::default().borders(Borders::BOTTOM));
-    f.render_widget(title, inner[0]);
+    parts
+}
+
+pub(crate) fn draw_fleet_body(
+    f: &mut Frame,
+    area: ratatui::layout::Rect,
+    state: &DrawState<'_>,
+    tree_rect: &mut Option<ratatui::layout::Rect>,
+    preview_rect: &mut Option<ratatui::layout::Rect>,
+) {
+    // Rule under the tab row; the legend lives on the tab row itself.
+    let inner = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(1), Constraint::Min(4)])
+        .split(area);
+    f.render_widget(Block::default().borders(Borders::BOTTOM), inner[0]);
 
     let stacked = area.width < STACK_BELOW_COLS;
     let columns = if stacked {

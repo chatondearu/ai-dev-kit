@@ -1,6 +1,6 @@
 //! Full-screen ratatui dashboard (default `cdamux` with no subcommand).
 
-use crate::app_tabs::{flat_sessions, tab_at_column, AppTab, cycle_group_by};
+use crate::app_tabs::{tab_at_column, AppTab, cycle_group_by};
 use crate::board_tab::{
     board_key, cycle_board_scope, format_board, initial_board_scope, move_board_highlight,
     BoardKey, BoardScopeIds,
@@ -22,7 +22,7 @@ use crate::keymap::{map_key_event, DashboardAction};
 use crate::link_ui::{self, open_target, run_command};
 use crate::refresh::{sidecar_step, Interval, Sidecar, StatusCache};
 use crate::settings_form::SettingsForm;
-use crate::widgets::{edit_text, wheel_step};
+use crate::widgets::edit_text;
 use crate::spawn_modal::{
     hinted_agent_index, draw_modal, draw_overlay_scrim, on_key as spawn_modal_on_key, ModalState, SpawnHint,
     SpawnModalAction,
@@ -35,7 +35,7 @@ use cdamux_core::{
     configured_agent_ids, resolve_agent_command, reply_to_ask, restore_one, restore_targets,
     send_to_session,
     session_name_for_path, spawn_tmux_session_with_layout, switch_client_to_session, tail_lines,
-    transcript_tail, unique_session_name, ChildKind, ChildRow, Config, EnrichedSession, GroupBy,
+    transcript_tail, unique_session_name, ChildKind, ChildRow, Config, EnrichedSession,
     PaneLayout, PreviewSource, Project, ProjectSessionTree, session_registry, SessionChrome,
     StateKind,
 };
@@ -44,7 +44,6 @@ use crossterm::event::{
     MouseButton, MouseEventKind,
 };
 use ratatui::{backend::CrosstermBackend, Terminal};
-use std::collections::HashSet;
 use std::io::{self, stdout, Stdout};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -278,9 +277,6 @@ pub fn run_dashboard() -> ExitCode {
     };
 
     let mut app_tab = AppTab::Fleet;
-    let mut projects_scroll = 0usize;
-    let mut sessions_selected = 0usize;
-    let mut sessions_scroll = 0usize;
     let mut settings = SettingsForm::new(config_path());
     let config_path_display = config_path()
         .map(|p| p.display().to_string())
@@ -349,9 +345,6 @@ pub fn run_dashboard() -> ExitCode {
     let mut cached_tree = tree;
     // Per-tab data refreshed with the tree, never on every 100 ms poll.
     let mut cached_tab = app_tab;
-    let mut discovered = Vec::new();
-    let mut flat = Vec::new();
-    let mut agent_lines = Vec::new();
     let mut tree_dirty = true;
     // One interval per source; the 100 ms poll only handles input.
     let mut tree_iv = Interval::new(Duration::from_millis(2000));
@@ -394,22 +387,8 @@ pub fn run_dashboard() -> ExitCode {
                 group_by,
                 &keep,
             );
-            discovered = if app_tab == AppTab::Projects {
-                discover_projects(&cfg.projects)
-            } else {
-                Vec::new()
-            };
-            flat = if app_tab == AppTab::Sessions {
-                flat_sessions(&cfg)
-            } else {
-                Vec::new()
-            };
-            agent_lines = if app_tab == AppTab::Agents {
-                crate::doctor_agent_lines(&cfg)
-            } else {
-                Vec::new()
-            };
-            if app_tab == AppTab::Settings {
+            // One `sh` per agent: probe on entering Settings, not every tree refresh.
+            if app_tab == AppTab::Settings && cached_tab != AppTab::Settings {
                 settings.refresh_agent_path(&cfg);
             }
             cached_tab = app_tab;
@@ -420,9 +399,6 @@ pub fn run_dashboard() -> ExitCode {
         let tree = &cached_tree;
         let rows = flatten_tree(tree, &expanded, group_by, waiting_only, &status);
         selected_row = reanchor_selection(&rows, selected_row, anchor.as_deref());
-        if app_tab == AppTab::Sessions && sessions_selected >= flat.len() && !flat.is_empty() {
-            sessions_selected = flat.len() - 1;
-        }
 
         let preview_max = cfg.ui.preview_max_lines;
         let session = session_at_row(&rows, selected_row);
@@ -681,12 +657,6 @@ pub fn run_dashboard() -> ExitCode {
                             &cfg,
                             &settings,
                             &config_path_display,
-                            &discovered,
-                            &mut projects_scroll,
-                            &flat,
-                            sessions_selected,
-                            &mut sessions_scroll,
-                            &agent_lines,
                             waiting_only,
                             show_help,
                             &mut fleet_tree_rect,
@@ -721,10 +691,6 @@ pub fn run_dashboard() -> ExitCode {
                     // shortcut: wheel anywhere scrolls the modal / tab list (no hit test); add one if a tab gets a second list.
                     if let Some(overlay) = spawn_overlay.as_mut() {
                         overlay.scroll_pick(wheel);
-                    } else if app_tab == AppTab::Sessions {
-                        sessions_selected = wheel_step(sessions_selected, wheel, flat.len());
-                    } else if app_tab == AppTab::Projects {
-                        projects_scroll = wheel_step(projects_scroll, wheel, discovered.len());
                     } else if app_tab == AppTab::Fleet && graph_view.is_none() {
                         let foam_line = (side_tab == SideTab::Foam
                             && m.kind == MouseEventKind::Down(MouseButton::Left))
@@ -932,27 +898,6 @@ pub fn run_dashboard() -> ExitCode {
                 if app_tab == AppTab::Settings {
                     // Unhandled keys must not fall through to Fleet actions (x kill, …).
                     settings.handle_key(&mut cfg, key);
-                    continue;
-                } else if app_tab == AppTab::Projects {
-                    if handle_projects_keys(key, &discovered, &mut projects_scroll) {
-                        continue;
-                    }
-                } else if app_tab == AppTab::Sessions {
-                    if handle_sessions_keys(
-                        key,
-                        &flat,
-                        &mut sessions_selected,
-                        &tree,
-                        &mut expanded,
-                        &mut selected_row,
-                        &mut app_tab,
-                        cfg.sessions.group_by,
-                        waiting_only,
-                        &status,
-                    ) {
-                        continue;
-                    }
-                } else if app_tab != AppTab::Fleet {
                     continue;
                 }
 
@@ -1304,68 +1249,6 @@ fn composer_target(
             (Some(row.id.as_str()), true, row.agent_id.as_deref())
         }
         _ => (None, false, None),
-    }
-}
-
-fn handle_projects_keys(key: KeyEvent, discovered: &[cdamux_core::Project], scroll: &mut usize) -> bool {
-    match key.code {
-        KeyCode::Down | KeyCode::Char('j') => {
-            if *scroll + 1 < discovered.len() {
-                *scroll += 1;
-            }
-            true
-        }
-        KeyCode::Up | KeyCode::Char('k') => {
-            *scroll = scroll.saturating_sub(1);
-            true
-        }
-        _ => false,
-    }
-}
-
-fn handle_sessions_keys(
-    key: KeyEvent,
-    flat: &[EnrichedSession],
-    selected: &mut usize,
-    tree: &ProjectSessionTree,
-    expanded: &mut HashSet<String>,
-    fleet_row: &mut usize,
-    app_tab: &mut AppTab,
-    group_by: GroupBy,
-    waiting_only: bool,
-    status: &StatusCache,
-) -> bool {
-    match key.code {
-        KeyCode::Down | KeyCode::Char('j') => {
-            if flat.is_empty() {
-                return true;
-            }
-            if *selected + 1 < flat.len() {
-                *selected += 1;
-            }
-            true
-        }
-        KeyCode::Up | KeyCode::Char('k') => {
-            if *selected > 0 {
-                *selected -= 1;
-            }
-            true
-        }
-        KeyCode::Enter => {
-            if let Some(s) = flat.get(*selected) {
-                *fleet_row = focus_session_in_tree(
-                    tree,
-                    expanded,
-                    &s.name,
-                    group_by,
-                    waiting_only,
-                    status,
-                );
-                *app_tab = AppTab::Fleet;
-            }
-            true
-        }
-        _ => false,
     }
 }
 

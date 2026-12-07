@@ -475,7 +475,6 @@ pub(crate) fn render_app_ex_foam(
         session_chrome: Some(&chrome),
         status_line: "",
     };
-    let (mut projects_scroll, mut sessions_scroll) = (0, 0);
     let (mut tree_rect, mut preview_rect) = (None, None);
     render(w, h, |f| {
         draw_app_screen(
@@ -485,12 +484,6 @@ pub(crate) fn render_app_ex_foam(
             &cfg,
             &settings,
             "/cfg/cdamux.toml",
-            &[],
-            &mut projects_scroll,
-            &[],
-            0,
-            &mut sessions_scroll,
-            &[],
             false,
             help,
             &mut tree_rect,
@@ -517,6 +510,15 @@ fn short_terminals_keep_tabs_composer_and_modal_hints() {
     assert!(!screen.contains("┌ session"), "{screen}");
     let modal = render(80, 8, |f| draw_rename_modal(f, &rename_fixture())).join("\n");
     assert!(modal.contains("Enter save · Esc cancel"), "{modal}");
+}
+
+#[test]
+fn top_row_is_two_tabs_and_legend() {
+    let fleet = render_app(120, 40, AppTab::Fleet, SideTab::Preview);
+    assert!(fleet[0].starts_with("[ 1 Fleet ] [ 2 Settings ]   ○ idle ● working"), "{}", fleet[0]);
+    assert!(!fleet.join("\n").contains("cdamux — fleet"));
+    let settings = render_app(120, 40, AppTab::Settings, SideTab::Preview);
+    assert_eq!(settings[0].trim_end(), "[ 1 Fleet ] [ 2 Settings ]");
 }
 
 #[test]
@@ -567,7 +569,6 @@ fn form_controls_render_input_bg_select_checkbox_and_active_tab() {
         session_chrome: Some(&chrome),
         status_line: "",
     };
-    let (mut projects_scroll, mut sessions_scroll) = (0, 0);
     let (mut tree_rect, mut preview_rect) = (None, None);
     term.draw(|f| {
         draw_app_screen(
@@ -577,12 +578,6 @@ fn form_controls_render_input_bg_select_checkbox_and_active_tab() {
             &cfg,
             &settings,
             "/cfg/cdamux.toml",
-            &[],
-            &mut projects_scroll,
-            &[],
-            0,
-            &mut sessions_scroll,
-            &[],
             false,
             false,
             &mut tree_rect,
@@ -598,7 +593,7 @@ fn form_controls_render_input_bg_select_checkbox_and_active_tab() {
     assert!(screen.contains('▾'), "Enum select chrome missing:\n{screen}");
     assert!(screen.contains("[x]"), "bool checkbox missing:\n{screen}");
     // Active Settings tab chip uses accent fill.
-    assert_eq!(buf[(55, 0)].bg, CLR_ACCENT, "active tab fill");
+    assert_eq!(buf[(12, 0)].bg, CLR_ACCENT, "active tab fill");
     // Scalar input bg on preview_max_lines value.
     let y = lines.iter().position(|l| l.contains("preview_max_lines")).expect("scalar row") as u16;
     let x = (lines[y as usize].find("= ").unwrap() + 2) as u16;
@@ -654,9 +649,6 @@ fn golden_screens() {
                 "fleet-links-review",
                 render_app_ex(w, h, AppTab::Fleet, SideTab::Review, fixture_link_rows(), fixture_graph(), None, false),
             ),
-            ("projects", render_app(w, h, AppTab::Projects, SideTab::Preview)),
-            ("sessions", render_app(w, h, AppTab::Sessions, SideTab::Preview)),
-            ("agents", render_app(w, h, AppTab::Agents, SideTab::Preview)),
             (
                 "help",
                 render_app_ex(w, h, AppTab::Fleet, SideTab::Preview, fixture_rows(), fixture_graph(), None, true),

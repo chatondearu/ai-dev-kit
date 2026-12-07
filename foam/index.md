@@ -28,6 +28,7 @@ Map of Content (MOC). Start here before product or architecture decisions.
 
 - Operator docs (orch / headless / AFK): repo [`doc/`](../doc/README.md)
 - [[architecture/live-board|Live Board projection]]
+- [[research/orchestration-v2|Orchestration v2 study]] (board vs messages, pull vs push, context budget; decision card [[board/orch-v2-decision|orch-v2-decision]])
 
 ## Decisions (ADRs)
 

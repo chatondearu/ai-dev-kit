@@ -443,7 +443,8 @@ out="$(STUB_DUE=120 run_status '{"hook_event_name":"UserPromptSubmit","prompt":"
 echo "$out" | jq -e '.hookSpecificOutput.additionalContext|test("fyi")' >/dev/null \
   || fail "wake prompt must inject a held report, got: $out"
 
-# ADR-023 rules 2–3: a human turn stays a human turn.
+# ADR-023 rules 2–3 (orchestrators only): a human turn stays a human turn.
+orch_af() { printf '{"id":"a-hook1","client":"claude","role":"orchestrator",%s}\n' "$1" > "$AF"; }
 seed_lines() {   # seed_lines kind:id ... (oldest first)
   : > "$INBOX/a-hook1.jsonl"
   for kv in "$@"; do
@@ -456,14 +457,14 @@ prompt() { run_status "{\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"$1
 # turn_kind from the prompt: wake line (both variants), `say` paste, anything else human.
 for p in '📨 1 message:wake' '📨 12 messages:wake' '📨 2 messages — cdamux msg read --ack:wake' \
   '[alice] hi:say' 'fix the build:human' 'my-draft📨 1 message:wake' '📨 1 message please:human' '[a]b:human' ':human'; do
-  printf '{"id":"a-hook1","client":"claude","status":"idle","turn":"ended"}\n' > "$AF"
+  orch_af '"status":"idle","turn":"ended"'
   : > "$INBOX/a-hook1.jsonl"
   prompt "${p%:*}" >/dev/null
   [ "$(jq -r .turn_kind "$AF")" = "${p##*:}" ] || fail "prompt '${p%:*}' must record turn_kind ${p##*:}, got: $(cat "$AF")"
 done
 # F1: a human prompt with an unread done → one digest line, nothing acked (cursor unchanged).
 seed_lines done:m-d1
-printf '{"id":"a-hook1","client":"claude","status":"idle","turn":"ended"}\n' > "$AF"; : > "$CDAMUX_LOG"
+orch_af '"status":"idle","turn":"ended"'; : > "$CDAMUX_LOG"
 out="$(prompt 'status?')"
 ctx="$(echo "$out" | jq -r '.hookSpecificOutput.additionalContext')"
 [ "$ctx" = 'inbox: 1 unread — 0 ask, 0 error, 1 done, 0 report' ] || fail "human prompt digest line, got: $out"
@@ -482,39 +483,52 @@ case "$ctx" in *body-*|*$'\n'*) fail "digest must be one line without bodies: $c
 [ -z "$(prompt 'hello')" ] || fail "empty inbox must inject nothing on a human prompt"
 # A due ask during a human turn: its body is handed over at Stop (the whole inbox rides).
 seed_lines done:m-d1 ask:m-a1
-printf '{"id":"a-hook1","client":"claude","status":"idle","turn":"ended"}\n' > "$AF"
+orch_af '"status":"idle","turn":"ended"'
 prompt 'deploy?' >/dev/null
 out="$(run_status '{"hook_event_name":"Stop"}')"
 echo "$out" | jq -e '.decision=="block" and (.reason|test("body-m-a1")) and (.reason|test("body-m-d1"))' >/dev/null \
   || fail "human turn must hand over a due ask at Stop, got: $out"
-# error and answer are never held by a human turn either.
-for k in error answer; do
-  seed_lines "$k:m-k1"
-  out="$(run_status '{"hook_event_name":"Stop"}')"
-  echo "$out" | jq -e '.decision=="block"' >/dev/null || fail "human turn must hand over $k, got: $out"
-done
-# F6: only done / report, due or not → the turn ends, handover_held logged, nothing acked.
-for due in 0 120; do
-  seed_lines done:m-d1 report:m-r1
-  printf '{"id":"a-hook1","client":"claude","status":"working","turn":"running","turn_kind":"human"}\n' > "$AF"; : > "$CDAMUX_LOG"
-  out="$(STUB_DUE=$due run_status '{"hook_event_name":"Stop"}')"
-  [ -z "$out" ] || fail "F6: human turn must not block on done/report (due=$due), got: $out"
-  [ "$(jq -r .turn "$AF")" = ended ] && [ "$(cat "$INBOX/a-hook1.cursor")" = 0 ] || fail "F6: turn must end, lines unread"
-  grep -q '^msg due' "$CDAMUX_LOG" && fail "F6: a human turn must not ask msg due"
+# An error is never held by a human turn either.
+seed_lines error:m-e1
+out="$(run_status '{"hook_event_name":"Stop"}')"
+echo "$out" | jq -e '.decision=="block"' >/dev/null || fail "human turn must hand over an error, got: $out"
+# F6: anything but ask / error (due or not) → the turn ends, handover_held, nothing acked.
+for k in done report relay answer; do
+  for due in 0 120; do
+    seed_lines "$k:m-k1"
+    orch_af '"status":"working","turn":"running","turn_kind":"human"'; : > "$CDAMUX_LOG"
+    out="$(STUB_DUE=$due run_status '{"hook_event_name":"Stop"}')"
+    [ -z "$out" ] || fail "F6: human turn must hold a $k (due=$due), got: $out"
+    [ "$(jq -r .turn "$AF")" = ended ] && [ "$(cat "$INBOX/a-hook1.cursor")" = 0 ] || fail "F6: turn must end, $k unread"
+    grep -q '^msg due' "$CDAMUX_LOG" && fail "F6: a human turn must not ask msg due"
+  done
 done
 jq -e 'select(.decision=="handover_held" and .turn_kind=="human")' "$HL" >/dev/null || fail "F6: handover_held not logged"
 # say turns behave the same.
 seed_lines report:m-r1
-printf '{"id":"a-hook1","client":"claude","status":"working","turn":"running","turn_kind":"say"}\n' > "$AF"
+orch_af '"status":"working","turn":"running","turn_kind":"say"'
 [ -z "$(STUB_DUE=0 run_status '{"hook_event_name":"Stop"}')" ] || fail "say turn must hold a report"
 # Wake turn unchanged: a due done is handed over at Stop.
 seed_lines done:m-d1
-printf '{"id":"a-hook1","client":"claude","status":"working","turn":"running","turn_kind":"wake"}\n' > "$AF"
+orch_af '"status":"working","turn":"running","turn_kind":"wake"'
 out="$(STUB_DUE=0 run_status '{"hook_event_name":"Stop"}')"
 echo "$out" | jq -e '.decision=="block"' >/dev/null || fail "wake turn must hand over a due done, got: $out"
+# Workers are unchanged: a human prompt (spawn prompt, `send --enter` nudge) takes the
+# bodies and records no turn_kind; its turn end hands over a due relay or done.
+seed_lines relay:m-x1
+printf '{"id":"a-hook1","client":"claude","role":"worker","status":"idle","turn":"ended"}\n' > "$AF"
+out="$(prompt 'implement the card')"
+echo "$out" | jq -e '.hookSpecificOutput.additionalContext|test("body-m-x1")' >/dev/null \
+  || fail "worker human prompt must take the bodies, got: $out"
+[ "$(jq -r '.turn_kind // "none"' "$AF")" = none ] || fail "worker must not record turn_kind"
+for k in relay done; do
+  seed_lines "$k:m-k1"
+  out="$(STUB_DUE=0 run_status '{"hook_event_name":"Stop"}')"
+  echo "$out" | jq -e '.decision=="block"' >/dev/null || fail "worker Stop must hand over a due $k, got: $out"
+done
 # F3: digest then wake → each body once in the transcript, cursor advanced once.
 seed_lines done:m-d1 report:m-r1
-printf '{"id":"a-hook1","client":"claude","status":"idle","turn":"ended"}\n' > "$AF"; : > "$CDAMUX_LOG"
+orch_af '"status":"idle","turn":"ended"'; : > "$CDAMUX_LOG"
 transcript="$(prompt 'what now?')"
 transcript+="$(STUB_DUE=120 run_status '{"hook_event_name":"Stop"}')"
 transcript+="$(prompt '📨 2 messages')"
@@ -523,7 +537,7 @@ transcript+="$(run_status '{"hook_event_name":"Stop"}')"
   && [ "$(grep -o 'body-m-r1' <<<"$transcript" | wc -l | tr -d ' ')" = 1 ] || fail "F3: each body once, got: $transcript"
 [ "$(acks)" = 1 ] || fail "F3: cursor must advance once, got $(acks) acks"
 [ "$(cat "$INBOX/a-hook1.cursor")" = "$(wc -c < "$INBOX/a-hook1.jsonl" | tr -d ' ')" ] || fail "F3: wake must ack"
-printf '{"id":"a-hook1","status":"idle","turn":"ended"}\n' > "$AF"
+printf '{"id":"a-hook1","status":"idle","turn":"ended"}\n' > "$AF"; : > "$CDAMUX_LOG"
 # Acked inbox → no digest
 printf '%s' "$(wc -c < "$INBOX/a-hook1.jsonl" | tr -d ' ')" > "$INBOX/a-hook1.cursor"
 out="$(run_status '{"hook_event_name":"Stop"}')"

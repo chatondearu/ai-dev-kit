@@ -129,9 +129,9 @@ needed an answer.
   turn at every `Stop`. A hook that cannot ask (older binary) hands over as before.
 - ~~A prompt always takes the whole unread inbox, due or not: the wake line, or the
   human's own prompt.~~ **Amended by [[ADR-023-owner-presence-aware-delivery|ADR-023]]
-  rules 2–3 (2026-12-07, Claude clients):** only the wake line takes the inbox; a human
-  or `say` prompt gets one unacked digest line, and its turn end hands over only urgent
-  lines (`done` / `report` wait for the wake).
+  rules 2–3 (2026-12-07, Claude orchestrators):** only the wake line takes the inbox; a
+  human or `say` prompt gets one unacked digest line, and its turn end hands over only
+  `ask` / `error` (the rest waits for the wake). Workers keep this rule.
 - The 15 min blocked reminder (ADR-011) is now an `error`, not a `report`: it must wake.
   The worker's sticky `blocked` is kept.
 - orch.sh heartbeats (ADR-020) stay `report`s: they are liveness for whoever looks, no

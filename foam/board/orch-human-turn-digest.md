@@ -46,11 +46,12 @@ its counts later.
 ## Notes
 
 - PR: [#494](https://github.com/chatondearu/ai-dev-kit/pull/494)
-
 - Non-Claude clients keep the `📨 N — cdamux msg read --ack` line (ADR-018
   GO 6); rules 2–3 do not apply to them.
-- Stop after a `human` / `say` turn holds only when every unread line is
-  `done` / `report`. `answer` / `relay` count as urgent like `ask` / `error`
-  (ADR-018 wake policy: at once), so a worker's mid-turn answer is still handed
-  over at its turn end. Any urgent line hands over the whole inbox (one cursor).
+- Rules 2–3 apply to orchestrators only (`role`): a worker's spawn prompt and
+  `cdamux send --enter` nudges are prompts too, and worker flows stay as in
+  ADR-018 (review of #494).
+- Stop after an orchestrator's `human` / `say` turn hands over only when an
+  `ask` / `error` is unread (then the whole inbox rides, one cursor);
+  `answer` / `relay` / `done` / `report` wait for the waker.
 - A record with no `turn_kind` (older hooks) keeps the ADR-018 behaviour.

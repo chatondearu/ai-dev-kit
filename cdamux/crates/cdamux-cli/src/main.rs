@@ -519,7 +519,8 @@ enum MsgCommands {
         agent: String,
     },
     /// Background waker started by `msg send`: types the wake line once the agent at rest
-    /// has a quiet pane (`CDAMUX_WAKE_QUIET_SECS`, default 60 s).
+    /// has a quiet pane (`CDAMUX_WAKE_QUIET_SECS`, default 60 s) and no keystroke from an
+    /// attached client in `CDAMUX_WAKE_PRESENCE_SECS` (default 30 s, ADR-023).
     #[command(hide = true)]
     Wake {
         /// Agent id.

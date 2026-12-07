@@ -6,6 +6,8 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 const SOCKET: &str = "cdamux-say-test";
+/// Presence window (ADR-023 rule 1), shortened from 30 s.
+const PRESENCE: u64 = 3;
 
 fn which(bin: &str) -> Option<String> {
     Command::new("sh")
@@ -62,6 +64,7 @@ fn say_pastes_when_idle_queues_when_busy_and_drains_in_order() {
     std::env::set_var("TMUX_TMPDIR", tmp.path());
     std::env::set_var("CDAMUX_HOME", tmp.path().join("cdamux"));
     std::env::remove_var("TMUX");
+    std::env::set_var("CDAMUX_WAKE_PRESENCE_SECS", PRESENCE.to_string());
 
     assert!(Command::new("tmux")
         .args(["new-session", "-d", "-s", "c-say", "cat"])
@@ -135,6 +138,35 @@ fn say_pastes_when_idle_queues_when_busy_and_drains_in_order() {
     assert_eq!(r.outcome, SayOutcome::Delivered);
     assert!(wait_for_pane("c-say", "[erin] after-done").contains("[erin] after-done"));
     assert_eq!(cdamux_core::load_reported_status("a-osay1"), Some(cdamux_core::SessionState::Working));
+
+    // ADR-023 rule 1: a human typing through a client attached to the orchestrator's
+    // session holds both the immediate paste and the turn-end drain.
+    assert!(Command::new("tmux")
+        .args(["new-session", "-d", "-s", "viewer", "sh", "-c", "unset TMUX; exec tmux attach -t =c-say"])
+        .status()
+        .unwrap()
+        .success());
+    let clients = || {
+        let out = Command::new("tmux").args(["list-clients", "-t", "=c-say"]).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    let start = Instant::now();
+    while clients().is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(10), "no client attached");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(Command::new("tmux")
+        .args(["send-keys", "-t", "=viewer:", "-l", "x"])
+        .status()
+        .unwrap()
+        .success());
+    set_status("a-osay1", "idle");
+    let r = say("a-osay1", "fay", "while-typing", 10, Some(Some(15))).unwrap();
+    assert_eq!(r.outcome, SayOutcome::Queued, "pasted while the human types");
+    assert_eq!(say_drain("a-osay1").unwrap(), None, "drained while the human types");
+    std::thread::sleep(Duration::from_secs(PRESENCE + 1));
+    assert_eq!(say_drain("a-osay1").unwrap().as_deref(), Some(r.id.as_str()));
+    assert!(wait_for_pane("c-say", "[fay] while-typing").contains("[fay] while-typing"));
 
     let sock = Command::new("tmux")
         .args(["display-message", "-p", "#{socket_path}"])

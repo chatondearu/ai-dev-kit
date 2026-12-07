@@ -28,7 +28,7 @@ Status values: `proposed` | `accepted` | `deprecated` | `superseded`.
 | [[ADR-020-orch-run-liveness|ADR-020]] | orch run liveness: visible runs, no host-lab fix loop | accepted | #architecture #tooling #autonomy #cdamux |
 | [[ADR-021-cdamux-live-board|ADR-021]] | Live Board is a projection, not a second kanban | accepted | #architecture #cdamux #foam |
 | [[ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] | Fleet TUI: two top tabs, agent availability in `[agents.<id>]` | proposed | #architecture #cdamux #ux |
-| [[ADR-023-owner-presence-aware-delivery|ADR-023]] | Owner-presence-aware delivery and digest-first wakes | proposed | #architecture #cdamux #cost |
+| [[ADR-023-owner-presence-aware-delivery|ADR-023]] | Owner-presence-aware delivery and digest-first wakes | accepted | #architecture #cdamux #cost |
 
 ## Template
 

@@ -5,7 +5,9 @@
 Owner question (2026-12-07): is a v2 redesign of the orchestration system
 (cdamux core + `orch.sh` + msg / wake) more relevant than incremental fixes to
 v1? Decision card: [[../board/orch-v2-decision|orch-v2-decision]]. ADR draft:
-[[../decisions/ADR-023-owner-presence-aware-delivery|ADR-023]] (proposed).
+[[../decisions/ADR-023-owner-presence-aware-delivery|ADR-023]] (accepted
+2026-12-07; cards `orch-presence-wake`, `orch-human-turn-digest`,
+`orch-cdamux-digest`, `orch-inbox-sender-bound`, `worker-stuck-detector`).
 Study only; no code changed.
 
 ## TL;DR

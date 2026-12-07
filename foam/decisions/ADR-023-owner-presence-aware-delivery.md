@@ -1,7 +1,13 @@
 # ADR-023 — Owner-presence-aware delivery and digest-first wakes
 
-- **Status**: proposed
+- **Status**: accepted (owner decision 2026-12-07, card
+  [[../board/orch-v2-decision|orch-v2-decision]] lines 1–6, all first options)
 - **Date**: 2026-12-07
+- **Cards**: [[../board/orch-presence-wake|orch-presence-wake]] (rule 1),
+  [[../board/orch-human-turn-digest|orch-human-turn-digest]] (rules 2–3),
+  [[../board/orch-cdamux-digest|orch-cdamux-digest]] (rule 4); outside this
+  ADR: [[../board/orch-inbox-sender-bound|orch-inbox-sender-bound]],
+  [[../board/worker-stuck-detector|worker-stuck-detector]]
 - **Tags**: #architecture #cdamux #cost
 - **Amends**: [[ADR-018-message-delivery-wake-line|ADR-018]] §4 (quiet window,
   "a prompt always takes the whole unread inbox")

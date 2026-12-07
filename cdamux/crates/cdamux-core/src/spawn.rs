@@ -114,6 +114,9 @@ pub struct SpawnExtra<'a> {
     /// Model / effort flags already on the command (`--tier`, `--model`), stored on the
     /// agent doc as `launch_flags` so restore keeps them (ADR-010 amendment 2026-12-07).
     pub launch_flags: Option<&'a str>,
+    /// Worker spawned with `--web`: stored on the agent doc as `web: true` so restore keeps
+    /// the web tools (ADR-019 amendment 2026-12-07).
+    pub web: bool,
 }
 
 /// Primary pane runs `primary_command`; optional split adds a second pane with a shell.
@@ -364,6 +367,9 @@ fn write_agent_state(
                 .as_object_mut()
                 .map(|m| m.insert(key.into(), serde_json::Value::String(v.into())));
         }
+    }
+    if extra.web {
+        value.as_object_mut().map(|m| m.insert("web".into(), serde_json::Value::Bool(true)));
     }
     if state_set(StateKind::Agents, id, &value).is_ok() {
         crate::events::emit_lifecycle("spawn", id, Some(&value));

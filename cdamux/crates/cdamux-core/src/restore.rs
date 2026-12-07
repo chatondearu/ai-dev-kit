@@ -184,19 +184,23 @@ fn restore_plan_run(
 
 /// What a respawned session keeps from its spawn: the model / effort flags of
 /// `--tier` / `--model` (agent record `launch_flags`, ADR-010 amendment 2026-12-07), and
-/// for a worker the ADR-019 permission boundary. Cursor sessions (worker or not) keep
-/// `--trust` so a restored worktree does not re-prompt "Trust this workspace".
+/// for a worker the ADR-019 permission boundary (with the web tools of `--web`, agent
+/// record `web`). Cursor sessions (worker or not) keep `--trust` so a restored worktree
+/// does not re-prompt "Trust this workspace".
 fn guarded(rec: &SessionRecord, cmd: String) -> Result<String, RestoreError> {
-    let flags = rec
+    let doc = rec
         .cdamux_id
         .as_deref()
-        .and_then(|id| state_get(StateKind::Agents, id).ok().flatten())
+        .and_then(|id| state_get(StateKind::Agents, id).ok().flatten());
+    let flags = doc
+        .as_ref()
         .and_then(|v| v.get("launch_flags")?.as_str().map(str::to_string));
+    let web = doc.as_ref().and_then(|v| v.get("web")?.as_bool()).unwrap_or(false);
     let cmd = crate::tiers::with_launch_flags(&cmd, flags.as_deref());
     if rec.role != "worker" && normalize_client_name(&rec.agent) != "cursor" {
         return Ok(cmd);
     }
-    crate::worker::with_worker_permissions(&cmd, &rec.agent, &rec.name, &rec.cwd)
+    crate::worker::with_worker_permissions(&cmd, &rec.agent, &rec.name, &rec.cwd, web)
         .ok_or(RestoreError::Settings)
 }
 
@@ -764,6 +768,26 @@ mod tests {
         assert!(explicit.prompt.ends_with("explicit") && explicit.consumed.is_none(), "{explicit:?}");
         assert!(too_big.unwrap_err().to_string().contains("max"));
         assert!(missing.is_err());
+    }
+
+    #[test]
+    fn respawned_worker_keeps_web_tools_from_its_record() {
+        let _g = env_lock();
+        let home = tempfile::tempdir().unwrap();
+        let wt = tempfile::tempdir().unwrap();
+        std::env::set_var("CDAMUX_HOME", home.path());
+        let settings = |id: &str, web: bool| {
+            let doc = serde_json::json!({"id": id, "role": "worker", "web": web});
+            state_set(StateKind::Agents, id, &doc).unwrap();
+            let mut r = rec(&format!("c-{id}"), "claude", Some("u1"), None);
+            (r.cdamux_id, r.role, r.cwd) = (Some(id.into()), "worker".into(), wt.path().into());
+            guarded(&r, "claude --resume u1".into()).unwrap();
+            std::fs::read_to_string(home.path().join(format!("settings/c-{id}.json"))).unwrap()
+        };
+        let (on, off) = (settings("a-web1", true), settings("a-web0", false));
+        std::env::remove_var("CDAMUX_HOME");
+        assert!(on.contains("\"WebFetch\"") && on.contains("\"WebSearch\""), "{on}");
+        assert!(!off.contains("\"WebFetch\""), "{off}");
     }
 
     #[test]

@@ -219,6 +219,9 @@ for c in 'git push --force origin worker/r1/x' 'git push origin worker/r1/x --fo
   'git push --force-with-lease origin main' 'git push origin +worker/r1/x' 'git push origin HEAD:heads/main'; do
   rc=0; denied "$c" || rc=$?; assert_eq "$rc" "0" "text rules deny: $c"
 done
+assert_eq "$(jq -c '[.permissions.allow[] | select(test("git (log|diff|show|ls-tree|hash-object) |mise (ls-remote|registry|install)"))] | length' <<<"$r")" "10" "read-only git and mise rules (allowlist gap audit)"
+assert_eq "$(jq -r '.permissions.deny | index("Bash(git hash-object * -w*)") != null' <<<"$r")" "true" "hash-object -w denied"
+assert_eq "$(jq -r '[.permissions.allow[] | select(startswith("Web"))] | length' <<<"$r")" "0" "no web tools by default (cdamux worker spawn --web)"
 r="$(orch_render_settings feat/a main /w/t /g/guard.mjs /k <"$ORCH_SETTINGS_TEMPLATE")"
 assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' <<<"$r")" "'node' '/g/guard.mjs' 'feat/a' 'main' '/w/t' '/k' || exit 2" "guard gets the worktree and kit root"
 assert_eq "$(jq '[.permissions.allow[] | select(test("foam-board.sh \\*|reconcile .|archive"))] | length' <<<"$r")" "0" "foam-board: no reconcile --pr / --write, no wildcard"
@@ -656,6 +659,19 @@ for c in 'mise exec -- cargo test -p neomind --test console console_fil 2>&1 | t
   'node crates/neomind/tests/fixtures/console-harness.js x | node -e x' 'mise exec -- python x.py'; do
   rc=0; GUARD_CWD="$W" GUARD_WT="$W" GUARD_KIT="$K" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks tooling: $c"
 done
+# Allowlist gap audit (ADR-019 amendment 2026-12-07): read-only git and mise queries; mise
+# install only from the worktree, plain tool names.
+for c in 'git hash-object README.md' 'git ls-tree -r HEAD' 'git show HEAD:README.md' 'git log --oneline -5' \
+  'git diff origin/main...HEAD' 'mise ls-remote node' 'mise ls-remote node 22' 'mise registry' 'mise registry jq' \
+  'mise install' 'mise install node@22.11.0 jq'; do
+  rc=0; GUARD_CWD="$W" GUARD_WT="$W" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows: $c"
+done
+for c in 'mise install npm:left-pad' 'mise install ubi:o/r' 'mise install -g node' 'mise install ../x' \
+  'mise ls-remote' 'mise ls-remote node 22 x' 'mise registry a b' 'mise run verify' 'mise use node@22' \
+  'mise trust' 'mise install node; bash x.sh' 'git diff --output=/tmp/x' 'git log --output=/tmp/x'; do
+  rc=0; GUARD_CWD="$W" GUARD_WT="$W" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks: $c"
+done
+rc=0; GUARD_CWD="$O" GUARD_WT="$W" guard 'mise install' || rc=$?; assert_eq "$rc" "2" "mise install outside the worktree"
 # Flake maintenance a nix-beam worker was denied (#436 follow-up): the literal commands.
 for c in 'nix flake update ai-dev-kit' 'nix flake lock --update-input ai-dev-kit' \
   'nix build .#darwinConfigurations.beam-mbp.system' 'nix build .#darwinConfigurations.beam-mbp.system --no-link -L' \

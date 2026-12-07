@@ -262,7 +262,7 @@ until a turn end) and answers a worker's ask with `cdamux msg answer`: see
 
 Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
 
-- `cdamux worker spawn <name> [--agent X] [--prompt-file f] [--here] [--repo <path|project>] [--tier T | --model ID]`
+- `cdamux worker spawn <name> [--agent X] [--prompt-file f] [--here] [--repo <path|project>] [--web] [--tier T | --model ID]`
   — tmux host with `role=worker`, `parent` = caller id, `run` = caller's long-lived run
   (minted if missing). Default: new git worktree `<root>/<run>/<name>` + branch
   `worker/<run>/<name>`, with `<root>` = `[worktrees].root` or `$CDAMUX_HOME/worktrees`
@@ -280,7 +280,9 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   prefixes the first message with `cdamux/prompts/worker-preamble.md` (`ask`, one
   `done`, `error` via `cdamux msg`; no progress `report` unless the spec asks for one);
   `--prompt-file` content is appended. opencode's first message uses
-  `--prompt`; other clients get a pane paste after launch.
+  `--prompt`; other clients get a pane paste after launch. `--web` (Claude only) adds
+  `WebSearch` and `WebFetch` to the worker's rendered `allow`, records `web: true` on the
+  agent (restore keeps it) and prints `web=on` (ADR-019 amendment 2026-12-07).
   `--tier small|medium|large` appends the client's flags from the kit tier table
   (`skills/core/cda-dev/config/tiers.tsv`, embedded as `cdamux/config/tiers.tsv`;
   `ORCH_TIERS_FILE` replaces it, as for orch.sh); `--model <id>` is the escape hatch

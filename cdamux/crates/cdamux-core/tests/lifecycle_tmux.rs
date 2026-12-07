@@ -112,6 +112,7 @@ fn home_propagation_cap_and_permanent_kill() {
             max_workers: cap,
             min_free_gib: 0,
             launch: None,
+            web: false,
         })
     };
 

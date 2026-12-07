@@ -324,6 +324,43 @@ parentheses in its text.
   plain-line rule; git global options, `git rebase|fetch|merge` and every other form stay
   with the text rules.
 
+## Amendment 2026-12-07 — web tools opt-in per spawn, allowlist gap audit
+
+Owner decision 2026-12-07 ("web 2"): a research worker (orch v2 study, PR #490) could not
+search the web, because `WebSearch` and `WebFetch` need an allow rule under `dontAsk`.
+
+- **`cdamux worker spawn --web`** adds `WebSearch` and `WebFetch` (bare: every domain) to
+  that worker's rendered `allow`. Default (no flag) is unchanged: no web tool. The agent
+  record keeps `web: true` (so the spawn event carries it and `restore` / `restart`
+  re-render the same settings); the spawn line prints `web=on`. Claude only: Cursor and
+  other clients keep their own approvals, `--web` changes nothing for them. `orch.sh`
+  workers have no web flag. Use it for research / study workers only.
+- **Risk**: fetched pages and search results are untrusted input to an agent that runs
+  `bash *` on worktree scripts, reads most of the disk (`Read(//**)`) and can post to its
+  own PR. A prompt injection can try to read a secret and send it out in a WebFetch URL.
+- **Mitigation chosen: opt-in only, nothing extra.** WebFetch rules match the hostname
+  only (`domain:`; scheme and path are not matchable, per the Claude Code permissions
+  docs), so "deny non-https" cannot be written, and a domain allowlist defeats research.
+  More `Read` denies would be theatre: docs say Bash can still read a denied file through
+  commands Claude Code does not analyze. A worker already has an exfil path (a PR comment
+  on its own repo), so the web adds a channel, not a new class. What stays: the push
+  guard, the `gh` allowlist with own-repo writes of worktree files only, the existing
+  `Read` denies on `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gh`, and branch protection.
+  The orchestrator gives `--web` only to workers whose spec needs it.
+- **Allowlist gap audit** (denials reported by workers): text rules add read-only `git log
+  | diff | show | ls-tree | hash-object` (`git hash-object -w` denied: it writes an
+  object), `mise ls-remote *`, `mise registry [*]`, `mise install [*]`. The guard already
+  passed the git forms (and refuses `--output`); it refused every `mise` form but `exec
+  --`, so it now accepts `mise ls-remote <tool> [<prefix>]`, `mise registry [<tool>]`
+  anywhere and `mise install [<tool>[@<version>] …]` from the worktree, plain tool names
+  only (no flag, backend such as `npm:` / `ubi:`, or path). `mise run` stays refused.
+  Residual: `mise install` runs the plugin of a registry tool (code from the network) and
+  writes mise's data dir outside the worktree; tools the worktree's `mise.toml` pins are
+  the same trust as its scripts. Not added: `gh api` (its GET-only form is already
+  enforced by the guard; a text rule is left to the owner), `xmllint`, `qlmanage`.
+  Claude Code built-ins need no rule: `Edit(…)` covers `Write` and `NotebookEdit`; `Agent`,
+  `TodoWrite`, `ToolSearch`, `Read`/`Glob`/`Grep` need no permission.
+
 ## Alternatives considered
 
 | Alternative | Why rejected |

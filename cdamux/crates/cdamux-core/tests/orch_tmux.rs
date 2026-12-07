@@ -348,6 +348,7 @@ fn orch_new_child_under_global_then_worker_msg() {
         max_workers: 0,
         min_free_gib: 0,
         launch: None,
+        web: false,
     })
     .expect("worker under child");
     let wdoc = state_get(StateKind::Agents, &worker.agent_id).unwrap().unwrap();

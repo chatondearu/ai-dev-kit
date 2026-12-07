@@ -336,6 +336,7 @@ pub fn spawn_orchestrator(req: OrchNewRequest<'_>) -> Result<OrchNewResult, Orch
         parent_agent_id: req.parent_agent_id,
         name: None,
         launch_flags: flags.as_deref(),
+        ..Default::default()
     };
     let outcome = spawn_tmux_session_ex(
         &host,

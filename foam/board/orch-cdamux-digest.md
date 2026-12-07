@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): `cdamux digest` — one ≤ 1 KB read of live workers, unread counts and due asks (ADR-023 slice 3)"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-07
 ---
@@ -28,7 +28,9 @@ Size S/M. Ships alone.
 - [x] F10: size cap test (≤ 1 KB); truncation keeps due asks first
 - [x] Skill `cda-orchestrator`: Turn budgets table updated; rule "spawn only
       after `digest`" (membership comes from records, never from memory)
-- [x] `bash scripts/verify.sh` green
+- [x] `bash scripts/verify.sh` green for this diff (PR
+      [#495](https://github.com/chatondearu/ai-dev-kit/pull/495) names four
+      pre-existing macOS `chmod --` failures in `cda-dev` tests)
 
 ## Notes
 

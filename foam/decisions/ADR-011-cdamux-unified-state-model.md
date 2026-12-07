@@ -226,14 +226,17 @@ Q17, Q18, Q23 (2026-11-23 grill). Decisions:
 and narrows the §3 hang rule for two phases:
 
 - A silent `graph fix` or `graph implement` (no pane or log bytes for
-  `ORCH_SILENT_GRAPH_SECS`, default 900) is `blocked` plus one `kind=report`,
+  `ORCH_SILENT_GRAPH_SECS`, default 900) is `blocked` plus one `kind=error`,
   not only `working ⚠`. This is separate from the 15-minute reminder for a
   worker that is already `blocked`.
 - Print-mode `orch.sh` with a parent id also sends a heartbeat
   (`ORCH_HEARTBEAT_SECS`, default 300): phase, age, issue ids. Terminal
   worker messages and the run-end message stay.
-- A lab, compose, or daemon verify failure is `blocked` with `kind=report`
+- A lab, compose, or daemon verify failure is `blocked` with `kind=error`
   and does not enter graph-fix.
+
+Both blocked notices were `kind=report` until the
+[[ADR-020-orch-run-liveness|ADR-020]] amendment 2026-12-07.
 
 ## Amendment 2026-12-06 — Antigravity client (`agy`)
 

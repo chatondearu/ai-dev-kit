@@ -617,7 +617,8 @@ pub fn reap_dead_agent_panes(panes: &HashMap<String, SessionPaneInfo>) -> usize 
 /// Checked by [`tick_long_blocked`]: pane-reaping passes and the hooks' `state tick`.
 pub const BLOCKED_ALERT_SECS: u64 = 15 * 60;
 
-/// Runs [`alert_long_blocked`] at most once a minute across processes (stamp file
+/// Runs [`alert_long_blocked`] and the stuck detector ([`crate::stuck::alert_stuck`],
+/// ADR-023 guard 6b) at most once a minute across processes (stamp file
 /// `$CDAMUX_HOME/logs/blocked-alert.stamp`): the reap pass runs on every Fleet refresh
 /// and hooks call `cdamux state tick` on every status write, while the scan reads every
 /// agent record. Two racing passes cannot double-alert (claim under the record lock).
@@ -634,7 +635,9 @@ pub fn tick_long_blocked() {
     if fresh || std::fs::create_dir_all(&dir).is_err() || std::fs::write(&stamp, b"").is_err() {
         return;
     }
-    let _ = alert_long_blocked(session_registry::now_secs());
+    let now = session_registry::now_secs();
+    let _ = alert_long_blocked(now);
+    let _ = crate::stuck::alert_stuck_live(now);
 }
 
 /// Send each worker's parent one `error` when the worker has been `blocked` (unanswered

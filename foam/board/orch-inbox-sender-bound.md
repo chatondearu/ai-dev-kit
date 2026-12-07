@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): per-sender inbox bound — drop identical repeats, cap unacked lines per sender (decision 6a)"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-07
 blocked_by: [orch-presence-wake, orch-human-turn-digest, orch-cdamux-digest]
@@ -22,11 +22,15 @@ Study: [[../research/orchestration-v2|orchestration-v2]] § 6.3 F8. Size S.
 
 ## Acceptance
 
-- [ ] Unit test: identical consecutive line from one sender → `refused`, inbox
+PR: [#496](https://github.com/chatondearu/ai-dev-kit/pull/496) (N = 20,
+`[orchestrator].sender_max_unread`).
+
+- [x] Unit test: identical consecutive line from one sender → `refused`, inbox
       unchanged, exit code non-zero
-- [ ] Unit test: N + 1 unacked lines from one sender → `refused`; after the
+- [x] Unit test: N + 1 unacked lines from one sender → `refused`; after the
       recipient acks, sends resume
-- [ ] `ask` / `error` are never refused by the dedupe rule when their text
+- [x] `ask` / `error` are never refused by the dedupe rule when their text
       differs; the cap applies to every kind
-- [ ] `cdamux/docs/events.md` and the worker preamble mention `refused`
-- [ ] `bash scripts/verify.sh` green
+- [x] `cdamux/docs/events.md` and the worker preamble mention `refused`
+- [ ] `bash scripts/verify.sh` green — cdamux / hooks / foam steps green;
+      four `skills/core/cda-dev` script tests red before this change (see PR)

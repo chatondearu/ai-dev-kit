@@ -484,6 +484,7 @@ pub(crate) fn render_app_ex_foam(
             &cfg,
             &settings,
             "/cfg/cdamux.toml",
+            cfg.sessions.group_by,
             false,
             help,
             &mut tree_rect,
@@ -525,8 +526,9 @@ fn top_row_is_two_tabs_and_legend() {
 fn board_tab_sits_after_foam_and_is_read_only() {
     let screen = render_app(99, 24, AppTab::Fleet, SideTab::Board).join("\n");
     assert!(screen.contains("Preview  Foam  Board  Review  Orch graph"), "{screen}");
-    assert!(screen.contains("board: j/k highlight"), "{screen}");
-    assert!(screen.contains("read-only"), "{screen}");
+    // The Board footer keeps the way out (`? help · q quit`) and no longer claims `j/k`.
+    assert!(screen.contains("board: s scope (read-only) · ? help · q quit"), "{screen}");
+    assert!(!screen.contains("j/k highlight"), "{screen}");
 }
 
 #[test]
@@ -578,6 +580,7 @@ fn form_controls_render_input_bg_select_checkbox_and_active_tab() {
             &cfg,
             &settings,
             "/cfg/cdamux.toml",
+            cfg.sessions.group_by,
             false,
             false,
             &mut tree_rect,

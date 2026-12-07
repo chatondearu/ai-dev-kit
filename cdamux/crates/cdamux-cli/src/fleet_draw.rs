@@ -358,6 +358,7 @@ pub(crate) fn draw_app_screen(
     cfg: &Config,
     settings: &SettingsForm,
     config_path: &str,
+    group_by: GroupBy,
     waiting_only: bool,
     show_help: bool,
     fleet_tree_rect: &mut Option<ratatui::layout::Rect>,
@@ -374,7 +375,7 @@ pub(crate) fn draw_app_screen(
 
     let fleet_body = app_tab == AppTab::Fleet && state.graph_view.is_none();
     let legend = if fleet_body {
-        fleet_legend(cfg.sessions.group_by, waiting_only)
+        fleet_legend(group_by, waiting_only)
     } else {
         Vec::new()
     };
@@ -428,12 +429,12 @@ pub(crate) fn draw_help_overlay(f: &mut Frame, area: ratatui::layout::Rect) {
         f.render_widget(Paragraph::new(text).wrap(Wrap { trim: false }), inner);
         return;
     }
-    // Short terminal: two columns, Navigate + Sessions | View + App.
+    // Short terminal: two columns, Navigate + Sessions | View + Side tabs + App.
     let cols = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
         .split(inner);
-    for (groups, col) in [(&HELP_LEFT, cols[0]), (&HELP_RIGHT, cols[1])] {
+    for (groups, col) in [(HELP_LEFT, cols[0]), (HELP_RIGHT, cols[1])] {
         f.render_widget(Paragraph::new(fleet_help_groups(groups)).wrap(Wrap { trim: false }), col);
     }
 }

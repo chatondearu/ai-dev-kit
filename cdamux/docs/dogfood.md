@@ -203,7 +203,7 @@ parse — periodically prune with `cdamux state gc` (see `docs/architecture.md`)
 - [ ] Composer (`Space`) sends to session without attach
 - [ ] `n` spawn modal: running / discovered / custom path; optional shell-only and pane split
 - [ ] App tabs `1`/`2`: Fleet, Settings (`S` saves config; `[agents]` checkboxes, ADR-022)
-- [ ] `w` waiting filter; `F` fold/unfold all; `G` cycle `group_by` (tree layout); `?` help overlay
+- [ ] `w` waiting filter; `F` fold/unfold all; `G` cycles `group_by` for this view only (Settings stays clean, `S` does not save it); `?` help overlay
 - [ ] Fork a session (`f`): the fork nests under its source (`h`/`l` fold); `ORCH_TMUX=1 orch.sh ...` on a throwaway repo: worker session `orch-<run>-<id>` appears, pane preview is live (throwaway tmux server only)
 - [ ] `./install.sh --cdamux-hooks` (temp HOME), start a Claude sub-agent inside tmux: a sub-agent row appears under its session ([subagents.md](subagents.md))
 - [ ] `g` full-screen Graph view: drawn DAG, `j`/`k` select node, detail panel, Enter jumps to a session named like the node, `Tab` next run of the same session (header `i/n`), `g`/Esc back
@@ -212,7 +212,7 @@ parse — periodically prune with `cdamux state gc` (see `docs/architecture.md`)
 - [ ] Below 100 columns the sidecar stacks under the tree; the footer drops items to fit but keeps `? help · q quit`; status messages sit on the row under it
 - [ ] Fleet session rows show agent tag (`@cdamux_agent`); missing option shows `—` (same as Preview chrome)
 
-### Settings tab (`5`)
+### Settings tab (`2`)
 
 The old letter shortcuts (`a` attach, `g` group_by, `+`/`-` preview, `t` tailnet) are gone: focus a row instead.
 
@@ -221,7 +221,8 @@ The old letter shortcuts (`a` attach, `g` group_by, `+`/`-` preview, `t` tailnet
 - [ ] `listen_tailnet`: `Space` / `Enter` toggle
 - [ ] Numbers (`preview_max_lines`, `tailnet_port`, `idle_seconds_for_needs_input`, `max_depth`): `Enter` opens an input; non-numbers rejected
 - [ ] Roots: `a` add (label + absolute path, `Tab` switches field), `Enter` edit, `d` delete (`y` confirm); empty / relative path rejected
-- [ ] Dirty `*` next to config path; `S` validates (`tailnet_port` ≠ 0, `max_depth` ≥ 1) then saves; restart sees the new roots
+- [ ] Dirty `*` next to config path; `S` (uppercase only) validates (`tailnet_port` ≠ 0, `max_depth` ≥ 1) then saves; restart sees the new roots
+- [ ] `n` on Settings does nothing (new session is Fleet only)
 - [ ] Rename modal (`m`, Fleet) types and backspaces like the Settings inputs; non-ASCII chars ignored
 
 Form pieces (Select, Toggle, TextInput, FieldList, text modal) live in
@@ -229,23 +230,22 @@ Form pieces (Select, Toggle, TextInput, FieldList, text modal) live in
 
 | Key | Action |
 | --- | --- |
-| `j`/`k` (`↓`/`↑`) | Move the Fleet tree selection, except on the Board tab (see below) |
+| `j`/`k` (`↓`/`↑`) | Move the Fleet tree selection (also with the Board tab open) |
 | `l`/`→` · `h`/`←` | Expand · collapse the selected project or parent session |
 | `Tab` | Cycle Preview / Foam / Board / Review / Orch graph |
-| `j`/`k` (Board tab) | Move the Board card highlight only (tree stays put; does not write foam) |
-| `s` (Board tab) | Cycle Board scope `global` → `project` → `session` → `orch` (skip a step with no id) |
+| `s` (Board tab) | Cycle Board scope `global` → `project` → `session` → `orch` (skip a step with no id); the Board is read-only, no card highlight |
 | `PgUp`/`PgDn` · `[`/`]` | Scroll the preview into older / newer lines (page · 3 lines), clamped to the capture |
 | `Ctrl+R` | Open review TUI |
-| `n` | Spawn modal |
+| `n` | Spawn modal (Fleet only) |
 | `m` | Rename selected session |
 | `f` | Fork selected session (same cwd, new name) |
 | `x` | Kill selected session |
 | `w` | Toggle waiting-for-input (◆) filter on Fleet tree |
 | `F` | Expand or collapse all Fleet groups |
 | `g` | Full-screen Graph view of the selected row's orch run (drawn DAG + node detail); inside it `Tab` cycles the session's runs, newest first |
-| `G` | Cycle `sessions.group_by` (differs from agent-manager group tree) |
-| `?` | Keyboard help (Esc to close) |
-| `1`–`5` | Fleet / Projects / Sessions / Agents / Settings |
+| `G` | Cycle `group_by` for this view only, not saved (differs from agent-manager group tree) |
+| `?` | Keyboard help (Esc to close); Board and Foam footers keep `? help · q quit` |
+| `1` / `2` | Fleet / Settings |
 
 ## Orchestration loop (live, ≤ 15 min)
 

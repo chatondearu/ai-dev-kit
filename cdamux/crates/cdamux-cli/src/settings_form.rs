@@ -303,7 +303,8 @@ impl SettingsForm {
                     self.status = "d: focus a root to delete".into();
                 }
             }
-            KeyCode::Char('s') | KeyCode::Char('S') => self.save(cfg),
+            // Uppercase only: lowercase `s` is Board scope on Fleet and must not write.
+            KeyCode::Char('S') => self.save(cfg),
             _ => return false,
         }
         true
@@ -711,6 +712,10 @@ mod tests {
         assert!(form.status.contains("tailnet_port") && !path.exists());
 
         cfg.daemon.tailnet_port = 8787;
+        // Lowercase `s` is not a save key; `n` (Fleet new session) is ignored here.
+        assert!(!form.handle_key(&mut cfg, key(KeyCode::Char('s'))));
+        assert!(!form.handle_key(&mut cfg, key(KeyCode::Char('n'))));
+        assert!(form.dirty && !path.exists() && form.modal.is_none());
         form.save(&cfg);
         assert_eq!(form.status, "saved config");
         assert!(!form.dirty && path.exists());

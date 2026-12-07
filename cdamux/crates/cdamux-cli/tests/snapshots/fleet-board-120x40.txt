@@ -36,5 +36,5 @@
                                              │
                                              │
                                              │
-board: j/k highlight · s scope · ? keys (read-only, no foam write)
+board: s scope (read-only) · ? help · q quit
 

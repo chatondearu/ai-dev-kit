@@ -62,7 +62,9 @@ The status hook (`hooks/status.js`) runs the hidden `cdamux msg drain <agent-id>
 it records an orchestrator's `idle` on `Stop` / `stop`, only when its queue file is not
 empty (no process otherwise). The drain checks the reported status is `idle` again and
 does not wait for a quiet pane; while a human types at the session (presence) it pastes
-nothing and the prompt waits for the next turn end. Fail-open like the other hook steps.
+nothing and starts a background `cdamux msg drain --retry <id>`, which pastes the prompt
+once the hold ends ([architecture](architecture.md), Presence). A `say` queued by
+presence starts the same retry. Fail-open like the other hook steps.
 
 | Client | Queued prompts delivered at turn end |
 | ------ | ------------------------------------ |

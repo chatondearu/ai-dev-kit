@@ -163,7 +163,7 @@ pub use msg::{
     valid_kind, wake_once, wake_plan, wake_quiet_secs, wake_text, Delivery, Message, MsgError,
     SendOutcome, WakePlan, DEFAULT_NUDGE_QUIET_SECS, DEFAULT_WAKE_QUIET_SECS, MAX_MSG_BYTES,
 };
-pub use say::{answer_ask, say, say_drain, AnswerResult, SayOutcome, SayResult};
+pub use say::{answer_ask, run_drain_retry, say, say_drain, AnswerResult, SayOutcome, SayResult};
 pub use sidebar::{
     client_session, default_client, find_sidebar, focus_main_pane, follow_session, spawn_sidebar,
     SidebarSide, DEFAULT_SIDEBAR_WIDTH,

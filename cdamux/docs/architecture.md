@@ -195,10 +195,13 @@ it, any typed paste — the wake line, an immediate `cdamux say`, the turn-end `
 30 s (`[orchestrator].wake_presence_secs`, `CDAMUX_WAKE_PRESENCE_SECS`, `0` = off). The
 signal is the newest `client_activity` of `tmux list-clients -t <session>`. The waker
 retries after the rest of that window (`wake_plan` → `After(presence)`, logged
-`presence_held`), so the line comes at most presence + quiet after the last key. A
-held `say` is queued and a held drain leaves it queued: the turn end of the human's own
-prompt drains it. No attached client, or one quiet longer than the window: the rules
-above alone.
+`presence_held` once per process and hold), so the line comes at most presence + quiet
+after the last key. A held `say` is queued, and a held drain leaves it queued; both start
+a detached `cdamux msg drain --retry <id>` (one per orchestrator, 6 h cap) that sleeps
+out the hold and pastes the oldest prompt once the orchestrator is at rest. No later turn
+end is needed: the human's turn may end inside the hold, or their draft may never be
+sent. The retry stops after one paste, on an empty queue, or when a turn runs (its `Stop`
+drains). No attached client, or one quiet longer than the window: the rules above alone.
 
 **Wake policy per kind** (ADR-018 amendment 2026-12-07). When a message may start a turn
 depends on its kind:

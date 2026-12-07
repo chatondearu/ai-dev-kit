@@ -522,20 +522,21 @@ fn apply_pane_split(session_name: &str, layout: PaneLayout) -> Result<(), SpawnE
     Ok(())
 }
 
-/// Agents with a configured command (for interactive picker).
+/// Agent slots of `AgentsConfig`, sorted like [`configured_agent_ids`].
+pub const AGENT_IDS: [&str; 5] = ["antigravity", "claude", "cursor", "opencode", "pi"];
+
+/// `[agents.<id>]` exists and is not `enabled = false` (ADR-022).
+pub fn agent_enabled(agents: &AgentsConfig, id: &str) -> bool {
+    agent_entry(agents, id).is_some_and(|e| e.enabled)
+}
+
+/// Enabled agents, offered by the interactive pickers (spawn, New session).
 pub fn configured_agent_ids(agents: &AgentsConfig) -> Vec<String> {
-    let mut out = Vec::new();
-    for (id, configured) in [
-        ("cursor", agents.cursor.is_some()),
-        ("opencode", agents.opencode.is_some()),
-        ("claude", agents.claude.is_some()),
-        ("pi", agents.pi.is_some()),
-        ("antigravity", agents.antigravity.is_some()),
-    ] {
-        if configured {
-            out.push(id.to_string());
-        }
-    }
+    let mut out: Vec<String> = AGENT_IDS
+        .iter()
+        .filter(|id| agent_enabled(agents, id))
+        .map(|id| id.to_string())
+        .collect();
     if out.is_empty() {
         out.push(agents.default.clone());
     }
@@ -684,6 +685,7 @@ mod tests {
             cursor: Some(AgentEntry {
                 command: "cursor-agent".into(),
                 resume: None,
+                enabled: true,
             }),
             opencode: None,
             claude: None,
@@ -705,6 +707,7 @@ mod tests {
             antigravity: Some(AgentEntry {
                 command: "agy".into(),
                 resume: None,
+                enabled: true,
             }),
         };
         assert_eq!(resolve_agent_command(&agents, "agy").unwrap(), "agy");
@@ -806,10 +809,39 @@ mod tests {
             claude: Some(AgentEntry {
                 command: String::new(),
                 resume: None,
+                enabled: true,
             }),
             pi: None,
             antigravity: None,
         };
         assert_eq!(resolve_agent_command(&agents, "claude").unwrap(), "claude");
+    }
+
+    #[test]
+    fn disabled_agent_leaves_pickers_but_still_resolves() {
+        let entry = |enabled| Some(AgentEntry { command: String::new(), resume: None, enabled });
+        let mut agents = AgentsConfig {
+            default: "claude".into(),
+            claude: entry(true),
+            cursor: entry(false),
+            ..AgentsConfig::default()
+        };
+        assert_eq!(configured_agent_ids(&agents), ["claude"]);
+        assert!(!agent_enabled(&agents, "cursor") && !agent_enabled(&agents, "pi"));
+        // Explicit `--agent` and restore never strand a disabled kind (ADR-022).
+        assert_eq!(resolve_agent_command(&agents, "cursor").unwrap(), "cursor");
+        // Nothing enabled: the pickers fall back to `default`.
+        agents.claude = entry(false);
+        assert_eq!(configured_agent_ids(&agents), ["claude"]);
+    }
+
+    #[test]
+    fn enabled_is_omitted_when_true_and_defaults_to_true() {
+        let agents: AgentsConfig =
+            toml::from_str("[claude]\ncommand = \"c\"\n[cursor]\nenabled = false\n").unwrap();
+        assert!(agents.claude.as_ref().unwrap().enabled);
+        assert!(!agents.cursor.as_ref().unwrap().enabled);
+        let out = toml::to_string(&agents).unwrap();
+        assert!(out.contains("enabled = false") && out.matches("enabled").count() == 1, "{out}");
     }
 }

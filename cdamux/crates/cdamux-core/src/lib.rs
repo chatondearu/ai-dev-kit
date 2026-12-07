@@ -181,7 +181,8 @@ pub use session_manage::{
     unique_session_name,
 };
 pub use spawn::{
-    configured_agent_ids, default_agent_name, default_shell_command, resolve_agent_command,
+    agent_enabled, configured_agent_ids, default_agent_name, default_shell_command,
+    resolve_agent_command, AGENT_IDS,
     session_name_for_path, spawn_tmux_session_ex, spawn_tmux_session_with_layout, PaneLayout,
     SpawnError, SpawnExtra, SpawnOutcome,
 };
@@ -575,6 +576,18 @@ pub struct AgentEntry {
     /// `cdamux restore`. Unset → built-in default per agent; `""` → never resume.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume: Option<String>,
+    /// `false` hides the kind from the agent pickers only; explicit `--agent`
+    /// and restore still resolve it (ADR-022). Written only when `false`.
+    #[serde(default = "enabled_default", skip_serializing_if = "is_enabled_default")]
+    pub enabled: bool,
+}
+
+fn enabled_default() -> bool {
+    true
+}
+
+fn is_enabled_default(enabled: &bool) -> bool {
+    *enabled
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

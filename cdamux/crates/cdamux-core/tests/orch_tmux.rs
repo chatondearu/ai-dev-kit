@@ -85,6 +85,7 @@ fn orch_new_sets_role_run_and_boot_prompt() {
         claude: Some(AgentEntry {
             command: "claude".into(),
             resume: None,
+            enabled: true,
         }),
         cursor: None,
         opencode: None,
@@ -181,6 +182,7 @@ fn orch_new_global_sets_scope_and_reuses_live() {
         claude: Some(AgentEntry {
             command: "claude".into(),
             resume: None,
+            enabled: true,
         }),
         cursor: None,
         opencode: None,
@@ -288,6 +290,7 @@ fn orch_new_child_under_global_then_worker_msg() {
         claude: Some(AgentEntry {
             command: "claude".into(),
             resume: None,
+            enabled: true,
         }),
         cursor: None,
         opencode: None,

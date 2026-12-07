@@ -3,13 +3,14 @@
 //! Thin consumer of `widgets`: maps `Config` fields to Select / Toggle /
 //! TextInput / FieldList.
 
-use crate::app_tabs::{CLR_MUTED, CLR_OK, CLR_PROJECT, CLR_TEXT};
+use crate::app_tabs::{CLR_MUTED, CLR_OK, CLR_PROJECT, CLR_TEXT, CLR_WARN};
 use crate::widgets::{
     checkbox, cycle, draw_field_list, draw_text_modal, edit_text, move_focus, select, text_field,
     text_modal_inner_width, FieldRow,
 };
 use cdamux_core::{
-    save_config_to, AttachMode, Config, DiscoverMode, GroupBy, ProjectRoot,
+    agent_enabled, command_on_path, resolve_agent_command, save_config_to, AgentEntry, AgentsConfig, AttachMode, Config,
+    DiscoverMode, GroupBy, ProjectRoot, AGENT_IDS,
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
@@ -47,7 +48,12 @@ pub enum Field {
     MaxDepth,
     Root(usize),
     AddRoot,
+    AgentDefault,
+    /// Index into `AGENT_IDS`.
+    Agent(usize),
 }
+
+const AGENTS_SECTION: &str = "[agents]  checked = offered in New session and agent pickers";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -61,8 +67,8 @@ enum Kind {
 impl Field {
     fn kind(self) -> Kind {
         match self {
-            Field::AttachMode | Field::GroupBy | Field::Discover => Kind::Enum,
-            Field::ListenTailnet => Kind::Bool,
+            Field::AttachMode | Field::GroupBy | Field::Discover | Field::AgentDefault => Kind::Enum,
+            Field::ListenTailnet | Field::Agent(_) => Kind::Bool,
             Field::PreviewMaxLines | Field::TailnetPort | Field::IdleSeconds | Field::MaxDepth => {
                 Kind::Scalar
             }
@@ -77,6 +83,7 @@ impl Field {
             Field::PreviewMaxLines => "[ui]",
             Field::ListenTailnet | Field::TailnetPort | Field::IdleSeconds => "[daemon]",
             Field::Discover | Field::MaxDepth | Field::Root(_) | Field::AddRoot => "[projects]",
+            Field::AgentDefault | Field::Agent(_) => AGENTS_SECTION,
         }
     }
 
@@ -92,6 +99,9 @@ impl Field {
             Field::MaxDepth => "max_depth",
             Field::Root(_) => "root",
             Field::AddRoot => "+ add root",
+            Field::AgentDefault => "default",
+            // The checkbox row carries the id in its value (`[x] claude  claude  ok`).
+            Field::Agent(_) => "",
         }
     }
 }
@@ -109,6 +119,8 @@ pub fn fields(cfg: &Config) -> Vec<Field> {
     ];
     out.extend((0..cfg.projects.roots.len()).map(Field::Root));
     out.push(Field::AddRoot);
+    out.push(Field::AgentDefault);
+    out.extend((0..AGENT_IDS.len()).map(Field::Agent));
     out
 }
 
@@ -134,8 +146,29 @@ fn raw_value(cfg: &Config, field: Field) -> String {
                 }
             })
             .unwrap_or_default(),
-        Field::AddRoot => String::new(),
+        Field::AgentDefault => cfg.agents.default.clone(),
+        Field::AddRoot | Field::Agent(_) => String::new(),
     }
+}
+
+/// Agent row: checkbox, id, resolved executable, PATH verdict (`cdamux doctor`).
+fn agent_row(cfg: &Config, form: &SettingsForm, i: usize) -> (String, ratatui::style::Color) {
+    let id = AGENT_IDS[i];
+    let enabled = agent_enabled(&cfg.agents, id);
+    let exe = crate::agent_executable_name(&cfg.agents, id);
+    // Not probed yet (tests, first frame): no verdict rather than a guess.
+    let status = form
+        .agent_on_path
+        .get(i)
+        .map(|&on_path| crate::agent_path_status(enabled, on_path))
+        .unwrap_or("");
+    let color = match status {
+        "ok" => CLR_OK,
+        "MISSING on PATH" => CLR_WARN,
+        _ if enabled => CLR_PROJECT,
+        _ => CLR_MUTED,
+    };
+    (format!("{} {id:<12} {exe:<13} {status}", checkbox(enabled)).trim_end().to_string(), color)
 }
 
 fn display_value(cfg: &Config, field: Field) -> String {
@@ -163,6 +196,8 @@ pub struct SettingsForm {
     pub modal: Option<Modal>,
     /// Save target; `None` (tests' default) never writes.
     pub path: Option<PathBuf>,
+    /// PATH check per `AGENT_IDS` slot; empty until [`Self::refresh_agent_path`].
+    pub agent_on_path: Vec<bool>,
 }
 
 /// Checks run before any write; the first failure is returned.
@@ -176,12 +211,51 @@ pub fn validate(cfg: &Config) -> Result<(), String> {
     if cfg.projects.roots.iter().any(|r| r.path.as_os_str().is_empty()) {
         return Err("root path must not be empty".into());
     }
+    // No `[agents.*]` table at all keeps the legacy fallback (pickers offer `default`).
+    let any_table = AGENT_IDS.iter().any(|id| resolve_agent_command(&cfg.agents, id).is_ok());
+    if any_table && !agent_enabled(&cfg.agents, &cfg.agents.default) {
+        return Err(format!("agents default `{}` must be checked", cfg.agents.default));
+    }
+    Ok(())
+}
+
+fn agent_slot<'a>(agents: &'a mut AgentsConfig, id: &str) -> &'a mut Option<AgentEntry> {
+    match id {
+        "antigravity" => &mut agents.antigravity,
+        "claude" => &mut agents.claude,
+        "cursor" => &mut agents.cursor,
+        "opencode" => &mut agents.opencode,
+        "pi" => &mut agents.pi,
+        other => unreachable!("not an AGENT_IDS slot: {other}"),
+    }
+}
+
+/// Check writes `[agents.<id>]` (empty `command`) or re-enables it; uncheck
+/// writes `enabled = false` and keeps `command` / `resume` (ADR-022).
+fn toggle_agent(agents: &mut AgentsConfig, id: &str) -> Result<(), String> {
+    let is_default = agents.default == id;
+    let slot = agent_slot(agents, id);
+    match slot {
+        None => *slot = Some(AgentEntry { command: String::new(), resume: None, enabled: true }),
+        Some(e) if e.enabled && is_default => {
+            return Err(format!("{id} is the default agent: change default first"));
+        }
+        Some(e) => e.enabled = !e.enabled,
+    }
     Ok(())
 }
 
 impl SettingsForm {
     pub fn new(path: Option<PathBuf>) -> Self {
         Self { path, ..Default::default() }
+    }
+
+    /// Probe PATH for every agent slot (spawns `sh`; call on refresh, not per frame).
+    pub fn refresh_agent_path(&mut self, cfg: &Config) {
+        self.agent_on_path = AGENT_IDS
+            .iter()
+            .map(|id| command_on_path(&crate::agent_executable_name(&cfg.agents, id)))
+            .collect();
     }
 
     pub fn focused(&self, cfg: &Config) -> Field {
@@ -247,6 +321,22 @@ impl SettingsForm {
                 cfg.projects.discover = cycle(&DISCOVER_MODES, cfg.projects.discover, delta);
             }
             Field::ListenTailnet => cfg.daemon.listen_tailnet = !cfg.daemon.listen_tailnet,
+            Field::AgentDefault => {
+                // Cycles through checked kinds only (ADR-022).
+                let checked: Vec<&str> =
+                    AGENT_IDS.into_iter().filter(|id| agent_enabled(&cfg.agents, id)).collect();
+                if checked.is_empty() {
+                    self.status = "default: check an agent below first".into();
+                    return;
+                }
+                cfg.agents.default = cycle(&checked, cfg.agents.default.as_str(), delta).into();
+            }
+            Field::Agent(i) => {
+                if let Err(e) = toggle_agent(&mut cfg.agents, AGENT_IDS[i]) {
+                    self.status = e;
+                    return;
+                }
+            }
             _ => return,
         }
         self.changed();
@@ -310,8 +400,8 @@ impl SettingsForm {
                         Some(i) => cfg.projects.roots[i] = root,
                         None => {
                             cfg.projects.roots.push(root);
-                            // Focus sits just above the trailing AddRoot row.
-                            self.focus = fields(cfg).len() - 2;
+                            let new = Field::Root(cfg.projects.roots.len() - 1);
+                            self.focus = fields(cfg).iter().position(|f| *f == new).unwrap_or(0);
                         }
                     }
                     self.modal = None;
@@ -365,16 +455,19 @@ pub fn draw_settings(f: &mut Frame, area: Rect, cfg: &Config, form: &SettingsFor
         .into_iter()
         .map(|field| {
             let kind = field.kind();
+            let (value, value_color) = match field {
+                Field::Agent(i) => agent_row(cfg, form, i),
+                Field::ListenTailnet if cfg.daemon.listen_tailnet => (display_value(cfg, field), CLR_OK),
+                Field::ListenTailnet | Field::AddRoot => (display_value(cfg, field), CLR_MUTED),
+                _ => (display_value(cfg, field), CLR_PROJECT),
+            };
             FieldRow {
                 section: field.section(),
                 label: field.label(),
-                value: display_value(cfg, field),
-                value_color: match field {
-                    Field::ListenTailnet if cfg.daemon.listen_tailnet => CLR_OK,
-                    Field::ListenTailnet | Field::AddRoot => CLR_MUTED,
-                    _ => CLR_PROJECT,
-                },
-                action: kind == Kind::Action,
+                value,
+                value_color,
+                // Agent rows have no `label = value` pair either.
+                action: kind == Kind::Action || matches!(field, Field::Agent(_)),
                 input_bg: matches!(kind, Kind::Scalar | Kind::Root),
             }
         })
@@ -465,7 +558,101 @@ mod tests {
         for _ in 0..50 {
             form.handle_key(&mut cfg, key(KeyCode::Down));
         }
-        assert_eq!(form.focused(&cfg), Field::AddRoot);
+        assert_eq!(form.focused(&cfg), Field::Agent(AGENT_IDS.len() - 1));
+    }
+
+    fn agent_field(id: &str) -> Field {
+        Field::Agent(AGENT_IDS.iter().position(|a| *a == id).unwrap())
+    }
+
+    #[test]
+    fn agent_toggles_round_trip_and_default_stays_checked() {
+        let path = temp_path("agents");
+        let mut cfg = Config::default();
+        cfg.agents.default = "claude".into();
+        cfg.agents.cursor = Some(AgentEntry {
+            command: "cursor-agent".into(),
+            resume: Some("cursor-agent --resume {id}".into()),
+            enabled: true,
+        });
+        let mut form = SettingsForm::new(Some(path.clone()));
+
+        // Check an absent kind → `[agents.claude]` with an empty command.
+        focus_on(&mut form, &cfg, agent_field("claude"));
+        form.handle_key(&mut cfg, key(KeyCode::Char(' ')));
+        assert!(cfg.agents.claude.as_ref().is_some_and(|e| e.enabled && e.command.is_empty()));
+
+        // Uncheck → `enabled = false`, overrides kept.
+        focus_on(&mut form, &cfg, agent_field("cursor"));
+        form.handle_key(&mut cfg, key(KeyCode::Enter));
+        let cursor = cfg.agents.cursor.as_ref().unwrap();
+        assert!(!cursor.enabled && cursor.command == "cursor-agent" && cursor.resume.is_some());
+
+        // Unchecking the default is refused on the status line.
+        focus_on(&mut form, &cfg, agent_field("claude"));
+        form.handle_key(&mut cfg, key(KeyCode::Char(' ')));
+        assert!(agent_enabled(&cfg.agents, "claude"));
+        assert!(form.status.contains("default"), "{}", form.status);
+
+        form.handle_key(&mut cfg, key(KeyCode::Char('S')));
+        assert_eq!(form.status, "saved config");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("enabled = false"), "{text}");
+        let loaded = load_config_from(&path).unwrap();
+        assert_eq!(cdamux_core::configured_agent_ids(&loaded.agents), ["claude"]);
+        assert_eq!(loaded.agents.cursor.unwrap().command, "cursor-agent");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn default_cycles_through_checked_agents_only() {
+        let mut cfg = Config::default();
+        let mut form = SettingsForm::default();
+        focus_on(&mut form, &cfg, Field::AgentDefault);
+        form.handle_key(&mut cfg, key(KeyCode::Right));
+        assert_eq!(cfg.agents.default, "cursor", "nothing checked: unchanged");
+        assert!(form.status.contains("check an agent"));
+
+        let on = || Some(AgentEntry { command: String::new(), resume: None, enabled: true });
+        cfg.agents.claude = on();
+        cfg.agents.pi = on();
+        cfg.agents.opencode = Some(AgentEntry { enabled: false, ..on().unwrap() });
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            form.handle_key(&mut cfg, key(KeyCode::Right));
+            seen.push(cfg.agents.default.clone());
+        }
+        assert_eq!(seen, ["pi", "claude", "pi"]);
+    }
+
+    #[test]
+    fn validate_rejects_an_unchecked_default() {
+        let mut cfg = Config::default();
+        // No agent table at all: legacy fallback, accepted.
+        assert!(validate(&cfg).is_ok());
+        cfg.agents.claude = Some(AgentEntry { command: String::new(), resume: None, enabled: true });
+        assert!(validate(&cfg).unwrap_err().contains("cursor"));
+        cfg.agents.default = "claude".into();
+        assert!(validate(&cfg).is_ok());
+        cfg.agents.claude.as_mut().unwrap().enabled = false;
+        assert!(validate(&cfg).is_err());
+    }
+
+    #[test]
+    fn agent_rows_show_exe_and_path_verdict() {
+        let mut cfg = Config::default();
+        cfg.agents.antigravity =
+            Some(AgentEntry { command: "agy".into(), resume: None, enabled: true });
+        let mut form = SettingsForm::default();
+        let i = |id| AGENT_IDS.iter().position(|a| *a == id).unwrap();
+        assert_eq!(agent_row(&cfg, &form, i("antigravity")).0, "[x] antigravity  agy");
+        form.agent_on_path = vec![false, true, false, false, false];
+        assert_eq!(
+            agent_row(&cfg, &form, i("antigravity")),
+            ("[x] antigravity  agy           MISSING on PATH".into(), CLR_WARN)
+        );
+        assert_eq!(agent_row(&cfg, &form, i("claude")).0, "[ ] claude       claude        ok");
+        assert_eq!(agent_row(&cfg, &form, i("pi")).1, CLR_MUTED);
     }
 
     #[test]

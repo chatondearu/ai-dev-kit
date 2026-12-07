@@ -698,6 +698,7 @@ mod tests {
         Some(AgentEntry {
             command: command.into(),
             resume: resume.map(str::to_string),
+            enabled: true,
         })
     }
 

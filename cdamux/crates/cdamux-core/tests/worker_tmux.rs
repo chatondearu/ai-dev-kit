@@ -145,6 +145,7 @@ fn spawn_ls_peek_and_msg_by_name() {
         claude: Some(AgentEntry {
             command: "claude".into(),
             resume: None,
+            enabled: true,
         }),
         cursor: None,
         opencode: None,
@@ -409,6 +410,7 @@ fn spawn_repo_from_non_git_caller_cwd() {
         claude: Some(AgentEntry {
             command: "claude".into(),
             resume: None,
+            enabled: true,
         }),
         cursor: None,
         opencode: None,

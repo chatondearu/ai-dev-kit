@@ -91,7 +91,7 @@ fn home_propagation_cap_and_permanent_kill() {
 
     let agents = AgentsConfig {
         default: "claude".into(),
-        claude: Some(AgentEntry { command: "claude".into(), resume: None }),
+        claude: Some(AgentEntry { command: "claude".into(), resume: None, enabled: true }),
         cursor: None,
         opencode: None,
         pi: None,
@@ -254,7 +254,7 @@ fn orch_new_refuses_a_second_live_orchestrator_and_clears_stale_host_claims() {
 
     let agents = AgentsConfig {
         default: "claude".into(),
-        claude: Some(AgentEntry { command: "claude".into(), resume: None }),
+        claude: Some(AgentEntry { command: "claude".into(), resume: None, enabled: true }),
         cursor: None,
         opencode: None,
         pi: None,

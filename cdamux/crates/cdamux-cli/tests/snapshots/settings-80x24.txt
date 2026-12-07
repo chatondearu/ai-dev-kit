@@ -12,11 +12,11 @@
 │[daemon]                                                                      █
 │  listen_tailnet = [ ]                                                        █
 │  tailnet_port = 7480                                                         █
-│  idle_seconds_for_needs_input = 3                                            █
-│                                                                              █
-│[projects]                                                                    █
-│  discover = [ GitOnly ▾ ]                                                    █
-│  max_depth = 6                                                               █
+│  idle_seconds_for_needs_input = 3                                            ║
+│                                                                              ║
+│[projects]                                                                    ║
+│  discover = [ GitOnly ▾ ]                                                    ║
+│  max_depth = 6                                                               ║
 │  root = src → /src                                                           ║
 │  + add root                                                                  ║
 └──────────────────────────────────────────────────────────────────────────────┘

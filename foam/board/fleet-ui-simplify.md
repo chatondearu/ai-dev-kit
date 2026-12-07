@@ -1,6 +1,6 @@
 ---
 title: "refactor(cdamux): simplify the Fleet TUI — one Fleet screen + Settings, agents as checkboxes"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-07
 ---
@@ -13,7 +13,9 @@ side tabs Preview, Foam, Board, Review, Orch graph. Keep Settings. Drop the
 Projects and Sessions top tabs. Move the Agents tab into Settings as one
 checkbox per agent kind: checked = offered in the spawn / new-session pickers.
 
-Decision record: [[../decisions/ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] (proposed).
+Decision record: [[../decisions/ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] (accepted 2026-12-07).
+
+PR (slice 1): [#498](https://github.com/chatondearu/ai-dev-kit/pull/498)
 
 ## Why
 
@@ -269,8 +271,8 @@ independent.
 
 ## Acceptance
 
-- [ ] Owner accepts or amends [[../decisions/ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] (incl. `enabled` field vs zero-core fallback)
-- [ ] Slice 1: Settings shows `[agents]`; toggles persist to `[agents.<id>]`; unchecked kinds vanish from the New session modal and the `cdamux spawn` agent picker
+- [x] Owner accepts or amends [[../decisions/ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] (incl. `enabled` field vs zero-core fallback) — accepted 2026-12-07 (#489), `enabled` field
+- [x] Slice 1: Settings shows `[agents]`; toggles persist to `[agents.<id>]`; unchecked kinds vanish from the New session modal and the `cdamux spawn` agent picker
 - [ ] Slice 2: top row is `[ 1 Fleet ] [ 2 Settings ]` + legend; no Projects/Sessions/Agents code left; `cdamux/docs/architecture.md` (line "full discover list stays on Projects tab") and PRD-41 persona line updated
 - [ ] Slice 3: problems 1–7 above fixed; `?` help matches the keymap table
 - [ ] `bash scripts/verify.sh` and `cargo test` green per slice; snapshot diffs reviewed

@@ -274,8 +274,8 @@ The maintainer's own prompt (typed, or a `say` paste) never carries bodies
 (ADR-023): you get one line, `inbox: <n> unread — <k> ask (<ids>), <k> error,
 <k> done, <k> report`, nothing acked. Answer the maintainer first. Run
 `cdamux msg read --ack` only when their request needs those lines; else they
-ride the next wake. At the end of that turn only an unread `ask` / `error` (or
-`answer` / `relay`) is handed over; `done` / `report` wait for the wake.
+ride the next wake. At the end of that turn only an unread `ask` / `error` is
+handed over; everything else waits for the wake.
 
 ## Events
 

@@ -219,15 +219,16 @@ hands nothing over (the status hook asks `cdamux msg due`, which prints the seco
 `0` = due, and logs `handover_held`), and the turn ends. The wake line's prompt takes the
 whole inbox, due or not.
 
-**Human turns stay human** (ADR-023 rules 2–3, Claude only). The status hook records
-`turn_kind` on the agent record at prompt submit: `wake` for the wake line, `say` for a
-`[<label>] text` paste, else `human`. A `human` / `say` prompt gets one digest line instead
-of the bodies — `inbox: <n> unread — <k> ask (<ids>), <k> error, <k> done, <k> report` —
-and acks nothing (`digest` in the hook log). Its turn end hands the inbox over only when
-an urgent line (any kind but `done` / `report`) is unread; then the whole inbox rides, one
-cursor. Only `done` / `report`, due or not: nothing handed over, `handover_held` logged
-with `turn_kind`, the turn ends and the waker delivers them. A `wake` turn keeps the rules
-above (3 Stop blocks at most). Other clients keep the unacked digest. Cursor's undocumented
+**Human turns stay human** (ADR-023 rules 2–3, Claude orchestrators only). The status
+hook records `turn_kind` on an orchestrator's record at prompt submit: `wake` for the wake
+line, `say` for a `[<label>] text` paste, else `human`. A `human` / `say` prompt gets one
+digest line instead of the bodies — `inbox: <n> unread — <k> ask (<ids>), <k> error, <k>
+done, <k> report` — and acks nothing (`digest` in the hook log). Its turn end hands the
+inbox over only when an `ask` / `error` is unread; then the whole inbox rides, one cursor.
+Any other kind, due or not: nothing handed over, `handover_held` logged with `turn_kind`,
+the turn ends and the waker delivers them. A `wake` turn keeps the rules above (3 Stop
+blocks at most). Workers (their spawn prompt and `send --enter` nudges are prompts too)
+and other clients are unchanged. Cursor's undocumented
 `additional_context` on `beforeSubmitPrompt` is deliberately **not** used for inbox
 bodies: the wake line plus `cdamux msg read --ack` stays the only path (ADR-018).
 

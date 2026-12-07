@@ -37,6 +37,7 @@ mod spawn;
 mod state;
 mod state_finalize;
 mod state_gc;
+mod stuck;
 mod subagent_ledger;
 mod worktree;
 mod worktree_clean;
@@ -282,6 +283,14 @@ pub struct OrchestratorConfig {
     /// (`0` = no cap). Default 20 (ADR-023 guard 6a).
     #[serde(default = "default_sender_max_unread")]
     pub sender_max_unread: u32,
+    /// A `working` worker repeating one tool call this many times in a row gets its parent
+    /// one `error` (`0` = off). Default 5 (ADR-023 guard 6b).
+    #[serde(default = "default_stuck_repeat_calls")]
+    pub stuck_repeat_calls: u32,
+    /// Same, for a pane tail unchanged this many minutes while the turn runs (`0` = off).
+    /// Default 20.
+    #[serde(default = "default_stuck_quiet_mins")]
+    pub stuck_quiet_mins: u32,
 }
 
 fn default_max_workers() -> u32 {
@@ -304,6 +313,14 @@ fn default_sender_max_unread() -> u32 {
     msg::DEFAULT_SENDER_MAX_UNREAD
 }
 
+fn default_stuck_repeat_calls() -> u32 {
+    stuck::DEFAULT_STUCK_REPEAT_CALLS
+}
+
+fn default_stuck_quiet_mins() -> u32 {
+    stuck::DEFAULT_STUCK_QUIET_MINS
+}
+
 impl Default for OrchestratorConfig {
     fn default() -> Self {
         Self {
@@ -312,6 +329,8 @@ impl Default for OrchestratorConfig {
             report_wake_secs: default_report_wake_secs(),
             wake_presence_secs: default_wake_presence_secs(),
             sender_max_unread: default_sender_max_unread(),
+            stuck_repeat_calls: default_stuck_repeat_calls(),
+            stuck_quiet_mins: default_stuck_quiet_mins(),
         }
     }
 }
@@ -822,6 +841,7 @@ retention_days = 7
         assert_eq!(cfg.orchestrator.max_workers, 6);
         assert_eq!((cfg.orchestrator.done_wake_secs, cfg.orchestrator.report_wake_secs), (300, 1800));
         assert_eq!(cfg.orchestrator.wake_presence_secs, 30);
+        assert_eq!((cfg.orchestrator.stuck_repeat_calls, cfg.orchestrator.stuck_quiet_mins), (5, 20));
 
         let raw = r#"
 schema_version = 1
@@ -829,11 +849,14 @@ schema_version = 1
 max_workers = 0
 done_wake_secs = 0
 wake_presence_secs = 0
+stuck_repeat_calls = 0
+stuck_quiet_mins = 45
 "#;
         let cfg: Config = toml::from_str(raw).unwrap();
         assert_eq!(cfg.orchestrator.max_workers, 0);
         assert_eq!((cfg.orchestrator.done_wake_secs, cfg.orchestrator.report_wake_secs), (0, 1800));
         assert_eq!(cfg.orchestrator.wake_presence_secs, 0);
+        assert_eq!((cfg.orchestrator.stuck_repeat_calls, cfg.orchestrator.stuck_quiet_mins), (0, 45));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): worker stuck detector — repeated tool calls or unchanged pane tail → one error to the parent (decision 6b)"
-status: backlog
+status: in-progress
 priority: P2
 updated: 2026-12-07
 blocked_by: [orch-presence-wake, orch-human-turn-digest, orch-cdamux-digest]

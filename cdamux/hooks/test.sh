@@ -381,6 +381,25 @@ out="$(run_status '{"hook_event_name":"postToolUse"}')"
 printf '{"id":"a-hook1","status":"done"}\n' > "$AF"
 run_status '{"hook_event_name":"postToolUseFailure"}' >/dev/null
 [ "$(jq -r .status "$AF")" = done ] || fail "postToolUse must not clear sticky done"
+# Stuck detector feed (ADR-023 guard 6b): a worker's tool call leaves one `tool` line
+# (name + hash of the input, never the input); Claude PreToolUse decides nothing.
+tools() { jq -r 'select(.decision=="tool" and .agent=="a-hook1") | .sig' "$HL" 2>/dev/null | wc -l | tr -d ' '; }
+printf '{"id":"a-hook1","client":"claude","role":"worker","status":"working"}\n' > "$AF"
+n0="$(tools)"
+pre='{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"gh pr checks 9 secret-arg"}}'
+[ -z "$(run_status "$pre")" ] || fail "PreToolUse must print nothing"
+run_status "$pre" >/dev/null
+run_status '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}' >/dev/null
+[ "$(tools)" = $((n0 + 3)) ] || fail "worker PreToolUse must log one tool line each: $(cat "$HL")"
+[ "$(jq -r 'select(.decision=="tool") | .sig' "$HL" | tail -3 | uniq | wc -l | tr -d ' ')" = 2 ] \
+  || fail "identical calls must share a sig, a different one must not"
+grep -q 'secret-arg' "$HL" && fail "hook log must never hold tool input"
+run_status '{"hook_event_name":"postToolUse","tool_name":"Shell","tool_input":{"command":"ls"}}' >/dev/null
+[ "$(tools)" = $((n0 + 4)) ] || fail "cursor postToolUse of a worker must log a tool line"
+printf '{"id":"a-hook1","client":"claude","role":"orchestrator","status":"working"}\n' > "$AF"
+run_status "$pre" >/dev/null
+( unset CDAMUX_AGENT_ID; run_status "$pre" >/dev/null )
+[ "$(tools)" = $((n0 + 4)) ] || fail "only workers with an agent id log tool calls"
 # beforeSubmitPrompt still cannot inject (Cursor limit)
 out="$(run_status '{"hook_event_name":"beforeSubmitPrompt"}')"
 [ "$out" = '{"continue":true}' ] || fail "beforeSubmitPrompt must not inject, got: $out"

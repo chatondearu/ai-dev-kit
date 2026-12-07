@@ -116,7 +116,15 @@ refuses a line that repeats the sender's newest unread line in that inbox
 `[orchestrator].sender_max_unread` unread lines there (default 20, `0` = off;
 never an `ask` / `error`, never a line to the sender's own inbox);
 stdout `refused`, exit 2, hook log `refused`, nothing appended. The
-recipient's ack lifts both.
+recipient's ack lifts both. F9 shipped 2026-12-07 (card
+[[../board/worker-stuck-detector|worker-stuck-detector]]): the `state tick`
+pass sends a `working` worker's parent one `error` (sender `cdamux-stuck`, the
+worker's status kept) per episode when its last
+`[orchestrator].stuck_repeat_calls` tool calls are identical (default 5, hook
+log `tool` lines: name plus input hash) or its pane tail, letters only, is
+unchanged for `stuck_quiet_mins` while `turn` is `running` (default 20); `0`
+turns a rule off. Claude workers log tool calls through a new `PreToolUse`
+hook that skips `node` outside cdamux panes.
 
 ## Alternatives considered
 

@@ -390,6 +390,20 @@ most once a minute (stamp `logs/blocked-alert.stamp`) on any pass that reaps pan
 (Fleet refresh, `cdamux list`, `worker ls|spawn`, `restore`) and on `cdamux state
 tick`, which the status hooks start detached on every status write.
 
+**Stuck workers** (ADR-023 guard 6b). The same pass checks every `working` worker: N
+identical consecutive tool calls (hook log `tool` lines, `[orchestrator].stuck_repeat_calls`,
+env `CDAMUX_STUCK_REPEAT_CALLS`, default 5), or a pane tail (last 20 lines, letters
+only, so timers and spinners do not count) unchanged for M minutes while `turn` is
+`running` (`stuck_quiet_mins`, env `CDAMUX_STUCK_QUIET_MINS`, default 20; clocks in
+`logs/stuck-tails.json`). Either sends the parent one `error` from `cdamux-stuck` per
+episode (`stuck_alert_ts` claimed under the record lock; a new run or a changed tail
+starts a new episode). The worker's status is not changed. `0` turns a rule off. The
+status hook logs one `tool` line per worker tool call and kicks `state tick`, so the
+check runs while a looping worker is the only active one. It sits next to the 15 min
+reminder above and the ADR-020 silent-graph watchdog of `orch.sh` runs (900 s without
+pane output or log growth → one `report`, issue `blocked`); it watches interactive
+workers, which neither covers.
+
 ### Read-only inspection (#388)
 
 For local consumers (e.g. a bridge calling the CLI with `--json`); no caller scoping,

@@ -72,9 +72,13 @@ wire_claude() {
     | .hooks.SessionEnd = (strip("SessionEnd") + [{hooks:[{type:"command", command:$st, timeout:5}]}])
     | .hooks.Notification = (strip("Notification") + [{hooks:[{type:"command", command:$st, timeout:5}]}])
     | .hooks.PermissionRequest = (strip("PermissionRequest") + [{hooks:[{type:"command", command:$st, timeout:5}]}])
+    | .hooks.PreToolUse = (strip("PreToolUse") + [{hooks:[{type:"command", command:$pt, timeout:5}]}])
   ' --arg m "$MATCH" --arg cmd "$(cmd claude-subagent.js)" --arg ss "$(cmd session-start.js)" \
-    --arg st "$(cmd status.js)" || return 0
-  log "hook $f (cdamux: subagent + SessionStart + status + SessionEnd)"
+    --arg st "$(cmd status.js)" \
+    --arg pt "[ -z \"\$CDAMUX_AGENT_ID\" ] || $(cmd status.js)" || return 0
+  # PreToolUse feeds the stuck detector's tool log; the shell test keeps node out of
+  # every tool call of sessions cdamux did not spawn.
+  log "hook $f (cdamux: subagent + SessionStart + status + SessionEnd + PreToolUse)"
 }
 
 wire_cursor() {

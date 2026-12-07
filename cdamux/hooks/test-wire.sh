@@ -40,7 +40,10 @@ cmp -s "$S" "$tmp/s1" && cmp -s "$C" "$tmp/c1" || fail "second wire is not a no-
 [ "$(readlink "$OCL")" = "$STABLE/opencode-subagent.js" ] || fail "opencode plugin not relinked to the stable path"
 
 [ "$(n "$S" /old/kit/ "$claude_cmds")" = 0 ] && [ "$(n "$C" /old/kit/ "$cursor_cmds")" = 0 ] || fail "old checkout entries kept"
-[ "$(n "$S" "$STABLE/" "$claude_cmds")" = 8 ] || fail "claude: expected 8 cdamux entries on the stable path (incl. SessionEnd)"
+[ "$(n "$S" "$STABLE/" "$claude_cmds")" = 9 ] || fail "claude: expected 9 cdamux entries on the stable path (incl. SessionEnd, PreToolUse)"
+# PreToolUse runs before every tool call of every session: no node without an agent id.
+pt="$(jq -r '.hooks.PreToolUse[-1].hooks[0].command' "$S")"
+printf '{}' | env -u CDAMUX_AGENT_ID PATH=/nonexistent /bin/sh -c "$pt" || fail "PreToolUse must exit 0 without node outside cdamux"
 [ "$(n "$C" "$STABLE/" "$cursor_cmds")" = 12 ] || fail "cursor: expected 12 cdamux entries on the stable path"
 CX="$CODEX_HOME/hooks.json"
 [ "$(n "$CX" "$STABLE/" "$claude_cmds")" = 5 ] || fail "codex: expected 5 cdamux entries on the stable path"

@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): live Board projection (Fleet tab and GET /v1/board)"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-06
+updated: 2026-12-07
 github_issue: 482
 ---
 

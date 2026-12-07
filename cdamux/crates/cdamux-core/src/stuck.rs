@@ -42,11 +42,46 @@ pub fn stuck_quiet_mins() -> u32 {
     knob("CDAMUX_STUCK_QUIET_MINS", |c| c.stuck_quiet_mins, DEFAULT_STUCK_QUIET_MINS)
 }
 
-/// Per agent, the trailing run of identical `tool` lines in the hook log: (length, `ts`
-/// of its first call).
+/// Mean gap between repeated calls above which the run is a poll, not a loop: a worker
+/// re-running `gh pr checks --watch` past Claude's 2 min Bash timeout repeats one call
+/// every ~2 min for as long as CI runs.
+pub const DEFAULT_STUCK_REPEAT_MAX_GAP_SECS: u32 = 60;
+
+/// `CDAMUX_STUCK_REPEAT_MAX_GAP_SECS`, else `[orchestrator].stuck_repeat_max_gap_secs`,
+/// else the default. `0` counts a run at any pace.
+pub fn stuck_repeat_max_gap_secs() -> u32 {
+    knob(
+        "CDAMUX_STUCK_REPEAT_MAX_GAP_SECS",
+        |c| c.stuck_repeat_max_gap_secs,
+        DEFAULT_STUCK_REPEAT_MAX_GAP_SECS,
+    )
+}
+
+/// A trailing run of identical tool calls: length and `ts` of its first and last call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Run {
+    n: u32,
+    first: u64,
+    last: u64,
+}
+
+impl Run {
+    /// Long enough, fast enough (mean gap ≤ `max_gap`, `0` = any pace) and still going
+    /// (last call within `recent` seconds: an old run never alerted must not fire on a
+    /// later turn).
+    fn looping(self, calls: u32, max_gap: u32, recent: u64, now: u64) -> bool {
+        let gap = (self.last - self.first) / u64::from(self.n.max(2) - 1);
+        calls > 0
+            && self.n >= calls
+            && (max_gap == 0 || gap <= u64::from(max_gap))
+            && now.saturating_sub(self.last) <= recent
+    }
+}
+
+/// Per agent, the trailing run of identical `tool` lines in the hook log.
 // shortcut: reads `hooks.log` only, so a run cut by rotation counts from the cut.
-fn repeat_runs(log: &str) -> HashMap<String, (u32, u64)> {
-    let mut runs: HashMap<String, (String, u32, u64)> = HashMap::new();
+fn repeat_runs(log: &str) -> HashMap<String, Run> {
+    let mut runs: HashMap<String, (String, Run)> = HashMap::new();
     for v in log.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
         if v["decision"] != "tool" {
             continue;
@@ -55,14 +90,16 @@ fn repeat_runs(log: &str) -> HashMap<String, (u32, u64)> {
         else {
             continue;
         };
-        let run = runs.entry(agent.to_string()).or_default();
+        let fresh = Run { n: 1, first: ts, last: ts };
+        let run = runs.entry(agent.to_string()).or_insert_with(|| (String::new(), fresh));
         if run.0 == sig {
-            run.1 += 1;
+            run.1.n += 1;
+            run.1.last = ts.max(run.1.last);
         } else {
-            *run = (sig.to_string(), 1, ts);
+            *run = (sig.to_string(), fresh);
         }
     }
-    runs.into_iter().map(|(a, (_, n, ts))| (a, (n, ts))).collect()
+    runs.into_iter().map(|(a, (_, run))| (a, run)).collect()
 }
 
 /// Letters only: timers, token counts and spinner glyphs change while nothing happens.
@@ -91,6 +128,9 @@ pub fn alert_stuck(now: u64, tail: impl Fn(&str) -> Option<String>) -> Vec<Strin
         0 => HashMap::new(),
         _ => repeat_runs(&std::fs::read_to_string(logs.join("hooks.log")).unwrap_or_default()),
     };
+    let max_gap = stuck_repeat_max_gap_secs();
+    // A run counts while its last call is younger than the quiet window.
+    let recent = 60 * u64::from(if quiet > 0 { quiet } else { DEFAULT_STUCK_QUIET_MINS });
     let clocks_path = logs.join("stuck-tails.json");
     let old: HashMap<String, (String, u64)> = std::fs::read(&clocks_path)
         .ok()
@@ -108,8 +148,8 @@ pub fn alert_stuck(now: u64, tail: impl Fn(&str) -> Option<String>) -> Vec<Strin
         };
         let mut why = runs
             .get(&id)
-            .filter(|(n, _)| calls > 0 && *n >= calls)
-            .map(|&(n, since)| (since, format!("{n} identical tool calls in a row")));
+            .filter(|run| run.looping(calls, max_gap, recent, now))
+            .map(|run| (run.first, format!("{} identical tool calls in a row", run.n)));
         if let Some(text) = (quiet > 0 && field("turn") == Some("running"))
             .then(|| field("host").and_then(&tail))
             .flatten()
@@ -170,6 +210,7 @@ mod tests {
         std::env::set_var("TMUX_TMPDIR", dir);
         std::env::set_var("CDAMUX_STUCK_REPEAT_CALLS", repeat);
         std::env::set_var("CDAMUX_STUCK_QUIET_MINS", quiet);
+        std::env::set_var("CDAMUX_STUCK_REPEAT_MAX_GAP_SECS", "60");
         state_set(StateKind::Agents, "a-par", &serde_json::json!({"id": "a-par", "role": "orchestrator"})).unwrap();
         state_set(
             StateKind::Agents,
@@ -181,7 +222,13 @@ mod tests {
     }
 
     fn teardown() {
-        for k in ["CDAMUX_HOME", "TMUX_TMPDIR", "CDAMUX_STUCK_REPEAT_CALLS", "CDAMUX_STUCK_QUIET_MINS"] {
+        for k in [
+            "CDAMUX_HOME",
+            "TMUX_TMPDIR",
+            "CDAMUX_STUCK_REPEAT_CALLS",
+            "CDAMUX_STUCK_QUIET_MINS",
+            "CDAMUX_STUCK_REPEAT_MAX_GAP_SECS",
+        ] {
             std::env::remove_var(k);
         }
     }
@@ -270,7 +317,32 @@ mod tests {
         assert!(!dir.path().join("logs/stuck-tails.json").exists(), "quiet rule off keeps no clock");
         assert_eq!((stuck_repeat_calls(), stuck_quiet_mins()), (0, 0));
         std::env::set_var("CDAMUX_STUCK_REPEAT_CALLS", "3");
-        assert_eq!(alert_stuck(100_001, |_| Some("x".into())), ["a-w"], "env value wins");
+        assert_eq!(alert_stuck(50, |_| Some("x".into())), ["a-w"], "env value wins");
+        teardown();
+    }
+
+    #[test]
+    fn slow_polls_and_stale_runs_never_alert() {
+        let _g = env_lock();
+        let dir = tempfile::tempdir().unwrap();
+        setup(dir.path(), "5", "20");
+        // `gh pr checks --watch` re-run every ~2 min past the Bash timeout: a poll.
+        let poll: Vec<_> = (0..6).map(|i| (1_000 + 120 * i, "a-w", "watch")).collect();
+        log_tools(dir.path(), &poll);
+        assert!(alert_stuck(1_700, |_| None).is_empty(), "mean gap 120 s > 60 s: no alert");
+        std::env::set_var("CDAMUX_STUCK_REPEAT_MAX_GAP_SECS", "0");
+        assert_eq!(alert_stuck(1_700, |_| None), ["a-w"], "max gap 0 counts any pace");
+        std::env::set_var("CDAMUX_STUCK_REPEAT_MAX_GAP_SECS", "60");
+
+        // A fast run whose last call is older than the quiet window: the loop ended.
+        let stale: Vec<_> = (0..5).map(|i| (5_000 + i, "a-w", "old")).collect();
+        log_tools(dir.path(), &stale);
+        assert!(alert_stuck(5_004 + 20 * 60 + 1, |_| None).is_empty(), "stale run: no alert");
+
+        // The same pace while still going alerts.
+        let fast: Vec<_> = (0..5).map(|i| (9_000 + 10 * i, "a-w", "loop")).collect();
+        log_tools(dir.path(), &fast);
+        assert_eq!(alert_stuck(9_100, |_| None), ["a-w"], "fast live loop alerts");
         teardown();
     }
 }

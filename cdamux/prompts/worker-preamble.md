@@ -12,6 +12,9 @@ nothing chained or substituted: the worker allowlist denies that (ADR-019).
 | Done (once) | `cdamux msg send --to __PARENT__ --kind done "PR <url or none> · checks <green/pending/red/none> · <one line>"` |
 | Failure | `cdamux msg send --to __PARENT__ --kind error "…"` |
 
+`refused` (exit 2) means your parent has not read your earlier lines yet (a
+repeat, or too many unread): do not resend; wait for its answer.
+
 No progress messages: write progress to your report file. Use `--kind report` only
 when your spec asks for it (a live operation: one per phase).
 

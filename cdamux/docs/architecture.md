@@ -185,6 +185,11 @@ same for workers and orchestrators. A message body is **never typed into a pane*
 - **No live pane**, or no safe moment (`blocked` without `turn`, `turn: exited`): the
   line waits in the inbox. Output `inbox`. A live host whose plan is Now / After /
   TurnEnd is never reported `inbox` (`done` on a live Cursor pane was this bug, #444).
+- **Per-sender bound** (ADR-023 guard 6a, checked before any append or side effect): a
+  line that repeats the sender's newest unread line in that inbox (same kind, text and ref),
+  or any line once the sender holds `[orchestrator].sender_max_unread` unread lines there
+  (default 20, `CDAMUX_SENDER_MAX_UNREAD`, `0` = off), is not appended. Output
+  `refused`, exit 2, hook log `refused`. The recipient's ack lifts both.
 
 `needs_input` is never typed into: with turn hooks it is mid-turn by definition;
 without them the status and the pane heuristic both hold the wake back.
@@ -323,13 +328,13 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   `session<TAB>status<TAB>path`. `--all` adds the recorded workers whose tmux session is
   gone (status `dormant`). Does not delete worktrees.
 - `cdamux digest [--agent <id>]` (ADR-023 rule 4) — the orchestrator's status read, at
-  most 1 KB: one `ask <id> · <worker> · <age> · <text>` line per due ask (unread, or a
-  listed worker's ask with no `answer` / `relay` back), the rule-2 counts line, then one
-  `worker <name> · <status> · live|dormant · <age> · last <kind> <age> · PR #<n> <state>`
+  most 1 KB: the rule-2 counts line (it names the unread ask ids), one
+  `ask <id> · <worker> · <age> · <text>` line per due ask (unread, or a listed worker's
+  ask with no `answer` / `relay` back), then one `worker <name> · <status> · live|dormant · <age> · last <kind> <age> · PR #<n> <state>`
   line per recorded worker of the caller. A reaped or killed worker (host cleared) is
   absent; age is the time since its record was last written; the PR comes from the
   cached `pr` field (no `gh`). Past the cap whole lines are cut from the end (`… <n> more
-  line(s)`), so due asks stay. Reads `agents/` and `inbox/` only: no ack, no reap.
+  line(s)`), so the counts line and due asks stay. Reads `agents/` and `inbox/` only: no ack, no reap.
 - `cdamux worker reap [--dry-run]` — kills (as `worker kill`) the caller's live workers
   that are finished **and** have nothing left. Status `done`: a branch whose PR is merged
   or closed (`gh pr list --head`), or whose own commits are in the default branch, or no

@@ -1415,6 +1415,10 @@ fn cmd_msg_send(
             ExitCode::SUCCESS
         }
         Err(e) => {
+            // The delivery word's slot: a script reading stdout sees the refusal (ADR-023 6a).
+            if matches!(e, cdamux_core::MsgError::Refused(_)) {
+                println!("refused");
+            }
             eprintln!("msg send: {e}");
             msg_exit(&e)
         }

@@ -45,7 +45,7 @@ Then end the turn.
 | ---- | ------- | ------- | ----------- |
 | Dispatch | The maintainer asks for work | Board index (below), `cdamux digest` once, one question round, GO, specs, one spawn or `orch-lock-retry.sh` call per repo, one line back | Reading product source; pre-merge checks "to be sure" |
 | Ack | A `📨` wake line or a turn-end hand-over | Read the inbox once; one action per message (Events). **Three tool calls at most.** | Board refresh, `worker ls`, `digest`, re-reading this skill, a `--ref` file beyond its first 30 lines, any repo read |
-| Status | The maintainer asks where things stand | `cdamux digest` once (≤ 1 KB: due asks, unread counts, one line per worker with status, live/dormant, age, last message, PR); one line per worker back | `worker ls` + `board refresh`, peeking every worker |
+| Status | The maintainer asks where things stand | `cdamux digest` once (≤ 1 KB: unread counts, due asks, one line per worker with status, live/dormant, age, last message, PR); one line per worker back | `worker ls` + `board refresh`, peeking every worker |
 
 An ack turn that needs more than three tool calls is work: spawn it or tell the
 maintainer.
@@ -198,7 +198,7 @@ and give a report path.
 
 ```bash
 cdamux worker spawn <name> --prompt-file spec.md [--agent X] [--tier small|medium|large] [--here] [--repo <path|project>] [--web]
-cdamux digest               # status / before a spawn: due asks, unread counts, your workers (live + dormant), ≤ 1 KB
+cdamux digest               # status / before a spawn: unread counts, due asks, your workers (live + dormant), ≤ 1 KB
 cdamux worker ls [--all]    # live workers only: session, status, path; --all adds dormant (session gone)
 cdamux worker peek <name> [--lines N]
 cdamux worker kill <name> [--subtree]

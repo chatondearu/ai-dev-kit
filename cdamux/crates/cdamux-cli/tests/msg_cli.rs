@@ -99,3 +99,34 @@ fn msg_send_read_ack_and_ask_status() {
     assert!(home.join("inbox/a-cli01.jsonl").is_file());
     assert!(home.join("inbox/a-cli01.cursor").is_file());
 }
+
+/// ADR-023 guard 6a: an identical unread repeat prints `refused`, exits non-zero and
+/// leaves the inbox unchanged; the hook log names the refusal without the text.
+#[test]
+fn msg_send_refuses_an_identical_repeat() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let bin = env!("CARGO_BIN_EXE_cdamux");
+    let run = |args: &[&str]| {
+        Command::new(bin)
+            .args(args)
+            .env("CDAMUX_HOME", &home)
+            .env("CDAMUX_AGENT_ID", "a-rp02")
+            .output()
+            .expect("spawn cdamux")
+    };
+    let rec = r#"{"id":"a-rp01","role":"orchestrator"}"#;
+    assert!(run(&["state", "set", "agents", "a-rp01", rec]).status.success());
+    let send = || run(&["msg", "send", "--to", "a-rp01", "--kind", "relay", "thanks!"]);
+
+    assert!(send().status.success());
+    let inbox = std::fs::read_to_string(home.join("inbox/a-rp01.jsonl")).unwrap();
+    let again = send();
+    assert_eq!(again.status.code(), Some(2), "{}", String::from_utf8_lossy(&again.stderr));
+    assert_eq!(String::from_utf8_lossy(&again.stdout).trim(), "refused");
+    assert!(String::from_utf8_lossy(&again.stderr).contains("refused: repeats unread m-"));
+    assert_eq!(std::fs::read_to_string(home.join("inbox/a-rp01.jsonl")).unwrap(), inbox);
+    let log = std::fs::read_to_string(home.join("logs/hooks.log")).unwrap();
+    let refused = log.lines().find(|l| l.contains("\"decision\":\"refused\"")).expect(&log);
+    assert!(refused.contains("\"agent\":\"a-rp01\"") && !refused.contains("thanks!"), "{refused}");
+}

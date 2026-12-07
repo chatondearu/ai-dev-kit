@@ -278,6 +278,10 @@ pub struct OrchestratorConfig {
     /// (wake line, `say`, turn-end drain) this long (`0` = off). Default 30 (ADR-023).
     #[serde(default = "default_wake_presence_secs")]
     pub wake_presence_secs: u32,
+    /// `msg send` refuses a sender's line once it has this many unread lines in one inbox
+    /// (`0` = no cap). Default 20 (ADR-023 guard 6a).
+    #[serde(default = "default_sender_max_unread")]
+    pub sender_max_unread: u32,
 }
 
 fn default_max_workers() -> u32 {
@@ -296,6 +300,10 @@ fn default_wake_presence_secs() -> u32 {
     msg::DEFAULT_WAKE_PRESENCE_SECS
 }
 
+fn default_sender_max_unread() -> u32 {
+    msg::DEFAULT_SENDER_MAX_UNREAD
+}
+
 impl Default for OrchestratorConfig {
     fn default() -> Self {
         Self {
@@ -303,6 +311,7 @@ impl Default for OrchestratorConfig {
             done_wake_secs: default_done_wake_secs(),
             report_wake_secs: default_report_wake_secs(),
             wake_presence_secs: default_wake_presence_secs(),
+            sender_max_unread: default_sender_max_unread(),
         }
     }
 }

@@ -1,9 +1,19 @@
 ---
 title: "decide(orch): v2 redesign or targeted v1 fixes for orchestrator ↔ worker coordination"
-status: backlog
+status: done
 priority: P1
 updated: 2026-12-07
 ---
+
+## Decision (owner, 2026-12-07)
+
+Lines 1–6, all first options: **1.1** option A · **2.1** tmux `client_activity`
+presence hold, 30 s · **3.1** one digest line on human prompts · **4.1** Stop
+hand-over after a human turn only for due `ask` / `error` · **5.1** `cdamux
+digest` · **6.1** two backlog cards. ADR-023 accepted. Cards:
+[[orch-presence-wake]] (slice 1, ready), [[orch-human-turn-digest]] (slice 2),
+[[orch-cdamux-digest]] (slice 3), [[orch-inbox-sender-bound]] (6a),
+[[worker-stuck-detector]] (6b).
 
 ## Goal
 
@@ -55,14 +65,14 @@ ADR draft: [[../decisions/ADR-023-owner-presence-aware-delivery|ADR-023]] (propo
 
 ## Acceptance
 
-- [ ] Owner answers lines 1–6 (comment on this card or `say`)
-- [ ] If A: ADR-023 accepted (or amended), slices 1–3 become cards with the
+- [x] Owner answers lines 1–6 (relay 2026-12-07: 1 1 1 1 1 1)
+- [x] If A: ADR-023 accepted (or amended), slices 1–3 become cards with the
       acceptance criteria of the study § Recommendation, including the guard
       tests F1–F7, F10, F13 of study § 6.3
-- [ ] If 6.1: cards `orch-inbox-sender-bound` and `worker-stuck-detector`
+- [x] If 6.1: cards `orch-inbox-sender-bound` and `worker-stuck-detector`
       created in backlog, linked to study § 6.3 F8 / F9
-- [ ] If B or C: the study's "what breaks" list becomes an explore map first
-      (`cda-explore`), not a PR
+- [ ] ~~If B or C: the study's "what breaks" list becomes an explore map first
+      (`cda-explore`), not a PR~~ (not taken)
 
 ## Notes
 

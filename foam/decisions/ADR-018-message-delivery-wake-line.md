@@ -4,6 +4,9 @@
 - **Date**: 2026-11-23
 - **Tags**: #architecture #cdamux #security
 - **Amends**: [[ADR-011-cdamux-unified-state-model|ADR-011]] §4 (delivery)
+- **Amended by**: [[ADR-023-owner-presence-aware-delivery|ADR-023]] (accepted
+  2026-12-07): §4 quiet window gains a presence hold; "a prompt always takes
+  the whole unread inbox" becomes a digest line on human prompts
 
 ## Context
 

@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): orchestrator token workflow (wake policy, reap, tiers, fresh restart)"
-status: in-review
+status: done
 priority: P1
 updated: 2026-12-07
 github_issue: 278

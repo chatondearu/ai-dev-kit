@@ -517,6 +517,10 @@ enum MsgCommands {
     Drain {
         /// Orchestrator agent id; no-op unless it reports `idle`.
         agent: String,
+        /// Background retry after a presence hold (ADR-023): wait out each hold, then
+        /// drain once at rest.
+        #[arg(long)]
+        retry: bool,
     },
     /// Background waker started by `msg send`: types the wake line once the agent at rest
     /// has a quiet pane (`CDAMUX_WAKE_QUIET_SECS`, default 60 s) and no keystroke from an
@@ -716,9 +720,13 @@ fn main() -> ExitCode {
             MsgCommands::Answer { ask_id, from, json, text } => {
                 cmd_msg_answer(&ask_id, &from, json, &text)
             }
-            MsgCommands::Drain { agent } => {
+            MsgCommands::Drain { agent, retry } => {
                 // Fail-open hook path: nothing to report, never a failing exit.
-                let _ = cdamux_core::say_drain(&agent);
+                if retry {
+                    let _ = cdamux_core::run_drain_retry(&agent);
+                } else {
+                    let _ = cdamux_core::say_drain(&agent);
+                }
                 ExitCode::SUCCESS
             }
             MsgCommands::Wake { agent } => {

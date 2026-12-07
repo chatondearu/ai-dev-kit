@@ -13,7 +13,7 @@ use crate::msg::{
 use crate::paths::cdamux_state_dir;
 use crate::send::send_to_session;
 use crate::session::SessionState;
-use crate::state::{state_append, with_entity_lock, write_atomic, StateKind};
+use crate::state::{state_append, try_entity_lock, with_entity_lock, write_atomic, StateKind};
 use crate::tmux::list_panes_all;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -175,8 +175,8 @@ pub fn say(
         )));
     }
     let id = generate_msg_id().ok_or_else(|| MsgError::Io("urandom unavailable".into()))?;
-    // A human typing at the orchestrator's session (ADR-023 rule 1): queue at once, the
-    // turn end of their own prompt drains it. Read before the push: a tmux call between
+    // A human typing at the orchestrator's session (ADR-023 rule 1): queue at once, a
+    // drain retry pastes it once the hold ends. Read before the push: a tmux call between
     // the push and the paste widens the window where a concurrent `say` pastes this one.
     let present = || host.as_deref().is_some_and(|h| host_presence_hold(h) > 0);
     let typing = present();
@@ -216,6 +216,10 @@ pub fn say(
         None => false,
     };
     let outcome = if delivered { SayOutcome::Delivered } else { SayOutcome::Queued };
+    // Held only by presence at rest: no turn end may follow, retry once the hold ends.
+    if !delivered && should_paste(status, Some(u32::MAX), quiet_secs) && (typing || present()) {
+        spawn_drain_retry(&to);
+    }
     hook_log(
         "say",
         &to,
@@ -229,18 +233,66 @@ fn paste_into(host: &str, text: &str) -> bool {
     send_to_session(host, text, true).is_ok()
 }
 
-/// Turn-end hook (`cdamux msg drain`): paste the oldest queued prompt of an orchestrator
-/// that reports `idle` and has no human typing at its session (ADR-023 rule 1: the prompt
-/// stays queued for the next turn end). One prompt per turn end: the paste starts the next
-/// turn. Returns the delivered prompt id.
-pub fn say_drain(agent: &str) -> Result<Option<String>, MsgError> {
+/// A drain retry gives up after this long, like a waker (`msg.rs` `WAKER_MAX`).
+const DRAIN_RETRY_MAX: Duration = Duration::from_secs(6 * 3600);
+
+/// One drain attempt: paste the oldest queued prompt when `at_rest(status)` and no human
+/// types at the session. Returns the pasted id, and the presence hold that stopped it (0
+/// when nothing is queued, the status is not at rest, or the paste failed).
+fn drain_once(
+    agent: &str,
+    at_rest: impl Fn(Option<SessionState>) -> bool,
+) -> Result<(Option<String>, u32), MsgError> {
     let (role, host) = agent_role_and_host(agent)?;
     let Some(h) = host.filter(|_| role == "orchestrator") else {
-        return Ok(None);
+        return Ok((None, 0));
     };
-    let ready =
-        || load_reported_status(agent) == Some(SessionState::Idle) && host_presence_hold(&h) == 0;
-    deliver_next(agent, |t| paste_into(&h, t), ready)
+    let held = std::cell::Cell::new(0);
+    let ready = || {
+        at_rest(load_reported_status(agent)) && {
+            held.set(host_presence_hold(&h));
+            held.get() == 0
+        }
+    };
+    let id = deliver_next(agent, |t| paste_into(&h, t), ready)?;
+    Ok((id, held.get()))
+}
+
+/// Retry the drain of `agent` in the background once a presence hold ends (ADR-023 rule
+/// 1): no later turn end is guaranteed (a turn shorter than the hold, a draft never sent).
+fn spawn_drain_retry(agent: &str) {
+    crate::msg::spawn_background(&["msg", "drain", "--retry", agent]);
+}
+
+/// Turn-end hook (`cdamux msg drain`): paste the oldest queued prompt of an orchestrator
+/// that reports `idle`. One prompt per turn end: the paste starts the next turn. A human
+/// typing at its session holds the paste (ADR-023 rule 1); a background retry
+/// ([`run_drain_retry`]) pastes it once the hold ends. Returns the delivered prompt id.
+pub fn say_drain(agent: &str) -> Result<Option<String>, MsgError> {
+    let (id, held) = drain_once(agent, |s| s == Some(SessionState::Idle))?;
+    if held > 0 {
+        hook_log("say", agent, "presence_held", json!({ "secs": held }));
+        spawn_drain_retry(agent);
+    }
+    Ok(id)
+}
+
+/// `cdamux msg drain --retry`: sleep out each presence hold, then drain once at rest
+/// (`idle`, sticky `done` / `error`, or no status, as for [`say`]). Stops after one paste,
+/// an empty queue, a turn that runs (its `Stop` drains), or [`DRAIN_RETRY_MAX`]. One retry
+/// per orchestrator (a held lock); a second one exits.
+pub fn run_drain_retry(agent: &str) -> Result<(), MsgError> {
+    let Some(_lock) = try_entity_lock(&queue_path(agent)?.with_extension("retry"))? else {
+        return Ok(());
+    };
+    let start = std::time::Instant::now();
+    while start.elapsed() < DRAIN_RETRY_MAX {
+        match drain_once(agent, |s| should_paste(s, Some(u32::MAX), 1))? {
+            (None, held) if held > 0 => std::thread::sleep(Duration::from_secs(held.into())),
+            _ => break,
+        }
+    }
+    Ok(())
 }
 
 /// Answer one `ask` message on the human's behalf: the worker gets an `answer` from the

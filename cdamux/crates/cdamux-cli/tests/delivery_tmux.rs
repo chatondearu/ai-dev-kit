@@ -137,6 +137,21 @@ impl Lab {
         wait_until("attached client", 10, || !self.tmux(&["list-clients", "-t", &format!("={id}")]).trim().is_empty());
     }
 
+    /// `cdamux say`; returns its output line (`<id> delivered|queued`).
+    fn say(&self, to: &str, from: &str, text: &str) -> String {
+        let out = self.cdamux(&["say", to, "--from", from, text]);
+        assert!(out.status.success(), "say: {out:?}");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    fn hooks_log(&self) -> String {
+        std::fs::read_to_string(self.home().join("logs/hooks.log")).unwrap_or_default()
+    }
+
+    fn presence_held_logs(&self) -> usize {
+        self.hooks_log().matches("\"presence_held\"").count()
+    }
+
     fn keystroke(&self, viewer: &str) {
         self.tmux(&["send-keys", "-t", &format!("={viewer}:"), "-l", "x"]);
     }
@@ -359,7 +374,7 @@ fn presence_holds_the_wake_while_a_client_types() {
 
     // F2: a due answer under continuous keystrokes, for longer than presence + quiet. Keys
     // come further apart than the pane-quiet window, so only presence holds the wake.
-    assert_eq!(lab.send(ORCH, w, "answer", "use main"), "scheduled");
+    assert_eq!(lab.send("a-dasker", w, "ask", "which db?"), "scheduled");
     let typing = Instant::now();
     let mut last_key = typing;
     while typing.elapsed() < Duration::from_secs(PRESENCE + QUIET + 3) {
@@ -379,12 +394,48 @@ fn presence_holds_the_wake_while_a_client_types() {
     lab.hook(w, r#"{"hook_event_name":"Stop"}"#);
     assert_eq!(lab.unread(w), 0);
 
+    // One `presence_held` per process for the whole hold (the `msg send`, then its waker),
+    // not one per waker poll.
+    assert_eq!(lab.presence_held_logs(), 2, "{}", lab.hooks_log());
+
     // No attached client: today's rule (pane quiet only), even right after typing.
     lab.keystroke("viewer");
     lab.tmux(&["kill-session", "-t", "=viewer"]);
     wait_until("client detached", 10, || lab.tmux(&["list-clients", "-t", &format!("={w}")]).trim().is_empty());
-    let sent = Instant::now();
     lab.send(ORCH, w, "relay", "rebase");
     wait_until("wake without a client", QUIET + 10, || lab.log(w).matches("📨 1 message").count() == 2);
-    assert!(sent.elapsed() < Duration::from_secs(PRESENCE), "held without a client: {:?}", sent.elapsed());
+    assert_eq!(lab.presence_held_logs(), 2, "held without a client: {}", lab.hooks_log());
+}
+
+/// ADR-023 rule 1 on `say`: a prompt held by presence is never left queued until some
+/// later turn end. A background drain retry pastes it once the keys stop, both when `say`
+/// queued it and when the turn-end drain (the real `Stop` hook) was held. Nothing here
+/// calls `msg drain` by hand.
+#[test]
+fn presence_held_say_is_pasted_after_the_hold() {
+    let Some(lab) = lab() else { return };
+    let o = "a-dosay";
+    lab.pane(o, "ready");
+    let rec = format!(
+        r#"{{"id":"{o}","client":"claude","host":"{o}","role":"orchestrator","status":"idle","turn":"ended"}}"#
+    );
+    assert!(lab.cdamux(&["state", "append", "agents", o, &rec]).status.success());
+    lab.attach_client("viewer", o);
+
+    // `say` while the human types: queued at once, pasted after the hold.
+    lab.keystroke("viewer");
+    let last_key = Instant::now();
+    assert!(lab.say(o, "alice", "held-say").ends_with("queued"));
+    wait_until("say pasted after the hold", PRESENCE + 10, || lab.log(o).contains("[alice] held-say"));
+    assert!(last_key.elapsed() >= Duration::from_secs(PRESENCE - 1), "pasted {:?} after the key", last_key.elapsed());
+
+    // Queued mid-turn; the turn ends while the human types (a turn shorter than the hold):
+    // the Stop hook's drain is held, its retry pastes the prompt once the keys stop.
+    assert_eq!(lab.record(o)["status"], "working", "a paste marks the orchestrator working");
+    assert!(lab.say(o, "bob", "after-turn").ends_with("queued"));
+    lab.keystroke("viewer");
+    lab.hook(o, r#"{"hook_event_name":"Stop"}"#);
+    assert_eq!(lab.record(o)["status"], "idle");
+    assert!(!lab.log(o).contains("after-turn"), "drained while the human types");
+    wait_until("drain retry pasted", PRESENCE + 10, || lab.log(o).contains("[bob] after-turn"));
 }

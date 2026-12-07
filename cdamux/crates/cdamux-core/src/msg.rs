@@ -51,6 +51,9 @@ pub fn wake_quiet_secs() -> u32 {
 /// paste (ADR-023 rule 1).
 pub const DEFAULT_WAKE_PRESENCE_SECS: u32 = 30;
 
+/// Set while this process has logged the current presence hold (`presence_held`).
+static PRESENCE_LOGGED: AtomicBool = AtomicBool::new(false);
+
 /// Effective presence window: `CDAMUX_WAKE_PRESENCE_SECS` (tuning, tests), else
 /// `[orchestrator].wake_presence_secs`, else the default. `0` turns the hold off.
 pub fn wake_presence_secs() -> u32 {
@@ -631,6 +634,12 @@ pub fn enable_background_waker() {
 }
 
 fn spawn_waker(agent_id: &str) {
+    spawn_background(&["msg", "wake", agent_id]);
+}
+
+/// Start the current executable with `args` as a detached background process (wakers,
+/// the `say` drain retry); a no-op unless [`enable_background_waker`] was called.
+pub(crate) fn spawn_background(args: &[&str]) {
     use std::os::unix::process::CommandExt;
     if !BACKGROUND_WAKER.load(Ordering::Relaxed) {
         return;
@@ -640,7 +649,7 @@ fn spawn_waker(agent_id: &str) {
     };
     // Own process group, no stdio: it outlives the caller (a hook, a tool call).
     let child = std::process::Command::new(exe)
-        .args(["msg", "wake", agent_id])
+        .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -872,8 +881,11 @@ pub fn wake_once(
         let pane_input = pane_tail(host).is_some_and(|t| pane_tail_looks_like_input(&t));
         let presence = host_presence_hold(host);
         let plan = wake_plan(claude, turn, status, pane_input, idle, quiet, presence);
-        if presence > 0 {
+        // Once per hold, not per waker poll (a waker serves one agent per process).
+        if presence > 0 && !PRESENCE_LOGGED.swap(true, Ordering::Relaxed) {
             crate::hooklog::hook_log("msg", agent_id, "presence_held", json!({ "secs": presence }));
+        } else if presence == 0 {
+            PRESENCE_LOGGED.store(false, Ordering::Relaxed);
         }
         if plan == WakePlan::Now {
             // Only Claude's UserPromptSubmit hook injects bodies (a `turn` proves its hooks).

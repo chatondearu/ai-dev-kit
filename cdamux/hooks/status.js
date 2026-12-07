@@ -4,7 +4,9 @@
 // `turn` (`running` from prompt submit / permission request, `ended` at turn end) is never
 // sticky: `cdamux msg` types its wake line only into a pane whose turn ended.
 // Message bodies never reach a pane: a Claude turn end with unread messages blocks the
-// stop and hands them over as the reason; a prompt submit injects them; both ack them.
+// stop and hands them over as the reason; the wake line's prompt submit injects them; both
+// ack them. Any other Claude prompt (human, `say`) gets one unacked digest line, and its
+// turn end hands over only urgent lines (ADR-023 rules 2–3, `turn_kind` on the record).
 // Other clients on these events (codex) keep the unacked digest: `msg read --ack` is theirs.
 // A turn end holds `done` / `report` lines that are not due yet (`cdamux msg due`).
 // Only the pane's top-level CLI has effects: a nested `claude -p` (tool call) inherits the
@@ -38,6 +40,8 @@ const {
   isTopLevelHook,
   readUnreadMessages,
   takeStopBlock,
+  turnKind,
+  digestLine,
 } = require('./ledger');
 
 const MAP = {
@@ -117,10 +121,20 @@ function main() {
   // Wake policy per kind (ADR-018 amendment 2026-12-07): a turn end whose unread lines are
   // only `done` / `report` not due yet hands nothing over, so they start no turn of their
   // own; the `msg wake` backstop types the wake line once they are due.
+  // A Claude turn started by a human or `say` prompt (ADR-023 rule 3) hands over only when
+  // an urgent line is unread (any kind but done / report; then the whole inbox rides, one
+  // cursor); done / report wait for the waker, due or not. A wake turn, an unknown kind
+  // and other clients keep the per-kind wake policy above.
   const turnEnd = event === 'Stop' || event === 'stop';
   const pending = turnEnd ? readUnreadMessages(process.env, id) : [];
-  const held = pending.length > 0 && !inboxDue(process.env, id, pending);
-  if (held) hookLog(process.env, id, 'handover_held', { unread: pending.length });
+  const lastKind = event === 'Stop' && claude ? readAgentField(process.env, id, 'turn_kind') : null;
+  const ownerTurn = lastKind === 'human' || lastKind === 'say';
+  const lazy = (m) => m.kind === 'done' || m.kind === 'report';
+  const held = pending.length > 0
+    && (ownerTurn ? pending.every(lazy) : !inboxDue(process.env, id, pending));
+  if (held) {
+    hookLog(process.env, id, 'handover_held', { unread: pending.length, ...(ownerTurn && { turn_kind: lastKind }) });
+  }
   const unread = event === 'Stop' && claude && !held ? pending.length : 0;
   if (unread && !takeStopBlock(process.env, !!input.stop_hook_active)) {
     hookLog(process.env, id, 'stop_block_cap', { unread });
@@ -144,7 +158,8 @@ function main() {
   if (status === 'idle' && /^(Stop|stop)$/.test(event)) turn = 'ended';
   // The CLI exited; its pane may be a shell now: never type into it.
   if (/^(SessionEnd|sessionEnd)$/.test(event)) turn = 'exited';
-  setAgentState(process.env, status, turn);
+  const kind = event === 'UserPromptSubmit' ? turnKind(input.prompt) : null;
+  setAgentState(process.env, status, turn, kind && { turn_kind: kind });
   if (event === 'Stop' || event === 'stop') recordReply(process.env, input);
   // Not when a Cursor stop queued a followup (status null): that turn is still running.
   if (status === 'idle' && (event === 'Stop' || event === 'stop')) drainSay(process.env);
@@ -155,12 +170,15 @@ function main() {
     return;
   }
   if (event === 'UserPromptSubmit' || (event === 'Stop' && !claude && !antigravity && !input.stop_hook_active)) {
-    const msgs = claude ? takeUnread(process.env) : [];
-    const context = msgs.length ? formatMessages(msgs) : digest;
+    // Claude: bodies only on the wake line (acked); any other prompt gets one digest line
+    // and acks nothing (ADR-023 rule 2). Other clients keep the unacked digest.
+    const msgs = claude && kind === 'wake' ? takeUnread(process.env) : [];
+    const own = claude ? digestLine(readUnreadMessages(process.env, id)) : digest;
+    const context = msgs.length ? formatMessages(msgs) : own;
     if (context) {
       writeJson({ hookSpecificOutput: { hookEventName: event, additionalContext: context } });
       if (msgs.length) hookLog(process.env, id, 'prompt_handover', { event, ids: msgs.map((m) => m.id) });
-      else hookLog(process.env, id, 'digest', { event });
+      else hookLog(process.env, id, 'digest', { event, ...(kind && { turn_kind: kind }) });
     }
     return;
   }

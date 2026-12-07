@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): human turns stay human — digest line on the owner's prompt, Stop hand-over only for due ask/error (ADR-023 slice 2)"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-07
 ---
@@ -22,26 +22,33 @@ into the owner's own prompts:
 Decision: [[../decisions/ADR-023-owner-presence-aware-delivery|ADR-023]] rules
 2–3 (owner GO 2026-12-07, card [[orch-v2-decision]] lines 3.1 and 4.1). Study:
 [[../research/orchestration-v2|orchestration-v2]] § 5 slice 2, § 6.3 F1 / F3 /
-F6 / F7 / F13. Size S. Ships alone; the digest line may come from
-`cdamux msg due --digest` until [[orch-cdamux-digest]] lands.
+F6 / F7 / F13. Size S. Ships alone: the hook builds the digest line from its
+direct read of the unread inbox (`ledger.js` `digestLine`); `cdamux msg read
+--digest` prints body previews, not this line. [[orch-cdamux-digest]] may reuse
+its counts later.
 
 ## Acceptance
 
-- [ ] `hooks/test.sh`: human prompt with unread `done` → one digest line,
+- [x] `hooks/test.sh`: human prompt with unread `done` → one digest line,
       inbox unacked (F1: cursor unchanged)
-- [ ] `hooks/test.sh`: human prompt with a due `ask` → bodies of the ask at
+- [x] `hooks/test.sh`: human prompt with a due `ask` → bodies of the ask at
       Stop; wake prompt → bodies as today
-- [ ] F3: digest then wake → each body appears once in the transcript, cursor
+- [x] F3: digest then wake → each body appears once in the transcript, cursor
       advanced once
-- [ ] F6: human turn with only held `done` / `report` → Stop lets the turn end,
+- [x] F6: human turn with only held `done` / `report` → Stop lets the turn end,
       `handover_held` logged; wake turn unchanged
-- [ ] F7 / F13: digest format test (counts by kind, due ask ids); `ask` /
+- [x] F7 / F13: digest format test (counts by kind, due ask ids); `ask` /
       `error` are never held by this slice
-- [ ] Skill `cda-orchestrator` Delivery section updated; ADR-018 §4 ("a prompt
+- [x] Skill `cda-orchestrator` Delivery section updated; ADR-018 §4 ("a prompt
       always takes the whole unread inbox") marked amended by ADR-023
-- [ ] `bash scripts/verify.sh` green
+- [x] `bash scripts/verify.sh` green
 
 ## Notes
 
 - Non-Claude clients keep the `📨 N — cdamux msg read --ack` line (ADR-018
   GO 6); rules 2–3 do not apply to them.
+- Stop after a `human` / `say` turn holds only when every unread line is
+  `done` / `report`. `answer` / `relay` count as urgent like `ask` / `error`
+  (ADR-018 wake policy: at once), so a worker's mid-turn answer is still handed
+  over at its turn end. Any urgent line hands over the whole inbox (one cursor).
+- A record with no `turn_kind` (older hooks) keeps the ADR-018 behaviour.

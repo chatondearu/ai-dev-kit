@@ -438,6 +438,7 @@ mod tests {
             claude: Some(crate::AgentEntry {
                 command: "claude".into(),
                 resume: None,
+                enabled: true,
             }),
             cursor: None,
             opencode: None,

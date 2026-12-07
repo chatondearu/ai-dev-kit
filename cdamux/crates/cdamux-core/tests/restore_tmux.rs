@@ -61,6 +61,7 @@ fn spawn_kill_restore_resumes_claude_conversation() {
         claude: Some(AgentEntry {
             command: "echo claude".into(),
             resume: None,
+            enabled: true,
         }),
         ..AgentsConfig::default()
     };
@@ -172,6 +173,7 @@ fn restore_orch_restores_workers_with_resume_and_parent() {
         claude: Some(AgentEntry {
             command: "echo claude".into(),
             resume: None,
+            enabled: true,
         }),
         ..AgentsConfig::default()
     };

@@ -110,7 +110,7 @@ fn orchestrator_loop_spawn_ask_answer_done() {
 
     let agents = AgentsConfig {
         default: "claude".into(),
-        claude: Some(AgentEntry { command: "claude".into(), resume: None }),
+        claude: Some(AgentEntry { command: "claude".into(), resume: None, enabled: true }),
         cursor: None,
         opencode: None,
         pi: None,

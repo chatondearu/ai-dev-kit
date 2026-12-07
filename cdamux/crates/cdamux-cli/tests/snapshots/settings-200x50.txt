@@ -20,15 +20,15 @@
 │  root = src → /src                                                                                                                                                                                   │
 │  + add root                                                                                                                                                                                          │
 │                                                                                                                                                                                                      │
+│[agents]  checked = offered in New session and agent pickers                                                                                                                                          │
+│  default = [ cursor ▾ ]                                                                                                                                                                              │
+│  [ ] antigravity  antigravity                                                                                                                                                                        │
+│  [ ] claude       claude                                                                                                                                                                             │
+│  [ ] cursor       cursor                                                                                                                                                                             │
+│  [ ] opencode     opencode                                                                                                                                                                           │
+│  [ ] pi           pi                                                                                                                                                                                 │
+│                                                                                                                                                                                                      │
 │S: save to disk                                                                                                                                                                                       │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │

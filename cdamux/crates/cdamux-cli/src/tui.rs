@@ -409,6 +409,9 @@ pub fn run_dashboard() -> ExitCode {
             } else {
                 Vec::new()
             };
+            if app_tab == AppTab::Settings {
+                settings.refresh_agent_path(&cfg);
+            }
             cached_tab = app_tab;
             tree_iv.mark(now);
             tree_dirty = false;

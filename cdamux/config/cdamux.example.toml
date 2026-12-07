@@ -46,6 +46,9 @@ default = "cursor"
 #   antigravity  = "<command> --conversation {id}" (`agy -c` continues last)
 #   pi           = none (restores start a fresh conversation)
 # `resume = ""` disables resume for that agent.
+# `enabled = false` (optional, per agent; Settings checkbox) hides that agent from the
+# New session modal and the `cdamux spawn` picker; `--agent` and restore still use it
+# (ADR-022). `default` must name an enabled agent.
 
 [agents.cursor]
 command = "cursor-agent"

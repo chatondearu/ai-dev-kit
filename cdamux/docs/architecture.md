@@ -492,6 +492,12 @@ See `config/cdamux.example.toml`. Highlights:
 - `sessions.attach_mode` — `mirror | exclusive` (tmux `-d`), same semantics as skzv.
 - `daemon.listen_tailnet`, `daemon.tailnet_port`.
 - `[agents.cursor]` command override (kit: `cursor-agent`).
+- `[agents.<id>].enabled` (default `true`, written only when `false`; ADR-022) — the
+  Settings `[agents]` checkbox. A disabled kind leaves `configured_agent_ids`, so the
+  New session modal and the `cdamux spawn` picker stop offering it; explicit `--agent`
+  and restore still resolve it. `agents.default` must stay checked (Settings refuses
+  the uncheck; save validation rejects the file). Each row shows the resolved
+  executable and the `cdamux doctor` PATH verdict, probed on refresh, not per frame.
 - `[notes]` — per-project markdown (local files only, ADR-004):
   - Default file: `<project>/.cdamux/notes.md`.
   - Optional `central_root` → one `{slug}.md` per project path under that directory.

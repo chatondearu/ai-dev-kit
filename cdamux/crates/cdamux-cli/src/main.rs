@@ -21,7 +21,7 @@ mod tui;
 mod widgets;
 
 use cdamux_core::{
-    board_index_file, cdamux_home, command_on_path, config_path, configured_agent_ids, default_agent_name,
+    agent_enabled, board_index_file, cdamux_home, command_on_path, config_path, configured_agent_ids, default_agent_name,
     discover_projects, emit_refresh_foam_changes, ensure_home_session, ensure_note_file, format_unread_digest, git_diff_unified,
     snapshot_for_projects, BoardIndex,
     git_toplevel, home_session_new_argv, list_tmux_sessions, list_worktrees, list_workers, load_config,
@@ -1962,34 +1962,26 @@ pub(crate) fn doctor_agent_lines(cfg: &cdamux_core::Config) -> Vec<String> {
         ),
     ];
     for id in ["cursor", "opencode", "claude", "pi", "antigravity"] {
-        let configured = agent_configured(&cfg.agents, id);
+        // A disabled kind (ADR-022) is optional: its absence never fails doctor.
+        let configured = agent_enabled(&cfg.agents, id);
         let exe = agent_executable_name(&cfg.agents, id);
-        let on_path = command_on_path(&exe);
+        let status = agent_path_status(configured, command_on_path(&exe));
         let tag = if configured { "configured" } else { "optional" };
-        let line = if configured && !on_path {
-            format!("agent {id}: MISSING on PATH ({exe}) [{tag}]")
-        } else if on_path {
-            format!("agent {id}: ok ({exe}) [{tag}]")
-        } else {
-            format!("agent {id}: not on PATH ({exe}) [{tag}]")
-        };
-        lines.push(line);
+        lines.push(format!("agent {id}: {status} ({exe}) [{tag}]"));
     }
     lines
 }
 
-fn agent_configured(agents: &cdamux_core::AgentsConfig, id: &str) -> bool {
-    match id {
-        "cursor" => agents.cursor.is_some(),
-        "opencode" => agents.opencode.is_some(),
-        "claude" => agents.claude.is_some(),
-        "pi" => agents.pi.is_some(),
-        "antigravity" => agents.antigravity.is_some(),
-        _ => false,
+/// PATH verdict shared by `cdamux doctor` and the Settings `[agents]` rows.
+pub(crate) fn agent_path_status(enabled: bool, on_path: bool) -> &'static str {
+    match (enabled, on_path) {
+        (_, true) => "ok",
+        (true, false) => "MISSING on PATH",
+        (false, false) => "not on PATH",
     }
 }
 
-fn agent_executable_name(agents: &cdamux_core::AgentsConfig, id: &str) -> String {
+pub(crate) fn agent_executable_name(agents: &cdamux_core::AgentsConfig, id: &str) -> String {
     resolve_agent_command(agents, id)
         .unwrap_or_else(|_| id.to_string())
 }

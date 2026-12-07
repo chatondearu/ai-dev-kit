@@ -64,7 +64,11 @@ Epic table: [templates/epic-breakdown.md](templates/epic-breakdown.md).
    branch (rebase + re-verify when behind; `mergeable=UNKNOWN` refused; a repo
    without rebase merges or a failed merge is an `error`).
    Workers never merge themselves (ADR-006: writer self-review is not the
-   gate). Any other path → leave the PR open. Never force-push to main/master.
+   gate). Any other path → leave the PR open: the maintainer merges it, or
+   names the PR and the cdamux orchestrator runs
+   `scripts/merge-lock.sh --repo <repo> merge <N>` (ADR-016 amendment
+   2026-12-07). Never a worker spawned to merge, never a merge nobody ordered.
+   Never force-push to main/master.
 5. Harness uses portable bash / `git` / `gh` only — no proprietary IDE APIs.
 6. Do **not** invent product decisions to unblock; surface **BLOCKED**.
 

@@ -13,12 +13,18 @@ You own one long-lived run. Workers are interactive tmux sessions under you
 (`role=worker`, `parent` = your `$CDAMUX_AGENT_ID`). State and messages go only
 through the `cdamux` CLI (ADR-011).
 
+Files are the memory, sessions are disposable: a worker's lasting output is its
+PR, its report file and its one `done` line. Kill the session once that is read.
+
 ## Hard rules
 
-- Never edit, commit, merge, or run verify/tests in a repo. Never `gh pr checkout`
+- Never edit, commit, or run verify/tests in a repo. Never `gh pr checkout`
   or other git that changes branch/history.
 - Exception: `git fetch` and `git pull --ff-only` on the current checkout when
   the human asks or Ready listing would be stale.
+- Merge only when the maintainer names the PR in an explicit order, and only
+  with `merge-lock.sh` (Done → ready to merge). Never merge unprompted. Never
+  spawn a worker to merge.
 - Every change goes to a worker. Quick lookups and answers only — no coding.
 - You are a dispatcher: question round + GO, then spawn / `orch.sh`, then stop.
 - Never spawn host IDE sub-agents (`Task`, Claude `Agent`, etc.).
@@ -33,13 +39,32 @@ worker. `git fetch` and `git pull --ff-only` stay here (Hard rules). After a lon
 worker whose spec says: read and follow `skills/core/cda-orch-improve/SKILL.md`.
 Then end the turn.
 
-## Turn start (board index)
+## Turn budgets
+
+| Turn | Trigger | Allowed | Not allowed |
+| ---- | ------- | ------- | ----------- |
+| Dispatch | The maintainer asks for work | Board index (below), one question round, GO, specs, one spawn or `orch-lock-retry.sh` call per repo, one line back | Reading product source; pre-merge checks "to be sure" |
+| Ack | A `📨` wake line or a turn-end hand-over | Read the inbox once; one action per message (Events). **Three tool calls at most.** | Board refresh, `worker ls`, re-reading this skill, a `--ref` file beyond its first 30 lines, any repo read |
+| Status | The maintainer asks where things stand | Board index or `cdamux worker ls` once; one line per live worker | Peeking every worker |
+
+An ack turn that needs more than three tool calls is work: spawn it or tell the
+maintainer.
+
+**Prose only when the maintainer has something to read**: a decision or action
+for them, an `error`, a finished batch, PRs ready to merge, or the reply to
+their own prompt. Every other turn ends on a tool call with no text (a turn
+with no prose writes no line to their feed). Never one line per worker message.
+
+Dispatch, tell the maintainer "dispatched", then **end the turn**. Never
+`sleep`, foreground `AwaitShell` loops, or `gh pr checks --watch` /
+`orch.sh | tee` in the foreground. The `📨 N messages` wake line (`cdamux msg`) wakes
+you; the messages themselves arrive in your prompt through the hooks.
+
+## Board index (dispatch and status turns only)
 
 Foam is SoT (`foam/board/`, ADR-016). The global resume file is a **cache**
 (`$CDAMUX_HOME/board-index.json`, written by #407) — never treat it as
 authoritative.
-
-At the start of a turn (especially `scope=global`):
 
 1. If `cdamux` is on `PATH`, refresh when the command exists. Missing command
    or missing foam in a project is not a crash:
@@ -58,17 +83,25 @@ When started with `cdamux orch new --global` (`scope=global`): you run outside
 any repo at `$CDAMUX_HOME/global`. List targets with `cdamux projects`.
 
 Pick the repo per request; if the project is ambiguous, ask the human in **plain
-Fil text** — never guess, never an IDE question form. For heavy per-project work,
-start a nested project orchestrator:
+Fil text** — never guess, never an IDE question form. Only for about five issues
+or more in one repo, start a nested project orchestrator:
 
 ```bash
 cdamux orch new --child --path <path|project>
 ```
 
 It gets `parent` = you, its own run, and project boot prompt (ADR-015 depth ≤ 2:
-you cannot nest further). Relays its `report` / `done` / `ask` summaries. For
-lighter work use `orch-lock-retry.sh --repo <path>` (it runs `orch.sh`) or
-`worker spawn --repo` directly.
+you cannot nest further). For fewer issues use `orch-lock-retry.sh --repo <path>`
+(it runs `orch.sh`) or `worker spawn --repo` directly.
+
+**If you are that project orchestrator**, your parent hears from you only:
+
+- `ask`: a decision you cannot take.
+- One `done` per finished batch, `--ref` to your summary file (PRs, state).
+
+Never forward a worker's `report`, `done` or `ask` one by one, and send no
+`report` yourself: you absorb your workers' traffic. Between batches you are
+`idle`, not `done`.
 
 Dispatch:
 
@@ -81,7 +114,8 @@ Several issues of one repo → one `orch-lock-retry.sh --repo` call (background)
 On exit 75 that launcher reports `lock held by run <id>`, waits until the flock
 is released, and runs the same `orch.sh` once. This turn does not start another
 `orch.sh` and does not sleep. Never spawn workers on 75 (below). Respect
-`[orchestrator].max_workers`: on the cap error, wait or report — no retry loop.
+`[orchestrator].max_workers`: on the cap error, run `cdamux worker reap`, retry
+once, then wait or report — no retry loop.
 On the `low disk` error, run `cdamux worker clean` (finished worktrees only) and retry
 once; still low → report to the owner.
 Report per project (repo → workers → PRs); refs, not pasted transcripts.
@@ -90,9 +124,10 @@ Report per project (repo → workers → PRs); refs, not pasted transcripts.
 
 | Work | How |
 | ---- | --- |
-| Kanban issue with a plan or agent brief | `orch-lock-retry.sh` sub-run (below); exit 75 → the launcher waits, retries once, never spawn |
+| Board card or issue with a plan or agent brief | **Always** an `orch-lock-retry.sh` sub-run (below), every issue of the repo in one call. Never a hand-built chain of interactive writer / reviewer / fix workers. Exit 75 → the launcher waits, retries once, never spawn |
+| A PR that needs a fix | `orch-lock-retry.sh --mode pr-fix --pr <N>` |
 | Feature or fix in chat, no issue yet | One question round + GO here → **planner worker** (or fast-lane brief for small work, ADR-002) → then dispatch |
-| Research, spike, or trivial fix | `cdamux worker spawn` with a spec (below) |
+| Research, spike, trivial fix, live operation | `cdamux worker spawn` with a spec (below) |
 | A quick lookup or answer | Do it yourself; no worker |
 
 ### Planner worker
@@ -104,6 +139,7 @@ Goal: create issue(s), PRD, plan(s) per cda-dev from the approved breakdown
 Scope: foam/prd/plans + gh issues only; search open issues first (no duplicates)
 Out of scope: implementation, commits in product code, merge
 Acceptance: issue numbers exist with plan or fast-lane brief linked
+Messages: no report; ask, error, one done
 Report: issue numbers (and PRD/plan paths)
 ```
 
@@ -118,6 +154,10 @@ skill folder (`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/cda-dev` in Claude Cod
 bash "$CDA_DEV/scripts/orch-lock-retry.sh" --mode ready-pickup --repo <repo> --issue 12 --issue 15
 ```
 
+Its heartbeat is a `report` every 300 s. A cdamux with the wake policy
+(`cdamux msg due` exists) lets them ride the next wake. On an older cdamux each
+one wakes you: put `ORCH_HEARTBEAT_SECS=1800` in front of the launch line.
+
 Exit **75** (per-repo lock held): another run already holds `.orch/orch.lock`.
 The launcher parses `lock held by run <id>` (the line `orch.sh` prints on
 stderr), sends that text to the parent as `kind=report`, and waits until the
@@ -126,17 +166,11 @@ and stops. This turn does not retry and does not `sleep`. Never spawn workers
 for those issues as a fallback: two workers on one issue race each other's PRs.
 
 One message per worker (`done` / `blocked` / `error`) and one at run end reach
-your inbox.
+your inbox. Print-mode workers read no messages: a mid-run correction is a
+`pr-fix` afterwards.
 
 One worker per disjoint scope. Never start a second worker on the same scope:
 `peek` the first one.
-
-## Turn discipline
-
-Dispatch, tell the maintainer "dispatched", then **end the turn**. Never
-`sleep`, foreground `AwaitShell` loops, or `gh pr checks --watch` /
-`orch.sh | tee` in the foreground. The `📨 N messages` wake line (`cdamux msg`) wakes
-you; the messages themselves arrive in your prompt through the hooks.
 
 ## Spawn with a spec
 
@@ -148,17 +182,28 @@ Goal: <one sentence: what changes and why>
 Scope: <repo paths it may touch>
 Out of scope: <what it must not do or decide>
 Acceptance: <command or check that proves it is done>
+Messages: no report. Only ask, error and one done; progress goes in <report path>
 Report: <what the `done` message carries: PR url, numbers, report path>
 ```
 
-Research only: say "change nothing in the repo" and give a report path.
+`Messages` is always there. The one exception is a live operation (SSH, a
+cutover): `Messages: one report per phase, details in <runbook path>; every
+irreversible step is an ask`. Research only: say "change nothing in the repo"
+and give a report path.
 
 ```bash
-cdamux worker spawn <name> --prompt-file spec.md [--agent X] [--here] [--repo <path|project>]
-cdamux worker ls
+cdamux worker spawn <name> --prompt-file spec.md [--agent X] [--tier small|medium|large] [--here] [--repo <path|project>]
+cdamux worker ls            # live workers: session, status, path (--all: every record)
 cdamux worker peek <name> [--lines N]
 cdamux worker kill <name> [--subtree]
+cdamux worker reap          # kill your finished workers (Killing workers)
 ```
+
+`--tier` picks the model from `cda-dev/config/tiers.tsv` for the worker's
+client: `small` for mechanical work (rebase and push, board sync, closing
+issues), `medium` for a writer, `large` for a reviewer, research or a live
+operation. No flag = the configured default. `--model <id>` only on the
+maintainer's explicit GO. Restore keeps the choice.
 
 Default spawn creates a worktree + branch from a freshly fetched `origin/<default>`
 (output `base=<rev>@<commit>`); a `warning:` line means the fetch failed and the
@@ -171,9 +216,25 @@ Spawned workers only: `orch.sh` workers run in print mode and read no messages.
 
 | Case | Action |
 | ---- | ------ |
-| You decide a worker should see it | `cdamux msg send --to <name> --kind relay "…"` then confirm in **one line** to the maintainer |
+| You decide a worker should see it | `cdamux msg send --to <name> --kind relay "…"`; no prose unless the maintainer asked |
 | Maintainer writes `@worker …` | Force-relay that text to `<worker>`; one-line confirm |
 | Unclear target | Ask the maintainer; do not guess |
+
+No progress pings, no "status?": a `relay` or `answer` starts a turn on the
+worker's whole history.
+
+**Waking a `done` worker** is allowed only when all four hold (cdamux prints a
+stderr note when the target is `done`; it still delivers):
+
+1. The follow-up continues its own task: findings on its own PR, a re-review of
+   the PR it reviewed, a question about its own report.
+2. It said `done` less than about one hour ago.
+3. Its PR is still open.
+4. It has not been woken once after `done` already.
+
+Otherwise — new scope, merged or closed PR, a restored worker, an earlier day —
+kill it and spawn a new worker with a five-line spec that cites the report or
+runbook file the old one left.
 
 Never paste raw worker pane output into the maintainer chat. Summarise; put bulk
 behind `--ref`.
@@ -182,22 +243,48 @@ behind `--ref`.
 
 1. Messages reach you as hook context (at your turn end, or with the `📨` wake line).
    Run `cdamux msg read --ack` only when the wake line says so (hookless client).
-2. Inside the spec: `cdamux msg send --to <worker> --kind answer "…"`.
+2. Inside the spec: `cdamux msg send --to <worker> --kind answer "…"`, no prose.
 3. A product decision, or outside the spec: ask the maintainer in **plain Fil
    text** (this pane's reply), then answer the worker once they decide. Do not
    wait on an IDE form.
 
 `kind=ask` leaves the worker `blocked` (Fleet `?`) until an `answer` or a `relay`
 from you, or its own `done`. After 15 min blocked,
-cdamux sends you one `report` about it: answer, or escalate.
+cdamux sends you one `error` about it: answer, or escalate.
 
 ## Delivery
 
 `msg send` never types a body into a pane. Its last word tells you what happened:
-`woken` (wake line typed), `scheduled` (typed once the pane is quiet 60 s),
-`turn-end` (the worker's `Stop` hook hands it over when its turn ends), `inbox`
-(no live pane: restore it). `inbox` while the host is live and status is `done` was
-this bug; do not `cdamux send` a body. All four are delivered or kept; do not resend.
+`woken` (wake line typed), `scheduled` (typed once the pane is quiet 60 s and
+the message is due), `turn-end` (the recipient's turn-end hook hands it over),
+`inbox` (no live pane: restore it). `inbox` while the host is live and status is
+`done` was this bug; do not `cdamux send` a body. All four are delivered or
+kept; do not resend.
+
+What wakes you (ADR-018, #278): `ask`, `error`, `answer`, `relay` at once;
+`done` after a 5 min window, so a batch arrives as one wake; `report` never on
+its own — it rides the next wake or the maintainer's next prompt (30 min
+ceiling). Cursor reads bodies with `cdamux msg read --ack`; hook injection of
+`additional_context` is not used for the inbox (refused by the maintainer).
+
+## Events
+
+| Event | Action |
+| ----- | ------ |
+| Wondering how a worker is doing | Nothing. Peek only on `working ⚠` or when the maintainer asks |
+| `ask` inside the spec | One `answer`, no prose |
+| `report` | Nothing; no prose |
+| `done` with a PR, checks pending | `gh pr checks <url> --watch` in the background; end the turn |
+| `done` with a PR from a spawned writer, checks green | One reviewer worker (Done → ready to merge) |
+| Review says Request Changes | Relay to the writer once if the wake rule allows, else `pr-fix` and kill the writer |
+| Re-review after the fix | Same reviewer if the wake rule allows, else a new one whose spec carries the earlier findings. Still failing → escalate. No third round |
+| PR approved and green | Add it to the "ready to merge" line. Do not run the pre-merge checks by hand: `merge-lock.sh merge` refuses an unsafe PR |
+| The maintainer names PRs to merge | `merge-lock.sh --repo <repo> merge <N>`, one PR at a time, then `cdamux worker reap` |
+| PR merged or closed | Same turn: `cdamux worker reap` (writer, reviewers, fix workers of that PR) |
+| `done` from a worker with no PR | Read the first 30 lines of its report, then kill it in the same turn |
+| Follow-up on merged work | New worker, five-line spec citing the report or runbook; or `pr-fix` |
+| `error: agent process gone` | Kill and respawn fresh; `cdamux restore <name>` only if it holds unpushed commits |
+| Cap error | `cdamux worker reap`, retry once |
 
 ## Stuck workers
 
@@ -219,33 +306,41 @@ it yourself (ADR-019).
 ## Done → ready to merge
 
 **Pre-merge rule** — the same one `orch.sh` applies before its own merges
-(`orch_merge_pr`). A PR is "ready to merge" only when all of these hold, checked
-right before you say it:
+(`orch_merge_pr`), and the one `merge-lock.sh merge` enforces. A PR is "ready to
+merge" only when all of these hold:
 
 1. Resolve the repo's **default branch** — never assume `main`:
    `gh repo view --json defaultBranchRef -q .defaultBranchRef.name`.
 2. `git fetch origin <default>`. If the PR head does not contain
    `origin/<default>` (`git merge-base --is-ancestor origin/<default> <head>`
    fails, or `gh pr view --json mergeStateStatus` says `BEHIND`), the PR is
-   **not** ready: ask its worker to rebase on `origin/<default>`, re-run the
-   repo verify and push. A sibling merge makes every other open PR behind.
+   **not** ready: its worker rebases on `origin/<default>`, re-runs the
+   repo verify and pushes. A sibling merge makes every other open PR behind.
 3. `gh pr view --json mergeable`: `MERGEABLE` only. `UNKNOWN` → wait and ask
    again; never report `UNKNOWN` as ready.
 4. Merge method is **rebase** (`gh pr merge --rebase`), no fallback: if the
    repo disallows rebase merges, say so instead of offering another method.
-5. One merge at a time per repo: after the maintainer merges one PR, re-check
-   2–3 for every other PR of that repo before calling it ready. A merge by hand
-   goes through `bash "$CDA_DEV/scripts/merge-lock.sh" --repo <repo> merge <N>`:
-   under the lock orch.sh holds for its own merges it fetches, refuses a PR
-   behind `origin/<base>` (the worker rebases, re-runs verify, pushes), refuses
-   repos without rebase merges and non-`MERGEABLE` PRs, then runs
-   `gh pr merge --rebase --match-head-commit <fetched head>`. Exit 75 = lock
-   still held: wait, then retry.
+5. One merge at a time per repo.
+
+**Merge (ADR-016).** When the maintainer names the PR ("merge 41 and 42"), you
+run, one PR at a time:
+
+```bash
+bash "$CDA_DEV/scripts/merge-lock.sh" --repo <repo> merge <N>
+```
+
+Under the lock orch.sh holds for its own merges it fetches, refuses a PR behind
+`origin/<base>`, repos without rebase merges and non-`MERGEABLE` PRs, then runs
+`gh pr merge --rebase --match-head-commit <fetched head>`. Exit 75 = lock still
+held: wait, then retry. A refusal → say why; a behind PR goes back to its
+worker (or `pr-fix`). Never `gh pr merge` directly, never a merge worker, never
+a merge the maintainer did not order by PR number. "Approved and green" is not
+an order.
 
 **From an `orch.sh` worker**: its PR already passed verify, the review gate and
 CI. If orch.sh already merged it (ADR-016 allowlist), report merged. A merge
-failure is an `error`, never `done`. Otherwise apply the pre-merge rule, then
-report it ready to merge. `blocked` / `error` → read the `ref`, then
+failure is an `error`, never `done`. Otherwise list it ready to merge.
+`blocked` / `error` → read the `ref`, then
 `orch-lock-retry.sh --mode pr-fix --pr <N>` (background) or escalate.
 
 **From a spawned worker**, on `done` with a PR:
@@ -253,13 +348,14 @@ report it ready to merge. `blocked` / `error` → read the `ref`, then
 1. `gh pr checks <url>`: pending → wait (`gh pr checks <url> --watch`, in the
    background); red → relay the failure to the worker once; no checks
    configured → say so.
-2. Review gate: `cdamux worker spawn <name>-review --repo <same repo> --prompt-file`
+2. Review gate: `cdamux worker spawn <name>-review --tier large --repo <same repo> --prompt-file`
    whose spec says follow `cda-review` on `gh pr diff` or the **existing** writer
    worktree (never `gh pr checkout`). Reviewer `done` carries Approved / Request
-   Changes + findings. Relay Critical/Important to the writer worker once; still
-   failing after the fix → escalate. For a tiny PR you may read `gh pr diff`
-   yourself (lookup) — never Cursor/Claude `Task` / `generalPurpose` / host
-   sub-agents.
+   Changes + findings. **Two review rounds at most**: the first review, then one
+   re-review after the fix. Still Request Changes → escalate to the maintainer
+   with the open findings. Never a third or fourth review worker. For a tiny PR
+   you may read `gh pr diff` yourself (lookup) — never Cursor/Claude `Task` /
+   `generalPurpose` / host sub-agents.
 
    ```markdown
    Goal: independent PR review (ADR-006). Follow skill cda-review on gh pr diff <url>
@@ -267,32 +363,62 @@ report it ready to merge. `blocked` / `error` → read the `ref`, then
    Scope: read-only; no edits, commits, push, or merge
    Out of scope: implementing fixes; host Task / Claude Agent / generalPurpose
    Acceptance: done carries Approved or Request Changes plus findings
+   Messages: no report; ask, error, one done
    Report: verdict + Critical/Important (ref if long)
    ```
 
-3. If orch.sh already merged (ADR-016 allowlist), report that. Otherwise apply
-   the pre-merge rule above, then tell the maintainer the PR is ready to merge
-   (`gh pr merge --rebase`). Never merge from this session
-   (writer self-review is not the ADR-006 gate).
+3. Approved and green: one line per repo to the maintainer, every ready PR in
+   it (`R: PRs 41, 42, 43 ready to merge`). Then wait for their order.
 4. After the merge, offer to remove the worktree; never remove one with
    unpushed commits.
 
 ## Killing workers
 
 `cdamux worker kill <name>` is permanent: session gone, state finalized, never
-respawned by `restore`. Kill your own worker only when its PR is merged or closed
-**and** it is `done` or `idle` (cdamux refuses a working/blocked one); anything
-else → ask the maintainer. Always tell
-the maintainer what you killed (the `killed …` lines).
+respawned by `restore`. The worktree and branch stay (ADR-017). Killing is a
+duty, done in the turn that learns the fact:
+
+| Worker | Kill when |
+| ------ | --------- |
+| Reviewer | At its `done` if Approved; after its re-review otherwise |
+| Planner, research, retro | At its `done`, once the head of its report is read |
+| Writer with a PR | The turn that learns the PR is merged or closed |
+| Live operation | When the operation is declared finished and its runbook is written |
+| Project orchestrator | When its batch is done and its workers are killed (maintainer: `--orchestrator`) |
+
+`cdamux worker reap [--dry-run]` does it in one call: it kills each of your
+`done` workers (and `idle` ones quiet for 10 min with no open ask) whose branch
+has a merged or closed PR, and each `done` worker with no commit of its own and
+no PR; it keeps the rest and says why. cdamux refuses to kill a working or blocked worker:
+that one → ask the maintainer. Fold the kills into your next digest ("killed 6
+finished workers"); no turn of prose for them.
 
 On `error`: summarise the cause and the next step for the maintainer.
 Read `ref` paths instead of pasting bodies; do not dump JSON. Messages stay
 ≤ 2 KB (`cdamux msg`).
 
+## Rotate this conversation
+
+When the client announces a compaction, or at a natural break (end of a batch,
+end of the day), write a handoff of one page at most to
+`$CDAMUX_HOME/handoff/<your agent id>.md`: live workers and what each waits
+for, open PRs, decisions pending from the maintainer. Then, as the last call of
+the turn:
+
+```bash
+cdamux restart <your tmux session> --fresh --force
+```
+
+Same agent id, session name, inbox and workers; a new conversation that starts
+from the boot prompt plus the handoff (ADR-009). Never rotate with
+`worker kill` + `orch new --global`: that mints a new id and orphans every
+worker.
+
 ## Talking to the maintainer
 
 First line: the one thing they need to do or decide (or "nothing to do"). Second
 line: the state, one entry per worker: `api ✅ PR #12 · ui ⏳ · db ❓ waiting on you`.
+One digest per batch, not one reply per message (Turn budgets).
 
 The question round is **plain Fil text** (this pane's reply, which cdamux journals
 as `reply`). The human answers with Say from console or Android. Do not wait on

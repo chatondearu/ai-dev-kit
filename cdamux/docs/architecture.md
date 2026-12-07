@@ -440,12 +440,15 @@ only; rely on `stop` + idle nudge. Details: [subagents.md](subagents.md).
 
 ## Config (`~/.config/cdamux/config.toml`)
 
-See `config/cdamux.example.toml`. Highlights:
+See `config/cdamux.example.toml`. Fleet Settings `S` patches the file in place
+(`toml_edit`): only changed keys are written; comments, ordering and unknown keys
+are kept. Highlights:
 
 - `[[projects.roots]]` — path + optional label.
 - `projects.discover` — `flat` | `depth(N)` | `git_only`.
 - `sessions.group_by` — `project | cwd | agent | group_path | none`. Fleet tree uses
-  discovered projects when `project`; other values regroup top-level nodes (TUI `G` cycles).
+  discovered projects when `project`; other values regroup top-level nodes (TUI `G` cycles
+  the view and shows it as an unsaved Settings edit; `S` keeps it).
   Fleet omits projects/groups with **no tmux sessions** (full discover list: `cdamux projects`, or the New session modal `n`).
 - **Preview** — `tmux capture-pane -p -e -S -<n>` in the sidecar (snapshot, not a live PTY;
   no `-E -1`, which blanks panes with `history_size=0`). CLI renders ANSI via `ansi-to-tui`;

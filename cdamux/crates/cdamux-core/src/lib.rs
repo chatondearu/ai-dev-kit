@@ -689,14 +689,123 @@ pub fn save_config(cfg: &Config) -> Result<(), ConfigError> {
 }
 
 /// Persist config to an explicit path (creates parent dir if needed).
+///
+/// An existing file is patched in place: only keys whose value differs from
+/// what the file loads to today are written, so comments, ordering and keys
+/// cdamux does not know survive. The write is atomic (temp file + rename).
 pub fn save_config_to(cfg: &Config, path: &std::path::Path) -> Result<(), ConfigError> {
+    let werr = |e: &dyn std::fmt::Display| ConfigError::Write(e.to_string());
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| ConfigError::Write(e.to_string()))?;
+        std::fs::create_dir_all(parent).map_err(|e| werr(&e))?;
     }
-    let raw = toml::to_string_pretty(cfg).map_err(|e| ConfigError::Write(e.to_string()))?;
-    std::fs::write(path, raw).map_err(|e| ConfigError::Write(e.to_string()))?;
-    Ok(())
+    let new = toml::to_string_pretty(cfg).map_err(|e| werr(&e))?;
+    let raw = match std::fs::read_to_string(path) {
+        Ok(old) => patch_config_text(&old, &new)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => new,
+        Err(e) => return Err(ConfigError::Read(e.to_string())),
+    };
+    // Rename over the symlink target, not the link (e.g. a dotfiles checkout).
+    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut tmp = target.clone().into_os_string();
+    tmp.push(".tmp");
+    let written = std::fs::write(&tmp, raw).and_then(|()| {
+        // The new inode would otherwise take the umask mode (e.g. 0600 → 0644).
+        if let Ok(meta) = std::fs::metadata(&target) {
+            std::fs::set_permissions(&tmp, meta.permissions())?;
+        }
+        std::fs::rename(&tmp, &target)
+    });
+    written.map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        werr(&e)
+    })
+}
+
+/// Apply the diff between what `old` loads to and `new` onto `old`'s text.
+fn patch_config_text(old: &str, new: &str) -> Result<String, ConfigError> {
+    let perr = |e: &dyn std::fmt::Display| ConfigError::Parse(e.to_string());
+    let mut doc: toml_edit::DocumentMut = old.parse().map_err(|e| perr(&e))?;
+    let old_cfg: Config = toml::from_str(old).map_err(|e| perr(&e))?;
+    let base = toml::to_string_pretty(&old_cfg).map_err(|e| ConfigError::Write(e.to_string()))?;
+    let base: toml_edit::DocumentMut = base.parse().map_err(|e| perr(&e))?;
+    let new: toml_edit::DocumentMut = new.parse().map_err(|e| perr(&e))?;
+    patch_table(doc.as_table_mut(), base.as_table(), new.as_table());
+    Ok(doc.to_string())
+}
+
+/// Keys gone from `new` are removed from `file`, changed or added ones are
+/// written; keys absent from both (unknown to cdamux) are never touched.
+fn patch_table(
+    file: &mut dyn toml_edit::TableLike,
+    base: &dyn toml_edit::TableLike,
+    new: &dyn toml_edit::TableLike,
+) {
+    let empty = toml_edit::Table::new();
+    for (key, _) in base.iter().filter(|(k, _)| !new.contains_key(k)) {
+        file.remove(key);
+    }
+    for (key, new_item) in new.iter() {
+        let base_item = base.get(key);
+        let changed = base_item.map(ToString::to_string) != Some(new_item.to_string());
+        match file.get_mut(key) {
+            // A table the file lacks gets only its changed keys, not every default.
+            None if new_item.is_table() => {
+                let mut t = toml_edit::Table::new();
+                let b = base_item.and_then(toml_edit::Item::as_table_like).unwrap_or(&empty);
+                patch_table(&mut t, b, new_item.as_table_like().unwrap());
+                if !t.is_empty() {
+                    file.insert(key, toml_edit::Item::Table(t));
+                }
+            }
+            None if changed => {
+                file.insert(key, unpositioned(new_item));
+            }
+            None => {}
+            Some(file_item) => match (file_item.as_table_like_mut(), new_item.as_table_like()) {
+                (Some(f), Some(n)) => {
+                    let b = base_item.and_then(toml_edit::Item::as_table_like).unwrap_or(&empty);
+                    patch_table(f, b, n);
+                }
+                _ if changed => replace_item(file_item, new_item),
+                _ => {}
+            },
+        }
+    }
+}
+
+/// Overwrite a value, keeping the file's spacing and trailing comment.
+fn replace_item(file: &mut toml_edit::Item, new: &toml_edit::Item) {
+    match (&mut *file, unpositioned(new).into_value()) {
+        (toml_edit::Item::Value(fv), Ok(mut nv)) => {
+            *nv.decor_mut() = fv.decor().clone();
+            *fv = nv;
+        }
+        _ => *file = unpositioned(new),
+    }
+}
+
+/// Copy without the source document's table positions, so an inserted table
+/// prints after its parent instead of at its index in the other document.
+fn unpositioned(item: &toml_edit::Item) -> toml_edit::Item {
+    use toml_edit::{ArrayOfTables, Item, Table};
+    let table = |t: &Table| {
+        let mut out = Table::new();
+        for (k, v) in t.iter() {
+            out.insert(k, unpositioned(v));
+        }
+        out
+    };
+    match item {
+        Item::Table(t) => Item::Table(table(t)),
+        Item::ArrayOfTables(a) => {
+            let mut out = ArrayOfTables::new();
+            for t in a.iter() {
+                out.push(table(t));
+            }
+            Item::ArrayOfTables(out)
+        }
+        other => other.clone(),
+    }
 }
 
 /// Discover projects under configured roots (v0: flat + git_only).
@@ -902,6 +1011,100 @@ min_free_gib = 0
             let raw = format!("schema_version = 1\n[worktrees]\ndisposable = [\"{bad}\"]\n");
             assert!(toml::from_str::<Config>(&raw).is_err(), "{bad:?}");
         }
+    }
+
+    const COMMENTED: &str = r#"# cdamux config — hand-written
+schema_version = 1
+my_unknown_top = "keep me"
+
+[sessions]
+# how Fleet groups sessions
+group_by = "project"   # trailing note
+future_key = 3
+
+[agents]
+default = "cursor"
+
+[agents.cursor]
+command = "cursor-agent" # my binary
+enabled = false
+
+[ui]
+# lines kept in preview
+preview_max_lines = 200
+"#;
+
+    fn save_then_read(raw: &str, edit: impl FnOnce(&mut Config)) -> String {
+        let tmp = tempdir().unwrap();
+        let path = tmp.path().join("config.toml");
+        fs::write(&path, raw).unwrap();
+        let mut cfg = load_config_from(&path).unwrap();
+        edit(&mut cfg);
+        save_config_to(&cfg, &path).unwrap();
+        assert!(!tmp.path().join("config.toml.tmp").exists());
+        fs::read_to_string(&path).unwrap()
+    }
+
+    #[test]
+    fn save_unchanged_config_is_byte_identical() {
+        assert_eq!(save_then_read(COMMENTED, |_| {}), COMMENTED);
+    }
+
+    #[test]
+    fn save_keeps_comments_and_unknown_keys_and_updates_value() {
+        let out = save_then_read(COMMENTED, |c| {
+            c.sessions.group_by = GroupBy::Cwd;
+            c.ui.preview_max_lines = 50;
+        });
+        let want = COMMENTED
+            .replace(r#"group_by = "project""#, r#"group_by = "cwd""#)
+            .replace("preview_max_lines = 200", "preview_max_lines = 50");
+        assert_eq!(out, want);
+    }
+
+    #[test]
+    fn save_removing_an_override_deletes_only_that_key() {
+        let out = save_then_read(COMMENTED, |c| c.agents.cursor.as_mut().unwrap().enabled = true);
+        assert_eq!(out, COMMENTED.replace("enabled = false\n", ""));
+    }
+
+    #[test]
+    fn save_adds_a_new_table_next_to_its_parent() {
+        let out = save_then_read(COMMENTED, |c| {
+            c.agents.claude = Some(AgentEntry { command: String::new(), resume: None, enabled: true });
+            c.projects.max_depth = 3;
+        });
+        // A table the file lacks gets only the changed key, not every default.
+        let want = COMMENTED.replace(
+            "enabled = false\n",
+            "enabled = false\n\n[agents.claude]\ncommand = \"\"\n",
+        ) + "\n[projects]\nmax_depth = 3\n";
+        assert_eq!(out, want);
+        let cfg: Config = toml::from_str(&out).unwrap();
+        assert!(cfg.agents.claude.is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_keeps_file_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempdir().unwrap();
+        let path = tmp.path().join("config.toml");
+        fs::write(&path, COMMENTED).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let mut cfg = load_config_from(&path).unwrap();
+        cfg.ui.preview_max_lines = 7;
+        save_config_to(&cfg, &path).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn save_creates_a_missing_file() {
+        let tmp = tempdir().unwrap();
+        let path = tmp.path().join("sub").join("config.toml");
+        save_config_to(&Config::default(), &path).unwrap();
+        let raw = fs::read_to_string(&path).unwrap();
+        assert_eq!(raw, toml::to_string_pretty(&Config::default()).unwrap());
     }
 
     #[test]

@@ -188,7 +188,9 @@ same for workers and orchestrators. A message body is **never typed into a pane*
 - **Per-sender bound** (ADR-023 guard 6a, checked before any append or side effect): a
   line that repeats the sender's newest unread line in that inbox (same kind, text and ref),
   or any line once the sender holds `[orchestrator].sender_max_unread` unread lines there
-  (default 20, `CDAMUX_SENDER_MAX_UNREAD`, `0` = off), is not appended. Output
+  (default 20, `CDAMUX_SENDER_MAX_UNREAD`, `0` = off), is not appended. The cap never
+  refuses an `ask` / `error` (urgent lane) nor a line to the sender's own inbox (orch.sh
+  heartbeats pile up there; its run-end line is sent once and never retried). Output
   `refused`, exit 2, hook log `refused`. The recipient's ack lifts both.
 
 `needs_input` is never typed into: with turn hooks it is mid-turn by definition;

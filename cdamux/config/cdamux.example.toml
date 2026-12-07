@@ -98,7 +98,8 @@ preview_max_lines = 80
 # wake_presence_secs = 30
 # `msg send` refuses (stdout `refused`, exit 2) a line that repeats the sender's newest
 # unread line, and any line once the sender holds this many unread lines in one inbox
-# (ADR-023 guard 6a). 0 = no cap. Env CDAMUX_SENDER_MAX_UNREAD.
+# (ADR-023 guard 6a); the cap never refuses an `ask` / `error` or a line to the sender's
+# own inbox. 0 = no cap. Env CDAMUX_SENDER_MAX_UNREAD.
 # sender_max_unread = 20
 
 [notes]

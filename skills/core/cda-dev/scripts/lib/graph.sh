@@ -295,7 +295,7 @@ orch_graph_activity_bytes() {
   printf '%s %s\n' "$n" "$pane"
 }
 
-# One parent kind=report for this implement/fix iteration. A second call in the
+# One parent kind=error for this implement/fix iteration. A second call in the
 # same iteration does not send again (ADR-020). Sets ORCH_SILENT_REASON.
 orch_graph_silence_report() {
   local wid="$1" phase="$2" iter="$3" bound="$4" max="$5"

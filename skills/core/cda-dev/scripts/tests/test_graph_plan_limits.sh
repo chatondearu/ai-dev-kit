@@ -101,7 +101,7 @@ ORCH_BASE=upstream orch_graph_plan_run "$PLAN1" 16 2>/dev/null || true
 assert_file "$(orch_worktree_path "$TMP" 16 issue-16)/up.txt" "graph-plan worktree starts from ORCH_BASE"
 
 # (f) a silent task (rc 6) keeps the watchdog reason. It is not "agent failed".
-# The issue copy is one parent kind=report. Progress must not add kind=error.
+# The issue copy is one parent kind=error. Progress must not add a second line.
 orch_graph_worker() {
   mkdir -p "${ORCH_REPO}/.orch/run"
   printf '%s\n' "blocked|silent graph implement 1/1 (0.2s)" >"${ORCH_REPO}/.orch/run/${ORCH_WORKER_ID}.status"
@@ -121,9 +121,9 @@ assert_eq "$(cat "$TMP/.orch/run/17.status")" "blocked|silent graph implement 1/
   "rc 6 is not relabelled graph-plan task failed"
 assert_file "$inbox" "issue parent report recorded"
 assert_eq "$(wc -l <"$inbox" | tr -d ' ')" "1" "issue copy is one parent line"
-assert_eq "$(jq -r .kind "$inbox")" "report" "issue inbox line is kind=report"
+assert_eq "$(jq -r .kind "$inbox")" "error" "issue inbox line is kind=error"
 assert_contains "$(jq -r .text "$inbox")" "silent graph implement 1/1 (0.2s)" \
   "issue report keeps the watchdog reason"
-assert_eq "$(cat "$TMP/.orch/run/run-keep.17.parent_msg")" "report" "marker records report"
+assert_eq "$(cat "$TMP/.orch/run/run-keep.17.parent_msg")" "error" "marker records error"
 
 summary

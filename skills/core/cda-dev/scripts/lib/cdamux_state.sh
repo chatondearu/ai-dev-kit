@@ -226,11 +226,10 @@ orch_cdamux_msg_send() {
 # One parent inbox msg when a worker hits done/blocked/error (ADR-011 §5).
 # At-most-once per run via .orch/run/<run_id>.<wid>.parent_msg (retry same issue
 # in a new run must notify again). Slice 3: blocked→kind=error (not ask); phase
-# stays in text. Optional 4th arg overrides kind (ADR-020 lab report). Marker
-# written after send (failed send may drop that attempt).
+# stays in text. Marker written after send (failed send may drop that attempt).
 # Held frontier items (board-only "waiting on #…") were never dispatched — skip.
 orch_cdamux_parent_msg_worker() {
-  local wid="$1" phase="$2" msg="${3:-}" kind_override="${4:-}"
+  local wid="$1" phase="$2" msg="${3:-}"
   local parent kind from ref marker wt dir
   parent="${CDAMUX_AGENT_ID:-}"
   [ -n "$parent" ] || return 0
@@ -241,7 +240,6 @@ orch_cdamux_parent_msg_worker() {
     blocked|error) kind=error ;;
     *) return 0 ;;
   esac
-  [ -n "$kind_override" ] && kind="$kind_override"
   # Held = progress blocked for the board, not a worker terminal (ADR-011 §5).
   case "$msg" in
     "waiting on #"*) return 0 ;;
@@ -261,13 +259,14 @@ orch_cdamux_parent_msg_worker() {
   printf '%s\n' "$kind" >"$marker"
 }
 
-# Infra verify (ADR-020): one parent kind=report while the issue is blocked.
-# Uses the same marker, so a following progress `blocked` does not also emit
-# kind=error. Args: worker_id class
+# Blocked notice (ADR-020 infra verify, silent graph, plan limits): one parent
+# kind=error so the orchestrator wakes now, not after the 30 min report wake
+# (ADR-020 amendment 2026-12-07). Uses the same marker, so a following progress
+# `blocked` does not send a second one. Args: worker_id class
 orch_cdamux_parent_report() {
   local wid="$1" class="$2"
   [ -n "$class" ] || return 0
-  orch_cdamux_parent_msg_worker "$wid" blocked "$class" report
+  orch_cdamux_parent_msg_worker "$wid" blocked "$class"
 }
 
 # One parent inbox msg at run end with ref to integrator report (ADR-011 §5).

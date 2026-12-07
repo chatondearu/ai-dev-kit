@@ -41,12 +41,26 @@ ADR draft: [[../decisions/ADR-023-owner-presence-aware-delivery|ADR-023]] (propo
    1. **Yes (recommended)**: replaces `worker ls` + board refresh in Status turns
       and feeds the prompt digest line.
    2. No: keep `worker ls`, `msg read`, `board refresh` separate.
+6. **Guards outside the three slices** — the failure pass (study § 6) found two
+   documented failure modes no slice covers: peer ping-pong with no per-sender
+   bound (Claude Code cross-session, AutoGen loops) and a worker looping with
+   output that looks `working` (SWE-agent edit loops, OpenHands stuck detector).
+   1. **Two backlog cards (recommended)**: 6a per-sender inbox bound (drop
+      identical consecutive lines, cap unacked lines per sender, `refused`);
+      6b worker stuck detector (N identical tool calls or unchanged pane tail
+      → one `error` to the parent; thresholds in config). Size S each, after
+      slices 1–3.
+   2. Fold 6a into slice 3 and 6b into a later ADR-020 amendment.
+   3. Drop: accept the gap, rely on the 15 min reminder and `reap`.
 
 ## Acceptance
 
-- [ ] Owner answers lines 1–5 (comment on this card or `say`)
+- [ ] Owner answers lines 1–6 (comment on this card or `say`)
 - [ ] If A: ADR-023 accepted (or amended), slices 1–3 become cards with the
-      acceptance criteria of the study § Recommendation
+      acceptance criteria of the study § Recommendation, including the guard
+      tests F1–F7, F10, F13 of study § 6.3
+- [ ] If 6.1: cards `orch-inbox-sender-bound` and `worker-stuck-detector`
+      created in backlog, linked to study § 6.3 F8 / F9
 - [ ] If B or C: the study's "what breaks" list becomes an explore map first
       (`cda-explore`), not a PR
 
@@ -54,6 +68,11 @@ ADR draft: [[../decisions/ADR-023-owner-presence-aware-delivery|ADR-023]] (propo
 
 - Standing preference (intake 2026-11-13, map #273): no full msg-transport
   redesign. Option C contradicts it; A and B do not.
+- Failure pass (2026-12-07, PR supersedes #490): every external source of the
+  study is now read from its primary page (no "U" left; three corrections,
+  none changing the recommendation). Option A repeats no documented failure;
+  C repeats the hot-loop and control-bottleneck failures by construction; B
+  risks state shape drift during migration (study § 6.1).
 - Interaction with PR #489 (`fleet-ui-simplify`, ADR-022 proposed): none in
   code; the Board side tab (`orch:<id>` scope) stays the per-orchestrator work
   view. ADR number 022 is taken by that PR, hence 023 here.

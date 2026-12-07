@@ -28,6 +28,16 @@ ADR-018 (2026-12-07 amendment) already holds `done` 5 min and `report` 30 min.
 This ADR adds a **presence** signal and a **digest** so a human turn stays a
 human turn. It changes nothing in the inbox format, kinds, or `msg send`.
 
+A failure pass (study § 6, 2026-12-07, primary sources) checked whether this
+shape failed elsewhere. It is the shape the hosted agents converged on after
+their own failures: Cursor dropped turn-finished pushes and keeps only "when an
+agent asks a question or needs your approval" (2026-08); Claude Code shows
+incoming messages as a one-line preview; HCI measured that deferring
+notifications to a breakpoint "reduces frustration and reaction time relative
+to delivering them immediately" (Iqbal & Bailey 2008). The documented failures
+near this design are delivery-mechanics bugs, listed below with the guard each
+rule carries.
+
 ## Decision
 
 1. **Presence holds the wake line.** `wake_plan` adds a third input beside
@@ -59,6 +69,27 @@ human turn. It changes nothing in the inbox format, kinds, or `msg send`.
 Not changed: the inbox files, kinds, size caps, the `done` / `report` holds,
 `msg read --ack`, the events journal, foam as the kanban (ADR-016), the
 projection (ADR-021), the worker boundary (ADR-019).
+
+## Known failure modes and guards
+
+Documented elsewhere (study § 6.3 has sources and root causes); each rule above
+ships with the test that proves its guard. Issue numbers are
+`anthropics/claude-code`.
+
+| # | Failure elsewhere | Rule | Guard | Acceptance |
+| - | ----------------- | ---- | ----- | ---------- |
+| F1 | Line marked read before delivery, never retried; teammate "permanently frozen" (#25383) | 2 | The digest acks nothing; bodies are acked only when a hook returns them (ADR-018 §3) | `hooks/test.sh`: human prompt with unread lines → one digest line, cursor unchanged |
+| F2 | Delivery only at turn boundaries: 5–62 min delays, final report "never arrives" (#76500, #86090) | 1, 2 | The hold pauses only the typed wake; the next human prompt names due asks; the 15 min reminder still fires | `delivery_tmux`: keystrokes stop → wake within `wake_presence_secs` + quiet; a due ask is in the digest line of the next human prompt |
+| F3 | One notification injected twice; 34 of 39 user messages were notifications (#76021) | 2, 3 | Digest = counts and ids, never bodies; bodies ride one wake | `hooks/test.sh`: digest then wake → each body once, cursor advanced once |
+| F4 | Lead re-spawns teammates it believes missing: 10–151 duplicates after compaction (#55586); idle vs dead indistinguishable (#29271) | 4 | Membership is read from `agents/*.json` through `digest`, never from the conversation | Golden fixture with live, dormant, reaped workers → first two listed with age; skill: spawn only after `digest` |
+| F5 | Typed Enter submits a draft or accepts a dialog default (#402; practitioner write-ups) | 1 | `client_activity` presence on top of `turn` (ADR-018) and the ADR-019 dialog rule | `delivery_tmux` with a fake attached client → no paste until 30 s after the last key; no client → today's rule |
+| F6 | Stop hook blocks on a condition that never resolves (Claude Code hooks docs, `stop_hook_active`, 8-cap) | 3 | `MAX_STOP_BLOCKS = 3`; `handover_held` when nothing due | `hooks/test.sh`: human turn with only held `done` / `report` → turn ends, `handover_held` logged; wake turn unchanged |
+| F7 | Notification fatigue: alerts "second-guess[ed], skim[med], or even ignore[d]" (SRE), 49–96 % overrides (JAMIA); silence breeds anxiety (Pielot 2017) | 2, 3 | Urgent lane stays immediate (`ask` / `error`); the rest is one line | Digest format test; rules 2–3 never hold `ask` / `error` |
+| F10 | Cost runaway: "about 15× more tokens" (Anthropic), one Cursor session $600 | 2, 4 | Fewer bytes per human turn; one ≤ 1 KB read | Size cap test on `digest`; digest ≤ 1 line on a human prompt |
+| F13 | Workers that never ask: Devin "never suggested … the problem was somewhere else" (Answer.AI); "fail to ask for clarification" 6.8 % (MAST) | 2 | `ask` stays immediate and visible in the digest | Digest names due ask ids |
+
+Outside this ADR (decision card line 6): a per-sender inbox bound (F8) and a
+worker stuck detector (F9).
 
 ## Alternatives considered
 
@@ -92,3 +123,8 @@ projection (ADR-021), the worker boundary (ADR-019).
   `hooks/ledger.js` (`takeUnread`, `MAX_STOP_BLOCKS`), `say.rs`
 - [[ADR-011-cdamux-unified-state-model|ADR-011]], [[ADR-018-message-delivery-wake-line|ADR-018]],
   [[ADR-021-cdamux-live-board|ADR-021]]; issues #402, #273, #278
+- External (verified 2026-12-07, full list in the study § Sources): Cursor
+  Cloud Agents release notes 2026-08-31; Claude Code agent teams, cross-session
+  messaging and hooks docs; `anthropics/claude-code` #25383, #29271, #55586,
+  #76021, #76500, #86090; Iqbal & Bailey CHI 2008; Google SRE book ch. 6;
+  Cemri et al. 2025 (MAST); Answer.AI 2025-01-08

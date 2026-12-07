@@ -54,7 +54,7 @@ orch_graph_silence_report 463 fix 2 0.25 3
 inbox="$CDAMUX_HOME/inbox/a-parent463.jsonl"
 assert_file "$inbox" "first silence report recorded"
 assert_eq "$(wc -l <"$inbox" | tr -d ' ')" "1" "second expiry sends no second report"
-assert_eq "$(jq -r .kind "$inbox")" "report" "silence parent kind is report"
+assert_eq "$(jq -r .kind "$inbox")" "error" "silence parent kind is error (wakes now)"
 assert_contains "$(jq -r .text "$inbox")" "463" "report names the issue"
 assert_contains "$(jq -r .text "$inbox")" "fix" "report names the phase"
 assert_contains "$(jq -r .text "$inbox")" "0.25" "report names the bound"
@@ -102,7 +102,7 @@ assert_eq "$saw_fix" "no" "silent implement does not schedule graph fix"
 assert_contains "$impl_out" "silent graph implement 1/3 (0.8s)" "implement reason names phase and bound"
 assert_eq "$(cat "$TMP/.orch/run/463.status")" "blocked|silent graph implement 1/3 (0.8s)" \
   "implement phase blocked"
-assert_eq "$(jq -r .kind "$inbox")" "report" "implement silence is kind=report"
+assert_eq "$(jq -r .kind "$inbox")" "error" "implement silence is kind=error"
 assert_eq "$(wc -l <"$inbox" | tr -d ' ')" "1" "implement silence adds one report"
 
 # Silent fix: one report, no third hop.
@@ -138,7 +138,7 @@ assert_contains "$fix_out" "silent graph fix 2/3 (0.8s)" "fix reason names phase
 assert_eq "$(cat "$TMP/.orch/run/463.status")" "blocked|silent graph fix 2/3 (0.8s)" \
   "fix phase blocked"
 assert_eq "$(wc -l <"$inbox" | tr -d ' ')" "1" "silent fix sends one report"
-assert_eq "$(jq -r .kind "$inbox")" "report" "fix report kind"
+assert_eq "$(jq -r .kind "$inbox")" "error" "fix report kind is error"
 assert_contains "$(jq -r .text "$inbox")" "silent graph fix 2/3 (0.8s)" "fix report text"
 
 # Log growth before the bound: the fix phase continues and verify can pass.

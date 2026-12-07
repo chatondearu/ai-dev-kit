@@ -58,7 +58,8 @@ rejection stands.
 
 Parent text for decisions 2 and 3 is `kind=report` even though the issue is
 `blocked`. Do not rely on the mapping that turns a `blocked` progress phase
-into `kind=error`.
+into `kind=error`. *Superseded by the amendment 2026-12-07 below: they are
+`kind=error`.*
 
 ## Alternatives considered
 
@@ -77,6 +78,20 @@ into `kind=error`.
 - **Negative**: two new timers (`900` s silence, `300` s heartbeat) can mark a slow-but-live agent `blocked` if its pane and logs stay empty. The silence signal is bytes, not the phase label.
 - **Constraint**: exit 75 still means one run at a time ([[ADR-002-orch-auto-and-fast-lane|ADR-002]]). The retry starts only after release.
 - **Constraint**: messages stay within the inbox limit ([[ADR-018-message-delivery-wake-line|ADR-018]]).
+
+## Amendment 2026-12-07 — blocked notices are `kind=error`
+
+Owner decision 2026-12-07 (board card `orch-token-leftover`, after #485). Since the
+[[ADR-018-message-delivery-wake-line|ADR-018]] amendment of the same day a `report`
+never wakes on its own (ceiling 30 min). The three `graph.sh` blocked notices
+(decision 2 host lab, decision 3 silent graph, and a silent graph-plan task) need
+the orchestrator now: the issue is `blocked` and nothing will move until someone
+acts. They are now sent as `kind=error`, through the shared
+`orch_cdamux_parent_report` helper (`lib/cdamux_state.sh`). It keeps the
+per-issue marker, so a following progress `blocked` sends no second line.
+
+Unchanged: heartbeats (decision 5), the exit 75 lock notices (decision 4) and the
+run-end message stay `kind=report`.
 
 ## References
 

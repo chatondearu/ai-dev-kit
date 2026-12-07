@@ -688,7 +688,7 @@ pub fn run_dashboard() -> ExitCode {
                         MouseEventKind::ScrollDown => 3,
                         _ => 0,
                     };
-                    // shortcut: wheel anywhere scrolls the modal / tab list (no hit test); add one if a tab gets a second list.
+                    // shortcut: wheel anywhere scrolls the open modal (no hit test); add one if a second list appears.
                     if let Some(overlay) = spawn_overlay.as_mut() {
                         overlay.scroll_pick(wheel);
                     } else if app_tab == AppTab::Fleet && graph_view.is_none() {

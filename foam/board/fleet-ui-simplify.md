@@ -273,7 +273,7 @@ independent.
 
 - [x] Owner accepts or amends [[../decisions/ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] (incl. `enabled` field vs zero-core fallback) — accepted 2026-12-07 (#489), `enabled` field
 - [x] Slice 1: Settings shows `[agents]`; toggles persist to `[agents.<id>]`; unchecked kinds vanish from the New session modal and the `cdamux spawn` agent picker
-- [ ] Slice 2: top row is `[ 1 Fleet ] [ 2 Settings ]` + legend; no Projects/Sessions/Agents code left; `cdamux/docs/architecture.md` (line "full discover list stays on Projects tab") and PRD-41 persona line updated
+- [x] Slice 2: top row is `[ 1 Fleet ] [ 2 Settings ]` + legend; no Projects/Sessions/Agents code left; `cdamux/docs/architecture.md` (line "full discover list stays on Projects tab") and PRD-41 persona line updated
 - [ ] Slice 3: problems 1–7 above fixed; `?` help matches the keymap table
 - [ ] `bash scripts/verify.sh` and `cargo test` green per slice; snapshot diffs reviewed
 

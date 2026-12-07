@@ -119,8 +119,10 @@ out_codex="$(PATH="$P2" ORCH_AGENT=codex orch_agent_run "$FAKE" "$PROMPT")"
 assert_contains "$out_codex" "codex-ok exec --sandbox workspace-write -m gpt-6.1-sol -c model_reasoning_effort=high -" "codex exec flags + medium tier"
 assert_contains "$out_codex" "hi" "codex reads the prompt on stdin"
 
-# ADR-019 amendment 2026-12-07: without ORCH_UNGUARDED=1 only claude runs (fail closed).
-for c in codex cursor-agent agy "$FAKE/custom-stub"; do
+# ADR-019 amendment 2026-12-07: without ORCH_UNGUARDED=1 only claude runs (fail closed),
+# and only the claude on PATH: another binary named claude is not trusted by its name.
+mkdir "$FAKE2/alt"; cp "$FAKE2/claude" "$FAKE2/alt/claude"
+for c in codex cursor-agent agy "$FAKE/custom-stub" "$FAKE2/alt/claude"; do
   rc=0
   out_g="$(PATH="$P2" ORCH_UNGUARDED= ORCH_AGENT="$c" orch_agent_run "$FAKE" "$PROMPT" 2>&1)" || rc=$?
   assert_eq "$rc" "1" "$c refused without ORCH_UNGUARDED"
@@ -131,6 +133,8 @@ out_g="$(PATH="$P2" ORCH_AGENT=codex orch_agent_run "$FAKE" "$PROMPT" 2>&1)"
 assert_contains "$out_g" "WITHOUT the ADR-019 boundary" "ORCH_UNGUARDED=1 runs it, loudly"
 out_g="$(PATH="$P2" ORCH_UNGUARDED= ORCH_AGENT=claude ORCH_REPO="$FAKE/repo" orch_agent_run "$FAKE" "$PROMPT" 2>&1)"
 assert_contains "$out_g" "claude-ok -p --permission-mode dontAsk" "claude needs no opt-in"
+out_g="$(PATH="$P2" ORCH_UNGUARDED= ORCH_AGENT="$FAKE2/claude" ORCH_REPO="$FAKE/repo" orch_agent_run "$FAKE" "$PROMPT" 2>&1)"
+assert_contains "$out_g" "claude-ok -p --permission-mode dontAsk" "a path to the claude on PATH needs no opt-in"
 
 out_dry="$(PATH="$P2" ORCH_AGENT_VERIFIER=codex CLAUDECODE=1 orch_print_agents)"
 assert_contains "$out_dry" "agent[worker]: claude (parent)" "dry-run line worker"

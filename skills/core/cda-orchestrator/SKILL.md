@@ -214,8 +214,8 @@ maintainer's explicit GO. Restore keeps the choice.
 `--web` (Claude workers) allows WebSearch / WebFetch: use it only for research or
 study workers whose spec needs the web (ADR-019 amendment 2026-12-07).
 
-A worker on a client with no ADR-019 boundary (opencode, codex, antigravity; cursor
-without its cdamux hooks) is refused; the default agent is `claude`. Never add
+A worker on any client but Claude (cursor, opencode, codex, antigravity) is refused:
+only Claude has an ADR-019 boundary; the default agent is `claude`. Never add
 `--unguarded` on your own: it is the maintainer's call, like `--model`.
 
 Default spawn creates a worktree + branch from a freshly fetched `origin/<default>`

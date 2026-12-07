@@ -320,10 +320,11 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   `--prompt`; other clients get a pane paste after launch. `--web` (Claude only) adds
   `WebSearch` and `WebFetch` to the worker's rendered `allow`, records `web: true` on the
   agent (restore keeps it) and prints `web=on` (ADR-019 amendment 2026-12-07); refused for
-  other clients. A client with no ADR-019 boundary (opencode, codex, antigravity; cursor
-  without `cdamux-hooks wire cursor`) is refused before any side effect unless
-  `--unguarded` or `[agents.<id>] unguarded = true`; the opt-in is recorded as
-  `unguarded: true` (restore keeps it). Matrix: `docs/client-parity.md`.
+  other clients. Any client but Claude (cursor, opencode, codex, antigravity) has no
+  ADR-019 boundary and is refused before any side effect unless `--unguarded` or
+  `[agents.<id>] unguarded = true`; the opt-in is recorded as `unguarded: true` (restore
+  keeps it), and an opted-in Cursor worker still gets the best-effort hook guard.
+  Matrix: `docs/client-parity.md`.
   `--tier small|medium|large` appends the client's flags from the kit tier table
   (`skills/core/cda-dev/config/tiers.tsv`, embedded as `cdamux/config/tiers.tsv`;
   `ORCH_TIERS_FILE` replaces it, as for orch.sh); `--model <id>` is the escape hatch

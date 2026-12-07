@@ -379,9 +379,9 @@ enum WorkerCommands {
         /// only; ADR-019 amendment 2026-12-07). Refused for other clients.
         #[arg(long)]
         web: bool,
-        /// Run a client cdamux has no ADR-019 boundary for (opencode, codex, antigravity;
-        /// Cursor without its cdamux hooks) as it is: its own approvals only. Recorded on
-        /// the agent and in the events journal. Same as `[agents.<id>] unguarded = true`.
+        /// Run a client cdamux has no ADR-019 boundary for (every client but claude): its own
+        /// approvals only (Cursor: plus a best-effort hook guard). Recorded on the agent and
+        /// in the events journal. Same as `[agents.<id>] unguarded = true`.
         #[arg(long)]
         unguarded: bool,
         #[command(flatten)]

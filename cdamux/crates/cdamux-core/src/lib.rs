@@ -291,6 +291,10 @@ pub struct OrchestratorConfig {
     /// Default 20.
     #[serde(default = "default_stuck_quiet_mins")]
     pub stuck_quiet_mins: u32,
+    /// A repeat run whose mean gap between calls is longer than this is a poll, not a
+    /// loop (`0` = any pace). Default 60.
+    #[serde(default = "default_stuck_repeat_max_gap_secs")]
+    pub stuck_repeat_max_gap_secs: u32,
 }
 
 fn default_max_workers() -> u32 {
@@ -321,6 +325,10 @@ fn default_stuck_quiet_mins() -> u32 {
     stuck::DEFAULT_STUCK_QUIET_MINS
 }
 
+fn default_stuck_repeat_max_gap_secs() -> u32 {
+    stuck::DEFAULT_STUCK_REPEAT_MAX_GAP_SECS
+}
+
 impl Default for OrchestratorConfig {
     fn default() -> Self {
         Self {
@@ -331,6 +339,7 @@ impl Default for OrchestratorConfig {
             sender_max_unread: default_sender_max_unread(),
             stuck_repeat_calls: default_stuck_repeat_calls(),
             stuck_quiet_mins: default_stuck_quiet_mins(),
+            stuck_repeat_max_gap_secs: default_stuck_repeat_max_gap_secs(),
         }
     }
 }
@@ -842,6 +851,7 @@ retention_days = 7
         assert_eq!((cfg.orchestrator.done_wake_secs, cfg.orchestrator.report_wake_secs), (300, 1800));
         assert_eq!(cfg.orchestrator.wake_presence_secs, 30);
         assert_eq!((cfg.orchestrator.stuck_repeat_calls, cfg.orchestrator.stuck_quiet_mins), (5, 20));
+        assert_eq!(cfg.orchestrator.stuck_repeat_max_gap_secs, 60);
 
         let raw = r#"
 schema_version = 1

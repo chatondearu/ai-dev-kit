@@ -392,7 +392,10 @@ tick`, which the status hooks start detached on every status write.
 
 **Stuck workers** (ADR-023 guard 6b). The same pass checks every `working` worker: N
 identical consecutive tool calls (hook log `tool` lines, `[orchestrator].stuck_repeat_calls`,
-env `CDAMUX_STUCK_REPEAT_CALLS`, default 5), or a pane tail (last 20 lines, letters
+env `CDAMUX_STUCK_REPEAT_CALLS`, default 5; only while the last call is younger than the
+quiet window, and only at a mean gap ≤ `stuck_repeat_max_gap_secs`, env
+`CDAMUX_STUCK_REPEAT_MAX_GAP_SECS`, default 60, `0` = any pace: a `gh pr checks --watch`
+re-run every 2 min past the Bash timeout is a poll), or a pane tail (last 20 lines, letters
 only, so timers and spinners do not count) unchanged for M minutes while `turn` is
 `running` (`stuck_quiet_mins`, env `CDAMUX_STUCK_QUIET_MINS`, default 20; clocks in
 `logs/stuck-tails.json`). Either sends the parent one `error` from `cdamux-stuck` per

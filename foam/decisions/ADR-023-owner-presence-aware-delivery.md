@@ -121,7 +121,9 @@ recipient's ack lifts both. F9 shipped 2026-12-07 (card
 pass sends a `working` worker's parent one `error` (sender `cdamux-stuck`, the
 worker's status kept) per episode when its last
 `[orchestrator].stuck_repeat_calls` tool calls are identical (default 5, hook
-log `tool` lines: name plus input hash) or its pane tail, letters only, is
+log `tool` lines: name plus input hash; a run with a mean gap over
+`stuck_repeat_max_gap_secs`, default 60, is a poll, and a run whose last
+call is older than the quiet window has ended) or its pane tail, letters only, is
 unchanged for `stuck_quiet_mins` while `turn` is `running` (default 20); `0`
 turns a rule off. Claude workers log tool calls through a new `PreToolUse`
 hook that skips `node` outside cdamux panes.

@@ -103,7 +103,7 @@ pub const FLEET_KEYMAP: &[Binding] = &[
     b(&[K::Char('w')], "w", A::ToggleWaitingFilter, "waiting filter (◆)", None, G::View),
     b(&[K::Char('g')], "g", A::GraphView, "Graph view (Tab: run)", Some("g graph"), G::View),
     b(&[K::Char('G')], "G", A::CycleGroupBy, "cycle group_by", None, G::View),
-    b(&[], "1-5", A::None, "app tabs", Some("1-5 tabs"), G::App),
+    b(&[], "1/2", A::None, "Fleet / Settings", Some("1/2 tabs"), G::App),
     b(&[K::Char('?')], "?", A::ToggleHelp, "this help", Some("? help"), G::App),
     b(&[K::Char('q')], "q", A::Quit, "quit", Some("q quit"), G::App),
     Binding { codes: &[K::Char('c')], ctrl: true, label: "Ctrl+C", action: A::Quit, help: "quit", footer: None, group: G::App },

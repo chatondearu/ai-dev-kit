@@ -446,7 +446,7 @@ See `config/cdamux.example.toml`. Highlights:
 - `projects.discover` — `flat` | `depth(N)` | `git_only`.
 - `sessions.group_by` — `project | cwd | agent | group_path | none`. Fleet tree uses
   discovered projects when `project`; other values regroup top-level nodes (TUI `G` cycles).
-  Fleet omits projects/groups with **no tmux sessions** (full discover list stays on Projects tab).
+  Fleet omits projects/groups with **no tmux sessions** (full discover list: `cdamux projects`, or the New session modal `n`).
 - **Preview** — `tmux capture-pane -p -e -S -<n>` in the sidecar (snapshot, not a live PTY;
   no `-E -1`, which blanks panes with `history_size=0`). CLI renders ANSI via `ansi-to-tui`;
   **Enter** attaches for full interactive tmux. Session status prefers

@@ -1951,7 +1951,7 @@ fn cmd_doctor() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Lines for the dashboard Agents tab (mirrors `cdamux doctor` agent section).
+/// Agent section lines of `cdamux doctor`.
 pub(crate) fn doctor_agent_lines(cfg: &cdamux_core::Config) -> Vec<String> {
     let mut lines = vec![
         format!("roots: {}", cfg.projects.roots.len()),

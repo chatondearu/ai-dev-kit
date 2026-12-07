@@ -1,0 +1,339 @@
+//! `cdamux digest` (ADR-023 rule 4): one ≤ 1 KB read of an orchestrator's workers and
+//! inbox. Reads `agents/` and `inbox/` only (the cached `pr` field, no `gh`); writes
+//! nothing: no ack, no reap, no record update.
+
+use crate::msg::{ask_answered, read_inbox_all, read_messages, Message, MsgError};
+use crate::session_chrome::format_age;
+use crate::state::{state_list, StateKind};
+use serde_json::Value;
+use std::collections::HashSet;
+use std::time::UNIX_EPOCH;
+
+/// Output cap of `cdamux digest` (ADR-023 F10).
+pub const DIGEST_MAX_BYTES: usize = 1024;
+
+/// Ask ids named on the counts line, as the hooks' `digestLine` (`DIGEST_MAX_IDS`).
+const DIGEST_MAX_IDS: usize = 5;
+
+/// Ask text shown on a due-ask line.
+const ASK_PREVIEW_CHARS: usize = 60;
+
+/// `inbox: <n> unread — <k> ask (<ids>), <k> error, <k> done, <k> report`: the line the
+/// `UserPromptSubmit` hook injects on a human prompt (`hooks/ledger.js` `digestLine`,
+/// ADR-023 rule 2); keep both in step.
+fn inbox_counts_line(unread: &[Message]) -> String {
+    let of = |kind: &str| unread.iter().filter(|m| m.kind == kind).count();
+    let asks: Vec<&str> = unread.iter().filter(|m| m.kind == "ask").map(|m| m.id.as_str()).collect();
+    let ask = if asks.is_empty() {
+        "0 ask".to_string()
+    } else {
+        let more = if asks.len() > DIGEST_MAX_IDS { " …" } else { "" };
+        format!("{} ask ({}{more})", asks.len(), asks[..asks.len().min(DIGEST_MAX_IDS)].join(" "))
+    };
+    format!(
+        "inbox: {} unread — {ask}, {} error, {} done, {} report",
+        unread.len(),
+        of("error"),
+        of("done"),
+        of("report")
+    )
+}
+
+struct Worker {
+    id: String,
+    name: String,
+    status: String,
+    live: bool,
+    /// Seconds since its record was last written (status / turn changes).
+    age: Option<u64>,
+    pr: Option<String>,
+}
+
+/// Recorded workers of `caller`. A reaped or killed worker has its `host` cleared
+/// (`state_finalize`): it is not a member any more and is left out.
+fn caller_workers(caller: &str, live: &HashSet<String>, now: u64) -> Vec<Worker> {
+    let mut rows: Vec<Worker> = state_list(StateKind::Agents)
+        .into_iter()
+        .filter_map(|(id, path, v)| {
+            let s = |k: &str| v.get(k).and_then(Value::as_str);
+            if s("role") != Some("worker") || s("parent") != Some(caller) {
+                return None;
+            }
+            let host = s("host").filter(|h| !h.is_empty())?;
+            let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+            let age = mtime
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| now.saturating_sub(d.as_secs()));
+            let pr = v.get("pr").and_then(|p| {
+                let n = p.get("number")?.as_u64()?;
+                Some(match p.get("state").and_then(Value::as_str) {
+                    Some(st) => format!("PR #{n} {st}"),
+                    None => format!("PR #{n}"),
+                })
+            });
+            Some(Worker {
+                name: s("name").unwrap_or(&id).to_string(),
+                status: s("status").unwrap_or("-").to_string(),
+                live: live.contains(host),
+                age,
+                pr,
+                id,
+            })
+        })
+        .collect();
+    rows.sort_by(|a, b| a.name.cmp(&b.name));
+    rows
+}
+
+/// The digest of `caller` (an orchestrator agent id): due asks first, then the unread
+/// counts, then one line per recorded worker; at most [`DIGEST_MAX_BYTES`].
+pub fn digest(caller: &str) -> Result<String, MsgError> {
+    let live: HashSet<String> = crate::tmux::list_tmux_sessions()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|s| s.name)
+        .collect();
+    digest_at(caller, &live, crate::session_registry::now_secs())
+}
+
+/// [`digest`] with the live tmux sessions and the clock (epoch seconds) given.
+fn digest_at(caller: &str, live: &HashSet<String>, now: u64) -> Result<String, MsgError> {
+    let workers = caller_workers(caller, live, now);
+    let all = read_inbox_all(caller)?;
+    let unread = read_messages(caller, false)?;
+    let name_of = |from: &str| {
+        workers.iter().find(|w| w.id == from).map_or_else(|| from.to_string(), |w| w.name.clone())
+    };
+
+    // Due: every unread ask, and any ask of a current worker it has not been answered.
+    let mut asks: Vec<&Message> = Vec::new();
+    for m in all.iter().filter(|m| m.kind == "ask") {
+        let unread_ask = unread.iter().any(|u| u.id == m.id);
+        let open = workers.iter().any(|w| w.id == m.from)
+            && !ask_answered(m, &read_inbox_all(&m.from).unwrap_or_default());
+        if unread_ask || open {
+            asks.push(m);
+        }
+    }
+
+    let mut lines: Vec<String> = asks
+        .iter()
+        .map(|m| {
+            let text: String = m.text.split_whitespace().collect::<Vec<_>>().join(" ");
+            let mut preview: String = text.chars().take(ASK_PREVIEW_CHARS).collect();
+            if text.chars().count() > ASK_PREVIEW_CHARS {
+                preview.push('…');
+            }
+            format!(
+                "ask {} · {} · {} · {preview}",
+                m.id,
+                name_of(&m.from),
+                format_age(now.saturating_sub(m.ts))
+            )
+        })
+        .collect();
+    lines.push(inbox_counts_line(&unread));
+    if workers.is_empty() {
+        lines.push("workers: none".into());
+    }
+    for w in &workers {
+        let mut line = format!(
+            "worker {} · {} · {} · {}",
+            w.name,
+            w.status,
+            if w.live { "live" } else { "dormant" },
+            w.age.map_or("-".into(), format_age)
+        );
+        if let Some(m) = all.iter().rev().find(|m| m.from == w.id) {
+            line.push_str(&format!(" · last {} {}", m.kind, format_age(now.saturating_sub(m.ts))));
+        }
+        if let Some(pr) = &w.pr {
+            line.push_str(&format!(" · {pr}"));
+        }
+        lines.push(line);
+    }
+    // One byte left for the newline the CLI prints after it.
+    Ok(cap_lines(&lines, DIGEST_MAX_BYTES - 1))
+}
+
+/// Join `lines` with newlines within `max` bytes: whole lines in order (so due asks go
+/// first), then `… <n> more line(s)` for what was cut. A single line longer than the cap
+/// is cut at a char boundary.
+fn cap_lines(lines: &[String], max: usize) -> String {
+    let full = lines.join("\n");
+    if full.len() <= max {
+        return full;
+    }
+    // Room for the marker: "… " (4 bytes) + up to 4 digits + " more line(s)".
+    let budget = max.saturating_sub(24);
+    let mut out = String::new();
+    let mut kept = 0;
+    for line in lines {
+        let need = line.len() + usize::from(!out.is_empty());
+        if out.len() + need > budget {
+            break;
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(line);
+        kept += 1;
+    }
+    if kept == 0 {
+        let mut end = budget.min(lines[0].len());
+        while !lines[0].is_char_boundary(end) {
+            end -= 1;
+        }
+        out.push_str(&lines[0][..end]);
+        kept = 1;
+    }
+    out.push_str(&format!("\n… {} more line(s)", lines.len() - kept));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::msg::append_message;
+    use crate::paths::env_lock;
+    use crate::state::state_set;
+    use serde_json::json;
+    use std::fs;
+    use std::path::Path;
+    use std::time::{Duration, SystemTime};
+
+    const NOW: u64 = 1_800_000_000;
+
+    fn with_temp_home<F: FnOnce(&Path)>(f: F) {
+        let _g = env_lock();
+        let dir = tempfile::tempdir().unwrap();
+        std::env::set_var("CDAMUX_HOME", dir.path());
+        f(dir.path());
+        std::env::remove_var("CDAMUX_HOME");
+    }
+
+    /// Write `agents/<id>.json` and date its last write `age` seconds before `NOW`.
+    fn agent(home: &Path, v: Value, age: u64) {
+        let id = v["id"].as_str().unwrap().to_string();
+        state_set(StateKind::Agents, &id, &v).unwrap();
+        let f = fs::File::options().write(true).open(home.join(format!("agents/{id}.json"))).unwrap();
+        f.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(NOW - age)).unwrap();
+    }
+
+    fn msg(id: &str, from: &str, to: &str, kind: &str, age: u64, text: &str, r#ref: Option<&str>) {
+        append_message(&Message {
+            id: id.into(),
+            ts: NOW - age,
+            from: from.into(),
+            to: to.into(),
+            kind: kind.into(),
+            text: text.into(),
+            r#ref: r#ref.map(str::to_string),
+        })
+        .unwrap();
+    }
+
+    fn worker(id: &str, name: &str, host: &str, status: &str) -> Value {
+        json!({"id": id, "name": name, "host": host, "role": "worker", "parent": "a-orch1", "status": status})
+    }
+
+    fn live(hosts: &[&str]) -> HashSet<String> {
+        hosts.iter().map(|h| h.to_string()).collect()
+    }
+
+    /// Golden output on a fixture home, and F4: a live and a dormant worker are listed
+    /// with age and liveness; a reaped one (host cleared) and another orchestrator's
+    /// worker are not.
+    #[test]
+    fn golden_fixture_home() {
+        with_temp_home(|home| {
+            agent(home, json!({"id": "a-orch1", "host": "c-orch", "role": "orchestrator"}), 0);
+            let mut fix = worker("a-w1", "fix-api", "fix-api", "working");
+            fix["pr"] = json!({"number": 12, "url": "https://github.com/o/r/pull/12", "state": "OPEN"});
+            agent(home, fix, 180);
+            agent(home, worker("a-w2", "docs", "docs", "idle"), 7200);
+            agent(home, json!({"id": "a-w3", "name": "old", "host": "", "role": "worker", "parent": "a-orch1", "status": "error"}), 60);
+            agent(home, json!({"id": "a-x1", "name": "other", "host": "other", "role": "worker", "parent": "a-orch2", "status": "working"}), 60);
+
+            // Read (acked) lines: an answered ask (not due), a done, an open ask (due).
+            msg("m-a0", "a-w2", "a-orch1", "ask", 5000, "old question", None);
+            msg("m-n0", "a-orch1", "a-w2", "answer", 4900, "yes", Some("m-a0"));
+            msg("m-d1", "a-w2", "a-orch1", "done", 3900, "PR none · docs updated", None);
+            msg("m-a2", "a-w2", "a-orch1", "ask", 600, "ready for review?", None);
+            let acked = fs::read_to_string(home.join("inbox/a-orch1.jsonl")).unwrap().len();
+            fs::write(home.join("inbox/a-orch1.cursor"), format!("{acked}\n")).unwrap();
+            // Unread lines: an ask (due) and a report from the reaped worker.
+            msg("m-a1", "a-w1", "a-orch1", "ask", 120, "which base\nbranch: main or release?", None);
+            msg("m-r1", "a-w3", "a-orch1", "report", 90, "phase 1", None);
+
+            let out = digest_at("a-orch1", &live(&["fix-api", "c-orch"]), NOW).unwrap();
+            assert_eq!(
+                out,
+                "ask m-a2 · docs · 10m · ready for review?\n\
+                 ask m-a1 · fix-api · 2m · which base branch: main or release?\n\
+                 inbox: 2 unread — 1 ask (m-a1), 0 error, 0 done, 1 report\n\
+                 worker docs · idle · dormant · 2h · last ask 10m\n\
+                 worker fix-api · working · live · 3m · last ask 2m · PR #12 OPEN",
+                "got:\n{out}"
+            );
+            // Writes nothing: no ack, no record change.
+            assert_eq!(fs::read_to_string(home.join("inbox/a-orch1.cursor")).unwrap(), format!("{acked}\n"));
+            assert!(!home.join("inbox/a-w2.cursor").exists());
+            assert_eq!(state_list(StateKind::Agents).iter().find(|(id, ..)| id == "a-w3").unwrap().2["host"], "");
+        });
+    }
+
+    #[test]
+    fn empty_caller() {
+        with_temp_home(|_| {
+            assert_eq!(digest_at("a-orch1", &live(&[]), NOW).unwrap(), "inbox: 0 unread — 0 ask, 0 error, 0 done, 0 report\nworkers: none");
+        });
+    }
+
+    /// F10: never more than 1 KB; when cut, the due asks stay and the workers go.
+    #[test]
+    fn size_cap_keeps_due_asks_first() {
+        with_temp_home(|home| {
+            agent(home, json!({"id": "a-orch1", "host": "c-orch", "role": "orchestrator"}), 0);
+            for i in 0..40 {
+                agent(home, worker(&format!("a-w{i:02}"), &format!("worker-with-a-long-name-{i:02}"), &format!("h{i}"), "working"), 60);
+            }
+            msg("m-a1", "a-w39", "a-orch1", "ask", 30, "first due ask", None);
+            msg("m-a2", "a-w00", "a-orch1", "ask", 20, "second due ask", None);
+            let out = digest_at("a-orch1", &live(&[]), NOW).unwrap();
+            assert!(out.len() <= DIGEST_MAX_BYTES, "{} bytes:\n{out}", out.len());
+            let lines: Vec<&str> = out.lines().collect();
+            assert!(lines[0].starts_with("ask m-a1 · worker-with-a-long-name-39"), "{out}");
+            assert!(lines[1].starts_with("ask m-a2 "), "{out}");
+            assert!(lines[2].starts_with("inbox: 2 unread"), "{out}");
+            assert!(lines.last().unwrap().starts_with("… ") && out.ends_with("more line(s)"), "{out}");
+        });
+    }
+
+    #[test]
+    fn cap_lines_cuts_an_oversized_first_line() {
+        let out = cap_lines(&["é".repeat(600), "b".into()], 100);
+        assert!(out.len() <= 100, "{}", out.len());
+        assert!(out.ends_with("\n… 1 more line(s)"), "{out}");
+        assert_eq!(cap_lines(&["a".into(), "b".into()], 100), "a\nb");
+    }
+
+    #[test]
+    fn counts_line_matches_the_hook_format() {
+        let m = |id: &str, kind: &str| Message {
+            id: id.into(),
+            ts: 0,
+            from: "a-w1".into(),
+            to: "a-orch1".into(),
+            kind: kind.into(),
+            text: String::new(),
+            r#ref: None,
+        };
+        let asks: Vec<Message> = (1..=6).map(|i| m(&format!("m-{i}"), "ask")).collect();
+        assert_eq!(inbox_counts_line(&asks), "inbox: 6 unread — 6 ask (m-1 m-2 m-3 m-4 m-5 …), 0 error, 0 done, 0 report");
+        assert_eq!(
+            inbox_counts_line(&[m("m-e", "error"), m("m-d", "done"), m("m-r", "relay")]),
+            "inbox: 3 unread — 0 ask, 1 error, 1 done, 0 report"
+        );
+    }
+}

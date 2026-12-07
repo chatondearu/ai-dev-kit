@@ -200,10 +200,10 @@ profile|copy`, `darwin-rebuild`, `nixos-rebuild`), `mise ls-remote <tool>`, `mis
 log|diff|show|ls-tree|hash-object` (no `-w`). No web tool by default: `cdamux worker spawn
 --web` adds `WebSearch` and `WebFetch` for that Claude worker only (research workers;
 refused for other clients; ADR-019 amendment 2026-12-07). Only Claude workers get this
-boundary in full; a Cursor worker is guarded by the push guard through its cdamux hooks,
-and any other client (or orch.sh with a non-Claude `ORCH_AGENT`) is refused unless
-`--unguarded`, `[agents.<id>] unguarded = true` or `ORCH_UNGUARDED=1` (amendment
-2026-12-07 (b)). Reads and reports typed as literal
+boundary; any other client (or orch.sh with an `ORCH_AGENT` other than the `claude` on
+PATH) is refused unless `--unguarded`, `[agents.<id>] unguarded = true` or
+`ORCH_UNGUARDED=1`. An opted-in Cursor worker keeps a best-effort hook guard, not a
+boundary (amendment 2026-12-07 (b)). Reads and reports typed as literal
 words (no `$`, redirect or substitution; `;` `&&` `||` `|` allowed) — `grep`, `rg`, `cat`,
 `head`, `tail`, `wc`, `ls`, `find`, `jq`, `sed -n Np`, read/stage `git` subcommands, `gh pr
 create|view|checks|diff|list`, `cdamux msg` — are judged by their command, not by words

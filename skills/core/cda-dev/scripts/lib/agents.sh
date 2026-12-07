@@ -186,16 +186,31 @@ orch_detect_agent() {
   esac
 }
 
+# Absolute path of command $1 with its directory's symlinks resolved; fails when not found.
+_orch_exe_path() {
+  local p
+  p="$(command -v "$1" 2>/dev/null)" || return 1
+  case "$p" in /*) ;; *) return 1 ;; esac
+  printf '%s/%s\n' "$(cd "$(dirname "$p")" && pwd -P)" "$(basename "$p")"
+}
+
 # ADR-019 amendment 2026-12-07, fail closed: only claude runs with a rendered boundary
-# (allowlist + push guard). Any other CLI $1 (cursor, opencode, codex, agy, a custom
-# command) runs only with ORCH_UNGUARDED=1, said loudly on stderr (the worker log).
+# (allowlist + push guard). Agent command $1 counts as claude only when its executable is
+# the `claude` found on PATH (a bare `claude`, or a path to that same file); any other CLI
+# (cursor, opencode, codex, agy, a custom command or another `claude` binary) runs only
+# with ORCH_UNGUARDED=1, said loudly on stderr (the worker log).
 orch_agent_boundary() {
-  [ "$1" = claude ] && return 0
+  local exe="${1%% *}" name want got
+  name="$(command -p basename "$exe")"
+  if [ "$name" = claude ]; then
+    want="$(_orch_exe_path claude)" && got="$(_orch_exe_path "$exe")" && [ "$want" = "$got" ] && return 0
+    name="$exe (not the claude on PATH)"
+  fi
   if [ "${ORCH_UNGUARDED:-0}" != 1 ]; then
-    printf 'orch: no ADR-019 worker boundary for %s (card worker-boundary-non-claude); use ORCH_AGENT=claude, or set ORCH_UNGUARDED=1 to run it without one\n' "$1" >&2
+    printf 'orch: no ADR-019 worker boundary for %s (card worker-boundary-non-claude); use ORCH_AGENT=claude, or set ORCH_UNGUARDED=1 to run it without one\n' "$name" >&2
     return 1
   fi
-  printf 'orch: WARNING %s runs WITHOUT the ADR-019 boundary (ORCH_UNGUARDED=1)\n' "$1" >&2
+  printf 'orch: WARNING %s runs WITHOUT the ADR-019 boundary (ORCH_UNGUARDED=1)\n' "$name" >&2
 }
 
 # Run the agent CLI of role ORCH_ROLE (default worker) on prompt file $2 in worktree $1.
@@ -212,7 +227,7 @@ orch_agent_run() {
   ORCH_AGENT_CLI="$(command -p basename "${ORCH_AGENT_BIN%% *}")"
   export ORCH_AGENT_CLI ORCH_AGENT_MODEL="${me%%$'\t'*}" ORCH_AGENT_EFFORT="${me#*$'\t'}" \
     ORCH_AGENT_TIER="${t%%$'\t'*}"
-  orch_agent_boundary "$ORCH_AGENT_CLI" || return 1
+  orch_agent_boundary "$ORCH_AGENT_BIN" || return 1
   case "$role" in
     worker|pr-fix)
       if [ -n "${ORCH_WORKER_ID:-}" ] && declare -F orch_progress_agent >/dev/null; then

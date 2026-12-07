@@ -66,9 +66,12 @@ const MAP = {
 
 // Cursor has no Trust/Auto-review hook (docs: permission events are preToolUse /
 // beforeShellExecution / beforeMCPExecution / beforeReadFile). needs_input stays
-// the pane heuristic. The hook never answers `allow` for the user: no output lets
-// Cursor's own permissions decide (docs: no output fails open unless `failClosed`);
-// only a guarded cdamux worker gets a `deny` (+ exit 2), see workerDenial.
+// the pane heuristic. The hook never answers `allow` for the user. "No opinion" is no
+// output + exit 1: the docs define no neutral answer, exit 0 with no output is undefined
+// (Agents Window: a malformed response blocks; terminal UI: exit 0 allows), and a
+// non-zero exit other than 2 is "hook failed, action proceeds" in both
+// (docs.grok.com/build/agents-window/hooks, /build/features/hooks; `failClosed` unset).
+// Only a cdamux worker gets a `deny` (+ exit 2), see workerDenial.
 const CURSOR_PERM = /^(preToolUse|beforeShellExecution|beforeMCPExecution|beforeReadFile)$/;
 // Files a worker never reads (same as the Claude worker deny list, ADR-019).
 const SECRET_DIRS = ['.ssh', '.gnupg', '.aws', '.config/gh'];
@@ -101,13 +104,13 @@ function liftIdle() {
   setAgentState(process.env, status, turn);
 }
 
-// ADR-019 boundary of a Cursor worker (amendment 2026-12-07): why this pre-exec event is
-// denied, or null (no opinion). Only a cdamux worker not spawned `unguarded` is judged:
-// its shell commands go through the push guard with the arguments `worker spawn` wrote
-// to `settings/<host>.guard.json`; MCP tools and secret dirs are refused, and tools named
-// *web* unless spawned with web. Once the session is known to be such a worker, any
-// failure denies (fail closed). Runs before the top-level check: a nested CLI of a worker
-// inherits its agent id and is guarded too.
+// Best-effort guard of a Cursor worker (ADR-019 amendment 2026-12-07 (b); not a boundary:
+// the worker can rewrite its record or these files): why this pre-exec event is denied,
+// or null (no opinion). A cdamux worker's shell commands go through the push guard with
+// the arguments `worker spawn` wrote to `settings/<host>.guard.json`; MCP tools and secret
+// dirs are refused, and tools named *web* unless spawned with web. Once the session is
+// known to be a worker, any failure denies. Runs before the top-level check: a nested CLI
+// of a worker inherits its agent id and is guarded too.
 function workerDenial(input) {
   const id = resolveAgentId(process.env);
   if (!id) return null;
@@ -117,7 +120,7 @@ function workerDenial(input) {
   } catch (e) {
     return null; // shortcut: no readable record, not known as a worker; fails open
   }
-  if (!rec || rec.role !== 'worker' || rec.unguarded === true) return null;
+  if (!rec || rec.role !== 'worker') return null;
   try {
     if (event === 'beforeMCPExecution') return 'MCP tools are not on the worker allowlist';
     if (event === 'beforeReadFile') {
@@ -297,5 +300,5 @@ function main() {
 
 try { main(); } catch (e) { /* fail-open */ }
 if (!answered) writeNoop(event);
-// Cursor: exit 2 blocks the action whatever it makes of the JSON.
-process.exit(denied ? 2 : 0);
+// Cursor pre-exec: exit 2 blocks whatever it makes of the JSON; exit 1 is "no opinion".
+process.exit(denied ? 2 : CURSOR_PERM.test(event) ? 1 : 0);

@@ -370,26 +370,31 @@ Cursor got `--trust`, every other client ran bare, `[agents].default` was `curso
 
 - **Default agent is `claude`** (`AgentsConfig`, example config). A user's
   `[agents].default` still wins; orch.sh's PATH fallback tries `claude` first.
-- **Fail closed.** `cdamux worker spawn`, `restore` / `restart` of a worker and orch.sh
-  refuse a client with no boundary, naming the card, unless the owner opts in:
-  `worker spawn --unguarded` or `[agents.<id>] unguarded = true` (cdamux), or
-  `ORCH_UNGUARDED=1` (orch.sh, which also refuses custom `ORCH_AGENT` commands). The opt-in
-  prints a warning, sits on the agent record (`unguarded: true`, kept by restore) and on
-  the `spawn` lifecycle item of the events journal. Claude ignores the opt-in.
+- **Fail closed.** Only Claude has a boundary. `cdamux worker spawn`, `restore` /
+  `restart` of a worker and orch.sh refuse every other client, naming the card, unless
+  the owner opts in: `worker spawn --unguarded` or `[agents.<id>] unguarded = true`
+  (cdamux), or `ORCH_UNGUARDED=1` (orch.sh). orch.sh trusts `ORCH_AGENT` as Claude only
+  when its executable is the `claude` on PATH (bare, or a path to that same file); any
+  other binary named `claude` or custom command needs the opt-in. The opt-in prints a
+  warning, sits on the agent record (`unguarded: true`, kept by restore) and on the `spawn`
+  lifecycle item of the events journal. Claude ignores the opt-in.
 - **Per client** (mechanisms checked 2026-12-07; Cursor docs now redirect to
   docs.grok.com, Codex to learn.chatgpt.com):
   - **claude**: unchanged (rendered allowlist + `dontAsk` + push guard).
-  - **cursor** (cdamux only): guarded when the user's Cursor hooks run `status.js` on
-    `beforeShellExecution` and `preToolUse` (`cdamux-hooks wire cursor`). Spawn writes
+  - **cursor**: refused (orchestrator decision 2026-12-07 on the review of #503). With
+    the opt-in, cdamux adds a **best-effort guard, not a boundary**: spawn writes
     `$CDAMUX_HOME/settings/<host>.guard.json` (own branch, default branch, worktree, kit
-    root, node, guard path); for a worker record (not `unguarded`), `status.js` feeds every
-    shell command to `worker-push-guard.mjs` and answers `deny` + exit 2 on refusal,
-    denies MCP tools, reads under `~/.ssh` `~/.gnupg` `~/.aws` `~/.config/gh`, and tools
-    whose name contains `web`; anything else gets no answer, so Cursor's own permissions
-    (the user's `cli-config.json` and its prompts) decide. A missing guard file or a guard
-    that cannot run denies. Weaker than Claude: there is no rendered allowlist, so a
-    command the guard lets through and the user's Cursor config allows runs. orch.sh
-    Cursor workers stay refused (no guard file there).
+    root, node, guard path), and when the user's Cursor hooks run `status.js`
+    (`cdamux-hooks wire cursor`), a worker record's shell commands (`beforeShellExecution`,
+    and `preToolUse` carrying a command) go to `worker-push-guard.mjs`: `deny` + exit 2 on
+    refusal; MCP tools, reads under `~/.ssh` `~/.gnupg` `~/.aws` `~/.config/gh` (symlinks
+    resolved) and tools named `*web*` without `--web` are denied; a missing guard file, a
+    guard that cannot run or a payload with no command deny. Why it is not a boundary: the
+    worker can disarm it (rewrite its agent record, `<host>.guard.json` or
+    `~/.cursor/hooks.json`); the guard is a push / wrapper filter, not an allowlist (it lets
+    `cargo install`, `brew`, `npm -g`, `curl`, `cat ~/.ssh/*`, `rm -rf ~` through to
+    Cursor's own permissions); nothing filters writes outside the worktree. orch.sh writes
+    no guard file: an opted-in orch.sh Cursor worker has none.
   - **codex**: refused. Hooks must be trusted per hash in `/hooks` before they run (a
     per-worker hook is skipped until then) and rules files are experimental; no
     `[agents.codex]` slot in cdamux anyway.
@@ -399,12 +404,19 @@ Cursor got `--trust`, every other client ran bare, `[agents].default` was `curso
     `~/.gemini/antigravity-cli/settings.json`; no per-run config dir is documented, and
     cdamux wires no `PreToolUse` for agy.
 - **`--web`** is refused for every client but Claude ("Claude-only"): only Claude's web
-  tools are mapped. A guarded Cursor worker without `--web` has its `*web*` tools denied by
-  name (best effort: tool names are not documented).
-- **`status.js` never answers `allow` for the user.** Cursor treats no output as a hook
-  failure and proceeds under its normal permissions (fail open unless `failClosed`);
-  outside a guarded worker the hook prints nothing on pre-exec events. The verdict runs
-  before the top-level check, so a nested CLI of a worker (same agent id) is guarded too.
+  tools are mapped. An opted-in Cursor worker without `--web` has its `*web*` tools denied
+  by name (best effort: tool names are not documented).
+- **`status.js` never answers `allow` for the user.** The Cursor hook docs define no
+  neutral answer, and exit 0 with no output is undefined: the Agents Window page says a
+  malformed response blocks a permission hook, the terminal UI page says exit 0 allows
+  (docs.grok.com/build/agents-window/hooks, /build/features/hooks, 2026-12-07; cursor.com
+  hooks docs redirect there). Both say a non-zero exit other than 2 is a hook failure and
+  the action proceeds ("fail-open by default", `failClosed` unset). So "no opinion" on
+  Cursor pre-exec events is no output + exit 1, for every session that is not a cdamux
+  worker and for guard-approved worker commands; a worker refusal is `deny` + exit 2.
+  Neither page says whether "proceeds" then applies Cursor's normal permission prompts;
+  unverified live. The verdict runs before the top-level check, so a nested CLI of a
+  worker (same agent id) is guarded too.
   `cursor-subagent.js` still answers `allow` on `subagentStart` (it starts a sub-agent,
   not a command; unchanged).
 

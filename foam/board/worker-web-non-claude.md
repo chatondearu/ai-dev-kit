@@ -32,9 +32,9 @@ every client or is refused where it cannot.
 ## Decision (owner 2026-12-07 "sécurité CLI go")
 
 Option 1 (ADR-019 amendment 2026-12-07 (b)): `--web` is refused for every client but
-Claude, even with `--unguarded`. A guarded Cursor worker without `--web` has its tools
-named `*web*` denied by `status.js` (best effort); opencode / codex / antigravity workers
-are refused unless unguarded, and then follow the user's own config.
+Claude, even with `--unguarded`. Non-Claude workers are refused unless unguarded; then
+their web access follows the user's own config (an opted-in Cursor worker without
+`--web` also has its tools named `*web*` denied by `status.js`, best effort).
 
 ## Acceptance
 

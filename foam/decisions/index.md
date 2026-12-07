@@ -27,6 +27,7 @@ Status values: `proposed` | `accepted` | `deprecated` | `superseded`.
 | [[ADR-019-worker-permission-boundary|ADR-019]] | Worker permission boundary: dontAsk + allowlist + push guard, no relay, tailnet token | accepted | #security #tooling #cdamux #autonomy |
 | [[ADR-020-orch-run-liveness|ADR-020]] | orch run liveness: visible runs, no host-lab fix loop | accepted | #architecture #tooling #autonomy #cdamux |
 | [[ADR-021-cdamux-live-board|ADR-021]] | Live Board is a projection, not a second kanban | accepted | #architecture #cdamux #foam |
+| [[ADR-023-owner-presence-aware-delivery|ADR-023]] | Owner-presence-aware delivery and digest-first wakes (ADR-022 reserved by PR #489) | proposed | #architecture #cdamux #cost |
 
 ## Template
 

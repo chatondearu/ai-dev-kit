@@ -277,7 +277,7 @@ pub fn find_worktrees(root: &Path) -> Vec<PathBuf> {
     out
 }
 
-fn branch_name(wt: &Path) -> Option<String> {
+pub(crate) fn branch_name(wt: &Path) -> Option<String> {
     git_out(wt, &["symbolic-ref", "--short", "HEAD"])
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
@@ -350,19 +350,20 @@ fn is_linked_worktree(wt: &Path) -> bool {
     matches!((lines.next(), lines.next()), (Some(a), Some(b)) if a != b)
 }
 
-/// At least one commit made on `branch` after its creation point (oldest reflog entry)
+/// Commits made on `branch` after its creation point (oldest reflog entry). `None`: the
+/// creation point is unknown (expired reflog, not a git checkout).
+pub(crate) fn own_commits(wt: &Path, branch: &str) -> Option<u64> {
+    let created = git_out(wt, &["reflog", "show", "--format=%H", branch])
+        .and_then(|s| s.lines().last().map(str::to_string))?;
+    git_out(wt, &["rev-list", "--count", &format!("{created}..HEAD")])
+        .and_then(|s| s.trim().parse::<u64>().ok())
+}
+
+/// At least one commit made on `branch` after its creation point ([`own_commits`])
 /// and `HEAD` already contained in the default branch (local refs, no fetch).
 /// Unknown creation point (expired reflog) → false.
-fn own_commit_merged(wt: &Path, branch: &str) -> bool {
-    let Some(created) = git_out(wt, &["reflog", "show", "--format=%H", branch])
-        .and_then(|s| s.lines().last().map(str::to_string))
-    else {
-        return false;
-    };
-    let ahead = git_out(wt, &["rev-list", "--count", &format!("{created}..HEAD")])
-        .and_then(|s| s.trim().parse::<u64>().ok())
-        .unwrap_or(0);
-    if ahead == 0 {
+pub(crate) fn own_commit_merged(wt: &Path, branch: &str) -> bool {
+    if own_commits(wt, branch).unwrap_or(0) == 0 {
         return false;
     }
     let base = [

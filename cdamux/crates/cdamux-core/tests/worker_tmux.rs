@@ -167,6 +167,7 @@ fn spawn_ls_peek_and_msg_by_name() {
         cwd: &repo,
         max_workers: 0,
         min_free_gib: 0,
+        launch: None,
     })
     .expect("spawn worker");
     assert!(!out.agent_id.is_empty(), "missing agent id");
@@ -267,6 +268,37 @@ fn spawn_ls_peek_and_msg_by_name() {
     let pane = wait_for_pane(&out.host, "📨 1 message — cdamux msg read --ack");
     assert!(pane.contains("📨 1 message — cdamux msg read --ack"), "worker pane missing wake line: {pane}");
     assert!(!pane.contains("hello-by-name"), "body typed into the worker pane: {pane}");
+
+    // `worker reap`: an unfinished worker stays; a `done` one stays while its PR is open,
+    // and goes once nothing is left (no commit of its own, no PR). The worktree stays.
+    use cdamux_core::{reap_workers, PrState, Verdict};
+    let live = || {
+        Command::new("tmux")
+            .args(["has-session", "-t", &format!("={}", out.host)])
+            .status()
+            .unwrap()
+            .success()
+    };
+    let none = |_: &std::path::Path, _: &str| PrState::None;
+    let kept = reap_workers("a-orch1", false, &none).unwrap();
+    assert!(matches!(kept[0].verdict, Verdict::Keep("not finished")), "{kept:?}");
+    cdamux_core::state_append(StateKind::Agents, &out.agent_id, &serde_json::json!({"status": "done"}))
+        .unwrap();
+    let open = |_: &std::path::Path, _: &str| PrState::Open;
+    let kept = reap_workers("a-orch1", false, &open).unwrap();
+    assert!(matches!(kept[0].verdict, Verdict::Keep("PR open")), "{kept:?}");
+    let dry = reap_workers("a-orch1", true, &none).unwrap();
+    assert!(matches!(dry[0].verdict, Verdict::Clean(_)), "{dry:?}");
+    assert!(live(), "dry-run killed the session");
+    let reaped = reap_workers("a-orch1", false, &none).unwrap();
+    assert_eq!(reaped.len(), 1);
+    assert!(
+        matches!(reaped[0].verdict, Verdict::Clean("no commit of its own, no PR")) && reaped[0].error.is_none(),
+        "{reaped:?}"
+    );
+    assert!(!live(), "reaped worker session still live");
+    assert!(out.path.is_dir(), "reap must leave the worktree");
+    assert!(reap_workers("a-orch1", false, &none).unwrap().is_empty());
 
     let sock = tmux(&["display-message", "-p", "#{socket_path}"]);
     assert!(
@@ -395,6 +427,7 @@ fn spawn_repo_from_non_git_caller_cwd() {
         cwd: &outside,
         max_workers: 0,
         min_free_gib: 0,
+        launch: None,
     })
     .expect("spawn into --repo from non-git cwd");
 

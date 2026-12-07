@@ -111,6 +111,9 @@ pub struct SpawnExtra<'a> {
     pub parent_agent_id: Option<&'a str>,
     /// Optional logical name (worker spawn `<name>`) stored on the agent doc.
     pub name: Option<&'a str>,
+    /// Model / effort flags already on the command (`--tier`, `--model`), stored on the
+    /// agent doc as `launch_flags` so restore keeps them (ADR-010 amendment 2026-12-07).
+    pub launch_flags: Option<&'a str>,
 }
 
 /// Primary pane runs `primary_command`; optional split adds a second pane with a shell.
@@ -355,10 +358,12 @@ fn write_agent_state(
             .as_object_mut()
             .map(|m| m.insert("run".into(), serde_json::Value::String(run.into())));
     }
-    if let Some(name) = extra.name.filter(|s| !s.is_empty()) {
-        value
-            .as_object_mut()
-            .map(|m| m.insert("name".into(), serde_json::Value::String(name.into())));
+    for (key, v) in [("name", extra.name), ("launch_flags", extra.launch_flags)] {
+        if let Some(v) = v.filter(|s| !s.is_empty()) {
+            value
+                .as_object_mut()
+                .map(|m| m.insert(key.into(), serde_json::Value::String(v.into())));
+        }
     }
     if state_set(StateKind::Agents, id, &value).is_ok() {
         crate::events::emit_lifecycle("spawn", id, Some(&value));

@@ -18,6 +18,7 @@ use crate::state_gc::is_gc_agent_status;
 use crate::tmux::SessionPaneInfo;
 use crate::AgentsConfig;
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -28,6 +29,9 @@ pub enum RestoreError {
     LiveCheck,
     #[error("cannot write worker permission settings")]
     Settings,
+    /// `restart --fresh`: wrong target, bad handoff, or a first prompt that did not go in.
+    #[error("{0}")]
+    Fresh(String),
 }
 
 /// What `restore_one` did with a record.
@@ -151,16 +155,7 @@ fn restore_plan_run(
     agents: &AgentsConfig,
     live: bool,
 ) -> Result<RestoreOutcome, RestoreError> {
-    // A respawned worker keeps the ADR-019 permission boundary it was spawned with.
-    // Cursor sessions (worker or not) keep --trust so a restored worktree does not
-    // re-prompt "Trust this workspace".
-    let guard = |cmd: String| -> Result<String, RestoreError> {
-        if rec.role != "worker" && normalize_client_name(&rec.agent) != "cursor" {
-            return Ok(cmd);
-        }
-        crate::worker::with_worker_permissions(&cmd, &rec.agent, &rec.name, &rec.cwd)
-            .ok_or(RestoreError::Settings)
-    };
+    let guard = |cmd: String| guarded(rec, cmd);
     let planned = match plan(rec, agents, live)? {
         Plan::Resume(cmd) => Plan::Resume(guard(cmd)?),
         Plan::Fresh { command, reason } => Plan::Fresh { command: guard(command)?, reason },
@@ -180,6 +175,116 @@ fn restore_plan_run(
                 spawn: respawn_recorded(&rec, &command)?,
             }
         }
+    })
+}
+
+/// What a respawned session keeps from its spawn: the model / effort flags of
+/// `--tier` / `--model` (agent record `launch_flags`, ADR-010 amendment 2026-12-07), and
+/// for a worker the ADR-019 permission boundary. Cursor sessions (worker or not) keep
+/// `--trust` so a restored worktree does not re-prompt "Trust this workspace".
+fn guarded(rec: &SessionRecord, cmd: String) -> Result<String, RestoreError> {
+    let flags = rec
+        .cdamux_id
+        .as_deref()
+        .and_then(|id| state_get(StateKind::Agents, id).ok().flatten())
+        .and_then(|v| v.get("launch_flags")?.as_str().map(str::to_string));
+    let cmd = crate::tiers::with_launch_flags(&cmd, flags.as_deref());
+    if rec.role != "worker" && normalize_client_name(&rec.agent) != "cursor" {
+        return Ok(cmd);
+    }
+    crate::worker::with_worker_permissions(&cmd, &rec.agent, &rec.name, &rec.cwd)
+        .ok_or(RestoreError::Settings)
+}
+
+/// Handoff file an orchestrator leaves before `cdamux restart <session> --fresh`:
+/// `$CDAMUX_HOME/handoff/<agent id>.md`.
+pub fn handoff_path(agent_id: &str) -> Option<PathBuf> {
+    crate::paths::cdamux_state_dir("handoff").map(|d| d.join(format!("{agent_id}.md")))
+}
+
+/// Largest handoff typed into a first prompt (it rides one command-line argument).
+const HANDOFF_MAX_BYTES: usize = 64 * 1024;
+
+/// First prompt of a `restart --fresh`, checked before the live session is killed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FreshStart {
+    pub prompt: String,
+    /// The default handoff file that was read: renamed `<agent id>.last.md` once the
+    /// session runs, so a later rotation never replays it.
+    consumed: Option<PathBuf>,
+}
+
+/// First prompt for `rec` on a new conversation: the orchestrator boot prompt, then the
+/// handoff: the file given with `--handoff` (left in place), else [`handoff_path`] when
+/// it exists. `Err`: `rec` is not an orchestrator, or the handoff is unreadable or too big.
+pub fn fresh_start(rec: &SessionRecord, handoff: Option<&Path>) -> Result<FreshStart, RestoreError> {
+    if rec.role != "orchestrator" {
+        return Err(RestoreError::Fresh(format!(
+            "{}: --fresh restarts an orchestrator session only (role {})",
+            rec.name, rec.role
+        )));
+    }
+    let id = rec.cdamux_id.as_deref().unwrap_or_default();
+    let default = handoff_path(id).filter(|p| handoff.is_none() && p.is_file());
+    let text = match handoff.or(default.as_deref()) {
+        Some(p) => {
+            let t = std::fs::read_to_string(p)
+                .map_err(|e| RestoreError::Fresh(format!("handoff {}: {e}", p.display())))?;
+            if t.len() > HANDOFF_MAX_BYTES {
+                return Err(RestoreError::Fresh(format!(
+                    "handoff {}: {} bytes (max {HANDOFF_MAX_BYTES}); keep pointers, not content",
+                    p.display(),
+                    t.len()
+                )));
+            }
+            Some(t)
+        }
+        None => None,
+    };
+    let boot = crate::orch::orch_boot_prompt_for(crate::orch::agent_scope_is_global(id));
+    let rotation = "You are the same orchestrator on a new conversation (`cdamux restart --fresh`): \
+                    same agent id, same workers, same inbox. Nothing from the previous conversation \
+                    is in your context.";
+    let prompt = match text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        Some(t) => format!("{boot}\n\n{rotation}\n\n## Handoff from your previous conversation\n\n{t}"),
+        None => format!(
+            "{boot}\n\n{rotation} No handoff file was left: rebuild the picture from \
+             `cdamux worker ls` and `cdamux msg read`."
+        ),
+    };
+    Ok(FreshStart { prompt, consumed: default })
+}
+
+/// `cdamux restart <orchestrator session> --fresh` (ADR-009 amendment 2026-12-07): the
+/// same orchestrator (agent id, tmux session, cwd, run, workers, launch flags) on a new
+/// conversation: never the resume command; the first prompt is `start.prompt`. The
+/// caller killed the live session. The record's conversation id is replaced (claude: a
+/// new pre-assigned one; others: cleared until their session-start hook records it).
+pub fn restore_fresh(
+    rec: &SessionRecord,
+    agents: &AgentsConfig,
+    start: &FreshStart,
+) -> Result<RestoreOutcome, RestoreError> {
+    let command = guarded(rec, resolve_agent_command(agents, &rec.agent)?)?;
+    let (command, new_id) = with_claude_session_id(&command, Some(&rec.agent));
+    let file = crate::worker::write_first_prompt(&rec.name, &start.prompt);
+    let (command, paste_after) =
+        crate::worker::with_first_prompt(&command, &rec.agent, Some(&start.prompt), file.as_deref());
+    let rec = SessionRecord {
+        agent_session_id: new_id,
+        ..rec.clone()
+    };
+    let spawn = respawn_recorded(&rec, &command)?;
+    if paste_after {
+        crate::send::send_to_session(&rec.name, start.prompt.trim(), true)
+            .map_err(|e| RestoreError::Fresh(format!("first prompt paste failed: {e}")))?;
+    }
+    if let Some(p) = &start.consumed {
+        let _ = std::fs::rename(p, p.with_extension("last.md"));
+    }
+    Ok(RestoreOutcome::Fresh {
+        reason: "new conversation",
+        spawn,
     })
 }
 
@@ -523,9 +628,11 @@ pub fn tick_long_blocked() {
     let _ = alert_long_blocked(session_registry::now_secs());
 }
 
-/// Send each worker's parent one `report` when the worker has been `blocked` (unanswered
+/// Send each worker's parent one `error` when the worker has been `blocked` (unanswered
 /// ask) for [`BLOCKED_ALERT_SECS`]: once per blocked episode (`blocked_alert_ts` set
 /// under the record lock before sending). Records without `status_ts` are skipped.
+/// `error`, not `report`: a report no longer wakes on its own (ADR-018 amendment
+/// 2026-12-07), and the worker's sticky `blocked` survives its own `error`.
 /// Returns the alerted worker ids.
 pub fn alert_long_blocked(now: u64) -> Vec<String> {
     let mut out = Vec::new();
@@ -561,7 +668,7 @@ pub fn alert_long_blocked(now: u64) -> Vec<String> {
             "worker {who} ({id}) blocked for {} min: its ask is unanswered. Answer it (cdamux msg send --to {id} --kind answer …) or escalate to the maintainer.",
             now.saturating_sub(since) / 60
         );
-        let _ = msg_send(&id, parent, "report", &text, None, None);
+        let _ = msg_send(&id, parent, "error", &text, None, None);
         out.push(id);
     }
     out
@@ -606,6 +713,52 @@ mod tests {
             created_ts: 1,
             updated_ts: 1,
         }
+    }
+
+    #[test]
+    fn respawn_keeps_launch_flags_and_fresh_start_reads_the_handoff() {
+        let _g = env_lock();
+        let home = tempfile::tempdir().unwrap();
+        std::env::set_var("CDAMUX_HOME", home.path());
+        state_set(
+            StateKind::Agents,
+            "a-fr1",
+            &serde_json::json!({"id": "a-fr1", "role": "orchestrator", "launch_flags": "--model sonnet --effort low"}),
+        )
+        .unwrap();
+        let mut r = rec("c-fr", "claude", Some("u1"), None);
+        r.cdamux_id = Some("a-fr1".into());
+        // A pinned model on the configured command gives way to the spawn-time choice.
+        let cmd = guarded(&r, "/opt/bin/claude --model opus --resume u1".into());
+        // Not an orchestrator record: refused.
+        let not_orch = fresh_start(&r, None);
+        r.role = "orchestrator".into();
+        let none = fresh_start(&r, None);
+        let file = handoff_path("a-fr1").unwrap();
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "PR #7 waits\n").unwrap();
+        let default = fresh_start(&r, None);
+        let other = home.path().join("other.md");
+        std::fs::write(&other, "explicit").unwrap();
+        let explicit = fresh_start(&r, Some(&other));
+        std::fs::write(&other, "x".repeat(HANDOFF_MAX_BYTES + 1)).unwrap();
+        let too_big = fresh_start(&r, Some(&other));
+        let missing = fresh_start(&r, Some(&home.path().join("nope.md")));
+        std::env::remove_var("CDAMUX_HOME");
+
+        assert_eq!(cmd.unwrap(), "/opt/bin/claude --resume u1 --model sonnet --effort low");
+        assert!(not_orch.unwrap_err().to_string().contains("orchestrator session only"));
+        let none = none.unwrap();
+        assert!(none.prompt.contains("cda-orchestrator") && none.prompt.contains("No handoff file"), "{none:?}");
+        assert_eq!(none.consumed, None);
+        let default = default.unwrap();
+        assert!(default.prompt.ends_with("PR #7 waits"), "{default:?}");
+        assert_eq!(default.consumed.as_deref(), Some(file.as_path()));
+        // `--handoff` wins over the default file and is never consumed.
+        let explicit = explicit.unwrap();
+        assert!(explicit.prompt.ends_with("explicit") && explicit.consumed.is_none(), "{explicit:?}");
+        assert!(too_big.unwrap_err().to_string().contains("max"));
+        assert!(missing.is_err());
     }
 
     #[test]
@@ -907,6 +1060,9 @@ mod tests {
         let inbox = std::fs::read_to_string(dir.path().join("inbox/a-par.jsonl")).unwrap();
         assert_eq!(inbox.lines().count(), 1);
         assert!(inbox.contains("worker api (a-blk) blocked for 15 min"), "{inbox}");
+        // An `error` (it must wake at once), and the worker keeps its open ask.
+        assert!(inbox.contains(r#""kind":"error""#), "{inbox}");
+        assert_eq!(state_get(StateKind::Agents, "a-blk").unwrap().unwrap()["status"], "blocked");
 
         std::env::remove_var("TMUX_TMPDIR");
         std::env::remove_var("CDAMUX_HOME");

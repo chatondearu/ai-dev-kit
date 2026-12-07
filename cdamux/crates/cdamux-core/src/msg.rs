@@ -44,6 +44,64 @@ pub fn wake_quiet_secs() -> u32 {
         .unwrap_or(DEFAULT_WAKE_QUIET_SECS)
 }
 
+/// Coalescing window of an unread `done`: a batch of them arrives as one wake.
+pub const DEFAULT_WAKE_DONE_SECS: u32 = 300;
+
+/// Ceiling of an unread `report`: it never wakes on its own before that.
+pub const DEFAULT_WAKE_REPORT_SECS: u32 = 1800;
+
+/// Wake policy per message kind (ADR-018 amendment 2026-12-07, #278): `ask`, `error`,
+/// `answer` and `relay` are due at once; a `done` after `done_secs`; a `report` after
+/// `report_secs`. `0` makes that kind due at once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WakePolicy {
+    pub done_secs: u32,
+    pub report_secs: u32,
+}
+
+impl Default for WakePolicy {
+    fn default() -> Self {
+        Self { done_secs: DEFAULT_WAKE_DONE_SECS, report_secs: DEFAULT_WAKE_REPORT_SECS }
+    }
+}
+
+impl WakePolicy {
+    /// `CDAMUX_WAKE_DONE_SECS` / `CDAMUX_WAKE_REPORT_SECS` (tuning, tests), else
+    /// `[orchestrator].done_wake_secs` / `report_wake_secs`, else the defaults. Read on
+    /// the sender's side: the config file, not a pane's env, is what every sender shares.
+    pub fn load() -> Self {
+        let cfg = crate::load_config().map(|c| c.orchestrator).unwrap_or_default();
+        let env = |k: &str| std::env::var(k).ok().and_then(|s| s.trim().parse::<u32>().ok());
+        Self {
+            done_secs: env("CDAMUX_WAKE_DONE_SECS").unwrap_or(cfg.done_wake_secs),
+            report_secs: env("CDAMUX_WAKE_REPORT_SECS").unwrap_or(cfg.report_wake_secs),
+        }
+    }
+
+    /// Seconds until `unread` is due for a wake or a turn-end hand-over: 0 as soon as one
+    /// line is due (then the whole inbox rides that wake). Windows run from each line's
+    /// `ts`, so the oldest `done` opens the batch and a `report` cannot wait forever.
+    pub fn hold(self, unread: &[Message], now: u64) -> u32 {
+        unread
+            .iter()
+            .map(|m| {
+                let window = match m.kind.as_str() {
+                    "done" => self.done_secs,
+                    "report" => self.report_secs,
+                    _ => 0,
+                };
+                m.ts.saturating_add(window.into()).saturating_sub(now)
+            })
+            .min()
+            .map_or(0, |s| u32::try_from(s).unwrap_or(u32::MAX))
+    }
+}
+
+/// Seconds until `agent_id`'s unread inbox is due (`cdamux msg due`; 0 = due or empty).
+pub fn inbox_due_in(agent_id: &str) -> Result<u32, MsgError> {
+    Ok(WakePolicy::load().hold(&read_messages(agent_id, false)?, now_ts()))
+}
+
 const KINDS: &[&str] = &["report", "ask", "done", "error", "relay", "answer"];
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -84,9 +142,10 @@ pub struct Message {
 pub enum Delivery {
     /// The agent was at rest on a quiet pane: the wake line was typed.
     Woken,
-    /// At rest but the pane is not quiet yet: a background waker retries.
+    /// At rest but the pane is not quiet yet, or the message is not due yet
+    /// ([`WakePolicy`]): a background waker retries.
     Scheduled,
-    /// Mid-turn: the agent's `Stop` hook hands the messages over at turn end.
+    /// Mid-turn: the agent's turn-end hook hands the messages over once they are due.
     TurnEnd,
     /// No live pane, or no safe moment known: the message waits in the inbox.
     Inbox,
@@ -107,6 +166,9 @@ impl Delivery {
 pub struct SendOutcome {
     pub message: Message,
     pub delivery: Delivery,
+    /// A `relay` / `answer` reached an agent that was `done`: seconds since it finished
+    /// (0 when unknown). The CLI warns; the message is delivered all the same.
+    pub target_done_secs: Option<u64>,
 }
 
 impl SendOutcome {
@@ -599,10 +661,22 @@ pub fn msg_send(
         return Err(MsgError::TooLarge);
     }
 
+    // Before the status side effect: a relay / answer lifts `done` to `idle`.
+    let target_done_secs = matches!(kind, "relay" | "answer")
+        .then(|| state_get(StateKind::Agents, &to).ok().flatten())
+        .flatten()
+        .filter(|v| v.get("status").and_then(|s| s.as_str()) == Some("done"))
+        .map(|v| {
+            v.get("status_ts")
+                .and_then(|t| t.as_u64())
+                .map_or(0, |since| msg.ts.saturating_sub(since))
+        });
     append_message(&msg)?;
     apply_kind_status(kind, from, &to)?;
     let (role, _) = agent_role_and_host(&to)?;
-    if role == "orchestrator" {
+    let from_orchestrator =
+        || agent_role_and_host(from).is_ok_and(|(r, _)| r == "orchestrator");
+    if role == "orchestrator" && journaled(kind, from_orchestrator) {
         crate::events::emit_msg(&msg);
     }
 
@@ -626,7 +700,19 @@ pub fn msg_send(
         delivery.as_str(),
         serde_json::json!({ "id": msg.id, "kind": msg.kind, "from": msg.from }),
     );
-    Ok(SendOutcome { message: msg, delivery })
+    Ok(SendOutcome { message: msg, delivery, target_done_secs })
+}
+
+/// Which messages to an orchestrator inbox reach the events journal, the human surface
+/// (ADR-018 amendment 2026-12-07): never a `report`; a `done` only when its sender is an
+/// orchestrator (a finished batch). A worker's `done` is intermediate: its orchestrator
+/// folds it into one digest reply. `ask`, `error`, `relay`, `answer` always.
+fn journaled(kind: &str, from_orchestrator: impl FnOnce() -> bool) -> bool {
+    match kind {
+        "report" => false,
+        "done" => from_orchestrator(),
+        _ => true,
+    }
 }
 
 /// Non-empty, at most [`MAX_MSG_BYTES`], and free of control characters other than `\n` /
@@ -706,8 +792,9 @@ fn inbox_sibling(agent_id: &str, ext: &str) -> Result<PathBuf, MsgError> {
     Ok(inbox_path(agent_id)?.with_extension(ext))
 }
 
-/// One wake attempt under the agent's wake lock: reads unread count, record and pane, then
-/// types [`wake_text`] (never a body, never `C-u`) when [`wake_plan`] says `Now`. A typed
+/// One wake attempt under the agent's wake lock: reads unread lines, record and pane, then
+/// types [`wake_text`] (never a body, never `C-u`) when the inbox is due ([`WakePolicy`])
+/// and [`wake_plan`] says `Now`. A typed
 /// line refreshes the pane's activity, so a concurrent attempt waits for the next quiet
 /// window. Returns the plan acted on; a failed type is an error.
 pub fn wake_once(
@@ -717,7 +804,8 @@ pub fn wake_once(
 ) -> Result<WakePlan, MsgError> {
     let lock = inbox_sibling(agent_id, "wake")?;
     with_entity_lock(&lock, || {
-        let unread = unread_count(agent_id).map_err(|e| io::Error::other(e.to_string()))?;
+        let msgs = read_messages(agent_id, false).map_err(|e| io::Error::other(e.to_string()))?;
+        let unread = msgs.len();
         let rec = state_get(StateKind::Agents, agent_id)?.unwrap_or_default();
         let field = |k: &str| rec.get(k).and_then(|v| v.as_str()).filter(|s| !s.is_empty());
         // A gone pane ends the waker too: the inbox waits for a restore.
@@ -730,6 +818,12 @@ pub fn wake_once(
         let turn = field("turn");
         if turn == Some("running") {
             return Ok(WakePlan::TurnEnd);
+        }
+        // Only `done` / `report` lines inside their window: not due yet. Re-checked every
+        // quiet window at most, so an urgent line that arrives meanwhile is not held.
+        let hold = WakePolicy::load().hold(&msgs, now_ts());
+        if hold > 0 {
+            return Ok(WakePlan::After(hold.min(quiet.max(1))));
         }
         let status = field("status").and_then(parse_reported_status);
         let idle = idle_override
@@ -1097,6 +1191,79 @@ mod tests {
             let got = wake_plan(claude, turn, status, pane_input, idle, q);
             assert_eq!(got, want, "claude={claude} turn={turn:?} status={status:?} input={pane_input} idle={idle:?}");
     }
+    }
+
+    /// GO 1 (#278): which unread kinds are due, and when.
+    #[test]
+    fn wake_policy_holds_done_and_report_only() {
+        let p = WakePolicy { done_secs: 300, report_secs: 1800 };
+        let m = |kind: &str, ts: u64| Message { kind: kind.into(), ts, ..test_msg("m-h".into(), "a-h") };
+        let now = 10_000;
+        assert_eq!(p.hold(&[], now), 0);
+        for urgent in ["ask", "error", "answer", "relay"] {
+            assert_eq!(p.hold(&[m(urgent, now)], now), 0, "{urgent}");
+        }
+        assert_eq!(p.hold(&[m("done", now)], now), 300);
+        assert_eq!(p.hold(&[m("done", now - 300)], now), 0);
+        // The oldest done opens the batch; later ones ride its wake.
+        assert_eq!(p.hold(&[m("done", now - 200), m("done", now)], now), 100);
+        // A report never wakes on its own before its ceiling, but rides anything due.
+        assert_eq!(p.hold(&[m("report", now)], now), 1800);
+        assert_eq!(p.hold(&[m("report", now - 1800)], now), 0);
+        assert_eq!(p.hold(&[m("report", now), m("done", now - 290)], now), 10);
+        assert_eq!(p.hold(&[m("report", now), m("done", now), m("ask", now)], now), 0);
+        // 0 = that kind wakes at once; a clock that went backwards never underflows.
+        assert_eq!(WakePolicy { done_secs: 0, report_secs: 0 }.hold(&[m("done", now), m("report", now)], now), 0);
+        assert_eq!(p.hold(&[m("done", now + 50)], now), 350);
+    }
+
+    /// GO 7: what reaches the human's journal from an orchestrator inbox.
+    #[test]
+    fn journal_skips_reports_and_worker_dones() {
+        with_temp_home(|home| {
+            for (id, role, parent) in [
+                ("a-jg", "orchestrator", None),
+                ("a-jp", "orchestrator", Some("a-jg")),
+                ("a-jw", "worker", Some("a-jg")),
+            ] {
+                state_set(StateKind::Agents, id, &json!({"id": id, "role": role, "parent": parent}))
+                    .unwrap();
+            }
+            for (from, kind, text) in [
+                ("a-jw", "report", "progress"),
+                ("a-jw", "done", "worker-done"),
+                ("a-jw", "ask", "which-db"),
+                ("a-jw", "error", "boom"),
+                ("a-jp", "done", "batch-done"),
+            ] {
+                msg_send(from, "a-jg", kind, text, None, Some(None)).unwrap();
+            }
+            let journal = fs::read_to_string(home.join("events.jsonl")).unwrap();
+            let msgs: Vec<&str> = journal.lines().filter(|l| l.contains("\"type\":\"msg\"")).collect();
+            assert_eq!(msgs.len(), 3, "{journal}");
+            for kept in ["which-db", "boom", "batch-done"] {
+                assert!(journal.contains(kept), "{kept}: {journal}");
+            }
+            // The inbox still holds all five: only the journal copy is dropped.
+            assert_eq!(read_messages("a-jg", false).unwrap().len(), 5);
+        });
+    }
+
+    #[test]
+    fn relay_to_a_done_agent_is_flagged_and_still_delivered() {
+        with_temp_home(|_| {
+            state_set(StateKind::Agents, "a-fo", &json!({"id": "a-fo", "role": "orchestrator"})).unwrap();
+            state_set(StateKind::Agents, "a-fw", &json!({"id": "a-fw", "role": "worker", "status": "working"}))
+                .unwrap();
+            let send = |kind: &str| msg_send("a-fo", "a-fw", kind, "more", None, Some(None)).unwrap();
+            assert_eq!(send("relay").target_done_secs, None, "working target");
+            state_append(StateKind::Agents, "a-fw", &json!({"status": "done"})).unwrap();
+            assert_eq!(send("report").target_done_secs, None, "only relay / answer");
+            assert!(send("answer").target_done_secs.is_some_and(|s| s < 60));
+            // The answer lifted done to idle (ADR-018 #444): the next relay is not flagged.
+            assert_eq!(send("relay").target_done_secs, None);
+            assert_eq!(read_messages("a-fw", false).unwrap().len(), 4);
+        });
     }
 
     #[test]

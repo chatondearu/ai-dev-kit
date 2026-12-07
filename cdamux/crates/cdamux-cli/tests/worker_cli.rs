@@ -47,6 +47,40 @@ fn worker_ls_empty_under_caller() {
     assert!(String::from_utf8_lossy(&ls.stdout).trim().is_empty());
 }
 
+/// `worker ls` lists live sessions only; `--all` adds the recorded ones whose session is
+/// gone; `worker reap` never touches those. No tmux server under the temp `TMUX_TMPDIR`.
+#[test]
+fn worker_ls_live_by_default_all_on_demand() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let bin = env!("CARGO_BIN_EXE_cdamux");
+    let run = |args: &[&str]| {
+        let out = Command::new(bin)
+            .args(args)
+            .env("CDAMUX_HOME", &home)
+            .env("TMUX_TMPDIR", tmp.path())
+            .env_remove("TMUX")
+            .env("CDAMUX_AGENT_ID", "a-orch9")
+            .output()
+            .expect("spawn cdamux");
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    run(&["state", "set", "agents", "a-orch9", r#"{"id":"a-orch9","host":"c-orch","role":"orchestrator"}"#]);
+    run(&[
+        "state",
+        "set",
+        "agents",
+        "a-gone1",
+        r#"{"id":"a-gone1","name":"old","host":"gone-host","role":"worker","parent":"a-orch9","status":"done"}"#,
+    ]);
+    assert_eq!(run(&["worker", "ls"]), "");
+    assert_eq!(run(&["worker", "ls", "--all"]), "gone-host\tdormant\n");
+    assert_eq!(run(&["worker", "reap", "--dry-run"]), "worker reap: would kill 0 of 0 live worker(s) (dry-run)\n");
+    assert_eq!(run(&["worker", "reap"]), "worker reap: killed 0 of 0 live worker(s)\n");
+    assert!(run(&["state", "get", "agents", "a-gone1"]).contains("gone-host"));
+}
+
 #[test]
 fn worker_peek_not_found() {
     let tmp = tempfile::tempdir().unwrap();

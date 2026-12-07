@@ -186,6 +186,23 @@ same for workers and orchestrators. A message body is **never typed into a pane*
 `needs_input` is never typed into: with turn hooks it is mid-turn by definition;
 without them the status and the pane heuristic both hold the wake back.
 
+**Wake policy per kind** (ADR-018 amendment 2026-12-07). When a message may start a turn
+depends on its kind:
+
+| Kind | Wakes the recipient |
+| --- | --- |
+| `ask`, `error`, `answer`, `relay` | at once (the rules above) |
+| `done` | once it is 5 min old (`[orchestrator].done_wake_secs`, `CDAMUX_WAKE_DONE_SECS`): several `done` in the window cost one turn |
+| `report` | never on its own: it rides the next wake or prompt; 30 min ceiling (`report_wake_secs`, `CDAMUX_WAKE_REPORT_SECS`) |
+
+`0` makes a kind immediate. The window runs from each message's `ts`; the inbox is due as
+soon as one unread line is. While nothing is due the waker waits (`scheduled`), a turn end
+hands nothing over (the status hook asks `cdamux msg due`, which prints the seconds left,
+`0` = due, and logs `handover_held`), and the turn ends. A prompt (the wake line or the
+human's own) always takes the whole inbox, due or not. Cursor's undocumented
+`additional_context` on `beforeSubmitPrompt` is deliberately **not** used for inbox
+bodies: the wake line plus `cdamux msg read --ack` stays the only path (ADR-018).
+
 Every pane send waits 300 ms between writes (before `Enter`). Cursor CLI reads keys that
 land in one burst as a paste: `text`+`Enter` becomes a newline (nothing submitted).
 
@@ -206,6 +223,9 @@ read (a line still being written stays unread). Each line is appended with a sin
 is kept, except that a blocked agent's own `done` replaces `blocked`; orch.sh reports its
 blocked workers as `error`, which keeps it); `kind=answer` or `kind=relay` to a
 `blocked` / `done` / `error` agent lifts it to `idle` and answers a pending ask (Fleet `?`).
+A `relay` / `answer` to a `done` agent is delivered as usual and prints a note on stderr
+(`… had finished (done N min ago); this restarts it on its whole history`): a new worker
+with a short spec is often cheaper.
 
 A human talks to an orchestrator with `cdamux say` (prompt pasted when idle, else queued
 until a turn end) and answers a worker's ask with `cdamux msg answer`: see
@@ -213,7 +233,7 @@ until a turn end) and answers a worker's ask with `cdamux msg answer`: see
 
 ### Orchestrator session (`cdamux orch`)
 
-- `cdamux orch new [--agent X] [--path DIR|project] [--global] [--child]` — tmux
+- `cdamux orch new [--agent X] [--path DIR|project] [--global] [--child] [--tier T | --model ID]` — tmux
   host with `role=orchestrator`, a fresh long-lived run under `$CDAMUX_HOME/runs/`,
   `$CDAMUX_AGENT_ID` and `CDA_ROLE=orchestrator` on the pane command (spawn and
   restore/respawn), and a first-turn boot prompt written to
@@ -227,7 +247,10 @@ until a turn end) and answers a worker's ask with `cdamux msg answer`: see
   name); fresh run, project boot prompt, `parent` = caller, no `scope=global`
   (ADR-015 depth ≤ 2). `--path` / `--child` are incompatible with `--global`.
   Fleet spawn modal role *orchestrator* (`o`, then `g` for global) calls the
-  same helper (modal does not expose `--child`).
+  same helper (modal does not expose `--child`). `--tier` / `--model`: as
+  `worker spawn` below (ignored when a live global orchestrator is reused).
+- `cdamux restart <orchestrator session> --fresh [--handoff FILE]` — the same
+  orchestrator on a new conversation; see [restore.md](restore.md#fresh-conversation).
 - Skill behaviours: spawn/track workers, relay (`@worker` forces; otherwise the
   orchestrator decides; one-line confirm), answer or escalate asks, never paste raw
   worker output, read reports by `ref`. See the skill file.
@@ -236,7 +259,7 @@ until a turn end) and answers a worker's ask with `cdamux msg answer`: see
 
 Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
 
-- `cdamux worker spawn <name> [--agent X] [--prompt-file f] [--here] [--repo <path|project>]`
+- `cdamux worker spawn <name> [--agent X] [--prompt-file f] [--here] [--repo <path|project>] [--tier T | --model ID]`
   — tmux host with `role=worker`, `parent` = caller id, `run` = caller's long-lived run
   (minted if missing). Default: new git worktree `<root>/<run>/<name>` + branch
   `worker/<run>/<name>`, with `<root>` = `[worktrees].root` or `$CDAMUX_HOME/worktrees`
@@ -251,11 +274,33 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   project name (`cdamux projects`); without it, the caller's cwd repo is used. Worker
   state stores `repo` = target toplevel; the run's `repo` stays the orchestrator's.
   Client defaults to the caller's product name unless `--agent` is set. Every spawn
-  prefixes the first message with `cdamux/prompts/worker-preamble.md` (report via
-  `cdamux msg`); `--prompt-file` content is appended. opencode's first message uses
+  prefixes the first message with `cdamux/prompts/worker-preamble.md` (`ask`, one
+  `done`, `error` via `cdamux msg`; no progress `report` unless the spec asks for one);
+  `--prompt-file` content is appended. opencode's first message uses
   `--prompt`; other clients get a pane paste after launch.
-- `cdamux worker ls` — one line per worker whose `parent` is the caller: tmux session name
-  and worktree path, so a human can `tmux kill-session`. Does not delete worktrees.
+  `--tier small|medium|large` appends the client's flags from the kit tier table
+  (`skills/core/cda-dev/config/tiers.tsv`, embedded as `cdamux/config/tiers.tsv`;
+  `ORCH_TIERS_FILE` replaces it, as for orch.sh); `--model <id>` is the escape hatch
+  (`--model <id>`, `-m <id>` for opencode / codex; plain ids only). The two exclude each
+  other. Unlike orch.sh, an explicit choice **replaces** a `--model` / `-m` / `--effort` /
+  `--variant` already pinned on the configured command. No row for that client and tier,
+  or an unreadable table → the spawn is refused before any side effect. The flags are
+  stored on the agent record (`launch_flags`) and reapplied by `restore` / `restart`
+  ([ADR-010](../../foam/decisions/ADR-010-worker-cli-inheritance-and-tiers.md)).
+- `cdamux worker ls [--all]` — one line per **live** worker whose `parent` is the caller:
+  `session<TAB>status<TAB>path`. `--all` adds the recorded workers whose tmux session is
+  gone (status `dormant`). Does not delete worktrees.
+- `cdamux worker reap [--dry-run]` — kills (as `worker kill`) the caller's live workers
+  that are finished **and** have nothing left. Status `done`: a branch whose PR is merged
+  or closed (`gh pr list --head`), or whose own commits are in the default branch, or no
+  commit of its own, no PR and a clean tree (reviewer, planner, research), or a cwd that
+  is not a git checkout. Status `idle` with a pane quiet for 10 min and no open ask: only
+  a branch whose PR is merged or closed. Kept: `working` / `blocked` / `error`, an `idle`
+  worker without a PR (no `done`: the maintainer may be talking to it), an open PR, an
+  unreadable PR state, unmerged own commits without a PR, uncommitted changes, a detached
+  HEAD. Prints
+  `killed <id> <host> (<why>)` / `keep <host> (<why>)` and a total; worktrees stay
+  (`worker clean` frees their build dirs).
 - `cdamux worker clean [--dry-run] [--root DIR]...` — frees `[worktrees].disposable`
   build dirs (default `target`, `node_modules`, `.nuxt`, `.output`) in finished worktrees
   under `<root>` (`<root>/<name>` or `<root>/<run>/<name>`). Finished = PR merged or
@@ -292,7 +337,8 @@ pane quiet (then only with an open ask). Dead panes (agent CLI exited; `ps` on m
 the worktree and branch it created, so the name can be retried.
 
 **Long-blocked workers.** A worker `blocked` for 15 min gets its orchestrator one
-`report` (once per blocked episode, `blocked_alert_ts`). No timer: the check runs at
+`error` message (once per blocked episode, `blocked_alert_ts`; `error` so it wakes at
+once, a `report` would wait; the worker's sticky `blocked` is kept). No timer: the check runs at
 most once a minute (stamp `logs/blocked-alert.stamp`) on any pass that reaps panes
 (Fleet refresh, `cdamux list`, `worker ls|spawn`, `restore`) and on `cdamux state
 tick`, which the status hooks start detached on every status write.
@@ -554,6 +600,9 @@ Operator curl examples: [tailnet-api.md](tailnet-api.md).
   the client lands on the next session (`detach-on-destroy`) and is not switched back.
   One line per session (`restarted, <restore label>`, `skipped (<reason>)`,
   `restarting in the background (current session)`, `error: …`); exit 1 if any failed.
+  `restart <orchestrator session> --fresh [--handoff FILE]` swaps `restore_one` for
+  `restore_fresh`: same record, new conversation, boot prompt + handoff
+  ([restore.md](restore.md#fresh-conversation)).
 - CLI sub-agents come from the per-session ledger fed by hook adapters
   (sub-agent rows under a session): [subagents.md](subagents.md). Hooks are opt-in
   (`./install.sh --cdamux-hooks`, or Nix `cda.aitools.cdamux.hooks.enable`).

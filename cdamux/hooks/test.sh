@@ -193,6 +193,8 @@ if [ "\$1 \$2 \$3" = "msg read --ack" ]; then
   tail -c +\$((c + 1)) "\$d/\$5.jsonl"; wc -c < "\$d/\$5.jsonl" | tr -d ' ' > "\$d/\$5.cursor"
   exit 0
 fi
+# Wake policy stub: seconds until the inbox is due (unset: nothing, like an older binary).
+[ "\$1 \$2" = "msg due" ] && { echo "\$STUB_DUE"; exit 0; }
 [ "\$1 \$2 \$3" = "state append agents" ] || exit 0
 f="\$XDG_STATE_HOME/cdamux/agents/\$4.json"
 node "$tmp/bin/merge-status.js" "\$f" "\$5"
@@ -410,6 +412,37 @@ out="$(run_status '{"hook_event_name":"stop","loop_count":0}')"
 echo "$out" | jq -e '.followup_message|test("unread")' >/dev/null \
   || fail "followup stop missing followup_message, got: $out"
 [ "$(jq -c '[.status, .turn]' "$AF")" = '["working","running"]' ] || fail "followup stop must keep turn=running, got: $(cat "$AF")"
+# Wake policy per kind (ADR-018 amendment 2026-12-07): a turn end whose unread lines are
+# only done / report not due yet (`cdamux msg due` > 0) hands nothing over and ends the turn.
+seed_held() {
+  printf '{"id":"m-2","ts":1,"from":"a-w","to":"a-hook1","kind":"%s","text":"fyi"}\n' "$1" > "$INBOX/a-hook1.jsonl"
+  printf '0\n' > "$INBOX/a-hook1.cursor"
+}
+for kind in report done; do
+  seed_held "$kind"
+  printf '{"id":"a-hook1","status":"working","turn":"running"}\n' > "$AF"
+  out="$(STUB_DUE=120 run_status '{"hook_event_name":"stop","loop_count":0}')"
+  [ "$out" = '{}' ] || fail "cursor stop must hold a $kind that is not due, got: $out"
+  [ "$(jq -c '[.status, .turn]' "$AF")" = '["idle","ended"]' ] || fail "a held $kind must end the turn, got: $(cat "$AF")"
+  printf '{"id":"a-hook1","client":"claude","status":"working","turn":"running"}\n' > "$AF"
+  out="$(STUB_DUE=120 run_status '{"hook_event_name":"Stop"}')"
+  [ -z "$out" ] || fail "claude Stop must hold a $kind that is not due, got: $out"
+  [ "$(cat "$INBOX/a-hook1.cursor")" = 0 ] || fail "a held $kind must stay unread"
+  # Due (0), or an older binary that prints nothing: handed over as before.
+  for due in 0 ''; do
+    seed_held "$kind"
+    out="$(STUB_DUE=$due run_status '{"hook_event_name":"Stop"}')"
+    echo "$out" | jq -e '.decision=="block"' >/dev/null || fail "a due $kind (due='$due') must be handed over, got: $out"
+  done
+done
+jq -e 'select(.decision=="handover_held")' "$HL" >/dev/null || fail "hook log has no handover_held line"
+# A prompt (the wake line, or the human's own) always takes the inbox, due or not.
+seed_held report
+printf '{"id":"a-hook1","client":"claude","status":"idle","turn":"ended"}\n' > "$AF"
+out="$(STUB_DUE=120 run_status '{"hook_event_name":"UserPromptSubmit"}')"
+echo "$out" | jq -e '.hookSpecificOutput.additionalContext|test("fyi")' >/dev/null \
+  || fail "prompt submit must inject a held report, got: $out"
+printf '{"id":"a-hook1","status":"idle","turn":"ended"}\n' > "$AF"
 # Acked inbox → no digest
 printf '%s' "$(wc -c < "$INBOX/a-hook1.jsonl" | tr -d ' ')" > "$INBOX/a-hook1.cursor"
 out="$(run_status '{"hook_event_name":"Stop"}')"

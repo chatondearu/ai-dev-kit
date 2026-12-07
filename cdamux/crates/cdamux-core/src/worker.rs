@@ -12,6 +12,7 @@ use crate::state::{
     generate_run_id, state_append, state_get, state_list, state_set, valid_state_id, StateKind,
 };
 use crate::tmux::capture_pane_text;
+use crate::worktree_clean::{clean_verdict, PrState, Verdict, WorktreeSession};
 use crate::worktree::{
     current_branch, git_toplevel, resolve_worktree_dest, worktree_add_new_branch, WorktreeError,
 };
@@ -79,6 +80,9 @@ pub struct WorkerSpawnRequest<'a> {
     pub max_workers: u32,
     /// From `[worktrees].min_free_gib` (`0` = no disk guard).
     pub min_free_gib: u64,
+    /// `--tier` / `--model`: model and effort flags for this worker (`None`: the
+    /// configured command as is).
+    pub launch: Option<crate::tiers::Launch<'a>>,
 }
 
 #[derive(Debug, Clone)]
@@ -105,12 +109,20 @@ pub struct WorkerRow {
     pub path: String,
 }
 
-/// One line a human can act on: tmux session name and worktree path.
+impl WorkerRow {
+    /// Its tmux session exists ([`list_workers`] marks the others `dormant`).
+    pub fn live(&self) -> bool {
+        self.status.as_deref() != Some("dormant")
+    }
+}
+
+/// One line an orchestrator can act on: tmux session name, status, worktree path.
 pub fn worker_ls_line(row: &WorkerRow) -> String {
+    let status = row.status.as_deref().unwrap_or("-");
     if row.path.is_empty() {
-        row.host.clone()
+        format!("{}\t{status}", row.host)
     } else {
-        format!("{}\t{}", row.host, row.path)
+        format!("{}\t{status}\t{}", row.host, row.path)
     }
 }
 
@@ -548,6 +560,93 @@ pub fn kill_worker(
     Ok(out)
 }
 
+/// [`reap_verdict`] reason of a worker that produced nothing git can show.
+const NOTHING_OWN: &str = "no commit of its own, no PR";
+
+/// `worker reap`: is this worker finished for good? `done`: its status. `idle`: at rest
+/// past [`IDLE_CAP_RELEASE_SECS`] with no open ask. Then the worktree rule of `worker
+/// clean` ([`clean_verdict`]) decides, plus one case of its own: no PR and no commit of
+/// its own (a reviewer, planner or research worker) has nothing left to lose.
+/// Without its own `done`, only a merged or closed PR proves the work is over: an idle
+/// worker may be mid-talk with the maintainer in its pane.
+/// `own_commits`: see [`crate::worktree_clean::own_commits`] (`None` = unknown → keep).
+pub fn reap_verdict(
+    done: bool,
+    idle: bool,
+    pr: PrState,
+    own_commits: Option<u64>,
+    own_merged: bool,
+) -> Verdict {
+    if !done && !idle {
+        return Verdict::Keep("not finished");
+    }
+    match clean_verdict(WorktreeSession::Gone, pr, own_merged) {
+        Verdict::Clean(_) if pr == PrState::None && done => Verdict::Clean("own commits merged"),
+        Verdict::Keep(_) if pr == PrState::None && own_commits == Some(0) && done => {
+            Verdict::Clean(NOTHING_OWN)
+        }
+        _ if pr == PrState::None && !done => Verdict::Keep("idle, no done, no PR"),
+        Verdict::Keep(_) if pr == PrState::None => Verdict::Keep("no PR, own commits not merged"),
+        v => v,
+    }
+}
+
+/// One worker's outcome in a `worker reap` pass.
+#[derive(Debug, Clone)]
+pub struct ReapItem {
+    pub row: WorkerRow,
+    pub verdict: Verdict,
+    /// Kill failure: the worker stays.
+    pub error: Option<String>,
+}
+
+/// `cdamux worker reap`: kill (as `worker kill`) every live worker of `caller_id` that
+/// [`reap_verdict`] calls finished; `dry_run` only reports. The worktree stays (ADR-017).
+/// `pr_lookup` is [`crate::worktree_clean::gh_pr_state`] outside tests; it is only asked
+/// about finished workers on a branch.
+pub fn reap_workers(
+    caller_id: &str,
+    dry_run: bool,
+    pr_lookup: &dyn Fn(&Path, &str) -> PrState,
+) -> Result<Vec<ReapItem>, WorkerError> {
+    let panes = crate::tmux::list_panes_all();
+    let mut items = Vec::new();
+    for row in list_workers(caller_id)?.into_iter().filter(WorkerRow::live) {
+        let doc = json!({ "id": row.id, "parent": caller_id, "status": row.status });
+        let idle = panes.get(&row.host).and_then(|p| p.idle_seconds);
+        let done = row.status.as_deref() == Some("done");
+        let idle = !done && idle_releases_cap(&doc, idle);
+        let path = Path::new(&row.path);
+        let verdict = if !done && !idle {
+            reap_verdict(false, false, PrState::Unknown, None, false)
+        } else if row.path.is_empty() {
+            Verdict::Keep("path unknown")
+        } else if git_toplevel(path).is_none() {
+            if done { Verdict::Clean("no git checkout") } else { Verdict::Keep("idle, no done, no PR") }
+        } else if let Some(branch) = crate::worktree_clean::branch_name(path) {
+            let own = crate::worktree_clean::own_commits(path, &branch);
+            let merged = crate::worktree_clean::own_commit_merged(path, &branch);
+            match reap_verdict(done, idle, pr_lookup(path, &branch), own, merged) {
+                // Nothing committed, but files a reviewer would not leave: not ours to drop.
+                Verdict::Clean(NOTHING_OWN) if git_porcelain_dirty(path) => {
+                    Verdict::Keep("uncommitted changes")
+                }
+                v => v,
+            }
+        } else {
+            Verdict::Keep("detached HEAD")
+        };
+        let error = match verdict {
+            Verdict::Clean(_) if !dry_run => kill_worker(Some(caller_id), &row.id, false, false)
+                .err()
+                .map(|e| e.to_string()),
+            _ => None,
+        };
+        items.push(ReapItem { row, verdict, error });
+    }
+    Ok(items)
+}
+
 fn resolve_caller_cwd(caller: &Value, fallback: &Path) -> PathBuf {
     if let Some(host) = caller.get("host").and_then(|h| h.as_str()) {
         if let Ok(sessions) = crate::tmux::list_tmux_sessions() {
@@ -772,6 +871,13 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         })
         .unwrap_or_else(|| normalize_client_name(&req.agents.default).to_string());
 
+    // An unknown tier or a bad model id leaves nothing behind either.
+    let flags = req
+        .launch
+        .map(|l| crate::tiers::launch_flags(&client, l))
+        .transpose()
+        .map_err(WorkerError::Other)?;
+
     // Cap before any side effect (worktree / run mint / tmux).
     refuse_if_at_cap(req.max_workers)?;
 
@@ -813,6 +919,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
 
     // Resolve the command before any side effect: an unknown agent leaves nothing behind.
     let base_cmd = resolve_agent_command(req.agents, &client)?;
+    let base_cmd = crate::tiers::with_launch_flags(&base_cmd, flags.as_deref());
     let (spawn_path, new_worktree) = if req.here {
         (base_cwd.clone(), None)
     } else {
@@ -859,6 +966,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         run: Some(run.as_str()),
         parent_agent_id: Some(req.caller_id),
         name: Some(name.as_str()),
+        launch_flags: flags.as_deref(),
     };
     let outcome = match spawn_tmux_session_ex(
         &host,
@@ -1151,7 +1259,42 @@ mod tests {
         std::env::remove_var("TMUX_TMPDIR");
         std::env::remove_var("CDAMUX_HOME");
         assert_eq!(rows[0].status.as_deref(), Some("dormant"));
-        assert_eq!(worker_ls_line(&rows[0]), "gone-host");
+        assert!(!rows[0].live(), "plain `worker ls` skips it; `--all` lists it");
+        assert_eq!(worker_ls_line(&rows[0]), "gone-host\tdormant");
+        let live = WorkerRow {
+            status: Some("done".into()),
+            path: "/wt/a".into(),
+            ..rows[0].clone()
+        };
+        assert!(live.live());
+        assert_eq!(worker_ls_line(&live), "gone-host\tdone\t/wt/a");
+    }
+
+    #[test]
+    fn reap_verdict_takes_finished_workers_with_nothing_left() {
+        use Verdict::{Clean, Keep};
+        // Not finished: never, whatever the PR says.
+        assert!(matches!(reap_verdict(false, false, PrState::Merged, Some(2), true), Keep(_)));
+        // PR merged or closed: the writer's work is over, with a `done` or long idle.
+        for (done, idle) in [(true, false), (false, true)] {
+            assert_eq!(reap_verdict(done, idle, PrState::Merged, Some(2), false), Clean("PR merged"));
+            assert_eq!(reap_verdict(done, idle, PrState::Closed, Some(2), false), Clean("PR closed"));
+        }
+        // Done, no PR, no commit of its own (reviewer, planner, research): nothing to lose.
+        assert_eq!(reap_verdict(true, false, PrState::None, Some(0), false), Clean(NOTHING_OWN));
+        // Merged without a PR.
+        assert!(matches!(reap_verdict(true, false, PrState::None, Some(1), true), Clean(_)));
+        // Idle without its own `done` and no PR: it may be mid-talk with the maintainer
+        // (a `--here` worker on the default branch always looks "merged").
+        for (own, merged) in [(Some(0), false), (Some(3), true), (None, false)] {
+            assert_eq!(reap_verdict(false, true, PrState::None, own, merged), Keep("idle, no done, no PR"));
+        }
+        // Anything that may still hold work stays.
+        assert!(matches!(reap_verdict(true, false, PrState::Open, Some(2), false), Keep("PR open")));
+        assert!(matches!(reap_verdict(false, true, PrState::Open, Some(2), false), Keep("PR open")));
+        assert!(matches!(reap_verdict(true, false, PrState::Unknown, Some(0), false), Keep(_)));
+        assert!(matches!(reap_verdict(true, false, PrState::None, Some(1), false), Keep(_)));
+        assert!(matches!(reap_verdict(true, false, PrState::None, None, false), Keep(_)));
     }
 
     #[test]
@@ -1197,6 +1340,7 @@ mod tests {
             cwd: &repo,
             max_workers: 0,
             min_free_gib: 0,
+            launch: None,
         });
         std::env::remove_var("TMUX_TMPDIR");
         std::env::remove_var("CDAMUX_HOME");
@@ -1232,6 +1376,7 @@ mod tests {
             cwd: &dirty,
             max_workers: 0,
             min_free_gib: 0,
+            launch: None,
         });
         std::env::remove_var("TMUX_TMPDIR");
         std::env::remove_var("CDAMUX_HOME");
@@ -1293,8 +1438,10 @@ mod tests {
             .split('`')
             .filter(|s| s.starts_with("cdamux msg send"))
             .collect();
-        assert_eq!(lines.len(), 4, "{p}");
+        // ask, done, error: no `report` row, so "no progress message" is the default.
+        assert_eq!(lines.len(), 3, "{p}");
         for l in lines {
+            assert!(!l.contains("--kind report"), "{l}");
             assert!(l.starts_with("cdamux msg send --to a-orch1 --kind "), "{l}");
             assert!(!l.contains(['$', '|', ';', '&']), "not a plain command: {l}");
         }

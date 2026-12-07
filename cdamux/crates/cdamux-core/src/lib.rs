@@ -40,6 +40,7 @@ mod subagent_ledger;
 mod worktree;
 mod worktree_clean;
 mod worker;
+mod tiers;
 mod tailnet_api;
 mod tmux;
 mod capture;
@@ -152,9 +153,11 @@ pub use restore::{
     pick_global_orch_record, reap_dead_agent_panes, alert_long_blocked, tick_long_blocked, BLOCKED_ALERT_SECS, restart_plan, restore_one, restore_subtree,
     restore_targets, resume_command, RestoreError, RestoreOutcome, DEAD_AGENT_PANE_SECS,
 };
+pub use restore::{fresh_start, handoff_path, restore_fresh, FreshStart};
 pub use msg::{
     agent_parent_id, append_message, ask_answered, enable_background_waker, find_message,
-    format_unread_digest, generate_msg_id, has_pending_ask, inbox_badges, msg_send,
+    format_unread_digest, generate_msg_id, has_pending_ask, inbox_badges, inbox_due_in, msg_send,
+    WakePolicy, DEFAULT_WAKE_DONE_SECS, DEFAULT_WAKE_REPORT_SECS,
     read_inbox_all, read_messages, read_messages_max, reply_to_ask, resolve_agent_id, run_waker, unread_count,
     valid_kind, wake_once, wake_plan, wake_quiet_secs, wake_text, Delivery, Message, MsgError,
     SendOutcome, WakePlan, DEFAULT_NUDGE_QUIET_SECS, DEFAULT_WAKE_QUIET_SECS, MAX_MSG_BYTES,
@@ -178,9 +181,10 @@ pub use spawn::{
     session_name_for_path, spawn_tmux_session_ex, spawn_tmux_session_with_layout, PaneLayout,
     SpawnError, SpawnExtra, SpawnOutcome,
 };
+pub use tiers::{launch_flags, with_launch_flags, Launch};
 pub use worker::{
     compose_worker_first_prompt, count_live_workers, ensure_orch_run, kill_worker, list_workers,
-    peek_worker, KilledAgent,
+    peek_worker, reap_verdict, reap_workers, KilledAgent, ReapItem,
     shell_single_quote, spawn_worker, with_first_prompt, worker_ls_line, worker_preamble,
     WorkerError, WorkerRow,
     WorkerSpawnRequest, WorkerSpawnResult,
@@ -259,16 +263,34 @@ pub struct OrchestratorConfig {
     /// Cap on live workers across all projects (`0` = no cap). Default 6.
     #[serde(default = "default_max_workers")]
     pub max_workers: u32,
+    /// Seconds an unread `done` waits before it wakes its recipient, so a batch arrives
+    /// as one wake (`0` = at once). Default 300 (ADR-018 amendment 2026-12-07).
+    #[serde(default = "default_done_wake_secs")]
+    pub done_wake_secs: u32,
+    /// Ceiling for an unread `report`: it never wakes on its own before that (`0` = at
+    /// once). Default 1800.
+    #[serde(default = "default_report_wake_secs")]
+    pub report_wake_secs: u32,
 }
 
 fn default_max_workers() -> u32 {
     6
 }
 
+fn default_done_wake_secs() -> u32 {
+    msg::DEFAULT_WAKE_DONE_SECS
+}
+
+fn default_report_wake_secs() -> u32 {
+    msg::DEFAULT_WAKE_REPORT_SECS
+}
+
 impl Default for OrchestratorConfig {
     fn default() -> Self {
         Self {
             max_workers: default_max_workers(),
+            done_wake_secs: default_done_wake_secs(),
+            report_wake_secs: default_report_wake_secs(),
         }
     }
 }
@@ -777,14 +799,17 @@ retention_days = 7
     fn config_parses_orchestrator_max_workers_default_six() {
         let cfg: Config = toml::from_str("schema_version = 1\n").unwrap();
         assert_eq!(cfg.orchestrator.max_workers, 6);
+        assert_eq!((cfg.orchestrator.done_wake_secs, cfg.orchestrator.report_wake_secs), (300, 1800));
 
         let raw = r#"
 schema_version = 1
 [orchestrator]
 max_workers = 0
+done_wake_secs = 0
 "#;
         let cfg: Config = toml::from_str(raw).unwrap();
         assert_eq!(cfg.orchestrator.max_workers, 0);
+        assert_eq!((cfg.orchestrator.done_wake_secs, cfg.orchestrator.report_wake_secs), (0, 1800));
     }
 
     #[test]

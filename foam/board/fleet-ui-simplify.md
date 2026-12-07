@@ -1,6 +1,6 @@
 ---
 title: "refactor(cdamux): simplify the Fleet TUI — one Fleet screen + Settings, agents as checkboxes"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-07
 ---
@@ -15,7 +15,7 @@ checkbox per agent kind: checked = offered in the spawn / new-session pickers.
 
 Decision record: [[../decisions/ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] (accepted 2026-12-07).
 
-PR (slice 1): [#498](https://github.com/chatondearu/ai-dev-kit/pull/498)
+PR (slice 1): [#498](https://github.com/chatondearu/ai-dev-kit/pull/498) · PR (slice 2): [#499](https://github.com/chatondearu/ai-dev-kit/pull/499)
 
 ## Why
 

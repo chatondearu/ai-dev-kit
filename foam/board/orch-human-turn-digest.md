@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): human turns stay human — digest line on the owner's prompt, Stop hand-over only for due ask/error (ADR-023 slice 2)"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-07
 ---
@@ -44,6 +44,8 @@ its counts later.
 - [x] `bash scripts/verify.sh` green
 
 ## Notes
+
+- PR: [#494](https://github.com/chatondearu/ai-dev-kit/pull/494)
 
 - Non-Claude clients keep the `📨 N — cdamux msg read --ack` line (ADR-018
   GO 6); rules 2–3 do not apply to them.

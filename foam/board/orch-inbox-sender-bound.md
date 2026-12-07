@@ -30,7 +30,9 @@ PR: [#496](https://github.com/chatondearu/ai-dev-kit/pull/496) (N = 20,
 - [x] Unit test: N + 1 unacked lines from one sender → `refused`; after the
       recipient acks, sends resume
 - [x] `ask` / `error` are never refused by the dedupe rule when their text
-      differs; the cap applies to every kind
+      differs; the cap applies to every kind — amended on #496 review: the cap
+      never refuses `ask` / `error` nor a line to the sender's own inbox (orch.sh
+      heartbeats would otherwise make its once-only run-end line refused)
 - [x] `cdamux/docs/events.md` and the worker preamble mention `refused`
 - [ ] `bash scripts/verify.sh` green — cdamux / hooks / foam steps green;
       four `skills/core/cda-dev` script tests red before this change (see PR)

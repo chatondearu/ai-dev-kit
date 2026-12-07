@@ -113,7 +113,8 @@ worker stuck detector (F9). F8 shipped 2026-12-07 (card
 [[../board/orch-inbox-sender-bound|orch-inbox-sender-bound]]): `msg send`
 refuses a line that repeats the sender's newest unread line in that inbox
 (same kind, text and ref), and any line once the sender holds
-`[orchestrator].sender_max_unread` unread lines there (default 20, `0` = off);
+`[orchestrator].sender_max_unread` unread lines there (default 20, `0` = off;
+never an `ask` / `error`, never a line to the sender's own inbox);
 stdout `refused`, exit 2, hook log `refused`, nothing appended. The
 recipient's ack lifts both.
 

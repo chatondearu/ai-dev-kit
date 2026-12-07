@@ -156,19 +156,22 @@ pub fn sender_max_unread() -> u32 {
 }
 
 /// Why `line` from `line.from` may not join an inbox whose unread lines are `unread`
-/// (ADR-023 guard 6a): it repeats the sender's newest unread line (same kind, text and
-/// ref: one answer text to two different asks is not a repeat), or the sender already
-/// holds `max` unread lines there (`0` = no cap). The recipient's ack lifts both.
-/// `None` = accepted.
+/// (ADR-023 guard 6a): it repeats the sender's newest unread line (same kind, trimmed
+/// text and ref: one answer text to two different asks is not a repeat), or the sender
+/// already holds `max` unread lines there (`0` = no cap). The cap never refuses an `ask`
+/// / `error` (the urgent lane) nor a note to the sender's own inbox (orch.sh heartbeats
+/// pile up there while the owner is away; its run-end line must still land). The
+/// recipient's ack lifts both. `None` = accepted.
 pub fn sender_bound(unread: &[Message], line: &Message, max: u32) -> Option<String> {
     let from = line.from.as_str();
     let mine: Vec<&Message> = unread.iter().filter(|m| m.from == from).collect();
-    if let Some(last) =
-        mine.last().filter(|m| m.kind == line.kind && m.text == line.text && m.r#ref == line.r#ref)
-    {
+    if let Some(last) = mine.last().filter(|m| {
+        m.kind == line.kind && m.text.trim() == line.text.trim() && m.r#ref == line.r#ref
+    }) {
         return Some(format!("repeats unread {} (same kind and text)", last.id));
     }
-    (max > 0 && mine.len() >= max as usize)
+    let capped = max > 0 && line.to != from && !matches!(line.kind.as_str(), "ask" | "error");
+    (capped && mine.len() >= max as usize)
         .then(|| format!("{} unread lines from {from} already (max {max})", mine.len()))
 }
 
@@ -1496,8 +1499,9 @@ mod tests {
         });
     }
 
-    /// ADR-023 guard 6a (F8): N + 1 unread lines from one sender are refused, for every
-    /// kind; the recipient's ack lets the sender resume; other senders are not affected.
+    /// ADR-023 guard 6a (F8): N + 1 unread lines from one sender are refused, except an
+    /// `ask` / `error`; the recipient's ack lets the sender resume; other senders are not
+    /// affected.
     #[test]
     fn sender_cap_refuses_until_ack() {
         with_temp_home(|_| {
@@ -1509,18 +1513,38 @@ mod tests {
             for i in 0..3 {
                 send("a-cw", "report", i).unwrap();
             }
-            for kind in KINDS {
+            for kind in ["report", "done", "relay", "answer"] {
                 let e = send("a-cw", kind, 9).unwrap_err();
                 assert_eq!(e, MsgError::Refused("3 unread lines from a-cw already (max 3)".into()), "{kind}");
             }
+            // The urgent lane passes the cap (the dedupe still holds it).
+            send("a-cw", "ask", 7).unwrap();
+            send("a-cw", "error", 8).unwrap();
+            assert!(matches!(send("a-cw", "error", 8), Err(MsgError::Refused(_))));
             send("a-cx", "ask", 0).unwrap();
-            assert_eq!(read_messages("a-co", true).unwrap().len(), 4);
-            send("a-cw", "ask", 4).unwrap();
+            assert_eq!(read_messages("a-co", true).unwrap().len(), 6);
+            send("a-cw", "report", 4).unwrap();
             std::env::set_var("CDAMUX_SENDER_MAX_UNREAD", "0");
             for i in 5..10 {
                 send("a-cw", "report", i).unwrap();
             }
             std::env::remove_var("CDAMUX_SENDER_MAX_UNREAD");
+        });
+    }
+
+    /// orch.sh writes heartbeats into its own parent inbox every 300 s: after a long
+    /// absence its run-end line must still land (a refused one is never retried).
+    #[test]
+    fn self_notes_are_not_capped() {
+        with_temp_home(|_| {
+            std::env::remove_var("CDAMUX_SENDER_MAX_UNREAD");
+            state_set(StateKind::Agents, "a-so", &json!({"id": "a-so", "role": "orchestrator"})).unwrap();
+            for i in 0..25 {
+                msg_send("a-so", "a-so", "report", &format!("heartbeat {i}"), None, Some(None)).unwrap();
+            }
+            msg_send("a-so", "a-so", "report", "run r-1 finished", None, Some(None)).unwrap();
+            msg_send("a-so", "a-so", "error", "run r-1 blocked", None, Some(None)).unwrap();
+            assert_eq!(read_messages("a-so", false).unwrap().len(), 27);
         });
     }
 
@@ -1539,10 +1563,16 @@ mod tests {
         let bound = |from, kind, text, max| sender_bound(&unread, &m("m-new", from, kind, text, None), max);
         // The repeat is checked against the sender's own newest line only.
         assert!(bound("a-w", "ask", "q", 0).is_some());
+        assert!(bound("a-w", "ask", " q\n", 0).is_some(), "whitespace is not a new line");
         assert_eq!(bound("a-w", "error", "q", 0), None);
         assert_eq!(bound("a-y", "ask", "q", 1), None);
-        assert!(bound("a-w", "ask", "other", 1).is_some());
-        assert_eq!(bound("a-w", "ask", "other", 2), None);
+        // The cap: an ask / error and a note to the sender's own inbox always pass it.
+        assert!(bound("a-w", "report", "other", 1).is_some());
+        assert_eq!(bound("a-w", "report", "other", 2), None);
+        assert_eq!(bound("a-w", "ask", "other", 1), None);
+        assert_eq!(bound("a-w", "error", "other", 1), None);
+        let to_self = Message { to: "a-w".into(), ..m("m-new", "a-w", "report", "other", None) };
+        assert_eq!(sender_bound(&unread, &to_self, 1), None);
         // One answer text to two different asks (`msg answer`) is not a repeat.
         let answered = [m("m-3", "a-o", "answer", "yes", Some("m-a1"))];
         assert_eq!(sender_bound(&answered, &m("m-4", "a-o", "answer", "yes", Some("m-a2")), 0), None);

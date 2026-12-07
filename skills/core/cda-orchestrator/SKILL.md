@@ -193,7 +193,7 @@ and give a report path.
 
 ```bash
 cdamux worker spawn <name> --prompt-file spec.md [--agent X] [--tier small|medium|large] [--here] [--repo <path|project>]
-cdamux worker ls            # live workers: session, status, path (--all: every record)
+cdamux worker ls [--all]    # live workers only: session, status, path; --all adds dormant (session gone)
 cdamux worker peek <name> [--lines N]
 cdamux worker kill <name> [--subtree]
 cdamux worker reap          # kill your finished workers (Killing workers)

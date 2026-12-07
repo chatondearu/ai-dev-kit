@@ -370,7 +370,8 @@ enum WorkerCommands {
         #[command(flatten)]
         launch: LaunchArgs,
     },
-    /// List the live workers whose `parent` is `$CDAMUX_AGENT_ID`: `session<TAB>status<TAB>path`.
+    /// List the workers whose `parent` is `$CDAMUX_AGENT_ID`: `session<TAB>status<TAB>path`.
+    /// Default: live workers only, with their reported status. `--all` adds dormant ones.
     Ls {
         /// Also the recorded workers whose tmux session is gone (status `dormant`).
         #[arg(long)]

@@ -32,7 +32,10 @@ pub const DEFAULT_NUDGE_QUIET_SECS: u32 = 10;
 pub const DEFAULT_WAKE_QUIET_SECS: u32 = 60;
 
 /// A background waker gives up after this long; the agent's next prompt or turn end
-/// still hands the inbox over through its hooks.
+/// still hands the inbox over through its hooks. The cap bounds a waker stuck on a turn
+/// that never ends. Wakers are plain processes: a reboot ends them, and nothing restarts
+/// one; the next `msg send` to that agent (or `cdamux msg wake <id>`) arms a new one.
+/// shortcut: no supervisor, upgrade to a launchd/systemd unit if held inboxes get lost.
 const WAKER_MAX: Duration = Duration::from_secs(6 * 3600);
 
 /// Effective wake quiet window: `CDAMUX_WAKE_QUIET_SECS` when set to a positive number.

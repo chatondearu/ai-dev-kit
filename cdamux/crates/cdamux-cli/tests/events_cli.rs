@@ -59,11 +59,12 @@ fn events_replay_follow_and_reply() {
     let all = items("0");
     assert!(all.iter().all(|v| v["v"] == 1 && v["cursor"].is_string()), "{all:?}");
     let types: Vec<&str> = all.iter().map(|v| v["type"].as_str().unwrap()).collect();
-    assert_eq!(types, ["status", "status", "msg", "status", "reply"], "{all:?}");
+    // A worker's `done` is intermediate: its status item is in the journal, its message is
+    // not (ADR-018 amendment 2026-12-07); the orchestrator's reply carries the digest.
+    assert_eq!(types, ["status", "status", "status", "reply"], "{all:?}");
     assert_eq!((all[1]["status"].as_str(), all[1]["prev"].as_str()), (Some("done"), Some("working")));
-    assert_eq!(all[2]["text"], "PR ready");
-    assert_eq!((all[3]["status"].as_str(), all[3]["prev"].as_str()), (Some("idle"), Some("done")));
-    assert_eq!(all[4]["text"], "One PR ready.");
+    assert_eq!((all[2]["status"].as_str(), all[2]["prev"].as_str()), (Some("idle"), Some("done")));
+    assert_eq!(all[3]["text"], "One PR ready.");
     // Reading the feed never moves an inbox cursor.
     assert_eq!(run(&["msg", "read", "--agent", "a-eo"]), unread_before);
     assert!(unread_before.contains("PR ready"));
@@ -71,7 +72,7 @@ fn events_replay_follow_and_reply() {
     let last = all.last().unwrap()["cursor"].as_str().unwrap().to_string();
     assert!(items(&last).is_empty());
     let human = run(&["events", "--orchestrators", "--since", "0"]);
-    assert!(human.lines().count() == 2 && human.contains("a-ew→a-eo [done] PR ready"), "{human}");
+    assert!(human.lines().count() == 1 && !human.contains("[done]"), "{human}");
 
     let mut follow = cmd(&["events", "--follow", "--json", "--since", &last])
         .stdout(Stdio::piped())
@@ -95,6 +96,8 @@ fn events_replay_follow_and_reply() {
     let _ = follow.kill();
     let _ = follow.wait();
     assert!(seen.iter().any(|l| l.contains("which schema?")), "follow saw: {seen:?}");
+    let human = run(&["events", "--orchestrators", "--since", "0"]);
+    assert!(human.lines().count() == 2 && human.contains("a-ew→a-eo [ask] which schema?"), "{human}");
 
     let bad = cmd(&["events", "--since", "999"]).output().unwrap();
     assert!(!bad.status.success());

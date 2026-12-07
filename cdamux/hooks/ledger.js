@@ -328,6 +328,25 @@ function readUnreadMessages(env, id) {
   }
 }
 
+/// Turn-end hand-over gate (ADR-018 amendment 2026-12-07): false while every unread line
+/// is a `done` / `report` still inside its wake window (`cdamux msg due` > 0), so a turn
+/// end starts no new turn for them. Any other kind is due at once (no process spawned).
+/// Fail-open to "due": an older binary, a timeout or junk output hands over as before.
+function inboxDue(env, id, msgs) {
+  if (!msgs.length || msgs.some((m) => m.kind !== 'done' && m.kind !== 'report')) return true;
+  try {
+    const out = execFileSync('cdamux', ['msg', 'due', '--agent', id], {
+      env,
+      encoding: 'utf8',
+      timeout: 1000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    return !(Number(out.trim()) > 0);
+  } catch (e) {
+    return true;
+  }
+}
+
 // Inbox JSON handed over per hook call: well under Claude Code's hook output cap; the rest
 // stays unread for the next Stop / prompt.
 const HANDOVER_MAX_BYTES = 8000;
@@ -389,6 +408,7 @@ module.exports = {
   drainSay,
   formatMessages,
   hookLog,
+  inboxDue,
   isTopLevelHook,
   kickTick,
   readAgentField,

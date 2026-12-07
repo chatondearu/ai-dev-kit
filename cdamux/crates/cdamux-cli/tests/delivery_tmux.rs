@@ -50,6 +50,9 @@ impl Lab {
             .env("TMUX_TMPDIR", self.tmp.path())
             .env("CDAMUX_HOME", self.home())
             .env("CDAMUX_WAKE_QUIET_SECS", QUIET.to_string())
+            // Wake policy per kind, shortened too (and independent of the host config).
+            .env("CDAMUX_WAKE_DONE_SECS", "5")
+            .env("CDAMUX_WAKE_REPORT_SECS", "600")
             .env_remove("TMUX")
             .env_remove("TMUX_PANE")
             .env_remove("CDAMUX_AGENT_ID");
@@ -282,6 +285,33 @@ fn wake_line_only_never_mid_turn_draft_kept_and_submitted() {
     assert_ne!(word, "woken", "needs_input must not wake now");
     quiet_windows(2);
     assert_eq!(lab.log(w), "", "needs_input pane was woken");
+
+    // Wake policy per kind (ADR-018 amendment 2026-12-07): a report alone never wakes a pane
+    // at rest; a done wakes it after its coalescing window, and the report rides that wake.
+    let w = "a-dpolicy";
+    lab.worker(w, "ready");
+    lab.hook(w, r#"{"hook_event_name":"UserPromptSubmit"}"#);
+    lab.hook(w, r#"{"hook_event_name":"Stop"}"#);
+    quiet_windows(1);
+    assert_eq!(lab.send("a-dpeer", w, "report", "fyi"), "scheduled");
+    quiet_windows(2);
+    assert_eq!(lab.log(w), "", "a report alone woke the pane");
+    assert_eq!(lab.send("a-dpeer", w, "done", "batch finished"), "scheduled");
+    assert_eq!(lab.log(w), "", "a done woke the pane inside its window");
+    wait_until("coalesced wake line", 20, || lab.log(w).contains("📨 2 messages"));
+    let ctx = lab.hook(w, r#"{"hook_event_name":"UserPromptSubmit"}"#);
+    assert!(ctx.contains("fyi") && ctx.contains("batch finished"), "{ctx}");
+    // Mid-turn: the turn end holds a report that is not due (no Stop block, the turn ends);
+    // an ask-class message then wakes the pane at once and the report rides it.
+    assert_eq!(lab.send("a-dpeer", w, "report", "phase 2"), "turn-end");
+    assert!(lab.hook(w, r#"{"hook_event_name":"Stop"}"#).is_empty(), "a held report blocked the stop");
+    assert_eq!(lab.record(w)["turn"], "ended");
+    assert_eq!(lab.unread(w), 1);
+    let due = lab.cdamux(&["msg", "due", "--agent", w]);
+    assert!(String::from_utf8_lossy(&due.stdout).trim().parse::<u32>().is_ok_and(|s| s > 0), "{due:?}");
+    let word = lab.send(ORCH, w, "relay", "rebase");
+    assert!(word == "woken" || word == "scheduled", "relay after a held report: {word}");
+    wait_until("relay wake with the report", 15, || lab.log(w).matches("📨 2 messages").count() == 2);
 
     let sock = lab.tmux(&["display-message", "-p", "#{socket_path}"]);
     assert!(

@@ -99,6 +99,7 @@ fn orch_new_sets_role_run_and_boot_prompt() {
         switch_to_session: false,
         global: false,
         parent_agent_id: None,
+        launch: None,
     })
     .expect("orch new");
 
@@ -197,6 +198,7 @@ fn orch_new_global_sets_scope_and_reuses_live() {
         switch_to_session: false,
         global: true,
         parent_agent_id: None,
+        launch: None,
     })
     .expect("global orch new");
 
@@ -218,6 +220,7 @@ fn orch_new_global_sets_scope_and_reuses_live() {
         switch_to_session: false,
         global: true,
         parent_agent_id: None,
+        launch: None,
     })
     .expect("second global orch new");
 
@@ -299,6 +302,7 @@ fn orch_new_child_under_global_then_worker_msg() {
         switch_to_session: false,
         global: true,
         parent_agent_id: None,
+        launch: None,
     })
     .expect("global orch");
 
@@ -309,6 +313,7 @@ fn orch_new_child_under_global_then_worker_msg() {
         switch_to_session: false,
         global: false,
         parent_agent_id: Some(global.agent_id.as_str()),
+        launch: None,
     })
     .expect("child orch");
 
@@ -342,6 +347,7 @@ fn orch_new_child_under_global_then_worker_msg() {
         cwd: &proj,
         max_workers: 0,
         min_free_gib: 0,
+        launch: None,
     })
     .expect("worker under child");
     let wdoc = state_get(StateKind::Agents, &worker.agent_id).unwrap().unwrap();

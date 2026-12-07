@@ -211,6 +211,8 @@ pub struct OrchNewRequest<'a> {
     pub global: bool,
     /// Nest under this global orchestrator agent id (`orch new --child`).
     pub parent_agent_id: Option<&'a str>,
+    /// `--tier` / `--model` (ignored when a live global orchestrator is reused).
+    pub launch: Option<crate::tiers::Launch<'a>>,
 }
 
 #[derive(Debug, Clone)]
@@ -306,8 +308,14 @@ pub fn spawn_orchestrator(req: OrchNewRequest<'_>) -> Result<OrchNewResult, Orch
         .map(str::to_string)
         .unwrap_or_else(|| normalize_client_name(&req.agents.default).to_string());
 
+    let flags = req
+        .launch
+        .map(|l| crate::tiers::launch_flags(&client, l))
+        .transpose()
+        .map_err(OrchError::Invalid)?;
     let run = generate_run_id().ok_or(OrchError::NoRunId)?;
     let base_cmd = resolve_agent_command(req.agents, &client)?;
+    let base_cmd = crate::tiers::with_launch_flags(&base_cmd, flags.as_deref());
     let base_name = if req.global {
         "c-global".to_string()
     } else {
@@ -327,6 +335,7 @@ pub fn spawn_orchestrator(req: OrchNewRequest<'_>) -> Result<OrchNewResult, Orch
         run: Some(run.as_str()),
         parent_agent_id: req.parent_agent_id,
         name: None,
+        launch_flags: flags.as_deref(),
     };
     let outcome = spawn_tmux_session_ex(
         &host,
@@ -443,6 +452,7 @@ mod tests {
             switch_to_session: false,
             global: false,
             parent_agent_id: Some("a-proj"),
+            launch: None,
         })
         .expect_err("project orch must not spawn orch");
         assert!(
@@ -471,6 +481,7 @@ mod tests {
             switch_to_session: false,
             global: true,
             parent_agent_id: Some("a-global"),
+            launch: None,
         })
         .expect_err("--child + --global");
         assert!(matches!(err, OrchError::Invalid(_)), "got {err:?}");

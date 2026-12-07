@@ -9,9 +9,11 @@ nothing chained or substituted: the worker allowlist denies that (ADR-019).
 | Event | Command |
 | ----- | ------- |
 | Question / blocker | `cdamux msg send --to __PARENT__ --kind ask "…"` |
-| Progress | `cdamux msg send --to __PARENT__ --kind report [--ref path] "…"` |
-| Done | `cdamux msg send --to __PARENT__ --kind done "PR <url or none> · checks <green/pending/red/none> · <one line>"` |
+| Done (once) | `cdamux msg send --to __PARENT__ --kind done "PR <url or none> · checks <green/pending/red/none> · <one line>"` |
 | Failure | `cdamux msg send --to __PARENT__ --kind error "…"` |
+
+No progress messages: write progress to your report file. Use `--kind report` only
+when your spec asks for it (a live operation: one per phase).
 
 Put durable detail behind `--ref` (a log or report file); keep `text` short. One plain
 command per call (no pipe, `2>&1`, `cd … &&`, `VAR=`, `$VAR`); the word "push" only in

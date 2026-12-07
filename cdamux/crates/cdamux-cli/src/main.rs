@@ -115,6 +115,14 @@ enum Commands {
         /// Also restart sessions whose `@cdamux_state` says the agent is working.
         #[arg(long)]
         force: bool,
+        /// Orchestrator session only: same agent id, session, workers and inbox, on a new
+        /// conversation (no resume). First prompt: the boot prompt plus the handoff file
+        /// `$CDAMUX_HOME/handoff/<agent id>.md` when it exists.
+        #[arg(long, conflicts_with = "all")]
+        fresh: bool,
+        /// Handoff file to use instead of the default one (left in place).
+        #[arg(long, requires = "fresh")]
+        handoff: Option<PathBuf>,
     },
     /// Send text to a session pane without attaching (tmux bracketed paste; keys via send-keys).
     #[command(after_help = "Examples:\n  cdamux send t1 \"echo hi\" --enter\n  cdamux send --enter t1 echo hi\n  cdamux send t1 --key C-c --json\n  cdamux send t1 y --key Enter\n\nOrder: text, then each --key, then --enter.\nText starting with '-' needs `--` first: cdamux send t1 --enter -- -la")]
@@ -291,6 +299,29 @@ enum BoardCommands {
     },
 }
 
+/// Model / effort choice of `worker spawn` and `orch new` (ADR-010 amendment 2026-12-07).
+/// The flags are kept on the agent record: `restore` / `restart` reuse them.
+#[derive(clap::Args)]
+struct LaunchArgs {
+    /// Model/effort tier of the kit tier table (`small`|`medium`|`large`, or a tier of
+    /// `ORCH_TIERS_FILE`) for the client. Default: the configured command as is.
+    #[arg(long, conflicts_with = "model")]
+    tier: Option<String>,
+    /// One model id instead of a tier (escape hatch; the maintainer's call).
+    #[arg(long)]
+    model: Option<String>,
+}
+
+impl LaunchArgs {
+    fn launch(&self) -> Option<cdamux_core::Launch<'_>> {
+        match (&self.tier, &self.model) {
+            (Some(t), _) => Some(cdamux_core::Launch::Tier(t)),
+            (None, Some(m)) => Some(cdamux_core::Launch::Model(m)),
+            (None, None) => None,
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum OrchCommands {
     /// Start a client with `role=orchestrator`, a fresh run, and skill `cda-orchestrator`.
@@ -307,6 +338,8 @@ enum OrchCommands {
         /// Nest under the caller's global orchestrator (`$CDAMUX_AGENT_ID`, ADR-015).
         #[arg(long)]
         child: bool,
+        #[command(flatten)]
+        launch: LaunchArgs,
     },
     /// List every recorded orchestrator (global, nested, stale) with scope and liveness.
     Ls {
@@ -334,9 +367,24 @@ enum WorkerCommands {
         /// Target repo: existing directory (git toplevel) or discovered project name.
         #[arg(long)]
         repo: Option<String>,
+        #[command(flatten)]
+        launch: LaunchArgs,
     },
-    /// List workers whose `parent` is `$CDAMUX_AGENT_ID`.
-    Ls,
+    /// List the live workers whose `parent` is `$CDAMUX_AGENT_ID`: `session<TAB>status<TAB>path`.
+    Ls {
+        /// Also the recorded workers whose tmux session is gone (status `dormant`).
+        #[arg(long)]
+        all: bool,
+    },
+    /// Kill the caller's finished workers (as `worker kill`; worktrees stay): status `done`,
+    /// or `idle` and quiet for 10 min with no open ask, whose branch has a merged or closed
+    /// PR; and `done` ones with no PR and nothing unmerged (reviewer, planner, research).
+    #[command(after_help = "Prints `killed <id> <host> (<why>)` or `keep <host> (<why>)` per live worker, then a summary.\nExit 1: a kill failed.")]
+    Reap {
+        /// Print what would be killed; kill nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Free `[worktrees].disposable` build dirs in finished worktrees (PR merged/closed, or
     /// session gone and branch merged). Never the worktree itself (ADR-017).
     Clean {
@@ -426,7 +474,8 @@ enum StateCommands {
 #[derive(Subcommand)]
 enum MsgCommands {
     /// Append a message to the target inbox, then wake the target: a mid-turn agent gets
-    /// it from its `Stop` hook, one at rest only a `📨 N messages` line. Prints
+    /// it from its `Stop` hook, one at rest only a `📨 N messages` line. `done` waits a
+    /// coalescing window and `report` never wakes on its own (`msg due`). Prints
     /// `<msg-id> woken|scheduled|turn-end|inbox`. See `docs/architecture.md`.
     Send {
         /// Target agent id (`a-xxxxx`) or tmux session / host name.
@@ -470,6 +519,15 @@ enum MsgCommands {
     Wake {
         /// Agent id.
         agent: String,
+    },
+    /// Print the seconds until the unread inbox is due for a wake (`0`: due now, or
+    /// nothing unread). `ask` / `error` / `answer` / `relay` are due at once, `done` after
+    /// `[orchestrator].done_wake_secs`, `report` after `report_wake_secs`. Turn-end hooks
+    /// call it before handing an inbox over.
+    Due {
+        /// Agent id (default: `$CDAMUX_AGENT_ID`).
+        #[arg(long)]
+        agent: Option<String>,
     },
     /// Print unread inbox lines for an agent; `--ack` advances the cursor.
     Read {
@@ -580,7 +638,9 @@ fn main() -> ExitCode {
             interactive,
         }) => cmd_spawn(agent, path, interactive),
         Some(Commands::Restore { name, all, last_orch }) => cmd_restore(name, all, last_orch),
-        Some(Commands::Restart { name, all, force }) => cmd_restart(name, all, force),
+        Some(Commands::Restart { name, all, force, fresh, handoff }) => {
+            cmd_restart(name, all, force, fresh, handoff.as_deref())
+        }
         Some(Commands::Send {
             session,
             message,
@@ -667,6 +727,22 @@ fn main() -> ExitCode {
             MsgCommands::Read { agent, ack, digest, max_bytes } => {
                 cmd_msg_read(agent.as_deref(), ack, digest, max_bytes)
             }
+            MsgCommands::Due { agent } => {
+                let id = match resolve_self_agent_id(agent.as_deref()) {
+                    Ok(id) => id,
+                    Err(c) => return c,
+                };
+                match cdamux_core::inbox_due_in(&id) {
+                    Ok(secs) => {
+                        println!("{secs}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => {
+                        eprintln!("msg due: {e}");
+                        msg_exit(&e)
+                    }
+                }
+            }
         },
         Some(Commands::Events {
             command: Some(EventsCommands::Reply { agent }),
@@ -687,14 +763,17 @@ fn main() -> ExitCode {
                 prompt_file,
                 here,
                 repo,
+                launch,
             } => cmd_worker_spawn(
                 &name,
                 agent.as_deref(),
                 prompt_file.as_deref(),
                 here,
                 repo.as_deref(),
+                launch.launch(),
             ),
-            WorkerCommands::Ls => cmd_worker_ls(),
+            WorkerCommands::Ls { all } => cmd_worker_ls(all),
+            WorkerCommands::Reap { dry_run } => cmd_worker_reap(dry_run),
             WorkerCommands::Clean { dry_run, root } => cmd_worker_clean(dry_run, root),
             WorkerCommands::Peek { name, lines } => cmd_worker_peek(&name, lines),
             WorkerCommands::Kill { name, subtree, orchestrator } => {
@@ -707,7 +786,8 @@ fn main() -> ExitCode {
                 path,
                 global,
                 child,
-            } => cmd_orch_new(agent.as_deref(), path.as_deref(), global, child),
+                launch,
+            } => cmd_orch_new(agent.as_deref(), path.as_deref(), global, child, launch.launch()),
             OrchCommands::Ls { json } => cmd_orch_ls(json),
         },
         Some(Commands::Capture {
@@ -777,6 +857,7 @@ fn cmd_orch_new(
     path: Option<&str>,
     global: bool,
     child: bool,
+    launch: Option<cdamux_core::Launch<'_>>,
 ) -> ExitCode {
     if global && path.is_some() {
         eprintln!("orch new: --path is incompatible with --global");
@@ -834,6 +915,7 @@ fn cmd_orch_new(
         switch_to_session: std::env::var_os("TMUX").is_some(),
         global,
         parent_agent_id: parent_id.as_deref(),
+        launch,
     };
     match spawn_orchestrator(req) {
         Ok(r) => {
@@ -915,6 +997,7 @@ fn cmd_worker_spawn(
     prompt_file: Option<&std::path::Path>,
     here: bool,
     repo: Option<&str>,
+    launch: Option<cdamux_core::Launch<'_>>,
 ) -> ExitCode {
     let caller_id = match resolve_caller_agent_id("worker") {
         Ok(id) => id,
@@ -950,6 +1033,7 @@ fn cmd_worker_spawn(
         cwd: &cwd,
         max_workers: cfg.orchestrator.max_workers,
         min_free_gib: cfg.worktrees.min_free_gib,
+        launch,
     };
     match spawn_worker(req) {
         Ok(r) => {
@@ -1131,15 +1215,15 @@ fn cmd_worker_clean(dry_run: bool, roots: Vec<PathBuf>) -> ExitCode {
     }
 }
 
-fn cmd_worker_ls() -> ExitCode {
+fn cmd_worker_ls(all: bool) -> ExitCode {
     let caller_id = match resolve_caller_agent_id("worker") {
         Ok(id) => id,
         Err(c) => return c,
     };
     match list_workers(&caller_id) {
         Ok(rows) => {
-            for r in rows {
-                println!("{}", worker_ls_line(&r));
+            for r in rows.iter().filter(|r| all || r.live()) {
+                println!("{}", worker_ls_line(r));
             }
             ExitCode::SUCCESS
         }
@@ -1147,6 +1231,46 @@ fn cmd_worker_ls() -> ExitCode {
             eprintln!("worker ls: {e}");
             ExitCode::from(1)
         }
+    }
+}
+
+fn cmd_worker_reap(dry_run: bool) -> ExitCode {
+    let caller_id = match resolve_caller_agent_id("worker") {
+        Ok(id) => id,
+        Err(c) => return c,
+    };
+    let items = match cdamux_core::reap_workers(&caller_id, dry_run, &cdamux_core::gh_pr_state) {
+        Ok(items) => items,
+        Err(e) => {
+            eprintln!("worker reap: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let (mut killed, mut failed) = (0usize, false);
+    for it in &items {
+        match (&it.verdict, &it.error) {
+            (cdamux_core::Verdict::Keep(why), _) => println!("keep {} ({why})", it.row.host),
+            (cdamux_core::Verdict::Clean(_), Some(e)) => {
+                eprintln!("worker reap: {}: {e}", it.row.host);
+                failed = true;
+            }
+            (cdamux_core::Verdict::Clean(why), None) => {
+                let verb = if dry_run { "would kill" } else { "killed" };
+                println!("{verb} {} {} ({why})", it.row.id, it.row.host);
+                killed += 1;
+            }
+        }
+    }
+    println!(
+        "worker reap: {} {killed} of {} live worker(s){}",
+        if dry_run { "would kill" } else { "killed" },
+        items.len(),
+        if dry_run { " (dry-run)" } else { "" }
+    );
+    if failed {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
     }
 }
 
@@ -1237,6 +1361,14 @@ fn cmd_msg_send(
     match msg_send(&from, to, kind, &body, r#ref, None) {
         Ok(out) => {
             println!("{} {}", out.message.id, out.delivery_word());
+            // Delivered all the same (ADR-018 #444): the note only makes the cost visible.
+            if let Some(secs) = out.target_done_secs {
+                let ago = if secs == 0 { String::new() } else { format!(" {} min ago", secs / 60) };
+                eprintln!(
+                    "msg send: note: {} had finished (done{ago}); this restarts it on its whole history. A new worker with a short spec may be cheaper.",
+                    out.message.to
+                );
+            }
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -2357,7 +2489,13 @@ fn cmd_restore(name: Option<String>, all: bool, last_orch: bool) -> ExitCode {
 /// Set on the detached child that restarts the client's own session (see [`cmd_restart`]).
 const RESTART_DETACHED_ENV: &str = "CDAMUX_RESTART_DETACHED";
 
-fn cmd_restart(name: Option<String>, all: bool, force: bool) -> ExitCode {
+fn cmd_restart(
+    name: Option<String>,
+    all: bool,
+    force: bool,
+    fresh: bool,
+    handoff: Option<&Path>,
+) -> ExitCode {
     let cfg = match load_config() {
         Ok(c) => c,
         Err(e) => {
@@ -2383,6 +2521,14 @@ fn cmd_restart(name: Option<String>, all: bool, force: bool) -> ExitCode {
             }
         }
     };
+    // `--fresh` (one record, clap): the first prompt is checked before anything is killed.
+    let fresh_start = match fresh.then(|| cdamux_core::fresh_start(&records[0], handoff)) {
+        Some(Err(e)) => {
+            eprintln!("restart: {e}");
+            return ExitCode::from(1);
+        }
+        other => other.and_then(Result::ok),
+    };
     // The detached child restarts the session it runs in: no second hand-off.
     let current = if std::env::var_os(RESTART_DETACHED_ENV).is_some() {
         None
@@ -2396,14 +2542,17 @@ fn cmd_restart(name: Option<String>, all: bool, force: bool) -> ExitCode {
             // Killing our own session hangs up this process: a detached copy finishes the job.
             Ok(()) if current.as_deref() == Some(rec.name.as_str()) => {
                 println!("{}: restarting in the background (current session)", rec.name);
-                match restart_detached(&rec.name) {
+                match restart_detached(&rec.name, fresh, handoff) {
                     Ok(()) => continue,
                     Err(e) => format!("error: {e}"),
                 }
             }
             Ok(()) => match kill_tmux_session(&rec.name) {
                 Err(e) => format!("error: kill: {e}"),
-                Ok(()) => match restore_one(&rec, &cfg.agents) {
+                Ok(()) => match fresh_start.as_ref().map_or_else(
+                    || restore_one(&rec, &cfg.agents),
+                    |start| cdamux_core::restore_fresh(&rec, &cfg.agents, start),
+                ) {
                     Ok(o) => format!("restarted, {}", o.label()),
                     Err(e) => format!("error: killed, restore failed: {e}"),
                 },
@@ -2421,8 +2570,17 @@ fn cmd_restart(name: Option<String>, all: bool, force: bool) -> ExitCode {
 
 /// `cdamux restart <name> --force` in its own process group under `nohup`, so the
 /// tmux hang-up of `name`'s panes cannot stop it; output goes to `restart.log` next to
-/// the registry (`--force`: the caller already checked busy).
-fn restart_detached(name: &str) -> io::Result<()> {
+/// the registry (`--force`: the caller already checked busy). `fresh` / `handoff` are
+/// passed on (the handoff as an absolute path: the child may not share our cwd).
+fn restart_detached(name: &str, fresh: bool, handoff: Option<&Path>) -> io::Result<()> {
+    let mut extra: Vec<std::ffi::OsString> = Vec::new();
+    if fresh {
+        extra.push("--fresh".into());
+    }
+    if let Some(h) = handoff {
+        extra.push("--handoff".into());
+        extra.push(std::path::absolute(h)?.into());
+    }
     let log = session_registry::registry_dir()
         .and_then(|d| {
             std::fs::OpenOptions::new()
@@ -2435,6 +2593,7 @@ fn restart_detached(name: &str) -> io::Result<()> {
     Command::new("nohup")
         .arg(std::env::current_exe()?)
         .args(["restart", name, "--force"])
+        .args(extra)
         .env(RESTART_DETACHED_ENV, "1")
         .stdin(Stdio::null())
         .stdout(log)

@@ -34,10 +34,46 @@ cdamux restore --last-orch  # prune unrestorable, then last global orch + worker
 Resume command comes from the registry `agent_session_id` and `[agents.<id>].resume`
 (Cursor default: `cursor-agent --resume={id}`). No id → fresh conversation.
 
+A session spawned with `--tier` / `--model` (`worker spawn`, `orch new`) keeps those
+flags: they are stored on its agent record (`launch_flags`) and put back on the resume
+or fresh command by `restore` and `restart` (ADR-010 amendment 2026-12-07).
+
 `--all` skips `status=done` (`skipped (agent done; …)`) only when the registry
 row has `cdamux_id` and `agents/<id>.json` reports `done`/`error`
 (`is_done_record`). Missing id → restored. Restore that name to revive a skipped
 session.
+
+## Fresh conversation
+
+A long-lived orchestrator pays for its whole history on every turn. To drop the history
+and keep the orchestrator (ADR-009 amendment 2026-12-07):
+
+```bash
+cdamux restart <orchestrator session> --fresh [--handoff FILE] [--force]
+```
+
+- Same agent id, tmux session name, cwd, run, workers, inbox and launch flags. Only the
+  conversation is new: the resume command is never used, the first prompt is the
+  orchestrator boot prompt followed by the handoff.
+- Handoff convention: the orchestrator writes `$CDAMUX_HOME/handoff/<agent id>.md`
+  before it rotates (open work, PRs waiting for a merge order, decisions still pending,
+  pointers to reports: no pasted content, 64 KB at most). After the new session starts
+  the file is renamed `<agent id>.last.md`, so a later rotation never replays it.
+  `--handoff FILE` uses another file and leaves it in place. No file: the prompt says so
+  and points at `cdamux worker ls` and `cdamux msg read`.
+- The restore record gets the new conversation id: pre-assigned for claude
+  (`--session-id`), written by the session-start hook for the other clients. A later
+  plain `restore` / `restart` resumes the **new** conversation.
+- Orchestrator sessions only (a worker is replaced by a new worker with a short spec);
+  not with `--all`. An orchestrator rotating itself runs it from its own pane with
+  `--force` (its turn is running): the restart is handed to the detached child, as for
+  any current session. A bad handoff file or a non-orchestrator target is refused
+  before anything is killed.
+- Never rotate by killing the session and running `cdamux orch new --global`: that mints
+  a new agent id and orphans the workers and the inbox.
+
+Overlap with #479 (restore P0): `--fresh` only adds a way to start the recorded session
+without its conversation; it does not change what plain `restore` does.
 
 ## Reboot
 

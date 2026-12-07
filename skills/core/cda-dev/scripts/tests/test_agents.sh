@@ -197,6 +197,9 @@ for f in worker-settings.json worker-push-guard.mjs; do
   same=no; cmp -s "$(dirname "$ORCH_SETTINGS_TEMPLATE")/$f" "$TROOT/../../../../../cdamux/config/$f" && same=yes
   assert_eq "$same" "yes" "kit and cdamux $f are identical"
 done
+# The tier table cdamux embeds for `worker spawn --tier` (ADR-010 amendment 2026-12-07).
+same=no; cmp -s "$_ORCH_KIT_TIERS" "$TROOT/../../../../../cdamux/config/tiers.tsv" && same=yes
+assert_eq "$same" "yes" "kit and cdamux tiers.tsv are identical"
 render() { orch_render_settings "$1" "$2" /w/t /g/guard.mjs <"$ORCH_SETTINGS_TEMPLATE"; }
 r="$(render worker/r1/x main)"
 assert_eq "$(jq -r '.permissions.allow | index("Bash(git push *)") != null' <<<"$r")" "true" "push allowed by text, the guard checks the branch"

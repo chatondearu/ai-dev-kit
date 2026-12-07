@@ -111,6 +111,7 @@ fn home_propagation_cap_and_permanent_kill() {
             cwd: &repo,
             max_workers: cap,
             min_free_gib: 0,
+            launch: None,
         })
     };
 
@@ -265,6 +266,7 @@ fn orch_new_refuses_a_second_live_orchestrator_and_clears_stale_host_claims() {
         switch_to_session: false,
         global: false,
         parent_agent_id: None,
+        launch: None,
     };
     let first = spawn_orchestrator(req.clone()).expect("first orchestrator");
     assert_eq!(first.host, "c-proj");

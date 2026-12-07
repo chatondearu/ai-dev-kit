@@ -29,7 +29,7 @@ One JSON object per line. Every item has:
 
 | `type` | Fields | Written when |
 | ------ | ------ | ------------ |
-| `msg` | `id, from, to, kind, text, ref?` (the inbox line) | `cdamux msg send` appends to an **orchestrator's** inbox (role `orchestrator`); worker inboxes are not mirrored |
+| `msg` | `id, from, to, kind, text, ref?` (the inbox line) | `cdamux msg send` appends to an **orchestrator's** inbox (role `orchestrator`); worker inboxes are not mirrored. Not every kind: a `report` is never journaled, and a `done` only when its **sender is an orchestrator** (a project orchestrator's one `done` per batch). A worker's `done` is intermediate: its `status` item is in the feed, its text is folded into the orchestrator's `reply` (ADR-018 amendment 2026-12-07). `ask`, `error`, `answer`, `relay` are always journaled |
 | `status` | `agent, status, prev, role?, parent?, turn_id?, tool_only?` | Any agent write changes the value — `state append`/`set` (hooks, `msg send` side effects), finalize, dismiss, kill, reap; `prev` is `null` for the first one. Emitted under the agent record lock, so journal order matches write order. Also an orchestrator turn that ended with **no assistant prose**: `tool_only: true`, its `turn_id`, and `status` = `prev` = the recorded status (no change) — see [Client coverage](#client-coverage-for-reply). |
 | `lifecycle` | `agent, event, role?, parent?, host?` | `event`: `spawn` (record created by a spawn), `finalize` (sweep, dismiss or kill turned the agent `error`; at most one per agent), `dismiss` (Fleet / nav `d`), `kill` (Fleet / nav `x`, `worker kill`), `archive` (record moved to `archive/` by gc, dismiss or `migrate-home`). The matching `status` item comes first. |
 | `reply` | `agent, text, turn_id, truncated?` | An orchestrator's turn ends (`Stop` hook) with assistant prose: the **text blocks** of the last turn joined by a blank line — no thinking, tool calls or tool results. Never written for a turn without prose. |
@@ -43,13 +43,18 @@ Gap: `foam-board.sh` claim and `set-status` stay git-only. A foam-only edit emit
 Changes since the first `v: 1` (additive, no bump): `delivered` items; `status` items with
 `tool_only` / `turn_id` (a tool-only turn used to be a `reply` with text `tool-only turn`);
 exit code 3 for a refused cursor; `events --follow` reads incrementally; `board.card` / `board.scope` (ADR-021).
+Fewer `msg` items since 2026-12-07 (no bump: no field removed or retyped): `report` and a
+worker's `done` are no longer mirrored, so a client shows one digest per batch (the
+orchestrator's `reply`), asks and errors, not every worker line. A client that wants a
+per-worker "finished" signal reads the `status` item (`status: "done"`).
 
 Example:
 
 ```json
-{"v":1,"cursor":"42","type":"msg","ts":1795000000,"id":"m-ab12c","from":"a-w1","to":"a-or1","kind":"done","text":"PR #12 · checks green"}
-{"v":1,"cursor":"43","type":"status","ts":1795000001,"agent":"a-w1","status":"done","prev":"working","role":"worker","parent":"a-or1"}
-{"v":1,"cursor":"44","type":"reply","ts":1795000030,"agent":"a-or1","text":"Worker w1 opened PR #12; checks are green.","turn_id":"5f1c…"}
+{"v":1,"cursor":"42","type":"msg","ts":1795000000,"id":"m-ab12c","from":"a-w1","to":"a-or1","kind":"ask","text":"Which schema: v1 or v2?"}
+{"v":1,"cursor":"43","type":"status","ts":1795000000,"agent":"a-w1","status":"blocked","prev":"working","role":"worker","parent":"a-or1"}
+{"v":1,"cursor":"44","type":"status","ts":1795000400,"agent":"a-w1","status":"done","prev":"working","role":"worker","parent":"a-or1"}
+{"v":1,"cursor":"45","type":"reply","ts":1795000700,"agent":"a-or1","text":"Worker w1 opened PR #12; checks are green.","turn_id":"5f1c…"}
 ```
 
 ### Filters
@@ -131,7 +136,7 @@ decisions; for humans and `jq`, not for clients.
 | `answer` | `answered` / `relay_failed` (`id, ask, worker`) | `cdamux msg answer` |
 | `msg` | `woken` / `scheduled` / `turn-end` / `inbox` (`id, kind, from`; `agent` = recipient) | `cdamux msg send` |
 | `reply` | `reply` / `tool_only` / `duplicate` / `unwritten` (`turn_id`) | `cdamux events reply` (turn end) |
-| `hook` | `stop_handover` (`ids`), `stop_block_cap` / `handover_ack_failed` (`unread`), `prompt_handover` (`event, ids`), `digest` (`event`), `followup_digest`, `reply_retried_without_transcript`, `reply_failed` (`exit, timeout?`), `drain_failed` (`timeout`) | `hooks/status.js` / `ledger.js` |
+| `hook` | `stop_handover` (`ids`), `stop_block_cap` / `handover_ack_failed` / `handover_held` (`unread`; held = only `done` / `report` lines not due yet, wake policy), `prompt_handover` (`event, ids`), `digest` (`event`), `followup_digest`, `reply_retried_without_transcript`, `reply_failed` (`exit, timeout?`), `drain_failed` (`timeout`) | `hooks/status.js` / `ledger.js` |
 
 ```bash
 jq -c 'select(.agent=="a-xxxxx")' "$CDAMUX_HOME/logs/hooks.log" | tail

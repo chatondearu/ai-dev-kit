@@ -3,7 +3,9 @@
 //! idle one restarted, and the current session restarted last by the detached child
 //! after its own pane (and the CLI in it) is gone.
 
-use cdamux_core::{spawn_tmux_session_with_layout, PaneLayout};
+use cdamux_core::{
+    session_registry, spawn_tmux_session_ex, spawn_tmux_session_with_layout, PaneLayout, SpawnExtra,
+};
 use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -71,6 +73,14 @@ fn restart_all_skips_busy_and_restarts_current_session_last() {
     for (name, layout) in [("a-cur", PaneLayout::Horizontal), ("b-busy", PaneLayout::Single), ("c-idle", PaneLayout::Single)] {
         spawn_tmux_session_with_layout(name, cwd, "sleep 600 #", layout, false, Some("claude"), None).expect("spawn");
     }
+    // An orchestrator spawned with `--tier large`: its flags live on the agent record.
+    let orch_extra = SpawnExtra {
+        role: Some("orchestrator"),
+        launch_flags: Some("--model opus --effort high"),
+        ..Default::default()
+    };
+    spawn_tmux_session_ex("d-orch", cwd, "sleep 600 #", PaneLayout::Single, false, Some("claude"), None, orch_extra)
+        .expect("spawn orchestrator");
 
     let result = std::panic::catch_unwind(|| {
         tmux(&["set-option", "-t", "b-busy", "@cdamux_state", "running"]);
@@ -106,6 +116,44 @@ fn restart_all_skips_busy_and_restarts_current_session_last() {
         assert_eq!(panes("b-busy")[0], before[1], "busy session untouched");
         assert_ne!(panes("c-idle")[0], before[2]);
         wait_until("c-idle resumed", || pane_text("c-idle").contains("resumed"), dump);
+
+        // The launch flags survive a plain restart (ADR-010 amendment 2026-12-07).
+        let resumed = || {
+            let t = pane_text("d-orch");
+            t.contains("resumed") && t.contains("--model opus --effort high")
+        };
+        wait_until("d-orch resumed with its flags", resumed, dump);
+
+        // `restart --fresh` (ADR-009 amendment 2026-12-07): same agent id and session, a new
+        // conversation, never the resume command; the first prompt carries the handoff.
+        let cli = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_cdamux")).args(args).output().expect("cdamux");
+        let before_rec = session_registry::load("d-orch").expect("d-orch record");
+        let id = before_rec.cdamux_id.clone().expect("agent id");
+        let handoff = cdamux_core::handoff_path(&id).expect("handoff path");
+        std::fs::create_dir_all(handoff.parent().unwrap()).unwrap();
+        std::fs::write(&handoff, "open PRs: #12 waits for the maintainer\n").unwrap();
+        let old_pane = panes("d-orch")[0].clone();
+        let out = cli(&["restart", "d-orch", "--fresh"]);
+        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(out.status.success() && stdout.contains("d-orch: restarted, fresh (new conversation)"), "{out:?}");
+        assert_ne!(panes("d-orch")[0], old_pane);
+        let after = session_registry::load("d-orch").expect("d-orch record");
+        assert_eq!(after.cdamux_id, before_rec.cdamux_id, "--fresh must keep the agent id");
+        assert!(after.agent_session_id.is_some() && after.agent_session_id != before_rec.agent_session_id);
+        wait_until("d-orch fresh command", || pane_text("d-orch").contains("--session-id"), dump);
+        let text = pane_text("d-orch");
+        assert!(!text.contains("resumed") && text.contains("--model opus --effort high"), "{text}");
+        let prompt = std::fs::read_to_string(handoff.parent().unwrap().with_file_name("prompts").join("d-orch.md"))
+            .expect("first prompt file");
+        assert!(prompt.contains("cda-orchestrator") && prompt.contains("open PRs: #12"), "{prompt}");
+        assert!(!handoff.exists() && handoff.with_extension("last.md").is_file(), "handoff not consumed");
+
+        // Not an orchestrator: refused before anything is killed.
+        let idle_pane = panes("c-idle")[0].clone();
+        let out = cli(&["restart", "c-idle", "--fresh"]);
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("orchestrator session only"), "{out:?}");
+        assert_eq!(panes("c-idle")[0], idle_pane);
     });
 
     // Kill only our private server, after checking its socket lives under tmp.

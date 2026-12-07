@@ -6,6 +6,7 @@
 // Message bodies never reach a pane: a Claude turn end with unread messages blocks the
 // stop and hands them over as the reason; a prompt submit injects them; both ack them.
 // Other clients on these events (codex) keep the unacked digest: `msg read --ack` is theirs.
+// A turn end holds `done` / `report` lines that are not due yet (`cdamux msg due`).
 // Only the pane's top-level CLI has effects: a nested `claude -p` (tool call) inherits the
 // agent id and must not take the parent's inbox nor flip its status / turn.
 // Turn end of an orchestrator also records its reply in the events feed (docs/events.md;
@@ -33,6 +34,7 @@ const {
   takeUnread,
   formatMessages,
   hookLog,
+  inboxDue,
   isTopLevelHook,
   readUnreadMessages,
   takeStopBlock,
@@ -112,7 +114,14 @@ function main() {
   // Taken (acked) before `turn: ended` is written, so nothing typed lands mid-turn; a line
   // appended after this read is left to the `msg wake` backstop. At most MAX_STOP_BLOCKS
   // in a row; then the turn ends and the rest waits for the wake line.
-  const unread = event === 'Stop' && claude ? readUnreadMessages(process.env, id).length : 0;
+  // Wake policy per kind (ADR-018 amendment 2026-12-07): a turn end whose unread lines are
+  // only `done` / `report` not due yet hands nothing over, so they start no turn of their
+  // own; the `msg wake` backstop types the wake line once they are due.
+  const turnEnd = event === 'Stop' || event === 'stop';
+  const pending = turnEnd ? readUnreadMessages(process.env, id) : [];
+  const held = pending.length > 0 && !inboxDue(process.env, id, pending);
+  if (held) hookLog(process.env, id, 'handover_held', { unread: pending.length });
+  const unread = event === 'Stop' && claude && !held ? pending.length : 0;
   if (unread && !takeStopBlock(process.env, !!input.stop_hook_active)) {
     hookLog(process.env, id, 'stop_block_cap', { unread });
   } else if (unread) {
@@ -125,7 +134,7 @@ function main() {
     }
     hookLog(process.env, id, 'handover_ack_failed', { unread });
   }
-  const digest = event === 'stop' || !claude ? unreadDigest(process.env) : '';
+  const digest = (event === 'stop' || !claude) && !held ? unreadDigest(process.env) : '';
   if (event === 'stop' && digest && (Number(input.loop_count) || 0) === 0) {
     liftIdle();
     status = null;

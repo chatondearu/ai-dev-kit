@@ -104,6 +104,8 @@ fn orchestrator_loop_spawn_ask_answer_done() {
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
     std::env::set_var("CDAMUX_HOME", tmp.path().join("cdamux"));
+    // This loop checks each hop's wake; the `done` coalescing window has its own tests.
+    std::env::set_var("CDAMUX_WAKE_DONE_SECS", "0");
     std::env::remove_var("TMUX");
 
     let agents = AgentsConfig {
@@ -123,6 +125,7 @@ fn orchestrator_loop_spawn_ask_answer_done() {
         switch_to_session: false,
         global: false,
         parent_agent_id: None,
+        launch: None,
     })
     .expect("hop 1 (orch new) failed");
     let oid = orch.agent_id.as_str();
@@ -148,6 +151,7 @@ fn orchestrator_loop_spawn_ask_answer_done() {
         cwd: &repo,
         max_workers: 0,
         min_free_gib: 0,
+        launch: None,
     })
     .expect("hop 2 (worker spawn) failed");
     let wid = w.agent_id.as_str();

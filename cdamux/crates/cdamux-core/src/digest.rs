@@ -6,7 +6,7 @@ use crate::msg::{ask_answered, read_inbox_all, read_messages, Message, MsgError}
 use crate::session_chrome::format_age;
 use crate::state::{state_list, StateKind};
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::UNIX_EPOCH;
 
 /// Output cap of `cdamux digest` (ADR-023 F10).
@@ -20,7 +20,7 @@ const ASK_PREVIEW_CHARS: usize = 60;
 
 /// `inbox: <n> unread — <k> ask (<ids>), <k> error, <k> done, <k> report`: the line the
 /// `UserPromptSubmit` hook injects on a human prompt (`hooks/ledger.js` `digestLine`,
-/// ADR-023 rule 2); keep both in step.
+/// ADR-023 rule 2); both are tested against `hooks/digest-line.cases.json`.
 fn inbox_counts_line(unread: &[Message]) -> String {
     let of = |kind: &str| unread.iter().filter(|m| m.kind == kind).count();
     let asks: Vec<&str> = unread.iter().filter(|m| m.kind == "ask").map(|m| m.id.as_str()).collect();
@@ -85,8 +85,9 @@ fn caller_workers(caller: &str, live: &HashSet<String>, now: u64) -> Vec<Worker>
     rows
 }
 
-/// The digest of `caller` (an orchestrator agent id): due asks first, then the unread
-/// counts, then one line per recorded worker; at most [`DIGEST_MAX_BYTES`].
+/// The digest of `caller` (an orchestrator agent id): the unread counts (short, with the
+/// unread ask ids, so a cut never hides an ask), then due asks, then one line per recorded
+/// worker; at most [`DIGEST_MAX_BYTES`].
 pub fn digest(caller: &str) -> Result<String, MsgError> {
     let live: HashSet<String> = crate::tmux::list_tmux_sessions()
         .unwrap_or_default()
@@ -106,19 +107,19 @@ fn digest_at(caller: &str, live: &HashSet<String>, now: u64) -> Result<String, M
     };
 
     // Due: every unread ask, and any ask of a current worker it has not been answered.
-    let mut asks: Vec<&Message> = Vec::new();
-    for m in all.iter().filter(|m| m.kind == "ask") {
-        let unread_ask = unread.iter().any(|u| u.id == m.id);
-        let open = workers.iter().any(|w| w.id == m.from)
-            && !ask_answered(m, &read_inbox_all(&m.from).unwrap_or_default());
-        if unread_ask || open {
-            asks.push(m);
-        }
-    }
-
-    let mut lines: Vec<String> = asks
+    // Each worker's inbox is read once, not once per ask.
+    let worker_inboxes: HashMap<&str, Vec<Message>> = workers
         .iter()
-        .map(|m| {
+        .map(|w| (w.id.as_str(), read_inbox_all(&w.id).unwrap_or_default()))
+        .collect();
+    let asks = all.iter().filter(|m| {
+        m.kind == "ask"
+            && (unread.iter().any(|u| u.id == m.id)
+                || worker_inboxes.get(m.from.as_str()).is_some_and(|inbox| !ask_answered(m, inbox)))
+    });
+
+    let mut lines = vec![inbox_counts_line(&unread)];
+    lines.extend(asks.map(|m| {
             let text: String = m.text.split_whitespace().collect::<Vec<_>>().join(" ");
             let mut preview: String = text.chars().take(ASK_PREVIEW_CHARS).collect();
             if text.chars().count() > ASK_PREVIEW_CHARS {
@@ -130,9 +131,7 @@ fn digest_at(caller: &str, live: &HashSet<String>, now: u64) -> Result<String, M
                 name_of(&m.from),
                 format_age(now.saturating_sub(m.ts))
             )
-        })
-        .collect();
-    lines.push(inbox_counts_line(&unread));
+    }));
     if workers.is_empty() {
         lines.push("workers: none".into());
     }
@@ -156,8 +155,8 @@ fn digest_at(caller: &str, live: &HashSet<String>, now: u64) -> Result<String, M
     Ok(cap_lines(&lines, DIGEST_MAX_BYTES - 1))
 }
 
-/// Join `lines` with newlines within `max` bytes: whole lines in order (so due asks go
-/// first), then `… <n> more line(s)` for what was cut. A single line longer than the cap
+/// Join `lines` with newlines within `max` bytes: whole lines in order (so the counts
+/// line and due asks go first), then `… <n> more line(s)` for what was cut. A single line longer than the cap
 /// is cut at a char boundary.
 fn cap_lines(lines: &[String], max: usize) -> String {
     let full = lines.join("\n");
@@ -269,9 +268,9 @@ mod tests {
             let out = digest_at("a-orch1", &live(&["fix-api", "c-orch"]), NOW).unwrap();
             assert_eq!(
                 out,
-                "ask m-a2 · docs · 10m · ready for review?\n\
+                "inbox: 2 unread — 1 ask (m-a1), 0 error, 0 done, 1 report\n\
+                 ask m-a2 · docs · 10m · ready for review?\n\
                  ask m-a1 · fix-api · 2m · which base branch: main or release?\n\
-                 inbox: 2 unread — 1 ask (m-a1), 0 error, 0 done, 1 report\n\
                  worker docs · idle · dormant · 2h · last ask 10m\n\
                  worker fix-api · working · live · 3m · last ask 2m · PR #12 OPEN",
                 "got:\n{out}"
@@ -290,7 +289,8 @@ mod tests {
         });
     }
 
-    /// F10: never more than 1 KB; when cut, the due asks stay and the workers go.
+    /// F10: never more than 1 KB; when cut, the counts line and due asks stay and the
+    /// workers go.
     #[test]
     fn size_cap_keeps_due_asks_first() {
         with_temp_home(|home| {
@@ -303,9 +303,9 @@ mod tests {
             let out = digest_at("a-orch1", &live(&[]), NOW).unwrap();
             assert!(out.len() <= DIGEST_MAX_BYTES, "{} bytes:\n{out}", out.len());
             let lines: Vec<&str> = out.lines().collect();
-            assert!(lines[0].starts_with("ask m-a1 · worker-with-a-long-name-39"), "{out}");
-            assert!(lines[1].starts_with("ask m-a2 "), "{out}");
-            assert!(lines[2].starts_with("inbox: 2 unread"), "{out}");
+            assert!(lines[0].starts_with("inbox: 2 unread — 2 ask (m-a1 m-a2)"), "{out}");
+            assert!(lines[1].starts_with("ask m-a1 · worker-with-a-long-name-39"), "{out}");
+            assert!(lines[2].starts_with("ask m-a2 "), "{out}");
             assert!(lines.last().unwrap().starts_with("… ") && out.ends_with("more line(s)"), "{out}");
         });
     }
@@ -318,22 +318,29 @@ mod tests {
         assert_eq!(cap_lines(&["a".into(), "b".into()], 100), "a\nb");
     }
 
+    /// The same cases `hooks/test.sh` runs through `ledger.js` `digestLine`: the counts
+    /// line here and the hook's line cannot drift apart.
     #[test]
     fn counts_line_matches_the_hook_format() {
-        let m = |id: &str, kind: &str| Message {
-            id: id.into(),
-            ts: 0,
-            from: "a-w1".into(),
-            to: "a-orch1".into(),
-            kind: kind.into(),
-            text: String::new(),
-            r#ref: None,
-        };
-        let asks: Vec<Message> = (1..=6).map(|i| m(&format!("m-{i}"), "ask")).collect();
-        assert_eq!(inbox_counts_line(&asks), "inbox: 6 unread — 6 ask (m-1 m-2 m-3 m-4 m-5 …), 0 error, 0 done, 0 report");
-        assert_eq!(
-            inbox_counts_line(&[m("m-e", "error"), m("m-d", "done"), m("m-r", "relay")]),
-            "inbox: 3 unread — 0 ask, 1 error, 1 done, 0 report"
-        );
+        let cases: Vec<Value> =
+            serde_json::from_str(include_str!("../../../hooks/digest-line.cases.json")).unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let msgs: Vec<Message> = case["msgs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| Message {
+                    id: p[0].as_str().unwrap().into(),
+                    ts: 0,
+                    from: "a-w1".into(),
+                    to: "a-orch1".into(),
+                    kind: p[1].as_str().unwrap().into(),
+                    text: String::new(),
+                    r#ref: None,
+                })
+                .collect();
+            assert_eq!(inbox_counts_line(&msgs), case["line"].as_str().unwrap());
+        }
     }
 }

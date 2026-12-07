@@ -1,0 +1,11 @@
+[
+  { "msgs": [["m-d1", "done"]], "line": "inbox: 1 unread — 0 ask, 0 error, 1 done, 0 report" },
+  {
+    "msgs": [["m-a1", "ask"], ["m-e1", "error"], ["m-d1", "done"], ["m-r1", "report"], ["m-x1", "relay"], ["m-a2", "ask"]],
+    "line": "inbox: 6 unread — 2 ask (m-a1 m-a2), 1 error, 1 done, 1 report"
+  },
+  {
+    "msgs": [["m-1", "ask"], ["m-2", "ask"], ["m-3", "ask"], ["m-4", "ask"], ["m-5", "ask"], ["m-6", "ask"]],
+    "line": "inbox: 6 unread — 6 ask (m-1 m-2 m-3 m-4 m-5 …), 0 error, 0 done, 0 report"
+  }
+]

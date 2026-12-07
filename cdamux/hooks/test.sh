@@ -478,6 +478,13 @@ seed_lines ask:m-1 ask:m-2 ask:m-3 ask:m-4 ask:m-5 ask:m-6
 ctx="$(prompt '[bob] go' | jq -r '.hookSpecificOutput.additionalContext')"
 [ "$ctx" = 'inbox: 6 unread — 6 ask (m-1 m-2 m-3 m-4 m-5 …), 0 error, 0 done, 0 report' ] || fail "digest id cap, got: $ctx"
 case "$ctx" in *body-*|*$'\n'*) fail "digest must be one line without bodies: $ctx";; esac
+# Same cases as the Rust counts line (digest.rs counts_line_matches_the_hook_format).
+node -e '
+const { digestLine } = require("./ledger.js");
+for (const c of require("./digest-line.cases.json")) {
+  const got = digestLine(c.msgs.map(([id, kind]) => ({ id, kind })));
+  if (got !== c.line) { console.error(`got: ${got}\nwant: ${c.line}`); process.exit(1); }
+}' || fail "digestLine drifted from hooks/digest-line.cases.json"
 # Empty inbox: a human prompt injects nothing.
 : > "$INBOX/a-hook1.jsonl"; printf '0\n' > "$INBOX/a-hook1.cursor"
 [ -z "$(prompt 'hello')" ] || fail "empty inbox must inject nothing on a human prompt"

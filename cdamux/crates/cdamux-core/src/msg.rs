@@ -139,6 +139,39 @@ pub fn inbox_due_in(agent_id: &str) -> Result<u32, MsgError> {
     Ok(WakePolicy::load().hold(&read_messages(agent_id, false)?, now_ts()))
 }
 
+/// Unread lines one sender may hold in one inbox before `msg send` refuses the next
+/// (ADR-023 guard 6a, F8). Claude Code queues at most 50; a healthy worker ↔ orchestrator
+/// exchange holds a handful, a ping-pong loop thousands.
+pub const DEFAULT_SENDER_MAX_UNREAD: u32 = 20;
+
+/// Effective per-sender cap: `CDAMUX_SENDER_MAX_UNREAD` (tests), else
+/// `[orchestrator].sender_max_unread`, else the default. `0` turns the cap off.
+pub fn sender_max_unread() -> u32 {
+    std::env::var("CDAMUX_SENDER_MAX_UNREAD")
+        .ok()
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .unwrap_or_else(|| {
+            crate::load_config().map_or(DEFAULT_SENDER_MAX_UNREAD, |c| c.orchestrator.sender_max_unread)
+        })
+}
+
+/// Why `line` from `line.from` may not join an inbox whose unread lines are `unread`
+/// (ADR-023 guard 6a): it repeats the sender's newest unread line (same kind, text and
+/// ref: one answer text to two different asks is not a repeat), or the sender already
+/// holds `max` unread lines there (`0` = no cap). The recipient's ack lifts both.
+/// `None` = accepted.
+pub fn sender_bound(unread: &[Message], line: &Message, max: u32) -> Option<String> {
+    let from = line.from.as_str();
+    let mine: Vec<&Message> = unread.iter().filter(|m| m.from == from).collect();
+    if let Some(last) =
+        mine.last().filter(|m| m.kind == line.kind && m.text == line.text && m.r#ref == line.r#ref)
+    {
+        return Some(format!("repeats unread {} (same kind and text)", last.id));
+    }
+    (max > 0 && mine.len() >= max as usize)
+        .then(|| format!("{} unread lines from {from} already (max {max})", mine.len()))
+}
+
 const KINDS: &[&str] = &["report", "ask", "done", "error", "relay", "answer"];
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -151,6 +184,9 @@ pub enum MsgError {
     NotFound(String),
     #[error("ambiguous target '{0}' (multiple agents); use an agent id")]
     Ambiguous(String),
+    /// Per-sender inbox bound (ADR-023 guard 6a): nothing was appended.
+    #[error("refused: {0}")]
+    Refused(String),
     #[error("io: {0}")]
     Io(String),
 }
@@ -702,6 +738,13 @@ pub fn msg_send(
     let line = serde_json::to_string(&msg).map_err(|e| MsgError::Io(e.to_string()))?;
     if line.len() > MAX_MSG_BYTES {
         return Err(MsgError::TooLarge);
+    }
+    // Per-sender bound before any side effect: a refused line changes nothing.
+    // shortcut: unlocked read-then-append, two concurrent identical sends can both pass;
+    // add the inbox lock here if a loop ever exploits that window.
+    if let Some(why) = sender_bound(&read_messages(&to, false)?, &msg, sender_max_unread()) {
+        crate::hooklog::hook_log("msg", &to, "refused", json!({ "kind": kind, "from": from, "why": why }));
+        return Err(MsgError::Refused(why));
     }
 
     // Before the status side effect: a relay / answer lifts `done` to `idle`.
@@ -1423,6 +1466,87 @@ mod tests {
             }
             assert!(msg_send("a-x", "a-cc1", "relay", "two\nlines\tok", None, Some(None)).is_ok());
         });
+    }
+
+    /// ADR-023 guard 6a (F8): an identical unread repeat is refused and changes nothing.
+    #[test]
+    fn identical_repeat_is_refused_and_inbox_unchanged() {
+        with_temp_home(|home| {
+            state_set(StateKind::Agents, "a-ro", &json!({"id": "a-ro", "role": "orchestrator"})).unwrap();
+            state_set(StateKind::Agents, "a-rw", &json!({"id": "a-rw", "role": "worker", "status": "working"}))
+                .unwrap();
+            let send = |kind: &str, text: &str| msg_send("a-rw", "a-ro", kind, text, None, Some(None));
+            let first = send("relay", "thanks!").unwrap().message.id;
+            let inbox = fs::read_to_string(home.join("inbox/a-ro.jsonl")).unwrap();
+            let e = send("relay", "thanks!").unwrap_err();
+            assert_eq!(e, MsgError::Refused(format!("repeats unread {first} (same kind and text)")));
+            assert_eq!(fs::read_to_string(home.join("inbox/a-ro.jsonl")).unwrap(), inbox);
+            // No side effect either: a refused ask does not set the sender blocked.
+            send("ask", "which db?").unwrap();
+            state_append(StateKind::Agents, "a-rw", &json!({"status": "working"})).unwrap();
+            assert!(matches!(send("ask", "which db?"), Err(MsgError::Refused(_))));
+            assert_eq!(state_get(StateKind::Agents, "a-rw").unwrap().unwrap()["status"], "working");
+            // ask / error with a new text pass; so does the same text once another line
+            // came in between, or once the recipient acked.
+            send("ask", "which db, really?").unwrap();
+            send("error", "boom").unwrap();
+            send("relay", "thanks!").unwrap();
+            read_messages("a-ro", true).unwrap();
+            send("relay", "thanks!").unwrap();
+        });
+    }
+
+    /// ADR-023 guard 6a (F8): N + 1 unread lines from one sender are refused, for every
+    /// kind; the recipient's ack lets the sender resume; other senders are not affected.
+    #[test]
+    fn sender_cap_refuses_until_ack() {
+        with_temp_home(|_| {
+            std::env::set_var("CDAMUX_SENDER_MAX_UNREAD", "3");
+            state_set(StateKind::Agents, "a-co", &json!({"id": "a-co", "role": "orchestrator"})).unwrap();
+            let send = |from: &str, kind: &str, i: u32| {
+                msg_send(from, "a-co", kind, &format!("line {i}"), None, Some(None))
+            };
+            for i in 0..3 {
+                send("a-cw", "report", i).unwrap();
+            }
+            for kind in KINDS {
+                let e = send("a-cw", kind, 9).unwrap_err();
+                assert_eq!(e, MsgError::Refused("3 unread lines from a-cw already (max 3)".into()), "{kind}");
+            }
+            send("a-cx", "ask", 0).unwrap();
+            assert_eq!(read_messages("a-co", true).unwrap().len(), 4);
+            send("a-cw", "ask", 4).unwrap();
+            std::env::set_var("CDAMUX_SENDER_MAX_UNREAD", "0");
+            for i in 5..10 {
+                send("a-cw", "report", i).unwrap();
+            }
+            std::env::remove_var("CDAMUX_SENDER_MAX_UNREAD");
+        });
+    }
+
+    #[test]
+    fn sender_bound_rules() {
+        let m = |id: &str, from: &str, kind: &str, text: &str, r: Option<&str>| Message {
+            id: id.into(),
+            ts: 0,
+            from: from.into(),
+            to: "a-o".into(),
+            kind: kind.into(),
+            text: text.into(),
+            r#ref: r.map(str::to_string),
+        };
+        let unread = [m("m-1", "a-w", "ask", "q", None), m("m-2", "a-x", "ask", "q", None)];
+        let bound = |from, kind, text, max| sender_bound(&unread, &m("m-new", from, kind, text, None), max);
+        // The repeat is checked against the sender's own newest line only.
+        assert!(bound("a-w", "ask", "q", 0).is_some());
+        assert_eq!(bound("a-w", "error", "q", 0), None);
+        assert_eq!(bound("a-y", "ask", "q", 1), None);
+        assert!(bound("a-w", "ask", "other", 1).is_some());
+        assert_eq!(bound("a-w", "ask", "other", 2), None);
+        // One answer text to two different asks (`msg answer`) is not a repeat.
+        let answered = [m("m-3", "a-o", "answer", "yes", Some("m-a1"))];
+        assert_eq!(sender_bound(&answered, &m("m-4", "a-o", "answer", "yes", Some("m-a2")), 0), None);
+        assert!(sender_bound(&answered, &m("m-4", "a-o", "answer", "yes", Some("m-a1")), 0).is_some());
     }
 
     #[test]

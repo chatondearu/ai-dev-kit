@@ -111,8 +111,8 @@ fn digest_lists_recorded_workers_and_acks_nothing() {
     run(&["msg", "send", "--to", "a-orch9", "--from", "a-w1", "--kind", "ask", "which base?"]);
     let out = run(&["digest", "--agent", "a-orch9"]);
     let lines: Vec<&str> = out.lines().collect();
-    assert!(lines[0].starts_with("ask m-") && lines[0].contains(" · fix · ") && lines[0].ends_with(" · which base?"), "{out}");
-    assert!(lines[1].starts_with("inbox: 1 unread — 1 ask (m-"), "{out}");
+    assert!(lines[0].starts_with("inbox: 1 unread — 1 ask (m-"), "{out}");
+    assert!(lines[1].starts_with("ask m-") && lines[1].contains(" · fix · ") && lines[1].ends_with(" · which base?"), "{out}");
     // `msg send --kind ask` marked the worker blocked.
     assert!(lines[2].starts_with("worker fix · blocked · dormant · ") && lines[2].contains(" · last ask "), "{out}");
     assert_eq!(run(&["msg", "read", "--agent", "a-orch9"]).lines().count(), 1, "digest must not ack");

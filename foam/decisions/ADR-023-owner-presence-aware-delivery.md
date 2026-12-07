@@ -82,8 +82,9 @@ rule carries.
    set, marked `live` or `dormant` (tmux session gone); a reaped or killed
    worker (host cleared) is absent. Age is the time since its record was last
    written. Due asks are unread asks plus asks of a listed worker with no
-   `answer` / `relay` back. Order: due asks, the counts line (the same line as
-   rule 2), workers; past 1 KB whole lines are cut from the end.
+   `answer` / `relay` back. Order: the counts line (the same line as rule 2; it
+   names the unread ask ids, so a cut never hides one), due asks, workers; past
+   1 KB whole lines are cut from the end (amended 2026-12-07, #495 review).
 
 Not changed: the inbox files, kinds, size caps, the `done` / `report` holds,
 `msg read --ack`, the events journal, foam as the kanban (ADR-016), the
@@ -108,7 +109,13 @@ ships with the test that proves its guard. Issue numbers are
 | F13 | Workers that never ask: Devin "never suggested … the problem was somewhere else" (Answer.AI); "fail to ask for clarification" 6.8 % (MAST) | 2 | `ask` stays immediate and visible in the digest | Digest names due ask ids |
 
 Outside this ADR (decision card line 6): a per-sender inbox bound (F8) and a
-worker stuck detector (F9).
+worker stuck detector (F9). F8 shipped 2026-12-07 (card
+[[../board/orch-inbox-sender-bound|orch-inbox-sender-bound]]): `msg send`
+refuses a line that repeats the sender's newest unread line in that inbox
+(same kind, text and ref), and any line once the sender holds
+`[orchestrator].sender_max_unread` unread lines there (default 20, `0` = off);
+stdout `refused`, exit 2, hook log `refused`, nothing appended. The
+recipient's ack lifts both.
 
 ## Alternatives considered
 

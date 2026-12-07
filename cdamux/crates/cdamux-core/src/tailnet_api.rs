@@ -675,6 +675,7 @@ fn status_of_msg(err: &MsgError) -> u16 {
     match err {
         MsgError::NotFound(_) => 404,
         MsgError::Invalid(_) | MsgError::Ambiguous(_) | MsgError::TooLarge => 400,
+        MsgError::Refused(_) => 429,
         MsgError::Io(_) => 502,
     }
 }
@@ -684,6 +685,7 @@ fn msg_to_api(err: MsgError) -> TailnetApiError {
         MsgError::NotFound(m) => TailnetApiError::NotFound(m),
         MsgError::Invalid(m) | MsgError::Ambiguous(m) => TailnetApiError::BadRequest(m),
         MsgError::TooLarge => TailnetApiError::BadRequest("message exceeds size limit".into()),
+        MsgError::Refused(m) => TailnetApiError::BadRequest(format!("refused: {m}")),
         MsgError::Io(m) => TailnetApiError::Tmux(m),
     }
 }

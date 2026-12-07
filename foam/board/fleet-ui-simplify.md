@@ -1,6 +1,6 @@
 ---
 title: "refactor(cdamux): simplify the Fleet TUI — one Fleet screen + Settings, agents as checkboxes"
-status: in-review
+status: in-progress
 priority: P2
 updated: 2026-12-07
 ---

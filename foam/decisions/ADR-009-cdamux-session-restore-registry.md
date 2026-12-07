@@ -75,6 +75,41 @@ Amends ADR-004.
 - **Constraint**: tests that write the registry point `XDG_STATE_HOME` at a temp dir;
   tmux tests use a throwaway server (`cdamux/AGENTS.md`).
 
+## Amendment 2026-12-07 — fresh conversation for a live orchestrator
+
+Owner GO 2026-12-07 on the orch-token-workflow report (GO 2 of 7).
+
+A long-lived orchestrator pays for its whole conversation on every turn. The only way
+to shed it was to kill the session and run `cdamux orch new --global`, which mints a
+new agent id: the workers lose their parent, the inbox is orphaned, Fleet shows a
+second orchestrator.
+
+- **`cdamux restart <orchestrator session> --fresh [--handoff FILE]`** restarts the
+  recorded session with the **same** agent id, tmux session name, cwd, run, workers,
+  inbox and launch flags (ADR-010), on a **new** conversation: the resume command is
+  never used. First prompt: the orchestrator boot prompt, then the handoff.
+- **Handoff file**: `$CDAMUX_HOME/handoff/<agent id>.md`, written by the orchestrator
+  before it rotates (one page: live workers, open PRs, pending decisions, pointers).
+  Read when present, then renamed `<agent id>.last.md` so a later rotation never
+  replays it. `--handoff FILE` names another file and leaves it in place. 64 KB at most.
+- **Conversation id**: the record's `agent_session_id` is replaced: a new pre-assigned
+  id for claude, cleared for other clients until their session-start hook writes it (the
+  existing hook; nothing new). A later plain `restore` / `restart` resumes the new
+  conversation.
+- **Scope**: orchestrator records only, never with `--all`. A worker is not rotated: it
+  is replaced by a new worker with a short spec. A wrong target or an unreadable handoff
+  is refused before the live session is killed. Self-rotation goes through the detached
+  child `restart` already uses for the current session.
+- **Rule**: never rotate an orchestrator with kill + `orch new --global`.
+
+This does not take over [#479](https://github.com/chatondearu/ai-dev-kit/issues/479)
+(restore P0): plain `restore` is unchanged; `--fresh` only adds a second way to start a
+recorded session.
+
+Rejected: a new `orch rotate` command (one more verb for what is a restart); clearing
+the conversation in place (`/clear` typed into the pane: a body in a pane, ADR-018, and
+client-specific).
+
 ## References
 
 - `cdamux/crates/cdamux-core/src/session_registry.rs`, `spawn.rs`, `subagent_ledger.rs`

@@ -246,6 +246,42 @@ objects** (CLI does not load hooks from `antigravity-cli/settings.json`):
 `SessionStart` (conversation id), `PreInvocation` (`working`),
 `PostInvocation` / `Stop` (`idle`).
 
+## Amendment 2026-12-07 — who kills a worker, and when
+
+Owner GO 2026-12-07 on the orch-token-workflow report (GO 5 of 7). Narrows the **Kill**
+line of the 2026-11-23 amendment, which let the orchestrator kill a worker "only when
+the PR is merged/closed": finished sessions piled up, held cap slots and were woken
+again on their whole history.
+
+Files are the memory, sessions are disposable. The orchestrator kills, in the turn that
+learns the fact:
+
+| Worker | Killed when |
+| --- | --- |
+| Reviewer, planner, research, retro, any worker with no PR | At its `done` (a reviewer after its one re-review at the latest) |
+| Writer with a PR | When the PR is merged or closed |
+| Live operation | When the operation is declared finished and its runbook is written |
+
+- **`cdamux worker reap [--dry-run]`** applies the rule to the caller's live workers in
+  one call. A `done` worker goes when nothing is left: its branch's PR is merged or
+  closed, its own commits are in the default branch, it has no commit of its own, no PR
+  and a clean tree, or its cwd is not a git checkout. An `idle` worker (pane quiet for
+  10 min, no open ask) goes only when its branch's PR is merged or closed: without its
+  own `done` and without a PR it is kept, since it may be talking with the maintainer
+  in its pane. It reuses the `worker clean` verdict
+  (`clean_verdict`, `gh_pr_state`; ADR-017). Kept: `working` / `blocked` / `error`, an
+  open PR, an unreadable PR state, unmerged commits without a PR, uncommitted changes.
+  The kill is `worker kill` (permanent, restore record forgotten); the worktree and
+  branch stay.
+- Unchanged: an orchestrator can only kill its own `done` / `idle` / `error` workers
+  (Q23); a working or blocked one is the maintainer's call.
+- A `relay` / `answer` to a `done` worker is still delivered, with a stderr note: waking
+  a finished worker is allowed only under the skill's four conditions (own task, under
+  an hour, PR still open, not woken once already).
+- The 15 min blocked reminder is sent as `error` (ADR-018 amendment 2026-12-07).
+- Not built: `worker spawn --ephemeral` (kill at `done` without the orchestrator);
+  `reap` plus the skill duty cover it for now.
+
 ## References
 
 - Map [#228](https://github.com/chatondearu/ai-dev-kit/issues/228); research

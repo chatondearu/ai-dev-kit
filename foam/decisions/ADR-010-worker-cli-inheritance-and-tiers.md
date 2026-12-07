@@ -68,6 +68,34 @@ Cursor rows (ids from `cursor-agent --list-models`): small `composer-2.5`, mediu
 those rows. A `--model` that lives only on the cdamux command freezes interactive
 spawns and does not change the flags `orch.sh` takes from the TSV.
 
+### Interactive spawns (amendment 2026-12-07)
+
+Owner GO 2026-12-07 on the orch-token-workflow report (GO 3 of 7). Replaces the last
+sentence of the 2026-11-25 amendment ("does not add `cdamux worker spawn --model`").
+
+Interactive workers and orchestrators all ran on the one model of the configured
+command, so a rebase-and-push cost the same as a review.
+
+- **`--tier small|medium|large`** on `cdamux worker spawn` and `cdamux orch new` appends
+  the client's flags from the tier table (point 7). cdamux embeds a copy
+  (`cdamux/config/tiers.tsv`, kept identical by `test_agents.sh`); `ORCH_TIERS_FILE`
+  replaces it, as for orch.sh. No row for that client and tier, or an unreadable table,
+  refuses the spawn before any side effect.
+- **`--model <id>`** is the escape hatch for a model outside the table (Fable): it
+  becomes `--model <id>` (`-m <id>` for opencode and codex). Plain ids only (it is typed
+  into a shell). `--tier` and `--model` exclude each other. The orchestrator skill uses
+  it only on the maintainer's explicit GO.
+- **Explicit beats pinned**: unlike point 9 (orch.sh), a `--tier` / `--model` given at
+  spawn **replaces** a `--model` / `-m` / `--effort` / `--variant` already on the
+  configured command. Someone asked for it by name; a silent no-op would be worse.
+  Without either flag the configured command runs as is (unchanged default; the host's
+  default model is not touched by this decision).
+- **Persistence**: the chosen flags are stored on the agent record (`launch_flags`) and
+  reapplied by `restore` and `restart`, `--fresh` included (ADR-009), on resume and
+  fresh commands alike. A restored worker keeps its tier.
+- No escalation for interactive spawns: the orchestrator picks the tier per spec
+  (`small` mechanical, `medium` writer, `large` reviewer / research / live operation).
+
 ### Escalation (#209)
 
 12. **One tier up per failure**: in the worker / pr-fix loop (`orch_graph_worker`) a red
@@ -103,7 +131,8 @@ spawns and does not change the flags `orch.sh` takes from the TSV.
 - **Constraint**: never install a CLI ([[ADR-001-host-tools-vs-kit|ADR-001]]).
   Kit `[agents.cursor] command` stays `cursor-agent` (no `--model`). `--model` on
   that command is the pinned bypass for the process that executes it: interactive
-  spawn stays on one model (no role tiers, no escalation). `orch.sh` does not read
+  spawn stays on one model (no role tiers, no escalation) unless the spawn passes
+  `--tier` / `--model` (amendment 2026-12-07). `orch.sh` does not read
   that command; it still picks small/medium/large from `tiers.tsv`.
 
 ## References

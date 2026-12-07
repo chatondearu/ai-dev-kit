@@ -99,7 +99,11 @@ see `cdamux/AGENTS.md` and `cdamux/docs/research.md`. Nix package: `nix build .#
 `cdamux orch new` + skill `cda-orchestrator` (not `orch.sh`). One orchestrator for all
 projects: `cdamux orch new --global`, dispatch with `cdamux worker spawn --repo <path|project>`,
 nest a project orchestrator with `orch new --child --path …`; live workers capped by
-`[orchestrator].max_workers` (ADR-015).
+`[orchestrator].max_workers` (ADR-015). Token workflow (2026-12-07): `worker spawn --tier
+small|medium|large` (ADR-010), `worker reap` for finished workers (ADR-011), a new
+conversation for the same orchestrator with `cdamux restart <session> --fresh` — never
+kill + `orch new --global` (ADR-009); `done` wakes are coalesced and `report` never wakes
+alone (ADR-018).
 
 Experimental opt-in companion: `aitools/` (`cda.aitools` Nix modules, ADR-003).
 Never enabled by `install.sh`. Relocatable root: `CDA_AITOOLS_HOME`.
@@ -147,7 +151,9 @@ bash scripts/verify.sh
   independent review + checks green-or-none **only** when the GitHub PR files
   and the worktree diff are the meta allowlist (`foam/board/**`, `prd/`,
   `plans/`, `foam/decisions/`, other foam except `foam/features/**`).
-  Workers never merge themselves. Otherwise the maintainer merges. Never
+  Workers never merge themselves. Otherwise the maintainer merges, or names
+  the PR and the cdamux orchestrator runs `merge-lock.sh --repo R merge N`
+  (amendment 2026-12-07): no merge worker, no unordered merge. Never
   force-push to main.
 
 verify: bash scripts/verify.sh (or mise run verify; nix develop only if toolchain missing)

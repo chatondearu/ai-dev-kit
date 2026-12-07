@@ -194,6 +194,20 @@ rollout itself.
   method, never reported `done`). The owner enables branch protection
   "require branches to be up to date" on this repo. The same pre-merge rule
   is written into skill `cda-orchestrator` for the maintainer's merges.
+- **2026-12-07** (owner GO on the orch-token-workflow report, GO 4 of 7): who runs a
+  merge outside the allowlist. There are three merge actors and no fourth:
+  1. `orch.sh`, for meta-allowlist PRs, as decided above;
+  2. the maintainer, by hand;
+  3. the **cdamux orchestrator**, when the maintainer names the PR in an explicit order
+     ("merge 41"): it runs `merge-lock.sh --repo <repo> merge <N>` itself, one PR at a
+     time (same lock, fetch, behind → refused, `--rebase --match-head-commit`).
+
+  Never a worker spawned to merge: a merge worker was a full agent session for one
+  command the orchestrator can run, and it put a merge outside the lock's caller.
+  Never a merge nobody ordered: "approved and green" is a "ready to merge" line, not
+  an order. Never `gh pr merge` directly. Interactive workers still never merge
+  (ADR-019 denies it). Written into skills `cda-orchestrator` (Hard rules, Done → ready
+  to merge) and `cda-dev` (hard rule 4).
 
 ## References
 

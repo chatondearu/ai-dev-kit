@@ -6,8 +6,9 @@ use crate::agent_status::load_reported_status;
 use crate::events::emit;
 use crate::hooklog::hook_log;
 use crate::msg::{
-    agent_role_and_host, ask_answered, check_text, find_message, generate_msg_id, inbox_path,
-    msg_send, read_inbox_all, resolve_agent_id, should_paste, MsgError,
+    agent_role_and_host, ask_answered, check_text, find_message, generate_msg_id,
+    host_presence_hold, inbox_path, msg_send, read_inbox_all, resolve_agent_id, should_paste,
+    MsgError,
 };
 use crate::paths::cdamux_state_dir;
 use crate::send::send_to_session;
@@ -174,6 +175,11 @@ pub fn say(
         )));
     }
     let id = generate_msg_id().ok_or_else(|| MsgError::Io("urandom unavailable".into()))?;
+    // A human typing at the orchestrator's session (ADR-023 rule 1): queue at once, the
+    // turn end of their own prompt drains it. Read before the push: a tmux call between
+    // the push and the paste widens the window where a concurrent `say` pastes this one.
+    let present = || host.as_deref().is_some_and(|h| host_presence_hold(h) > 0);
+    let typing = present();
     // Before the push: a concurrent drain may paste it at once, and its `delivered` item
     // must follow this one in the journal.
     emit(json!({
@@ -193,7 +199,7 @@ pub fn say(
     let (mut status, mut idle) = snapshot();
     // Just after a turn end the pane still counts as active, and no later Stop would flush
     // the queue: wait out the quiet window once instead of queueing for good.
-    let at_rest = should_paste(status, Some(u32::MAX), quiet_secs);
+    let at_rest = should_paste(status, Some(u32::MAX), quiet_secs) && !typing;
     if let (true, Some(s)) = (at_rest, idle) {
         if s < quiet_secs {
             std::thread::sleep(Duration::from_secs(u64::from(quiet_secs - s)));
@@ -203,9 +209,9 @@ pub fn say(
     // Fresh snapshot under the queue lock: a concurrent `say` may have just pasted.
     let ready = || {
         let (status, idle) = snapshot();
-        should_paste(status, idle, quiet_secs)
+        should_paste(status, idle, quiet_secs) && !present()
     };
-    let delivered = match host.as_deref().filter(|_| should_paste(status, idle, quiet_secs)) {
+    let delivered = match host.as_deref().filter(|_| at_rest && should_paste(status, idle, quiet_secs)) {
         Some(h) => deliver_next(&to, |t| paste_into(h, t), ready)?.as_deref() == Some(id.as_str()),
         None => false,
     };
@@ -224,15 +230,17 @@ fn paste_into(host: &str, text: &str) -> bool {
 }
 
 /// Turn-end hook (`cdamux msg drain`): paste the oldest queued prompt of an orchestrator
-/// that reports `idle`. One prompt per turn end: the paste starts the next turn.
-/// Returns the delivered prompt id.
+/// that reports `idle` and has no human typing at its session (ADR-023 rule 1: the prompt
+/// stays queued for the next turn end). One prompt per turn end: the paste starts the next
+/// turn. Returns the delivered prompt id.
 pub fn say_drain(agent: &str) -> Result<Option<String>, MsgError> {
     let (role, host) = agent_role_and_host(agent)?;
-    if role != "orchestrator" {
+    let Some(h) = host.filter(|_| role == "orchestrator") else {
         return Ok(None);
-    }
-    let idle = || load_reported_status(agent) == Some(SessionState::Idle);
-    host.map_or(Ok(None), |h| deliver_next(agent, |t| paste_into(&h, t), idle))
+    };
+    let ready =
+        || load_reported_status(agent) == Some(SessionState::Idle) && host_presence_hold(&h) == 0;
+    deliver_next(agent, |t| paste_into(&h, t), ready)
 }
 
 /// Answer one `ask` message on the human's behalf: the worker gets an `answer` from the

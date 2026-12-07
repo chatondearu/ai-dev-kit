@@ -42,7 +42,10 @@ the turn going and the model acts on the reason; the re-fired `Stop` carries
    cdamux types only `📨 N messages` + Enter, no `C-u`. Claude's `UserPromptSubmit`
    hook injects the bodies and acks them. A pane not quiet yet gets a detached
    `cdamux msg wake <id>` (one per agent), which also polls mid-turn agents as a
-   backstop for a line appended after the `Stop` hook read the inbox.
+   backstop for a line appended after the `Stop` hook read the inbox. Presence hold
+   (ADR-023 rule 1, shipped 2026-12-07): no typed line (wake, `say`, drain) while a
+   tmux client attached to the host session had a keystroke in the last
+   `wake_presence_secs` (30 s); see `cdamux/docs/architecture.md` § Presence.
 5. **Other clients** (Cursor, codex, opencode, or Claude without hooks): `turn` is not
    trusted (Cursor runs queued prompts without a prompt-submit hook). Wake line
    `📨 N messages — cdamux msg read --ack`, only when status is `idle` / unset and the

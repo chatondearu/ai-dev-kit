@@ -93,6 +93,9 @@ preview_max_lines = 80
 # 0 = wake at once. Env CDAMUX_WAKE_DONE_SECS / CDAMUX_WAKE_REPORT_SECS override.
 # done_wake_secs = 300
 # report_wake_secs = 1800
+# A keystroke of a tmux client attached to the host session holds any typed paste (wake
+# line, `say`, turn-end drain) this long (ADR-023). 0 = off. Env CDAMUX_WAKE_PRESENCE_SECS.
+# wake_presence_secs = 30
 
 [notes]
 # Default: <project>/.cdamux/notes.md

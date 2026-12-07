@@ -157,7 +157,8 @@ pub use restore::{fresh_start, handoff_path, restore_fresh, FreshStart};
 pub use msg::{
     agent_parent_id, append_message, ask_answered, enable_background_waker, find_message,
     format_unread_digest, generate_msg_id, has_pending_ask, inbox_badges, inbox_due_in, msg_send,
-    WakePolicy, DEFAULT_WAKE_DONE_SECS, DEFAULT_WAKE_REPORT_SECS,
+    WakePolicy, DEFAULT_WAKE_DONE_SECS, DEFAULT_WAKE_PRESENCE_SECS, DEFAULT_WAKE_REPORT_SECS,
+    presence_hold, wake_presence_secs,
     read_inbox_all, read_messages, read_messages_max, reply_to_ask, resolve_agent_id, run_waker, unread_count,
     valid_kind, wake_once, wake_plan, wake_quiet_secs, wake_text, Delivery, Message, MsgError,
     SendOutcome, WakePlan, DEFAULT_NUDGE_QUIET_SECS, DEFAULT_WAKE_QUIET_SECS, MAX_MSG_BYTES,
@@ -271,6 +272,10 @@ pub struct OrchestratorConfig {
     /// once). Default 1800.
     #[serde(default = "default_report_wake_secs")]
     pub report_wake_secs: u32,
+    /// A keystroke of a tmux client attached to the host session holds any typed paste
+    /// (wake line, `say`, turn-end drain) this long (`0` = off). Default 30 (ADR-023).
+    #[serde(default = "default_wake_presence_secs")]
+    pub wake_presence_secs: u32,
 }
 
 fn default_max_workers() -> u32 {
@@ -285,12 +290,17 @@ fn default_report_wake_secs() -> u32 {
     msg::DEFAULT_WAKE_REPORT_SECS
 }
 
+fn default_wake_presence_secs() -> u32 {
+    msg::DEFAULT_WAKE_PRESENCE_SECS
+}
+
 impl Default for OrchestratorConfig {
     fn default() -> Self {
         Self {
             max_workers: default_max_workers(),
             done_wake_secs: default_done_wake_secs(),
             report_wake_secs: default_report_wake_secs(),
+            wake_presence_secs: default_wake_presence_secs(),
         }
     }
 }
@@ -800,16 +810,19 @@ retention_days = 7
         let cfg: Config = toml::from_str("schema_version = 1\n").unwrap();
         assert_eq!(cfg.orchestrator.max_workers, 6);
         assert_eq!((cfg.orchestrator.done_wake_secs, cfg.orchestrator.report_wake_secs), (300, 1800));
+        assert_eq!(cfg.orchestrator.wake_presence_secs, 30);
 
         let raw = r#"
 schema_version = 1
 [orchestrator]
 max_workers = 0
 done_wake_secs = 0
+wake_presence_secs = 0
 "#;
         let cfg: Config = toml::from_str(raw).unwrap();
         assert_eq!(cfg.orchestrator.max_workers, 0);
         assert_eq!((cfg.orchestrator.done_wake_secs, cfg.orchestrator.report_wake_secs), (0, 1800));
+        assert_eq!(cfg.orchestrator.wake_presence_secs, 0);
     }
 
     #[test]

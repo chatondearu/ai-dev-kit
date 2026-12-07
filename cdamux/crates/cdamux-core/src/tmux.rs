@@ -261,6 +261,30 @@ pub fn list_panes_all() -> HashMap<String, SessionPaneInfo> {
     }
 }
 
+/// Seconds since the newest `client_activity` (epoch of a client's last keystroke) in
+/// `list-clients -F '#{client_activity}'` output; `None` when no client is listed.
+pub fn parse_client_idle(stdout: &str, now: u64) -> Option<u32> {
+    stdout
+        .lines()
+        .filter_map(|l| l.trim().parse::<u64>().ok())
+        .max()
+        .map(|t| u32::try_from(now.saturating_sub(t)).unwrap_or(u32::MAX))
+}
+
+/// Seconds since a tmux client attached to `session` last had a keystroke (ADR-023
+/// rule 1); `None` when no client is attached or tmux could not answer.
+pub fn client_idle_seconds(session: &str) -> Option<u32> {
+    let out = Command::new("tmux")
+        .args(["list-clients", "-t", &format!("={session}"), "-F", "#{client_activity}"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    parse_client_idle(&String::from_utf8_lossy(&out.stdout), now)
+}
+
 /// `display-message -p` format for a user option name (`@foo` → `#{@foo}`).
 /// Passing `@foo` alone prints the literal `@foo`, not the option value.
 pub(crate) fn user_option_display_format(option: &str) -> String {
@@ -761,6 +785,15 @@ mod tests {
         assert_eq!(t[&4242], (4300, "-fish".to_string()));
         assert_eq!(t[&4300], (4300, "claude".to_string()));
         assert!(is_dead_pane_comm(&t[&4242].1));
+    }
+
+    #[test]
+    fn parse_client_idle_takes_the_newest_keystroke() {
+        assert_eq!(parse_client_idle("", 1000), None, "no attached client");
+        assert_eq!(parse_client_idle("\n", 1000), None);
+        assert_eq!(parse_client_idle("900\n990\n", 1000), Some(10), "newest client wins");
+        assert_eq!(parse_client_idle("1002\n", 1000), Some(0), "clock race saturates");
+        assert_eq!(parse_client_idle("junk\n980\n", 1000), Some(20));
     }
 
     #[test]

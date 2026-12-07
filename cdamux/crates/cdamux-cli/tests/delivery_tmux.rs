@@ -13,6 +13,9 @@ use std::time::{Duration, Instant};
 
 const SOCKET: &str = "cdamux-delivery-test";
 const QUIET: u64 = 2;
+/// Presence window (ADR-023 rule 1), shortened from 30 s; longer than `QUIET` so the test
+/// tells the two holds apart.
+const PRESENCE: u64 = 5;
 const ORCH: &str = "a-dorch";
 
 fn which(cmd: &str) -> Option<String> {
@@ -53,6 +56,7 @@ impl Lab {
             // Wake policy per kind, shortened too (and independent of the host config).
             .env("CDAMUX_WAKE_DONE_SECS", "5")
             .env("CDAMUX_WAKE_REPORT_SECS", "600")
+            .env("CDAMUX_WAKE_PRESENCE_SECS", PRESENCE.to_string())
             .env_remove("TMUX")
             .env_remove("TMUX_PANE")
             .env_remove("CDAMUX_AGENT_ID");
@@ -125,6 +129,18 @@ impl Lab {
         self.tmux(&["new-session", "-d", "-s", id, "-x", "160", "-y", "30", "sh", "-c", &script]);
     }
 
+    /// A real tmux client attached to session `id`, run inside session `viewer` (its pane
+    /// is the client's terminal): `send-keys -t viewer` are keystrokes of that client.
+    fn attach_client(&self, viewer: &str, id: &str) {
+        let script = format!("unset TMUX; exec tmux attach -t ={id}");
+        self.tmux(&["new-session", "-d", "-s", viewer, "-x", "160", "-y", "30", "sh", "-c", &script]);
+        wait_until("attached client", 10, || !self.tmux(&["list-clients", "-t", &format!("={id}")]).trim().is_empty());
+    }
+
+    fn keystroke(&self, viewer: &str) {
+        self.tmux(&["send-keys", "-t", &format!("={viewer}:"), "-l", "x"]);
+    }
+
     fn record_worker(&self, id: &str) {
         let rec = format!(
             r#"{{"id":"{id}","client":"claude","host":"{id}","role":"worker","parent":"{ORCH}","status":"idle"}}"#
@@ -146,11 +162,12 @@ fn quiet_windows(n: u64) {
     std::thread::sleep(Duration::from_secs(n * QUIET + 1));
 }
 
-#[test]
-fn wake_line_only_never_mid_turn_draft_kept_and_submitted() {
+/// A throwaway server under its own temp dir (tests run in parallel, each on its own
+/// socket path) with the orchestrator record; `None` when tmux or node is missing.
+fn lab() -> Option<Lab> {
     let (Some(real_tmux), Some(_)) = (which("tmux"), which("node")) else {
         eprintln!("tmux or node not on PATH: skipped");
-        return;
+        return None;
     };
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("bin");
@@ -169,6 +186,12 @@ fn wake_line_only_never_mid_turn_draft_kept_and_submitted() {
     };
     let out = lab.cdamux(&["state", "append", "agents", ORCH, r#"{"id":"a-dorch","role":"orchestrator"}"#]);
     assert!(out.status.success(), "{out:?}");
+    Some(lab)
+}
+
+#[test]
+fn wake_line_only_never_mid_turn_draft_kept_and_submitted() {
+    let Some(lab) = lab() else { return };
 
     // Relay to a blocked worker whose turn ended: lifted to idle, woken with the line only.
     let w = "a-drelay";
@@ -319,4 +342,49 @@ fn wake_line_only_never_mid_turn_draft_kept_and_submitted() {
         "socket {sock} not under temp"
     );
     // `Lab`'s Drop kills the server; wakers still polling (a-dperm) then exit.
+}
+
+/// ADR-023 rule 1, guards F5 and F2: a human typing through an attached tmux client holds
+/// the wake line; once the keys stop it fires after the presence window, never later than
+/// presence + quiet; with the client gone the pane-quiet rule alone decides again.
+#[test]
+fn presence_holds_the_wake_while_a_client_types() {
+    let Some(lab) = lab() else { return };
+    let w = "a-dpresent";
+    lab.worker(w, "ready");
+    lab.hook(w, r#"{"hook_event_name":"UserPromptSubmit"}"#);
+    lab.hook(w, r#"{"hook_event_name":"Stop"}"#);
+    lab.attach_client("viewer", w);
+    lab.keystroke("viewer");
+
+    // F2: a due answer under continuous keystrokes, for longer than presence + quiet. Keys
+    // come further apart than the pane-quiet window, so only presence holds the wake.
+    assert_eq!(lab.send(ORCH, w, "answer", "use main"), "scheduled");
+    let typing = Instant::now();
+    let mut last_key = typing;
+    while typing.elapsed() < Duration::from_secs(PRESENCE + QUIET + 3) {
+        lab.keystroke("viewer");
+        last_key = Instant::now();
+        std::thread::sleep(Duration::from_millis(QUIET * 1000 + 500));
+        assert_eq!(lab.log(w), "", "pasted while the human types");
+    }
+    // F5: no paste until the presence window after the last key, then within presence + quiet.
+    wait_until("wake after the keys stop", PRESENCE + QUIET + 10, || lab.log(w).contains("📨 1 message"));
+    let waited = last_key.elapsed();
+    // client_activity has one-second resolution.
+    assert!(waited >= Duration::from_secs(PRESENCE - 1), "woke {waited:?} after the last key");
+    assert!(waited <= Duration::from_secs(PRESENCE + QUIET + 2), "woke {waited:?} after the last key");
+    assert!(lab.log(w).trim().ends_with("📨 1 message"), "body typed: {}", lab.log(w));
+    lab.hook(w, r#"{"hook_event_name":"UserPromptSubmit"}"#);
+    lab.hook(w, r#"{"hook_event_name":"Stop"}"#);
+    assert_eq!(lab.unread(w), 0);
+
+    // No attached client: today's rule (pane quiet only), even right after typing.
+    lab.keystroke("viewer");
+    lab.tmux(&["kill-session", "-t", "=viewer"]);
+    wait_until("client detached", 10, || lab.tmux(&["list-clients", "-t", &format!("={w}")]).trim().is_empty());
+    let sent = Instant::now();
+    lab.send(ORCH, w, "relay", "rebase");
+    wait_until("wake without a client", QUIET + 10, || lab.log(w).matches("📨 1 message").count() == 2);
+    assert!(sent.elapsed() < Duration::from_secs(PRESENCE), "held without a client: {:?}", sent.elapsed());
 }

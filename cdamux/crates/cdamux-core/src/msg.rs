@@ -47,6 +47,37 @@ pub fn wake_quiet_secs() -> u32 {
         .unwrap_or(DEFAULT_WAKE_QUIET_SECS)
 }
 
+/// How long a keystroke of a tmux client attached to the host session holds any typed
+/// paste (ADR-023 rule 1).
+pub const DEFAULT_WAKE_PRESENCE_SECS: u32 = 30;
+
+/// Effective presence window: `CDAMUX_WAKE_PRESENCE_SECS` (tuning, tests), else
+/// `[orchestrator].wake_presence_secs`, else the default. `0` turns the hold off.
+pub fn wake_presence_secs() -> u32 {
+    std::env::var("CDAMUX_WAKE_PRESENCE_SECS")
+        .ok()
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .unwrap_or_else(|| {
+            crate::load_config().map_or(DEFAULT_WAKE_PRESENCE_SECS, |c| c.orchestrator.wake_presence_secs)
+        })
+}
+
+/// Seconds a human at the host session still holds a typed paste: `window - client_idle`
+/// when an attached client's newest keystroke is younger than `window`, else 0 (no
+/// client, a quiet client, or `window == 0`). Pane output cannot tell a human draft from
+/// ghost text (#402); a client keystroke can.
+pub fn presence_hold(client_idle: Option<u32>, window: u32) -> u32 {
+    client_idle.filter(|&s| s < window).map_or(0, |s| window - s)
+}
+
+/// [`presence_hold`] for tmux session `host`, read live.
+pub fn host_presence_hold(host: &str) -> u32 {
+    match wake_presence_secs() {
+        0 => 0,
+        window => presence_hold(crate::tmux::client_idle_seconds(host), window),
+    }
+}
+
 /// Coalescing window of an unread `done`: a batch of them arrives as one wake.
 pub const DEFAULT_WAKE_DONE_SECS: u32 = 300;
 
@@ -754,7 +785,9 @@ pub enum WakePlan {
 /// `needs_input`. A Claude agent with a status but no `turn` yet has not submitted its
 /// first prompt (startup dialogs): wait. Other clients with no `turn`: `idle` / `done` /
 /// `error` / unset are at rest on a live pane; `blocked` stays inbox until `relay` /
-/// `answer`. `working` / `needs_input` / `pane_input` still hold the wake.
+/// `answer`. `working` / `needs_input` / `pane_input` still hold the wake. `presence`
+/// ([`presence_hold`], ADR-023 rule 1): a human typing at the host session turns `Now`
+/// into `After(presence)` and stretches a shorter `After` to it.
 pub fn wake_plan(
     claude: bool,
     turn: Option<&str>,
@@ -762,6 +795,7 @@ pub fn wake_plan(
     pane_input: bool,
     idle: Option<u32>,
     quiet: u32,
+    presence: u32,
 ) -> WakePlan {
     let quiet = quiet.max(1);
     let at_rest = match (claude, turn) {
@@ -775,11 +809,15 @@ pub fn wake_plan(
             Some(_) => return WakePlan::Never,
         },
     };
-    match idle {
-        _ if !at_rest || pane_input => WakePlan::After(quiet),
-        Some(s) if s >= quiet => WakePlan::Now,
-        Some(s) => WakePlan::After(quiet - s),
-        None => WakePlan::After(quiet),
+    let wait = match idle {
+        _ if !at_rest || pane_input => quiet,
+        Some(s) if s >= quiet => 0,
+        Some(s) => quiet - s,
+        None => quiet,
+    };
+    match wait.max(presence) {
+        0 => WakePlan::Now,
+        s => WakePlan::After(s),
     }
 }
 
@@ -832,7 +870,11 @@ pub fn wake_once(
         let idle = idle_override
             .unwrap_or_else(|| list_panes_all().get(host).and_then(|p| p.idle_seconds));
         let pane_input = pane_tail(host).is_some_and(|t| pane_tail_looks_like_input(&t));
-        let plan = wake_plan(claude, turn, status, pane_input, idle, quiet);
+        let presence = host_presence_hold(host);
+        let plan = wake_plan(claude, turn, status, pane_input, idle, quiet, presence);
+        if presence > 0 {
+            crate::hooklog::hook_log("msg", agent_id, "presence_held", json!({ "secs": presence }));
+        }
         if plan == WakePlan::Now {
             // Only Claude's UserPromptSubmit hook injects bodies (a `turn` proves its hooks).
             let injected = claude && turn.is_some();
@@ -1191,9 +1233,42 @@ mod tests {
             (true, None, Some(Error), false, Some(900), After(60)),
         ];
         for &(claude, turn, status, pane_input, idle, want) in rows {
-            let got = wake_plan(claude, turn, status, pane_input, idle, q);
+            let got = wake_plan(claude, turn, status, pane_input, idle, q, 0);
             assert_eq!(got, want, "claude={claude} turn={turn:?} status={status:?} input={pane_input} idle={idle:?}");
+        }
     }
+
+    /// ADR-023 rule 1 (F5): a keystroke younger than the presence window holds the wake
+    /// line; an older one, or no attached client, leaves the plan unchanged.
+    #[test]
+    fn wake_plan_presence_rows() {
+        use SessionState::*;
+        use WakePlan::*;
+        let (q, window) = (60, 30);
+        // (client_idle, pane idle, want) for a Claude agent at rest.
+        let rows: &[(Option<u32>, Option<u32>, WakePlan)] = &[
+            (Some(0), Some(900), After(30)),  // typing now: After(presence)
+            (Some(25), Some(900), After(5)),  // last key 25 s ago
+            (Some(29), Some(900), After(1)),
+            (Some(30), Some(900), Now),       // window over: today's rule
+            (Some(400), Some(900), Now),      // client attached but quiet
+            (None, Some(900), Now),           // no attached client: today's rule
+            (Some(10), Some(10), After(50)),  // the longer of presence and pane quiet
+            (Some(0), Some(50), After(30)),
+            (None, Some(10), After(50)),
+        ];
+        for &(client, idle, want) in rows {
+            let p = presence_hold(client, window);
+            let got = wake_plan(true, Some("ended"), Some(Idle), false, idle, q, p);
+            assert_eq!(got, want, "client={client:?} idle={idle:?}");
+        }
+        // Presence never turns TurnEnd / Never into a typed wake, nor shortens a hold.
+        assert_eq!(wake_plan(true, Some("running"), Some(Working), false, Some(900), q, 30), TurnEnd);
+        assert_eq!(wake_plan(true, Some("exited"), Some(Idle), false, Some(900), q, 30), Never);
+        assert_eq!(wake_plan(false, None, Some(Blocked), false, Some(900), q, 30), Never);
+        assert_eq!(wake_plan(true, Some("ended"), Some(Working), false, Some(900), q, 5), After(60));
+        // A window of 0 turns the hold off.
+        assert_eq!(presence_hold(Some(0), 0), 0);
     }
 
     /// GO 1 (#278): which unread kinds are due, and when.

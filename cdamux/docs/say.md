@@ -32,7 +32,9 @@ printf %s "$TEXT" | cdamux say a-xxxxx --from alice --json -     # text on stdin
   → pasted at once, outcome `delivered`. Right after a turn end the pane still counts
   as active, so `say` waits out the rest of the 10 s once (the call blocks up to 10 s).
 - **Anything else** — mid-turn (`working`), a permission prompt (`needs_input`: the
-  paste's Enter would answer it), sticky `blocked`, no pane — → queued, outcome `queued`.
+  paste's Enter would answer it), sticky `blocked`, no pane, or a human typing through
+  a tmux client attached to the orchestrator's session in the last 30 s (presence,
+  ADR-023 rule 1, [architecture](architecture.md)) — → queued, outcome `queued`.
 - The queue is `$CDAMUX_HOME/say/<orch-id>.jsonl`: persistent, FIFO. The next turn end
   of that orchestrator pastes **one** queued prompt; the paste starts a turn, so the
   following prompt waits for the one after. Nothing is pasted during a running turn:
@@ -59,7 +61,8 @@ I/O failure. Callers should time out above 10 s (see the wait above).
 The status hook (`hooks/status.js`) runs the hidden `cdamux msg drain <agent-id>` after
 it records an orchestrator's `idle` on `Stop` / `stop`, only when its queue file is not
 empty (no process otherwise). The drain checks the reported status is `idle` again and
-does not wait for a quiet pane. Fail-open like the other hook steps.
+does not wait for a quiet pane; while a human types at the session (presence) it pastes
+nothing and the prompt waits for the next turn end. Fail-open like the other hook steps.
 
 | Client | Queued prompts delivered at turn end |
 | ------ | ------------------------------------ |

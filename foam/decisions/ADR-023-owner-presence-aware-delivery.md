@@ -1,7 +1,8 @@
 # ADR-023 — Owner-presence-aware delivery and digest-first wakes
 
 - **Status**: accepted (owner decision 2026-12-07, card
-  [[../board/orch-v2-decision|orch-v2-decision]] lines 1–6, all first options)
+  [[../board/orch-v2-decision|orch-v2-decision]] lines 1–6, all first options);
+  rule 1 implemented 2026-12-07 (card [[../board/orch-presence-wake|orch-presence-wake]])
 - **Date**: 2026-12-07
 - **Cards**: [[../board/orch-presence-wake|orch-presence-wake]] (rule 1),
   [[../board/orch-human-turn-digest|orch-human-turn-digest]] (rules 2–3),

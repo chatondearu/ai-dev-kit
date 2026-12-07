@@ -189,6 +189,17 @@ same for workers and orchestrators. A message body is **never typed into a pane*
 `needs_input` is never typed into: with turn hooks it is mid-turn by definition;
 without them the status and the pane heuristic both hold the wake back.
 
+**Presence** (ADR-023 rule 1). Pane quiet measures output, never human input. On top of
+it, any typed paste — the wake line, an immediate `cdamux say`, the turn-end `msg drain`
+— is held while a tmux client attached to the host session had a keystroke in the last
+30 s (`[orchestrator].wake_presence_secs`, `CDAMUX_WAKE_PRESENCE_SECS`, `0` = off). The
+signal is the newest `client_activity` of `tmux list-clients -t <session>`. The waker
+retries after the rest of that window (`wake_plan` → `After(presence)`, logged
+`presence_held`), so the line comes at most presence + quiet after the last key. A
+held `say` is queued and a held drain leaves it queued: the turn end of the human's own
+prompt drains it. No attached client, or one quiet longer than the window: the rules
+above alone.
+
 **Wake policy per kind** (ADR-018 amendment 2026-12-07). When a message may start a turn
 depends on its kind:
 

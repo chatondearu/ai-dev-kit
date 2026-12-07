@@ -1,6 +1,6 @@
 ---
 title: "chore(cdamux): orch-token leftover after #485 (rollout, minors, deferred)"
-status: ready
+status: in-progress
 priority: P1
 updated: 2026-12-07
 ---

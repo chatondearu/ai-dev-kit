@@ -1,5 +1,4 @@
-[ 1 Fleet ] [ 2 Projects ] [ 3 Sessions ] [ 4 Agents ] [ 5 Settings ]
-cdamux — fleet  ○ idle ● working ◆ needs ⊘ blocked ✓ done
+[ 1 Fleet ] [ 2 Settings ]   ○ idle ● working ◆ needs ⊘ blocked ✓ done
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  projects → sessions                         │ Preview  Foam  Board  Review  Orch graph
   ▼ ◇ alpha (3 sess · 2 orch) /src/alpha     │┌ session ───────────────────────────────────────────────────────────────┐
@@ -15,6 +14,7 @@ cdamux — fleet  ○ idle ● working ◆ needs ⊘ blocked ✓ done
                                              │warning: unused import `std::collections::HashMap` in src/parser.rs,
                                              │remove it or prefix with an underscore to silence this lint
                                              │test result: ok. 3 passed
+                                             │
                                              │
                                              │
                                              │

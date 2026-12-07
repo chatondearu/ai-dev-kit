@@ -56,7 +56,7 @@ Validated mockup (archived): [`foam/archive/cdamux-prototype/`](../foam/archive/
 | Multi-session project | Two sessions under same project node; status icons show which needs input |
 | New work | `n` → pick discovered repo → cursor agent → split vertical (agent + shell) |
 | Shell-only | Quick bash in repo without starting cursor-agent |
-| Power user | Sessions tab flat list; Agents tab shows PATH doctor; Settings edits attach_mode |
+| Power user | `G` → `group_by none` for a flat list; Settings edits attach_mode and checks agents (PATH status per agent, ADR-022) |
 | Popup | `cdamux --pick` in tmux popup still works without full dashboard |
 
 ## Requirements

@@ -30,7 +30,7 @@
 │  G              cycle group_by                                                                                       │
 │                                                                                                                      │
 │App                                                                                                                   │
-│  1-5            app tabs                                                                                             │
+│  1/2            Fleet / Settings                                                                                     │
 │  ?              this help                                                                                            │
 │  q              quit                                                                                                 │
 │  Ctrl+C         quit                                                                                                 │

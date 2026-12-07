@@ -12,7 +12,7 @@
 │  n              new session             G              cycle group_by        │
 │  m              rename session                                               │
 │  f              fork session          App                                    │
-│  x              kill / forget (x x)     1-5            app tabs              │
+│  x              kill / forget (x x)     1/2            Fleet / Settings      │
 │  d              dismiss                 ?              this help             │
 │finished/orphan                          q              quit                  │
 │  o              open PR / issue         Ctrl+C         quit                  │

@@ -1,5 +1,4 @@
-[ 1 Fleet ] [ 2 Projects ] [ 3 Sessions ] [ 4 Agents ] [ 5 Settings ]
-cdamux — fleet  ○ idle ● working ◆ needs ⊘ blocked ✓ done
+[ 1 Fleet ] [ 2 Settings ]   ○ idle ● working ◆ needs ⊘ blocked ✓ done
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  projects → sessions                         │ Preview  Foam  Board  Review  Orch graph
   ▼ ◇ alpha (2 sess · 2 orch) /src/alpha     │scope global  ready:0  in-progress:0  in-review:0  blocked:0  done:0
@@ -10,6 +9,7 @@ cdamux — fleet  ○ idle ● working ◆ needs ⊘ blocked ✓ done
   ▶ ◇ beta (0) /src/beta                     │
   — unassigned sessions                      │
     ○ scratch  shell  /tmp/scratch           │
+                                             │
                                              │
                                              │
                                              │

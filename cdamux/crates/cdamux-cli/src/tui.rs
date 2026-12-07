@@ -278,7 +278,7 @@ pub fn run_dashboard() -> ExitCode {
         .map(|p| p.display().to_string())
         .unwrap_or_else(|| "(unknown)".into());
 
-    // `G` changes this view only; Settings edits `cfg.sessions.group_by` (saved on `S`).
+    // `G` changes the view and marks Settings `group_by` unsaved; only `S` writes it.
     let mut view_group_by = cfg.sessions.group_by;
     let group_by = view_group_by;
     let tree = build_project_session_tree_ex(
@@ -1164,6 +1164,9 @@ pub fn run_dashboard() -> ExitCode {
                     }
                     DashboardAction::CycleGroupBy => {
                         view_group_by = cycle_group_by(view_group_by);
+                        // Settings shows the view value as an unsaved edit (`S` keeps it).
+                        cfg.sessions.group_by = view_group_by;
+                        settings.dirty = true;
                         expanded = default_expanded(
                             &build_project_session_tree_ex(
                                 &cfg.projects,
@@ -1176,7 +1179,7 @@ pub fn run_dashboard() -> ExitCode {
                         );
                         selected_row = 0;
                         tree_dirty = true;
-                        status_line = format!("group_by: {view_group_by:?} (this view, not saved)");
+                        status_line = format!("group_by: {view_group_by:?} (not saved: S in Settings keeps it)");
                     }
                     DashboardAction::GraphView => graph_view = Some(0),
                     DashboardAction::ToggleHelp => show_help = !show_help,

@@ -7,6 +7,7 @@ mod live_board;
 mod client_name;
 mod daemon;
 mod diff;
+mod digest;
 mod events;
 mod foam;
 mod home_migrate;
@@ -54,6 +55,7 @@ pub use events::{
     emit_board_scope, last_turn_reply, parse_cursor, read_events, record_reply, EventFilter,
     EventTail, EventsError, EVENTS_SCHEMA_VERSION, EXIT_CURSOR_REFUSED, MAX_REPLY_BYTES,
 };
+pub use digest::{digest, DIGEST_MAX_BYTES};
 pub use diff::{
     format_review_prompt, git_diff_unified, parse_unified_diff, DiffError, DiffHunk,
 };

@@ -256,6 +256,14 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
+    /// One ≤ 1 KB read for an orchestrator (ADR-023 rule 4): due asks, unread counts by
+    /// kind, one line per recorded worker (status, live|dormant, age, last message, PR).
+    /// Reads `agents/` and `inbox/` only; acks and writes nothing.
+    Digest {
+        /// Orchestrator agent id (default: `$CDAMUX_AGENT_ID`).
+        #[arg(long)]
+        agent: Option<String>,
+    },
     /// Interactive workers under the caller's orchestrator (ADR-011).
     Worker {
         #[command(subcommand)]
@@ -758,6 +766,22 @@ fn main() -> ExitCode {
                 }
             }
         },
+        Some(Commands::Digest { agent }) => {
+            let id = match resolve_self_agent_id(agent.as_deref()) {
+                Ok(id) => id,
+                Err(c) => return c,
+            };
+            match cdamux_core::digest(&id) {
+                Ok(text) => {
+                    println!("{text}");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("digest: {e}");
+                    msg_exit(&e)
+                }
+            }
+        }
         Some(Commands::Events {
             command: Some(EventsCommands::Reply { agent }),
             ..

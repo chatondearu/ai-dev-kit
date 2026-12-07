@@ -43,12 +43,17 @@ Then end the turn.
 
 | Turn | Trigger | Allowed | Not allowed |
 | ---- | ------- | ------- | ----------- |
-| Dispatch | The maintainer asks for work | Board index (below), one question round, GO, specs, one spawn or `orch-lock-retry.sh` call per repo, one line back | Reading product source; pre-merge checks "to be sure" |
-| Ack | A `📨` wake line or a turn-end hand-over | Read the inbox once; one action per message (Events). **Three tool calls at most.** | Board refresh, `worker ls`, re-reading this skill, a `--ref` file beyond its first 30 lines, any repo read |
-| Status | The maintainer asks where things stand | Board index or `cdamux worker ls` once; one line per live worker | Peeking every worker |
+| Dispatch | The maintainer asks for work | Board index (below), `cdamux digest` once, one question round, GO, specs, one spawn or `orch-lock-retry.sh` call per repo, one line back | Reading product source; pre-merge checks "to be sure" |
+| Ack | A `📨` wake line or a turn-end hand-over | Read the inbox once; one action per message (Events). **Three tool calls at most.** | Board refresh, `worker ls`, `digest`, re-reading this skill, a `--ref` file beyond its first 30 lines, any repo read |
+| Status | The maintainer asks where things stand | `cdamux digest` once (≤ 1 KB: due asks, unread counts, one line per worker with status, live/dormant, age, last message, PR); one line per worker back | `worker ls` + `board refresh`, peeking every worker |
 
 An ack turn that needs more than three tool calls is work: spawn it or tell the
 maintainer.
+
+**Spawn only after `cdamux digest`** in the same turn: which workers exist comes
+from their records, never from your memory of the conversation (a worker you
+think is missing may be live, dormant, or blocked on an ask; ADR-023 F4). A
+worker it lists on that scope is `peek`ed or relayed to, not duplicated.
 
 **Prose only when the maintainer has something to read**: a decision or action
 for them, an `error`, a finished batch, PRs ready to merge, or the reply to
@@ -60,7 +65,7 @@ Dispatch, tell the maintainer "dispatched", then **end the turn**. Never
 `orch.sh | tee` in the foreground. The `📨 N messages` wake line (`cdamux msg`) wakes
 you; the messages themselves arrive in your prompt through the hooks.
 
-## Board index (dispatch and status turns only)
+## Board index (dispatch turns only)
 
 Foam is SoT (`foam/board/`, ADR-016). The global resume file is a **cache**
 (`$CDAMUX_HOME/board-index.json`, written by #407) — never treat it as
@@ -193,6 +198,7 @@ and give a report path.
 
 ```bash
 cdamux worker spawn <name> --prompt-file spec.md [--agent X] [--tier small|medium|large] [--here] [--repo <path|project>] [--web]
+cdamux digest               # status / before a spawn: due asks, unread counts, your workers (live + dormant), ≤ 1 KB
 cdamux worker ls [--all]    # live workers only: session, status, path; --all adds dormant (session gone)
 cdamux worker peek <name> [--lines N]
 cdamux worker kill <name> [--subtree]

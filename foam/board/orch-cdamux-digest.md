@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): `cdamux digest` — one ≤ 1 KB read of live workers, unread counts and due asks (ADR-023 slice 3)"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-07
 ---
@@ -21,13 +21,14 @@ Size S/M. Ships alone.
 
 ## Acceptance
 
-- [ ] Golden-output test on a fixture home
-- [ ] F4: fixture with a live, a dormant and a reaped worker → the first two
+- [x] Golden-output test on a fixture home (`digest.rs` `golden_fixture_home`,
+      CLI smoke `worker_cli.rs` `digest_lists_recorded_workers_and_acks_nothing`)
+- [x] F4: fixture with a live, a dormant and a reaped worker → the first two
       listed with age and liveness, the reaped one absent
-- [ ] F10: size cap test (≤ 1 KB); truncation keeps due asks first
-- [ ] Skill `cda-orchestrator`: Turn budgets table updated; rule "spawn only
+- [x] F10: size cap test (≤ 1 KB); truncation keeps due asks first
+- [x] Skill `cda-orchestrator`: Turn budgets table updated; rule "spawn only
       after `digest`" (membership comes from records, never from memory)
-- [ ] `bash scripts/verify.sh` green
+- [x] `bash scripts/verify.sh` green
 
 ## Notes
 

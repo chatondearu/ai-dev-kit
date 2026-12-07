@@ -223,7 +223,8 @@ whole inbox, due or not.
 hook records `turn_kind` on an orchestrator's record at prompt submit: `wake` for the wake
 line, `say` for a `[<label>] text` paste, else `human`. A `human` / `say` prompt gets one
 digest line instead of the bodies — `inbox: <n> unread — <k> ask (<ids>), <k> error, <k>
-done, <k> report` — and acks nothing (`digest` in the hook log). Its turn end hands the
+done, <k> report` (the counts line of `cdamux digest`) — and acks nothing (`digest` in
+the hook log). Its turn end hands the
 inbox over only when an `ask` / `error` is unread; then the whole inbox rides, one cursor.
 Any other kind, due or not: nothing handed over, `handover_held` logged with `turn_kind`,
 the turn ends and the waker delivers them. A `wake` turn keeps the rules above (3 Stop
@@ -321,6 +322,14 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
 - `cdamux worker ls [--all]` — one line per **live** worker whose `parent` is the caller:
   `session<TAB>status<TAB>path`. `--all` adds the recorded workers whose tmux session is
   gone (status `dormant`). Does not delete worktrees.
+- `cdamux digest [--agent <id>]` (ADR-023 rule 4) — the orchestrator's status read, at
+  most 1 KB: one `ask <id> · <worker> · <age> · <text>` line per due ask (unread, or a
+  listed worker's ask with no `answer` / `relay` back), the rule-2 counts line, then one
+  `worker <name> · <status> · live|dormant · <age> · last <kind> <age> · PR #<n> <state>`
+  line per recorded worker of the caller. A reaped or killed worker (host cleared) is
+  absent; age is the time since its record was last written; the PR comes from the
+  cached `pr` field (no `gh`). Past the cap whole lines are cut from the end (`… <n> more
+  line(s)`), so due asks stay. Reads `agents/` and `inbox/` only: no ack, no reap.
 - `cdamux worker reap [--dry-run]` — kills (as `worker kill`) the caller's live workers
   that are finished **and** have nothing left. Status `done`: a branch whose PR is merged
   or closed (`gh pr list --head`), or whose own commits are in the default branch, or no

@@ -81,6 +81,46 @@ fn worker_ls_live_by_default_all_on_demand() {
     assert!(run(&["state", "get", "agents", "a-gone1"]).contains("gone-host"));
 }
 
+/// `cdamux digest` (ADR-023 rule 4): the recorded worker is listed dormant (no tmux
+/// server), an unread ask is due and stays unread; `--agent` names the caller.
+#[test]
+fn digest_lists_recorded_workers_and_acks_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let bin = env!("CARGO_BIN_EXE_cdamux");
+    let run = |args: &[&str]| {
+        let out = Command::new(bin)
+            .args(args)
+            .env("CDAMUX_HOME", &home)
+            .env("TMUX_TMPDIR", tmp.path())
+            .env_remove("TMUX")
+            .env_remove("CDAMUX_AGENT_ID")
+            .output()
+            .expect("spawn cdamux");
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    run(&["state", "set", "agents", "a-orch9", r#"{"id":"a-orch9","host":"c-orch","role":"orchestrator"}"#]);
+    run(&[
+        "state",
+        "set",
+        "agents",
+        "a-w1",
+        r#"{"id":"a-w1","name":"fix","host":"fix","role":"worker","parent":"a-orch9","status":"working"}"#,
+    ]);
+    run(&["msg", "send", "--to", "a-orch9", "--from", "a-w1", "--kind", "ask", "which base?"]);
+    let out = run(&["digest", "--agent", "a-orch9"]);
+    let lines: Vec<&str> = out.lines().collect();
+    assert!(lines[0].starts_with("ask m-") && lines[0].contains(" · fix · ") && lines[0].ends_with(" · which base?"), "{out}");
+    assert!(lines[1].starts_with("inbox: 1 unread — 1 ask (m-"), "{out}");
+    // `msg send --kind ask` marked the worker blocked.
+    assert!(lines[2].starts_with("worker fix · blocked · dormant · ") && lines[2].contains(" · last ask "), "{out}");
+    assert_eq!(run(&["msg", "read", "--agent", "a-orch9"]).lines().count(), 1, "digest must not ack");
+
+    let no_id = Command::new(bin).args(["digest"]).env("CDAMUX_HOME", &home).env_remove("CDAMUX_AGENT_ID").output().unwrap();
+    assert_eq!(no_id.status.code(), Some(2));
+}
+
 #[test]
 fn worker_peek_not_found() {
     let tmp = tempfile::tempdir().unwrap();

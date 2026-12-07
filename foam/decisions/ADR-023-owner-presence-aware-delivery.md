@@ -3,7 +3,8 @@
 - **Status**: accepted (owner decision 2026-12-07, card
   [[../board/orch-v2-decision|orch-v2-decision]] lines 1–6, all first options);
   rule 1 implemented 2026-12-07 (card [[../board/orch-presence-wake|orch-presence-wake]]);
-  rules 2–3 implemented 2026-12-07 (card [[../board/orch-human-turn-digest|orch-human-turn-digest]])
+  rules 2–3 implemented 2026-12-07 (card [[../board/orch-human-turn-digest|orch-human-turn-digest]]);
+  rule 4 implemented 2026-12-07 (card [[../board/orch-cdamux-digest|orch-cdamux-digest]])
 - **Date**: 2026-12-07
 - **Cards**: [[../board/orch-presence-wake|orch-presence-wake]] (rule 1),
   [[../board/orch-human-turn-digest|orch-human-turn-digest]] (rules 2–3),
@@ -56,23 +57,33 @@ rule carries.
    default 30) is `WakePlan::After(presence)`. No attached client, or a client
    quiet longer than that, keeps today's rule. Applies to every typed paste:
    wake line, `say`, turn-end `drainSay`. The 60 s pane-quiet rule stays.
-2. **A human prompt carries a digest line, not bodies.** `UserPromptSubmit`
-   injects the bodies only when the prompt is the wake line (`📨 N`); for any
-   other prompt it injects one line: `inbox: <n> unread — <k> ask (<ids>), <k>
-   error, <k> done, <k> report`, acks nothing, and the lines stay due under the
-   ADR-018 policy. The orchestrator reads them with `cdamux msg read --ack`
-   when the human's request needs them, else they ride the next wake.
-3. **Stop hand-over after a human turn only for `ask` / `error`.** The hook
-   records `turn_kind` (`wake` | `human` | `say`) at prompt submit. At `Stop`,
-   a `human` or `say` turn hands over only due `ask` / `error` lines; `done` /
-   `report` wait for the waker (rule 1 decides the moment). A `wake` turn keeps
+2. **A human prompt carries a digest line, not bodies** (orchestrators only).
+   On an orchestrator, `UserPromptSubmit` injects the bodies only when the
+   prompt is the wake line (`📨 N`); for any other prompt it injects one line:
+   `inbox: <n> unread — <k> ask (<ids>), <k> error, <k> done, <k> report`,
+   acks nothing, and the lines stay due under the ADR-018 policy. The
+   orchestrator reads them with `cdamux msg read --ack` when the human's
+   request needs them, else they ride the next wake. Workers keep ADR-018: a
+   spawn prompt or a `cdamux send --enter` nudge is a prompt too, and it still
+   carries the bodies.
+3. **Stop hand-over after a human turn only for `ask` / `error`** (orchestrators
+   only). The hook records `turn_kind` (`wake` | `human` | `say`) at an
+   orchestrator's prompt submit. At `Stop`, a `human` or `say` turn hands over
+   only when an `ask` / `error` is unread (then the whole inbox rides, one
+   cursor); `answer` / `relay` / `done` / `report` wait for the waker, due or
+   not (rule 1 decides the moment). A `wake` turn and every worker turn keep
    today's hand-over (3 blocks at most).
 4. **`cdamux digest [--agent <id>]`** prints at most 1 KB: one line per live
    worker of the caller (name, status, age, last message kind and age, PR
    number and state when recorded), unread counts by kind, due asks with ids.
    It reads agent records and the inbox; it writes nothing. The skill's Status
    turn uses it instead of `worker ls` + `board refresh`; rule 2 reuses its
-   counts.
+   counts. As shipped: "live" means every recorded worker whose host is still
+   set, marked `live` or `dormant` (tmux session gone); a reaped or killed
+   worker (host cleared) is absent. Age is the time since its record was last
+   written. Due asks are unread asks plus asks of a listed worker with no
+   `answer` / `relay` back. Order: due asks, the counts line (the same line as
+   rule 2), workers; past 1 KB whole lines are cut from the end.
 
 Not changed: the inbox files, kinds, size caps, the `done` / `report` holds,
 `msg read --ack`, the events journal, foam as the kanban (ADR-016), the
@@ -91,7 +102,7 @@ ships with the test that proves its guard. Issue numbers are
 | F3 | One notification injected twice; 34 of 39 user messages were notifications (#76021) | 2, 3 | Digest = counts and ids, never bodies; bodies ride one wake | `hooks/test.sh`: digest then wake → each body once, cursor advanced once |
 | F4 | Lead re-spawns teammates it believes missing: 10–151 duplicates after compaction (#55586); idle vs dead indistinguishable (#29271) | 4 | Membership is read from `agents/*.json` through `digest`, never from the conversation | Golden fixture with live, dormant, reaped workers → first two listed with age; skill: spawn only after `digest` |
 | F5 | Typed Enter submits a draft or accepts a dialog default (ai-dev-kit #402; practitioner write-ups) | 1 | `client_activity` presence on top of `turn` (ADR-018) and the ADR-019 dialog rule | `delivery_tmux` with a fake attached client → no paste until 30 s after the last key; no client → today's rule |
-| F6 | Stop hook blocks on a condition that never resolves (Claude Code hooks docs, `stop_hook_active`, 8-cap) | 3 | `MAX_STOP_BLOCKS = 3`; `handover_held` when nothing due | `hooks/test.sh`: human turn with only held `done` / `report` → turn ends, `handover_held` logged; wake turn unchanged |
+| F6 | Stop hook blocks on a condition that never resolves (Claude Code hooks docs, `stop_hook_active`, 8-cap) | 3 | `MAX_STOP_BLOCKS = 3`; `handover_held` when nothing due | `hooks/test.sh`: orchestrator human turn with only `done` / `report` / `answer` / `relay` → turn ends, `handover_held` logged; wake turn unchanged |
 | F7 | Notification fatigue: alerts "second-guess[ed], skim[med], or even ignore[d]" (SRE), 49–96 % overrides (JAMIA); silence breeds anxiety (Pielot 2017) | 2, 3 | Urgent lane stays immediate (`ask` / `error`); the rest is one line | Digest format test; rules 2–3 never hold `ask` / `error` |
 | F10 | Cost runaway: "about 15× more tokens" (Anthropic), one Cursor session $600 | 2, 4 | Fewer bytes per human turn; one ≤ 1 KB read | Size cap test on `digest`; digest ≤ 1 line on a human prompt |
 | F13 | Workers that never ask: Devin "never suggested … the problem was somewhere else" (Answer.AI); "fail to ask for clarification" 6.8 % (MAST) | 2 | `ask` stays immediate and visible in the digest | Digest names due ask ids |
@@ -126,7 +137,7 @@ worker stuck detector (F9).
 ## References
 
 - Study: [[../research/orchestration-v2|foam/research/orchestration-v2]]
-- Code: `cdamux/crates/cdamux-core/src/msg.rs` (`wake_plan`, `hold`),
+- Code: `cdamux/crates/cdamux-core/src/msg.rs` (`wake_plan`, `hold`), `digest.rs`,
   `tmux.rs` (`window_activity`, `send_to_session`), `hooks/status.js`,
   `hooks/ledger.js` (`takeUnread`, `MAX_STOP_BLOCKS`), `say.rs`
 - [[ADR-011-cdamux-unified-state-model|ADR-011]], [[ADR-018-message-delivery-wake-line|ADR-018]],

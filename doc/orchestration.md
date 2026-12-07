@@ -97,7 +97,10 @@ fields: `phase` (latest worker progress phase, including `blocked`), `age`
 invocation). The first report waits one interval, so a run that finishes
 sooner sends only the usual run-end message. No parent id sends nothing.
 Heartbeats do not replace the per-worker terminal message or the run-end
-message.
+message. A `report` never wakes the parent on its own (cdamux wake policy,
+ADR-018 amendment 2026-12-07): heartbeats ride the next wake or prompt, with a
+30 min ceiling. On a cdamux without `cdamux msg due`, each one starts a parent
+turn: set `ORCH_HEARTBEAT_SECS=1800` there.
 
 `pr-fix` only works on same-repo PRs: a cross-repository (fork) PR, a PR whose
 head branch is the default branch, or unreadable PR metadata ends `blocked`
@@ -131,7 +134,9 @@ rebases + re-runs verify + pushes when the branch is behind, refuses
 disallows rebase merges, or any failed step, ends the issue `error`. The lock is
 `flock(2)` (flock(1), else a perl helper on stock macOS), so a dead holder never
 leaves it stale; merges by hand use `skills/core/cda-dev/scripts/merge-lock.sh --repo <repo> merge <N>`
-(same lock, fetch, behind → refused, `--rebase --match-head-commit`). After that
+(same lock, fetch, behind → refused, `--rebase --match-head-commit`). The maintainer
+runs it, or names the PR and the cdamux orchestrator runs it (ADR-016 amendment
+2026-12-07): never a worker spawned to merge, never a merge nobody ordered. After that
 merge succeeds and the lock is released, `orch_board_reconcile` runs once
 (`ORCH_BOARD_RECONCILE=0` or a repo without `foam/board` skips it). A reconcile
 failure does not change the merge exit status. `merge-lock.sh -- CMD` only holds

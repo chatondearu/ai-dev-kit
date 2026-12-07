@@ -91,3 +91,66 @@ lifted only `blocked`.
   safe moment (`blocked` without `turn`, `turn: exited`). A live host whose plan is
   Now / After / TurnEnd is `woken` / `scheduled` / `turn-end` — a quiet wait is not
   `inbox`.
+
+## Amendment 2026-12-07 — wake policy per kind, journal, no Cursor context injection
+
+Closes the decision issue
+[#278](https://github.com/chatondearu/ai-dev-kit/issues/278) (map
+[#273](https://github.com/chatondearu/ai-dev-kit/issues/273)). Owner GO 2026-12-07 on
+the orch-token-workflow report (GO 1, 6 and 7 of 7; the others are in ADR-009, ADR-010,
+ADR-011 and ADR-016).
+
+Every message used to wake its recipient as soon as the pane was quiet. On a long-lived
+orchestrator each wake is a turn billed on the whole conversation: on the audited day,
+heartbeat `report`s and one `done` per worker were most of the turns, and none of them
+needed an answer.
+
+**GO 1 — when a message may start a turn depends on its kind.** Sections 1 to 6 above
+(no body in a pane, `turn`, quiet window) are unchanged; this only adds a hold.
+
+| Kind | Wakes the recipient |
+| --- | --- |
+| `ask`, `error`, `answer`, `relay` | At once, as before |
+| `done` | Coalesced: once the message is 5 min old (`[orchestrator].done_wake_secs`, env `CDAMUX_WAKE_DONE_SECS`). A batch of workers finishing together costs one turn |
+| `report` | Never types a wake line on its own. It rides the next wake or the human's next prompt; ceiling 30 min (`report_wake_secs`, `CDAMUX_WAKE_REPORT_SECS`) so a forgotten inbox still surfaces |
+
+- The window runs from each message's `ts`; the inbox is due when one unread line is.
+  `0` makes a kind immediate. The policy applies to every recipient, workers included.
+- While nothing is due: the waker waits (`msg send` prints `scheduled`), and a turn end
+  hands nothing over: the status hook asks `cdamux msg due` and lets the turn end
+  (`handover_held` in the hook log). Without this a held `report` would restart the
+  turn at every `Stop`. A hook that cannot ask (older binary) hands over as before.
+- A prompt always takes the whole unread inbox, due or not: the wake line, or the
+  human's own prompt.
+- The 15 min blocked reminder (ADR-011) is now an `error`, not a `report`: it must wake.
+  The worker's sticky `blocked` is kept.
+- orch.sh heartbeats (ADR-020) stay `report`s: they are liveness for whoever looks, no
+  longer a turn. Its run-end message stays a `report` too (sent as the parent itself, a
+  `done` would mark the orchestrator `done`); the per-worker `done` / `error` lines carry
+  the wake. Until a host runs this cdamux, `ORCH_HEARTBEAT_SECS=1800` limits the cost.
+- Not done: a kind that is acknowledged with no model turn at all ("acks with no
+  model"); a follow-up, not part of this decision.
+
+**GO 6 — no Cursor `additional_context` for inbox bodies.** Cursor accepts
+`additional_context` from `beforeSubmitPrompt` (verified on 3.20.17, board card 237) but
+does not document it. The maintainer refused to rest message delivery on it. Cursor
+keeps the `📨 N messages — cdamux msg read --ack` line and reads its inbox itself. The
+kit's `/kiss` switch may keep using that field: losing it costs a mode switch, not a
+message.
+
+**GO 7 — the events journal carries what the human must read.** `msg send` mirrors a
+message to an orchestrator inbox into `events.jsonl` (the feed Neomind follows) unless:
+
+- its kind is `report`: never journaled;
+- its kind is `done` and its sender is not an orchestrator: a worker's `done` is
+  intermediate. Its `status` item (`done`) is still in the feed; its content reaches
+  the human in the orchestrator's digest (`reply`).
+
+`ask`, `error`, `answer`, `relay`, and a project orchestrator's one `done` per batch are
+journaled as before. Inboxes are unchanged: only the journal copy is dropped. The
+orchestrator skill carries the other half: prose only when the maintainer has something
+to read, one digest per batch.
+
+Rejected: a per-recipient debounce of every kind (an `ask` must not wait); dropping
+`report` from the inbox (a human looking at the inbox still wants the trail); a
+filter in the Neomind app (the journal is the contract; the app stays untouched).

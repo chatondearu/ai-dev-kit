@@ -116,7 +116,14 @@ worker preamble for `cdamux msg`). Spawn refuses when live workers already meet
 live tmux host + live parent orchestrator, excluding status `done`/`error` — missing
 status counts, `idle` keeps its slot for 10 min; dormant hosts and workers of a dead
 orchestrator never count; all projects). `cdamux worker kill <name> [--subtree]`
-frees a slot for good (never respawned by `restore`). Spawn also refuses below
+frees a slot for good (never respawned by `restore`); `cdamux worker reap` kills every
+finished worker of the caller whose PR is merged or closed, or that left no commit.
+`worker spawn` / `orch new` take `--tier small|medium|large` (the tier table above) or
+`--model <id>`; `cdamux restart <orchestrator> --fresh` starts a new conversation for the
+same orchestrator (`cdamux/docs/restore.md`). A message wakes its recipient by kind:
+`ask` / `error` / `answer` / `relay` at once, `done` after
+`[orchestrator].done_wake_secs` (default 300), `report` only with the next wake, at most
+`report_wake_secs` (default 1800) later (`cdamux/docs/architecture.md`). Spawn also refuses below
 `[worktrees].min_free_gib` free on the worktree filesystem plus the size of the checkout
 it is about to create (default 40, `0` = off), and when `df` cannot be read.
 `cdamux worker clean [--dry-run] [--root DIR]` deletes `[worktrees].disposable` build

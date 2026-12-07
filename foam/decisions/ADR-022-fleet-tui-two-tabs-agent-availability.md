@@ -2,7 +2,8 @@
 
 - **Status**: accepted (2026-12-07 — owner approved the proposal on #489 and asked to
   implement all cdamux slices; `AgentEntry.enabled` kept, the table-presence fallback
-  is not equivalent: it loses `command` / `resume` and breaks restore)
+  is not equivalent: it loses `command` / `resume` and breaks restore). Implemented in
+  #498 (`[agents]` in Settings), #499 (two top tabs), #500 (keymap cleanup)
 - **Date**: 2026-12-07
 - **Tags**: #architecture #cdamux #ux
 

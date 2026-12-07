@@ -1,6 +1,6 @@
 ---
 title: "refactor(cdamux): simplify the Fleet TUI — one Fleet screen + Settings, agents as checkboxes"
-status: in-progress
+status: done
 priority: P2
 updated: 2026-12-07
 ---
@@ -15,7 +15,7 @@ checkbox per agent kind: checked = offered in the spawn / new-session pickers.
 
 Decision record: [[../decisions/ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] (accepted 2026-12-07).
 
-PR (slice 1): [#498](https://github.com/chatondearu/ai-dev-kit/pull/498) · PR (slice 2): [#499](https://github.com/chatondearu/ai-dev-kit/pull/499)
+PR (slice 1): [#498](https://github.com/chatondearu/ai-dev-kit/pull/498) · PR (slice 2): [#499](https://github.com/chatondearu/ai-dev-kit/pull/499) · PR (slice 3): [#500](https://github.com/chatondearu/ai-dev-kit/pull/500)
 
 ## Why
 
@@ -274,8 +274,8 @@ independent.
 - [x] Owner accepts or amends [[../decisions/ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] (incl. `enabled` field vs zero-core fallback) — accepted 2026-12-07 (#489), `enabled` field
 - [x] Slice 1: Settings shows `[agents]`; toggles persist to `[agents.<id>]`; unchecked kinds vanish from the New session modal and the `cdamux spawn` agent picker
 - [x] Slice 2: top row is `[ 1 Fleet ] [ 2 Settings ]` + legend; no Projects/Sessions/Agents code left; `cdamux/docs/architecture.md` (line "full discover list stays on Projects tab") and PRD-41 persona line updated
-- [ ] Slice 3: problems 1–7 above fixed; `?` help matches the keymap table
-- [ ] `bash scripts/verify.sh` and `cargo test` green per slice; snapshot diffs reviewed
+- [x] Slice 3: problems 1–7 above fixed; `?` help matches the keymap table (Settings keys stay in the Settings footer: no room for a sixth group in the 80x24 overlay)
+- [x] `bash scripts/verify.sh` and `cargo test` green per slice; snapshot diffs reviewed (slice 3: `cargo test` green; `verify.sh` stops on a pre-existing macOS `chmod --` failure in `cda-dev` `test_agents.sh`, see #500)
 
 ## Open questions
 

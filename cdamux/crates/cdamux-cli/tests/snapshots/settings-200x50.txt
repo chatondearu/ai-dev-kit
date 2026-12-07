@@ -21,7 +21,7 @@
 │  + add root                                                                                                                                                                                          │
 │                                                                                                                                                                                                      │
 │[agents]  checked = offered in New session and agent pickers                                                                                                                                          │
-│  default = [ cursor ▾ ]                                                                                                                                                                              │
+│  default = [ claude ▾ ]                                                                                                                                                                              │
 │  [ ] antigravity  antigravity                                                                                                                                                                        │
 │  [ ] claude       claude                                                                                                                                                                             │
 │  [ ] cursor       cursor                                                                                                                                                                             │

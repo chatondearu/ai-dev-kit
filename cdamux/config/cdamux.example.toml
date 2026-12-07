@@ -35,7 +35,8 @@ listen_tailnet = false
 tailnet_port = 7480
 
 [agents]
-default = "cursor"
+# Claude: the only client whose workers get the full ADR-019 boundary.
+default = "claude"
 
 # `resume` (optional, per agent): command `cdamux restore` types to reopen a recorded
 # conversation; `{id}` is the agent session id from the restore registry (ADR-009).
@@ -49,6 +50,9 @@ default = "cursor"
 # `enabled = false` (optional, per agent; Settings checkbox) hides that agent from the
 # New session modal and the `cdamux spawn` picker; `--agent` and restore still use it
 # (ADR-022). `default` must name an enabled agent.
+# `unguarded = true` (optional, per agent) lets `worker spawn` / restore run workers of a
+# client cdamux has no ADR-019 boundary for (opencode, codex, antigravity; cursor without
+# its cdamux hooks), like `worker spawn --unguarded`. Default: such workers are refused.
 
 [agents.cursor]
 command = "cursor-agent"

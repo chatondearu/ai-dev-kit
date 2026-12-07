@@ -55,16 +55,20 @@ Gaps: card `inbox-handover-non-claude`.
 
 | Feature | claude | cursor | opencode | codex | antigravity |
 | ------- | ------ | ------ | -------- | ----- | ----------- |
-| Allowlist rendered per worker | yes `--permission-mode dontAsk --settings <host>.json` (`worker.rs` `with_worker_permissions` :270) | no: `--trust` only; the user's `~/.cursor/cli-config.json` applies | no | no | no |
-| Push guard (own branch only) | yes `PreToolUse` guard in the rendered settings | no | no | no | no |
-| `--web` | yes adds `WebSearch` / `WebFetch` to `allow` | accepted, no effect | accepted, no effect | accepted, no effect | accepted, no effect |
+| Worker spawn without opt-in (`worker.rs` `worker_boundary_refusal`) | guarded | guarded when `cdamux-hooks wire cursor` is in place, else **refused** | **refused** | **refused** (no `[agents]` slot either) | **refused** |
+| Allowlist rendered per worker | yes `--permission-mode dontAsk --settings <host>.json` (`worker.rs` `with_worker_permissions`) | partial: no rendered allowlist; the user's `~/.cursor/cli-config.json` and prompts decide what the guard lets through | n/a (refused) | n/a (refused) | n/a (refused) |
+| Push guard (own branch only) | yes `PreToolUse` guard in the rendered settings | yes `status.js` runs `worker-push-guard.mjs` on `beforeShellExecution` (args in `settings/<host>.guard.json`), `deny` + exit 2; also denies MCP, secret-dir reads | n/a | n/a | n/a |
+| `--web` | yes adds `WebSearch` / `WebFetch` to `allow` | **refused**; without it `preToolUse` denies tools named `*web*` (best effort) | **refused** | **refused** | **refused** |
+| `--unguarded` / `[agents.<id>] unguarded = true` | ignored (always guarded) | runs with `--trust` only | runs bare | runs bare | runs bare |
 | `--tier` / `--model` (`tiers.rs` :46) | yes `--model` (+ effort) | yes `--model` | yes `-m` (rows unverified) | yes `-m` (rows unverified) | yes effort only (unverified) |
-| Restore keeps the boundary (`restore.rs` `guarded` :190) | yes | yes `--trust` | n/a | n/a | n/a |
+| Restore keeps the boundary (`restore.rs` `guarded`) | yes | yes (same refusal rule, `--trust`, guard file) | same refusal rule | same refusal rule | same refusal rule |
 
-Security gaps, not changed here: cards `worker-boundary-non-claude` (P1) and
-`worker-web-non-claude` (P1). orch.sh mirrors the same split (`lib/agents.sh`: Claude
-`--settings`, Cursor global config, `codex exec --sandbox workspace-write`, opencode and
-agy unconfined).
+ADR-019 amendment 2026-12-07 (b). The opt-in is on the agent record and the `spawn` item
+of the events journal (`unguarded: true`). orch.sh (`lib/agents.sh` `orch_agent_boundary`):
+only `claude` runs; any other CLI or custom `ORCH_AGENT` needs `ORCH_UNGUARDED=1`.
+Why the other clients stay refused: Codex hooks need a per-hash trust in `/hooks`;
+opencode v1/v2 permission formats differ (card `opencode-v2-plugin`); Antigravity has
+only a global `~/.gemini/antigravity-cli/settings.json`.
 
 ## Spawn, restore, Fleet
 

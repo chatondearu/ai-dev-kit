@@ -72,7 +72,7 @@ assert_eq "$r" "codex${TAB}parent" "CODEX_THREAD_ID -> codex"
 r="$(PATH="$FAKE" CLAUDECODE=1 CURSOR_INVOKED_AS=agent orch_resolve_agent worker)"
 assert_eq "$r" "claude${TAB}parent" "env marker order: claude first"
 r="$(PATH="$P2" orch_resolve_agent worker)"
-assert_eq "$r" "cursor-agent${TAB}path" "no marker, no ancestor -> PATH order"
+assert_eq "$r" "claude${TAB}path" "no marker, no ancestor -> PATH order, claude first (ADR-019)"
 mkdir "$FAKE2/only"; cp "$FAKE2/cursor-agent" "$FAKE2/only/"
 r="$(PATH="$FAKE2/only" CLAUDECODE=1 orch_resolve_agent worker)"
 assert_eq "$r" "cursor-agent${TAB}path" "parent CLI not installed -> PATH"
@@ -118,6 +118,19 @@ assert_contains "$out_role" "custom-stub-marker" "orch_agent_run honors ORCH_ROL
 out_codex="$(PATH="$P2" ORCH_AGENT=codex orch_agent_run "$FAKE" "$PROMPT")"
 assert_contains "$out_codex" "codex-ok exec --sandbox workspace-write -m gpt-6.1-sol -c model_reasoning_effort=high -" "codex exec flags + medium tier"
 assert_contains "$out_codex" "hi" "codex reads the prompt on stdin"
+
+# ADR-019 amendment 2026-12-07: without ORCH_UNGUARDED=1 only claude runs (fail closed).
+for c in codex cursor-agent agy "$FAKE/custom-stub"; do
+  rc=0
+  out_g="$(PATH="$P2" ORCH_UNGUARDED= ORCH_AGENT="$c" orch_agent_run "$FAKE" "$PROMPT" 2>&1)" || rc=$?
+  assert_eq "$rc" "1" "$c refused without ORCH_UNGUARDED"
+  assert_contains "$out_g" "worker-boundary-non-claude" "$c refusal names the card"
+  case "$out_g" in *-ok*|*marker*) fail_msg="$c ran"; assert_eq "$fail_msg" "" "$c must not run";; esac
+done
+out_g="$(PATH="$P2" ORCH_AGENT=codex orch_agent_run "$FAKE" "$PROMPT" 2>&1)"
+assert_contains "$out_g" "WITHOUT the ADR-019 boundary" "ORCH_UNGUARDED=1 runs it, loudly"
+out_g="$(PATH="$P2" ORCH_UNGUARDED= ORCH_AGENT=claude ORCH_REPO="$FAKE/repo" orch_agent_run "$FAKE" "$PROMPT" 2>&1)"
+assert_contains "$out_g" "claude-ok -p --permission-mode dontAsk" "claude needs no opt-in"
 
 out_dry="$(PATH="$P2" ORCH_AGENT_VERIFIER=codex CLAUDECODE=1 orch_print_agents)"
 assert_contains "$out_dry" "agent[worker]: claude (parent)" "dry-run line worker"

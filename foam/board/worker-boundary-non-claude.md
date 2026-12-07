@@ -1,6 +1,6 @@
 ---
 title: "fix(cdamux): ADR-019 worker boundary for non-Claude clients"
-status: backlog
+status: in-review
 priority: P1
 updated: 2026-12-07
 ---
@@ -36,8 +36,20 @@ Claude worker (allowlist + push to its own branch only), or cdamux refuses to sp
      `opencode-v2-plugin`).
 3. Option 1 now, option 2 per client later.
 
+## Decision (owner 2026-12-07 "sécurité CLI go")
+
+Option 3, fail closed: ADR-019 amendment 2026-12-07 (b). Default agent `claude`;
+refusal unless `--unguarded` / `[agents.<id>] unguarded = true` / `ORCH_UNGUARDED=1`;
+Cursor guarded through `status.js` + the push guard when its cdamux hooks are wired
+(cdamux only); codex, opencode, antigravity refused (no per-run mechanism verified).
+
 ## Acceptance
 
-- [ ] Owner picks an option
-- [ ] No non-Claude worker runs without either a rendered boundary or an explicit opt-out
-- [ ] Restore keeps the same rule (`restore.rs` `guarded`)
+- [x] Owner picks an option
+- [x] No non-Claude worker runs without either a rendered boundary or an explicit opt-out
+- [x] Restore keeps the same rule (`restore.rs` `guarded`)
+
+## Follow-ups
+
+- Per-client boundary for opencode (after `opencode-v2-plugin`), Codex (hook trust),
+  Antigravity (per-run config), and orch.sh Cursor workers (guard file).

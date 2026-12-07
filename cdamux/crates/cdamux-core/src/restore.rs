@@ -29,6 +29,9 @@ pub enum RestoreError {
     LiveCheck,
     #[error("cannot write worker permission settings")]
     Settings,
+    /// The worker's client has no ADR-019 boundary and no `unguarded` opt-in.
+    #[error("{0}")]
+    Boundary(String),
     /// `restart --fresh`: wrong target, bad handoff, or a first prompt that did not go in.
     #[error("{0}")]
     Fresh(String),
@@ -159,7 +162,7 @@ fn restore_plan_run(
     agents: &AgentsConfig,
     live: bool,
 ) -> Result<RestoreOutcome, RestoreError> {
-    let guard = |cmd: String| guarded(rec, cmd);
+    let guard = |cmd: String| guarded(rec, cmd, agents);
     let planned = match plan(rec, agents, live)? {
         Plan::Resume(cmd) => Plan::Resume(guard(cmd)?),
         Plan::Fresh { command, reason } => Plan::Fresh { command: guard(command)?, reason },
@@ -185,9 +188,11 @@ fn restore_plan_run(
 /// What a respawned session keeps from its spawn: the model / effort flags of
 /// `--tier` / `--model` (agent record `launch_flags`, ADR-010 amendment 2026-12-07), and
 /// for a worker the ADR-019 permission boundary (with the web tools of `--web`, agent
-/// record `web`). Cursor sessions (worker or not) keep `--trust` so a restored worktree
-/// does not re-prompt "Trust this workspace".
-fn guarded(rec: &SessionRecord, cmd: String) -> Result<String, RestoreError> {
+/// record `web`), under the same fail-closed rule as `worker spawn` (a client without a
+/// boundary needs the recorded `unguarded` opt-in or `[agents.<id>] unguarded`). Cursor
+/// sessions (worker or not) keep `--trust` so a restored worktree does not re-prompt
+/// "Trust this workspace".
+fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<String, RestoreError> {
     let doc = rec
         .cdamux_id
         .as_deref()
@@ -195,12 +200,20 @@ fn guarded(rec: &SessionRecord, cmd: String) -> Result<String, RestoreError> {
     let flags = doc
         .as_ref()
         .and_then(|v| v.get("launch_flags")?.as_str().map(str::to_string));
-    let web = doc.as_ref().and_then(|v| v.get("web")?.as_bool()).unwrap_or(false);
+    let flag = |key: &str| doc.as_ref().and_then(|v| v.get(key)?.as_bool()).unwrap_or(false);
+    let web = flag("web");
     let cmd = crate::tiers::with_launch_flags(&cmd, flags.as_deref());
-    if rec.role != "worker" && normalize_client_name(&rec.agent) != "cursor" {
-        return Ok(cmd);
+    if rec.role != "worker" {
+        let cursor = normalize_client_name(&rec.agent) == "cursor";
+        return Ok(if cursor { format!("{cmd} --trust") } else { cmd });
     }
-    crate::worker::with_worker_permissions(&cmd, &rec.agent, &rec.name, &rec.cwd, web)
+    let client = normalize_client_name(&rec.agent);
+    let unguarded = client != "claude"
+        && (flag("unguarded") || agent_entry(agents, client).is_some_and(|e| e.unguarded));
+    if let Some(why) = crate::worker::worker_boundary_refusal(client, web, unguarded) {
+        return Err(RestoreError::Boundary(why));
+    }
+    crate::worker::with_worker_permissions(&cmd, &rec.agent, &rec.name, &rec.cwd, web, unguarded)
         .ok_or(RestoreError::Settings)
 }
 
@@ -273,7 +286,7 @@ pub fn restore_fresh(
     agents: &AgentsConfig,
     start: &FreshStart,
 ) -> Result<RestoreOutcome, RestoreError> {
-    let command = guarded(rec, resolve_agent_command(agents, &rec.agent)?)?;
+    let command = guarded(rec, resolve_agent_command(agents, &rec.agent)?, agents)?;
     let (command, new_id) = with_claude_session_id(&command, Some(&rec.agent));
     let file = crate::worker::write_first_prompt(&rec.name, &start.prompt);
     let (command, paste_after) =
@@ -699,6 +712,7 @@ mod tests {
             command: command.into(),
             resume: resume.map(str::to_string),
             enabled: true,
+            unguarded: false,
         })
     }
 
@@ -742,7 +756,7 @@ mod tests {
         let mut r = rec("c-fr", "claude", Some("u1"), None);
         r.cdamux_id = Some("a-fr1".into());
         // A pinned model on the configured command gives way to the spawn-time choice.
-        let cmd = guarded(&r, "/opt/bin/claude --model opus --resume u1".into());
+        let cmd = guarded(&r, "/opt/bin/claude --model opus --resume u1".into(), &agents());
         // Not an orchestrator record: refused.
         let not_orch = fresh_start(&r, None);
         r.role = "orchestrator".into();
@@ -785,13 +799,42 @@ mod tests {
             state_set(StateKind::Agents, id, &doc).unwrap();
             let mut r = rec(&format!("c-{id}"), "claude", Some("u1"), None);
             (r.cdamux_id, r.role, r.cwd) = (Some(id.into()), "worker".into(), wt.path().into());
-            guarded(&r, "claude --resume u1".into()).unwrap();
+            guarded(&r, "claude --resume u1".into(), &agents()).unwrap();
             std::fs::read_to_string(home.path().join(format!("settings/c-{id}.json"))).unwrap()
         };
         let (on, off) = (settings("a-web1", true), settings("a-web0", false));
         std::env::remove_var("CDAMUX_HOME");
         assert!(on.contains("\"WebFetch\"") && on.contains("\"WebSearch\""), "{on}");
         assert!(!off.contains("\"WebFetch\""), "{off}");
+    }
+
+    #[test]
+    fn respawned_worker_without_boundary_is_refused_unless_unguarded() {
+        let _g = env_lock();
+        let home = tempfile::tempdir().unwrap();
+        std::env::set_var("CDAMUX_HOME", home.path());
+        let restore = |id: &str, agent: &str, unguarded: bool, cfg: &AgentsConfig| {
+            let doc = serde_json::json!({"id": id, "role": "worker", "unguarded": unguarded});
+            state_set(StateKind::Agents, id, &doc).unwrap();
+            let mut r = rec(&format!("c-{id}"), agent, Some("u1"), None);
+            (r.cdamux_id, r.role) = (Some(id.into()), "worker".into());
+            guarded(&r, format!("{agent} --session u1"), cfg)
+        };
+        let refused = restore("a-oc0", "opencode", false, &agents());
+        let opted = restore("a-oc1", "opencode", true, &agents());
+        let mut cfg = agents();
+        cfg.antigravity.as_mut().unwrap().unguarded = true;
+        let by_config = restore("a-ag1", "agy", false, &cfg);
+        // A plain (non-worker) opencode session is not a worker: no boundary applies.
+        let mut plain = rec("c-oc", "opencode", Some("u1"), None);
+        plain.cdamux_id = None;
+        let plain = guarded(&plain, "opencode --session u1".into(), &agents());
+        std::env::remove_var("CDAMUX_HOME");
+        let err = refused.unwrap_err().to_string();
+        assert!(err.contains("worker-boundary-non-claude") && err.contains("--unguarded"), "{err}");
+        assert_eq!(opted.unwrap(), "opencode --session u1");
+        assert_eq!(by_config.unwrap(), "agy --session u1");
+        assert_eq!(plain.unwrap(), "opencode --session u1");
     }
 
     #[test]

@@ -376,9 +376,14 @@ enum WorkerCommands {
         #[arg(long)]
         repo: Option<String>,
         /// Claude workers: also allow WebSearch and WebFetch (research / study workers
-        /// only; ADR-019 amendment 2026-12-07). Other clients: no effect.
+        /// only; ADR-019 amendment 2026-12-07). Refused for other clients.
         #[arg(long)]
         web: bool,
+        /// Run a client cdamux has no ADR-019 boundary for (opencode, codex, antigravity;
+        /// Cursor without its cdamux hooks) as it is: its own approvals only. Recorded on
+        /// the agent and in the events journal. Same as `[agents.<id>] unguarded = true`.
+        #[arg(long)]
+        unguarded: bool,
         #[command(flatten)]
         launch: LaunchArgs,
     },
@@ -802,6 +807,7 @@ fn main() -> ExitCode {
                 here,
                 repo,
                 web,
+                unguarded,
                 launch,
             } => cmd_worker_spawn(
                 &name,
@@ -809,7 +815,7 @@ fn main() -> ExitCode {
                 prompt_file.as_deref(),
                 here,
                 repo.as_deref(),
-                web,
+                (web, unguarded),
                 launch.launch(),
             ),
             WorkerCommands::Ls { all } => cmd_worker_ls(all),
@@ -1037,7 +1043,7 @@ fn cmd_worker_spawn(
     prompt_file: Option<&std::path::Path>,
     here: bool,
     repo: Option<&str>,
-    web: bool,
+    (web, unguarded): (bool, bool),
     launch: Option<cdamux_core::Launch<'_>>,
 ) -> ExitCode {
     let caller_id = match resolve_caller_agent_id("worker") {
@@ -1076,6 +1082,7 @@ fn cmd_worker_spawn(
         min_free_gib: cfg.worktrees.min_free_gib,
         launch,
         web,
+        unguarded,
     };
     match spawn_worker(req) {
         Ok(r) => {
@@ -1098,6 +1105,9 @@ fn cmd_worker_spawn(
             );
             if let Some(w) = r.base.and_then(|b| b.warning) {
                 println!("warning: {w}");
+            }
+            if r.unguarded {
+                println!("warning: worker '{}' runs WITHOUT the ADR-019 boundary (unguarded opt-in)", r.name);
             }
             ExitCode::SUCCESS
         }

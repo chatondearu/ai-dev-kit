@@ -15,13 +15,14 @@ orch_resolve_agent() {
   elif c="$(orch_parent_agent)" && command -v "$c" >/dev/null 2>&1; then
     printf '%s\t%s\n' "$c" parent
   else
-    for c in agent cursor-agent claude opencode agy; do
+    # claude first: the only CLI with an ADR-019 boundary (orch_agent_boundary).
+    for c in claude agent cursor-agent opencode agy; do
       if command -v "$c" >/dev/null 2>&1; then
         printf '%s\t%s\n' "$c" path
         return 0
       fi
     done
-    printf 'No agent CLI found (tried agent, cursor-agent, claude, opencode, agy). Set ORCH_AGENT.\n' >&2
+    printf 'No agent CLI found (tried claude, agent, cursor-agent, opencode, agy). Set ORCH_AGENT.\n' >&2
     return 1
   fi
 }
@@ -185,6 +186,18 @@ orch_detect_agent() {
   esac
 }
 
+# ADR-019 amendment 2026-12-07, fail closed: only claude runs with a rendered boundary
+# (allowlist + push guard). Any other CLI $1 (cursor, opencode, codex, agy, a custom
+# command) runs only with ORCH_UNGUARDED=1, said loudly on stderr (the worker log).
+orch_agent_boundary() {
+  [ "$1" = claude ] && return 0
+  if [ "${ORCH_UNGUARDED:-0}" != 1 ]; then
+    printf 'orch: no ADR-019 worker boundary for %s (card worker-boundary-non-claude); use ORCH_AGENT=claude, or set ORCH_UNGUARDED=1 to run it without one\n' "$1" >&2
+    return 1
+  fi
+  printf 'orch: WARNING %s runs WITHOUT the ADR-019 boundary (ORCH_UNGUARDED=1)\n' "$1" >&2
+}
+
 # Run the agent CLI of role ORCH_ROLE (default worker) on prompt file $2 in worktree $1.
 orch_agent_run() {
   local wt="$1" prompt_file="$2" r t role="${ORCH_ROLE:-worker}" me aid
@@ -199,6 +212,7 @@ orch_agent_run() {
   ORCH_AGENT_CLI="$(command -p basename "${ORCH_AGENT_BIN%% *}")"
   export ORCH_AGENT_CLI ORCH_AGENT_MODEL="${me%%$'\t'*}" ORCH_AGENT_EFFORT="${me#*$'\t'}" \
     ORCH_AGENT_TIER="${t%%$'\t'*}"
+  orch_agent_boundary "$ORCH_AGENT_CLI" || return 1
   case "$role" in
     worker|pr-fix)
       if [ -n "${ORCH_WORKER_ID:-}" ] && declare -F orch_progress_agent >/dev/null; then

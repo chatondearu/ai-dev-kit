@@ -1,6 +1,6 @@
 ---
 title: "fix(cdamux): --web means the same for every worker client"
-status: backlog
+status: in-review
 priority: P1
 updated: 2026-12-07
 ---
@@ -29,7 +29,14 @@ every client or is refused where it cannot.
    `search_web`; opencode `permission.webfetch = deny`. Depends on
    `worker-boundary-non-claude` option 2.
 
+## Decision (owner 2026-12-07 "sécurité CLI go")
+
+Option 1 (ADR-019 amendment 2026-12-07 (b)): `--web` is refused for every client but
+Claude, even with `--unguarded`. A guarded Cursor worker without `--web` has its tools
+named `*web*` denied by `status.js` (best effort); opencode / codex / antigravity workers
+are refused unless unguarded, and then follow the user's own config.
+
 ## Acceptance
 
-- [ ] Owner picks an option
-- [ ] `web=on/off` printed at spawn matches what the worker can actually do
+- [x] Owner picks an option
+- [x] `web=on/off` printed at spawn matches what the worker can actually do

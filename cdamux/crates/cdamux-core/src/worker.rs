@@ -85,6 +85,8 @@ pub struct WorkerSpawnRequest<'a> {
     pub launch: Option<crate::tiers::Launch<'a>>,
     /// `--web`: Claude workers also get WebSearch / WebFetch (ADR-019 amendment 2026-12-07).
     pub web: bool,
+    /// `--unguarded`: run a client cdamux has no boundary for (recorded on the agent doc).
+    pub unguarded: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -97,6 +99,8 @@ pub struct WorkerSpawnResult {
     pub outcome: SpawnOutcome,
     /// Base of the new worktree branch; `None` for `--here`.
     pub base: Option<crate::worktree::SpawnBase>,
+    /// Runs without the ADR-019 boundary (opt-in); the caller says so loudly.
+    pub unguarded: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -193,11 +197,7 @@ pub fn worker_settings_json(
     {
         return None;
     }
-    let safe = |b: &str| {
-        b.chars().all(|c| c.is_ascii_alphanumeric() || "._/@+-".contains(c)).then(|| b.to_string()).unwrap_or_default()
-    };
-    let default = safe(default);
-    let branch = Some(safe(branch)).filter(|b| !default.is_empty() && *b != default).unwrap_or_default();
+    let (branch, default) = guard_refs(branch, default);
     let fill = |r: &str| {
         r.replace("__BRANCH__", &branch)
             .replace("__DEFAULT__", &default)
@@ -234,6 +234,92 @@ pub fn worker_settings_json(
     serde_json::to_string_pretty(&v).ok()
 }
 
+/// Own branch and default branch as the push guard gets them: a name outside
+/// `[A-Za-z0-9._/@+-]` counts as unknown (empty), and no own branch when the default is
+/// unknown or equal to it.
+fn guard_refs(branch: &str, default: &str) -> (String, String) {
+    let safe = |b: &str| {
+        b.chars().all(|c| c.is_ascii_alphanumeric() || "._/@+-".contains(c)).then(|| b.to_string()).unwrap_or_default()
+    };
+    let default = safe(default);
+    let branch = Some(safe(branch)).filter(|b| !default.is_empty() && *b != default).unwrap_or_default();
+    (branch, default)
+}
+
+/// Why a worker on `client` may not start, or `None` (ADR-019 amendment 2026-12-07).
+/// Fail closed: Claude gets the rendered allowlist + push guard; Cursor runs only when its
+/// cdamux hooks are wired (`status.js` applies the push guard to every shell command);
+/// any other client only with an explicit opt-in (`unguarded`: `--unguarded` or
+/// `[agents.<id>] unguarded = true`). `--web` maps only to Claude's web tools, so it is
+/// refused for every other client.
+pub fn worker_boundary_refusal(client: &str, web: bool, unguarded: bool) -> Option<String> {
+    let client = normalize_client_name(client);
+    if client == "claude" {
+        return None;
+    }
+    if web {
+        return Some(format!(
+            "--web is Claude-only: cdamux cannot set the web tools of a {client} worker \
+             (card worker-web-non-claude)"
+        ));
+    }
+    if unguarded || (client == "cursor" && cursor_guard_wired()) {
+        return None;
+    }
+    let wire = if client == "cursor" {
+        "run `cdamux-hooks wire cursor` (its hook applies the push guard), or "
+    } else {
+        ""
+    };
+    Some(format!(
+        "no ADR-019 worker boundary for {client} (card worker-boundary-non-claude): {wire}pass \
+         --unguarded or set [agents.{client}] unguarded = true to run it without one"
+    ))
+}
+
+/// The user's Cursor hooks (`${CURSOR_HOME:-~/.cursor}/hooks.json`) run the cdamux status
+/// hook on `beforeShellExecution` and `preToolUse`.
+fn cursor_guard_wired() -> bool {
+    std::env::var_os("CURSOR_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cursor")))
+        .and_then(|h| fs::read_to_string(h.join("hooks.json")).ok())
+        .is_some_and(|s| cursor_hooks_guard(&s))
+}
+
+fn cursor_hooks_guard(hooks_json: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<Value>(hooks_json) else {
+        return false;
+    };
+    ["beforeShellExecution", "preToolUse"].iter().all(|ev| {
+        v["hooks"][ev]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|h| h["command"].as_str().is_some_and(|c| c.contains("cdamux/hooks/status.js")))
+    })
+}
+
+/// Write the push guard and `$CDAMUX_HOME/settings/<host>.guard.json`, the arguments
+/// `status.js` runs it with on each shell command of the Cursor worker in tmux session
+/// `host` (`args`: own branch, default branch, worktree, kit root, as the Claude hook).
+fn write_cursor_guard(host: &str, worktree: &Path) -> Option<()> {
+    let wt = worktree.canonicalize().ok()?;
+    let branch = current_branch(&wt).filter(|b| b != "HEAD").unwrap_or_default();
+    let default = crate::worktree::default_branch(&wt).unwrap_or_default();
+    let (branch, default) = guard_refs(&branch, &default);
+    let dir = cdamux_state_dir("settings")?;
+    let guard = dir.join("worker-push-guard.mjs");
+    crate::state::write_atomic(&guard, WORKER_PUSH_GUARD.as_bytes()).ok()?;
+    let kit = kit_root().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    let doc = json!({
+        "node": node_bin().to_string_lossy(),
+        "guard": guard.to_string_lossy(),
+        "args": [branch, default, wt.to_string_lossy(), kit],
+    });
+    crate::state::write_atomic(&dir.join(format!("{host}.guard.json")), doc.to_string().as_bytes()).ok()
+}
+
 /// The ai-dev-kit checkout, found through the skill link `install.sh` writes:
 /// `<claude config dir>/skills/cda-kanban` → `<kit>/skills/core/cda-kanban`.
 fn kit_root() -> Option<PathBuf> {
@@ -263,22 +349,30 @@ fn node_bin() -> PathBuf {
 
 /// Claude workers: write `$CDAMUX_HOME/settings/<host>.json` (and the push guard next to
 /// it) and append `--permission-mode dontAsk --settings <file>` to `command`. Cursor
-/// workers get `--trust` so a new worktree does not prompt "Trust this workspace"
-/// (`--trust` is not `--force`; ADR-019). Other clients keep their own interactive
-/// approvals (`web` only changes the Claude settings). `None` when the files cannot be
-/// written: the caller refuses to spawn rather than run Claude without the allowlist.
+/// workers: write the guard arguments for `status.js` ([`write_cursor_guard`], not when
+/// `unguarded`) and append `--trust` so a new worktree does not prompt "Trust this
+/// workspace" (`--trust` is not `--force`; ADR-019). Other clients run as they are only
+/// when `unguarded`. `None` when the files cannot be written or the client has no
+/// boundary: the caller refuses to spawn (check [`worker_boundary_refusal`] first for the
+/// reason). `web` only changes the Claude settings.
 pub(crate) fn with_worker_permissions(
     command: &str,
     client: &str,
     host: &str,
     worktree: &Path,
     web: bool,
+    unguarded: bool,
 ) -> Option<String> {
     match normalize_client_name(client) {
         "claude" => {}
         // Spawn and restore share this wrap so a resumed Cursor worker keeps --trust.
-        "cursor" => return Some(format!("{command} --trust")),
-        _ => return Some(command.to_string()),
+        "cursor" => {
+            if !unguarded {
+                write_cursor_guard(host, worktree)?;
+            }
+            return Some(format!("{command} --trust"));
+        }
+        _ => return unguarded.then(|| command.to_string()),
     }
     let branch = current_branch(worktree).filter(|b| b != "HEAD").unwrap_or_default();
     let default = crate::worktree::default_branch(worktree).unwrap_or_default();
@@ -881,6 +975,13 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         })
         .unwrap_or_else(|| normalize_client_name(&req.agents.default).to_string());
 
+    // ADR-019, fail closed, before any side effect. Never set for Claude: it is always guarded.
+    let unguarded = client != "claude"
+        && (req.unguarded || crate::spawn::agent_entry(req.agents, &client).is_some_and(|e| e.unguarded));
+    if let Some(why) = worker_boundary_refusal(&client, req.web, unguarded) {
+        return Err(WorkerError::Other(why));
+    }
+
     // An unknown tier or a bad model id leaves nothing behind either.
     let flags = req
         .launch
@@ -965,7 +1066,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         slug_session(&name)
     };
     let host = unique_session_name(&session_base);
-    let base_cmd = with_worker_permissions(&base_cmd, &client, &host, &spawn_path, req.web)
+    let base_cmd = with_worker_permissions(&base_cmd, &client, &host, &spawn_path, req.web, unguarded)
         .ok_or_else(|| WorkerError::Other("cannot write worker permission settings".into()))?;
     let prompt_file = write_first_prompt(&host, &prompt);
     let (launch_cmd, paste_after) =
@@ -978,6 +1079,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         name: Some(name.as_str()),
         launch_flags: flags.as_deref(),
         web: req.web,
+        unguarded,
     };
     let outcome = match spawn_tmux_session_ex(
         &host,
@@ -1029,6 +1131,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         run,
         outcome,
         base: new_worktree.map(|(_, _, _, base)| base),
+        unguarded,
     })
 }
 
@@ -1090,21 +1193,71 @@ mod tests {
     }
 
     #[test]
-    fn cursor_workers_get_workspace_trust() {
-        let cmd = with_worker_permissions("cursor-agent", "cursor", "c-x", Path::new("/nonexistent"), true);
-        assert_eq!(cmd.as_deref(), Some("cursor-agent --trust"), "--web changes nothing for cursor");
-        let resume = with_worker_permissions(
-            "cursor-agent --resume=c1",
-            "agent",
-            "c-x",
-            Path::new("/nonexistent"),
-            false,
+    fn worker_spawn_rendering_per_agent() {
+        let _g = crate::paths::env_lock();
+        let home = tempfile::tempdir().unwrap();
+        let wt = tempfile::tempdir().unwrap();
+        std::env::set_var("CDAMUX_HOME", home.path());
+        let nowhere = Path::new("/nonexistent");
+        // Cursor, guarded: --trust + the guard arguments status.js runs the push guard with.
+        let guarded = with_worker_permissions("cursor-agent", "cursor", "c-g", wt.path(), false, false);
+        let guard = std::fs::read_to_string(home.path().join("settings/c-g.guard.json"));
+        // No worktree to resolve: no guard file, so no spawn (fail closed).
+        let lost = with_worker_permissions("cursor-agent", "cursor", "c-l", nowhere, false, false);
+        // Opt-in: as it is (cursor keeps --trust), and no guard file.
+        let resume = with_worker_permissions("cursor-agent --resume=c1", "agent", "c-x", nowhere, false, true);
+        let no_file = home.path().join("settings/c-x.guard.json").exists();
+        let (oc, oc_opt) = (
+            with_worker_permissions("opencode", "opencode", "c-x", nowhere, false, false),
+            with_worker_permissions("opencode", "opencode", "c-x", nowhere, false, true),
         );
+        let (agy, codex) = (
+            with_worker_permissions("agy", "agy", "c-x", nowhere, false, false),
+            with_worker_permissions("codex", "codex", "c-x", nowhere, false, false),
+        );
+        std::env::remove_var("CDAMUX_HOME");
+
+        assert_eq!(guarded.as_deref(), Some("cursor-agent --trust"));
+        let g: Value = serde_json::from_str(&guard.unwrap()).unwrap();
+        let real = wt.path().canonicalize().unwrap();
+        assert_eq!(g["args"][2], json!(real.to_string_lossy()), "{g}");
+        assert!(g["guard"].as_str().unwrap().ends_with("settings/worker-push-guard.mjs"), "{g}");
+        assert!(home.path().join("settings/worker-push-guard.mjs").is_file());
+        assert_eq!(lost, None);
         assert_eq!(resume.as_deref(), Some("cursor-agent --resume=c1 --trust"));
-        let other = with_worker_permissions("opencode", "opencode", "c-x", Path::new("/nonexistent"), false);
-        assert_eq!(other.as_deref(), Some("opencode"));
-        let agy = with_worker_permissions("agy", "agy", "c-x", Path::new("/nonexistent"), false);
-        assert_eq!(agy.as_deref(), Some("agy"));
+        assert!(!no_file, "an unguarded cursor worker gets no guard file");
+        assert_eq!((oc, oc_opt.as_deref()), (None, Some("opencode")), "opencode only with the opt-in");
+        assert_eq!((agy, codex), (None, None), "no boundary, no opt-in: refused");
+    }
+
+    #[test]
+    fn boundary_refusal_is_fail_closed() {
+        let _g = crate::paths::env_lock();
+        let cursor_home = tempfile::tempdir().unwrap();
+        std::env::set_var("CURSOR_HOME", cursor_home.path());
+        let unwired = worker_boundary_refusal("cursor", false, false);
+        let hooks = r#"{"version":1,"hooks":{
+            "beforeShellExecution":[{"command":"node \"/k/cdamux/hooks/status.js\""}],
+            "preToolUse":[{"command":"node \"/k/cdamux/hooks/status.js\""}]}}"#;
+        std::fs::write(cursor_home.path().join("hooks.json"), hooks).unwrap();
+        let wired = worker_boundary_refusal("cursor-agent", false, false);
+        let cursor_web = worker_boundary_refusal("cursor", true, false);
+        std::env::remove_var("CURSOR_HOME");
+
+        assert_eq!(worker_boundary_refusal("claude", true, false), None, "claude: always guarded, --web mapped");
+        let why = unwired.expect("cursor without its hooks is refused");
+        assert!(why.contains("cdamux-hooks wire cursor") && why.contains("worker-boundary-non-claude"), "{why}");
+        assert_eq!(wired, None, "cursor with the status hook wired is guarded");
+        assert!(cursor_web.unwrap().contains("worker-web-non-claude"));
+        for client in ["opencode", "codex", "agy"] {
+            let why = worker_boundary_refusal(client, false, false).expect(client);
+            assert!(why.contains("--unguarded") && why.contains("unguarded = true"), "{why}");
+            assert_eq!(worker_boundary_refusal(client, false, true), None, "{client} opt-in");
+            assert!(worker_boundary_refusal(client, true, true).is_some(), "{client}: --web is refused even unguarded");
+        }
+        assert!(cursor_hooks_guard(hooks));
+        assert!(!cursor_hooks_guard(r#"{"hooks":{"beforeShellExecution":[{"command":"x/cdamux/hooks/status.js"}]}}"#));
+        assert!(!cursor_hooks_guard("not json"));
     }
 
     #[test]
@@ -1370,6 +1523,7 @@ mod tests {
             min_free_gib: 0,
             launch: None,
             web: false,
+            unguarded: false,
         });
         std::env::remove_var("TMUX_TMPDIR");
         std::env::remove_var("CDAMUX_HOME");
@@ -1407,6 +1561,7 @@ mod tests {
             min_free_gib: 0,
             launch: None,
             web: false,
+            unguarded: false,
         });
         std::env::remove_var("TMUX_TMPDIR");
         std::env::remove_var("CDAMUX_HOME");

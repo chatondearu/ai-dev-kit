@@ -550,8 +550,10 @@ pub struct AgentsConfig {
     pub antigravity: Option<AgentEntry>,
 }
 
+/// Claude: the only client whose workers get the full ADR-019 boundary, so a spawn that
+/// names no agent never lands on an unguarded one (amendment 2026-12-07).
 fn default_agent() -> String {
-    "cursor".to_string()
+    "claude".to_string()
 }
 
 impl Default for AgentsConfig {
@@ -580,6 +582,11 @@ pub struct AgentEntry {
     /// and restore still resolve it (ADR-022). Written only when `false`.
     #[serde(default = "enabled_default", skip_serializing_if = "is_enabled_default")]
     pub enabled: bool,
+    /// `true` lets workers of this kind run without the ADR-019 boundary when cdamux has
+    /// none for it (same as `worker spawn --unguarded`; amendment 2026-12-07). Written only
+    /// when `true`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unguarded: bool,
 }
 
 fn enabled_default() -> bool {
@@ -953,6 +960,19 @@ editor = "nvim"
     }
 
     #[test]
+    fn default_agent_is_claude_and_config_overrides_it() {
+        let cfg: Config = toml::from_str("schema_version = 1\n").unwrap();
+        assert_eq!(cfg.agents.default, "claude");
+        assert_eq!(AgentsConfig::default().default, "claude");
+        let raw = "schema_version = 1\n[agents]\ndefault = \"cursor\"\n[agents.opencode]\nunguarded = true\n";
+        let cfg: Config = toml::from_str(raw).unwrap();
+        assert_eq!(cfg.agents.default, "cursor");
+        assert!(cfg.agents.opencode.as_ref().is_some_and(|e| e.unguarded && e.enabled));
+        let entry = AgentEntry { command: "x".into(), resume: None, enabled: true, unguarded: false };
+        assert!(!toml::to_string(&entry).unwrap().contains("unguarded"), "written only when true");
+    }
+
+    #[test]
     fn config_parses_state_retention_default_fourteen() {
         let cfg: Config = toml::from_str("schema_version = 1\n").unwrap();
         assert_eq!(cfg.state.retention_days, 14);
@@ -1071,7 +1091,7 @@ preview_max_lines = 200
     #[test]
     fn save_adds_a_new_table_next_to_its_parent() {
         let out = save_then_read(COMMENTED, |c| {
-            c.agents.claude = Some(AgentEntry { command: String::new(), resume: None, enabled: true });
+            c.agents.claude = Some(AgentEntry { command: String::new(), resume: None, enabled: true, unguarded: false });
             c.projects.max_depth = 3;
         });
         // A table the file lacks gets only the changed key, not every default.

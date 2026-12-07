@@ -439,6 +439,7 @@ mod tests {
                 command: "claude".into(),
                 resume: None,
                 enabled: true,
+                unguarded: false,
             }),
             cursor: None,
             opencode: None,

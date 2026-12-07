@@ -299,7 +299,7 @@ until a turn end) and answers a worker's ask with `cdamux msg answer`: see
 
 Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
 
-- `cdamux worker spawn <name> [--agent X] [--prompt-file f] [--here] [--repo <path|project>] [--web] [--tier T | --model ID]`
+- `cdamux worker spawn <name> [--agent X] [--prompt-file f] [--here] [--repo <path|project>] [--web] [--unguarded] [--tier T | --model ID]`
   — tmux host with `role=worker`, `parent` = caller id, `run` = caller's long-lived run
   (minted if missing). Default: new git worktree `<root>/<run>/<name>` + branch
   `worker/<run>/<name>`, with `<root>` = `[worktrees].root` or `$CDAMUX_HOME/worktrees`
@@ -319,7 +319,11 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   `--prompt-file` content is appended. opencode's first message uses
   `--prompt`; other clients get a pane paste after launch. `--web` (Claude only) adds
   `WebSearch` and `WebFetch` to the worker's rendered `allow`, records `web: true` on the
-  agent (restore keeps it) and prints `web=on` (ADR-019 amendment 2026-12-07).
+  agent (restore keeps it) and prints `web=on` (ADR-019 amendment 2026-12-07); refused for
+  other clients. A client with no ADR-019 boundary (opencode, codex, antigravity; cursor
+  without `cdamux-hooks wire cursor`) is refused before any side effect unless
+  `--unguarded` or `[agents.<id>] unguarded = true`; the opt-in is recorded as
+  `unguarded: true` (restore keeps it). Matrix: `docs/client-parity.md`.
   `--tier small|medium|large` appends the client's flags from the kit tier table
   (`skills/core/cda-dev/config/tiers.tsv`, embedded as `cdamux/config/tiers.tsv`;
   `ORCH_TIERS_FILE` replaces it, as for orch.sh); `--model <id>` is the escape hatch

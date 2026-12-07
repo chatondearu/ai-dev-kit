@@ -200,6 +200,10 @@ pub fn emit_lifecycle(event: &str, agent: &str, record: Option<&Value>) {
             item[key] = json!(v);
         }
     }
+    // A worker spawned without the ADR-019 boundary shows in the journal.
+    if record.and_then(|r| r.get("unguarded")).and_then(Value::as_bool) == Some(true) {
+        item["unguarded"] = json!(true);
+    }
     emit(item);
 }
 

@@ -136,7 +136,7 @@ decisions; for humans and `jq`, not for clients.
 | `answer` | `answered` / `relay_failed` (`id, ask, worker`) | `cdamux msg answer` |
 | `msg` | `woken` / `scheduled` / `turn-end` / `inbox` (`id, kind, from`; `agent` = recipient) | `cdamux msg send` |
 | `reply` | `reply` / `tool_only` / `duplicate` / `unwritten` (`turn_id`) | `cdamux events reply` (turn end) |
-| `hook` | `stop_handover` (`ids`), `stop_block_cap` / `handover_ack_failed` / `handover_held` (`unread`; held = only `done` / `report` lines not due yet, wake policy), `prompt_handover` (`event, ids`), `digest` (`event`), `followup_digest`, `reply_retried_without_transcript`, `reply_failed` (`exit, timeout?`), `drain_failed` (`timeout`) | `hooks/status.js` / `ledger.js` |
+| `hook` | `stop_handover` (`ids`), `stop_block_cap` / `handover_ack_failed` / `handover_held` (`unread`, `turn_kind?`; held = only `done` / `report` lines not due yet, wake policy, or any `done` / `report` after a `human` / `say` turn, ADR-023), `prompt_handover` (`event, ids`), `digest` (`event`, `turn_kind?`), `followup_digest`, `reply_retried_without_transcript`, `reply_failed` (`exit, timeout?`), `drain_failed` (`timeout`) | `hooks/status.js` / `ledger.js` |
 
 ```bash
 jq -c 'select(.agent=="a-xxxxx")' "$CDAMUX_HOME/logs/hooks.log" | tail

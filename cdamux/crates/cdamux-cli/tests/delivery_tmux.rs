@@ -222,7 +222,7 @@ fn wake_line_only_never_mid_turn_draft_kept_and_submitted() {
     wait_until("relay wake line", 15, || lab.log(w).contains("📨 1 message"));
     assert_eq!(lab.log(w).trim(), "📨 1 message", "only the wake line is typed");
     // The submitted wake line fires UserPromptSubmit: the body is injected and acked.
-    let ctx = lab.hook(w, r#"{"hook_event_name":"UserPromptSubmit"}"#);
+    let ctx = lab.hook(w, r#"{"hook_event_name":"UserPromptSubmit","prompt":"📨 1 message"}"#);
     assert!(ctx.contains("use postgres"), "body not injected: {ctx}");
     assert_eq!(lab.unread(w), 0);
 
@@ -337,7 +337,7 @@ fn wake_line_only_never_mid_turn_draft_kept_and_submitted() {
     assert_eq!(lab.send("a-dpeer", w, "done", "batch finished"), "scheduled");
     assert_eq!(lab.log(w), "", "a done woke the pane inside its window");
     wait_until("coalesced wake line", 20, || lab.log(w).contains("📨 2 messages"));
-    let ctx = lab.hook(w, r#"{"hook_event_name":"UserPromptSubmit"}"#);
+    let ctx = lab.hook(w, r#"{"hook_event_name":"UserPromptSubmit","prompt":"📨 2 messages"}"#);
     assert!(ctx.contains("fyi") && ctx.contains("batch finished"), "{ctx}");
     // Mid-turn: the turn end holds a report that is not due (no Stop block, the turn ends);
     // an ask-class message then wakes the pane at once and the report rides it.
@@ -390,7 +390,7 @@ fn presence_holds_the_wake_while_a_client_types() {
     assert!(waited >= Duration::from_secs(PRESENCE - 1), "woke {waited:?} after the last key");
     assert!(waited <= Duration::from_secs(PRESENCE + QUIET + 2), "woke {waited:?} after the last key");
     assert!(lab.log(w).trim().ends_with("📨 1 message"), "body typed: {}", lab.log(w));
-    lab.hook(w, r#"{"hook_event_name":"UserPromptSubmit"}"#);
+    lab.hook(w, r#"{"hook_event_name":"UserPromptSubmit","prompt":"📨 1 message"}"#);
     lab.hook(w, r#"{"hook_event_name":"Stop"}"#);
     assert_eq!(lab.unread(w), 0);
 
@@ -431,7 +431,8 @@ fn presence_held_say_is_pasted_after_the_hold() {
 
     // Queued mid-turn; the turn ends while the human types (a turn shorter than the hold):
     // the Stop hook's drain is held, its retry pastes the prompt once the keys stop.
-    assert_eq!(lab.record(o)["status"], "working", "a paste marks the orchestrator working");
+    // The paste is logged before the drain process marks the record: wait for the write.
+    wait_until("a paste marks the orchestrator working", 10, || lab.record(o)["status"] == "working");
     assert!(lab.say(o, "bob", "after-turn").ends_with("queued"));
     lab.keystroke("viewer");
     lab.hook(o, r#"{"hook_event_name":"Stop"}"#);

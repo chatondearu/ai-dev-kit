@@ -2,7 +2,8 @@
 
 - **Status**: accepted (owner decision 2026-12-07, card
   [[../board/orch-v2-decision|orch-v2-decision]] lines 1–6, all first options);
-  rule 1 implemented 2026-12-07 (card [[../board/orch-presence-wake|orch-presence-wake]])
+  rule 1 implemented 2026-12-07 (card [[../board/orch-presence-wake|orch-presence-wake]]);
+  rules 2–3 implemented 2026-12-07 (card [[../board/orch-human-turn-digest|orch-human-turn-digest]])
 - **Date**: 2026-12-07
 - **Cards**: [[../board/orch-presence-wake|orch-presence-wake]] (rule 1),
   [[../board/orch-human-turn-digest|orch-human-turn-digest]] (rules 2–3),
@@ -81,7 +82,7 @@ projection (ADR-021), the worker boundary (ADR-019).
 
 Documented elsewhere (study § 6.3 has sources and root causes); each rule above
 ships with the test that proves its guard. Issue numbers are
-`anthropics/claude-code`.
+`anthropics/claude-code`, except ai-dev-kit #402 (this repo).
 
 | # | Failure elsewhere | Rule | Guard | Acceptance |
 | - | ----------------- | ---- | ----- | ---------- |
@@ -89,7 +90,7 @@ ships with the test that proves its guard. Issue numbers are
 | F2 | Delivery only at turn boundaries: 5–62 min delays, final report "never arrives" (#76500, #86090) | 1, 2 | The hold pauses only the typed wake; the next human prompt names due asks; the 15 min reminder still fires | `delivery_tmux`: keystrokes stop → wake within `wake_presence_secs` + quiet; a due ask is in the digest line of the next human prompt |
 | F3 | One notification injected twice; 34 of 39 user messages were notifications (#76021) | 2, 3 | Digest = counts and ids, never bodies; bodies ride one wake | `hooks/test.sh`: digest then wake → each body once, cursor advanced once |
 | F4 | Lead re-spawns teammates it believes missing: 10–151 duplicates after compaction (#55586); idle vs dead indistinguishable (#29271) | 4 | Membership is read from `agents/*.json` through `digest`, never from the conversation | Golden fixture with live, dormant, reaped workers → first two listed with age; skill: spawn only after `digest` |
-| F5 | Typed Enter submits a draft or accepts a dialog default (#402; practitioner write-ups) | 1 | `client_activity` presence on top of `turn` (ADR-018) and the ADR-019 dialog rule | `delivery_tmux` with a fake attached client → no paste until 30 s after the last key; no client → today's rule |
+| F5 | Typed Enter submits a draft or accepts a dialog default (ai-dev-kit #402; practitioner write-ups) | 1 | `client_activity` presence on top of `turn` (ADR-018) and the ADR-019 dialog rule | `delivery_tmux` with a fake attached client → no paste until 30 s after the last key; no client → today's rule |
 | F6 | Stop hook blocks on a condition that never resolves (Claude Code hooks docs, `stop_hook_active`, 8-cap) | 3 | `MAX_STOP_BLOCKS = 3`; `handover_held` when nothing due | `hooks/test.sh`: human turn with only held `done` / `report` → turn ends, `handover_held` logged; wake turn unchanged |
 | F7 | Notification fatigue: alerts "second-guess[ed], skim[med], or even ignore[d]" (SRE), 49–96 % overrides (JAMIA); silence breeds anxiety (Pielot 2017) | 2, 3 | Urgent lane stays immediate (`ask` / `error`); the rest is one line | Digest format test; rules 2–3 never hold `ask` / `error` |
 | F10 | Cost runaway: "about 15× more tokens" (Anthropic), one Cursor session $600 | 2, 4 | Fewer bytes per human turn; one ≤ 1 KB read | Size cap test on `digest`; digest ≤ 1 line on a human prompt |
@@ -103,7 +104,7 @@ worker stuck detector (F9).
 | Alternative | Why rejected |
 | ----------- | ------------ |
 | v2: board / blackboard as the coordination medium, reconcile loop in cdamuxd, orchestrator pulls on a timer | A pull with nothing new is a billed turn on the whole conversation; edge-triggered wakes are strictly cheaper. Needs a daemon (ADR-004 keeps it optional) and a rewrite of ADR-011 §4 / ADR-018 / hooks / orch.sh / Neomind feed. Standing preference 2026-11-13: no transport redesign |
-| Detect a draft in the pane capture | Claude Code ghost text reads as typed text (#402); `client_activity` sees keystrokes, not pixels |
+| Detect a draft in the pane capture | Claude Code ghost text reads as typed text (ai-dev-kit #402); `client_activity` sees keystrokes, not pixels |
 | Never type into the orchestrator pane (hooks only) | An idle orchestrator sleeps until the human writes (rejected in ADR-011 §4) |
 | Inject bodies on every human prompt (status quo) | The owner's reply is a digest of their question plus worker traffic; they cannot ask a quick question without triggering an ack turn |
 | A per-orchestrator markdown work board written by the orchestrator | Two writers on one card, git churn per status change; the `orch:<id>` scope of the projection already gives that view |

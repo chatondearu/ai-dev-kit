@@ -266,9 +266,16 @@ kept; do not resend.
 
 What wakes you (ADR-018, #278): `ask`, `error`, `answer`, `relay` at once;
 `done` after a 5 min window, so a batch arrives as one wake; `report` never on
-its own — it rides the next wake or the maintainer's next prompt (30 min
-ceiling). Cursor reads bodies with `cdamux msg read --ack`; hook injection of
-`additional_context` is not used for the inbox (refused by the maintainer).
+its own — it rides the next wake (30 min ceiling). Cursor reads bodies with
+`cdamux msg read --ack`; hook injection of `additional_context` is not used for
+the inbox (refused by the maintainer).
+
+The maintainer's own prompt (typed, or a `say` paste) never carries bodies
+(ADR-023): you get one line, `inbox: <n> unread — <k> ask (<ids>), <k> error,
+<k> done, <k> report`, nothing acked. Answer the maintainer first. Run
+`cdamux msg read --ack` only when their request needs those lines; else they
+ride the next wake. At the end of that turn only an unread `ask` / `error` (or
+`answer` / `relay`) is handed over; `done` / `report` wait for the wake.
 
 ## Events
 

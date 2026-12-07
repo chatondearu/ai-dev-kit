@@ -245,13 +245,14 @@ function kickTick(env) {
 /// into, ADR-018). `--sticky` re-checks stickiness under the record lock (it drops only
 /// `status`, so `turn` still lands); an older binary without it exits 2 and gets the
 /// plain append. 2.5 s budget (hooks get 5 s): a dropped `turn` write leaves a stale
-/// value. Fail-open.
-function setAgentState(env, status, turn) {
+/// value. `extra`: other non-sticky keys of the same write (`turn_kind`). Fail-open.
+function setAgentState(env, status, turn, extra = null) {
   const id = resolveAgentId(env);
   if (!id) return;
   const patch = {};
   if (status && stickyOk(readAgentStatus(env, id), status)) patch.status = status;
   if (turn) patch.turn = turn;
+  Object.assign(patch, extra);
   if (!Object.keys(patch).length) return;
   kickTick(env);
   const args = ['state', 'append', 'agents', id, JSON.stringify(patch)];
@@ -384,6 +385,31 @@ function formatMessages(msgs) {
   return lines.join('\n');
 }
 
+/// What started a turn (ADR-023 rules 2–3), from the submitted prompt: `wake` for the
+/// fixed wake line (`msg.rs` `wake_text`), `say` for a `cdamux say` paste (`[label] text`,
+/// the label has no brackets), else `human`. A draft the wake line was appended to is a wake:
+/// the waker that typed it has exited, so its lines must ride this turn.
+function turnKind(prompt) {
+  const p = String(prompt || '').trim();
+  if (/📨 \d+ messages?( — cdamux msg read --ack)?$/.test(p)) return 'wake';
+  if (/^\[[^\[\]\n]+\] /.test(p)) return 'say';
+  return 'human';
+}
+
+const DIGEST_MAX_IDS = 5;
+
+/// One digest line for a human / `say` prompt (ADR-023 rule 2): counts by kind and the ask
+/// ids, never a body. Empty when nothing unread. Kinds outside the four count in `n` only.
+function digestLine(msgs) {
+  if (!msgs.length) return '';
+  const of = (kind) => msgs.filter((m) => m.kind === kind);
+  const asks = of('ask').map((m) => String(m.id || '?'));
+  const shown = asks.slice(0, DIGEST_MAX_IDS).join(' ') + (asks.length > DIGEST_MAX_IDS ? ' …' : '');
+  const ask = asks.length ? `${asks.length} ask (${shown})` : '0 ask';
+  return `inbox: ${msgs.length} unread — ${ask}, ${of('error').length} error, `
+    + `${of('done').length} done, ${of('report').length} report`;
+}
+
 /// One-line-ish digest for turn-end / prompt-submit hooks. Empty when nothing unread.
 function unreadDigest(env) {
   const id = resolveAgentId(env);
@@ -417,6 +443,8 @@ module.exports = {
   setAgentStatus,
   readUnreadMessages,
   takeUnread,
+  turnKind,
+  digestLine,
   unreadDigest,
   stateDir,
 };

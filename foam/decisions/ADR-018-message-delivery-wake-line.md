@@ -6,7 +6,8 @@
 - **Amends**: [[ADR-011-cdamux-unified-state-model|ADR-011]] §4 (delivery)
 - **Amended by**: [[ADR-023-owner-presence-aware-delivery|ADR-023]] (accepted
   2026-12-07): §4 quiet window gains a presence hold; "a prompt always takes
-  the whole unread inbox" becomes a digest line on human prompts
+  the whole unread inbox" becomes a digest line on human prompts (rules 2–3
+  implemented 2026-12-07, card [[../board/orch-human-turn-digest|orch-human-turn-digest]])
 
 ## Context
 
@@ -126,8 +127,11 @@ needed an answer.
   hands nothing over: the status hook asks `cdamux msg due` and lets the turn end
   (`handover_held` in the hook log). Without this a held `report` would restart the
   turn at every `Stop`. A hook that cannot ask (older binary) hands over as before.
-- A prompt always takes the whole unread inbox, due or not: the wake line, or the
-  human's own prompt.
+- ~~A prompt always takes the whole unread inbox, due or not: the wake line, or the
+  human's own prompt.~~ **Amended by [[ADR-023-owner-presence-aware-delivery|ADR-023]]
+  rules 2–3 (2026-12-07, Claude clients):** only the wake line takes the inbox; a human
+  or `say` prompt gets one unacked digest line, and its turn end hands over only urgent
+  lines (`done` / `report` wait for the wake).
 - The 15 min blocked reminder (ADR-011) is now an `error`, not a `report`: it must wake.
   The worker's sticky `blocked` is kept.
 - orch.sh heartbeats (ADR-020) stay `report`s: they are liveness for whoever looks, no

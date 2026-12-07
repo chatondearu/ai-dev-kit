@@ -194,9 +194,10 @@ it, any typed paste — the wake line, an immediate `cdamux say`, the turn-end `
 — is held while a tmux client attached to the host session had a keystroke in the last
 30 s (`[orchestrator].wake_presence_secs`, `CDAMUX_WAKE_PRESENCE_SECS`, `0` = off). The
 signal is the newest `client_activity` of `tmux list-clients -t <session>`. The waker
-retries after the rest of that window (`wake_plan` → `After(presence)`, logged
-`presence_held` once per process and hold), so the line comes at most presence + quiet
-after the last key. A held `say` is queued, and a held drain leaves it queued; both start
+retries after the rest of that window (`wake_plan` → `After(presence)`; a waker logs
+`presence_held` once per hold, not per poll), so the line comes at most presence + quiet
+after the last key. A held turn-end drain logs its own `presence_held` (src `say`) each
+time it is held; its background retry logs none. A held `say` is queued, and a held drain leaves it queued; both start
 a detached `cdamux msg drain --retry <id>` (one per orchestrator, 6 h cap) that sleeps
 out the hold and pastes the oldest prompt once the orchestrator is at rest. No later turn
 end is needed: the human's turn may end inside the hold, or their draft may never be
@@ -215,8 +216,18 @@ depends on its kind:
 `0` makes a kind immediate. The window runs from each message's `ts`; the inbox is due as
 soon as one unread line is. While nothing is due the waker waits (`scheduled`), a turn end
 hands nothing over (the status hook asks `cdamux msg due`, which prints the seconds left,
-`0` = due, and logs `handover_held`), and the turn ends. A prompt (the wake line or the
-human's own) always takes the whole inbox, due or not. Cursor's undocumented
+`0` = due, and logs `handover_held`), and the turn ends. The wake line's prompt takes the
+whole inbox, due or not.
+
+**Human turns stay human** (ADR-023 rules 2–3, Claude only). The status hook records
+`turn_kind` on the agent record at prompt submit: `wake` for the wake line, `say` for a
+`[<label>] text` paste, else `human`. A `human` / `say` prompt gets one digest line instead
+of the bodies — `inbox: <n> unread — <k> ask (<ids>), <k> error, <k> done, <k> report` —
+and acks nothing (`digest` in the hook log). Its turn end hands the inbox over only when
+an urgent line (any kind but `done` / `report`) is unread; then the whole inbox rides, one
+cursor. Only `done` / `report`, due or not: nothing handed over, `handover_held` logged
+with `turn_kind`, the turn ends and the waker delivers them. A `wake` turn keeps the rules
+above (3 Stop blocks at most). Other clients keep the unacked digest. Cursor's undocumented
 `additional_context` on `beforeSubmitPrompt` is deliberately **not** used for inbox
 bodies: the wake line plus `cdamux msg read --ack` stays the only path (ADR-018).
 

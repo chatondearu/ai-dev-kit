@@ -20,7 +20,7 @@ digest` · **6.1** two backlog cards. ADR-023 accepted. Cards:
 The owner decides whether the orchestration system (cdamux core, `orch.sh`,
 msg / wake) gets a v2 redesign (shared board, orchestrator pulls) or targeted
 fixes to v1. Study: [[../research/orchestration-v2|foam/research/orchestration-v2]].
-ADR draft: [[../decisions/ADR-023-owner-presence-aware-delivery|ADR-023]] (proposed).
+Decision: [[../decisions/ADR-023-owner-presence-aware-delivery|ADR-023]] (accepted 2026-12-07).
 
 ## Decision to take (pick one number per line)
 

@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): worker stuck detector — repeated tool calls or unchanged pane tail → one error to the parent (decision 6b)"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-07
 blocked_by: [orch-presence-wake, orch-human-turn-digest, orch-cdamux-digest]
@@ -23,13 +23,16 @@ thresholds configurable after a false positive on an instructed 5 min poll.
 Owner GO 2026-12-07, card [[orch-v2-decision]] line 6.1. Study:
 [[../research/orchestration-v2|orchestration-v2]] § 6.3 F9. Size S.
 
+PR: [#497](https://github.com/chatondearu/ai-dev-kit/pull/497)
+
 ## Acceptance
 
-- [ ] Unit test: hook log with N identical consecutive tool calls → one `error`
+- [x] Unit test: hook log with N identical consecutive tool calls → one `error`
       line to the parent, none on the next tick while the episode continues
-- [ ] Unit test: pane tail unchanged for M minutes with `turn: running` → one
+- [x] Unit test: pane tail unchanged for M minutes with `turn: running` → one
       `error`; a changing tail resets the clock
-- [ ] Thresholds read from config and env; a value of `0` disables the rule
-- [ ] `cdamux/docs/architecture.md` lists the rule next to the 15 min reminder
+- [x] Thresholds read from config and env; a value of `0` disables the rule
+- [x] `cdamux/docs/architecture.md` lists the rule next to the 15 min reminder
       (ADR-011) and the ADR-020 watchdog
-- [ ] `bash scripts/verify.sh` green
+- [ ] `bash scripts/verify.sh` green (cargo and hook tests green; 4 pre-existing
+      `cda-dev` test failures on macOS `chmod --`, outside this card, listed in #497)

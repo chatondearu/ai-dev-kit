@@ -5,7 +5,9 @@
 # activation.
 #
 # Usage: cdamux-hooks wire|unwire [claude] [cursor] [opencode] [codex] [antigravity] [grok]
-#   No target = every tool whose config dir exists.
+#   No target = every tool whose config dir exists. Grok Build creates ${GROK_HOME:-~/.grok}
+#   on its first run: until then an auto wire skips it (run `grok` once, then wire again,
+#   or name the `grok` target, which creates the dir).
 # Config dirs: ${CLAUDE_CONFIG_DIR:-~/.claude}, ${CURSOR_HOME:-~/.cursor},
 #   ${XDG_CONFIG_HOME:-~/.config}/opencode, ${CODEX_HOME:-~/.codex},
 #   ${GROK_HOME:-~/.grok}/hooks/cdamux.json (a file of its own: Grok Build reads every

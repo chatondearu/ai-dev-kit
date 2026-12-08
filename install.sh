@@ -395,9 +395,11 @@ main() {
 
   # cdamux sub-agent ledger adapters: opt-in with --cdamux-hooks, always removed by --uninstall
   if [ "$HOOKS" = 1 ]; then
-    for tool in claude cursor opencode antigravity codex; do
-      # codex has no skills target here yet: its config dir alone enables its cdamux hooks.
+    for tool in claude cursor opencode antigravity codex grok; do
+      # codex and grok have no skills target here yet: their config dir alone enables their
+      # cdamux hooks (grok: ~/.grok exists once Grok Build has run).
       if [ "$tool" = codex ]; then [ -d "${CODEX_HOME:-$HOME/.codex}" ] || continue
+      elif [ "$tool" = grok ]; then [ -d "${GROK_HOME:-$HOME/.grok}" ] || continue
       else is_enabled "$tool" || continue; fi
       if [ "$UNINSTALL" = 1 ]; then cdamux_hooks unwire "$tool"
       elif [ "$CDAMUX_HOOKS" = 1 ]; then log "# cdamux hooks → $tool"; cdamux_hooks wire "$tool"; fi

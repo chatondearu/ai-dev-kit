@@ -433,6 +433,29 @@ enum WorkerCommands {
         #[arg(long, default_value_t = 40)]
         lines: i32,
     },
+    /// From a worker ($CDAMUX_AGENT_ID): send its own branch `worker/<run>/<name>` to origin
+    /// with a hardened git (no repo hooks / filters, local config allowlist, no nested repo;
+    /// ADR-019 amendment 2026-12-08). For workers whose git stays in a sandbox (Codex).
+    Push {
+        /// Leased force push of the own branch (after a rebase).
+        #[arg(long)]
+        force_with_lease: bool,
+    },
+    /// From a worker: fetch origin's default branch into `origin/<default>` (hardened, as push).
+    Fetch,
+    /// From a worker: open the PR of its own branch (`gh pr create --head <own>`), the body
+    /// read by cdamux from a regular file of the worktree.
+    PrCreate {
+        #[arg(long)]
+        title: String,
+        #[arg(long)]
+        body_file: PathBuf,
+        /// Base branch; default the repo default branch.
+        #[arg(long)]
+        base: Option<String>,
+        #[arg(long)]
+        draft: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -826,6 +849,13 @@ fn main() -> ExitCode {
             WorkerCommands::Kill { name, subtree, orchestrator } => {
                 cmd_worker_kill(&name, subtree, orchestrator)
             }
+            WorkerCommands::Push { force_with_lease } => {
+                cmd_worker_git(|r| cdamux_core::worker_git::worker_push(r, force_with_lease))
+            }
+            WorkerCommands::Fetch => cmd_worker_git(cdamux_core::worker_git::worker_fetch),
+            WorkerCommands::PrCreate { title, body_file, base, draft } => cmd_worker_git(|r| {
+                cdamux_core::worker_git::worker_pr_create(r, &title, &body_file, base.as_deref(), draft)
+            }),
         },
         Some(Commands::Orch { command }) => match command {
             OrchCommands::New {
@@ -1347,6 +1377,27 @@ fn cmd_worker_kill(name: &str, subtree: bool, orchestrator: bool) -> ExitCode {
         }
         Err(e) => {
             eprintln!("worker kill: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// `worker push|fetch|pr-create`: run `op` on the calling worker's own repo
+/// (`$CDAMUX_AGENT_ID`). Exit 1 on a refusal or a git / gh failure.
+fn cmd_worker_git(
+    op: impl FnOnce(&cdamux_core::worker_git::WorkerRepo) -> Result<String, String>,
+) -> ExitCode {
+    let id = match resolve_caller_agent_id("worker") {
+        Ok(id) => id,
+        Err(c) => return c,
+    };
+    match cdamux_core::worker_git::resolve_worker_repo(&id).and_then(|r| op(&r)) {
+        Ok(out) => {
+            print!("{out}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("worker: {e}");
             ExitCode::from(1)
         }
     }

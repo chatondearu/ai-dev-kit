@@ -377,9 +377,9 @@ const WORKER_CODEX_GUARD: &str =
 pub const CODEX_WORKER_RULES: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/worker-codex.rules"));
 
-/// Environment of a Codex worker's commands: git and gh run outside the sandbox, and an
-/// editor or pager they open (vim, less) could be driven through `write_stdin`, which has
-/// no hook, into a shell escape. Set on the launch command and in `shell_environment_policy`.
+/// Environment of a Codex worker's commands: no editor or pager for a non-interactive agent
+/// to get stuck in (or to drive through `write_stdin`, which has no hook). Set on the launch
+/// command and in `shell_environment_policy`.
 pub const CODEX_WORKER_ENV: [(&str, &str); 10] = [
     ("GIT_EDITOR", "false"),
     ("GIT_SEQUENCE_EDITOR", "false"),
@@ -422,16 +422,66 @@ pub fn codex_version_refusal(command: &str) -> Option<String> {
     })
 }
 
+/// Sandbox filesystem entries that let a linked worktree's git run inside the Codex sandbox
+/// (git never runs outside it; network goes through `cdamux worker push|fetch|pr-create`):
+/// write on the resolved gitdir (spelled as its `.git` pointer says: Codex lifts its `.git`
+/// protection only for that exact path), on the shared objects, and on the own branch's ref,
+/// ref lock and reflog only; read-only on what would redirect git's config or objects
+/// (`commondir`, `gitdir`, `config.worktree`, `objects/info`). Creates the own branch's ref
+/// and log dirs. Empty when `worktree` is no linked worktree or `branch` no `worker/<run>/<name>`.
+pub fn codex_git_entries(worktree: &Path, branch: &str) -> Vec<(String, &'static str)> {
+    let Some(pointer) = fs::read_to_string(worktree.join(".git")).ok() else {
+        return Vec::new();
+    };
+    let Some(gitdir) = pointer.trim().strip_prefix("gitdir: ").map(|g| worktree.join(g)) else {
+        return Vec::new();
+    };
+    let common = fs::read_to_string(gitdir.join("commondir")).ok().map(|c| gitdir.join(c.trim()));
+    let (Some(common), Some((parent, _))) = (common.and_then(|c| c.canonicalize().ok()), branch.rsplit_once('/')) else {
+        return Vec::new();
+    };
+    let seg_ok = |s: &str| !s.is_empty() && !s.starts_with('.') && s.chars().all(|c| c.is_ascii_alphanumeric() || "_@+-".contains(c));
+    if !branch.starts_with("worker/") || branch.split('/').count() != 3 || !branch.split('/').all(seg_ok) {
+        return Vec::new();
+    }
+    let _ = fs::create_dir_all(common.join("refs/heads").join(parent));
+    let _ = fs::create_dir_all(common.join("logs/refs/heads").join(parent));
+    let s = |p: PathBuf| p.to_string_lossy().into_owned();
+    let mut out = vec![(s(gitdir.clone()), "write")];
+    if let Some(real) = gitdir.canonicalize().ok().map(s).filter(|r| *r != out[0].0) {
+        out.push((real, "write"));
+    }
+    out.extend([
+        (s(common.join("objects")), "write"),
+        (s(common.join("refs/heads").join(branch)), "write"),
+        (s(common.join(format!("refs/heads/{branch}.lock"))), "write"),
+        (s(common.join("logs/refs/heads").join(branch)), "write"),
+        (s(gitdir.join("commondir")), "read"),
+        (s(gitdir.join("gitdir")), "read"),
+        (s(gitdir.join("config.worktree")), "read"),
+        (s(common.join("objects/info")), "read"),
+    ]);
+    out
+}
+
 /// `config.toml` of a Codex worker's own CODEX_HOME (ADR-019 amendment 2026-12-08): no
-/// approvals, the `cdamux_worker` permission profile (writes in the workspace and `tmp`
-/// only — the system temp dirs are denied —, the `deny_read` dirs unreadable, network only
+/// approvals, the `cdamux_worker` permission profile (writes in the workspace, `tmp` and the
+/// `git` entries ([`codex_git_entries`]) only — the system temp dirs are denied —, the
+/// `deny_read` dirs unreadable, network only
 /// with `web`), commands get `TMPDIR=<tmp>` and [`CODEX_WORKER_ENV`], web search only with
 /// `web`, hooks on, `projects` untrusted (their `.codex/` config, rules and hooks never
 /// load; the TUI then shows its restricted screen, whose Enter never saves trust), file auth
 /// (the user's `auth.json` is linked in).
-pub fn codex_worker_config(projects: &[String], deny_read: &[String], tmp: &str, web: bool) -> Option<String> {
+pub fn codex_worker_config(
+    projects: &[String],
+    deny_read: &[String],
+    tmp: &str,
+    git: &[(String, &str)],
+    web: bool,
+) -> Option<String> {
     let mut filesystem: serde_json::Map<String, Value> = deny_read.iter().map(|d| (d.clone(), json!("deny"))).collect();
     filesystem.extend([(":tmpdir".into(), json!("deny")), (":slash_tmp".into(), json!("deny")), (tmp.into(), json!("write"))]);
+    filesystem.extend(git.iter().map(|(p, mode)| (p.clone(), json!(mode))));
     let mut env: HashMap<&str, &str> = CODEX_WORKER_ENV.into_iter().collect();
     env.extend([("TMPDIR", tmp), ("TMP", tmp), ("TEMP", tmp)]);
     let trust: serde_json::Map<String, Value> =
@@ -534,7 +584,16 @@ fn with_codex_boundary(command: &str, host: &str, worktree: &Path, web: bool) ->
     // refused by the guard anyway, which runs git / gh only from the worktree).
     let tmp = cdamux_state_dir("codex")?.join(format!("{host}.tmp"));
     crate::paths::create_private_dir(&tmp).ok()?;
-    let config = codex_worker_config(&projects, &deny_read, &tmp.to_string_lossy(), web)?;
+    // The own branch is read once, at spawn (fresh worktree), and kept outside the sandbox:
+    // at restore, HEAD (writable in the sandbox) could name any branch.
+    let own_file = home.join("own-branch");
+    let own = fs::read_to_string(&own_file).ok().map(|s| s.trim().to_string()).unwrap_or_else(|| {
+        let b = current_branch(&wt).filter(|b| b != "HEAD").unwrap_or_default();
+        let _ = crate::state::write_atomic(&own_file, b.as_bytes());
+        b
+    });
+    let git = codex_git_entries(&wt, &own);
+    let config = codex_worker_config(&projects, &deny_read, &tmp.to_string_lossy(), &git, web)?;
     crate::state::write_atomic(&home.join("config.toml"), config.as_bytes()).ok()?;
     let user_hooks = user_home.as_ref().and_then(|h| fs::read_to_string(h.join("hooks.json")).ok());
     crate::state::write_atomic(&home.join("hooks.json"), codex_worker_hooks(&guard_cmd, user_hooks.as_deref()).as_bytes()).ok()?;
@@ -1480,6 +1539,46 @@ mod tests {
             std::fs::read_to_string(home.path().join("codex/c-w/config.toml")).unwrap().parse().unwrap();
         assert_eq!(web_cfg["web_search"].as_str(), Some("live"));
         assert_eq!(web_cfg["permissions"]["cdamux_worker"]["network"]["enabled"].as_bool(), Some(true));
+    }
+
+    #[test]
+    fn codex_git_entries_open_only_the_own_gitdir_objects_and_branch() {
+        let t = tempfile::tempdir().unwrap();
+        let (main, wt) = (t.path().join("main"), t.path().join("wt"));
+        let git = |dir: &Path, args: &[&str]| {
+            let ok = Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main"])
+                .args(args)
+                .current_dir(dir)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        std::fs::create_dir(&main).unwrap();
+        git(&main, &["init", "-q"]);
+        git(&main, &["commit", "-q", "--allow-empty", "-m", "a"]);
+        git(&main, &["worktree", "add", "-q", "-b", "worker/r1/w", wt.to_str().unwrap()]);
+        let e: HashMap<String, &str> = codex_git_entries(&wt, "worker/r1/w").into_iter().collect();
+        let common = main.join(".git").canonicalize().unwrap();
+        let pointer = std::fs::read_to_string(wt.join(".git")).unwrap();
+        let gitdir = wt.join(pointer.trim().strip_prefix("gitdir: ").unwrap());
+        assert_eq!(e.get(&*gitdir.to_string_lossy()), Some(&"write"), "the exact gitdir of the pointer: {e:?}");
+        let at = |p: &str| e.get(&*common.join(p).to_string_lossy()).copied();
+        assert_eq!(at("objects"), Some("write"));
+        assert_eq!((at("refs/heads/worker/r1/w"), at("refs/heads/worker/r1/w.lock")), (Some("write"), Some("write")));
+        assert_eq!(at("logs/refs/heads/worker/r1/w"), Some("write"));
+        assert_eq!(at("objects/info"), Some("read"), "no alternates");
+        for f in ["commondir", "gitdir", "config.worktree"] {
+            assert_eq!(e.get(&*gitdir.join(f).to_string_lossy()), Some(&"read"), "{f}: no config redirect");
+        }
+        assert!(e.keys().all(|k| !k.ends_with("refs/heads") && !k.ends_with("/config")), "no other ref, no repo config: {e:?}");
+        for bad in ["main", "worker/r1", "worker/../x", "worker/r1/.x", "feat/a/b"] {
+            assert!(codex_git_entries(&wt, bad).is_empty(), "{bad}");
+        }
+        assert!(codex_git_entries(&main, "worker/r1/w").is_empty(), "a main checkout gets no git writes");
     }
 
     #[test]

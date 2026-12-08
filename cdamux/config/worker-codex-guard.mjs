@@ -4,17 +4,17 @@
 //   node worker-codex-guard.mjs <own> <default> <worktree> <kit> <settings.json>
 // with `onFailure: "block"`. Codex runs it before every hooked tool call, also before the
 // exec policy, so it judges the commands `prefix_rule` allows outside the sandbox too.
-// - Every command runs from inside the worktree (the tool's working dir, symlinks
-//   resolved). git writes and gh leave the sandbox (worker-codex.rules), so they run only
-//   from the worktree's own repo (no nested `.git`, no repo the sandbox wrote in a temp
-//   dir), and git writes only as `git -c core.hooksPath=/dev/null -c core.fsmonitor=false
-//   <sub> …` (GIT_SAFE): no repo hook or fsmonitor program runs outside the sandbox.
+// git and gh never leave the sandbox (worker-codex.rules): network git is `cdamux worker
+// push|fetch|pr-create`, which cdamux runs hardened (worker_git.rs); only those and
+// `cdamux msg` run outside the sandbox.
+// - Every command runs from inside the worktree (the tool's working dir, symlinks resolved).
 // - Bash: a literal line only (no $, redirect, heredoc: worker-push-guard.mjs
-//   literalCommands); each simple command (GIT_SAFE stripped) goes through the push guard
-//   (same rules as the Claude hook), then the Claude worker allowlist of <settings.json>
-//   (`Bash(…)` allow / deny rules); Claude's built-in readers count as allowed. A word
-//   naming a secret dir (~/.ssh, ~/.gnupg, ~/.aws, ~/.config/gh, ~/.codex, $CODEX_HOME) or
-//   any `.codex` dir is refused, and so are git options that run a program (gitReason).
+//   literalCommands); `git push` and `gh` are refused with the helper to use; each other
+//   simple command goes through the push guard (same rules as the Claude hook), then the
+//   Claude worker allowlist of <settings.json> (`Bash(…)` allow / deny rules); Claude's
+//   built-in readers count as allowed. A word naming a secret dir (~/.ssh, ~/.gnupg,
+//   ~/.aws, ~/.config/gh, ~/.codex, $CODEX_HOME) or any `.codex` dir is refused, and so are
+//   git options that run a program (gitReason; sandboxed anyway, refused as a second layer).
 // - apply_patch (Edit / Write): every file the patch adds, updates, deletes or moves to
 //   resolves inside <worktree>.
 // - Anything else (MCP tools, unknown tools): refused.
@@ -22,7 +22,7 @@
 // through `onFailure: "block"` and the `|| exit 2` of the rendered command.
 import { readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, resolve, sep } from 'node:path';
-import { inRoot, literalCommands, literalSafe, ownRepo, reason } from './worker-push-guard.mjs';
+import { inRoot, literalCommands, literalSafe, reason } from './worker-push-guard.mjs';
 
 const [, , worktree = '', , settingsFile = ''] = process.argv.slice(2);
 
@@ -92,17 +92,15 @@ function gitReason([cmd, sub = '', ...a]) {
   return sub === 'fetch' && from !== undefined && from !== 'origin' ? 'git fetch only from origin' : null;
 }
 
-// The only form in which git runs outside the sandbox (worker-codex.rules `allow`): the
-// repo's hooks (husky) and an fsmonitor program never run there.
-const GIT_SAFE = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false'];
-const GIT_WRITES = new Set(['add', 'commit', 'restore', 'rm', 'mv', 'fetch', 'rebase', 'merge', 'push']);
-// gh subcommands that run repo hooks through git (checkout → post-checkout).
-const GH_HOOKS = /\bpr checkout\b/;
-
-// `w` with a leading GIT_SAFE removed, and whether it was there.
-function stripSafe(w) {
-  const safe = w[0] === 'git' && GIT_SAFE.every((x, i) => w[i + 1] === x);
-  return [safe ? ['git', ...w.slice(1 + GIT_SAFE.length)] : w, safe];
+// cdamux's network helpers, run by cdamux outside the sandbox on the worker's own branch;
+// cdamux checks their arguments itself.
+const isHelper = (w) => w[0] === 'cdamux' && w[1] === 'worker' && /^(push|fetch|pr-create)$/.test(w[2] ?? '');
+// Network git / gh a Codex worker types, and the helper to use instead.
+function networkReason([cmd, sub]) {
+  if (cmd === 'git' && sub === 'push') return 'git push does not run in a Codex worker: use cdamux worker push [--force-with-lease]';
+  if (cmd === 'git' && (sub === 'fetch' || sub === 'pull')) return `git ${sub} does not run in a Codex worker: use cdamux worker fetch`;
+  if (cmd === 'gh' || cmd?.endsWith('/gh')) return 'gh does not run in a Codex worker: use cdamux worker pr-create --title <t> --body-file <file>';
+  return null;
 }
 
 function bashReason(cmd, cwd) {
@@ -116,22 +114,17 @@ function bashReason(cmd, cwd) {
     return 'worker allowlist unreadable';
   }
   const [allow, denyRules] = [bashRules(rules?.allow), bashRules(rules?.deny)];
-  // The push guard judges the line as typed; with a GIT_SAFE prefix (which it would refuse
-  // as a git global option), each command's plain argv instead (quoting dropped: it only
-  // refuses more).
-  const anySafe = cmds.some((c) => stripSafe(c)[1]);
-  const whole = anySafe ? null : reason(cmd, cwd);
+  const net = cmds.map(networkReason).find(Boolean);
+  if (net) return net;
+  // The push guard judges the line as typed; with a helper (whose name says "push") each
+  // other command's plain argv instead (quoting dropped: it only refuses more).
+  const anyHelper = cmds.some(isHelper);
+  const whole = anyHelper ? null : reason(cmd, cwd);
   if (whole) return whole;
-  for (const raw of cmds) {
-    const [w, safe] = stripSafe(raw);
+  for (const w of cmds) {
+    if (isHelper(w)) continue;
     const line = w.join(' ');
-    if (w[0] === 'git' && GIT_WRITES.has(w[1]) && !safe) {
-      return `git ${w[1]} writes the repo outside the sandbox: run it as git ${GIT_SAFE.join(' ')} ${w[1]} …`;
-    }
-    const unsandboxed = safe || w[0] === 'gh' || w[0].endsWith('/gh');
-    if (unsandboxed && !ownRepo(cwd)) return `${w[0]} runs only from the worktree's own repo (no nested or other repo)`;
-    if (unsandboxed && GH_HOOKS.test(w.slice(1).join(' '))) return 'gh pr checkout runs repo hooks outside the sandbox';
-    const r = anySafe ? reason(line, cwd) : null;
+    const r = anyHelper ? reason(line, cwd) : null;
     if (r) return r;
     if (w.some((x) => secretWord(x, cwd))) return `${line}: secret dirs and .codex are off limits`;
     if (denyRules.some((r) => r.test(line))) return `${line} is denied for workers`;

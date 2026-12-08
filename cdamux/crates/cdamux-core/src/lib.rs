@@ -42,6 +42,7 @@ mod subagent_ledger;
 mod worktree;
 mod worktree_clean;
 mod worker;
+pub mod worker_git;
 mod tiers;
 mod tailnet_api;
 mod tmux;

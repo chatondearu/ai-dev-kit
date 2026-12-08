@@ -1,11 +1,10 @@
-# Exec-policy rules of a cdamux / orch.sh Codex worker (ADR-019 amendment 2026-12-08).
-# `allow` runs a command outside the sandbox: git writes the linked worktree's git dir (the
-# sandbox keeps it read-only), push and gh need the network. git only with the repo's hooks
-# and fsmonitor off. The PreToolUse guard (worker-codex-guard.mjs) judges every one of them
-# first, from the worktree's own repo only. `forbidden` repeats the plainest denies.
-prefix_rule(pattern = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ["add", "commit", "restore", "rm", "mv", "fetch", "rebase", "merge", "push"]], decision = "allow")
-prefix_rule(pattern = ["gh", ["pr", "issue", "repo", "run"]], decision = "allow")
+# Exec-policy rules of a cdamux Codex worker (ADR-019 amendment 2026-12-08).
+# git and gh never run outside the sandbox: the worker's git writes its own gitdir inside
+# the sandbox (profile entries), and network git goes through cdamux helpers that cdamux
+# runs with a hardened git on the own branch. `allow` = outside the sandbox: only cdamux's
+# own commands, judged first by the PreToolUse guard (worker-codex-guard.mjs).
 prefix_rule(pattern = ["cdamux", "msg"], decision = "allow")
-prefix_rule(pattern = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "push", ["-f", "--force", "--mirror", "--all", "--delete", "-d"]], decision = "forbidden")
-prefix_rule(pattern = ["gh", "pr", ["merge", "checkout"]], decision = "forbidden")
-prefix_rule(pattern = [["sudo", "brew", "nix-env", "darwin-rebuild", "nixos-rebuild"]], decision = "forbidden")
+prefix_rule(pattern = ["cdamux", "worker", ["push", "fetch", "pr-create"]], decision = "allow")
+# Even sandboxed (with --web the sandbox has network): no push, no gh.
+prefix_rule(pattern = ["git", "push"], decision = "forbidden")
+prefix_rule(pattern = [["gh", "sudo", "brew", "nix-env", "darwin-rebuild", "nixos-rebuild"]], decision = "forbidden")

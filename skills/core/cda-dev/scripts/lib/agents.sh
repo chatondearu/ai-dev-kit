@@ -194,18 +194,17 @@ _orch_exe_path() {
   printf '%s/%s\n' "$(cd "$(dirname "$p")" && pwd -P)" "$(basename "$p")"
 }
 
-# ADR-019 amendments 2026-12-07 / 2026-12-08, fail closed: only claude and codex run with a
-# rendered boundary (claude: allowlist + push guard; codex: own CODEX_HOME, see
-# orch_codex_home). Agent command $1 counts as one of them only when its executable is the
-# `claude` / `codex` found on PATH (bare, or a path to that same file); any other CLI
-# (cursor, opencode, agy, a custom command or another binary of that name) runs only with
-# ORCH_UNGUARDED=1, said loudly on stderr (the worker log).
+# ADR-019 amendment 2026-12-07, fail closed: only claude runs with a rendered boundary
+# (allowlist + push guard). Agent command $1 counts as claude only when its executable is
+# the `claude` found on PATH (a bare `claude`, or a path to that same file); any other CLI
+# (cursor, opencode, codex, agy, a custom command or another `claude` binary) runs only
+# with ORCH_UNGUARDED=1, said loudly on stderr (the worker log).
 orch_agent_boundary() {
   local exe="${1%% *}" name want got
   name="$(command -p basename "$exe")"
-  if [ "$name" = claude ] || [ "$name" = codex ]; then
-    want="$(_orch_exe_path "$name")" && got="$(_orch_exe_path "$exe")" && [ "$want" = "$got" ] && return 0
-    name="$exe (not the $name on PATH)"
+  if [ "$name" = claude ]; then
+    want="$(_orch_exe_path claude)" && got="$(_orch_exe_path "$exe")" && [ "$want" = "$got" ] && return 0
+    name="$exe (not the claude on PATH)"
   fi
   if [ "${ORCH_UNGUARDED:-0}" != 1 ]; then
     printf 'orch: no ADR-019 worker boundary for %s (card worker-boundary-non-claude); use ORCH_AGENT=claude, or set ORCH_UNGUARDED=1 to run it without one\n' "$name" >&2
@@ -244,20 +243,6 @@ orch_agent_run() {
     printf 'orch: cannot render worker permission settings (ORCH_REPO, jq, node or %s missing); not running claude\n' \
       "$ORCH_SETTINGS_TEMPLATE" >&2
     return 1
-  fi
-  # Codex runs on its own CODEX_HOME rendered from those settings (ADR-019 amendment 2026-12-08).
-  if [ "$ORCH_AGENT_CLI" = codex ]; then
-    local cx=( $ORCH_AGENT_BIN )
-    if ! orch_codex_version_ok "$("${cx[0]}" --version 2>/dev/null)"; then
-      printf 'orch: codex worker needs codex-cli >= %s (hook onFailure, ADR-019); not running codex\n' \
-        "$ORCH_CODEX_MIN_VERSION" >&2
-      return 1
-    fi
-    if [ -z "$ORCH_AGENT_SETTINGS" ] || ! ORCH_AGENT_SETTINGS="$(orch_codex_home "$wt" "$ORCH_AGENT_SETTINGS")"; then
-      printf 'orch: cannot render the codex worker home (ADR-019); not running codex\n' >&2
-      return 1
-    fi
-    export ORCH_AGENT_SETTINGS
   fi
   aid=""
   if [ -n "${ORCH_WORKER_ID:-}" ] && declare -F orch_cdamux_worker_agent_id >/dev/null; then
@@ -344,75 +329,6 @@ orch_render_settings() {
            else . end)'
 }
 
-# Environment of a Codex worker's commands (cdamux `CODEX_WORKER_ENV`): git and gh run
-# outside the sandbox, and an editor or pager they open could be driven through
-# `write_stdin` (no hook) into a shell escape.
-ORCH_CODEX_ENV="GIT_EDITOR=false GIT_SEQUENCE_EDITOR=false GH_EDITOR=false EDITOR=false VISUAL=false GIT_PAGER=cat GH_PAGER=cat PAGER=cat GIT_TERMINAL_PROMPT=0 GH_PROMPT_DISABLED=1"
-export ORCH_CODEX_ENV
-
-# First Codex release whose hooks honour `onFailure: "block"` (cdamux CODEX_MIN_VERSION):
-# older ones ignore it, and a guard that crashes or times out would let the call run.
-ORCH_CODEX_MIN_VERSION=0.173.0
-# True when $1 (`codex --version`) is `codex-cli X.Y.Z` >= ORCH_CODEX_MIN_VERSION
-# (pre-releases refused).
-orch_codex_version_ok() {
-  local re='^codex-cli ([0-9]+)\.([0-9]+)\.([0-9]+)$' a b c x y z
-  [[ "$1" =~ $re ]] || return 1
-  a=$((10#${BASH_REMATCH[1]})) b=$((10#${BASH_REMATCH[2]})) c=$((10#${BASH_REMATCH[3]}))
-  IFS=. read -r x y z <<<"$ORCH_CODEX_MIN_VERSION"
-  (( a > x || (a == x && (b > y || (b == y && c >= z))) ))
-}
-
-# Codex worker home (ADR-019 amendment 2026-12-08, same rules as cdamux
-# `with_codex_boundary`): render $ORCH_REPO/.orch/run/codex-<worktree>/ (outside the
-# worktree: the sandbox cannot write it) for worktree $1 from the rendered Claude settings
-# $2, whose allowlist and push guard arguments the Codex guard reuses: config.toml (no
-# approvals, permission profile `cdamux_worker` = workspace + <dir>.tmp writes, system temp
-# dirs denied, secret dirs unreadable, no network, no web search, the repo untrusted, the
-# commands' editor / pager / TMPDIR set), hooks.json (the guard first, fail closed,
-# then the user's cdamux hooks), the exec-policy rules, a link to the user's auth.json.
-# Prints the dir; fails when a path cannot go into TOML.
-orch_codex_home() {
-  local wt="$1" sf="$2" dir tdir cmd user="${CODEX_HOME:-$HOME/.codex}" main="" d u='{}'
-  tdir="$(dirname "$ORCH_SETTINGS_TEMPLATE")"
-  dir="$ORCH_REPO/.orch/run/codex-$(command -p basename "$wt")"
-  wt="$(cd "$wt" && pwd -P)" || return 1
-  main="$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && main="$(dirname "$main")"
-  [ "$main" != "$wt" ] || main="" # not a linked worktree: one [projects] table
-  case "$wt$main$HOME$user$dir$sf" in *[\"\\\'$'\n']*) return 1;; esac
-  cp -f -- "$tdir/worker-codex-guard.mjs" "$(dirname "$sf")/worker-codex-guard.mjs" || return 1
-  # The push guard command of the settings, pointed at the Codex guard + the allowlist file.
-  cmd="$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$sf")" || return 1
-  case "$cmd" in *"/worker-push-guard.mjs' "*" || exit 2") ;; *) return 1;; esac
-  cmd="${cmd%%/worker-push-guard.mjs*}/worker-codex-guard.mjs${cmd#*/worker-push-guard.mjs}"
-  cmd="${cmd% || exit 2} '$sf' || exit 2"
-  # The commands' temp dir: the system ones are denied (review of #504).
-  mkdir -p "$dir/rules" "$dir.tmp" && chmod 700 "$dir" "$dir.tmp" || return 1
-  {
-    printf 'approval_policy = "never"\ndefault_permissions = "cdamux_worker"\nweb_search = "disabled"\n'
-    printf 'cli_auth_credentials_store = "file"\n\n[features]\nhooks = true\n\n'
-    printf '[permissions.cdamux_worker]\nextends = ":workspace"\n\n[permissions.cdamux_worker.network]\nenabled = false\n\n'
-    printf '[permissions.cdamux_worker.filesystem]\n":tmpdir" = "deny"\n":slash_tmp" = "deny"\n"%s" = "write"\n' "$dir.tmp"
-    for d in "$HOME/.ssh" "$HOME/.gnupg" "$HOME/.aws" "$HOME/.config/gh" "$HOME/.codex" "$user" "$dir"; do
-      printf '"%s" = "deny"\n' "$d"
-    done | awk '!seen[$0]++'
-    for d in "$wt" ${main:+"$main"}; do printf '\n[projects."%s"]\ntrust_level = "untrusted"\n' "$d"; done
-    printf '\n[shell_environment_policy.set]\n'
-    for d in $ORCH_CODEX_ENV TMPDIR="$dir.tmp" TMP="$dir.tmp" TEMP="$dir.tmp"; do printf '%s = "%s"\n' "${d%%=*}" "${d#*=}"; done
-  } >"$dir/config.toml" || return 1
-  [ -f "$user/hooks.json" ] && u="$(jq -c . "$user/hooks.json" 2>/dev/null)" || u='{}'
-  jq -n --arg g "$cmd" --argjson u "$u" '
-    (($u.hooks // {}) | with_entries(.value |= map(select(any(.hooks[]?; (.command? // "") | contains("/cdamux/hooks/")))))
-      | with_entries(select(.value | length > 0))) as $k
-    | {hooks: ($k + {PreToolUse: ([{hooks: [{type: "command", command: $g, timeout: 30, onFailure: "block"}]}]
-        + ($k.PreToolUse // []))})}' >"$dir/hooks.json" || return 1
-  cp -f -- "$tdir/worker-codex.rules" "$dir/rules/cdamux-worker.rules" || return 1
-  if [ -f "$user/auth.json" ] && [ ! -e "$dir/auth.json" ] && [ ! -L "$dir/auth.json" ]; then
-    ln -s "$user/auth.json" "$dir/auth.json"
-  fi
-  printf '%s\n' "$dir"
-}
-
 # _orch_agent_exec as agent id $3 (unset when empty), never as orch: the agent's
 # cdamux hooks and `cdamux msg` default to CDAMUX_AGENT_ID, which is orch's own id.
 _orch_agent_exec_as() {
@@ -438,11 +354,9 @@ _orch_agent_exec() {
       (cd "$wt" && "${bin[@]}" run ${tf[@]+"${tf[@]}"} <"$prompt_file")
       ;;
     codex)
-      # `exec -` reads the prompt from stdin. The boundary is the rendered CODEX_HOME
-      # (orch_codex_home); no --sandbox flag: it would replace the permission profile.
-      # shellcheck disable=SC2086 # ORCH_CODEX_ENV: plain NAME=value words
-      (cd "$wt" && env CODEX_HOME="${ORCH_AGENT_SETTINGS:?}" $ORCH_CODEX_ENV "${bin[@]}" exec \
-        --dangerously-bypass-hook-trust ${tf[@]+"${tf[@]}"} - <"$prompt_file")
+      # `exec -` reads the prompt from stdin; writes confined to the worktree (ADR-019 gap:
+      # no per-command allowlist, the git dir of a linked worktree is outside the sandbox).
+      (cd "$wt" && "${bin[@]}" exec --sandbox workspace-write ${tf[@]+"${tf[@]}"} - <"$prompt_file")
       ;;
     agent|cursor-agent)
       # --print --trust: skip the workspace-trust prompt; never a bypass flag (ADR-019).

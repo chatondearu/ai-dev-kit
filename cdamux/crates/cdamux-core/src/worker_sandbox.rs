@@ -41,6 +41,26 @@ pub struct SandboxRun {
     pub node: PathBuf,
     pub hooks_dir: PathBuf,
     pub cdamux: PathBuf,
+    /// Readable exceptions inside the unreadable `$HOME` / `$CDAMUX_HOME`: toolchain dirs,
+    /// the worktree and its git dirs, the node and cdamux installs, the kit.
+    #[serde(default)]
+    pub readable: Vec<PathBuf>,
+}
+
+/// Toolchain dirs under `$HOME` a build reads (read-only; `$HOME` itself is unreadable):
+/// Rust, mise, nix, fnm node, `~/.local/bin`. Anything else under `$HOME` stays closed.
+pub const TOOLCHAIN_READ: [&str; 11] = [
+    ".cargo", ".rustup", ".local/share/mise", ".local/state/mise", ".config/mise", ".cache/mise",
+    ".nix-profile", ".local/state/nix", ".local/share/fnm", ".local/state/fnm_multishells", ".local/bin",
+];
+
+/// Secrets that may sit inside a [`TOOLCHAIN_READ`] dir: denied after every allow.
+pub const TOOLCHAIN_SECRETS: [&str; 2] = [".cargo/credentials.toml", ".cargo/credentials"];
+
+/// The toolchain dirs of `home` that exist, plus `extra` paths (their dirs) when they lie
+/// under `home` or `$CDAMUX_HOME` (both unreadable).
+pub fn readable_exceptions(home: &Path, extra: &[PathBuf]) -> Vec<PathBuf> {
+    TOOLCHAIN_READ.iter().map(|d| home.join(d)).filter(|p| p.exists()).chain(extra.iter().cloned()).collect()
 }
 
 /// `$CDAMUX_HOME/sandbox/<host>`.
@@ -62,45 +82,64 @@ pub const SANDBOX_SECRET_PATHS: [&str; 12] = [
     ".config/git/credentials", ".grok", ".cursor", ".claude", ".config/cursor",
 ];
 
-/// The Seatbelt spec of a run: `dir` = the worker's sandbox dir, `port` the proxy.
-pub fn sandbox_spec(run: &SandboxRun, dir: &Path, port: u16) -> SandboxSpec {
+/// The Seatbelt spec of a run: `dir` = the worker's sandbox dir, `port` the proxy, `tty` the
+/// pane's terminal. `$HOME` and `$CDAMUX_HOME` (other agents' inboxes, prompts, records,
+/// sandboxes, keys) are unreadable as a whole; `run.readable` and the worker's own dirs are
+/// the exceptions; the secret paths, the key file and the SSH agent socket are denied even
+/// inside an exception.
+pub fn sandbox_spec(run: &SandboxRun, dir: &Path, port: u16, tty: Option<PathBuf>) -> SandboxSpec {
     let home_dir = std::env::var_os("HOME").map(PathBuf::from);
-    let mut unreadable: Vec<PathBuf> =
-        home_dir.iter().flat_map(|h| SANDBOX_SECRET_PATHS.map(|s| h.join(s))).collect();
-    // Other workers' sandbox dirs and cdamux's records (git records name the SSH agent),
-    // the API keys, the SSH agent socket and its dir.
-    unreadable.extend(["sandbox", "settings", "codex", "keys"].iter().filter_map(|s| cdamux_state_dir(s)));
+    let mut unreadable: Vec<PathBuf> = home_dir.iter().cloned().chain(crate::paths::cdamux_home()).collect();
+    let mut denied: Vec<PathBuf> = home_dir
+        .iter()
+        .flat_map(|h| SANDBOX_SECRET_PATHS.iter().chain(&TOOLCHAIN_SECRETS).map(|s| h.join(s)))
+        .chain(run.key_file.clone())
+        .collect();
     if let Some(sock) = std::env::var_os("SSH_AUTH_SOCK").map(PathBuf::from).filter(|p| p.is_absolute()) {
         unreadable.extend(sock.parent().map(Path::to_path_buf));
-        unreadable.push(sock);
+        denied.push(sock);
     }
-    unreadable.extend(run.key_file.clone());
     let (git_dirs, git_files): (Vec<PathBuf>, Vec<PathBuf>) = run.git_write.iter().cloned().partition(|p| p.is_dir());
+    let own = ["home", "tmp", "guard", "run"].map(|d| dir.join(d));
     SandboxSpec {
         writable: [run.worktree.clone(), dir.join("home"), dir.join("tmp")].into_iter().chain(git_dirs).collect(),
         writable_files: git_files,
         read_only: run.read_only.iter().chain(&run.git_read_only).cloned().collect(),
         unreadable,
-        readable: ["home", "tmp", "guard"].map(|d| dir.join(d)).into(),
+        readable: own.into_iter().chain([run.worktree.clone()]).chain(run.readable.iter().cloned()).collect(),
+        denied,
         sockets: vec![dir.join("run/b.sock")],
         proxy_port: port,
+        tty,
     }
 }
 
-/// True when an environment variable name looks like a credential (`GH_TOKEN`,
-/// `AWS_SECRET_ACCESS_KEY`, `OPENAI_API_KEY`, `NPM_AUTH`, …): the worker's code would read it.
-pub fn secret_env_name(k: &str) -> bool {
-    let u = k.to_ascii_uppercase();
-    ["TOKEN", "SECRET", "KEY", "PASS", "CREDENTIAL", "AUTH", "COOKIE"].iter().any(|s| u.contains(s)) || u.starts_with("AWS_")
+/// The supervisor's terminal (the pane's), if stdin is one.
+fn own_tty() -> Option<PathBuf> {
+    // SAFETY: ttyname on fd 0 returns a static C string or null.
+    let p = unsafe { libc::ttyname(0) };
+    (!p.is_null()).then(|| PathBuf::from(unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned()))
 }
 
-/// The client environment inside the sandbox: the caller's minus [`STRIPPED_ENV`] and
-/// credential-looking names ([`secret_env_name`]), the spec's `env`, the proxy, the broker
-/// socket, `TMPDIR`, the dedicated API key.
+/// Environment variables the client inherits from the pane (an allowlist: `DATABASE_URL`,
+/// `GH_TOKEN`, cloud credentials … never reach the worker), plus `LC_*`.
+pub const ENV_ALLOW: [&str; 15] = [
+    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "COLORTERM", "TERM_PROGRAM", "LANG", "TZ",
+    "CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN", "SSL_CERT_FILE", "CDAMUX_AGENT_ID",
+];
+
+/// True when variable `k` passes into the sandbox ([`ENV_ALLOW`], `LC_*`).
+pub fn env_allowed(k: &str) -> bool {
+    ENV_ALLOW.contains(&k) || k.starts_with("LC_")
+}
+
+/// The client environment inside the sandbox: the allowed variables of the pane
+/// ([`env_allowed`]), the spec's `env`, the proxy, the broker socket, `TMPDIR`, the
+/// dedicated API key.
 fn client_env(run: &SandboxRun, dir: &Path, port: u16) -> Result<Vec<(String, String)>, String> {
     let proxy = format!("http://127.0.0.1:{port}");
     let mut env: Vec<(String, String)> = std::env::vars()
-        .filter(|(k, _)| !STRIPPED_ENV.contains(&k.as_str()) && !secret_env_name(k))
+        .filter(|(k, _)| env_allowed(k) && !STRIPPED_ENV.contains(&k.as_str()))
         .collect();
     env.extend(run.env.iter().cloned());
     for k in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
@@ -137,7 +176,7 @@ pub fn sandbox_run(host: &str, agent_id: &str, argv: &[String]) -> Result<i32, S
         return Err("sandbox-run needs an agent id (CDAMUX_AGENT_ID) and a command".into());
     }
     let domains = if run.web { Vec::new() } else { run.domains.clone() };
-    let port = crate::sandbox_proxy::start_proxy(ProxyPolicy { domains, any_host: run.web, ports: vec![443] })
+    let port = crate::sandbox_proxy::start_proxy(ProxyPolicy { domains, any_host: run.web, ports: vec![443], allow_private: false })
         .map_err(|e| format!("proxy: {e}"))?;
     let run_dir = dir.join("run");
     crate::paths::create_private_dir(&run_dir).map_err(|e| e.to_string())?;
@@ -149,10 +188,11 @@ pub fn sandbox_run(host: &str, agent_id: &str, argv: &[String]) -> Result<i32, S
             worktree: run.worktree.clone(),
             hooks_dir: run.hooks_dir.clone(),
             node: run.node.clone(),
+            ref_dirs: vec![run.worktree.clone(), dir.join("tmp")],
         },
     )
     .map_err(|e| format!("broker: {e}"))?;
-    let profile = seatbelt_profile(&sandbox_spec(&run, &dir, port)).ok_or("a sandbox path cannot be written in the profile")?;
+    let profile = seatbelt_profile(&sandbox_spec(&run, &dir, port, own_tty())).ok_or("a sandbox path cannot be written in the profile")?;
     let profile_file = run_dir.join("profile.sb");
     crate::state::write_atomic(&profile_file, profile.as_bytes()).map_err(|e| e.to_string())?;
     let env = client_env(&run, &dir, port)?;
@@ -273,13 +313,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn credential_env_names_are_dropped() {
-        for k in ["GH_TOKEN", "GITHUB_TOKEN", "AWS_ACCESS_KEY_ID", "AWS_PROFILE", "OPENAI_API_KEY", "NPM_AUTH",
-            "DB_PASSWORD", "my_secret", "GOOGLE_APPLICATION_CREDENTIALS", "SSH_AUTH_SOCK"] {
-            assert!(secret_env_name(k), "{k}");
+    fn only_allowed_env_names_pass() {
+        for k in ["GH_TOKEN", "AWS_PROFILE", "OPENAI_API_KEY", "DATABASE_URL", "SSH_AUTH_SOCK", "TMUX", "NIX_CONFIG", "GIT_DIR"] {
+            assert!(!env_allowed(k), "{k}");
         }
-        for k in ["PATH", "HOME", "TERM", "LANG", "CARGO_HOME", "CDAMUX_AGENT_ID", "TMUX"] {
-            assert!(!secret_env_name(k), "{k}");
+        for k in ["PATH", "HOME", "TERM", "LANG", "LC_ALL", "CARGO_HOME", "CDAMUX_AGENT_ID"] {
+            assert!(env_allowed(k), "{k}");
         }
     }
 

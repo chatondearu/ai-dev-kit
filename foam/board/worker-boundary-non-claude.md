@@ -56,8 +56,13 @@ Owner 2026-12-08: one PR per CLI, guarded only when (a) allowlist, (b) own-branc
 guard, (c) writes in the worktree, (d) guard not disarmable, (e) web only with `--web`,
 (f) no secret reads all hold.
 
-- [x] Codex: guarded, ADR-019 amendment 2026-12-08 (own `CODEX_HOME`: sandbox profile,
-  `-a never`, fail-closed `PreToolUse` guard, narrow `allow` rules).
-- [ ] opencode (permission config, plugin `tool.execute.before`; after `opencode-v2-plugin`)
+- [x] Codex: guarded, ADR-019 amendment 2026-12-08 (#504; own `CODEX_HOME`: sandbox
+  profile, `-a never`, fail-closed `PreToolUse` guard, git only in the sandbox, network
+  through the `cdamux worker push|fetch|pr-create` helpers).
+- [x] opencode: documented and kept refused, ADR-019 amendment 2026-12-08 (b): no OS
+  sandbox in opencode (v2.4.6 / v1.19.6), so (c), (d), (f) cannot hold.
+- [ ] opencode guarded through a cdamux-owned OS sandbox (`sandbox-exec` profile on macOS,
+  bubblewrap on Linux) with the Codex profile's rules, `policies` + default-deny
+  `permissions`, a guard plugin and a version gate (owner decision; large).
 - [ ] Cursor (tamper-proof config outside the worktree, or documented and kept refused)
 - [ ] Antigravity (per-run config, or documented and kept refused)

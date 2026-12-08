@@ -2,7 +2,7 @@
 
 What each supported client gets from cdamux and the kit, with the code that implements
 it and the client mechanism used. Audit of 2026-12-07 (owner: "no functional gap between
-the CLIs"). Clients: `claude` (Claude Code), `cursor` (`cursor-agent`, `agent`, `grok`), `opencode`,
+the CLIs"). Clients: `claude` (Claude Code), `cursor` (`cursor-agent`, `agent`), `grok` (Grok Build), `opencode`,
 `codex` (OpenAI Codex CLI), `antigravity` (`agy`). Product names:
 `crates/cdamux-core/src/client_name.rs`.
 

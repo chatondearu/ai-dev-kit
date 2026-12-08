@@ -95,7 +95,7 @@ mod tests {
         let _g = crate::paths::env_lock();
         std::env::remove_var("ORCH_TIERS_FILE");
         assert_eq!(launch_flags("claude", Launch::Tier("large")).unwrap(), "--model opus --effort high");
-        // `agent` / `cursor-agent` / `grok` are the `cursor` rows.
+        // `agent` / `cursor-agent` are the `cursor` rows; `grok` has its own rows (same flags).
         assert_eq!(
             launch_flags("cursor-agent", Launch::Tier("small")).unwrap(),
             launch_flags("cursor", Launch::Tier("small")).unwrap()

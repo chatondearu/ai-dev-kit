@@ -704,7 +704,13 @@ mod tests {
         };
         assert_eq!(resolve_agent_command(&agents, "agent").unwrap(), "cursor-agent");
         assert_eq!(resolve_agent_command(&agents, "cursor-agent").unwrap(), "cursor-agent");
-        assert_eq!(resolve_agent_command(&agents, "grok").unwrap(), "cursor-agent");
+        // `grok` is its own product id (ADR-019 amendment 2026-12-08 (c)): never the cursor slot.
+        assert!(resolve_agent_command(&agents, "grok").is_err());
+        let with_grok = AgentsConfig {
+            grok: Some(AgentEntry { command: "grok".into(), resume: None, enabled: true, unguarded: false }),
+            ..agents
+        };
+        assert_eq!(resolve_agent_command(&with_grok, "grok").unwrap(), "grok");
     }
 
     #[test]

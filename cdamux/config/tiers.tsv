@@ -1,12 +1,16 @@
 # Model/effort tiers per agent CLI (ADR-010). Columns: cli<TAB>tier<TAB>flags.
-# `cursor` rows serve `agent`, `cursor-agent` and `grok`. Replace the whole table with
-# ORCH_TIERS_FILE. A command that already passes --model / -m skips this table.
+# `cursor` rows serve `agent`, `cursor-agent` and, in orch.sh, a `grok` binary (argv0
+# detection); cdamux's own `grok` product id uses the `grok` rows. Replace the whole table
+# with ORCH_TIERS_FILE. A command that already passes --model / -m skips this table.
 claude	small	--model sonnet --effort low
 claude	medium	--model sonnet --effort high
 claude	large	--model opus --effort high
 cursor	small	--model composer-2.5
 cursor	medium	--model grok-4.7-high-fast
 cursor	large	--model grok-4.7-xhigh
+grok	small	--model composer-2.5
+grok	medium	--model grok-4.7-high-fast
+grok	large	--model grok-4.7-xhigh
 # unverified: opencode `run -m provider/model --variant <effort>` not run on the maintainer host.
 opencode	small	-m anthropic/claude-sonnet-5-5 --variant low
 opencode	medium	-m anthropic/claude-sonnet-5-5 --variant high

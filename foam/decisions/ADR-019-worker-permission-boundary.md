@@ -474,15 +474,18 @@ exec_command.rs` (`pre_tool_use_cwd`), `hooks/src/events/common.rs`,
     reflog only (`refs/heads/worker/<run>/<name>[.lock]`, `logs/refs/heads/…`; their dirs
     are created at render); `read` on `commondir`, `gitdir`, `config.worktree` (they would
     redirect git's config) and `objects/info` (alternates). The main repo config, hooks,
-    other refs and `packed-refs` stay read-only. The own branch is read once at spawn and
-    kept in `<dir>/own-branch`: at restore, `HEAD` (writable) could name any branch. A main
+    other refs and `packed-refs` stay read-only. The entries come from the spawn record
+    (`<host>.git.json`, below): at restore, `HEAD` (writable) could name any branch. A main
     checkout (`--here`) or another branch shape gets no git writes (its commits fail).
   - `hooks.json`: `PreToolUse` with no matcher (every hooked tool) →
     `node worker-codex-guard.mjs <own> <default> <worktree> <kit> <allowlist.json> || exit
     2`, `onFailure: "block"`, then only the cdamux entries of the user's hooks file (status
     feed); other user hooks are dropped (they would run untrusted under the bypass flag).
   - `rules/cdamux-worker.rules` (`cdamux/config/worker-codex.rules`): `allow` (= outside
-    the sandbox) only for `cdamux msg` and `cdamux worker push|fetch|pr-create`;
+    the sandbox) only for `<cdamux> msg` and `<cdamux> worker push|fetch|pr-create`,
+    `<cdamux>` being cdamux's canonical absolute path rendered per worker (no PATH lookup
+    picks the program that leaves the sandbox; the guard refuses a bare `cdamux` and the
+    preamble names the path);
     `forbidden` for `git push` and `gh` (even sandboxed: with `--web` the sandbox has
     network), `sudo`, `brew`, `nix-env`, `darwin-rebuild`, `nixos-rebuild`. No git or gh
     rule leaves the sandbox.
@@ -504,11 +507,27 @@ exec_command.rs` (`pre_tool_use_cwd`), `hooks/src/events/common.rs`,
     minimal file holding only the user's `credential.*` and `core.sshCommand` (read outside
     any repo), and `-c core.hooksPath=/dev/null -c core.fsmonitor=false -c
     submodule.recurse=false -c push.recurseSubmodules=no -c protocol.ext.allow=never -c
-    protocol.fd.allow=never`. push: `origin refs/heads/<own>:refs/heads/<own>` (lease on the
-    own ref only). fetch: `+refs/heads/<default>:refs/remotes/origin/<default>`.
-    pr-create: `gh pr create --repo <owner/repo of origin> --head <own> --base
-    <default|base>` run from a directory that is no repo, the body read by cdamux from a
-    regular file of the worktree (no symlink) and passed on stdin.
+    protocol.fd.allow=never` (and `protocol.file.allow=never` for push / fetch). push:
+    `origin refs/heads/<own>:refs/heads/<own>` (lease on the own ref only). fetch:
+    `+refs/heads/<default>:refs/remotes/origin/<default>`. pr-create: `gh pr create
+    --repo=<owner/repo of origin> --head=<own> --base=<default|base> --title=<title>`
+    (every value in `--flag=value` form; base and head plain branch names, a one-line
+    title ≤ 256 chars) run from a directory that is no repo, the body on stdin.
+  - Third review of #504 ((f) failed), folded in: **git dirs pinned** — spawn writes
+    `$CDAMUX_HOME/settings/<host>.git.json` (own branch, gitdir as the `.git` pointer spells
+    it, canonical common dir, the spawner's `SSH_AUTH_SOCK`) once; restore and the helpers
+    read it back and run git with `GIT_DIR` / `GIT_COMMON_DIR` / `GIT_WORK_TREE` from it,
+    never the worktree's (sandbox-writable) pointer or `HEAD`; no record, no helper.
+    **Origin**: `--get-all remote.origin.url` must give exactly one https / ssh URL and
+    `remote.origin.pushurl` none. **PR body without TOCTOU** (`read_body`): the path must
+    lie lexically under the worktree (plain components, no `..`); cdamux opens the worktree
+    root, then each directory with `openat(O_DIRECTORY | O_NOFOLLOW)` through the previous
+    descriptor and the file with `openat(O_NOFOLLOW | O_NONBLOCK)`; it requires a regular
+    file with `nlink == 1` and ≤ 256 KiB, checks the kernel path of that descriptor
+    (`F_GETPATH` on macOS, `/proc/self/fd` on Linux) lies in the worktree, and reads from
+    that same descriptor: a sandboxed process swapping a directory for a link to
+    `~/.ssh` / `~/.codex` mid-call gets an error, never the secret (a race test swaps
+    400 times).
   - `auth.json`: a link to the user's file login, if any (a keyring login is keyed by
     `CODEX_HOME` and cannot be shared: the worker then asks to log in).
   - `<allowlist.json>` is the Claude worker settings rendered for that worktree (one
@@ -553,7 +572,7 @@ exec_command.rs` (`pre_tool_use_cwd`), `hooks/src/events/common.rs`,
     `.agents` read-only); apply_patch outside the writable roots is rejected under `never`
     (`assess_patch_safety`) and by the guard; no git or gh runs outside the sandbox, and
     the helpers run a hardened git from the canonical worktree.
-  - (d) the guard, its allowlist, `CODEX_HOME`, `own-branch` and the agent record are
+  - (d) the guard, its allowlist, `CODEX_HOME`, the spawn git record and the agent record are
     outside every writable root; the git dir's config, `commondir` and `gitdir` are
     read-only; the commands that run unsandboxed are cdamux's own (`msg`, the helpers);
     project config is untrusted.
@@ -564,9 +583,13 @@ exec_command.rs` (`pre_tool_use_cwd`), `hooks/src/events/common.rs`,
     worktree and main-checkout paths (the TUI resolves the repo root).
   - (e) `web_search = "disabled"` (the hosted tool is not registered) and sandbox network
     off unless `--web`; `curl` / `wget` are off the allowlist either way.
-  - (f) `deny` read in the profile (enforced by Seatbelt for sandboxed commands) plus the
-    guard's word check; the helpers read only the body file they are given, inside the
-    worktree.
+  - (f) `deny` read in the profile (enforced by Seatbelt for sandboxed commands) on
+    `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gh`, `~/.codex`, `~/.git-credentials`,
+    `~/.netrc`, `~/.config/git/credentials` (`CODEX_SECRET_PATHS`) and the Codex homes,
+    plus the guard's word check on the same list; no agent socket in the sandbox env
+    (`env -u SSH_AUTH_SOCK -u SSH_AGENT_PID -u GPG_AGENT_INFO` on launch and
+    `shell_environment_policy.exclude`, also with `--web`); the helpers read only the body
+    file they are given, through the no-follow descriptor chain above.
 - **Residual** (accepted, same class as the Claude ones in point 3 and the amendments):
   - `write_stdin` into an already running process has no hook; that process is sandboxed.
   - The sandbox writes the shared `objects` dir of the main repo (a worker can add or

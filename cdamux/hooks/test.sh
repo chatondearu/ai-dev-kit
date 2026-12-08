@@ -490,17 +490,23 @@ cx() { # $1 tool, $2 command / patch → guard exit code; CX_DIR: hook cwd, CX_W
   local rc=0
   jq -n --arg t "$1" --arg c "$2" --arg d "${CX_DIR:-$CR}" --arg wd "${CX_WORKDIR:-}" \
     '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:({command:$c} + (if $wd == "" then {} else {workdir:$wd} end)),cwd:$d}' \
-    | CODEX_HOME="$tmp/cx-home" node "$CG" worker/r1/w main "$CR" "" "${CX_SETTINGS:-$CS}" 2>/dev/null || rc=$?
+    | CODEX_HOME="$tmp/cx-home" node "$CG" worker/r1/w main "$CR" "" "${CX_SETTINGS:-$CS}" "$CXC" 2>/dev/null || rc=$?
   echo "$rc"
 }
 cxpatch() { printf '*** Begin Patch\n*** %s: %s\n+x\n*** End Patch\n' "$1" "$2"; }
-# git runs only inside the sandbox; network git is cdamux's helpers (second review of #504).
+# git runs only inside the sandbox; network git is cdamux's helpers (second review of #504),
+# cdamux only by its absolute path (third review: no PATH lookup).
+CXC=/opt/cdamux/bin/cdamux
 for c in 'git status' 'cargo test -p cdamux-core' 'ls src | wc -l' 'git add src/a.rs && git commit -m wip' \
-  'git add -A' 'git commit -am wip' 'cdamux msg send --to a-p --kind done ok' 'bash scripts/x.sh' \
-  'git rebase origin/main' 'git log --oneline' 'cdamux worker push' 'cdamux worker push --force-with-lease' \
-  'cdamux worker fetch' 'cdamux worker pr-create --title "feat: x" --body-file target/pr.md' \
-  'git add -A && git commit -m wip && cdamux worker push'; do
+  'git add -A' 'git commit -am wip' "$CXC msg send --to a-p --kind done 'PR (x) node ok'" 'bash scripts/x.sh' \
+  'git rebase origin/main' 'git log --oneline' "$CXC worker push" "$CXC worker push --force-with-lease" \
+  "$CXC worker fetch" "$CXC worker pr-create --title \"feat: x\" --body-file target/pr.md" \
+  "git add -A && git commit -m wip && $CXC worker push" "$CXC state get agents a-x"; do
   [ "$(cx Bash "$c")" = 0 ] || fail "codex guard must allow: $c"
+done
+for c in 'cdamux msg send --to a-p --kind done ok' 'cdamux worker push' '/tmp/x/cdamux worker push' \
+  "$CXC worker kill x" "cat $HOME/.netrc" "cat $HOME/.git-credentials" "cat $HOME/.config/git/credentials"; do
+  [ "$(cx Bash "$c")" = 2 ] || fail "codex guard must deny: $c"
 done
 [ "$(CX_DIR="$CR/src" cx Bash 'git add a.rs')" = 0 ] || fail "codex guard must allow git from a worktree subdir"
 for d in /tmp "$tmp"; do
@@ -509,7 +515,7 @@ for d in /tmp "$tmp"; do
 done
 [ "$(CX_WORKDIR=../x cx Bash 'ls')" = 2 ] || fail "codex guard must deny a relative workdir that leaves the worktree"
 for c in 'git push origin HEAD:refs/heads/worker/r1/w' 'git fetch origin' 'git pull' 'gh pr view 3' 'gh pr create' \
-  '/opt/homebrew/bin/gh pr merge 3' 'cdamux worker push && git push' 'cdamux worker kill x' 'cdamux state set agents x'; do
+  '/opt/homebrew/bin/gh pr merge 3' "$CXC worker push && git push" "$CXC worker kill x" "$CXC state set agents x"; do
   [ "$(cx Bash "$c")" = 2 ] || fail "codex guard must deny: $c"
 done
 [ "$(cx apply_patch "$(cxpatch 'Update File' src/a.rs)")" = 0 ] || fail "codex guard must allow a worktree patch"

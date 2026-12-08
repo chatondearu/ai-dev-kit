@@ -12,6 +12,8 @@ toml_edit = "0.22"
 thiserror.workspace = true
 serde_json.workspace = true
 pulldown-cmark.workspace = true
+# openat / O_NOFOLLOW / F_GETPATH for the worker PR body read (already in the lock file).
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"

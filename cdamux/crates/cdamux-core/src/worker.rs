@@ -428,16 +428,11 @@ pub fn codex_version_refusal(command: &str) -> Option<String> {
 /// protection only for that exact path), on the shared objects, and on the own branch's ref,
 /// ref lock and reflog only; read-only on what would redirect git's config or objects
 /// (`commondir`, `gitdir`, `config.worktree`, `objects/info`). Creates the own branch's ref
-/// and log dirs. Empty when `worktree` is no linked worktree or `branch` no `worker/<run>/<name>`.
-pub fn codex_git_entries(worktree: &Path, branch: &str) -> Vec<(String, &'static str)> {
-    let Some(pointer) = fs::read_to_string(worktree.join(".git")).ok() else {
-        return Vec::new();
-    };
-    let Some(gitdir) = pointer.trim().strip_prefix("gitdir: ").map(|g| worktree.join(g)) else {
-        return Vec::new();
-    };
-    let common = fs::read_to_string(gitdir.join("commondir")).ok().map(|c| gitdir.join(c.trim()));
-    let (Some(common), Some((parent, _))) = (common.and_then(|c| c.canonicalize().ok()), branch.rsplit_once('/')) else {
+/// and log dirs. Built from the spawn record ([`crate::worker_git::worker_git_record`]), not
+/// from the current `.git` pointer or `HEAD`. Empty when the branch is no `worker/<run>/<name>`.
+pub fn codex_git_entries(rec: &crate::worker_git::WorkerGitRecord) -> Vec<(String, &'static str)> {
+    let (gitdir, common, branch) = (&rec.gitdir, &rec.common, rec.branch.as_str());
+    let Some((parent, _)) = branch.rsplit_once('/') else {
         return Vec::new();
     };
     let seg_ok = |s: &str| !s.is_empty() && !s.starts_with('.') && s.chars().all(|c| c.is_ascii_alphanumeric() || "_@+-".contains(c));
@@ -463,6 +458,15 @@ pub fn codex_git_entries(worktree: &Path, branch: &str) -> Vec<(String, &'static
     ]);
     out
 }
+
+/// Agent sockets a Codex worker's sandbox never gets (also with `--web`): unset on the
+/// launch command and excluded in `shell_environment_policy`. The helpers use the SSH agent
+/// recorded at spawn ([`crate::worker_git::WorkerGitRecord`]).
+pub const CODEX_AGENT_SOCKETS: [&str; 3] = ["SSH_AUTH_SOCK", "SSH_AGENT_PID", "GPG_AGENT_INFO"];
+
+/// Files under `$HOME` a Codex worker's sandbox may not read (ADR-019 (f)).
+pub const CODEX_SECRET_PATHS: [&str; 8] =
+    [".ssh", ".gnupg", ".aws", ".config/gh", ".codex", ".git-credentials", ".netrc", ".config/git/credentials"];
 
 /// `config.toml` of a Codex worker's own CODEX_HOME (ADR-019 amendment 2026-12-08): no
 /// approvals, the `cdamux_worker` permission profile (writes in the workspace, `tmp` and the
@@ -498,7 +502,7 @@ pub fn codex_worker_config(
             "network": { "enabled": web },
         }},
         "projects": trust,
-        "shell_environment_policy": { "set": env },
+        "shell_environment_policy": { "set": env, "exclude": CODEX_AGENT_SOCKETS },
     });
     toml::to_string(&toml::Value::try_from(doc).ok()?).ok()
 }
@@ -558,8 +562,14 @@ fn with_codex_boundary(command: &str, host: &str, worktree: &Path, web: bool) ->
     let allow_file = dir.join(format!("{host}.json"));
     crate::state::write_atomic(&allow_file, allow.as_bytes()).ok()?;
     let (branch, default) = guard_refs(&branch, &default);
+    // The rules and the guard name cdamux by absolute path: no PATH lookup decides which
+    // program leaves the sandbox.
+    let cdamux = cdamux_exe();
+    if !cdamux.starts_with('/') || cdamux.contains(['"', '\\', '\'', ' ', '\n']) {
+        return None;
+    }
     // Always quoted: an empty branch (no push) must stay an argument.
-    let guard_cmd = [node.as_str(), &codex_guard.to_string_lossy(), &branch, &default, &wt_s, &kit, &allow_file.to_string_lossy()]
+    let guard_cmd = [node.as_str(), &codex_guard.to_string_lossy(), &branch, &default, &wt_s, &kit, &allow_file.to_string_lossy(), &cdamux]
         .map(|a| format!("'{}'", a.replace('\'', "'\\''")))
         .join(" ")
         + " || exit 2";
@@ -570,7 +580,7 @@ fn with_codex_boundary(command: &str, host: &str, worktree: &Path, web: bool) ->
     let mut deny_read: Vec<String> = std::env::var_os("HOME")
         .map(PathBuf::from)
         .into_iter()
-        .flat_map(|h| [".ssh", ".gnupg", ".aws", ".config/gh", ".codex"].map(|d| h.join(d)))
+        .flat_map(|h| CODEX_SECRET_PATHS.map(|d| h.join(d)))
         .chain(user_home.clone())
         .chain([home.clone()])
         .map(|p| p.to_string_lossy().into_owned())
@@ -584,20 +594,15 @@ fn with_codex_boundary(command: &str, host: &str, worktree: &Path, web: bool) ->
     // refused by the guard anyway, which runs git / gh only from the worktree).
     let tmp = cdamux_state_dir("codex")?.join(format!("{host}.tmp"));
     crate::paths::create_private_dir(&tmp).ok()?;
-    // The own branch is read once, at spawn (fresh worktree), and kept outside the sandbox:
-    // at restore, HEAD (writable in the sandbox) could name any branch.
-    let own_file = home.join("own-branch");
-    let own = fs::read_to_string(&own_file).ok().map(|s| s.trim().to_string()).unwrap_or_else(|| {
-        let b = current_branch(&wt).filter(|b| b != "HEAD").unwrap_or_default();
-        let _ = crate::state::write_atomic(&own_file, b.as_bytes());
-        b
-    });
-    let git = codex_git_entries(&wt, &own);
+    // Branch and git dirs are recorded once, at spawn (fresh worktree), outside the sandbox:
+    // at restore, HEAD and the gitdir (writable in the sandbox) could name anything.
+    let git = crate::worker_git::worker_git_record(host, &wt).map(|r| codex_git_entries(&r)).unwrap_or_default();
     let config = codex_worker_config(&projects, &deny_read, &tmp.to_string_lossy(), &git, web)?;
     crate::state::write_atomic(&home.join("config.toml"), config.as_bytes()).ok()?;
     let user_hooks = user_home.as_ref().and_then(|h| fs::read_to_string(h.join("hooks.json")).ok());
     crate::state::write_atomic(&home.join("hooks.json"), codex_worker_hooks(&guard_cmd, user_hooks.as_deref()).as_bytes()).ok()?;
-    crate::state::write_atomic(&home.join("rules/cdamux-worker.rules"), CODEX_WORKER_RULES.as_bytes()).ok()?;
+    let rules = CODEX_WORKER_RULES.replace("__CDAMUX__", &cdamux);
+    crate::state::write_atomic(&home.join("rules/cdamux-worker.rules"), rules.as_bytes()).ok()?;
     // Reuse the user's login (file store); a keyring login is keyed by CODEX_HOME and is not
     // reachable from here: the worker then asks to log in.
     let auth = home.join("auth.json");
@@ -606,9 +611,10 @@ fn with_codex_boundary(command: &str, host: &str, worktree: &Path, web: bool) ->
             let _ = std::os::unix::fs::symlink(src, &auth);
         }
     }
+    let unset: String = CODEX_AGENT_SOCKETS.iter().map(|k| format!(" -u {k}")).collect();
     let env: String = CODEX_WORKER_ENV.iter().map(|(k, v)| format!(" {k}={v}")).collect();
     Some(format!(
-        "env CODEX_HOME={}{env} {command} -a never --dangerously-bypass-hook-trust",
+        "env{unset} CODEX_HOME={}{env} {command} -a never --dangerously-bypass-hook-trust",
         shell_single_quote(&home.to_string_lossy())
     ))
 }
@@ -653,6 +659,15 @@ pub fn worker_preamble(parent: &str) -> String {
     ))
     .trim()
     .replace("__PARENT__", parent)
+    .replace("__CDAMUX__", &cdamux_exe())
+}
+
+/// cdamux's own absolute path (what a Codex worker types, ADR-019 amendment 2026-12-08).
+fn cdamux_exe() -> String {
+    std::env::current_exe()
+        .and_then(|p| p.canonicalize())
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| "cdamux".into())
 }
 
 /// Preamble alone, or preamble + user prompt from `--prompt-file`.
@@ -1492,7 +1507,8 @@ mod tests {
         let ch = home.path().join("codex/c-c");
         let q = shell_single_quote(&ch.to_string_lossy());
         let cmd = cmd.unwrap();
-        assert!(cmd.starts_with(&format!("env CODEX_HOME={q} GIT_EDITOR=false ")), "{cmd}");
+        let unset = "env -u SSH_AUTH_SOCK -u SSH_AGENT_PID -u GPG_AGENT_INFO";
+        assert!(cmd.starts_with(&format!("{unset} CODEX_HOME={q} GIT_EDITOR=false ")), "(f) no agent socket: {cmd}");
         assert!(cmd.ends_with(" GH_PROMPT_DISABLED=1 codex -m gpt-5 -a never --dangerously-bypass-hook-trust"), "{cmd}");
         assert!(web.unwrap().contains("codex resume u1 -a never"), "restore keeps the boundary");
         let cfg: toml::Table = std::fs::read_to_string(ch.join("config.toml")).unwrap().parse().unwrap();
@@ -1502,12 +1518,14 @@ mod tests {
         let tmp = home.path().join("codex/c-c.tmp");
         assert_eq!(set["TMPDIR"].as_str(), Some(&*tmp.to_string_lossy()), "commands get their own temp dir");
         assert!(tmp.is_dir());
+        let excluded = cfg["shell_environment_policy"]["exclude"].as_array().unwrap();
+        assert!(excluded.iter().any(|v| v.as_str() == Some("SSH_AUTH_SOCK")), "(f) sandbox env has no SSH agent");
         assert_eq!(cfg["web_search"].as_str(), Some("disabled"), "(e) no web without --web");
         let profile = &cfg["permissions"][cfg["default_permissions"].as_str().unwrap()];
         assert_eq!(profile["extends"].as_str(), Some(":workspace"), "(c) writes in the workspace only");
         assert_eq!(profile["network"]["enabled"].as_bool(), Some(false), "(e) no network without --web");
         let fs_rules = profile["filesystem"].as_table().unwrap();
-        for d in [".ssh", ".gnupg", ".aws", ".config/gh", ".codex"] {
+        for d in CODEX_SECRET_PATHS {
             let p = user.path().join(d).to_string_lossy().into_owned();
             assert_eq!(fs_rules.get(&p).and_then(|v| v.as_str()), Some("deny"), "(f) {p}");
         }
@@ -1525,6 +1543,8 @@ mod tests {
         let guard = pre[0]["hooks"][0]["command"].as_str().unwrap();
         assert!(guard.contains("settings/worker-codex-guard.mjs") && guard.ends_with("|| exit 2"), "{guard}");
         assert!(guard.contains(&format!("{real}'")) && guard.contains("settings/c-c.json"), "{guard}");
+        let exe = std::env::current_exe().unwrap().canonicalize().unwrap().to_string_lossy().into_owned();
+        assert!(guard.ends_with(&format!("'{exe}' || exit 2")), "the guard knows cdamux's absolute path: {guard}");
         assert_eq!(pre[0]["hooks"][0]["onFailure"], "block", "(a)/(b) the guard fails closed");
         assert!(pre[0].get("matcher").is_none(), "every tool");
         assert_eq!(pre[1]["hooks"][0]["command"], ours, "cdamux status hook kept");
@@ -1533,7 +1553,9 @@ mod tests {
         assert!(allow["permissions"]["allow"].as_array().unwrap().contains(&json!("Bash(cargo *)")));
         assert!(home.path().join("settings/worker-codex-guard.mjs").is_file());
         assert!(home.path().join("settings/worker-push-guard.mjs").is_file(), "the codex guard imports it");
-        assert_eq!(std::fs::read_to_string(ch.join("rules/cdamux-worker.rules")).unwrap(), CODEX_WORKER_RULES);
+        let rules = std::fs::read_to_string(ch.join("rules/cdamux-worker.rules")).unwrap();
+        assert_eq!(rules, CODEX_WORKER_RULES.replace("__CDAMUX__", &exe));
+        assert!(rules.contains(&format!("[\"{exe}\", \"msg\"]")) && !rules.contains("[\"cdamux\""), "(4) no PATH lookup");
         assert_eq!(std::fs::read_link(ch.join("auth.json")).unwrap(), codex_user.path().join("auth.json"));
         let web_cfg: toml::Table =
             std::fs::read_to_string(home.path().join("codex/c-w/config.toml")).unwrap().parse().unwrap();
@@ -1561,10 +1583,16 @@ mod tests {
         git(&main, &["init", "-q"]);
         git(&main, &["commit", "-q", "--allow-empty", "-m", "a"]);
         git(&main, &["worktree", "add", "-q", "-b", "worker/r1/w", wt.to_str().unwrap()]);
-        let e: HashMap<String, &str> = codex_git_entries(&wt, "worker/r1/w").into_iter().collect();
         let common = main.join(".git").canonicalize().unwrap();
         let pointer = std::fs::read_to_string(wt.join(".git")).unwrap();
         let gitdir = wt.join(pointer.trim().strip_prefix("gitdir: ").unwrap());
+        let rec = |branch: &str| crate::worker_git::WorkerGitRecord {
+            branch: branch.into(),
+            gitdir: gitdir.clone(),
+            common: common.clone(),
+            ssh_auth_sock: None,
+        };
+        let e: HashMap<String, &str> = codex_git_entries(&rec("worker/r1/w")).into_iter().collect();
         assert_eq!(e.get(&*gitdir.to_string_lossy()), Some(&"write"), "the exact gitdir of the pointer: {e:?}");
         let at = |p: &str| e.get(&*common.join(p).to_string_lossy()).copied();
         assert_eq!(at("objects"), Some("write"));
@@ -1576,9 +1604,14 @@ mod tests {
         }
         assert!(e.keys().all(|k| !k.ends_with("refs/heads") && !k.ends_with("/config")), "no other ref, no repo config: {e:?}");
         for bad in ["main", "worker/r1", "worker/../x", "worker/r1/.x", "feat/a/b"] {
-            assert!(codex_git_entries(&wt, bad).is_empty(), "{bad}");
+            assert!(codex_git_entries(&rec(bad)).is_empty(), "{bad}");
         }
-        assert!(codex_git_entries(&main, "worker/r1/w").is_empty(), "a main checkout gets no git writes");
+        let _g = crate::paths::env_lock();
+        let home = tempfile::tempdir().unwrap();
+        std::env::set_var("CDAMUX_HOME", home.path());
+        let none = crate::worker_git::worker_git_record("c-main", &main);
+        std::env::remove_var("CDAMUX_HOME");
+        assert!(none.is_none(), "a main checkout has no record: no git writes");
     }
 
     #[test]

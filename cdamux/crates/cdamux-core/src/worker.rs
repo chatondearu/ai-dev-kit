@@ -668,7 +668,13 @@ fn with_codex_boundary(command: &str, host: &str, worktree: &Path, web: bool) ->
     let mut entries = git.clone();
     entries.push((wt_s.clone(), "write"));
     entries.push((gitconfig.to_string_lossy().into_owned(), "read"));
-    let extra: Vec<PathBuf> = (!kit.is_empty()).then(|| PathBuf::from(&kit)).into_iter().collect();
+    // The main repo's common git dir (config, refs, objects: git status / commit read them)
+    // and the kit's skills (the guard's read-only kit scripts), not the whole kit checkout.
+    let extra: Vec<PathBuf> = record
+        .iter()
+        .map(|r| r.common.clone())
+        .chain((!kit.is_empty()).then(|| Path::new(&kit).join("skills")))
+        .collect();
     let readable = match &user_dir {
         Some(h) => crate::worker_sandbox::readable_exceptions(h, &extra),
         None => extra,
@@ -778,7 +784,7 @@ fn with_grok_boundary(command: &str, host: &str, worktree: &Path, web: bool) -> 
     let mut extra: Vec<PathBuf> = record.iter().flat_map(|r| [r.gitdir.clone(), r.common.clone()]).collect();
     extra.extend(node.canonicalize().ok().and_then(|n| n.parent()?.parent().map(Path::to_path_buf)));
     extra.extend(Path::new(&cdamux).parent().map(Path::to_path_buf));
-    extra.extend((!kit.is_empty()).then(|| PathBuf::from(&kit)));
+    extra.extend((!kit.is_empty()).then(|| Path::new(&kit).join("skills")));
     let readable = match std::env::var_os("HOME") {
         Some(h) => ws::readable_exceptions(Path::new(&h), &extra),
         None => extra,
@@ -1984,6 +1990,40 @@ r user_tmp cat {user_tmp}
         assert!(String::from_utf8_lossy(&log.stdout).contains(" in"), "the commit landed on the own branch");
         assert!(!root.join("outside.txt").exists());
         assert_eq!(std::fs::read_to_string(home.join(".ssh/id_rsa")).unwrap(), "SECRET");
+    }
+
+    /// A Codex worker on a linked worktree reads the main repo's common git dir (git status
+    /// / commit read its config and refs) and writes only its own git entries.
+    #[test]
+    fn codex_worker_reads_the_common_git_dir() {
+        let _g = crate::paths::env_lock();
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().canonicalize().unwrap();
+        let (main, wt, cdh) = (root.join("main"), root.join("wt"), root.join("cdh"));
+        std::fs::create_dir(&main).unwrap();
+        for args in [vec!["init", "-q"], vec!["commit", "-q", "--allow-empty", "-m", "a"]] {
+            assert!(Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(&args).current_dir(&main).status().unwrap().success());
+        }
+        assert!(Command::new("git").args(["worktree", "add", "-q", "-b", "worker/r1/w", wt.to_str().unwrap()]).current_dir(&main).status().unwrap().success());
+        let saved: Vec<_> = ["CDAMUX_HOME", "CODEX_HOME"].map(|k| (k, std::env::var_os(k))).into();
+        std::env::set_var("CDAMUX_HOME", &cdh);
+        std::env::set_var("CODEX_HOME", root.join("codex-user"));
+        let cmd = with_worker_permissions("codex", "codex", "c-cx", &wt, false, false);
+        let cfg: Option<toml::Table> = std::fs::read_to_string(cdh.join("codex/c-cx/config.toml")).ok().and_then(|s| s.parse().ok());
+        for (k, v) in saved {
+            match v {
+                Some(v) => std::env::set_var(k, v),
+                None => std::env::remove_var(k),
+            }
+        }
+        assert!(cmd.is_some());
+        let cfg = cfg.unwrap();
+        let fs_rules = cfg["permissions"]["cdamux_worker"]["filesystem"].as_table().unwrap();
+        let common = main.join(".git").canonicalize().unwrap().to_string_lossy().into_owned();
+        assert_eq!(fs_rules.get(&common).and_then(|v| v.as_str()), Some("read"), "common git dir readable: {fs_rules:?}");
+        let objects = format!("{common}/objects");
+        assert_eq!(fs_rules.get(&objects).and_then(|v| v.as_str()), Some("write"), "own objects writable");
+        assert_eq!(fs_rules.get(&format!("{common}/config")).and_then(|v| v.as_str()), None, "repo config: read via the common dir only");
     }
 
     #[test]

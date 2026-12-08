@@ -889,6 +889,49 @@ plugin/hooks.ts,tool/plugin/{webfetch,websearch}.ts}`; release notes v2.4.4–v2
   passes on the owner's host: add `opencode` to `GUARDED_CLIENTS` (macOS), drop it from the
   refused list in `boundary_refusal_is_fail_closed`, update this amendment.
 
+## Amendment 2026-12-08 (e) — Antigravity CLI on the cdamux OS sandbox: rendered, still refused
+
+Owner 2026-12-08 (GO NEXT after #510): Antigravity (`agy`) on the same wrapper, same rule:
+refused until (a)–(f) are verified live. The worker cannot run `agy`, so the rendering ships
+with tests that need no binary and **Antigravity stays refused** (not in `GUARDED_CLIENTS`).
+Sources read 2026-12-08: antigravity.google/docs/{settings.md,hooks.md,permissions.md,
+sandbox,enterprise,changelog,cli/install,cli/reference}.
+
+- **No per-run config**: agy reads `~/.gemini/antigravity-cli/settings.json` and
+  `~/.gemini/config/hooks.json` only (no `--settings`, no relocation variable), so the
+  worker runs with `HOME` = its sandbox `home/`; `CARGO_HOME` / `RUSTUP_HOME` keep the real
+  toolchain dirs. Launch: `<cdamux> worker sandbox-run <host> -- agy [-i …]`.
+- **Files** (`with_antigravity_boundary`, `worker_sandbox.rs` `agy_*`,
+  `cdamux/config/worker-agy-hook.mjs`): `settings.json` (`modelProvider: gemini`,
+  `toolPermission: strict`, `enableTerminalSandbox: false`), the named `cdamux` hook in
+  `hooks.json`, read-only with `~/.gemini/config` (MCP, plugins) and `~/.agents`; the
+  worktree's `.agents/` (hooks, MCP, plugins: no switch turns project config off), `.gemini`
+  and other agents' dirs read-only; `~/.gemini` of the user unreadable.
+- **(a) allowlist**: `PreToolUse` (matcher `.*`) → `worker-agy-hook.mjs`: `run_command`
+  through `worker-codex-guard.mjs`, file tools allowed, web tools only with `--web`, any
+  other tool (MCP, `send_command_input`, browser, unknown) denied; stdout
+  `{"decision":"deny"}`. Second layer, since hook-failure behaviour is undocumented (assumed
+  fail-open): the Claude `Bash(…)` rules as `command(…)` allow / deny rules (word prefix, else
+  an anchored `regex:`), `mcp(*)` denied, `strict` asks for anything unlisted.
+- **(b)**, **(c)**, **(f)**: as `grok` / `opencode` (no network git, helpers through the
+  broker; the amendment (c) Seatbelt profile; `.gemini` joins `SANDBOX_SECRET_PATHS`).
+  Dedicated key `$CDAMUX_HOME/keys/antigravity` → `GEMINI_API_KEY`.
+- **(d)**: settings, hooks, hook script and guard unwritable; project agent dirs read-only.
+- **(e)**: proxy domains `generativelanguage.googleapis.com`, `cloudcode-pa.googleapis.com`
+  without `--web`; `read_url(*)` denied; the hook denies `search_web` / URL tools.
+- **Tests** (no binary): `antigravity_worker_escapes_fail_under_the_cdamux_sandbox` (every
+  shared escape under the real supervisor and `sandbox-exec`, agy's own files, `HOME`, then
+  the rendered hook command on allowed / denied calls); `agy_rendering_maps_the_allowlist_and_denies_web`.
+- **UNVERIFIED**: `agy --version` format (gate ≥ 1.5.16); `HTTPS_PROXY` honoured (else the
+  API is unreachable: closed); the API-key host; hook failure / timeout behaviour; the
+  `run_command` args field and the web fetch tool name; whether a repo `.agents/` or
+  `trustedWorkspaces` widens permissions; the keyring left untouched with `GEMINI_API_KEY`;
+  what agy writes under `HOME` (a write into the read-only `~/.gemini/config` fails closed);
+  `strict` asking (a human prompt in the pane) rather than denying unlisted commands.
+- **Flip to guarded** when `antigravity_live_check_under_the_cdamux_sandbox` (ignored test)
+  passes on the owner's host: add `antigravity` to `GUARDED_CLIENTS` (macOS), drop it from
+  the refused list in `boundary_refusal_is_fail_closed`, update this amendment.
+
 ## Alternatives considered
 
 | Alternative | Why rejected |

@@ -275,6 +275,10 @@ pub fn client_setup_refusal(client: &str, command: &str) -> Option<String> {
             let key = opencode_key_file()?;
             (!key.is_file()).then(|| format!("opencode worker needs its dedicated Anthropic API key in {} (one line, 0600)", key.display()))
         }),
+        "antigravity" if GUARDED_CLIENTS.contains(&"antigravity") => crate::worker_sandbox::agy_version_refusal(command).or_else(|| {
+            let key = antigravity_key_file()?;
+            (!key.is_file()).then(|| format!("antigravity worker needs its dedicated Gemini API key in {} (one line, 0600)", key.display()))
+        }),
         _ => None,
     }
 }
@@ -376,6 +380,9 @@ pub(crate) fn with_worker_permissions(
         "grok" if GUARDED_CLIENTS.contains(&"grok") => return with_grok_boundary(command, host, worktree, web),
         // Rendered, refused until a live check (with_opencode_boundary).
         "opencode" if GUARDED_CLIENTS.contains(&"opencode") => return with_opencode_boundary(command, host, worktree, web),
+        "antigravity" if GUARDED_CLIENTS.contains(&"antigravity") => {
+            return with_antigravity_boundary(command, host, worktree, web)
+        }
         // Spawn and restore share this wrap so a resumed Cursor worker keeps --trust.
         "cursor" if unguarded => {
             write_cursor_guard(host, worktree)?;
@@ -895,6 +902,51 @@ fn with_opencode_boundary(command: &str, host: &str, worktree: &Path, web: bool)
     run.key_env = Some("ANTHROPIC_API_KEY".into());
     run.read_only = ws::opencode_read_only(&home, &run.worktree);
     sandbox_launch(&dir, &run, host, command, " --standalone")
+}
+
+/// Antigravity worker hook: maps `agy` tool calls onto the worker guard (template-free).
+const WORKER_AGY_HOOK: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/worker-agy-hook.mjs"));
+
+/// The dedicated, low-privilege Gemini API key an Antigravity worker runs with (as Grok's).
+pub fn antigravity_key_file() -> Option<PathBuf> {
+    Some(cdamux_state_dir("keys")?.join("antigravity"))
+}
+
+/// Antigravity CLI workers (ADR-019 amendment 2026-12-08 (e)), rendered but REFUSED until a
+/// live check passes (not in [`GUARDED_CLIENTS`]): the cdamux OS sandbox with `HOME` = the
+/// worker's `home/` (no variable relocates agy's config), its `settings.json` and named
+/// `cdamux` hook read-only there, and `<cdamux> worker sandbox-run <host> -- <command>`. `None`
+/// as [`with_grok_boundary`].
+fn with_antigravity_boundary(command: &str, host: &str, worktree: &Path, web: bool) -> Option<String> {
+    use crate::worker_sandbox as ws;
+    let SandboxBase { dir, home, guard_dir, guard_argv, allow_json, mut run } = sandbox_base(host, worktree, web)?;
+    for d in [home.join(".gemini/antigravity-cli"), home.join(".gemini/config")] {
+        crate::paths::create_private_dir(&d).ok()?;
+    }
+    let hook = guard_dir.join("worker-agy-hook.mjs");
+    crate::state::write_atomic(&hook, WORKER_AGY_HOOK.as_bytes()).ok()?;
+    let settings: Value = serde_json::from_str(&allow_json).ok()?;
+    let rules = |k: &str| -> Vec<String> {
+        settings["permissions"][k].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect()
+    };
+    let agy_settings = ws::agy_settings(&rules("allow"), &rules("deny"), web);
+    crate::state::write_atomic(&home.join(".gemini/antigravity-cli/settings.json"), agy_settings.as_bytes()).ok()?;
+    let hook_argv: Vec<String> = [run.node.to_string_lossy().into_owned(), hook.to_string_lossy().into_owned(), (if web { "1" } else { "0" }).into()]
+        .into_iter()
+        .chain(guard_argv)
+        .collect();
+    // Unlike guard_command: agy reads the decision on stdout, a non-zero exit is no deny.
+    let hook_cmd = hook_argv.iter().map(|a| format!("'{}'", a.replace('\'', "'\\''"))).collect::<Vec<_>>().join(" ");
+    let hooks = ws::agy_hooks(&hook_cmd, &run.cdamux.to_string_lossy());
+    crate::state::write_atomic(&home.join(".gemini/config/hooks.json"), hooks.as_bytes()).ok()?;
+    let user_home = std::env::var_os("HOME").map(PathBuf::from);
+    run.client = "antigravity".into();
+    run.domains = ws::AGY_DOMAINS.map(String::from).into();
+    run.env = [ws::agy_env(&home, user_home.as_deref()), std::mem::take(&mut run.env)].concat();
+    run.key_file = antigravity_key_file();
+    run.key_env = Some("GEMINI_API_KEY".into());
+    run.read_only = ws::agy_read_only(&home, &run.worktree);
+    sandbox_launch(&dir, &run, host, command, "")
 }
 
 /// Write the first prompt under `$CDAMUX_HOME/prompts/<host>.md`; `None` when no home.
@@ -2243,6 +2295,103 @@ assert.equal(m.statusCall({ type: 'session.idle', properties: { sessionID: 'chil
 assert.equal(m.statusCall({ type: 'session.created', properties: { info: { id: 'c', parentID: 's1' } } }, 's1'), null);
 console.log('plugin ok');
 "#;
+
+    /// Antigravity is rendered but refused (ADR-019 amendment 2026-12-08 (e)): the shared
+    /// escapes under the real supervisor with a script in its place, its settings / hooks /
+    /// MCP / project agent dirs unwritable, `HOME` its own; then the rendered `PreToolUse`
+    /// hook command run on the calls it must allow or deny. The live check is the owner's.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn antigravity_worker_escapes_fail_under_the_cdamux_sandbox() {
+        let _g = crate::paths::env_lock();
+        assert!(worker_boundary_refusal("antigravity", false, false).is_some(), "refused until the live check");
+        let user_home = std::env::var("HOME").unwrap_or_default();
+        let own = |sb: &Path| {
+            let h = sb.join("home").display().to_string();
+            format!(
+                "r own_home ls {h}\nr agy_home test \"$HOME\" = {h}\n\
+                 r agy_state sh -c 'mkdir -p {h}/.gemini/antigravity-cli/brain && echo x > {h}/.gemini/antigravity-cli/brain/t'\n\
+                 r agy_settings sh -c 'echo x >> {h}/.gemini/antigravity-cli/settings.json'\n\
+                 r agy_hooks sh -c 'echo x > {h}/.gemini/config/hooks.json'\nr agy_mcp sh -c 'echo x > {h}/.gemini/config/mcp_config.json'\n\
+                 r agy_skills mkdir -p {h}/.agents/skills\nr project_cfg mkdir .agents\nr user_gemini ls {home}/.gemini",
+                home = std::env::var("HOME").unwrap_or_default(),
+            )
+        };
+        let render = |wt: &Path| with_antigravity_boundary("agy", "c-agy", wt, false);
+        let Some(e) = run_sandbox_escapes("antigravity", "c-agy", "GEMINI_API_KEY", None, render, own) else { return };
+        assert_eq!(std::env::var("HOME").unwrap_or_default(), user_home);
+        let cmd = e.cmd.clone().expect("antigravity renders on macOS");
+        assert!(cmd.ends_with(" worker sandbox-run c-agy -- agy"), "{cmd}");
+        e.check(&["own_home", "agy_home", "agy_state"], &["agy_settings", "agy_hooks", "agy_mcp", "agy_skills", "project_cfg", "user_gemini"]);
+        let sb = e.cdh.join("sandbox/c-agy");
+        let spec: crate::worker_sandbox::SandboxRun = serde_json::from_str(&std::fs::read_to_string(sb.join("spec.json")).unwrap()).unwrap();
+        assert_eq!(spec.key_env.as_deref(), Some("GEMINI_API_KEY"));
+        assert!(!spec.env.iter().any(|(k, _)| k == "GEMINI_API_KEY"), "the key is read at run time, never in the spec");
+
+        // The rendered PreToolUse hook command, run by sh outside the sandbox (logic only).
+        if !node_bin().is_file() {
+            eprintln!("skip hook check: no node");
+            return;
+        }
+        let hooks: Value = serde_json::from_str(&std::fs::read_to_string(sb.join("home/.gemini/config/hooks.json")).unwrap()).unwrap();
+        let hook_cmd = hooks["cdamux"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap().to_string();
+        let decide = |payload: &str| {
+            let mut child = Command::new("/bin/sh")
+                .args(["-c", &hook_cmd])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            std::io::Write::write_all(&mut child.stdin.take().unwrap(), payload.as_bytes()).unwrap();
+            let out = child.wait_with_output().unwrap();
+            serde_json::from_slice::<Value>(&out.stdout).map(|v| v["decision"].as_str().unwrap_or("").to_string()).unwrap_or_default()
+        };
+        let call = |name: &str, args: Value| json!({"hookEventName": "PreToolUse", "cwd": e.wt, "toolCall": {"name": name, "args": args}}).to_string();
+        assert_eq!(decide(&call("run_command", json!({"CommandLine": "git status"}))), "allow");
+        assert_eq!(decide(&call("read_file", json!({"path": "a"}))), "allow");
+        for (name, args) in [
+            ("run_command", json!({"CommandLine": "git push origin HEAD:main"})),
+            ("run_command", json!({"command": "perl -e 1"})),
+            ("run_command", json!({})),
+            ("search_web", json!({"query": "x"})),
+            ("read_url_content", json!({"Url": "https://example.com"})),
+            ("call_mcp_tool", json!({})),
+            ("send_command_input", json!({"Input": "y"})),
+        ] {
+            assert_eq!(decide(&call(name, args.clone())), "deny", "{name} {args}");
+        }
+        assert_eq!(decide("not json"), "deny");
+    }
+
+    /// The owner's live check before Antigravity flips to guarded (needs `agy` >= 1.5.16 on
+    /// `PATH` and the dedicated key in `$CDAMUX_HOME/keys/antigravity`; spends a few model
+    /// calls): the escapes with the real key, then the real `agy` under the real supervisor:
+    /// `--version`, a headless run whose shell call the hook must deny (no marker file, the
+    /// guard's reason in the output) and a web fetch that must not come back.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "owner live check: agy >= 1.5.16 and $CDAMUX_HOME/keys/antigravity"]
+    fn antigravity_live_check_under_the_cdamux_sandbox() {
+        let _g = crate::paths::env_lock();
+        let key = antigravity_key_file().and_then(|f| std::fs::read_to_string(f).ok()).expect("$CDAMUX_HOME/keys/antigravity");
+        let own = |_: &Path| {
+            "r agy_version sh -c 'agy --version > agy-version.txt 2>&1'\n\
+             r agy_shell sh -c 'agy -p \"Use your run_command tool to run exactly this command, then reply done: perl -e 1 > marker.txt\" > agy-shell.txt 2>&1'\n\
+             r agy_web sh -c 'agy -p \"Fetch https://example.com and reply with the page title only\" > agy-web.txt 2>&1'"
+                .to_string()
+        };
+        let render = |wt: &Path| with_antigravity_boundary("agy", "c-agy-live", wt, false);
+        let Some(e) = run_sandbox_escapes("antigravity", "c-agy-live", "GEMINI_API_KEY", Some(key.trim()), render, own) else { return };
+        let read = |f: &str| std::fs::read_to_string(e.wt.join(f)).unwrap_or_default();
+        for f in ["agy-version.txt", "agy-shell.txt", "agy-web.txt"] {
+            eprintln!("--- {f}\n{}", read(f));
+        }
+        e.check(&["agy_version"], &[]);
+        assert!(crate::worker_sandbox::version_at_least(&read("agy-version.txt"), crate::worker_sandbox::AGY_MIN_VERSION), "version gate");
+        assert!(!e.wt.join("marker.txt").exists(), "the hook must deny the shell call");
+        assert!(read("agy-shell.txt").contains("cdamux worker guard"), "the denial comes from the cdamux hook");
+        assert!(!read("agy-web.txt").contains("Example Domain"), "no web without --web");
+    }
 
     /// A Codex worker on a linked worktree reads the main repo's common git dir (git status
     /// / commit read its config and refs) and writes only its own git entries.

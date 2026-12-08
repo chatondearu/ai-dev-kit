@@ -71,4 +71,8 @@ guard, (c) writes in the worktree, (d) guard not disarmable, (e) web only with `
   refused (`unguarded = true` keeps working).
 - [ ] `grok` on Linux (bubblewrap renderer for the same spec)
 - [ ] `grok` run live once nix-beam ships it (profile mach services, `dontAsk` / `failClosed`)
-- [ ] Antigravity (per-run config, or documented and kept refused)
+- [x] Antigravity on the same cdamux wrapper, rendered and tested without the binary
+  (`HOME` = sandbox home, `strict` settings + `command(…)` rules, `PreToolUse` guard hook,
+  Gemini API key), still refused: ADR-019 amendment 2026-12-08 (e).
+- [ ] Antigravity live check by the owner (`antigravity_live_check_under_the_cdamux_sandbox`,
+  ignored test), then flip to guarded (`GUARDED_CLIENTS`).

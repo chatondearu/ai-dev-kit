@@ -97,6 +97,22 @@ passes. `--unguarded` / `unguarded = true` keep running it bare, as before.
 | Status hooks | the plugin maps `session.created` / `session.status` busy / `session.idle` / `permission.asked` to `session-start.js` / `status.js` through the broker |
 | UNVERIFIED | `--version` format, v2 log / cache paths, `permissions` order, `policies` in a config file, plugin shape and throw-rejects, standalone loopback bind, TUI `-m` |
 
+### `antigravity` (`agy`) — cdamux OS sandbox, rendered but refused (ADR-019 amendment 2026-12-08 (e))
+
+`with_antigravity_boundary` renders the worker; it stays out of `GUARDED_CLIENTS` until the
+owner's live check (`cargo test -p cdamux-core antigravity_live_check -- --ignored --nocapture`)
+passes. `--unguarded` / `unguarded = true` keep running it bare.
+
+| Feature | antigravity (rendered) |
+| ------- | ---------------------- |
+| Spawn | `<cdamux> worker sandbox-run <host> -- agy [-i …]` with `HOME` = the sandbox `home/`; version gate ≥ 1.5.16 and `$CDAMUX_HOME/keys/antigravity` (`GEMINI_API_KEY`) once guarded |
+| Allowlist | `PreToolUse` `.*` → `worker-agy-hook.mjs` (run_command → `worker-codex-guard.mjs`, unknown tools denied); `settings.json` `strict` + the Claude `Bash(…)` rules as `command(…)`, `mcp(*)` denied |
+| Own branch only | as `grok`: no network git; `cdamux worker push|fetch|pr-create` through the broker |
+| Writes / secrets | the `grok` Seatbelt profile; `~/.gemini/config`, settings, `~/.agents`, the worktree's `.agents` / `.gemini` read-only; the user's `~/.gemini` unreadable |
+| `--web` | proxy any host; `read_url(*)` allowed, hook allows web tools (default: Gemini API + client services hosts only) |
+| Status hooks | named `cdamux` hook → broker → `session-start.js` / `status.js` (SessionStart, Pre/PostInvocation, Stop) |
+| UNVERIFIED | `--version` format, `HTTPS_PROXY`, API host, hook failure behaviour, tool arg names, `.agents` / `trustedWorkspaces`, keyring, `HOME` writes, `strict` prompting |
+
 ADR-019 amendment 2026-12-07 (b). The opt-in is on the agent record and the `spawn` item
 of the events journal (`unguarded: true`). orch.sh (`lib/agents.sh` `orch_agent_boundary`):
 only the `claude` on PATH runs; any other CLI (Codex included: orch.sh workers have no
@@ -123,7 +139,8 @@ tool-level `permissions` / `policies`, a fail-open plugin hook and best-effort s
 inference, so writes outside the worktree (c), a guard the worker cannot disarm (d) and
 secret reads (f) cannot hold: refused (ADR-019 amendment 2026-12-08 (b)); the cdamux OS
 sandbox around it is rendered, not yet enabled (amendment (d), section above); Antigravity has only a global
-`~/.gemini/antigravity-cli/settings.json`.
+`~/.gemini/antigravity-cli/settings.json` (rendered under a per-worker `HOME`, not yet
+enabled: amendment (e), section above).
 
 ## Spawn, restore, Fleet
 

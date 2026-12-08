@@ -3,7 +3,7 @@
 //! Spawn renders `$CDAMUX_HOME/sandbox/<host>/` (outside the worktree):
 //! - `spec.json`: what the supervisor needs (worktree, client env, proxy domains, `--web`);
 //! - `home/`: the client's own config / state dir (Grok Build: `GROK_HOME`; OpenCode:
-//!   `OPENCODE_CONFIG_DIR` = `home/config`, `OPENCODE_DB`), writable except its config,
+//!   `OPENCODE_CONFIG_DIR` = `home/config`, `OPENCODE_DB`; Antigravity: `HOME`), writable except its config,
 //!   hooks, extension and trust files;
 //! - `guard/`: the PreToolUse guard and its allowlist (readable, not writable; OpenCode: also
 //!   its config file and guard plugin);
@@ -138,10 +138,10 @@ pub const STRIPPED_ENV: [&str; 11] = [
 
 /// Paths under `$HOME` no sandboxed worker reads: the Codex worker's secret list, plus every
 /// agent client's own state (credentials, other sessions' transcripts).
-pub const SANDBOX_SECRET_PATHS: [&str; 16] = [
+pub const SANDBOX_SECRET_PATHS: [&str; 17] = [
     ".ssh", ".gnupg", ".aws", ".config/gh", ".codex", ".git-credentials", ".netrc",
     ".config/git/credentials", ".grok", ".cursor", ".claude", ".config/cursor",
-    ".config/opencode", ".local/share/opencode", ".local/state/opencode", ".cache/opencode",
+    ".config/opencode", ".local/share/opencode", ".local/state/opencode", ".cache/opencode", ".gemini",
 ];
 
 /// The Seatbelt spec of a run: `dir` = the worker's sandbox dir, `port` the proxy, `tty` the
@@ -460,6 +460,108 @@ pub fn opencode_env(home: &Path, config: &Path) -> Vec<(String, String)> {
     env
 }
 
+/// Antigravity CLI (ADR-019 amendment 2026-12-08 (e)): the release whose docs the rendering
+/// follows (antigravity.google/docs/changelog, 2026-12-08). UNVERIFIED live: `agy --version`.
+pub const AGY_MIN_VERSION: [u64; 3] = [1, 5, 16];
+
+/// Domains an Antigravity worker reaches without `--web`: the Gemini Developer API (the
+/// worker's dedicated `GEMINI_API_KEY`; UNVERIFIED, inferred: the docs list only the Google
+/// Cloud hosts) and the client services host (antigravity.google/docs/enterprise).
+pub const AGY_DOMAINS: [&str; 2] = ["generativelanguage.googleapis.com", "cloudcode-pa.googleapis.com"];
+
+/// Why the Antigravity CLI of `command` may not run a worker, or `None`.
+pub fn agy_version_refusal(command: &str) -> Option<String> {
+    version_refusal(command, "agy", "Antigravity CLI", AGY_MIN_VERSION)
+}
+
+/// A Claude `Bash(…)` rule as an Antigravity `command(…)` rule: `Bash(x *)` / `Bash(x)` with
+/// no other `*` → the word prefix `command(x)`; anything else → an anchored
+/// `command(regex:…)` (`*` = any text). `None` for a non-`Bash` rule.
+pub fn agy_command_rule(rule: &str) -> Option<String> {
+    let body = rule.strip_prefix("Bash(")?.strip_suffix(')')?;
+    let prefix = body.strip_suffix(" *").unwrap_or(body);
+    if !prefix.contains('*') {
+        return Some(format!("command({prefix})"));
+    }
+    let mut re = String::from("^");
+    for c in body.chars() {
+        match c {
+            '*' => re.push_str(".*"),
+            c if "\\^$.|?+()[]{}".contains(c) => {
+                re.push('\\');
+                re.push(c);
+            }
+            c => re.push(c),
+        }
+    }
+    Some(format!("command(regex:{re}$)"))
+}
+
+/// Read-only paths of an Antigravity worker (its `HOME` is `home`): its settings, global
+/// hooks / MCP / plugins / config dir, skills, and the worktree's agent config (`.agents/`
+/// adds hooks, MCP servers, plugins; no switch turns project config off) and `.git` pointer.
+pub fn agy_read_only(home: &Path, wt: &Path) -> Vec<PathBuf> {
+    let in_home = [".gemini/antigravity-cli/settings.json", ".gemini/antigravity-cli/keybindings.json", ".gemini/config",
+        ".agents"];
+    let in_wt = [".git", ".agents", ".gemini", ".grok", ".claude", ".cursor", ".codex", ".opencode"];
+    in_home.iter().map(|p| home.join(p)).chain(in_wt.iter().map(|p| wt.join(p))).collect()
+}
+
+/// The worker's `settings.json`: API-key provider, `strict` tool permission (never
+/// `always-proceed` / `auto`), its own terminal sandbox off (nested Seatbelt), the Claude
+/// allowlist's `Bash(…)` rules as `command(…)` rules, file tools allowed (the cdamux sandbox
+/// confines them), MCP denied, web (`read_url`) only with `web`.
+pub fn agy_settings(allow: &[String], deny: &[String], web: bool) -> String {
+    let mut allow: Vec<String> = allow.iter().filter_map(|r| agy_command_rule(r)).collect();
+    allow.extend(["read_file(*)", "write_file(*)"].map(String::from));
+    let mut deny: Vec<String> = deny.iter().filter_map(|r| agy_command_rule(r)).collect();
+    deny.push("mcp(*)".into());
+    if web {
+        allow.push("read_url(*)".into());
+    } else {
+        deny.push("read_url(*)".into());
+    }
+    serde_json::to_string_pretty(&serde_json::json!({
+        "modelProvider": "gemini",
+        "toolPermission": "strict",
+        "enableTerminalSandbox": false,
+        "showFeedbackSurvey": false,
+        "permissions": { "allow": allow, "deny": deny, "ask": [] },
+    }))
+    .unwrap_or_default()
+}
+
+/// `~/.gemini/config/hooks.json` of the worker: a named `cdamux` hook with the guard on every
+/// tool call (`PreToolUse`, `hook_cmd`: `worker-agy-hook.mjs`) and the cdamux status hooks
+/// through the broker (`<cdamux> worker broker-hook <script>`), as `cdamux-hooks wire
+/// antigravity` does for plain sessions.
+pub fn agy_hooks(hook_cmd: &str, cdamux: &str) -> String {
+    let q = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+    let hook = |script: &str| serde_json::json!([{ "type": "command", "command": format!("{} worker broker-hook {script}", q(cdamux)), "timeout": 5 }]);
+    serde_json::to_string_pretty(&serde_json::json!({ "cdamux": {
+        "PreToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": hook_cmd, "timeout": 30 }] }],
+        "SessionStart": hook("session-start.js"),
+        "PreInvocation": hook("status.js"),
+        "PostInvocation": hook("status.js"),
+        "Stop": hook("status.js"),
+    }}))
+    .unwrap_or_default()
+}
+
+/// Environment of an Antigravity worker: `HOME` = `home` (no variable relocates its config
+/// or state), the Rust toolchain dirs of the real `user_home` kept by name (cargo and rustup
+/// derive them from `HOME`), no editor / pager.
+pub fn agy_env(home: &Path, user_home: Option<&Path>) -> Vec<(String, String)> {
+    let mut env: Vec<(String, String)> = vec![("HOME".into(), home.to_string_lossy().into_owned())];
+    for (k, d) in [("CARGO_HOME", ".cargo"), ("RUSTUP_HOME", ".rustup")] {
+        if std::env::var_os(k).is_none() {
+            env.extend(user_home.map(|h| h.join(d)).filter(|p| p.is_dir()).map(|p| (k.to_string(), p.to_string_lossy().into_owned())));
+        }
+    }
+    env.extend(crate::worker::CODEX_WORKER_ENV.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+    env
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -560,6 +662,40 @@ mod tests {
         let h: serde_json::Value = serde_json::from_str(&grok_hooks("'node' 'g.mjs' || exit 2", "/opt/cdamux")).unwrap();
         assert_eq!(h["hooks"]["PreToolUse"][0]["hooks"][0]["failClosed"], true);
         assert_eq!(h["hooks"]["Stop"][0]["hooks"][0]["command"], "'/opt/cdamux' worker broker-hook status.js");
+    }
+
+    #[test]
+    fn agy_rendering_maps_the_allowlist_and_denies_web() {
+        assert_eq!(agy_command_rule("Bash(cargo *)").as_deref(), Some("command(cargo)"));
+        assert_eq!(agy_command_rule("Bash(git push)").as_deref(), Some("command(git push)"));
+        assert_eq!(agy_command_rule("Bash(git push * -f *)").as_deref(), Some("command(regex:^git push .* -f .*$)"));
+        assert_eq!(agy_command_rule("Bash(nix build .#*)").as_deref(), Some(r"command(regex:^nix build \.#.*$)"));
+        assert_eq!(agy_command_rule("Read(//**)"), None);
+        for ok in ["1.5.16", "agy 1.5.22", "v2.0.0"] {
+            assert!(version_at_least(ok, AGY_MIN_VERSION), "{ok}");
+        }
+        for bad in ["1.5.15", "", "agy"] {
+            assert!(!version_at_least(bad, AGY_MIN_VERSION), "{bad}");
+        }
+        let s: serde_json::Value =
+            serde_json::from_str(&agy_settings(&["Bash(cargo *)".into(), "Edit(/w/**)".into()], &["Bash(sudo *)".into()], false)).unwrap();
+        assert_eq!(s["toolPermission"], "strict", "never always-proceed / auto");
+        assert_eq!(s["enableTerminalSandbox"], false, "nested Seatbelt");
+        assert_eq!(s["modelProvider"], "gemini");
+        let list = |k: &str| s["permissions"][k].as_array().unwrap().iter().filter_map(|v| v.as_str().map(String::from)).collect::<Vec<_>>();
+        assert_eq!(list("allow"), ["command(cargo)", "read_file(*)", "write_file(*)"]);
+        assert_eq!(list("deny"), ["command(sudo)", "mcp(*)", "read_url(*)"]);
+        let web: serde_json::Value = serde_json::from_str(&agy_settings(&[], &[], true)).unwrap();
+        assert!(web["permissions"]["allow"].as_array().unwrap().contains(&"read_url(*)".into()));
+        let h: serde_json::Value = serde_json::from_str(&agy_hooks("'node' 'h.mjs' 0", "/opt/cdamux")).unwrap();
+        assert_eq!(h["cdamux"]["PreToolUse"][0]["matcher"], ".*", "every tool call");
+        assert_eq!(h["cdamux"]["Stop"][0]["command"], "'/opt/cdamux' worker broker-hook status.js");
+        let ro = agy_read_only(Path::new("/s/home"), Path::new("/w"));
+        for p in ["/s/home/.gemini/config", "/s/home/.gemini/antigravity-cli/settings.json", "/w/.agents", "/w/.gemini"] {
+            assert!(ro.contains(&PathBuf::from(p)), "{p}");
+        }
+        let env = agy_env(Path::new("/s/home"), None);
+        assert_eq!(env[0], ("HOME".to_string(), "/s/home".to_string()));
     }
 
     #[test]

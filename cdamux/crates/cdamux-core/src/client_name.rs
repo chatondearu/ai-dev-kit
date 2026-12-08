@@ -7,7 +7,7 @@
 pub fn normalize_client_name(raw: &str) -> &str {
     match raw {
         "claude" | "claude-code" => "claude",
-        "cursor" | "cursor-agent" | "agent" | "grok" => "cursor",
+        "cursor" | "cursor-agent" | "agent" => "cursor",
         "opencode" => "opencode",
         "codex" => "codex",
         "agy" | "antigravity" => "antigravity",
@@ -36,7 +36,6 @@ mod tests {
             ("cursor", "cursor"),
             ("cursor-agent", "cursor"),
             ("agent", "cursor"),
-            ("grok", "cursor"),
             ("opencode", "opencode"),
             ("codex", "codex"),
             ("agy", "antigravity"),

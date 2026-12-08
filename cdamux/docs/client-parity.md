@@ -70,10 +70,13 @@ of the events journal (`unguarded: true`). orch.sh (`lib/agents.sh` `orch_agent_
 only the `claude` and `codex` on PATH run (codex on `orch_codex_home`, amendment
 2026-12-08); any other CLI, custom `ORCH_AGENT` or other binary of those names needs
 `ORCH_UNGUARDED=1`. Codex limits (amendment 2026-12-08 residuals): not run live (Codex not
-installed on the build host), needs a release with `onFailure` (after 2026-11-20) and
-permission profiles (Beta); keyring logins are not shared with the worker's `CODEX_HOME`;
-sandboxed tooling has no network or cache dirs outside the worktree without `--web`; the
-TUI shows its directory-trust screen (answer without trusting). `status.js` answers Cursor pre-exec events with no output
+installed on the build host); spawn / restore / orch.sh refuse `codex --version` below
+`codex-cli 0.173.0` (hook `onFailure`); permission profiles are Beta; keyring logins are
+not shared with the worker's `CODEX_HOME`; sandboxed tooling has no network or cache dirs
+outside the worktree without `--web`, and its temp dir is `<CODEX_HOME>.tmp`; git writes
+take the form `git -c core.hooksPath=/dev/null -c core.fsmonitor=false <sub> …` and run
+only from the worktree's own repo (no repo hooks); the TUI shows its restricted trust
+screen, where Enter never saves trust. `status.js` answers Cursor pre-exec events with no output
 + exit 1 ("hook failed, action proceeds" in the docs) unless it denies: never `allow`.
 Why Cursor's hook guard is not a boundary: the worker can rewrite its agent record, the
 guard file or `~/.cursor/hooks.json`, and the guard is no allowlist. Why the others have

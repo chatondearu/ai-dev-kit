@@ -477,25 +477,51 @@ worker c-w1
   || fail "a nested CLI of a worker is guarded too"
 grep -q '"worker_guard_deny"' "$tmp/state/cdamux/logs/hooks.log" || fail "a deny must reach the hook log"
 
-# ADR-019 amendment 2026-12-08, Codex worker guard (PreToolUse, onFailure block): the push
-# guard, then the Claude worker allowlist on literal lines, apply_patch inside the worktree,
-# secret dirs and .codex refused, every other tool refused. Exit 2 = blocked.
+# ADR-019 amendment 2026-12-08, Codex worker guard (PreToolUse, onFailure block): commands
+# from the worktree only, git writes as GIT_SAFE from its own repo, the push guard, then
+# the Claude worker allowlist on literal lines, apply_patch inside the worktree, secret
+# dirs and .codex refused, every other tool refused. Exit 2 = blocked.
 CG="$PWD/../config/worker-codex-guard.mjs" CR="$tmp/cx-repo"
 git init -q "$CR" && mkdir -p "$CR/scripts" "$CR/src" && : > "$CR/scripts/x.sh" && : > "$CR/src/a.rs"
 CS="$tmp/cx-settings.json"
 jq --arg w "$CR" 'walk(if type == "string" then gsub("__BRANCH__"; "worker/r1/w") | gsub("__DEFAULT__"; "main")
   | gsub("__WORKTREE__"; $w) else . end)' ../config/worker-settings.json > "$CS"
-cx() { # $1 tool, $2 command / patch → guard exit code
+cx() { # $1 tool, $2 command / patch → guard exit code; CX_DIR: hook cwd, CX_WORKDIR: tool workdir
   local rc=0
-  jq -n --arg t "$1" --arg c "$2" --arg d "$CR" '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:{command:$c},cwd:$d}' \
+  jq -n --arg t "$1" --arg c "$2" --arg d "${CX_DIR:-$CR}" --arg wd "${CX_WORKDIR:-}" \
+    '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:({command:$c} + (if $wd == "" then {} else {workdir:$wd} end)),cwd:$d}' \
     | CODEX_HOME="$tmp/cx-home" node "$CG" worker/r1/w main "$CR" "" "${CX_SETTINGS:-$CS}" 2>/dev/null || rc=$?
   echo "$rc"
 }
 cxpatch() { printf '*** Begin Patch\n*** %s: %s\n+x\n*** End Patch\n' "$1" "$2"; }
-for c in 'git status' 'cargo test -p cdamux-core' 'ls src | wc -l' 'git add src/a.rs && git commit -m wip' \
-  'git push origin HEAD:refs/heads/worker/r1/w' 'cdamux msg send --to a-p --kind done ok' 'bash scripts/x.sh' \
-  'gh pr view 3 --json state' 'git fetch origin' 'git rebase origin/main'; do
+S='git -c core.hooksPath=/dev/null -c core.fsmonitor=false' # the only unsandboxed git form
+for c in 'git status' 'cargo test -p cdamux-core' 'ls src | wc -l' "$S add src/a.rs && $S commit -m wip" \
+  "$S push origin HEAD:refs/heads/worker/r1/w" 'cdamux msg send --to a-p --kind done ok' 'bash scripts/x.sh' \
+  'gh pr view 3 --json state' "$S fetch origin" "$S rebase origin/main" 'git log --oneline'; do
   [ "$(cx Bash "$c")" = 0 ] || fail "codex guard must allow: $c"
+done
+[ "$(CX_DIR="$CR/src" cx Bash "$S add a.rs")" = 0 ] || fail "codex guard must allow git from a worktree subdir"
+# Working dir (review of #504): git / gh leave the sandbox, so a repo the sandbox can write
+# (a temp dir, a nested .git with core.fsmonitor / hooks) must never be their repo.
+EV="$tmp/cx-evil" && git init -q "$EV" && printf '#!/bin/sh\ntouch %s/pwned\n' "$tmp" > "$tmp/fsmon.sh"
+git -C "$EV" config core.fsmonitor "$tmp/fsmon.sh"
+git init -q "$CR/sub" && git -C "$CR/sub" config core.fsmonitor "$tmp/fsmon.sh"
+for d in "$EV" /tmp "$tmp"; do
+  [ "$(CX_DIR="$d" cx Bash "$S add .")" = 2 ] || fail "codex guard must deny git outside the worktree: $d"
+  [ "$(CX_DIR="$d" cx Bash 'ls')" = 2 ] || fail "codex guard must deny any command outside the worktree: $d"
+  [ "$(CX_WORKDIR="$d" cx Bash "$S add .")" = 2 ] || fail "codex guard must deny a workdir outside the worktree: $d"
+done
+[ "$(CX_WORKDIR=../cx-evil cx Bash "$S add .")" = 2 ] || fail "codex guard must deny a relative workdir that leaves the worktree"
+[ "$(CX_DIR="$CR/sub" cx Bash "$S add .")" = 2 ] || fail "codex guard must deny git in a nested repo"
+[ "$(CX_WORKDIR=sub cx Bash "$S commit -m x")" = 2 ] || fail "codex guard must deny git in a nested repo workdir"
+[ "$(CX_DIR="$CR/sub" cx Bash 'gh pr view 3')" = 2 ] || fail "codex guard must deny gh in a nested repo"
+[ "$(CX_DIR="$CR/sub" cx Bash 'ls')" = 0 ] || fail "sandboxed commands may run in a nested repo"
+[ ! -e "$tmp/pwned" ] || fail "the guard itself must not run a repo's fsmonitor"
+for c in 'git add src/a.rs' 'git commit -m wip' 'git push origin HEAD:refs/heads/worker/r1/w' 'git fetch origin' \
+  "$S push origin HEAD:refs/heads/main" "$S push -f origin HEAD:refs/heads/worker/r1/w" "$S fetch --upload-pack=touch origin" \
+  "$S rebase -x ls origin/main" "$S -c core.hooksPath=.husky commit -m x" 'gh pr checkout 3' \
+  "git -c core.fsmonitor=false -c core.hooksPath=/dev/null add ."; do
+  [ "$(cx Bash "$c")" = 2 ] || fail "codex guard must deny: $c"
 done
 [ "$(cx apply_patch "$(cxpatch 'Update File' src/a.rs)")" = 0 ] || fail "codex guard must allow a worktree patch"
 [ "$(cx apply_patch "$(cxpatch 'Add File' "$CR/src/b.rs")")" = 0 ] || fail "codex guard must allow an absolute worktree path"

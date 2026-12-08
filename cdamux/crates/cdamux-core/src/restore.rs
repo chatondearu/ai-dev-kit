@@ -214,6 +214,11 @@ fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<St
     if let Some(why) = crate::worker::worker_boundary_refusal(client, web, unguarded) {
         return Err(RestoreError::Boundary(why));
     }
+    if client == "codex" {
+        if let Some(why) = crate::worker::codex_version_refusal(&cmd) {
+            return Err(RestoreError::Boundary(why));
+        }
+    }
     crate::worker::with_worker_permissions(&cmd, &rec.agent, &rec.name, &rec.cwd, web, unguarded)
         .ok_or(RestoreError::Settings)
 }
@@ -831,7 +836,17 @@ mod tests {
         let mut plain = rec("c-oc", "opencode", Some("u1"), None);
         plain.cdamux_id = None;
         let plain = guarded(&plain, "opencode --session u1".into(), &agents());
+        // Codex is guarded, but a release without hook onFailure is refused (fail closed).
+        let old = home.path().join("codex-old");
+        std::fs::write(&old, "#!/bin/sh\necho codex-cli 0.172.0\n").unwrap();
+        std::fs::set_permissions(&old, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        state_set(StateKind::Agents, "a-cx0", &serde_json::json!({"id": "a-cx0", "role": "worker"})).unwrap();
+        let mut r = rec("c-a-cx0", "codex", Some("u1"), None);
+        (r.cdamux_id, r.role) = (Some("a-cx0".into()), "worker".into());
+        let codex_old = guarded(&r, format!("{} resume u1", old.display()), &agents());
         std::env::remove_var("CDAMUX_HOME");
+        let err = codex_old.unwrap_err().to_string();
+        assert!(err.contains("codex-cli >= 0.173.0") && err.contains("0.172.0"), "{err}");
         let err = refused.unwrap_err().to_string();
         assert!(err.contains("worker-boundary-non-claude") && err.contains("--unguarded"), "{err}");
         assert_eq!(opted.unwrap(), "opencode --session u1");

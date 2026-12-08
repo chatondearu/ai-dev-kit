@@ -4,12 +4,17 @@
 //   node worker-codex-guard.mjs <own> <default> <worktree> <kit> <settings.json>
 // with `onFailure: "block"`. Codex runs it before every hooked tool call, also before the
 // exec policy, so it judges the commands `prefix_rule` allows outside the sandbox too.
-// - Bash: the push guard first (same argv, same rules as the Claude hook), then the Claude
-//   worker allowlist of <settings.json> (`Bash(…)` allow / deny rules), judged per simple
-//   command of a literal line only (no $, redirect, heredoc: worker-push-guard.mjs
-//   literalCommands); Claude's built-in readers count as allowed. A word naming a secret
-//   dir (~/.ssh, ~/.gnupg, ~/.aws, ~/.config/gh, ~/.codex, $CODEX_HOME) or any `.codex` dir
-//   is refused, and so are git options that run a program (gitReason).
+// - Every command runs from inside the worktree (the tool's working dir, symlinks
+//   resolved). git writes and gh leave the sandbox (worker-codex.rules), so they run only
+//   from the worktree's own repo (no nested `.git`, no repo the sandbox wrote in a temp
+//   dir), and git writes only as `git -c core.hooksPath=/dev/null -c core.fsmonitor=false
+//   <sub> …` (GIT_SAFE): no repo hook or fsmonitor program runs outside the sandbox.
+// - Bash: a literal line only (no $, redirect, heredoc: worker-push-guard.mjs
+//   literalCommands); each simple command (GIT_SAFE stripped) goes through the push guard
+//   (same rules as the Claude hook), then the Claude worker allowlist of <settings.json>
+//   (`Bash(…)` allow / deny rules); Claude's built-in readers count as allowed. A word
+//   naming a secret dir (~/.ssh, ~/.gnupg, ~/.aws, ~/.config/gh, ~/.codex, $CODEX_HOME) or
+//   any `.codex` dir is refused, and so are git options that run a program (gitReason).
 // - apply_patch (Edit / Write): every file the patch adds, updates, deletes or moves to
 //   resolves inside <worktree>.
 // - Anything else (MCP tools, unknown tools): refused.
@@ -17,7 +22,7 @@
 // through `onFailure: "block"` and the `|| exit 2` of the rendered command.
 import { readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, resolve, sep } from 'node:path';
-import { inRoot, literalCommands, literalSafe, reason } from './worker-push-guard.mjs';
+import { inRoot, literalCommands, literalSafe, ownRepo, reason } from './worker-push-guard.mjs';
 
 const [, , worktree = '', , settingsFile = ''] = process.argv.slice(2);
 
@@ -87,9 +92,21 @@ function gitReason([cmd, sub = '', ...a]) {
   return sub === 'fetch' && from !== undefined && from !== 'origin' ? 'git fetch only from origin' : null;
 }
 
+// The only form in which git runs outside the sandbox (worker-codex.rules `allow`): the
+// repo's hooks (husky) and an fsmonitor program never run there.
+const GIT_SAFE = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false'];
+const GIT_WRITES = new Set(['add', 'commit', 'restore', 'rm', 'mv', 'fetch', 'rebase', 'merge', 'push']);
+// gh subcommands that run repo hooks through git (checkout → post-checkout).
+const GH_HOOKS = /\bpr checkout\b/;
+
+// `w` with a leading GIT_SAFE removed, and whether it was there.
+function stripSafe(w) {
+  const safe = w[0] === 'git' && GIT_SAFE.every((x, i) => w[i + 1] === x);
+  return [safe ? ['git', ...w.slice(1 + GIT_SAFE.length)] : w, safe];
+}
+
 function bashReason(cmd, cwd) {
-  const push = reason(cmd, cwd);
-  if (push) return push;
+  if (!inRoot(realish(cwd))) return `commands run only from inside the worktree, not ${cwd}`;
   const cmds = literalCommands(cmd.trim());
   if (!cmds) return 'a Codex worker runs plain literal lines only: no $, backticks, redirects or heredocs';
   let rules;
@@ -99,8 +116,23 @@ function bashReason(cmd, cwd) {
     return 'worker allowlist unreadable';
   }
   const [allow, denyRules] = [bashRules(rules?.allow), bashRules(rules?.deny)];
-  for (const w of cmds) {
+  // The push guard judges the line as typed; with a GIT_SAFE prefix (which it would refuse
+  // as a git global option), each command's plain argv instead (quoting dropped: it only
+  // refuses more).
+  const anySafe = cmds.some((c) => stripSafe(c)[1]);
+  const whole = anySafe ? null : reason(cmd, cwd);
+  if (whole) return whole;
+  for (const raw of cmds) {
+    const [w, safe] = stripSafe(raw);
     const line = w.join(' ');
+    if (w[0] === 'git' && GIT_WRITES.has(w[1]) && !safe) {
+      return `git ${w[1]} writes the repo outside the sandbox: run it as git ${GIT_SAFE.join(' ')} ${w[1]} …`;
+    }
+    const unsandboxed = safe || w[0] === 'gh' || w[0].endsWith('/gh');
+    if (unsandboxed && !ownRepo(cwd)) return `${w[0]} runs only from the worktree's own repo (no nested or other repo)`;
+    if (unsandboxed && GH_HOOKS.test(w.slice(1).join(' '))) return 'gh pr checkout runs repo hooks outside the sandbox';
+    const r = anySafe ? reason(line, cwd) : null;
+    if (r) return r;
     if (w.some((x) => secretWord(x, cwd))) return `${line}: secret dirs and .codex are off limits`;
     if (denyRules.some((r) => r.test(line))) return `${line} is denied for workers`;
     const g = gitReason(w);
@@ -144,7 +176,10 @@ try {
   deny('no hook payload');
 }
 const tool = String(input?.tool_name ?? '');
-const cwd = String(input?.cwd || process.cwd());
+// The tool's own working dir when the payload names one, resolved like Codex does (against
+// the turn cwd); every check below runs from it.
+const workdir = input?.tool_input?.workdir;
+const cwd = resolve(String(input?.cwd || process.cwd()), typeof workdir === 'string' ? workdir : '.');
 const command = input?.tool_input?.command;
 if (!worktree) deny('no worktree');
 let why;

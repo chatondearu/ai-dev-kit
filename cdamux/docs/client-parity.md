@@ -81,6 +81,22 @@ it as before). `grok` workers are guarded on macOS only (Linux: refused, no rend
 | Status hooks | rendered `home/hooks/cdamux.json` → broker → `status.js` / `session-start.js` (`sessionId`); plain sessions: `cdamux-hooks wire grok` (`$GROK_HOME/hooks/cdamux.json`) |
 | Not verified live | no `grok` on the build host (nix-beam ships 2.0.15) |
 
+### `opencode` (v2) — cdamux OS sandbox, rendered but refused (ADR-019 amendment 2026-12-08 (d))
+
+`with_opencode_boundary` renders the worker; it stays out of `GUARDED_CLIENTS` until the
+owner's live check (`cargo test -p cdamux-core opencode_live_check -- --ignored --nocapture`)
+passes. `--unguarded` / `unguarded = true` keep running it bare, as before.
+
+| Feature | opencode (rendered) |
+| ------- | ------------------- |
+| Spawn | `<cdamux> worker sandbox-run <host> -- opencode --standalone [--prompt …]`; version gate ≥ 2.4.6 and `$CDAMUX_HOME/keys/opencode` (`ANTHROPIC_API_KEY`) once guarded |
+| Allowlist | guard plugin `guard/opencode-plugin/` (`execute.before`: shell → `worker-codex-guard.mjs`, web only with `--web`, unknown tools rejected); config `permissions` `*` = deny first, `policies` deny `external_directory` / web |
+| Own branch only | as `grok`: no network git; `cdamux worker push|fetch|pr-create` through the broker |
+| Writes / secrets | the `grok` Seatbelt profile; `guard/` (config, plugin) and `home/config` extension dirs read-only; `~/.config/opencode`, `~/.local/{share,state}/opencode`, `~/.cache/opencode` unreadable |
+| `--web` | proxy any host; webfetch / websearch allowed (default: `api.anthropic.com` only) |
+| Status hooks | the plugin maps `session.created` / `session.status` busy / `session.idle` / `permission.asked` to `session-start.js` / `status.js` through the broker |
+| UNVERIFIED | `--version` format, v2 log / cache paths, `permissions` order, `policies` in a config file, plugin shape and throw-rejects, standalone loopback bind, TUI `-m` |
+
 ADR-019 amendment 2026-12-07 (b). The opt-in is on the agent record and the `spawn` item
 of the events journal (`unguarded: true`). orch.sh (`lib/agents.sh` `orch_agent_boundary`):
 only the `claude` on PATH runs; any other CLI (Codex included: orch.sh workers have no
@@ -105,8 +121,8 @@ guard file or `~/.cursor/hooks.json`, and the guard is no allowlist. Why the oth
 none: opencode (v2.4.6 and v1.19.6, checked 2026-12-08) has no OS-level sandbox, only
 tool-level `permissions` / `policies`, a fail-open plugin hook and best-effort shell path
 inference, so writes outside the worktree (c), a guard the worker cannot disarm (d) and
-secret reads (f) cannot hold: refused (ADR-019 amendment 2026-12-08 (b); a cdamux-owned
-OS sandbox around it is the follow-up); Antigravity has only a global
+secret reads (f) cannot hold: refused (ADR-019 amendment 2026-12-08 (b)); the cdamux OS
+sandbox around it is rendered, not yet enabled (amendment (d), section above); Antigravity has only a global
 `~/.gemini/antigravity-cli/settings.json`.
 
 ## Spawn, restore, Fleet

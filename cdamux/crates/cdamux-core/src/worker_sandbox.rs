@@ -2,9 +2,11 @@
 //! amendment 2026-12-08 (c); macOS first, Linux refused until a bubblewrap renderer exists).
 //! Spawn renders `$CDAMUX_HOME/sandbox/<host>/` (outside the worktree):
 //! - `spec.json`: what the supervisor needs (worktree, client env, proxy domains, `--web`);
-//! - `home/`: the client's own config / state dir (Grok Build: `GROK_HOME`), writable except
-//!   its config, hooks and trust files;
-//! - `guard/`: the PreToolUse guard and its allowlist (readable, not writable);
+//! - `home/`: the client's own config / state dir (Grok Build: `GROK_HOME`; OpenCode:
+//!   `OPENCODE_CONFIG_DIR` = `home/config`, `OPENCODE_DB`), writable except its config,
+//!   hooks, extension and trust files;
+//! - `guard/`: the PreToolUse guard and its allowlist (readable, not writable; OpenCode: also
+//!   its config file and guard plugin);
 //! - `tmp/`: the commands' temp dir; `run/`: the broker socket and the profile.
 //! The pane runs `<cdamux> worker sandbox-run <host> -- <client argv>`: this supervisor stays
 //! outside the sandbox, starts the CONNECT proxy ([`crate::sandbox_proxy`]) and the broker
@@ -136,9 +138,10 @@ pub const STRIPPED_ENV: [&str; 11] = [
 
 /// Paths under `$HOME` no sandboxed worker reads: the Codex worker's secret list, plus every
 /// agent client's own state (credentials, other sessions' transcripts).
-pub const SANDBOX_SECRET_PATHS: [&str; 12] = [
+pub const SANDBOX_SECRET_PATHS: [&str; 16] = [
     ".ssh", ".gnupg", ".aws", ".config/gh", ".codex", ".git-credentials", ".netrc",
     ".config/git/credentials", ".grok", ".cursor", ".claude", ".config/cursor",
+    ".config/opencode", ".local/share/opencode", ".local/state/opencode", ".cache/opencode",
 ];
 
 /// The Seatbelt spec of a run: `dir` = the worker's sandbox dir, `port` the proxy, `tty` the
@@ -274,20 +277,31 @@ pub const GROK_DOMAINS: [&str; 5] = ["cli-chat-proxy.grok.com", "auth.x.ai", "ap
 /// True when `grok --version` output names a version at or above [`GROK_MIN_VERSION`] (the
 /// first `X.Y.Z` word; pre-release suffixes refused).
 pub fn grok_version_ok(out: &str) -> bool {
+    version_at_least(out, GROK_MIN_VERSION)
+}
+
+/// True when the first `X.Y.Z` word of `out` (a leading `v` dropped) is at or above `min`;
+/// pre-release suffixes and anything else are refused.
+pub fn version_at_least(out: &str, min: [u64; 3]) -> bool {
     out.split_whitespace()
         .map(|w| w.trim_start_matches('v'))
         .find(|w| w.split('.').count() == 3 && w.chars().next().is_some_and(|c| c.is_ascii_digit()))
         .and_then(|w| w.split('.').map(|n| n.parse::<u64>().ok()).collect::<Option<Vec<u64>>>())
-        .is_some_and(|n| n.as_slice() >= GROK_MIN_VERSION.as_slice())
+        .is_some_and(|n| n.as_slice() >= min.as_slice())
+}
+
+/// Why the CLI of `command` (`product`, at least `min`) may not run a worker, or `None`.
+fn version_refusal(command: &str, client: &str, product: &str, min: [u64; 3]) -> Option<String> {
+    let exe = command.split_whitespace().next().unwrap_or(client);
+    let out = Command::new(exe).arg("--version").output().ok().filter(|o| o.status.success());
+    let text = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    let want = min.map(|n| n.to_string()).join(".");
+    (!version_at_least(&text, min)).then(|| format!("{client} worker needs {product} >= {want}, `{exe} --version` gave {text:?}"))
 }
 
 /// Why the Grok CLI of `command` may not run a worker, or `None`.
 pub fn grok_version_refusal(command: &str) -> Option<String> {
-    let exe = command.split_whitespace().next().unwrap_or("grok");
-    let out = Command::new(exe).arg("--version").output().ok().filter(|o| o.status.success());
-    let text = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
-    let min = GROK_MIN_VERSION.map(|n| n.to_string()).join(".");
-    (!grok_version_ok(&text)).then(|| format!("grok worker needs Grok Build >= {min}, `{exe} --version` gave {text:?}"))
+    version_refusal(command, "grok", "Grok Build", GROK_MIN_VERSION)
 }
 
 /// Read-only paths of a Grok worker: its config, hooks, trust and extension dirs in `home`,
@@ -357,6 +371,90 @@ pub fn grok_env(home: &Path, web: bool) -> Vec<(String, String)> {
         for what in ["SKILLS", "RULES", "AGENTS", "MCPS", "HOOKS"] {
             env.push((format!("GROK_{tool}_{what}_ENABLED"), "0".into()));
         }
+    }
+    env.extend(crate::worker::CODEX_WORKER_ENV.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+    env
+}
+
+/// OpenCode v2 (ADR-019 amendment 2026-12-08 (d)): the release whose docs and source the
+/// rendering follows (2.4.6, 2026-12-08). UNVERIFIED live: `opencode --version` output format.
+pub const OPENCODE_MIN_VERSION: [u64; 3] = [2, 4, 6];
+
+/// Domains an OpenCode worker reaches without `--web`: the Anthropic API only (the worker's
+/// dedicated key is an `ANTHROPIC_API_KEY`). The model catalog (`models.opencode.ai`) and the
+/// update check (`opencode.ai`) are off through [`opencode_env`].
+pub const OPENCODE_DOMAINS: [&str; 1] = ["api.anthropic.com"];
+
+/// OpenCode worker plugin: the guard on every tool call and the status hooks (template).
+const OPENCODE_PLUGIN: &str =
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/worker-opencode-plugin.mjs"));
+
+/// Why the OpenCode CLI of `command` may not run a worker, or `None`.
+pub fn opencode_version_refusal(command: &str) -> Option<String> {
+    version_refusal(command, "opencode", "OpenCode", OPENCODE_MIN_VERSION)
+}
+
+/// Read-only paths of an OpenCode worker: the extension dirs and config files of its config
+/// dir (`home/config`: a plugin, tool or agent dropped there would load next start), and the
+/// worktree's agent config (project config is off too, [`opencode_env`]) and `.git` pointer.
+pub fn opencode_read_only(home: &Path, wt: &Path) -> Vec<PathBuf> {
+    let in_config = ["opencode.json", "opencode.jsonc", "config.json", "plugins", "plugin", "tool", "tools", "agent",
+        "agents", "command", "commands", "mode", "modes", "skill", "skills"];
+    let in_wt = [".git", ".opencode", "opencode.json", "opencode.jsonc", ".grok", ".claude", ".cursor", ".codex", ".agents"];
+    in_config.iter().map(|p| home.join("config").join(p)).chain(in_wt.iter().map(|p| wt.join(p))).collect()
+}
+
+/// The worker's OpenCode config (`OPENCODE_CONFIG`): the guard plugin at `plugin` (a dir),
+/// no update, every permission denied but the listed ones (no prompt waits for a human),
+/// web tools only with `web`, and deny-only `policies` for them as a second layer.
+/// UNVERIFIED live: last matching `permissions` rule wins, `*` as an action, `policies` in a
+/// config file. A config OpenCode rejects stops it: fail closed.
+pub fn opencode_config(plugin: &Path, web: bool) -> String {
+    let rule = |action: &str, effect: &str| serde_json::json!({ "action": action, "resource": "*", "effect": effect });
+    let mut permissions = vec![rule("*", "deny")];
+    let allowed = ["read", "edit", "glob", "grep", "shell", "subagent", "skill", "question"];
+    permissions.extend(allowed.iter().map(|a| rule(a, "allow")));
+    let mut policies = vec![serde_json::json!({ "action": "tool.use", "resource": "external_directory:*", "effect": "deny" })];
+    for t in ["webfetch", "websearch"] {
+        if web {
+            permissions.push(rule(t, "allow"));
+        } else {
+            policies.push(serde_json::json!({ "action": "tool.use", "resource": format!("{t}:*"), "effect": "deny" }));
+        }
+    }
+    serde_json::to_string_pretty(&serde_json::json!({
+        "$schema": "https://opencode.ai/config.json",
+        "update": "disable",
+        "plugins": [plugin.to_string_lossy()],
+        "permissions": permissions,
+        "policies": policies,
+    }))
+    .unwrap_or_default()
+}
+
+/// The guard plugin's `index.mjs`: `guard` is the worker guard's argv (node, script, args),
+/// `cdamux` the binary the status hooks go through (`worker broker-hook`).
+pub fn opencode_plugin(guard: &[String], cdamux: &str, web: bool) -> Option<String> {
+    Some(
+        OPENCODE_PLUGIN
+            .replace("__GUARD_ARGV__", &serde_json::to_string(guard).ok()?)
+            .replace("__CDAMUX__", &serde_json::to_string(cdamux).ok()?)
+            .replace("__WEB__", if web { "true" } else { "false" }),
+    )
+}
+
+/// Environment of an OpenCode worker: config file and dir, database under `home`, no
+/// project config (a worktree `opencode.json` could add a plugin), no Claude Code import
+/// (`.claude`, `~/.claude`), no model catalog fetch, no update.
+pub fn opencode_env(home: &Path, config: &Path) -> Vec<(String, String)> {
+    let path = |p: &Path| p.to_string_lossy().into_owned();
+    let mut env: Vec<(String, String)> = vec![
+        ("OPENCODE_CONFIG".into(), path(config)),
+        ("OPENCODE_CONFIG_DIR".into(), path(&home.join("config"))),
+        ("OPENCODE_DB".into(), path(&home.join("opencode.db"))),
+    ];
+    for k in ["OPENCODE_DISABLE_PROJECT_CONFIG", "OPENCODE_DISABLE_CLAUDE_CODE", "OPENCODE_DISABLE_MODELS_FETCH", "OPENCODE_DISABLE_AUTOUPDATE"] {
+        env.push((k.into(), "1".into()));
     }
     env.extend(crate::worker::CODEX_WORKER_ENV.iter().map(|(k, v)| (k.to_string(), v.to_string())));
     env
@@ -462,5 +560,41 @@ mod tests {
         let h: serde_json::Value = serde_json::from_str(&grok_hooks("'node' 'g.mjs' || exit 2", "/opt/cdamux")).unwrap();
         assert_eq!(h["hooks"]["PreToolUse"][0]["hooks"][0]["failClosed"], true);
         assert_eq!(h["hooks"]["Stop"][0]["hooks"][0]["command"], "'/opt/cdamux' worker broker-hook status.js");
+    }
+
+    #[test]
+    fn opencode_rendering_denies_by_default_and_web() {
+        for ok in ["2.4.6", "opencode 2.4.6", "v2.5.0", "3.0.0\n"] {
+            assert!(version_at_least(ok, OPENCODE_MIN_VERSION), "{ok}");
+        }
+        for bad in ["2.4.5", "1.14.0", "local", "", "2.4.6-beta.1"] {
+            assert!(!version_at_least(bad, OPENCODE_MIN_VERSION), "{bad}");
+        }
+        let cfg: serde_json::Value = serde_json::from_str(&opencode_config(Path::new("/g/opencode-plugin"), false)).unwrap();
+        let perms = cfg["permissions"].as_array().unwrap();
+        assert_eq!(perms[0], serde_json::json!({ "action": "*", "resource": "*", "effect": "deny" }), "unlisted: denied, never asked");
+        assert!(!perms.iter().any(|p| p["action"] == "webfetch" || p["action"] == "websearch" || p["action"] == "external_directory"));
+        let denied: Vec<&str> = cfg["policies"].as_array().unwrap().iter().filter_map(|p| p["resource"].as_str()).collect();
+        assert_eq!(denied, ["external_directory:*", "webfetch:*", "websearch:*"]);
+        assert_eq!(cfg["plugins"], serde_json::json!(["/g/opencode-plugin"]));
+        assert_eq!(cfg["update"], "disable");
+        let web: serde_json::Value = serde_json::from_str(&opencode_config(Path::new("/g/p"), true)).unwrap();
+        assert!(web["permissions"].as_array().unwrap().iter().any(|p| p["action"] == "webfetch" && p["effect"] == "allow"));
+        assert_eq!(web["policies"].as_array().unwrap().len(), 1, "web tools not denied with --web");
+
+        let env = opencode_env(Path::new("/s/home"), Path::new("/s/guard/opencode.json"));
+        let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+        assert_eq!(get("OPENCODE_CONFIG"), Some("/s/guard/opencode.json"));
+        assert_eq!(get("OPENCODE_CONFIG_DIR"), Some("/s/home/config"));
+        for k in ["OPENCODE_DISABLE_PROJECT_CONFIG", "OPENCODE_DISABLE_CLAUDE_CODE", "OPENCODE_DISABLE_MODELS_FETCH", "OPENCODE_DISABLE_AUTOUPDATE"] {
+            assert_eq!(get(k), Some("1"), "{k}");
+        }
+        let ro = opencode_read_only(Path::new("/s/home"), Path::new("/w"));
+        for p in ["/s/home/config/plugins", "/s/home/config/opencode.json", "/w/.opencode", "/w/opencode.json", "/w/.git"] {
+            assert!(ro.contains(&PathBuf::from(p)), "{p}");
+        }
+        let plugin = opencode_plugin(&["/n/node".into(), "/g/guard.mjs".into(), "it's".into()], "/opt/cdamux", false).unwrap();
+        assert!(plugin.contains(r#"const GUARD = ["/n/node","/g/guard.mjs","it's"];"#) && plugin.contains("const WEB = false;"));
+        assert!(!plugin.contains("__GUARD_ARGV__") && !plugin.contains("__CDAMUX__") && !plugin.contains("__WEB__"));
     }
 }

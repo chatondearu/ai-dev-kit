@@ -833,6 +833,62 @@ bug 1415159 (nested Seatbelt fails); forum.cursor.com staff posts on the legacy 
   refused there; a nested CLI inside the sandbox reports status as the worker (the broker
   cannot tell). Version gate: Grok Build ≥ 2.0.13.
 
+## Amendment 2026-12-08 (d) — OpenCode on the cdamux OS sandbox: rendered, still refused
+
+Owner 2026-12-08 (GO NEXT after #506): OpenCode on the same cdamux wrapper. The worker
+cannot run the `opencode` binary here (orchestrator: no permission change, docs only), so
+the rendering ships with tests that need no binary, and **OpenCode stays refused** (not in
+`GUARDED_CLIENTS`) until the owner's live check passes. Sources read 2026-12-08 (v2.4.6):
+opencode.ai/docs/{config,permissions,policies,plugins,build/plugins,build/plugins/server,
+build/plugins/migrate-v1,network,providers,tools,websearch,troubleshooting};
+github.com/anomalyco/opencode `dev`: `packages/cli/src/{commands/commands.ts,
+commands/handlers/default.ts,server-process.ts,services/{standalone,server-connection,
+updater}.ts}`, `packages/core/src/{config/discovery.ts,models-dev.ts,credential.ts,
+plugin/hooks.ts,tool/plugin/{webfetch,websearch}.ts}`; release notes v2.4.4–v2.4.6.
+
+- **Launch**: `<cdamux> worker sandbox-run <host> -- opencode --standalone [--prompt …]`.
+  `--standalone` makes the TUI spawn its own server as a child (inside the sandbox) instead
+  of connecting to the shared background service, whose tools would run outside it. Never
+  `--auto`, `--yolo`, `--dangerously-skip-permissions`.
+- **Files** (`with_opencode_boundary`, `worker_sandbox.rs` `opencode_*`): `guard/opencode.json`
+  (`OPENCODE_CONFIG`) and `guard/opencode-plugin/` (readable, not writable); state in
+  `home/` (`OPENCODE_CONFIG_DIR` = `home/config`, `OPENCODE_DB` = `home/opencode.db`), its
+  `plugins`, `tool(s)`, `agent(s)`, `command(s)`, `mode(s)`, `skill(s)` and config files
+  read-only; `OPENCODE_DISABLE_PROJECT_CONFIG`, `_CLAUDE_CODE`, `_MODELS_FETCH`,
+  `_AUTOUPDATE` = 1; the worktree's `.opencode`, `opencode.json(c)` and other agents' dirs
+  read-only. The shared part with Grok is now `sandbox_base` (dirs, guard, git record,
+  readable exceptions, identity-only git config).
+- **(a) allowlist**: the guard plugin's `execute.before` hook sends every `shell` call to
+  `worker-codex-guard.mjs` (the Claude allowlist + push guard; failure or timeout = deny) and
+  throws to reject; web tools need `--web`; any tool outside a built-in list (MCP, unknown)
+  is rejected. Config: `permissions` start with `*` = `deny` (nothing waits on a human),
+  then the built-in actions; `policies` deny `external_directory` and, without `--web`,
+  `webfetch` / `websearch`.
+- **(b) own branch**: as Grok: no network git (proxy, no SSH agent socket); `cdamux worker
+  push|fetch|pr-create` through the broker.
+- **(c) writes**, **(f) secrets**: the Seatbelt profile of amendment (c), unchanged; the
+  user's `~/.config/opencode`, `~/.local/share/opencode`, `~/.local/state/opencode`,
+  `~/.cache/opencode` join `SANDBOX_SECRET_PATHS`. Dedicated key
+  `$CDAMUX_HOME/keys/opencode` → `ANTHROPIC_API_KEY` (provider: Anthropic, as the tier rows).
+- **(d) not disarmable**: config, plugin and guard are unwritable; project config off and
+  its files read-only; the plugin dirs of `OPENCODE_CONFIG_DIR` read-only.
+- **(e) web**: proxy domains `api.anthropic.com` only without `--web`; plugin + policies.
+- **Tests** (no binary): `opencode_worker_escapes_fail_under_the_cdamux_sandbox` replays
+  every Grok / Codex escape under the real supervisor and `sandbox-exec`, plus OpenCode's own
+  files, then runs the rendered plugin under node (guard verdicts, hook rejection, status
+  mapping); `opencode_rendering_denies_by_default_and_web`.
+- **UNVERIFIED** (needs a live OpenCode): the `opencode --version` format (gate: first
+  `X.Y.Z` word ≥ 2.4.6); v2 paths (logs, cache, `service.json`: if one lands outside
+  `home/`, the write is denied and OpenCode fails closed); last-match order of
+  `permissions` and `*` as an action; `policies` in a config file; the plugin shape
+  (`{ id, setup(ctx) }`), a throw in `execute.before` rejecting the call, event and field
+  names; the standalone child server needing a loopback TCP bind (the profile allows none:
+  closed); the managed config paths under `/Library` being unreadable; the TUI having no
+  `-m` (the `opencode` tier rows pass `-m … --variant`).
+- **Flip to guarded** when `opencode_live_check_under_the_cdamux_sandbox` (ignored test)
+  passes on the owner's host: add `opencode` to `GUARDED_CLIENTS` (macOS), drop it from the
+  refused list in `boundary_refusal_is_fail_closed`, update this amendment.
+
 ## Alternatives considered
 
 | Alternative | Why rejected |

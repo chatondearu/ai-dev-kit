@@ -61,8 +61,11 @@ guard, (c) writes in the worktree, (d) guard not disarmable, (e) web only with `
   through the `cdamux worker push|fetch|pr-create` helpers).
 - [x] opencode: documented and kept refused, ADR-019 amendment 2026-12-08 (b): no OS
   sandbox in opencode (v2.4.6 / v1.19.6), so (c), (d), (f) cannot hold.
-- [ ] opencode guarded on the same cdamux wrapper (`worker_sandbox.rs`): domains, config
-  render, `policies` + default-deny `permissions`, a guard plugin, a version gate (next PR).
+- [x] opencode on the same cdamux wrapper, rendered and tested without the binary (guard
+  plugin, default-deny `permissions` + `policies`, `api.anthropic.com` only, version gate
+  ≥ 2.4.6), still refused: ADR-019 amendment 2026-12-08 (d).
+- [ ] opencode live check by the owner (`opencode_live_check_under_the_cdamux_sandbox`,
+  ignored test), then flip to guarded (`GUARDED_CLIENTS`).
 - [x] Cursor → Grok Build: new agent id `grok`, guarded on macOS under the cdamux OS sandbox
   (proxy, broker, Seatbelt; ADR-019 amendment 2026-12-08 (c)). Legacy `cursor` stays
   refused (`unguarded = true` keeps working).

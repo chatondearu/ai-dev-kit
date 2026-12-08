@@ -630,6 +630,56 @@ exec_command.rs` (`pre_tool_use_cwd`), `hooks/src/events/common.rs`,
   orch.sh still refuses Codex (no helper record), unchanged from amendment (b).
 - Cursor, opencode and Antigravity stay refused until their own amendment.
 
+## Amendment 2026-12-08 (b) — opencode stays refused (no OS sandbox)
+
+Owner order 2026-12-08, second CLI after Codex (#504), same (a)–(f) bar and the Codex
+lessons (git only in a sandbox, network only through the `cdamux worker` helpers, guard on
+the canonical worktree, secrets and agent socket unreadable, version gate, config the worker
+cannot write, absolute cdamux path). Sources read 2026-12-08: opencode.ai/docs/permissions,
+/docs/config, /docs/policies, /docs/build/plugins/migrate-v1, /docs/migrate-v1,
+opencode.ai/v1/docs/permissions; github.com/anomalyco/opencode v1.19.6 source
+(`packages/opencode/src/cli/cmd/run.ts`, `src/plugin/index.ts`, `src/config/config.ts`,
+`src/session/tools.ts`), releases v2.4.4 / v2.4.6, PRs #67211, #67632, issue #68165.
+
+- **No OS-level sandbox.** Neither v2 (current, 2.4.6) nor v1 (1.19.6) confines the
+  commands it runs: no Seatbelt, bubblewrap, landlock, seccomp or container, no `sandbox`
+  key or flag. The 2.4.4 "workspace sandbox confinement" is application-level path gating
+  for remote workspaces (#67211, #67632); issue #68165 (opt-in sandbox, Windows) is open.
+  Policies "do not sandbox plugin code".
+- **What opencode does have** (tool level only):
+  - Allowlist: v2 `permissions` rules (`{action, resource, effect}`, last match wins, no
+    match = `ask`; `shell` commands split by a scanner) and deny-only `policies` that a
+    project cannot lift; v1 `permission` object, `OPENCODE_PERMISSION` merged last,
+    `OPENCODE_DISABLE_PROJECT_CONFIG`.
+  - Pre-tool hook: v1 `tool.execute.before` (a throw fails the tool), v2
+    `ctx.tool.hook("execute.before")`. A plugin that fails to load is skipped (fail-open,
+    `plugin/index.ts`).
+  - `external_directory` / `edit` confine opencode's own tools, and `shell` only through
+    "best effort" directory inference from the command text; v2 allows
+    `external_directory` by default.
+  - In the TUI an `ask` waits for a human.
+- **Verdict against (a)–(f):** (a) and (e) could hold (default-deny rules / policies,
+  `webfetch` / `websearch` deny). (b) holds only for what the agent types. **(c) fails**:
+  any allowed tool (`cargo`, `node <file>`, `bash <script>`, a test) runs code the worker
+  wrote, and nothing stops it writing outside the worktree, into its own config, plugins
+  or the git dir. **(d) fails**: with no OS boundary the worker can rewrite its guard
+  plugin, its rules or cdamux state through such code, and a broken plugin fails open.
+  **(f) fails**: `read` / `external_directory` only gate opencode's own tools; code the
+  worker runs reads `~/.ssh`, `~/.git-credentials`, the agent socket. Codex was guarded
+  because its OS sandbox carries (c), (d), (f); Claude's own boundary is the accepted
+  baseline of point 3, not a bar a new client may match without a sandbox (owner,
+  2026-12-08: "without a sandbox, (c)/(d)/(f) cannot hold → keep it refused").
+- **Decision: opencode workers stay refused** (`worker_boundary_refusal`, restore, orch.sh
+  unchanged; `--unguarded` / `[agents.opencode] unguarded = true` / `ORCH_UNGUARDED=1`
+  remain the explicit opt-in). No code change.
+- **Path to guarded** (follow-up, owner decision; card `worker-boundary-non-claude`):
+  cdamux wraps opencode in its own OS sandbox (macOS `sandbox-exec` profile, Linux
+  bubblewrap) with the Codex profile's rules (workspace + own git entries writable,
+  secrets / agent socket / config dirs unreadable or read-only, network off but for the
+  helpers), opencode `policies` + default-deny `permissions` as the allowlist, a guard
+  plugin for the push / helper rules, a version gate on `opencode --version`; or opencode
+  ships an OS sandbox (#68165 or later).
+
 ## Alternatives considered
 
 | Alternative | Why rejected |

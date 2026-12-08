@@ -58,7 +58,7 @@ Gaps: card `inbox-handover-non-claude`.
 | Worker spawn without opt-in (`worker.rs` `worker_boundary_refusal`) | guarded | **refused** | **refused** | **guarded (amendment 2026-12-08)** | **refused** |
 | Allowlist rendered per worker | yes `--permission-mode dontAsk --settings <host>.json` (`worker.rs` `with_worker_permissions`) | no | no | yes: own `CODEX_HOME` (`with_codex_boundary`): `-a never`, `PreToolUse` `worker-codex-guard.mjs` (Claude allow/deny rules, literal lines, `onFailure: "block"`) + sandbox profile `cdamux_worker` | no |
 | Push guard (own branch only) | yes `PreToolUse` guard in the rendered settings | opt-in only, **best effort, not a boundary**: `status.js` runs `worker-push-guard.mjs` on shell commands (args in `settings/<host>.guard.json`), `deny` + exit 2; also denies MCP, secret-dir reads; the worker can disarm it | no | yes: git / gh never leave the sandbox; `cdamux worker push|fetch|pr-create` (`worker_git.rs`) run a hardened git on `worker/<run>/<name>` only | no |
-| Writes confined to the worktree | `Edit` rule only (Bash can write anywhere) | no | no | yes: OS sandbox (`:workspace`, own temp dir, own gitdir / objects / branch ref) + apply_patch paths checked by the guard | no |
+| Writes confined to the worktree | `Edit` rule only (Bash can write anywhere) | no | no (no OS sandbox in opencode; tool-level `edit` / `external_directory` only) | yes: OS sandbox (`:workspace`, own temp dir, own gitdir / objects / branch ref) + apply_patch paths checked by the guard | no |
 | Secret reads denied | `Read` denies (Bash not filtered) | best effort | no | yes: profile `filesystem` `deny` (Seatbelt) + guard word check | no |
 | `--web` | yes adds `WebSearch` / `WebFetch` to `allow` | **refused**; opted-in worker without it: `preToolUse` denies tools named `*web*` (best effort) | **refused** | yes: `web_search = "live"` + sandbox network on (default: disabled, off) | **refused** |
 | `--unguarded` / `[agents.<id>] unguarded = true` | ignored (always guarded) | runs with `--trust` + the best-effort hook guard | runs bare | ignored (always guarded) | runs bare |
@@ -86,8 +86,12 @@ trust. `status.js` answers Cursor pre-exec events with no output
 + exit 1 ("hook failed, action proceeds" in the docs) unless it denies: never `allow`.
 Why Cursor's hook guard is not a boundary: the worker can rewrite its agent record, the
 guard file or `~/.cursor/hooks.json`, and the guard is no allowlist. Why the others have
-none: opencode v1/v2 permission formats differ (card `opencode-v2-plugin`); Antigravity has
-only a global `~/.gemini/antigravity-cli/settings.json`.
+none: opencode (v2.4.6 and v1.19.6, checked 2026-12-08) has no OS-level sandbox, only
+tool-level `permissions` / `policies`, a fail-open plugin hook and best-effort shell path
+inference, so writes outside the worktree (c), a guard the worker cannot disarm (d) and
+secret reads (f) cannot hold: refused (ADR-019 amendment 2026-12-08 (b); a cdamux-owned
+OS sandbox around it is the follow-up); Antigravity has only a global
+`~/.gemini/antigravity-cli/settings.json`.
 
 ## Spawn, restore, Fleet
 

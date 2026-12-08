@@ -393,13 +393,47 @@ pub const CODEX_WORKER_ENV: [(&str, &str); 10] = [
     ("GH_PROMPT_DISABLED", "1"),
 ];
 
+/// First Codex release whose hooks honour `onFailure: "block"` (PR #62831, tag
+/// `rust-v0.173.0`): older ones ignore the key, so a guard that crashes or times out would
+/// let the call run.
+pub const CODEX_MIN_VERSION: [u64; 3] = [0, 173, 0];
+
+/// True when `version` (`codex --version` output) is `codex-cli X.Y.Z` at or above
+/// [`CODEX_MIN_VERSION`]; pre-releases and anything else are refused.
+pub fn codex_version_ok(version: &str) -> bool {
+    let nums: Option<Vec<u64>> =
+        version.trim().strip_prefix("codex-cli ").and_then(|v| v.split('.').map(|n| n.parse().ok()).collect());
+    nums.is_some_and(|n| n.len() == 3 && n.as_slice() >= CODEX_MIN_VERSION.as_slice())
+}
+
+/// Why the Codex CLI of `command` (its first word) may not run a worker: fail closed when
+/// `--version` does not run or is below [`CODEX_MIN_VERSION`].
+pub fn codex_version_refusal(command: &str) -> Option<String> {
+    let exe = command.split_whitespace().next().unwrap_or("codex");
+    let out = Command::new(exe).arg("--version").output().ok().filter(|o| o.status.success());
+    let version = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    let min = CODEX_MIN_VERSION.map(|n| n.to_string()).join(".");
+    (!codex_version_ok(&version)).then(|| {
+        format!(
+            "codex worker needs codex-cli >= {min} (hook onFailure; ADR-019 amendment 2026-12-08), \
+             `{exe} --version` gave {:?}",
+            version
+        )
+    })
+}
+
 /// `config.toml` of a Codex worker's own CODEX_HOME (ADR-019 amendment 2026-12-08): no
-/// approvals, the `cdamux_worker` permission profile (writes in the workspace only, the
-/// `deny_read` dirs unreadable, network only with `web`), web search only with `web`,
-/// hooks on, `projects` untrusted (their `.codex/` config, rules and hooks never load), file
-/// auth (the user's `auth.json` is linked in).
-pub fn codex_worker_config(projects: &[String], deny_read: &[String], web: bool) -> Option<String> {
-    let filesystem: serde_json::Map<String, Value> = deny_read.iter().map(|d| (d.clone(), json!("deny"))).collect();
+/// approvals, the `cdamux_worker` permission profile (writes in the workspace and `tmp`
+/// only — the system temp dirs are denied —, the `deny_read` dirs unreadable, network only
+/// with `web`), commands get `TMPDIR=<tmp>` and [`CODEX_WORKER_ENV`], web search only with
+/// `web`, hooks on, `projects` untrusted (their `.codex/` config, rules and hooks never
+/// load; the TUI then shows its restricted screen, whose Enter never saves trust), file auth
+/// (the user's `auth.json` is linked in).
+pub fn codex_worker_config(projects: &[String], deny_read: &[String], tmp: &str, web: bool) -> Option<String> {
+    let mut filesystem: serde_json::Map<String, Value> = deny_read.iter().map(|d| (d.clone(), json!("deny"))).collect();
+    filesystem.extend([(":tmpdir".into(), json!("deny")), (":slash_tmp".into(), json!("deny")), (tmp.into(), json!("write"))]);
+    let mut env: HashMap<&str, &str> = CODEX_WORKER_ENV.into_iter().collect();
+    env.extend([("TMPDIR", tmp), ("TMP", tmp), ("TEMP", tmp)]);
     let trust: serde_json::Map<String, Value> =
         projects.iter().map(|p| (p.clone(), json!({ "trust_level": "untrusted" }))).collect();
     let doc = json!({
@@ -414,7 +448,7 @@ pub fn codex_worker_config(projects: &[String], deny_read: &[String], web: bool)
             "network": { "enabled": web },
         }},
         "projects": trust,
-        "shell_environment_policy": { "set": CODEX_WORKER_ENV.iter().map(|(k, v)| (*k, *v)).collect::<HashMap<_, _>>() },
+        "shell_environment_policy": { "set": env },
     });
     toml::to_string(&toml::Value::try_from(doc).ok()?).ok()
 }
@@ -496,7 +530,11 @@ fn with_codex_boundary(command: &str, host: &str, worktree: &Path, web: bool) ->
     let main_root = crate::worktree::git_stdout(&wt, &["rev-parse", "--path-format=absolute", "--git-common-dir"])
         .and_then(|d| Path::new(&d).parent().map(|p| p.to_string_lossy().into_owned()));
     let projects: Vec<String> = [Some(wt_s.clone()), main_root].into_iter().flatten().collect();
-    let config = codex_worker_config(&projects, &deny_read, web)?;
+    // The commands' temp dir: the system ones are denied (a repo the sandbox writes there is
+    // refused by the guard anyway, which runs git / gh only from the worktree).
+    let tmp = cdamux_state_dir("codex")?.join(format!("{host}.tmp"));
+    crate::paths::create_private_dir(&tmp).ok()?;
+    let config = codex_worker_config(&projects, &deny_read, &tmp.to_string_lossy(), web)?;
     crate::state::write_atomic(&home.join("config.toml"), config.as_bytes()).ok()?;
     let user_hooks = user_home.as_ref().and_then(|h| fs::read_to_string(h.join("hooks.json")).ok());
     crate::state::write_atomic(&home.join("hooks.json"), codex_worker_hooks(&guard_cmd, user_hooks.as_deref()).as_bytes()).ok()?;
@@ -1155,6 +1193,11 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
 
     // Resolve the command before any side effect: an unknown agent leaves nothing behind.
     let base_cmd = resolve_agent_command(req.agents, &client)?;
+    if client == "codex" {
+        if let Some(why) = codex_version_refusal(&base_cmd) {
+            return Err(WorkerError::Other(why));
+        }
+    }
     let base_cmd = crate::tiers::with_launch_flags(&base_cmd, flags.as_deref());
     let (spawn_path, new_worktree) = if req.here {
         (base_cwd.clone(), None)
@@ -1397,6 +1440,9 @@ mod tests {
         assert_eq!(cfg["approval_policy"].as_str(), Some("never"));
         let set = &cfg["shell_environment_policy"]["set"];
         assert_eq!((set["GIT_EDITOR"].as_str(), set["GH_PAGER"].as_str()), (Some("false"), Some("cat")), "no editor / pager to drive");
+        let tmp = home.path().join("codex/c-c.tmp");
+        assert_eq!(set["TMPDIR"].as_str(), Some(&*tmp.to_string_lossy()), "commands get their own temp dir");
+        assert!(tmp.is_dir());
         assert_eq!(cfg["web_search"].as_str(), Some("disabled"), "(e) no web without --web");
         let profile = &cfg["permissions"][cfg["default_permissions"].as_str().unwrap()];
         assert_eq!(profile["extends"].as_str(), Some(":workspace"), "(c) writes in the workspace only");
@@ -1406,6 +1452,10 @@ mod tests {
             let p = user.path().join(d).to_string_lossy().into_owned();
             assert_eq!(fs_rules.get(&p).and_then(|v| v.as_str()), Some("deny"), "(f) {p}");
         }
+        for k in [":tmpdir", ":slash_tmp"] {
+            assert_eq!(fs_rules[k].as_str(), Some("deny"), "(c) system temp dirs not writable (review of #504)");
+        }
+        assert_eq!(fs_rules[&*home.path().join("codex/c-c.tmp").to_string_lossy()].as_str(), Some("write"));
         for p in [&ch, &codex_user.path().to_path_buf()] {
             assert_eq!(fs_rules[&*p.to_string_lossy()].as_str(), Some("deny"), "(f)/(d) codex homes unreadable");
         }
@@ -1430,6 +1480,27 @@ mod tests {
             std::fs::read_to_string(home.path().join("codex/c-w/config.toml")).unwrap().parse().unwrap();
         assert_eq!(web_cfg["web_search"].as_str(), Some("live"));
         assert_eq!(web_cfg["permissions"]["cdamux_worker"]["network"]["enabled"].as_bool(), Some(true));
+    }
+
+    #[test]
+    fn codex_version_gate_fails_closed() {
+        for ok in ["codex-cli 0.173.0", "codex-cli 0.180.2\n", "codex-cli 1.0.0"] {
+            assert!(codex_version_ok(ok), "{ok}");
+        }
+        for bad in ["codex-cli 0.172.9", "codex-cli 0.173.0-alpha.3", "codex 0.180.0", "", "codex-cli 0.173"] {
+            assert!(!codex_version_ok(bad), "{bad}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let fake = |name: &str, out: &str| {
+            let p = dir.path().join(name);
+            std::fs::write(&p, format!("#!/bin/sh\necho '{out}'\n")).unwrap();
+            std::fs::set_permissions(&p, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+            p.to_string_lossy().into_owned()
+        };
+        assert_eq!(codex_version_refusal(&format!("{} -m gpt-5", fake("new", "codex-cli 0.173.1"))), None);
+        let old = codex_version_refusal(&fake("old", "codex-cli 0.172.0")).unwrap();
+        assert!(old.contains(">= 0.173.0") && old.contains("0.172.0"), "{old}");
+        assert!(codex_version_refusal("/nonexistent/codex").is_some(), "no binary: refused");
     }
 
     #[test]

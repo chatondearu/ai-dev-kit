@@ -54,7 +54,8 @@ TAB=$'\t'
 FAKE2="$(mktemp -d)"
 trap 'PATH="$_ORIG_PATH"; rm -rf "$FAKE" "$FAKE2"' EXIT
 for c in cursor-agent claude codex agy; do
-  printf '#!%s\necho "%s-ok $*"; cat\n' "$STUB_BASH" "$c" >"$FAKE2/$c"
+  printf '#!%s\n[ "$1" = --version ] && { echo "%s"; exit 0; }\necho "%s-ok $*"; cat\n' \
+    "$STUB_BASH" "${CODEX_STUB_VERSION:-codex-cli 0.173.0}" "$c" >"$FAKE2/$c"
   chmod +x "$FAKE2/$c"
 done
 P2="$FAKE2:$STUB_PATH"
@@ -122,6 +123,19 @@ assert_contains "$out_codex" "codex-ok exec --dangerously-bypass-hook-trust -m g
 assert_contains "$out_codex" "hi" "codex reads the prompt on stdin"
 CXH="$FAKE/repo/.orch/run/codex-$(basename "$FAKE")"
 assert_eq "$(grep -c '^approval_policy = "never"' "$CXH/config.toml")" "1" "codex home rendered for the run"
+# Review of #504: a Codex without hook onFailure (< 0.173.0) fails open, so it is refused.
+mkdir "$FAKE2/oldcx" && printf '#!%s\n[ "$1" = --version ] && { echo "codex-cli 0.172.0"; exit 0; }\necho "codex-ok $*"\n' \
+  "$STUB_BASH" >"$FAKE2/oldcx/codex" && chmod +x "$FAKE2/oldcx/codex"
+rc=0; out_codex="$(PATH="$FAKE2/oldcx:$P2" ORCH_UNGUARDED= ORCH_AGENT=codex ORCH_REPO="$FAKE/repo" orch_agent_run "$FAKE" "$PROMPT" 2>&1)" || rc=$?
+assert_eq "$rc" "1" "old codex refused"
+assert_contains "$out_codex" "codex-cli >= 0.173.0" "old codex refusal names the minimum"
+case "$out_codex" in *codex-ok*) assert_eq "old codex ran" "" "old codex must not run";; esac
+for v in 'codex-cli 0.173.0' 'codex-cli 0.180.12' 'codex-cli 1.0.0'; do
+  rc=0; orch_codex_version_ok "$v" || rc=$?; assert_eq "$rc" "0" "codex version ok: $v"
+done
+for v in 'codex-cli 0.172.9' 'codex-cli 0.173.0-alpha.3' 'codex 0.180.0' '' 'codex-cli 0.173'; do
+  rc=0; orch_codex_version_ok "$v" || rc=$?; assert_eq "$rc" "1" "codex version refused: $v"
+done
 
 # ADR-019 amendments 2026-12-07 / 2026-12-08: without ORCH_UNGUARDED=1 only claude and codex
 # run (fail closed), and only the ones on PATH: another binary of that name is not trusted.
@@ -280,7 +294,8 @@ assert_eq "$ch" "$G/.orch/run/codex-$(basename "$G")" "codex home under .orch/ru
 for l in 'approval_policy = "never"' 'default_permissions = "cdamux_worker"' 'web_search = "disabled"' \
   'extends = ":workspace"' 'enabled = false' "\"$HOME/.ssh\" = \"deny\"" "\"$HOME/.config/gh\" = \"deny\"" \
   "\"$G/cxuser\" = \"deny\"" "\"$ch\" = \"deny\"" "[projects.\"$GP\"]" 'trust_level = "untrusted"' \
-  '[shell_environment_policy.set]' 'GIT_EDITOR = "false"' 'GH_PAGER = "cat"'; do
+  '[shell_environment_policy.set]' 'GIT_EDITOR = "false"' 'GH_PAGER = "cat"' \
+  '":tmpdir" = "deny"' '":slash_tmp" = "deny"' "\"$ch.tmp\" = \"write\"" "TMPDIR = \"$ch.tmp\""; do
   assert_eq "$(grep -cxF "$l" "$ch/config.toml")" "1" "codex config.toml: $l"
 done
 if command -v python3 >/dev/null && python3 -c 'import tomllib' 2>/dev/null; then

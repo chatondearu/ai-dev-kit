@@ -437,8 +437,11 @@ redirects to `learn.chatgpt.com/docs`): hooks `learn.chatgpt.com/docs/hooks`, ru
 (`onFailure`, trust bypass), `protocol/src/hooks.rs` (`HookFailurePolicy`),
 `core/src/safety.rs` (`assess_patch_safety`), `sandboxing/src/seatbelt.rs`,
 `utils/cli/src/shared_options.rs` (`--dangerously-bypass-hook-trust`, rust-v0.131.0),
-`login/src/auth/storage.rs`, `tui/src/onboarding/directory_trust.rs`; release
-`rust-v0.131.0`, PR #62831 (`onFailure`, merged 2026-11-20).
+`login/src/auth/storage.rs`, `tui/src/onboarding/directory_trust.rs`,
+`tui/src/onboarding/onboarding_screen.rs`, `core/src/tools/handlers/unified_exec/
+exec_command.rs` (`pre_tool_use_cwd`), `hooks/src/events/common.rs`,
+`config/src/permissions_toml.rs`; releases `rust-v0.131.0`, `rust-v0.173.0`, PR #62831
+(`onFailure`, merged 2026-11-20). Review of #504 (orchestrator, BLOCK) folded in below.
 
 - **Mechanism.** Each Codex worker runs `env CODEX_HOME=<dir> codex … -a never
   --dangerously-bypass-hook-trust` (orch.sh: `CODEX_HOME=<dir> codex exec
@@ -453,24 +456,40 @@ redirects to `learn.chatgpt.com/docs`): hooks `learn.chatgpt.com/docs/hooks`, ru
     paths), `network.enabled = <web>`, `web_search = "disabled"` (`"live"` with `--web`),
     `[features] hooks = true`, the worktree and its main checkout `[projects.…]
     trust_level = "untrusted"` (project `.codex/` config, rules and hooks never load),
-    `cli_auth_credentials_store = "file"`.
+    `cli_auth_credentials_store = "file"`. Temp dirs (review of #504): `":tmpdir"` and
+    `":slash_tmp"` = `deny` (`:workspace` makes them writable), and the commands get
+    their own `<dir>.tmp` (`write`, `TMPDIR` / `TMP` / `TEMP` in `shell_environment_policy.
+    set`).
   - `hooks.json`: `PreToolUse` with no matcher (every hooked tool) →
     `node worker-codex-guard.mjs <own> <default> <worktree> <kit> <allowlist.json> || exit
     2`, `onFailure: "block"`, then only the cdamux entries of the user's hooks file (status
     feed); other user hooks are dropped (they would run untrusted under the bypass flag).
   - `rules/cdamux-worker.rules` (`cdamux/config/worker-codex.rules`, kit copy identical):
-    `allow` (= outside the sandbox) only for `git add|commit|restore|rm|mv|fetch|rebase|
-    merge|push`, `gh pr|issue|repo|release|run|auth|search|api`, `cdamux msg` (git writes
-    the linked worktree's git dir, which the sandbox keeps read-only; push and gh need the
-    network); `forbidden` for plain force / mirror / delete pushes, `gh pr merge`, `sudo`,
-    `brew`, `nix-env`, `darwin-rebuild`, `nixos-rebuild`.
+    `allow` (= outside the sandbox) only for `git -c core.hooksPath=/dev/null -c
+    core.fsmonitor=false add|commit|restore|rm|mv|fetch|rebase|merge|push` (GIT_SAFE: no
+    repo hook or fsmonitor program runs outside the sandbox), `gh pr|issue|repo|run`,
+    `cdamux msg` (git writes the linked worktree's git dir, which the sandbox keeps
+    read-only; push and gh need the network); `forbidden` for plain force / mirror / delete
+    pushes, `gh pr merge|checkout`, `sudo`, `brew`, `nix-env`, `darwin-rebuild`,
+    `nixos-rebuild`. A plain `git add` matches no rule: it runs sandboxed and fails on the
+    read-only git dir, and the guard refuses it with the GIT_SAFE form.
   - `auth.json`: a link to the user's file login, if any (a keyring login is keyed by
     `CODEX_HOME` and cannot be shared: the worker then asks to log in).
   - `<allowlist.json>` is the Claude worker settings rendered for that worktree (one
     template, point 3).
 - **`worker-codex-guard.mjs`** (identical in `cdamux/config/` and the kit templates; it
   imports `worker-push-guard.mjs`, whose main block now runs only when it is the script):
-  - Bash: the push guard first (same rules, same argv); then the line must be literal
+  - Working dir (review of #504, CRITICAL: `exec_command` takes any `workdir`, the
+    sandbox could write a repo in `/tmp` or a nested `sub/.git` with `core.fsmonitor=<script>`,
+    and an unsandboxed `git add .` there ran the script outside the sandbox). The hook's
+    `cwd` is the tool's resolved workdir (`exec_command.rs` `pre_tool_use_cwd`,
+    `hooks/src/events/common.rs` `command_input_cwd`): every command must run from inside
+    the real worktree; GIT_SAFE git and gh only where `git rev-parse --show-toplevel` and
+    `--absolute-git-dir` are the worktree's own (no nested or other repo: `ownRepo`, shared
+    with the push guard); a git write without GIT_SAFE and `gh pr checkout` (post-checkout
+    hooks) are refused.
+  - Bash: the push guard first (same rules; on the plain argv when GIT_SAFE is stripped);
+    then the line must be literal
     words (the 2026-12-01 grammar: no `$`, redirect, heredoc), and every simple command
     must match a `Bash(…)` allow rule of the template and no deny rule, or be one of the
     built-in readers (`literalSafe`); a word naming `~/.ssh`, `~/.gnupg`, `~/.aws`,
@@ -495,16 +514,26 @@ redirects to `learn.chatgpt.com/docs`): hooks `learn.chatgpt.com/docs/hooks`, ru
   - (a) the guard is the allowlist (Claude's rules), and it runs before the exec policy
     for every `exec_command` call (registry dispatch order), so also before the `allow`
     rules that leave the sandbox. Fail closed: a crash, timeout or bad output blocks
-    (`onFailure: "block"`; the `|| exit 2` blocks a missing node on older releases).
+    (`onFailure: "block"`). Older releases ignore that key silently (no
+    `deny_unknown_fields` on hook handlers), so spawn, restore and orch.sh run `codex
+    --version` and refuse anything but `codex-cli X.Y.Z` >= 0.173.0 (`CODEX_MIN_VERSION`,
+    `ORCH_CODEX_MIN_VERSION`; first tag with PR #62831: `rust-v0.173.0-alpha.3`, first
+    stable `rust-v0.173.0`; pre-releases refused).
   - (b) the push guard, unchanged, plus `forbidden` rules; push itself only works
     outside the sandbox (no network inside), i.e. through the guarded `allow` rule.
-  - (c) OS sandbox (Seatbelt / bubblewrap): writes only in the workspace roots (cwd and
-    temp dirs; `.git`, `.codex`, `.agents` read-only inside them); apply_patch outside the
-    writable roots is rejected under `never` (`assess_patch_safety`) and by the guard.
+  - (c) OS sandbox (Seatbelt / bubblewrap): writes only in the workspace root and the
+    worker's own temp dir (system temp dirs denied; `.git`, `.codex`, `.agents` read-only
+    inside them); apply_patch outside the writable roots is rejected under `never`
+    (`assess_patch_safety`) and by the guard; unsandboxed git / gh run only in the
+    worktree's own repo, without repo hooks or fsmonitor.
   - (d) the guard, its allowlist, `CODEX_HOME` and the agent record are outside every
     writable root; the commands that run unsandboxed are git / gh / `cdamux msg` in the
-    guard's forms; project config is untrusted; trust is not persisted to disk by the
-    worker (`/permissions` and `/hooks` are human-typed).
+    guard's forms, from the worktree only; project config is untrusted.
+    Trust screen: for a folder whose config says `untrusted`, the TUI shows its
+    restricted screen ("Open restricted" / quit); Enter there never saves trust
+    (`onboarding_screen.rs` `persist_selected_trust` requires `!restricted`), so a key a
+    cdamux message types cannot trust the repo. The project keys are the canonical
+    worktree and main-checkout paths (the TUI resolves the repo root).
   - (e) `web_search = "disabled"` (the hosted tool is not registered) and sandbox network
     off unless `--web`; `curl` / `wget` are off the allowlist either way.
   - (f) `deny` read in the profile (enforced by Seatbelt for sandboxed commands) plus the
@@ -513,19 +542,17 @@ redirects to `learn.chatgpt.com/docs`): hooks `learn.chatgpt.com/docs/hooks`, ru
   - `write_stdin` into an already running process has no hook; that process is sandboxed
     (no interpreter or shell is allowed bare: `bash`, `node`, `python` need a worktree
     file or are off the list).
-  - Unsandboxed `git commit|merge|rebase` run the repo's git hooks: a repo that sets
-    `core.hooksPath` to a tracked dir (husky) runs worker-edited hook code outside the
-    sandbox. Claude workers have no sandbox at all, so this is parity, not a regression.
+  - Repo git hooks do not run for the worker's git writes (`core.hooksPath=/dev/null`):
+    a repo that relies on husky hooks for formatting gets none from a Codex worker.
   - Repo tooling runs sandboxed without network: `cargo` / `npm` that must download, or
     write a cache outside the worktree (`~/.cargo`, `~/.npm`), fail unless `--web` (network)
     and the cache is already there. Writable cache roots are a follow-up, not part of (c).
-  - The TUI still shows the directory-trust screen for the untrusted repo: answer it
-    without trusting (a trusted repo would load its `.codex/` layers). Restore re-renders
-    `untrusted`.
+  - `gh` runs its own git subprocesses (status, rev-parse) unsandboxed in the own repo,
+    with the user's git config (an fsmonitor the user configured runs; the worker cannot
+    set one: the repo config is read-only to the sandbox).
   - Not run live: Codex is not installed on the build host. Verified from the docs and
-    source above and by unit tests (rendering, guard verdicts); `onFailure` needs a release
-    after 2026-11-20 and permission profiles are Beta. An older Codex that rejects a key
-    or flag fails to start (closed).
+    source above and by unit tests (rendering, guard verdicts, version gate); permission
+    profiles are Beta.
 - **Spawn / restore / orch.sh.** `worker_boundary_refusal` treats `claude` and `codex`
   as guarded (`GUARDED_CLIENTS`); `--web` is accepted for both; `unguarded` is never set
   for them. `[agents.codex]` exists (resume `codex resume {id}`; Settings, doctor).

@@ -247,6 +247,12 @@ orch_agent_run() {
   fi
   # Codex runs on its own CODEX_HOME rendered from those settings (ADR-019 amendment 2026-12-08).
   if [ "$ORCH_AGENT_CLI" = codex ]; then
+    local cx=( $ORCH_AGENT_BIN )
+    if ! orch_codex_version_ok "$("${cx[0]}" --version 2>/dev/null)"; then
+      printf 'orch: codex worker needs codex-cli >= %s (hook onFailure, ADR-019); not running codex\n' \
+        "$ORCH_CODEX_MIN_VERSION" >&2
+      return 1
+    fi
     if [ -z "$ORCH_AGENT_SETTINGS" ] || ! ORCH_AGENT_SETTINGS="$(orch_codex_home "$wt" "$ORCH_AGENT_SETTINGS")"; then
       printf 'orch: cannot render the codex worker home (ADR-019); not running codex\n' >&2
       return 1
@@ -344,12 +350,26 @@ orch_render_settings() {
 ORCH_CODEX_ENV="GIT_EDITOR=false GIT_SEQUENCE_EDITOR=false GH_EDITOR=false EDITOR=false VISUAL=false GIT_PAGER=cat GH_PAGER=cat PAGER=cat GIT_TERMINAL_PROMPT=0 GH_PROMPT_DISABLED=1"
 export ORCH_CODEX_ENV
 
+# First Codex release whose hooks honour `onFailure: "block"` (cdamux CODEX_MIN_VERSION):
+# older ones ignore it, and a guard that crashes or times out would let the call run.
+ORCH_CODEX_MIN_VERSION=0.173.0
+# True when $1 (`codex --version`) is `codex-cli X.Y.Z` >= ORCH_CODEX_MIN_VERSION
+# (pre-releases refused).
+orch_codex_version_ok() {
+  local re='^codex-cli ([0-9]+)\.([0-9]+)\.([0-9]+)$' a b c x y z
+  [[ "$1" =~ $re ]] || return 1
+  a=$((10#${BASH_REMATCH[1]})) b=$((10#${BASH_REMATCH[2]})) c=$((10#${BASH_REMATCH[3]}))
+  IFS=. read -r x y z <<<"$ORCH_CODEX_MIN_VERSION"
+  (( a > x || (a == x && (b > y || (b == y && c >= z))) ))
+}
+
 # Codex worker home (ADR-019 amendment 2026-12-08, same rules as cdamux
 # `with_codex_boundary`): render $ORCH_REPO/.orch/run/codex-<worktree>/ (outside the
 # worktree: the sandbox cannot write it) for worktree $1 from the rendered Claude settings
 # $2, whose allowlist and push guard arguments the Codex guard reuses: config.toml (no
-# approvals, permission profile `cdamux_worker` = workspace writes, secret dirs unreadable,
-# no network, no web search, the repo untrusted), hooks.json (the guard first, fail closed,
+# approvals, permission profile `cdamux_worker` = workspace + <dir>.tmp writes, system temp
+# dirs denied, secret dirs unreadable, no network, no web search, the repo untrusted, the
+# commands' editor / pager / TMPDIR set), hooks.json (the guard first, fail closed,
 # then the user's cdamux hooks), the exec-policy rules, a link to the user's auth.json.
 # Prints the dir; fails when a path cannot go into TOML.
 orch_codex_home() {
@@ -366,18 +386,19 @@ orch_codex_home() {
   case "$cmd" in *"/worker-push-guard.mjs' "*" || exit 2") ;; *) return 1;; esac
   cmd="${cmd%%/worker-push-guard.mjs*}/worker-codex-guard.mjs${cmd#*/worker-push-guard.mjs}"
   cmd="${cmd% || exit 2} '$sf' || exit 2"
-  mkdir -p "$dir/rules" && chmod 700 "$dir" || return 1
+  # The commands' temp dir: the system ones are denied (review of #504).
+  mkdir -p "$dir/rules" "$dir.tmp" && chmod 700 "$dir" "$dir.tmp" || return 1
   {
     printf 'approval_policy = "never"\ndefault_permissions = "cdamux_worker"\nweb_search = "disabled"\n'
     printf 'cli_auth_credentials_store = "file"\n\n[features]\nhooks = true\n\n'
     printf '[permissions.cdamux_worker]\nextends = ":workspace"\n\n[permissions.cdamux_worker.network]\nenabled = false\n\n'
-    printf '[permissions.cdamux_worker.filesystem]\n'
+    printf '[permissions.cdamux_worker.filesystem]\n":tmpdir" = "deny"\n":slash_tmp" = "deny"\n"%s" = "write"\n' "$dir.tmp"
     for d in "$HOME/.ssh" "$HOME/.gnupg" "$HOME/.aws" "$HOME/.config/gh" "$HOME/.codex" "$user" "$dir"; do
       printf '"%s" = "deny"\n' "$d"
     done | awk '!seen[$0]++'
     for d in "$wt" ${main:+"$main"}; do printf '\n[projects."%s"]\ntrust_level = "untrusted"\n' "$d"; done
     printf '\n[shell_environment_policy.set]\n'
-    for d in $ORCH_CODEX_ENV; do printf '%s = "%s"\n' "${d%%=*}" "${d#*=}"; done
+    for d in $ORCH_CODEX_ENV TMPDIR="$dir.tmp" TMP="$dir.tmp" TEMP="$dir.tmp"; do printf '%s = "%s"\n' "${d%%=*}" "${d#*=}"; done
   } >"$dir/config.toml" || return 1
   [ -f "$user/hooks.json" ] && u="$(jq -c . "$user/hooks.json" 2>/dev/null)" || u='{}'
   jq -n --arg g "$cmd" --argjson u "$u" '

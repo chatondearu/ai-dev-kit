@@ -37,7 +37,7 @@ Each section below records one resolved decision ticket of the map.
   `@cdamux_id` and in the agent's environment as `CDAMUX_AGENT_ID`. The tmux session name
   is only a label; renames never move state.
 - **Clients** use product names: `claude`, `cursor`, `opencode`, `codex`,
-  `antigravity`. The binary (`agent`, `cursor-agent`, `agy`, …) is resolved in one
+  `antigravity`. The binary (`agent`, `cursor-agent`, `grok`, `agy`, …) is resolved in one
   place at launch.
 - **Resilience** comes from the Agent state file plus the client resume id, not from
   tmux: after a reboot, restore (ADR-009) rebuilds the host and resumes the conversation.

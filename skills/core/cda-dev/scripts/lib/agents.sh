@@ -16,13 +16,13 @@ orch_resolve_agent() {
     printf '%s\t%s\n' "$c" parent
   else
     # claude first: the only CLI with an ADR-019 boundary (orch_agent_boundary).
-    for c in claude agent cursor-agent opencode agy; do
+    for c in claude agent cursor-agent grok opencode agy; do
       if command -v "$c" >/dev/null 2>&1; then
         printf '%s\t%s\n' "$c" path
         return 0
       fi
     done
-    printf 'No agent CLI found (tried claude, agent, cursor-agent, opencode, agy). Set ORCH_AGENT.\n' >&2
+    printf 'No agent CLI found (tried claude, agent, cursor-agent, grok, opencode, agy). Set ORCH_AGENT.\n' >&2
     return 1
   fi
 }
@@ -33,7 +33,7 @@ orch_parent_agent() {
   if [ "${CLAUDECODE:-}" = 1 ]; then echo claude; return 0; fi
   if [ -n "${CODEX_THREAD_ID:-}${CODEX_SESSION_ID:-}" ]; then echo codex; return 0; fi
   # Set by the cursor-agent launcher script (its process comm is `node`).
-  case "${CURSOR_INVOKED_AS:-}" in agent|cursor-agent) echo "$CURSOR_INVOKED_AS"; return 0 ;; esac
+  case "${CURSOR_INVOKED_AS:-}" in agent|cursor-agent|grok) echo "$CURSOR_INVOKED_AS"; return 0 ;; esac
   local pid="$PPID" ppid comm a1 a2 t n=0
   while [ "${pid:-0}" -gt 1 ] && [ "$n" -lt 64 ]; do
     read -r ppid comm < <(${ORCH_PS:-ps} -o ppid=,comm= -p "$pid" 2>/dev/null) || return 1
@@ -42,7 +42,7 @@ orch_parent_agent() {
     # comm, then the interpreter and script of args (e.g. `bash /x/bin/agent`).
     for t in "$comm" "$a1" "$a2"; do
       case "${t##*/}" in
-        claude|agent|cursor-agent|opencode|codex|agy) echo "${t##*/}"; return 0 ;;
+        claude|agent|cursor-agent|grok|opencode|codex|agy) echo "${t##*/}"; return 0 ;;
       esac
     done
     pid="$ppid"
@@ -96,12 +96,12 @@ orch_tier_escalate() {
   export ORCH_TIER="${tiers[rank + 1]}"
 }
 
-# Flags of cli $1 at tier $2 from ORCH_TIERS_FILE (else the kit table). agent and
-# cursor-agent share the `cursor` rows. Returns 1 when the table is missing, 3 when
-# it has no row for the pair.
+# Flags of cli $1 at tier $2 from ORCH_TIERS_FILE (else the kit table). agent,
+# cursor-agent and grok share the `cursor` rows. Returns 1 when the table is missing,
+# 3 when it has no row for the pair.
 orch_tier_flags() {
   local cli="$1" tier="$2" f="${ORCH_TIERS_FILE:-$_ORCH_KIT_TIERS}"
-  case "$cli" in agent|cursor-agent) cli=cursor ;; agy) cli=antigravity ;; esac
+  case "$cli" in agent|cursor-agent|grok) cli=cursor ;; agy) cli=antigravity ;; esac
   if [ ! -r "$f" ]; then
     printf 'orch: tiers file not readable: %s\n' "$f" >&2
     return 1
@@ -180,7 +180,7 @@ orch_detect_agent() {
     return 0
   fi
   case "$ORCH_AGENT_BIN" in
-    agent|cursor-agent) printf 'cursor\n';;
+    agent|cursor-agent|grok) printf 'cursor\n';;
     agy) printf 'antigravity\n';;
     *) printf '%s\n' "$ORCH_AGENT_BIN";;
   esac
@@ -358,7 +358,7 @@ _orch_agent_exec() {
       # no per-command allowlist, the git dir of a linked worktree is outside the sandbox).
       (cd "$wt" && "${bin[@]}" exec --sandbox workspace-write ${tf[@]+"${tf[@]}"} - <"$prompt_file")
       ;;
-    agent|cursor-agent)
+    agent|cursor-agent|grok)
       # --print --trust: skip the workspace-trust prompt; never a bypass flag (ADR-019).
       # Unapproved shell commands are still rejected; the allowlist lives in
       # ~/.cursor/cli-config.json (no per-branch rules).

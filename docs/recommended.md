@@ -15,12 +15,12 @@ server. Coolify: kit package `nix build .#coolify-cli` or
 
 Install via each product’s official channel (or your NixOS / home-manager).
 `orch.sh` and `headless.sh` use the CLI of the session that launched them, else the
-first of `agent`, `cursor-agent`, `claude`, `opencode` on `PATH` (override with
+first of `claude`, `agent`, `cursor-agent`, `grok`, `opencode` on `PATH` (override with
 `ORCH_AGENT` or per role with `ORCH_AGENT_<ROLE>`; see `doc/configuration.md`).
 
 | CLI | Notes |
 | --- | ----- |
-| Cursor Agent | Cursor subscription; headless often needs trust/auto-approve flags |
+| Cursor Agent (`agent`, `cursor-agent`, `grok`) | Cursor / Grok Build; headless often needs trust/auto-approve flags |
 | Claude Code (`claude`) | Anthropic subscription / CLI |
 | OpenCode (`opencode`) | Alternative coding CLI |
 | Codex (`codex`) | Runs as `codex exec`; picked when it launched the run or via `ORCH_AGENT*` |

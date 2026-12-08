@@ -702,6 +702,7 @@ mod tests {
         };
         assert_eq!(resolve_agent_command(&agents, "agent").unwrap(), "cursor-agent");
         assert_eq!(resolve_agent_command(&agents, "cursor-agent").unwrap(), "cursor-agent");
+        assert_eq!(resolve_agent_command(&agents, "grok").unwrap(), "cursor-agent");
     }
 
     #[test]

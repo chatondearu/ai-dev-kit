@@ -33,7 +33,7 @@ chmod +x "$FAKE/git"
 
 # Keep coreutils; hide real agent CLIs behind FAKE. A dir holding one is mirrored
 # without them, not dropped: NixOS sw/bin mixes them with coreutils.
-AGENT_CLIS=(agent cursor-agent claude opencode codex)
+AGENT_CLIS=(agent cursor-agent grok claude opencode codex)
 stub_path() {
   local clean="$FAKE" d n m i=0
   local IFS=:

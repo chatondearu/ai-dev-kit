@@ -71,11 +71,11 @@ function mkTmp(name) {
 }
 
 // --- engine detection order + --engine override ---
-assert.deepEqual(DETECT_ORDER, ['agent', 'cursor-agent', 'claude', 'opencode', 'codex']);
+assert.deepEqual(DETECT_ORDER, ['agent', 'cursor-agent', 'grok', 'claude', 'opencode', 'codex']);
 assert.deepEqual(AGENTS, DETECT_ORDER);
 // Ask bar: structured adapters only — never treat agent/cursor-agent/opencode as claudeRun
 assert.deepEqual(ASK_ENGINES, ['claude', 'codex']);
-for (const bad of ['agent', 'cursor-agent', 'opencode']) {
+for (const bad of ['agent', 'cursor-agent', 'grok', 'opencode']) {
   assert.equal(ASK_ENGINES.includes(bad), false);
 }
 

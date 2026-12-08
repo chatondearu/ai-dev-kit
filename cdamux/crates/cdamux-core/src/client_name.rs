@@ -5,7 +5,7 @@
 pub fn normalize_client_name(raw: &str) -> &str {
     match raw {
         "claude" | "claude-code" => "claude",
-        "cursor" | "cursor-agent" | "agent" => "cursor",
+        "cursor" | "cursor-agent" | "agent" | "grok" => "cursor",
         "opencode" => "opencode",
         "codex" => "codex",
         "agy" | "antigravity" => "antigravity",
@@ -33,6 +33,7 @@ mod tests {
             ("cursor", "cursor"),
             ("cursor-agent", "cursor"),
             ("agent", "cursor"),
+            ("grok", "cursor"),
             ("opencode", "opencode"),
             ("codex", "codex"),
             ("agy", "antigravity"),
@@ -44,6 +45,7 @@ mod tests {
             assert_eq!(normalize_client_name(raw), want, "raw={raw}");
         }
         assert!(is_product_client("agent"));
+        assert!(is_product_client("grok"));
         assert!(is_product_client("agy"));
         assert!(!is_product_client("shell"));
     }

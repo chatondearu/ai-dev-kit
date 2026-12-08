@@ -83,6 +83,7 @@ console.log(`FLOORPLAN  ${s.url}  (${shown})`);
 const CLI = {
   agent: { name: 'the Cursor agent CLI', docs: 'https://cursor.com' },
   'cursor-agent': { name: 'the Cursor agent CLI', docs: 'https://cursor.com' },
+  grok: { name: 'the Grok Build CLI', docs: 'https://docs.grok.com' },
   claude: { name: 'the Claude Code CLI', docs: 'https://docs.claude.com/en/docs/claude-code' },
   opencode: { name: 'opencode', docs: 'https://opencode.ai' },
   codex: { name: 'Codex', docs: 'https://developers.openai.com/codex' },

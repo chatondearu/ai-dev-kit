@@ -3,8 +3,10 @@
 //! network and preferences policies (openai/codex `codex-rs/sandboxing/src/*.sbpl`,
 //! Apache-2.0) without the keychain (`com.apple.SecurityServer`): the agent and the
 //! worker's code share this one profile.
-//! - Reads: the whole disk minus `unreadable` (secrets, other workers, cdamux records), plus
-//!   `readable` exceptions inside them.
+//! - Reads: closed by default (second review of #506: an open disk read other repos, other
+//!   agents' config dirs, `$TMPDIR`): only [`SYSTEM_READ`] and `readable` (toolchains, the
+//!   worktree, the worker's own dirs), all made canonical; metadata (`stat`) of any path
+//!   stays readable so paths resolve.
 //! - Writes: `writable` dirs minus `read_only` paths under them, `writable_files` (literal),
 //!   ttys and `/dev/null`; no system temp dir.
 //! - Network: only `localhost:<proxy_port>` (the cdamux CONNECT proxy) and the unix
@@ -20,7 +22,7 @@ pub struct SandboxSpec {
     pub writable: Vec<PathBuf>,
     pub writable_files: Vec<PathBuf>,
     pub read_only: Vec<PathBuf>,
-    pub unreadable: Vec<PathBuf>,
+    /// Read roots beyond [`SYSTEM_READ`] (subpaths, canonical).
     pub readable: Vec<PathBuf>,
     pub sockets: Vec<PathBuf>,
     pub proxy_port: u16,
@@ -96,6 +98,15 @@ const BASE: &str = r#"(version 1)
 (allow network-outbound (literal "/private/var/run/syslog"))
 "#;
 
+/// System paths every process may read (Codex's macOS platform defaults, widened to the
+/// developer tools and package roots a build uses). Missing ones are skipped.
+pub const SYSTEM_READ: [&str; 20] = [
+    "/System", "/usr", "/bin", "/sbin", "/Library/Apple", "/Library/Frameworks", "/Library/Preferences",
+    "/Library/Developer/CommandLineTools", "/private/etc", "/private/var/db/timezone", "/private/var/db/dyld",
+    "/private/var/select", "/opt/homebrew", "/nix", "/Applications/Xcode.app", "/dev/random", "/dev/urandom",
+    "/dev/autofs_nowait", "/dev/dtracehelper", "/private/var/db/eligibilityd/eligibility.plist",
+];
+
 /// Last rules, after every allow: they win.
 const TAIL: &str = r#"(deny mach-lookup (xpc-service-name-prefix ""))
 (deny appleevent-send)
@@ -105,23 +116,16 @@ const TAIL: &str = r#"(deny mach-lookup (xpc-service-name-prefix ""))
 /// The profile text; `None` when a path cannot be written as a literal.
 pub fn seatbelt_profile(spec: &SandboxSpec) -> Option<String> {
     let mut out = String::from(BASE);
-    // Reads: everything but `unreadable` (dir and the path itself), plus exceptions.
-    let mut nots = String::new();
-    for u in &spec.unreadable {
-        let l = lit(u)?;
-        nots.push_str(&format!(" (require-not (subpath {l})) (require-not (literal {l}))"));
+    // Reads: closed by default. Metadata anywhere (path resolution, `mkdir -p`, realpath);
+    // contents only under the system roots and `readable`. Existing terminals stay out
+    // (keystroke theft) but the pane's own.
+    out.push_str("(allow file-read-metadata)\n(allow file-read* (literal \"/\"))\n");
+    let system = SYSTEM_READ.iter().map(PathBuf::from).filter(|p| p.exists());
+    for r in system.chain(spec.readable.iter().cloned()) {
+        out.push_str(&format!("(allow file-read* (subpath {}))\n", lit(&r)?));
     }
-    // Existing terminals other than the pane's own are never read (keystroke theft).
-    nots.push_str(r#" (require-not (regex #"^/dev/(tty|pty)[a-z0-9]+$"))"#);
-    out.push_str(&format!("(allow file-read* (require-all (subpath \"/\"){nots}))\n"));
     if let Some(t) = &spec.tty {
         out.push_str(&format!("(allow file-read* file-write* file-ioctl (literal {}))\n", lit(t)?));
-    }
-    for r in &spec.readable {
-        let l = lit(r)?;
-        out.push_str(&format!("(allow file-read* (subpath {l}))\n"));
-        // `mkdir -p` / path checks stat the (unreadable) parents: metadata only.
-        out.push_str(&format!("(allow file-read-metadata (path-ancestors {l}))\n"));
     }
     // Writes: each writable dir minus the read-only paths under it.
     for w in &spec.writable {
@@ -138,7 +142,9 @@ pub fn seatbelt_profile(spec: &SandboxSpec) -> Option<String> {
         out.push_str(&format!("(allow file-write* (literal {}))\n", lit(f)?));
     }
     // Network: the proxy port and the broker's sockets only.
-    out.push_str(&format!("(allow network-outbound (remote ip \"localhost:{}\"))\n", spec.proxy_port));
+    if spec.proxy_port != 0 {
+        out.push_str(&format!("(allow network-outbound (remote ip \"localhost:{}\"))\n", spec.proxy_port));
+    }
     if !spec.sockets.is_empty() {
         out.push_str("(allow system-socket (socket-domain AF_UNIX))\n");
     }
@@ -163,15 +169,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let f = dir.path().join("p.sb");
         std::fs::write(&f, profile).unwrap();
-        Command::new("/usr/bin/sandbox-exec")
+        let out = Command::new("/usr/bin/sandbox-exec")
             .arg("-f")
             .arg(&f)
             .args(["/bin/bash", "-c", script])
             .envs(env.iter().copied())
             .output()
-            .unwrap()
-            .status
-            .success()
+            .unwrap();
+        if !out.status.success() {
+            eprintln!("sandboxed `{script}`: {}", String::from_utf8_lossy(&out.stderr).trim());
+        }
+        out.status.success()
     }
 
     #[test]
@@ -193,14 +201,23 @@ mod tests {
         let spec = SandboxSpec {
             writable: vec![wt.clone()],
             read_only: vec![wt.join(".grok")],
-            unreadable: vec![home.join(".ssh")],
+            readable: vec![wt.clone()],
             proxy_port: proxy,
             ..Default::default()
         };
         let p = seatbelt_profile(&spec).unwrap();
         let w = |path: &Path| format!("echo x > '{}'", path.display());
         assert!(sandboxed(&p, &w(&wt.join("ok.txt")), &[]), "write in the worktree");
-        assert!(sandboxed(&p, "git --version >/dev/null && ls / >/dev/null", &[]), "tools run");
+        // (`~/.gitconfig` is unreadable: the supervisor gives git GIT_CONFIG_GLOBAL.)
+        let tools = format!("cd '{}' && git --version >/dev/null && ls / >/dev/null", wt.display());
+        assert!(sandboxed(&p, &tools, &[("GIT_CONFIG_GLOBAL", "/dev/null")]), "tools run");
+        // Reads are closed by default: another repo, the user temp dir, /private/tmp.
+        std::fs::write(outside.join("other-repo.txt"), "PRIVATE").unwrap();
+        assert!(!sandboxed(&p, &format!("cat '{}'", outside.join("other-repo.txt").display()), &[]), "(f) a path outside the allowlist");
+        let user_tmp = tempfile::NamedTempFile::new().unwrap();
+        assert!(!sandboxed(&p, &format!("cat '{}'", user_tmp.path().display()), &[]), "(f) $TMPDIR");
+        let slash_tmp = tempfile::Builder::new().tempfile_in("/tmp").unwrap();
+        assert!(!sandboxed(&p, &format!("cat '{}'", slash_tmp.path().display()), &[]), "(f) /private/tmp");
         assert!(!sandboxed(&p, &w(&outside.join("no.txt")), &[]), "(c) write outside");
         assert!(!sandboxed(&p, "echo x > /tmp/cdamux-sb-test-$$", &[]), "(c) /tmp");
         assert!(!sandboxed(&p, &w(&wt.join(".grok/config.toml")), &[]), "(d) read-only config");

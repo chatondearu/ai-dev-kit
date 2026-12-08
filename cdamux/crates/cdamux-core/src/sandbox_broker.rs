@@ -51,6 +51,45 @@ pub struct BrokerConfig {
     pub node: PathBuf,
     /// Dirs a `msg send --ref` may name (the worktree, the worker's temp dir).
     pub ref_dirs: Vec<PathBuf>,
+    /// Where the broker keeps its copy of each `--ref` (outside the sandbox's writes): the
+    /// recipient reads the copy, so swapping the worker's file for a link later reads nothing.
+    pub refs_dir: PathBuf,
+}
+
+/// Largest `--ref` file the broker copies.
+const REF_MAX: u64 = 4 << 20;
+
+/// `args` with each `--ref` value replaced by the broker's copy of it, read through the
+/// no-follow descriptor chain of [`crate::worker_git::read_nofollow`] from the ref dir that
+/// holds it.
+fn copy_refs(args: &[String], cwd: &Path, cfg: &BrokerConfig) -> Result<Vec<String>, String> {
+    let roots: Vec<PathBuf> = cfg.ref_dirs.iter().filter_map(|d| d.canonicalize().ok()).collect();
+    let copy = |value: &str| -> Result<String, String> {
+        let abs = cwd.join(value);
+        let root = roots.iter().find(|r| abs.starts_with(r)).ok_or_else(|| format!("--ref {value} is outside the worker's dirs"))?;
+        let data = crate::worker_git::read_nofollow(root, &abs, REF_MAX).map_err(|e| e.replace("{what}", "--ref"))?;
+        crate::paths::create_private_dir(&cfg.refs_dir).map_err(|e| e.to_string())?;
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let name = abs.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let dest = cfg.refs_dir.join(format!("{stamp}-{name}"));
+        crate::state::write_atomic(&dest, &data).map_err(|e| e.to_string())?;
+        Ok(dest.to_string_lossy().into_owned())
+    };
+    let mut out = Vec::with_capacity(args.len());
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--ref" && i + 1 < args.len() {
+            out.extend(["--ref".to_string(), copy(&args[i + 1])?]);
+            i += 2;
+            continue;
+        }
+        match args[i].strip_prefix("--ref=") {
+            Some(v) => out.push(format!("--ref={}", copy(v)?)),
+            None => out.push(args[i].clone()),
+        }
+        i += 1;
+    }
+    Ok(out)
 }
 
 /// Kinds a worker sends; `answer` / `relay` belong to orchestrators and humans (an `answer`
@@ -142,7 +181,10 @@ fn plan(cfg: &BrokerConfig, req: &BrokerRequest) -> Result<(PathBuf, Vec<String>
             let cwd = safe_cwd(cfg, req.cwd.as_deref());
             match msg_reason(&req.args, parent_of(&cfg.agent_id).as_deref(), &cfg.ref_dirs, &cwd) {
                 Some(why) => Err(why),
-                None => Ok((cfg.cdamux.clone(), [vec!["msg".to_string()], req.args.clone()].concat(), cwd, None)),
+                None => {
+                    let args = copy_refs(&req.args, &cwd, cfg)?;
+                    Ok((cfg.cdamux.clone(), [vec!["msg".to_string()], args].concat(), cwd, None))
+                }
             }
         }
         "worker" => match req.args.first().map(String::as_str) {
@@ -267,6 +309,7 @@ mod tests {
             hooks_dir: t.path().into(),
             node: f,
             ref_dirs: vec![wt.clone()],
+            refs_dir: t.path().join("refs"),
         };
         let sock = t.path().join("b.sock");
         start_broker(&sock, cfg).unwrap();
@@ -282,7 +325,17 @@ mod tests {
         let r = call("msg", &["send", "--to", "a-p", "--kind", "done", "ok"], None, None);
         assert_eq!(r.code, 0, "{r:?}");
         let in_wt = format!("--ref={}", wt.join("report.md").display());
-        assert_eq!(call("msg", &["send", "--to=a-p", "--kind=ask", &in_wt, "q"], None, None).code, 0, "a ref in the worktree");
+        let r = call("msg", &["send", "--to=a-p", "--kind=ask", &in_wt, "q"], None, None);
+        assert_eq!(r.code, 0, "a ref in the worktree: {r:?}");
+        // The recipient gets the broker's copy (no later link swap reaches it).
+        let refs = t.path().join("refs");
+        assert!(r.stdout.contains(&format!("--ref={}", refs.display())), "{}", r.stdout);
+        let copied = std::fs::read_dir(&refs).unwrap().flatten().next().unwrap().path();
+        assert_eq!(std::fs::read_to_string(copied).unwrap(), "r");
+        std::os::unix::fs::symlink(t.path().join("outside.md"), wt.join("link.md")).unwrap();
+        let link = format!("--ref={}", wt.join("link.md").display());
+        assert_eq!(call("msg", &["send", "--to=a-p", &link, "q"], None, None).code, 2, "a ref that is a link");
+        let r = call("msg", &["send", "--to", "a-p", "--kind", "done", "ok"], None, None);
         assert!(r.stdout.contains("args=msg send --to a-p") && r.stdout.contains("id=a-w1") && r.stdout.contains("broker=none"), "{}", r.stdout);
         let r = call("worker", &["push"], Some(&wt.join("src")), None);
         assert!(r.stdout.contains(&format!("cwd={}", wt.join("src").display())), "helper runs from the caller's worktree cwd: {}", r.stdout);

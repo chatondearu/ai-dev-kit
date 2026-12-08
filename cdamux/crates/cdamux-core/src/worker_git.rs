@@ -243,15 +243,53 @@ fn run(cmd: &mut Command) -> Result<String, String> {
     }
 }
 
-/// Why `repo` may not be handed to git outside the sandbox: a local config key outside the
-/// allowlist (repo config and `config.worktree`), a nested `.git` (dir, file or link)
-/// anywhere below the root, or a gitlink (mode 160000) in the index.
+/// Err when `path` (walked without following links) is or holds a symlink, or a regular
+/// file with more than one link: git run by the helpers outside the sandbox writes there,
+/// and the sandbox can plant either (fourth review of #504: a `FETCH_HEAD` link made
+/// `cdamux worker fetch` overwrite any file of the user). An absent path is fine.
+fn refuse_links(path: &Path) -> Result<(), String> {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return Ok(());
+    };
+    if meta.file_type().is_symlink() {
+        return Err(format!("link {} in the git dir: refused", path.display()));
+    }
+    if meta.is_file() && std::os::unix::fs::MetadataExt::nlink(&meta) > 1 {
+        return Err(format!("hard-linked file {} in the git dir: refused", path.display()));
+    }
+    if meta.is_dir() {
+        for e in fs::read_dir(path).map_err(|e| format!("{}: {e}", path.display()))? {
+            refuse_links(&e.map_err(|e| e.to_string())?.path())?;
+        }
+    }
+    Ok(())
+}
+
+/// [`refuse_links`] on everything the sandbox can write in the git dirs and the helpers'
+/// git may write outside it: the whole worktree gitdir (`FETCH_HEAD`, `ORIG_HEAD`, `index`,
+/// `logs/`, locks …), the shared `objects`, the own branch's ref, lock and reflog, and the
+/// common-dir files git rewrites in place (`packed-refs`, `FETCH_HEAD`, `ORIG_HEAD`,
+/// `shallow`, `gc.log`, `config`).
+fn check_git_dirs(repo: &WorkerRepo) -> Result<(), String> {
+    let (c, b) = (&repo.git.common, repo.branch());
+    refuse_links(&repo.git.gitdir)?;
+    let own = [c.join("refs/heads").join(b), c.join(format!("refs/heads/{b}.lock")), c.join("logs/refs/heads").join(b)];
+    let files = ["packed-refs", "FETCH_HEAD", "ORIG_HEAD", "shallow", "gc.log", "config"].map(|f| c.join(f));
+    std::iter::once(c.join("objects")).chain(own).chain(files).try_for_each(|p| refuse_links(&p))
+}
+
+/// Why `repo` may not be handed to git outside the sandbox: a link in its git dirs
+/// ([`check_git_dirs`]), a local config key outside the allowlist (repo config and
+/// `config.worktree`; a config git cannot read refuses too), a nested `.git` (dir, file or
+/// link) anywhere below the root, or a gitlink (mode 160000) in the index.
 pub fn check_repo(repo: &WorkerRepo) -> Result<(), String> {
     let wt = &repo.worktree;
-    // Config first: no other git runs on a config outside the allowlist.
+    check_git_dirs(repo)?;
+    // Config next: no other git runs on a config outside the allowlist.
     for scope in ["--local", "--worktree"] {
         // `--worktree` without extensions.worktreeConfig reads the same file as --local.
-        let keys = run(hardened_git(repo, None).args(["config", scope, "--list", "--name-only"])).unwrap_or_default();
+        let keys = run(hardened_git(repo, None).args(["config", scope, "--list", "--name-only"]))
+            .map_err(|e| format!("repo config could not be read ({e}): refused"))?;
         if let Some(bad) = keys.lines().find(|k| !local_key_ok(k)) {
             return Err(format!("repo config key {bad} is outside the worker allowlist: refused"));
         }
@@ -296,11 +334,13 @@ fn origin_url(repo: &WorkerRepo, allow_local: bool) -> Result<String, String> {
     }
 }
 
-/// `hardened_git` for a network call: the minimal global, and no `file` transport outside
-/// tests (`allow_local`).
+/// `hardened_git` for a network call: the minimal global, no gc / maintenance / commit-graph
+/// write after it (files outside the paths [`check_git_dirs`] audits), and no `file`
+/// transport outside tests (`allow_local`).
 fn network_git(repo: &WorkerRepo, allow_local: bool) -> Command {
     let global = minimal_global(&repo.worktree);
     let mut git = hardened_git(repo, global.as_deref());
+    git.args(["-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "fetch.writeCommitGraph=false"]);
     if !allow_local {
         git.args(["-c", "protocol.file.allow=never"]);
     }
@@ -345,7 +385,8 @@ pub(crate) fn fetch_impl(repo: &WorkerRepo, allow_local: bool) -> Result<String,
     check_repo(repo)?;
     origin_url(repo, allow_local)?;
     let spec = format!("+refs/heads/{0}:refs/remotes/origin/{0}", repo.default);
-    run(network_git(repo, allow_local).args(["fetch", "--no-tags", "--no-recurse-submodules", "origin", &spec]))
+    // No FETCH_HEAD: git would write it in the (sandbox-writable) gitdir.
+    run(network_git(repo, allow_local).args(["fetch", "--no-write-fetch-head", "--no-tags", "--no-recurse-submodules", "origin", &spec]))
 }
 
 /// `owner/repo` of a GitHub remote URL (https, ssh or scp form).
@@ -692,6 +733,42 @@ mod tests {
         }
         assert!(check_repo(&repo).is_ok());
         assert!(!pwned.exists(), "no filter ran");
+    }
+
+    #[test]
+    fn links_in_the_git_dirs_are_refused_and_fetch_writes_no_fetch_head() {
+        let (t, repo, _origin) = fixture();
+        let gitdir = repo.git.gitdir.clone();
+        let target = t.path().join("victim");
+        fs::write(&target, "keep").unwrap();
+        // Fourth review of #504: a planted FETCH_HEAD link was overwritten by the fetch.
+        std::os::unix::fs::symlink(&target, gitdir.join("FETCH_HEAD")).unwrap();
+        assert!(fetch_impl(&repo, true).unwrap_err().contains("link"));
+        assert!(push_impl(&repo, false, true).unwrap_err().contains("link"));
+        assert_eq!(fs::read_to_string(&target).unwrap(), "keep", "the link target is never written");
+        fs::remove_file(gitdir.join("FETCH_HEAD")).unwrap();
+        assert!(fetch_impl(&repo, true).is_ok());
+        assert!(!gitdir.join("FETCH_HEAD").exists(), "--no-write-fetch-head");
+        // Any link or hard link: ORIG_HEAD, logs/, objects/.
+        for (rel, hard) in [("ORIG_HEAD", false), ("logs/x", false), ("objects/ab", false), ("hard", true)] {
+            let p = gitdir.join(rel);
+            if hard {
+                fs::hard_link(&target, &p).unwrap();
+            } else {
+                std::os::unix::fs::symlink(&target, &p).unwrap();
+            }
+            let err = check_repo(&repo).unwrap_err();
+            assert!(err.contains("link"), "{rel}: {err}");
+            fs::remove_file(&p).unwrap();
+        }
+        assert!(check_repo(&repo).is_ok());
+        // A config git cannot read fails closed.
+        let cfg = gitdir.join("config");
+        let saved = fs::read_to_string(&cfg).unwrap();
+        fs::write(&cfg, format!("{saved}\n[[[broken\n")).unwrap();
+        assert!(check_repo(&repo).unwrap_err().contains("could not be read"));
+        fs::write(&cfg, saved).unwrap();
+        assert!(check_repo(&repo).is_ok());
     }
 
     #[test]

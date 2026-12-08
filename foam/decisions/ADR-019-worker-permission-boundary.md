@@ -528,6 +528,25 @@ exec_command.rs` (`pre_tool_use_cwd`), `hooks/src/events/common.rs`,
     that same descriptor: a sandboxed process swapping a directory for a link to
     `~/.ssh` / `~/.codex` mid-call gets an error, never the secret (a race test swaps
     400 times).
+  - Fourth review of #504 ((f), owner option 2, targeted): the sandbox writes the whole
+    gitdir, and git run by a helper outside the sandbox wrote a planted `FETCH_HEAD` link
+    (any file of the user overwritten). Audit of what the helpers' git writes outside the
+    sandbox: fetch runs with `--no-write-fetch-head` (no `FETCH_HEAD`) and both push and
+    fetch with `gc.auto=0`, `maintenance.auto=false`, `fetch.writeCommitGraph=false` (no
+    `gc.log`, packs repacked, commit-graph); what remains are `refs/remotes/origin/*`, their
+    reflogs and locks in the common dir (not sandbox-writable) and new objects / packs,
+    created under temp names with `O_EXCL` and renamed (a planted link is replaced, never
+    followed); `ORIG_HEAD`, `index`, `packed-refs`, `shallow`, `config` are not written.
+    As a second layer, before every helper call `check_git_dirs` refuses any symlink and
+    any regular file with more than one link in the whole gitdir, the shared `objects`,
+    the own ref / lock / reflog and the common `packed-refs`, `FETCH_HEAD`, `ORIG_HEAD`,
+    `shallow`, `gc.log`, `config` (residual: a repo whose objects are hard-linked by a
+    local `git clone` is refused). A `git config` that fails (unreadable, broken) refuses
+    instead of reading as empty. The cdamux binary named in the rules must lie outside
+    every sandbox-writable dir (worktree, worker temp dir, gitdir, objects, `$TMPDIR`,
+    `/tmp`, `/var/tmp`; `exe_outside`), else no Codex worker starts. The git record
+    (which names the SSH agent socket), the socket and its directory are `deny` in the
+    profile, `--web` or not.
   - `auth.json`: a link to the user's file login, if any (a keyring login is keyed by
     `CODEX_HOME` and cannot be shared: the worker then asks to log in).
   - `<allowlist.json>` is the Claude worker settings rendered for that worktree (one

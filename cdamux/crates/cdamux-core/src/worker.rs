@@ -464,6 +464,18 @@ pub fn codex_git_entries(rec: &crate::worker_git::WorkerGitRecord) -> Vec<(Strin
 /// recorded at spawn ([`crate::worker_git::WorkerGitRecord`]).
 pub const CODEX_AGENT_SOCKETS: [&str; 3] = ["SSH_AUTH_SOCK", "SSH_AGENT_PID", "GPG_AGENT_INFO"];
 
+/// System temp dirs (the profile denies them; never a place for the cdamux binary).
+const SYSTEM_TMP: [&str; 4] = ["/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"];
+
+/// True when `exe` (canonical) lies under none of `writable` (each compared canonical too).
+pub fn exe_outside(exe: &Path, writable: &[PathBuf]) -> bool {
+    let real = exe.canonicalize().unwrap_or_else(|_| exe.to_path_buf());
+    writable.iter().all(|w| {
+        let w_real = w.canonicalize().unwrap_or_else(|_| w.clone());
+        !real.starts_with(&w_real) && !real.starts_with(w)
+    })
+}
+
 /// Files under `$HOME` a Codex worker's sandbox may not read (ADR-019 (f)).
 pub const CODEX_SECRET_PATHS: [&str; 8] =
     [".ssh", ".gnupg", ".aws", ".config/gh", ".codex", ".git-credentials", ".netrc", ".config/git/credentials"];
@@ -568,6 +580,19 @@ fn with_codex_boundary(command: &str, host: &str, worktree: &Path, web: bool) ->
     if !cdamux.starts_with('/') || cdamux.contains(['"', '\\', '\'', ' ', '\n']) {
         return None;
     }
+    let tmp = cdamux_state_dir("codex")?.join(format!("{host}.tmp"));
+    let record = crate::worker_git::worker_git_record(host, &wt);
+    // The binary the rules let out of the sandbox must not be one the sandbox can replace.
+    let writable: Vec<PathBuf> = [Some(wt.clone()), Some(tmp.clone())]
+        .into_iter()
+        .chain(record.iter().flat_map(|r| [Some(r.gitdir.clone()), Some(r.common.join("objects"))]))
+        .chain(SYSTEM_TMP.iter().map(|t| Some(PathBuf::from(t))))
+        .chain([std::env::var_os("TMPDIR").map(PathBuf::from)])
+        .flatten()
+        .collect();
+    if !exe_outside(Path::new(&cdamux), &writable) {
+        return None;
+    }
     // Always quoted: an empty branch (no push) must stay an argument.
     let guard_cmd = [node.as_str(), &codex_guard.to_string_lossy(), &branch, &default, &wt_s, &kit, &allow_file.to_string_lossy(), &cdamux]
         .map(|a| format!("'{}'", a.replace('\'', "'\\''")))
@@ -590,13 +615,19 @@ fn with_codex_boundary(command: &str, host: &str, worktree: &Path, web: bool) ->
     let main_root = crate::worktree::git_stdout(&wt, &["rev-parse", "--path-format=absolute", "--git-common-dir"])
         .and_then(|d| Path::new(&d).parent().map(|p| p.to_string_lossy().into_owned()));
     let projects: Vec<String> = [Some(wt_s.clone()), main_root].into_iter().flatten().collect();
-    // The commands' temp dir: the system ones are denied (a repo the sandbox writes there is
-    // refused by the guard anyway, which runs git / gh only from the worktree).
-    let tmp = cdamux_state_dir("codex")?.join(format!("{host}.tmp"));
+    // The commands' temp dir: the system ones are denied.
     crate::paths::create_private_dir(&tmp).ok()?;
     // Branch and git dirs are recorded once, at spawn (fresh worktree), outside the sandbox:
     // at restore, HEAD and the gitdir (writable in the sandbox) could name anything.
-    let git = crate::worker_git::worker_git_record(host, &wt).map(|r| codex_git_entries(&r)).unwrap_or_default();
+    let git = record.as_ref().map(codex_git_entries).unwrap_or_default();
+    // The record holds the SSH agent socket the helpers use: neither it nor the socket (and
+    // its dir) is readable in the sandbox, `--web` or not.
+    let sock = record.as_ref().and_then(|r| r.ssh_auth_sock.clone()).or_else(|| std::env::var("SSH_AUTH_SOCK").ok());
+    deny_read.extend(cdamux_state_dir("settings").map(|d| d.join(format!("{host}.git.json")).to_string_lossy().into_owned()));
+    for s in sock.iter().filter(|s| s.starts_with('/')) {
+        deny_read.push(s.clone());
+        deny_read.extend(Path::new(s).parent().filter(|p| p.parent().is_some()).map(|p| p.to_string_lossy().into_owned()));
+    }
     let config = codex_worker_config(&projects, &deny_read, &tmp.to_string_lossy(), &git, web)?;
     crate::state::write_atomic(&home.join("config.toml"), config.as_bytes()).ok()?;
     let user_hooks = user_home.as_ref().and_then(|h| fs::read_to_string(h.join("hooks.json")).ok());
@@ -1490,10 +1521,12 @@ mod tests {
             "Stop": [{"hooks": [{"type": "command", "command": "echo foreign"}]}],
         }});
         std::fs::write(codex_user.path().join("hooks.json"), user_hooks.to_string()).unwrap();
-        let saved: Vec<_> = ["CDAMUX_HOME", "HOME", "CODEX_HOME"].map(|k| (k, std::env::var_os(k))).into();
+        let saved: Vec<_> = ["CDAMUX_HOME", "HOME", "CODEX_HOME", "SSH_AUTH_SOCK"].map(|k| (k, std::env::var_os(k))).into();
         std::env::set_var("CDAMUX_HOME", home.path());
         std::env::set_var("HOME", user.path());
         std::env::set_var("CODEX_HOME", codex_user.path());
+        let sock = user.path().join("agent.d/agent.sock");
+        std::env::set_var("SSH_AUTH_SOCK", &sock);
         // `unguarded` changes nothing for a guarded client.
         let cmd = with_worker_permissions("codex -m gpt-5", "codex", "c-c", wt.path(), false, true);
         let web = with_worker_permissions("codex resume u1", "codex", "c-w", wt.path(), true, false);
@@ -1528,6 +1561,10 @@ mod tests {
         for d in CODEX_SECRET_PATHS {
             let p = user.path().join(d).to_string_lossy().into_owned();
             assert_eq!(fs_rules.get(&p).and_then(|v| v.as_str()), Some("deny"), "(f) {p}");
+        }
+        // (4) the agent socket, its dir and the git record (which names it) stay unreadable.
+        for p in [sock.clone(), sock.parent().unwrap().to_path_buf(), home.path().join("settings/c-c.git.json")] {
+            assert_eq!(fs_rules.get(&*p.to_string_lossy()).and_then(|v| v.as_str()), Some("deny"), "{}", p.display());
         }
         for k in [":tmpdir", ":slash_tmp"] {
             assert_eq!(fs_rules[k].as_str(), Some("deny"), "(c) system temp dirs not writable (review of #504)");
@@ -1612,6 +1649,25 @@ mod tests {
         let none = crate::worker_git::worker_git_record("c-main", &main);
         std::env::remove_var("CDAMUX_HOME");
         assert!(none.is_none(), "a main checkout has no record: no git writes");
+    }
+
+    #[test]
+    fn cdamux_binary_must_be_outside_sandbox_writable_dirs() {
+        let t = tempfile::tempdir().unwrap();
+        let (wt, bin) = (t.path().join("wt"), t.path().join("bin"));
+        std::fs::create_dir_all(wt.join("target/debug")).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        for p in [wt.join("target/debug/cdamux"), bin.join("cdamux")] {
+            std::fs::write(&p, "").unwrap();
+        }
+        let writable = [wt.clone(), PathBuf::from("/tmp")];
+        assert!(!exe_outside(&wt.join("target/debug/cdamux"), &writable), "inside the worktree");
+        assert!(exe_outside(&bin.join("cdamux"), &writable));
+        std::os::unix::fs::symlink(&wt, t.path().join("wt-link")).unwrap();
+        assert!(!exe_outside(&t.path().join("wt-link/target/debug/cdamux"), &writable), "through a link");
+        assert!(!exe_outside(Path::new("/tmp/cdamux"), &writable));
+        #[cfg(target_os = "macos")]
+        assert!(!exe_outside(Path::new("/private/tmp/x/cdamux"), &[PathBuf::from("/tmp")]), "/tmp is /private/tmp on macOS");
     }
 
     #[test]

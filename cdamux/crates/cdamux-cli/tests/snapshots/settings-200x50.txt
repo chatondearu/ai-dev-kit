@@ -24,12 +24,12 @@
 │  default = [ claude ▾ ]                                                                                                                                                                              │
 │  [ ] antigravity  antigravity                                                                                                                                                                        │
 │  [ ] claude       claude                                                                                                                                                                             │
+│  [ ] codex        codex                                                                                                                                                                              │
 │  [ ] cursor       cursor                                                                                                                                                                             │
 │  [ ] opencode     opencode                                                                                                                                                                           │
 │  [ ] pi           pi                                                                                                                                                                                 │
 │                                                                                                                                                                                                      │
 │S: save to disk                                                                                                                                                                                       │
-│                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │

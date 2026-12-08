@@ -52,6 +52,12 @@ on the review of #503: the worker can disarm it, and it is no allowlist).
 
 ## Follow-ups
 
-- Per-client boundary for Cursor (tamper-proof: rendered permissions the worker cannot
-  rewrite, an allowlist, out-of-worktree write filter), opencode (after
-  `opencode-v2-plugin`), Codex (hook trust), Antigravity (per-run config).
+Owner 2026-12-08: one PR per CLI, guarded only when (a) allowlist, (b) own-branch push
+guard, (c) writes in the worktree, (d) guard not disarmable, (e) web only with `--web`,
+(f) no secret reads all hold.
+
+- [x] Codex: guarded, ADR-019 amendment 2026-12-08 (own `CODEX_HOME`: sandbox profile,
+  `-a never`, fail-closed `PreToolUse` guard, narrow `allow` rules).
+- [ ] opencode (permission config, plugin `tool.execute.before`; after `opencode-v2-plugin`)
+- [ ] Cursor (tamper-proof config outside the worktree, or documented and kept refused)
+- [ ] Antigravity (per-run config, or documented and kept refused)

@@ -375,11 +375,12 @@ enum WorkerCommands {
         /// Target repo: existing directory (git toplevel) or discovered project name.
         #[arg(long)]
         repo: Option<String>,
-        /// Claude workers: also allow WebSearch and WebFetch (research / study workers
-        /// only; ADR-019 amendment 2026-12-07). Refused for other clients.
+        /// Web for research / study workers only (ADR-019 amendments 2026-12-07 / 12-08):
+        /// Claude gets WebSearch and WebFetch, Codex live web search and sandbox network.
+        /// Refused for other clients.
         #[arg(long)]
         web: bool,
-        /// Run a client cdamux has no ADR-019 boundary for (every client but claude): its own
+        /// Run a client cdamux has no ADR-019 boundary for (all but claude and codex): its own
         /// approvals only (Cursor: plus a best-effort hook guard). Recorded on the agent and
         /// in the events journal. Same as `[agents.<id>] unguarded = true`.
         #[arg(long)]
@@ -1971,7 +1972,7 @@ pub(crate) fn doctor_agent_lines(cfg: &cdamux_core::Config) -> Vec<String> {
             configured_agent_ids(&cfg.agents).join(", ")
         ),
     ];
-    for id in ["cursor", "opencode", "claude", "pi", "antigravity"] {
+    for id in ["cursor", "opencode", "claude", "pi", "antigravity", "codex"] {
         // A disabled kind (ADR-022) is optional: its absence never fails doctor.
         let configured = agent_enabled(&cfg.agents, id);
         let exe = agent_executable_name(&cfg.agents, id);
@@ -2693,7 +2694,7 @@ fn spawn_with_path_and_agent(
         Ok(c) => c,
         Err(SpawnError::UnknownAgent(a)) => {
             eprintln!(
-                "spawn: unknown agent '{a}' — add [agents.{a}] in config (cursor, opencode, claude, pi, antigravity)"
+                "spawn: unknown agent '{a}' — add [agents.{a}] in config (cursor, opencode, claude, pi, antigravity, codex)"
             );
             return ExitCode::from(1);
         }

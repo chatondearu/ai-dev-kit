@@ -445,6 +445,7 @@ mod tests {
             opencode: None,
             pi: None,
             antigravity: None,
+            codex: None,
         };
         let cwd = dir.path().join("proj");
         std::fs::create_dir(&cwd).unwrap();
@@ -476,6 +477,7 @@ mod tests {
             opencode: None,
             pi: None,
             antigravity: None,
+            codex: None,
         };
         let err = spawn_orchestrator(OrchNewRequest {
             path: Path::new("/tmp"),

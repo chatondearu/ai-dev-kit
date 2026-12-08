@@ -55,38 +55,44 @@ Gaps: card `inbox-handover-non-claude`.
 
 | Feature | claude | cursor | opencode | codex | antigravity |
 | ------- | ------ | ------ | -------- | ----- | ----------- |
-| Worker spawn without opt-in (`worker.rs` `worker_boundary_refusal`) | guarded | **refused** | **refused** | **refused** (no `[agents]` slot either) | **refused** |
-| Allowlist rendered per worker | yes `--permission-mode dontAsk --settings <host>.json` (`worker.rs` `with_worker_permissions`) | no | no | no | no |
-| Push guard (own branch only) | yes `PreToolUse` guard in the rendered settings | opt-in only, **best effort, not a boundary**: `status.js` runs `worker-push-guard.mjs` on shell commands (args in `settings/<host>.guard.json`), `deny` + exit 2; also denies MCP, secret-dir reads; the worker can disarm it | no | no | no |
-| `--web` | yes adds `WebSearch` / `WebFetch` to `allow` | **refused**; opted-in worker without it: `preToolUse` denies tools named `*web*` (best effort) | **refused** | **refused** | **refused** |
-| `--unguarded` / `[agents.<id>] unguarded = true` | ignored (always guarded) | runs with `--trust` + the best-effort hook guard | runs bare | runs bare | runs bare |
+| Worker spawn without opt-in (`worker.rs` `worker_boundary_refusal`) | guarded | **refused** | **refused** | **guarded (amendment 2026-12-08)** | **refused** |
+| Allowlist rendered per worker | yes `--permission-mode dontAsk --settings <host>.json` (`worker.rs` `with_worker_permissions`) | no | no | yes: own `CODEX_HOME` (`with_codex_boundary`): `-a never`, `PreToolUse` `worker-codex-guard.mjs` (Claude allow/deny rules, literal lines, `onFailure: "block"`) + sandbox profile `cdamux_worker` | no |
+| Push guard (own branch only) | yes `PreToolUse` guard in the rendered settings | opt-in only, **best effort, not a boundary**: `status.js` runs `worker-push-guard.mjs` on shell commands (args in `settings/<host>.guard.json`), `deny` + exit 2; also denies MCP, secret-dir reads; the worker can disarm it | no | yes: the same guard inside the Codex guard, before the exec policy; push leaves the sandbox only through a guarded `allow` rule | no |
+| Writes confined to the worktree | `Edit` rule only (Bash can write anywhere) | no | no | yes: OS sandbox (`:workspace`) + apply_patch paths checked by the guard | no |
+| Secret reads denied | `Read` denies (Bash not filtered) | best effort | no | yes: profile `filesystem` `deny` (Seatbelt) + guard word check on unsandboxed git / gh | no |
+| `--web` | yes adds `WebSearch` / `WebFetch` to `allow` | **refused**; opted-in worker without it: `preToolUse` denies tools named `*web*` (best effort) | **refused** | yes: `web_search = "live"` + sandbox network on (default: disabled, off) | **refused** |
+| `--unguarded` / `[agents.<id>] unguarded = true` | ignored (always guarded) | runs with `--trust` + the best-effort hook guard | runs bare | ignored (always guarded) | runs bare |
 | `--tier` / `--model` (`tiers.rs` :46) | yes `--model` (+ effort) | yes `--model` | yes `-m` (rows unverified) | yes `-m` (rows unverified) | yes effort only (unverified) |
-| Restore keeps the boundary (`restore.rs` `guarded`) | yes | same refusal rule (opted in: `--trust` + guard file) | same refusal rule | same refusal rule | same refusal rule |
+| Restore keeps the boundary (`restore.rs` `guarded`) | yes | same refusal rule (opted in: `--trust` + guard file) | same refusal rule | yes (re-renders `CODEX_HOME`, `codex resume {id}`) | same refusal rule |
 
 ADR-019 amendment 2026-12-07 (b). The opt-in is on the agent record and the `spawn` item
 of the events journal (`unguarded: true`). orch.sh (`lib/agents.sh` `orch_agent_boundary`):
-only the `claude` on PATH runs; any other CLI, custom `ORCH_AGENT` or other `claude`
-binary needs `ORCH_UNGUARDED=1`. `status.js` answers Cursor pre-exec events with no output
+only the `claude` and `codex` on PATH run (codex on `orch_codex_home`, amendment
+2026-12-08); any other CLI, custom `ORCH_AGENT` or other binary of those names needs
+`ORCH_UNGUARDED=1`. Codex limits (amendment 2026-12-08 residuals): not run live (Codex not
+installed on the build host), needs a release with `onFailure` (after 2026-11-20) and
+permission profiles (Beta); keyring logins are not shared with the worker's `CODEX_HOME`;
+sandboxed tooling has no network or cache dirs outside the worktree without `--web`; the
+TUI shows its directory-trust screen (answer without trusting). `status.js` answers Cursor pre-exec events with no output
 + exit 1 ("hook failed, action proceeds" in the docs) unless it denies: never `allow`.
 Why Cursor's hook guard is not a boundary: the worker can rewrite its agent record, the
 guard file or `~/.cursor/hooks.json`, and the guard is no allowlist. Why the others have
-none: Codex hooks need a per-hash trust in `/hooks`;
-opencode v1/v2 permission formats differ (card `opencode-v2-plugin`); Antigravity has
+none: opencode v1/v2 permission formats differ (card `opencode-v2-plugin`); Antigravity has
 only a global `~/.gemini/antigravity-cli/settings.json`.
 
 ## Spawn, restore, Fleet
 
 | Feature | claude | cursor | opencode | codex | antigravity |
 | ------- | ------ | ------ | -------- | ----- | ----------- |
-| `[agents.<id>]` slot (`lib.rs` `AgentsConfig` :538, `spawn.rs` `agent_entry` :42) | yes | yes | yes | **no** | yes |
-| First prompt on the command line (`worker.rs` `with_first_prompt` :147) | positional | positional | `--prompt` | positional (unreachable: no slot) | `-i` |
-| Resume command (`restore.rs` `resume_command` :77) | `--resume {id}` (+ pre-assigned `--session-id`) | `--resume={id}` | `--session {id}` | no | `--conversation {id}` |
-| Fleet Settings agent row (#498, `settings_form.rs` :224) | yes | yes | yes | no | yes |
-| `cdamux doctor` PATH verdict (`main.rs` :1964) | yes | yes | yes | no | yes |
+| `[agents.<id>]` slot (`lib.rs` `AgentsConfig`, `spawn.rs` `agent_entry`) | yes | yes | yes | yes (amendment 2026-12-08) | yes |
+| First prompt on the command line (`worker.rs` `with_first_prompt`) | positional | positional | `--prompt` | positional | `-i` |
+| Resume command (`restore.rs` `resume_command`) | `--resume {id}` (+ pre-assigned `--session-id`) | `--resume={id}` | `--session {id}` | `resume {id}` | `--conversation {id}` |
+| Fleet Settings agent row (#498, `settings_form.rs` `agent_slot`) | yes | yes | yes | yes | yes |
+| `cdamux doctor` PATH verdict (`main.rs`) | yes | yes | yes | yes | yes |
 
-`worker spawn --agent codex` fails with "unknown agent" today, though the hooks, tiers and
-first-prompt code handle codex. Card `cdamux-agent-codex` (blocked by the boundary card:
-a spawnable codex worker would run without a guard).
+Card `cdamux-agent-codex`: slot, resume default, Settings row and doctor landed with the
+Codex boundary (amendment 2026-12-08); the session id still comes from the `SessionStart`
+hook of the user's wired hooks, copied into the worker's `CODEX_HOME`.
 
 ## Kit (install, rules, skills)
 

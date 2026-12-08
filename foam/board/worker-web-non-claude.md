@@ -36,6 +36,9 @@ Claude, even with `--unguarded`. Non-Claude workers are refused unless unguarded
 their web access follows the user's own config (an opted-in Cursor worker without
 `--web` also has its tools named `*web*` denied by `status.js`, best effort).
 
+Update 2026-12-08 (ADR-019 amendment 2026-12-08): Codex workers are guarded and `--web`
+is mapped for them (`web_search = "live"` + sandbox network on; default disabled / off).
+
 ## Acceptance
 
 - [x] Owner picks an option

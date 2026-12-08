@@ -24,6 +24,13 @@ pub struct SandboxSpec {
     pub readable: Vec<PathBuf>,
     pub sockets: Vec<PathBuf>,
     pub proxy_port: u16,
+    /// Never read nor written, even inside `readable` / `writable` (secrets that sit in a
+    /// toolchain dir, e.g. `~/.cargo/credentials.toml`): emitted after every allow.
+    pub denied: Vec<PathBuf>,
+    /// The worker pane's own terminal (`ttyname(0)` of the supervisor): the only existing
+    /// tty it may open. Every other `/dev/ttys*` / `/dev/pty*` (other panes, the human's
+    /// shell) stays closed: reading one steals what is typed there.
+    pub tty: Option<PathBuf>,
 }
 
 /// `p` with its longest existing prefix resolved (`/var` → `/private/var`, links followed).
@@ -75,18 +82,14 @@ const BASE: &str = r#"(version 1)
   (global-name "com.apple.ocspd")
   (global-name "com.apple.networkd")
   (global-name "com.apple.SystemConfiguration.DNSConfiguration")
-  (global-name "com.apple.SystemConfiguration.configd")
-  (global-name "com.apple.cfprefsd.daemon")
-  (global-name "com.apple.cfprefsd.agent")
-  (local-name "com.apple.cfprefsd.agent"))
+  (global-name "com.apple.SystemConfiguration.configd"))
 (allow ipc-posix-sem)
-(allow ipc-posix-shm-read* (ipc-posix-name-prefix "apple.cfprefs."))
 (allow ipc-posix-shm-read* (ipc-posix-name "apple.shm.notification_center"))
-(allow user-preference-read)
 (allow system-socket (require-all (socket-domain AF_SYSTEM) (socket-protocol 2)))
 (allow pseudo-tty)
 (allow file-read* file-write* file-ioctl (literal "/dev/ptmx"))
-(allow file-read* file-write* file-ioctl (regex #"^/dev/ttys[0-9]+$"))
+(allow file-read* file-write* file-ioctl
+  (require-all (regex #"^/dev/ttys[0-9]+$") (extension "com.apple.sandbox.pty")))
 (allow file-read* file-write* (literal "/dev/tty"))
 (allow file-read* file-write-data (literal "/dev/null") (literal "/dev/zero"))
 (allow file-read-data file-write-data (subpath "/dev/fd"))
@@ -108,7 +111,12 @@ pub fn seatbelt_profile(spec: &SandboxSpec) -> Option<String> {
         let l = lit(u)?;
         nots.push_str(&format!(" (require-not (subpath {l})) (require-not (literal {l}))"));
     }
+    // Existing terminals other than the pane's own are never read (keystroke theft).
+    nots.push_str(r#" (require-not (regex #"^/dev/(tty|pty)[a-z0-9]+$"))"#);
     out.push_str(&format!("(allow file-read* (require-all (subpath \"/\"){nots}))\n"));
+    if let Some(t) = &spec.tty {
+        out.push_str(&format!("(allow file-read* file-write* file-ioctl (literal {}))\n", lit(t)?));
+    }
     for r in &spec.readable {
         let l = lit(r)?;
         out.push_str(&format!("(allow file-read* (subpath {l}))\n"));
@@ -136,6 +144,10 @@ pub fn seatbelt_profile(spec: &SandboxSpec) -> Option<String> {
     }
     for s in &spec.sockets {
         out.push_str(&format!("(allow network-outbound (remote unix-socket (path-literal {})))\n", lit(s)?));
+    }
+    for d in &spec.denied {
+        let l = lit(d)?;
+        out.push_str(&format!("(deny file-read* file-write* (subpath {l}))\n(deny file-read* file-write* (literal {l}))\n"));
     }
     out.push_str(TAIL);
     Some(out)
@@ -175,6 +187,7 @@ mod tests {
             domains: vec![],
             any_host: false,
             ports: vec![443],
+            allow_private: false,
         })
         .unwrap();
         let spec = SandboxSpec {
@@ -206,6 +219,23 @@ mod tests {
         assert!(!sandboxed(&p, &nc, &[]), "(f) unix socket not listed");
         let with_sock = seatbelt_profile(&SandboxSpec { sockets: vec![sock.clone()], ..spec.clone() }).unwrap();
         assert!(sandboxed(&with_sock, &nc, &[]), "the broker socket");
+        // Another pane's terminal (a pty opened here, outside the sandbox) cannot be opened;
+        // the pane's own tty can.
+        let (mut master, mut slave) = (0, 0);
+        // SAFETY: openpty fills two fds; the name buffer is not used (null).
+        let r = unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
+        assert_eq!(r, 0);
+        // SAFETY: slave is a valid open fd; ttyname returns a static C string or null.
+        let name = unsafe { std::ffi::CStr::from_ptr(libc::ttyname(slave)) }.to_string_lossy().into_owned();
+        let open_tty = format!("exec 3<>'{name}'");
+        assert!(!sandboxed(&p, &open_tty, &[]), "(f) another pane's tty {name}");
+        let own = seatbelt_profile(&SandboxSpec { tty: Some(PathBuf::from(&name)), ..spec.clone() }).unwrap();
+        assert!(sandboxed(&own, &open_tty, &[]), "the pane's own tty");
+        // SAFETY: closing the fds this test opened.
+        unsafe {
+            libc::close(master);
+            libc::close(slave);
+        }
         // The keychain is not reachable: an item the user's keychain holds (attributes only,
         // never the secret) is found outside the sandbox and not inside. Skipped on a host
         // whose keychain holds none of these.

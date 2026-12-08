@@ -49,6 +49,37 @@ pub struct BrokerConfig {
     /// Directory of the cdamux hooks (`status.js`, `session-start.js`) and the node to run them.
     pub hooks_dir: PathBuf,
     pub node: PathBuf,
+    /// Dirs a `msg send --ref` may name (the worktree, the worker's temp dir).
+    pub ref_dirs: Vec<PathBuf>,
+}
+
+/// Kinds a worker sends; `answer` / `relay` belong to orchestrators and humans (an `answer`
+/// marks its target idle and hands it a reply as if from them).
+const WORKER_KINDS: [&str; 4] = ["ask", "done", "error", "report"];
+
+/// Values of `--name v` / `--name=v` in `args`.
+fn flag_values(args: &[String], name: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == name {
+            out.extend(args.get(i + 1).cloned());
+            i += 2;
+            continue;
+        }
+        if let Some(v) = args[i].strip_prefix(&format!("{name}=")) {
+            out.push(v.to_string());
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The worker's parent (orchestrator) from its agent record, read per request (spawn writes
+/// the record after the pane starts).
+fn parent_of(agent_id: &str) -> Option<String> {
+    let doc = crate::state::state_get(crate::state::StateKind::Agents, agent_id).ok().flatten()?;
+    doc["parent"].as_str().filter(|s| !s.is_empty()).map(String::from)
 }
 
 fn refuse(why: &str) -> BrokerResponse {
@@ -76,23 +107,44 @@ fn safe_cwd(cfg: &BrokerConfig, cwd: Option<&str>) -> PathBuf {
 
 /// Why `msg` args are refused: only the worker's own `send` / `read` / `due`, never another
 /// identity (`--from` forges the sender, `--agent` reads another inbox; `answer`, `wake`,
-/// `say-drain` act for others). clap takes no abbreviated long options here.
-fn msg_reason(args: &[String]) -> Option<String> {
-    if !matches!(args.first().map(String::as_str), Some("send" | "read" | "due")) {
+/// `say-drain` act for others). A send goes to the worker's `parent` only, with a worker
+/// kind, and a `--ref` inside `ref_dirs`. clap takes no abbreviated long options here.
+fn msg_reason(args: &[String], parent: Option<&str>, ref_dirs: &[PathBuf], cwd: &Path) -> Option<String> {
+    let sub = args.first().map(String::as_str);
+    if !matches!(sub, Some("send" | "read" | "due")) {
         return Some("only msg send|read|due".into());
     }
-    args.iter()
-        .find(|a| ["--from", "--agent"].iter().any(|f| *a == f || a.starts_with(&format!("{f}="))))
-        .map(|a| format!("msg {a} is not allowed: a worker speaks and reads as itself"))
+    if let Some(a) = args.iter().find(|a| ["--from", "--agent"].iter().any(|f| *a == f || a.starts_with(&format!("{f}=")))) {
+        return Some(format!("msg {a} is not allowed: a worker speaks and reads as itself"));
+    }
+    if sub != Some("send") {
+        return None;
+    }
+    let to = flag_values(args, "--to");
+    if parent.is_none() || to.len() != 1 || Some(to[0].as_str()) != parent {
+        return Some(format!("a worker sends only to its parent ({})", parent.unwrap_or("unknown")));
+    }
+    let kinds = flag_values(args, "--kind");
+    if kinds.len() > 1 || kinds.iter().any(|k| !WORKER_KINDS.contains(&k.as_str())) {
+        return Some(format!("a worker sends only --kind {}", WORKER_KINDS.join("|")));
+    }
+    let roots: Vec<PathBuf> = ref_dirs.iter().filter_map(|d| d.canonicalize().ok()).collect();
+    let bad_ref = flag_values(args, "--ref").into_iter().find(|r| {
+        !cwd.join(r).canonicalize().is_ok_and(|p| roots.iter().any(|d| p.starts_with(d)))
+    });
+    bad_ref.map(|r| format!("--ref {r} is not a file of the worktree or the worker's temp dir"))
 }
 
 /// What `req` runs: program, args, cwd, stdin; `Err` when refused.
 fn plan(cfg: &BrokerConfig, req: &BrokerRequest) -> Result<(PathBuf, Vec<String>, PathBuf, Option<String>), String> {
     match req.op.as_str() {
-        "msg" => match msg_reason(&req.args) {
-            Some(why) => Err(why),
-            None => Ok((cfg.cdamux.clone(), [vec!["msg".to_string()], req.args.clone()].concat(), cfg.worktree.clone(), None)),
-        },
+        "msg" => {
+            let cwd = safe_cwd(cfg, req.cwd.as_deref());
+            match msg_reason(&req.args, parent_of(&cfg.agent_id).as_deref(), &cfg.ref_dirs, &cwd) {
+                Some(why) => Err(why),
+                None => Ok((cfg.cdamux.clone(), [vec!["msg".to_string()], req.args.clone()].concat(), cwd, None)),
+            }
+        }
         "worker" => match req.args.first().map(String::as_str) {
             Some("push" | "fetch" | "pr-create") => Ok((
                 cfg.cdamux.clone(),
@@ -198,12 +250,24 @@ mod tests {
 
     #[test]
     fn broker_runs_only_its_ops_as_its_worker() {
+        let _g = crate::paths::env_lock();
         let t = tempfile::tempdir().unwrap();
+        std::env::set_var("CDAMUX_HOME", t.path().join("cdh"));
+        crate::state::state_set(crate::state::StateKind::Agents, "a-w1", &serde_json::json!({"id": "a-w1", "role": "worker", "parent": "a-p"})).unwrap();
         let wt = t.path().join("wt");
         std::fs::create_dir_all(wt.join("src")).unwrap();
+        std::fs::write(wt.join("report.md"), "r").unwrap();
+        std::fs::write(t.path().join("outside.md"), "o").unwrap();
         let wt = wt.canonicalize().unwrap();
         let f = fake(t.path());
-        let cfg = BrokerConfig { agent_id: "a-w1".into(), cdamux: f.clone(), worktree: wt.clone(), hooks_dir: t.path().into(), node: f };
+        let cfg = BrokerConfig {
+            agent_id: "a-w1".into(),
+            cdamux: f.clone(),
+            worktree: wt.clone(),
+            hooks_dir: t.path().into(),
+            node: f,
+            ref_dirs: vec![wt.clone()],
+        };
         let sock = t.path().join("b.sock");
         start_broker(&sock, cfg).unwrap();
         let call = |op: &str, args: &[&str], cwd: Option<&Path>, stdin: Option<&str>| {
@@ -217,6 +281,8 @@ mod tests {
         };
         let r = call("msg", &["send", "--to", "a-p", "--kind", "done", "ok"], None, None);
         assert_eq!(r.code, 0, "{r:?}");
+        let in_wt = format!("--ref={}", wt.join("report.md").display());
+        assert_eq!(call("msg", &["send", "--to=a-p", "--kind=ask", &in_wt, "q"], None, None).code, 0, "a ref in the worktree");
         assert!(r.stdout.contains("args=msg send --to a-p") && r.stdout.contains("id=a-w1") && r.stdout.contains("broker=none"), "{}", r.stdout);
         let r = call("worker", &["push"], Some(&wt.join("src")), None);
         assert!(r.stdout.contains(&format!("cwd={}", wt.join("src").display())), "helper runs from the caller's worktree cwd: {}", r.stdout);
@@ -236,6 +302,14 @@ mod tests {
             ("msg", vec!["answer", "m-1", "--from", "human", "ok"]),
             ("msg", vec!["wake", "a-orch"]),
             ("msg", vec!["say-drain", "a-orch"]),
+            // Only to its parent, only worker kinds, refs only in its own dirs (review of #506).
+            ("msg", vec!["send", "--to", "a-other", "x"]),
+            ("msg", vec!["send", "--to", "a-p", "--to", "a-other", "x"]),
+            ("msg", vec!["send", "--to", "a-p", "--kind", "answer", "x"]),
+            ("msg", vec!["send", "--to", "a-p", "--kind=relay", "x"]),
+            ("msg", vec!["send", "--to", "a-p", "--ref", "/etc/passwd", "x"]),
+            ("msg", vec!["send", "--to", "a-p", "--ref", "../outside.md", "x"]),
+            ("msg", vec!["send", "x"]),
         ] {
             let r = call(op, &args, None, None);
             assert_eq!(r.code, 2, "{op} {args:?}: {r:?}");
@@ -247,5 +321,6 @@ mod tests {
         BufReader::new(s).read_line(&mut out).unwrap();
         assert!(out.contains("bad request"), "{out}");
         assert_eq!(call("msg", &["due"], None, None).code, 0);
+        std::env::remove_var("CDAMUX_HOME");
     }
 }

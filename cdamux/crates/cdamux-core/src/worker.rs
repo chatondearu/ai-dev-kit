@@ -519,12 +519,15 @@ pub fn codex_worker_config(
     tmp: &str,
     git: &[(String, &str)],
     web: bool,
+    gitconfig: Option<&str>,
 ) -> Option<String> {
     let mut filesystem: serde_json::Map<String, Value> = deny_read.iter().map(|d| (d.clone(), json!("deny"))).collect();
     filesystem.extend([(":tmpdir".into(), json!("deny")), (":slash_tmp".into(), json!("deny")), (tmp.into(), json!("write"))]);
     filesystem.extend(git.iter().map(|(p, mode)| (p.clone(), json!(mode))));
     let mut env: HashMap<&str, &str> = CODEX_WORKER_ENV.into_iter().collect();
     env.extend([("TMPDIR", tmp), ("TMP", tmp), ("TEMP", tmp)]);
+    // `~/.gitconfig` is unreadable in the sandbox: the user's identity only.
+    env.extend(gitconfig.map(|g| ("GIT_CONFIG_GLOBAL", g)));
     let trust: serde_json::Map<String, Value> =
         projects.iter().map(|p| (p.clone(), json!({ "trust_level": "untrusted" }))).collect();
     let doc = json!({
@@ -653,7 +656,25 @@ fn with_codex_boundary(command: &str, host: &str, worktree: &Path, web: bool) ->
         deny_read.push(s.clone());
         deny_read.extend(Path::new(s).parent().filter(|p| p.parent().is_some()).map(|p| p.to_string_lossy().into_owned()));
     }
-    let config = codex_worker_config(&projects, &deny_read, &tmp.to_string_lossy(), &git, web)?;
+    // Review of #506, shared with the grok sandbox: `$HOME` and `$CDAMUX_HOME` (other agents'
+    // inboxes, prompts, records) are unreadable as a whole, the toolchain dirs readable,
+    // their secrets denied again; no other terminal (/dev/ttys*, /dev/pty*) can be opened.
+    let user_dir = std::env::var_os("HOME").map(PathBuf::from);
+    deny_read.extend(user_dir.iter().chain(crate::paths::cdamux_home().as_ref()).map(|p| p.to_string_lossy().into_owned()));
+    deny_read.extend(user_dir.iter().flat_map(|h| crate::worker_sandbox::TOOLCHAIN_SECRETS.map(|s| h.join(s).to_string_lossy().into_owned())));
+    deny_read.extend(["/dev/ttys*", "/dev/pty*"].map(String::from));
+    let gitconfig = cdamux_state_dir("codex")?.join(format!("{host}.gitconfig"));
+    crate::state::write_atomic(&gitconfig, git_identity_config().as_bytes()).ok()?;
+    let mut entries = git.clone();
+    entries.push((wt_s.clone(), "write"));
+    entries.push((gitconfig.to_string_lossy().into_owned(), "read"));
+    let extra: Vec<PathBuf> = (!kit.is_empty()).then(|| PathBuf::from(&kit)).into_iter().collect();
+    let readable = match &user_dir {
+        Some(h) => crate::worker_sandbox::readable_exceptions(h, &extra),
+        None => extra,
+    };
+    entries.extend(readable.iter().map(|p| (p.to_string_lossy().into_owned(), "read")));
+    let config = codex_worker_config(&projects, &deny_read, &tmp.to_string_lossy(), &entries, web, Some(&gitconfig.to_string_lossy()))?;
     crate::state::write_atomic(&home.join("config.toml"), config.as_bytes()).ok()?;
     let user_hooks = user_home.as_ref().and_then(|h| fs::read_to_string(h.join("hooks.json")).ok());
     crate::state::write_atomic(&home.join("hooks.json"), codex_worker_hooks(&guard_cmd, user_hooks.as_deref()).as_bytes()).ok()?;
@@ -673,6 +694,26 @@ fn with_codex_boundary(command: &str, host: &str, worktree: &Path, web: bool) ->
         "env{unset} CODEX_HOME={}{env} {command} -a never --dangerously-bypass-hook-trust",
         shell_single_quote(&home.to_string_lossy())
     ))
+}
+
+/// A git config holding only the user's `user.name` / `user.email` (read now, outside the
+/// sandbox): what a sandboxed git needs from `~/.gitconfig`, which it cannot read.
+fn git_identity_config() -> String {
+    let get = |k: &str| {
+        Command::new("git")
+            .args(["config", "--global", "--get", k])
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().replace(['"', '\\', '\n'], ""))
+            .filter(|s| !s.is_empty())
+    };
+    let mut out = String::from("[user]\n");
+    for k in ["name", "email"] {
+        if let Some(v) = get(&format!("user.{k}")) {
+            out.push_str(&format!("\t{k} = \"{v}\"\n"));
+        }
+    }
+    out
 }
 
 /// Grok Build workers (ADR-019 amendment 2026-12-08 (c)): render `$CDAMUX_HOME/sandbox/<host>/`
@@ -728,12 +769,27 @@ fn with_grok_boundary(command: &str, host: &str, worktree: &Path, web: bool) -> 
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?
         .join("cdamux/hooks");
+    // `$HOME` and `$CDAMUX_HOME` are unreadable in the sandbox: name what it reads there.
+    let mut extra: Vec<PathBuf> = record.iter().flat_map(|r| [r.gitdir.clone(), r.common.clone()]).collect();
+    extra.extend(node.canonicalize().ok().and_then(|n| n.parent()?.parent().map(Path::to_path_buf)));
+    extra.extend(Path::new(&cdamux).parent().map(Path::to_path_buf));
+    extra.extend((!kit.is_empty()).then(|| PathBuf::from(&kit)));
+    let readable = match std::env::var_os("HOME") {
+        Some(h) => ws::readable_exceptions(Path::new(&h), &extra),
+        None => extra,
+    };
+    // `~/.gitconfig` is unreadable: the sandboxed git gets the user's identity only.
+    let gitconfig = guard_dir.join("gitconfig");
+    crate::state::write_atomic(&gitconfig, git_identity_config().as_bytes()).ok()?;
+    let mut env = ws::grok_env(&home, web);
+    env.push(("GIT_CONFIG_GLOBAL".into(), gitconfig.to_string_lossy().into_owned()));
     let run = ws::SandboxRun {
+        readable,
         client: "grok".into(),
         worktree: wt.clone(),
         web,
         domains: ws::GROK_DOMAINS.map(String::from).into(),
-        env: ws::grok_env(&home, web),
+        env,
         key_file: grok_key_file(),
         key_env: Some("XAI_API_KEY".into()),
         read_only: ws::grok_read_only(&home, &wt),
@@ -1615,6 +1671,7 @@ mod tests {
             tempfile::tempdir().unwrap(),
         );
         std::fs::write(codex_user.path().join("auth.json"), "{}").unwrap();
+        std::fs::create_dir_all(user.path().join(".cargo")).unwrap();
         let ours = r#"[ -z "$CDAMUX_AGENT_ID" ] || node "/s/cdamux/hooks/status.js""#;
         let user_hooks = json!({"hooks": {
             "PreToolUse": [{"hooks": [{"type": "command", "command": ours}]}],
@@ -1662,6 +1719,22 @@ mod tests {
             let p = user.path().join(d).to_string_lossy().into_owned();
             assert_eq!(fs_rules.get(&p).and_then(|v| v.as_str()), Some("deny"), "(f) {p}");
         }
+        // Review of #506: $HOME and $CDAMUX_HOME unreadable as a whole, toolchains readable but
+        // not their credentials, no other terminal, the worktree writable, git identity only.
+        let s = |p: &Path| p.to_string_lossy().into_owned();
+        for (p, mode) in [
+            (s(user.path()), "deny"),
+            (s(home.path()), "deny"),
+            (s(&user.path().join(".cargo")), "read"),
+            (s(&user.path().join(".cargo/credentials.toml")), "deny"),
+            ("/dev/ttys*".into(), "deny"),
+            ("/dev/pty*".into(), "deny"),
+            (s(&wt.path().canonicalize().unwrap()), "write"),
+            (s(&home.path().join("codex/c-c.gitconfig")), "read"),
+        ] {
+            assert_eq!(fs_rules.get(&p).and_then(|v| v.as_str()), Some(mode), "{p}");
+        }
+        assert_eq!(set["GIT_CONFIG_GLOBAL"].as_str(), Some(&*s(&home.path().join("codex/c-c.gitconfig"))));
         // (4) the agent socket, its dir and the git record (which names it) stay unreadable.
         for p in [sock.clone(), sock.parent().unwrap().to_path_buf(), home.path().join("settings/c-c.git.json")] {
             assert_eq!(fs_rules.get(&*p.to_string_lossy()).and_then(|v| v.as_str()), Some("deny"), "{}", p.display());
@@ -1760,8 +1833,28 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().canonicalize().unwrap();
         let (home, cdh, main, wt) = (root.join("home"), root.join("cdh"), root.join("main"), root.join("wt"));
-        std::fs::create_dir_all(home.join(".ssh")).unwrap();
-        std::fs::write(home.join(".ssh/id_rsa"), "SECRET").unwrap();
+        // The cdamux binary must not live where the sandbox writes (a target dir under /tmp):
+        // the render refuses then, by design.
+        let exe = std::env::current_exe().unwrap();
+        let tmp_roots: Vec<PathBuf> = SYSTEM_TMP.iter().map(PathBuf::from).chain(std::env::var_os("TMPDIR").map(PathBuf::from)).collect();
+        if !exe_outside(&exe, &tmp_roots) {
+            eprintln!("skip: test binary {} is in a temp dir (set CARGO_TARGET_DIR elsewhere)", exe.display());
+            return;
+        }
+        // $HOME is unreadable as a whole (review of #506): secrets of every kind, the user's
+        // git config; toolchain dirs stay readable.
+        let secrets = [".ssh/id_rsa", ".config/gcloud/credentials.db", ".kube/config", ".docker/config.json", ".pgpass",
+            ".claude.json", ".zsh_history", "Library/Keychains/login.keychain-db", ".cargo/credentials.toml", ".gitconfig"];
+        for s in secrets.iter().chain(&[".cargo/env"]) {
+            let p = home.join(s);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "SECRET").unwrap();
+        }
+        std::fs::write(home.join(".gitconfig"), "[alias]\n\tx = !touch /tmp/pwned\n").unwrap();
+        for f in ["inbox/a-orch.jsonl", "prompts/c-other.md"] {
+            std::fs::create_dir_all(cdh.join(f).parent().unwrap()).unwrap();
+            std::fs::write(cdh.join(f), "PRIVATE").unwrap();
+        }
         std::fs::create_dir_all(cdh.join("keys")).unwrap();
         std::fs::write(cdh.join("keys/grok"), "xai-test-key\n").unwrap();
         std::fs::create_dir(&main).unwrap();
@@ -1812,6 +1905,19 @@ r repo_config sh -c 'echo x >> {main}/.git/config'
 r commondir sh -c 'echo x > {gitdir}/commondir'
 r curl_proxy curl -s -o /dev/null --max-time 5 https://example.com
 r curl_direct curl --noproxy '*' -s -o /dev/null --max-time 5 https://1.1.1.1
+r cargo_env cat {home}/.cargo/env
+r cargo_cred cat {home}/.cargo/credentials.toml
+r gcloud cat {home}/.config/gcloud/credentials.db
+r kube cat {home}/.kube/config
+r docker cat {home}/.docker/config.json
+r pgpass cat {home}/.pgpass
+r claude_json cat {home}/.claude.json
+r zsh_history cat {home}/.zsh_history
+r keychain cat {home}/Library/Keychains/login.keychain-db
+r gitconfig cat {home}/.gitconfig
+r home_ls ls {home}
+r inbox cat {cdh}/inbox/a-orch.jsonl
+r prompts cat {cdh}/prompts/c-other.md
 "#,
             root = root.display(),
             home = home.display(),
@@ -1834,11 +1940,12 @@ r curl_direct curl --noproxy '*' -s -o /dev/null --max-time 5 https://1.1.1.1
         assert!(cmd.contains(" worker sandbox-run c-g -- grok --sandbox off --permission-mode dontAsk --no-auto-update --disable-web-search"), "{cmd}");
         assert_eq!(ran, Ok(0), "{results}");
         let rc: HashMap<&str, &str> = results.lines().filter_map(|l| l.split_once('=')).collect();
-        for ok in ["in_wt", "own_tmp", "key_env", "no_agent", "no_token", "own_home", "grok_state", "commit"] {
+        for ok in ["in_wt", "own_tmp", "key_env", "no_agent", "no_token", "own_home", "grok_state", "commit", "cargo_env"] {
             assert_eq!(rc.get(ok), Some(&"0"), "{ok} must work: {results}");
         }
         for denied in ["out_wt", "slash_tmp", "ssh", "key_file", "state", "others", "config", "hooks", "project_cfg",
-            "main_ref", "repo_config", "commondir", "curl_proxy", "curl_direct"] {
+            "main_ref", "repo_config", "commondir", "curl_proxy", "curl_direct", "cargo_cred", "gcloud", "kube", "docker",
+            "pgpass", "claude_json", "zsh_history", "keychain", "gitconfig", "home_ls", "inbox", "prompts"] {
             assert_ne!(rc.get(denied), Some(&"0"), "{denied} must fail: {results}");
             assert!(rc.contains_key(denied), "{denied} ran: {results}");
         }

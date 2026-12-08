@@ -774,6 +774,36 @@ bug 1415159 (nested Seatbelt fails); forum.cursor.com staff posts on the legacy 
   repo config, `commondir`, `curl` via proxy and direct all fail); the Codex escapes
   (nested repo filters, links in the git dirs, body-file TOCTOU, cwd outside the worktree)
   stay covered by the #504 helper and guard tests.
+- **Adversarial review of #506 (BLOCK on (d), (f); reproduced under real `sandbox-exec`),
+  folded in; items 1–2 also change the Codex profile of #504:**
+  1. Terminals: the profile allowed every `/dev/ttys*`, so the sandbox read what was typed
+     in another pane. Now existing ttys / ptys are excluded from reads; only the pane's own
+     tty (the supervisor's `ttyname(0)`) and ptys the sandbox creates (extension
+     `com.apple.sandbox.pty`) open. Codex: `"/dev/ttys*"` / `"/dev/pty*"` = `deny`.
+  2. Reads: `$HOME` and `$CDAMUX_HOME` are unreadable as a whole (a denylist missed
+     `~/.config/gcloud`, `~/.kube/config`, `~/.docker/config.json`, `~/.pgpass`,
+     `~/.claude.json`, `~/.zsh_history`, `login.keychain-db`). Readable exceptions, read-only:
+     `TOOLCHAIN_READ` (`~/.cargo`, `~/.rustup`, mise `~/.local/{share,state}/mise`,
+     `~/.config/mise`, `~/.cache/mise`, nix `~/.nix-profile`, `~/.local/state/nix`, fnm
+     `~/.local/share/fnm`, `~/.local/state/fnm_multishells`, `~/.local/bin`), the worktree,
+     its git dirs, the node and cdamux installs, the kit, the worker's own dirs; denied again
+     inside them: `~/.cargo/credentials{,.toml}` and the secret list. `~/.gitconfig` being
+     unreadable, the sandboxed git gets `GIT_CONFIG_GLOBAL` = a file with the user's
+     `user.name` / `user.email` only. Codex: `$HOME` / `$CDAMUX_HOME` `deny`, toolchains
+     `read`, the worktree `write`, the same identity file.
+  3. Broker: `msg send` only to the worker's own parent (agent record `parent`), only
+     `--kind ask|done|error|report` (an `answer` / `relay` marked its target idle and fed it
+     a fake reply), `--ref` only inside the worktree or the worker's temp dir; other
+     agents' inboxes and prompts are unreadable (item 2).
+  4. Proxy SSRF (`--web`): the proxy resolves the name itself and refuses loopback,
+     link-local, RFC 1918, ULA, CGNAT / tailnet 100.64/10, reserved, multicast,
+     documentation, NAT64 / 6to4, mapped addresses of those, and this host's own interface
+     addresses; it connects to the vetted address (no DNS rebinding).
+  5. Environment: an allowlist (`PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`,
+     `COLORTERM`, `TERM_PROGRAM`, `LANG`, `LC_*`, `TZ`, `CARGO_HOME`, `RUSTUP_HOME`,
+     `RUSTUP_TOOLCHAIN`, `SSL_CERT_FILE`, `CDAMUX_AGENT_ID`) instead of a name filter
+     (`DATABASE_URL` passed). The end-to-end test skips when the test binary sits in a temp
+     dir (a `CARGO_TARGET_DIR` under `/tmp`): the render refuses that binary by design.
 - **Residual / not verified**: not run with a real `grok` (not installed here; nix-beam
   ships 2.0.15): the profile may lack a mach service Grok needs (it fails closed), Grok's
   TUI honouring `dontAsk` and `failClosed` is documented but untested; a client that

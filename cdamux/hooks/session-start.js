@@ -17,9 +17,9 @@ function main() {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
   hookName = input.hook_event_name || input.hookEventName || '';
   // Cursor documents session_id as "same as conversation_id".
-  // Antigravity: camelCase conversationId on SessionStart.
+  // Antigravity: camelCase conversationId on SessionStart; Grok Build: camelCase sessionId.
   if (hookName === 'SessionStart') {
-    setAgentSessionId(process.env, input.session_id || input.conversationId);
+    setAgentSessionId(process.env, input.session_id || input.conversationId || input.sessionId);
   } else if (hookName === 'sessionStart') {
     setAgentSessionId(process.env, input.session_id || input.conversation_id);
   }

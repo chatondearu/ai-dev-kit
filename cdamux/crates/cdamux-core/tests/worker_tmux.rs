@@ -153,6 +153,7 @@ fn spawn_ls_peek_and_msg_by_name() {
         pi: None,
         antigravity: None,
         codex: None,
+        grok: None,
     };
     let prompt = tmp.path().join("prompt.txt");
     std::fs::write(&prompt, "hello-worker-spawn").unwrap();
@@ -421,6 +422,7 @@ fn spawn_repo_from_non_git_caller_cwd() {
         pi: None,
         antigravity: None,
         codex: None,
+        grok: None,
     };
     let wt_root = tmp.path().join("wts");
     let out = spawn_worker(WorkerSpawnRequest {

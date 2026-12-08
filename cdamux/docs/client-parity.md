@@ -65,6 +65,22 @@ Gaps: card `inbox-handover-non-claude`.
 | `--tier` / `--model` (`tiers.rs` :46) | yes `--model` (+ effort) | yes `--model` | yes `-m` (rows unverified) | yes `-m` (rows unverified) | yes effort only (unverified) |
 | Restore keeps the boundary (`restore.rs` `guarded`) | yes | same refusal rule (opted in: `--trust` + guard file) | same refusal rule | yes (re-renders `CODEX_HOME`, `codex resume {id}`) | same refusal rule |
 
+### `grok` (Grok Build) — cdamux OS sandbox (ADR-019 amendment 2026-12-08 (c))
+
+A new agent id: `cursor` stays the legacy `cursor-agent` (refused; `unguarded = true` runs
+it as before). `grok` workers are guarded on macOS only (Linux: refused, no renderer yet).
+
+| Feature | grok |
+| ------- | ---- |
+| Spawn / restore | `<cdamux> worker sandbox-run <host> -- grok --sandbox off --permission-mode dontAsk --no-auto-update [--disable-web-search] [prompt]`; resume `grok --resume {id}`; version gate ≥ 2.0.13; refused without `$CDAMUX_HOME/keys/grok` |
+| Allowlist | Grok `dontAsk` + the Claude template's `Bash(…)` rules (`home/config.toml`), PreToolUse guard (`worker-codex-guard.mjs`, `failClosed`) |
+| Own branch only | git has no network; `cdamux worker push|fetch|pr-create` through the broker |
+| Writes | Seatbelt (`sandbox_profile.rs`): worktree, own `GROK_HOME`, own temp dir, own git entries; config / hooks / trust / project agent dirs read-only |
+| Secrets | unreadable: the Codex list + `~/.grok`, `~/.cursor`, `~/.claude`, `~/.config/cursor`, cdamux records / keys / other sandboxes, SSH agent socket, keychain; the dedicated `XAI_API_KEY` is readable |
+| `--web` | proxy allows any host name; web search / fetch on (default: Grok domains only, both off) |
+| Status hooks | rendered `home/hooks/cdamux.json` → broker → `status.js` / `session-start.js` (`sessionId`); plain sessions: `cdamux-hooks wire grok` (`$GROK_HOME/hooks/cdamux.json`) |
+| Not verified live | no `grok` on the build host (nix-beam ships 2.0.15) |
+
 ADR-019 amendment 2026-12-07 (b). The opt-in is on the agent record and the `spawn` item
 of the events journal (`unguarded: true`). orch.sh (`lib/agents.sh` `orch_agent_boundary`):
 only the `claude` on PATH runs; any other CLI (Codex included: orch.sh workers have no

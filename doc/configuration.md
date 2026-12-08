@@ -205,7 +205,11 @@ this boundary; Codex workers get the same allowlist through their own `CODEX_HOM
 dirs unreadable, no network or web search without `--web`, a fail-closed `PreToolUse`
 guard); their git never leaves the sandbox and they publish with `cdamux worker push`,
 `cdamux worker fetch` and `cdamux worker pr-create` (hardened git on the own branch;
-amendment 2026-12-08). Any other client (or orch.sh with an `ORCH_AGENT` other than the
+amendment 2026-12-08). On macOS, `grok` (Grok Build) workers run whole-process under the
+cdamux OS sandbox (`cdamux worker sandbox-run`: Seatbelt profile, a CONNECT proxy allowing
+Grok's own domains, a broker for `cdamux msg` / the helpers / status hooks, the owner's
+dedicated key in `$CDAMUX_HOME/keys/grok`; amendment 2026-12-08 (c)); `cursor` stays the
+legacy `cursor-agent`. Any other client (or orch.sh with an `ORCH_AGENT` other than the
 `claude` on PATH, Codex included) is
 refused unless `--unguarded`, `[agents.<id>] unguarded = true` or `ORCH_UNGUARDED=1`. An
 opted-in Cursor worker keeps a best-effort hook guard, not a boundary (amendment

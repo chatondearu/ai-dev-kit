@@ -61,8 +61,11 @@ guard, (c) writes in the worktree, (d) guard not disarmable, (e) web only with `
   through the `cdamux worker push|fetch|pr-create` helpers).
 - [x] opencode: documented and kept refused, ADR-019 amendment 2026-12-08 (b): no OS
   sandbox in opencode (v2.4.6 / v1.19.6), so (c), (d), (f) cannot hold.
-- [ ] opencode guarded through a cdamux-owned OS sandbox (`sandbox-exec` profile on macOS,
-  bubblewrap on Linux) with the Codex profile's rules, `policies` + default-deny
-  `permissions`, a guard plugin and a version gate (owner decision; large).
-- [ ] Cursor (tamper-proof config outside the worktree, or documented and kept refused)
+- [ ] opencode guarded on the same cdamux wrapper (`worker_sandbox.rs`): domains, config
+  render, `policies` + default-deny `permissions`, a guard plugin, a version gate (next PR).
+- [x] Cursor → Grok Build: new agent id `grok`, guarded on macOS under the cdamux OS sandbox
+  (proxy, broker, Seatbelt; ADR-019 amendment 2026-12-08 (c)). Legacy `cursor` stays
+  refused (`unguarded = true` keeps working).
+- [ ] `grok` on Linux (bubblewrap renderer for the same spec)
+- [ ] `grok` run live once nix-beam ships it (profile mach services, `dontAsk` / `failClosed`)
 - [ ] Antigravity (per-run config, or documented and kept refused)

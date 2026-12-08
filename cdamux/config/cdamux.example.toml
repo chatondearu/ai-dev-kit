@@ -75,6 +75,12 @@ command = "agy"
 [agents.codex]
 command = "codex"
 
+# Grok Build (`grok`, the Cursor CLI's successor). Workers run under the cdamux OS sandbox
+# (macOS; ADR-019 amendment 2026-12-08 (c)) with the dedicated API key in
+# $CDAMUX_HOME/keys/grok; `cursor` above stays the legacy cursor-agent.
+[agents.grok]
+command = "grok"
+
 [ui]
 # dashboard = full TUI (future)
 # pick      = minimal picker, exit after switch-client

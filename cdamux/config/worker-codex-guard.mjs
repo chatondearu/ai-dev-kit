@@ -178,12 +178,16 @@ try {
 } catch {
   deny('no hook payload');
 }
-const tool = String(input?.tool_name ?? '');
+// Codex sends snake_case (`tool_name: "Bash"`), Grok Build camelCase (`toolName:
+// "run_terminal_command"`, its name for Claude's Bash).
+const rawTool = String(input?.tool_name ?? input?.toolName ?? '');
+const tool = rawTool === 'run_terminal_command' ? 'Bash' : rawTool;
+const toolInput = input?.tool_input ?? input?.toolInput;
 // The tool's own working dir when the payload names one, resolved like Codex does (against
 // the turn cwd); every check below runs from it.
-const workdir = input?.tool_input?.workdir;
+const workdir = toolInput?.workdir ?? toolInput?.cwd;
 const cwd = resolve(String(input?.cwd || process.cwd()), typeof workdir === 'string' ? workdir : '.');
-const command = input?.tool_input?.command;
+const command = toolInput?.command;
 if (!worktree) deny('no worktree');
 let why;
 if (tool === 'Bash') {

@@ -1,5 +1,5 @@
 # Model/effort tiers per agent CLI (ADR-010). Columns: cli<TAB>tier<TAB>flags.
-# `cursor` rows serve both `agent` and `cursor-agent`. Replace the whole table with
+# `cursor` rows serve `agent`, `cursor-agent`, and `grok`. Replace the whole table with
 # ORCH_TIERS_FILE. A command that already passes --model / -m skips this table.
 claude	small	--model sonnet --effort low
 claude	medium	--model sonnet --effort high

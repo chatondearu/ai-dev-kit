@@ -21,7 +21,7 @@ EOF
 chmod +x "$FAKE/custom-stub"
 
 # PATH with stub claude first; real agent/cursor-agent CLIs hidden
-STUB_PATH="$FAKE:$(orch_test_path_without "$FAKE" agent cursor-agent)"
+STUB_PATH="$FAKE:$(orch_test_path_without "$FAKE" agent cursor-agent grok)"
 PATH="$STUB_PATH" ORCH_AGENT= ORCH_AGENT_BIN=
 kind="$(orch_detect_agent)"
 assert_eq "$kind" "claude" "detect claude"
@@ -53,7 +53,7 @@ unset ORCH_AGENT
 TAB=$'\t'
 FAKE2="$(mktemp -d)"
 trap 'PATH="$_ORIG_PATH"; rm -rf "$FAKE" "$FAKE2"' EXIT
-for c in cursor-agent claude codex agy; do
+for c in cursor-agent grok claude codex agy; do
   printf '#!%s\necho "%s-ok $*"; cat\n' "$STUB_BASH" "$c" >"$FAKE2/$c"
   chmod +x "$FAKE2/$c"
 done
@@ -79,6 +79,9 @@ assert_eq "$r" "cursor-agent${TAB}path" "parent CLI not installed -> PATH"
 mkdir "$FAKE2/only-agy"; cp "$FAKE2/agy" "$FAKE2/only-agy/"
 r="$(PATH="$FAKE2/only-agy" orch_resolve_agent worker)"
 assert_eq "$r" "agy${TAB}path" "agy on PATH after other CLIs"
+mkdir "$FAKE2/only-grok"; cp "$FAKE2/grok" "$FAKE2/only-grok/"
+r="$(PATH="$FAKE2/only-grok" orch_resolve_agent worker)"
+assert_eq "$r" "grok${TAB}path" "grok on PATH after agent/cursor-agent"
 
 # Fake ancestry: <start> -> 500 bash -> 400 node (args: cursor-agent script)
 cat >"$FAKE2/fake-ps" <<STUB
@@ -122,7 +125,7 @@ assert_contains "$out_codex" "hi" "codex reads the prompt on stdin"
 # ADR-019 amendment 2026-12-07: without ORCH_UNGUARDED=1 only claude runs (fail closed),
 # and only the claude on PATH: another binary named claude is not trusted by its name.
 mkdir "$FAKE2/alt"; cp "$FAKE2/claude" "$FAKE2/alt/claude"
-for c in codex cursor-agent agy "$FAKE/custom-stub" "$FAKE2/alt/claude"; do
+for c in codex cursor-agent grok agy "$FAKE/custom-stub" "$FAKE2/alt/claude"; do
   rc=0
   out_g="$(PATH="$P2" ORCH_UNGUARDED= ORCH_AGENT="$c" orch_agent_run "$FAKE" "$PROMPT" 2>&1)" || rc=$?
   assert_eq "$rc" "1" "$c refused without ORCH_UNGUARDED"
@@ -149,6 +152,7 @@ assert_eq "$(orch_tier_for_role reviewer)" "large" "reviewer default: large (M14
 assert_eq "$(ORCH_TIER_PR_FIX=large orch_tier_for_role pr-fix)" "large" "ORCH_TIER_PR_FIX"
 assert_eq "$(ORCH_TIER=large ORCH_TIER_WORKER=small orch_tier_for_role worker)" "large" "ORCH_TIER (current) beats role tier"
 assert_eq "$(orch_tier_flags agent large)" "--model grok-4.7-xhigh" "agent uses cursor rows"
+assert_eq "$(orch_tier_flags grok medium)" "--model grok-4.7-high-fast" "grok uses cursor rows"
 out_t="$(PATH="$P2" ORCH_AGENT=claude orch_agent_run "$FAKE" "$PROMPT")"
 assert_contains "$out_t" "claude-ok -p --permission-mode dontAsk --settings $S --model sonnet --effort high" "claude medium flags"
 out_t="$(PATH="$P2" ORCH_AGENT=claude ORCH_ROLE=integrator orch_agent_run "$FAKE" "$PROMPT")"
@@ -157,6 +161,8 @@ out_t="$(PATH="$P2" ORCH_AGENT=claude ORCH_TIER_REVIEWER=large ORCH_ROLE=reviewe
 assert_contains "$out_t" "--model opus --effort high" "ORCH_TIER_REVIEWER=large"
 out_t="$(PATH="$P2" ORCH_AGENT=cursor-agent orch_agent_run "$FAKE" "$PROMPT" </dev/null)"
 assert_contains "$out_t" "cursor-agent-ok -p --trust --model grok-4.7-high-fast hi" "cursor --trust then medium flags before prompt"
+out_t="$(PATH="$P2" ORCH_AGENT=grok orch_agent_run "$FAKE" "$PROMPT" </dev/null)"
+assert_contains "$out_t" "grok-ok -p --trust --model grok-4.7-high-fast hi" "grok uses cursor -p --trust and medium flags"
 out_t="$(PATH="$P2" ORCH_AGENT=agy orch_agent_run "$FAKE" "$PROMPT")"
 assert_contains "$out_t" "agy-ok -p hi --effort medium" "agy -p prompt then --effort, no invented model"
 

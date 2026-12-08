@@ -1660,11 +1660,13 @@ mod tests {
         for p in [wt.join("target/debug/cdamux"), bin.join("cdamux")] {
             std::fs::write(&p, "").unwrap();
         }
-        let writable = [wt.clone(), PathBuf::from("/tmp")];
-        assert!(!exe_outside(&wt.join("target/debug/cdamux"), &writable), "inside the worktree");
-        assert!(exe_outside(&bin.join("cdamux"), &writable));
+        // tempfile lives under /tmp on Linux; do not put /tmp in `writable` for the sibling-bin check.
+        let writable_wt = [wt.clone()];
+        assert!(!exe_outside(&wt.join("target/debug/cdamux"), &writable_wt), "inside the worktree");
+        assert!(exe_outside(&bin.join("cdamux"), &writable_wt));
         std::os::unix::fs::symlink(&wt, t.path().join("wt-link")).unwrap();
-        assert!(!exe_outside(&t.path().join("wt-link/target/debug/cdamux"), &writable), "through a link");
+        assert!(!exe_outside(&t.path().join("wt-link/target/debug/cdamux"), &writable_wt), "through a link");
+        let writable = [wt.clone(), PathBuf::from("/tmp")];
         assert!(!exe_outside(Path::new("/tmp/cdamux"), &writable));
         #[cfg(target_os = "macos")]
         assert!(!exe_outside(Path::new("/private/tmp/x/cdamux"), &[PathBuf::from("/tmp")]), "/tmp is /private/tmp on macOS");

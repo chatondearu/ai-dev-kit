@@ -40,7 +40,7 @@ orch_cdamux_agent_name() {
   local base
   base="$(command -p basename "${1}")"
   case "$base" in
-    agent|cursor-agent) printf 'cursor\n';;
+    agent|cursor-agent|grok) printf 'cursor\n';;
     claude|claude-code) printf 'claude\n';;
     opencode) printf 'opencode\n';;
     codex) printf 'codex\n';;

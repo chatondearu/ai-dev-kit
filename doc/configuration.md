@@ -4,7 +4,7 @@
 
 | Tool | Used by |
 | ---- | ------- |
-| Agent CLI (`agent`, `cursor-agent`, `claude`, `opencode`, `codex`, `agy`) | `orch.sh`, `headless.sh` |
+| Agent CLI (`agent`, `cursor-agent`, `grok`, `claude`, `opencode`, `codex`, `agy`) | `orch.sh`, `headless.sh` |
 | `gh`, `git` | Kanban / CI modes of orch |
 | `jq`, `flock` (optional: mkdir lock fallback) | `orch-auto.sh`, `orch.sh`, `orch-lock-retry.sh` (ready-pickup / pr-fix) |
 | `bwrap` (required for `--sandbox`) | `--sandbox` exits if missing (no unsandboxed fallback) |
@@ -39,12 +39,12 @@ binaries (`all_compile = false` in `mise.toml`).
 
 | Variable | Default | Meaning |
 | -------- | ------- | ------- |
-| `ORCH_AGENT` | inherited | Agent CLI for every role. Unset → CLI of the session that launched `orch.sh` (`CLAUDECODE`, `CODEX_THREAD_ID`/`CODEX_SESSION_ID`, `CURSOR_INVOKED_AS`, else `ps` ancestry including `agy`), then first of `agent`, `cursor-agent`, `claude`, `opencode`, `agy` on `PATH` ([ADR-010](../foam/decisions/ADR-010-worker-cli-inheritance-and-tiers.md)). **Required** by `orch-auto.sh` (exit 2 when empty) |
+| `ORCH_AGENT` | inherited | Agent CLI for every role. Unset → CLI of the session that launched `orch.sh` (`CLAUDECODE`, `CODEX_THREAD_ID`/`CODEX_SESSION_ID`, `CURSOR_INVOKED_AS`, else `ps` ancestry including `agy` / `grok`), then first of `claude`, `agent`, `cursor-agent`, `grok`, `opencode`, `agy` on `PATH` ([ADR-010](../foam/decisions/ADR-010-worker-cli-inheritance-and-tiers.md)). **Required** by `orch-auto.sh` (exit 2 when empty) |
 | `ORCH_AGENT_<ROLE>` | unset | Per-role CLI, beats `ORCH_AGENT`: `ORCH_AGENT_WORKER`, `ORCH_AGENT_REVIEWER`, `ORCH_AGENT_VERIFIER`, `ORCH_AGENT_INTEGRATOR`, `ORCH_AGENT_PR_FIX` |
 | `ORCH_TIER_<ROLE>` | `medium` (`large` for `reviewer`, `small` for `integrator`) | Per-role tier (`small`, `medium`, `large`): `ORCH_TIER_WORKER`, `ORCH_TIER_REVIEWER`, `ORCH_TIER_VERIFIER`, `ORCH_TIER_INTEGRATOR`, `ORCH_TIER_PR_FIX`. A tier maps to model/effort flags per CLI in [`config/tiers.tsv`](../skills/core/cda-dev/config/tiers.tsv). An agent command that already passes `--model` / `-m` is `pinned` and gets no tier flags |
 | `ORCH_TIER` | unset | Current tier for every role, beats `ORCH_TIER_<ROLE>`. The worker / pr-fix loop sets it on escalation; a graph-plan task `tier` sets it as the start tier |
 | `ORCH_TIER_MAX` | `large` | Escalation ceiling (`small`, `medium`, `large`; anything else → `orch.sh` exits 2). A red verify or failed grounding verifier re-runs the next iteration one tier up; a failure at the ceiling ends the worker `blocked` (`tier ceiling <tier> reached: <failure>`) even with iterations left. Pinned commands and CLIs with no table row never escalate. The review gate keeps its single fix iteration |
-| `ORCH_TIERS_FILE` | kit `config/tiers.tsv` | Replaces the whole tier table (`cli<TAB>tier<TAB>flags`, `#` comments; `cursor` rows serve `agent` and `cursor-agent`). Missing / unreadable file → `orch.sh` exits 2. A CLI with no row runs without flags and warns once per run |
+| `ORCH_TIERS_FILE` | kit `config/tiers.tsv` | Replaces the whole tier table (`cli<TAB>tier<TAB>flags`, `#` comments; `cursor` rows serve `agent`, `cursor-agent` and `grok`). Missing / unreadable file → `orch.sh` exits 2. A CLI with no row runs without flags and warns once per run |
 | `ORCH_ROLE` | `worker` | Internal: role of the current agent call, set by the harness at each call site (`pr-fix` loop runs with `ORCH_ROLE=pr-fix`) |
 | `ORCH_MAX_PARALLEL` | `3` (`1` for orch-auto default) | Parallel ready-pickup workers |
 | `ORCH_MAX_ITER` | `10` | Verify-loop retries per worker |
@@ -78,7 +78,7 @@ binaries (`all_compile = false` in `mise.toml`).
 | `CDA_ROUTING` | on | `0` → skip the SessionStart lane-routing block (feature/fix → `cda-dev`); also silent when `ORCH_RUN_ID` is set, or when the project dir is under a path prefix listed in `$CLAUDE_CONFIG_DIR/cda-routing-off` (one per line, `#` comments; for directories another workflow routes) |
 | `CDA_ROLE` | unset | `orchestrator` → SessionStart injects the orchestrator routing block (`ORCH_ROUTING` in `cda-kiss` hooks) instead of the default lane text; set by cdamux on orchestrator panes ([PRD-356](../prd/PRD-356-orchestrator-actually-orchestrates.md)) |
 | `CDA_FOAM_HOME` | unset | Shared foam home (`cda.aitools.foamHome`); `cda-floorplan` writes `$CDA_FOAM_HOME/projects/<repo>/floorplan/` when the project has no `foam/` |
-| `FLOORPLAN_ENGINE` / `FLOORPLAN_AGENT` | auto | Override Ask / build agent for `cda-floorplan` (`agent`, `cursor-agent`, `claude`, `opencode`, `codex`) |
+| `FLOORPLAN_ENGINE` / `FLOORPLAN_AGENT` | auto | Override Ask / build agent for `cda-floorplan` (`agent`, `cursor-agent`, `grok`, `claude`, `opencode`, `codex`) |
 | `CDA_AITOOLS_HOME` | `~/.config/cda-aitools` | Companion config root (`cda.aitools.configRoot` or env) |
 | `CDAMUX_HOME` | `${XDG_STATE_HOME:-~/.local/state}/cdamux` | cdamux state root (`agents/`, `runs/`, restore registry, …). Set `cda.aitools.cdamux.home` to export it from the Nix module (shells, systemd/launchd, spawned panes — #391). [ADR-011](../foam/decisions/ADR-011-cdamux-unified-state-model.md) |
 | `CDAMUX_CONFIG` | `${XDG_CONFIG_HOME:-~/.config}/cdamux/config.toml` | Override path to the cdamux TOML config file |

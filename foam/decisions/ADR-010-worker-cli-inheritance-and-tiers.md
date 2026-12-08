@@ -23,10 +23,10 @@ session that launched the run, with explicit overrides per role.
    2. `ORCH_AGENT` / `--agent` — `override`
    3. parent CLI — `parent`: env markers first (`CLAUDECODE=1` → `claude`;
       `CODEX_THREAD_ID` / `CODEX_SESSION_ID` → `codex`; `CURSOR_INVOKED_AS`, set by the
-      cursor-agent launcher → `agent` / `cursor-agent`), else the nearest ancestor
+      cursor-agent launcher → `agent` / `cursor-agent` / `grok`), else the nearest ancestor
       process whose `comm`, interpreter or script basename is `claude`, `agent`,
-      `cursor-agent`, `opencode` or `codex`. Accepted only if that CLI is on `PATH`.
-   4. first of `agent`, `cursor-agent`, `claude`, `opencode` on `PATH` — `path`
+      `cursor-agent`, `grok`, `opencode` or `codex`. Accepted only if that CLI is on `PATH`.
+   4. first of `claude`, `agent`, `cursor-agent`, `grok`, `opencode`, `agy` on `PATH` — `path`
 3. **Session translation**: the session agent turns a user request ("verifier en
    codex", "tout en cursor") into `ORCH_AGENT*` env on the `orch.sh` command line;
    otherwise it sets nothing and inheritance applies.
@@ -39,7 +39,7 @@ session that launched the run, with explicit overrides per role.
 ### Tiers (#208)
 
 7. **Tier table**: `skills/core/cda-dev/config/tiers.tsv` maps `cli<TAB>tier<TAB>flags`
-   for `claude`, `cursor` (`agent` / `cursor-agent`), `opencode` and `codex`; tiers are
+   for `claude`, `cursor` (`agent` / `cursor-agent` / `grok`), `opencode` and `codex`; tiers are
    `small`, `medium`, `large`. `ORCH_TIERS_FILE` replaces the whole table; a missing or
    unreadable file is an error (`orch.sh` exits 2), never a silent fallback. opencode
    and codex rows are marked unverified until run on the maintainer host.
@@ -95,6 +95,13 @@ command, so a rebase-and-push cost the same as a review.
   fresh commands alike. A restored worker keeps its tier.
 - No escalation for interactive spawns: the orchestrator picks the tier per spec
   (`small` mechanical, `medium` writer, `large` reviewer / research / live operation).
+
+### Grok Build argv0 (amendment 2026-12-08)
+
+`grok` is an argv0 of the Cursor family (Grok Build 2.x). Resolution treats it like
+`agent` / `cursor-agent`: PATH fallback, parent `ps` / `CURSOR_INVOKED_AS`, exec
+(`-p --trust`), and the `cursor` tier rows. Product client stays `cursor`; kit
+`[agents.cursor] command` stays `cursor-agent`. Do not drop `agent` / `cursor-agent`.
 
 ### Escalation (#209)
 

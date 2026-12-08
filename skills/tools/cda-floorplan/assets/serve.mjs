@@ -80,7 +80,7 @@ function codexApp() {
 }
 // Ask spawn only — never agent/cursor-agent/opencode (no structured --json-schema / --output-schema).
 const ASK_ENGINES = ['claude', 'codex'];
-const ALL_ENGINES = ['agent', 'cursor-agent', 'claude', 'opencode', 'codex'];
+const ALL_ENGINES = ['agent', 'cursor-agent', 'grok', 'claude', 'opencode', 'codex'];
 const ENGINES = {
   claude: () => resolveCli(given('claude') || [
     ...which('claude'),
@@ -101,6 +101,7 @@ for (const k of askOrder) { cli = ENGINES[k](); if (cli) { engine = k; break; } 
 const NAME = {
   agent: 'Cursor agent CLI',
   'cursor-agent': 'Cursor agent CLI',
+  grok: 'Grok Build CLI',
   claude: 'Claude Code CLI',
   opencode: 'opencode',
   codex: 'Codex',

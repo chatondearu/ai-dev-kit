@@ -27,7 +27,7 @@ The scripts do the mechanical work: finding repos, parsing imports and routes, m
 Existing map: !`node $SKILL_DIR/scripts/status.mjs || true`
 Arguments: $ARGUMENTS
 
-Host agents fill status via: `node "$SKILL_DIR/scripts/status.mjs"`. Engine detection (map meta / "Fix with" labels) follows orch.sh order (`agent`, `cursor-agent`, `claude`, `opencode`) plus `codex`; override with `--engine` / `--agent`. The map Ask bar only runs structured adapters (`claude`, then `codex`).
+Host agents fill status via: `node "$SKILL_DIR/scripts/status.mjs"`. Engine detection (map meta / "Fix with" labels) follows orch.sh order (`agent`, `cursor-agent`, `grok`, `claude`, `opencode`) plus `codex`; override with `--engine` / `--agent`. The map Ask bar only runs structured adapters (`claude`, then `codex`).
 
 ## Nothing built yet? Draw a blueprint
 
@@ -134,7 +134,7 @@ The map has a floating Ask bar. The user types a question, and the agent answers
   - **Claude Code:** `claude -p` with the map (via `<map dir>/query.mjs`) plus Read/Grep/Glob on the source. The server finds `claude` on PATH or in `~/.local/bin`.
   - **Codex:** `codex exec` in Codex's read-only sandbox, with nothing saved to their Codex history. The server finds `codex` on PATH, or the CLI that comes with the Codex app.
 
-  It prefers the agent that built the map, then orch order (`agent`, `cursor-agent`, `claude`, `opencode`, `codex`). `--engine` accepts those names; `--claude` / `--codex` / `--agent` point at unusual installs; `--model` picks the model. Ask structured answers use `claude -p` or `codex exec` (opencode falls back to claude). Users can also run `node <map dir>/serve.mjs` themselves at any time, and stop a background one with `node <map dir>/serve.mjs --stop`.
+  It prefers the agent that built the map, then orch order (`agent`, `cursor-agent`, `grok`, `claude`, `opencode`, `codex`). `--engine` accepts those names; `--claude` / `--codex` / `--agent` point at unusual installs; `--model` picks the model. Ask structured answers use `claude -p` or `codex exec` (opencode falls back to claude). Users can also run `node <map dir>/serve.mjs` themselves at any time, and stop a background one with `node <map dir>/serve.mjs --stop`.
 - **Claude app.** If you're running in the Claude app (the Artifact tool is available), offer to publish the map so they can open it there and ask questions on their own Claude account. Answers then come from the map only (names, descriptions, connections, endpoints), not the source, and the Ask bar shows a hint to install the CLI for a better experience. To publish:
   1. `node $SKILL_DIR/scripts/build.mjs <root> --artifact`. This writes `<map dir>/artifact.html` without the machine's absolute path.
   2. Publish that file with the Artifact tool, `capabilities: {"sample": {}}`, and keep the same file path for later publishes so the URL stays stable.

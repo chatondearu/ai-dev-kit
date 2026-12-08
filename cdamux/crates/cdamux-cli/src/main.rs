@@ -443,6 +443,19 @@ enum WorkerCommands {
     },
     /// From a worker: fetch origin's default branch into `origin/<default>` (hardened, as push).
     Fetch,
+    /// Pane command of a sandboxed worker (Grok Build): run `argv` under the cdamux OS
+    /// sandbox rendered for tmux session `host` (proxy, broker, Seatbelt; ADR-019 amendment
+    /// 2026-12-08 (c)). macOS only.
+    #[command(hide = true)]
+    SandboxRun {
+        host: String,
+        #[arg(last = true, required = true)]
+        argv: Vec<String>,
+    },
+    /// Hook command inside a worker sandbox: hand the hook payload (stdin) to the broker,
+    /// which runs the cdamux status hook `script` as the worker.
+    #[command(hide = true)]
+    BrokerHook { script: String },
     /// From a worker: open the PR of its own branch (`gh pr create --head <own>`), the body
     /// read by cdamux from a regular file of the worktree.
     PrCreate {
@@ -658,11 +671,51 @@ impl From<GroupByArg> for GroupBy {
     }
 }
 
+/// Inside a cdamux worker sandbox (`CDAMUX_BROKER` set; `$CDAMUX_HOME` is read-only there):
+/// `cdamux msg …` and `cdamux worker push|fetch|pr-create …` run through the supervisor's
+/// broker, as the worker (ADR-019 amendment 2026-12-08 (c)). `None`: run here.
+fn forward_to_broker() -> Option<ExitCode> {
+    let sock = std::env::var_os("CDAMUX_BROKER").filter(|s| !s.is_empty())?;
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (op, rest) = match args.first().map(String::as_str) {
+        Some("msg") => ("msg", args[1..].to_vec()),
+        Some("worker") if matches!(args.get(1).map(String::as_str), Some("push" | "fetch" | "pr-create")) => {
+            ("worker", args[1..].to_vec())
+        }
+        _ => return None,
+    };
+    let req = cdamux_core::sandbox_broker::BrokerRequest {
+        op: op.into(),
+        args: rest,
+        cwd: std::env::current_dir().ok().map(|c| c.to_string_lossy().into_owned()),
+        stdin: None,
+    };
+    Some(relay_broker(&std::path::PathBuf::from(sock), &req))
+}
+
+/// Send `req` to the broker at `sock`, print its output, exit with its code.
+fn relay_broker(sock: &std::path::Path, req: &cdamux_core::sandbox_broker::BrokerRequest) -> ExitCode {
+    match cdamux_core::sandbox_broker::broker_call(sock, req) {
+        Ok(r) => {
+            print!("{}", r.stdout);
+            eprint!("{}", r.stderr);
+            ExitCode::from(u8::try_from(r.code).unwrap_or(1))
+        }
+        Err(e) => {
+            eprintln!("cdamux broker unreachable ({}): {e}", sock.display());
+            ExitCode::from(1)
+        }
+    }
+}
+
 fn main() -> ExitCode {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();
 
+    if let Some(code) = forward_to_broker() {
+        return code;
+    }
     let cli = Cli::parse();
     cdamux_core::enable_background_waker();
 
@@ -853,6 +906,31 @@ fn main() -> ExitCode {
                 cmd_worker_git(|r| cdamux_core::worker_git::worker_push(r, force_with_lease))
             }
             WorkerCommands::Fetch => cmd_worker_git(cdamux_core::worker_git::worker_fetch),
+            WorkerCommands::SandboxRun { host, argv } => {
+                let id = std::env::var("CDAMUX_AGENT_ID").unwrap_or_default();
+                match cdamux_core::worker_sandbox::sandbox_run(&host, id.trim(), &argv) {
+                    Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
+                    Err(e) => {
+                        eprintln!("worker sandbox-run: {e}");
+                        ExitCode::from(1)
+                    }
+                }
+            }
+            WorkerCommands::BrokerHook { script } => {
+                let Some(sock) = std::env::var_os("CDAMUX_BROKER").filter(|s| !s.is_empty()) else {
+                    eprintln!("worker broker-hook: no CDAMUX_BROKER");
+                    return ExitCode::from(1);
+                };
+                let mut stdin = String::new();
+                let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut stdin);
+                let req = cdamux_core::sandbox_broker::BrokerRequest {
+                    op: "hook".into(),
+                    args: vec![script],
+                    cwd: None,
+                    stdin: Some(stdin),
+                };
+                relay_broker(&std::path::PathBuf::from(sock), &req)
+            }
             WorkerCommands::PrCreate { title, body_file, base, draft } => cmd_worker_git(|r| {
                 cdamux_core::worker_git::worker_pr_create(r, &title, &body_file, base.as_deref(), draft)
             }),
@@ -2023,7 +2101,7 @@ pub(crate) fn doctor_agent_lines(cfg: &cdamux_core::Config) -> Vec<String> {
             configured_agent_ids(&cfg.agents).join(", ")
         ),
     ];
-    for id in ["cursor", "opencode", "claude", "pi", "antigravity", "codex"] {
+    for id in ["cursor", "opencode", "claude", "pi", "antigravity", "codex", "grok"] {
         // A disabled kind (ADR-022) is optional: its absence never fails doctor.
         let configured = agent_enabled(&cfg.agents, id);
         let exe = agent_executable_name(&cfg.agents, id);
@@ -2745,7 +2823,7 @@ fn spawn_with_path_and_agent(
         Ok(c) => c,
         Err(SpawnError::UnknownAgent(a)) => {
             eprintln!(
-                "spawn: unknown agent '{a}' — add [agents.{a}] in config (cursor, opencode, claude, pi, antigravity, codex)"
+                "spawn: unknown agent '{a}' — add [agents.{a}] in config (cursor, opencode, claude, pi, antigravity, codex, grok)"
             );
             return ExitCode::from(1);
         }

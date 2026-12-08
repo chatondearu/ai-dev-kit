@@ -4,10 +4,12 @@
 # logic for `install.sh --cdamux-hooks` (kit checkout) and the Nix `cda.aitools`
 # activation.
 #
-# Usage: cdamux-hooks wire|unwire [claude] [cursor] [opencode] [codex] [antigravity]
+# Usage: cdamux-hooks wire|unwire [claude] [cursor] [opencode] [codex] [antigravity] [grok]
 #   No target = every tool whose config dir exists.
 # Config dirs: ${CLAUDE_CONFIG_DIR:-~/.claude}, ${CURSOR_HOME:-~/.cursor},
 #   ${XDG_CONFIG_HOME:-~/.config}/opencode, ${CODEX_HOME:-~/.codex},
+#   ${GROK_HOME:-~/.grok}/hooks/cdamux.json (a file of its own: Grok Build reads every
+#   hooks/*.json; sandboxed grok workers get theirs rendered by cdamux instead),
 #   ${GEMINI_HOME:-~/.gemini}/config/hooks.json (named hook objects, not Cursor's
 #   flat .hooks.sessionStart). CLI does not load antigravity-cli/settings.json.
 #
@@ -28,6 +30,8 @@ CURSOR_HOME="${CURSOR_HOME:-$HOME/.cursor}"
 XDG="${XDG_CONFIG_HOME:-$HOME/.config}"
 CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 GEMINI_HOME="${GEMINI_HOME:-$HOME/.gemini}"
+GROK_HOME="${GROK_HOME:-$HOME/.grok}"
+GROK_HOOKS="$GROK_HOME/hooks/cdamux.json"
 STABLE="${XDG_DATA_HOME:-$HOME/.local/share}/cdamux/hooks"
 OC_PLUGIN="$XDG/opencode/plugins/cdamux-subagent.js"
 AGY_HOOKS="$GEMINI_HOME/config/hooks.json"
@@ -150,6 +154,23 @@ wire_codex() {
   log "hook $f (cdamux: SessionStart/End + status + PreToolUse)"
 }
 
+# Grok Build reads every $GROK_HOME/hooks/*.json (Claude format, camelCase payload): cdamux
+# owns hooks/cdamux.json whole, so wire rewrites it and unwire deletes it.
+wire_grok() {
+  local f="$GROK_HOOKS"
+  mkdir -p "$(dirname "$f")"
+  jq -n --arg ss "$(cmd session-start.js)" --arg st "$(cmd status.js)" \
+    --arg pt "[ -z \"\$CDAMUX_AGENT_ID\" ] || $(cmd status.js)" '{hooks: {
+      SessionStart: [{hooks: [{type: "command", command: $ss, timeout: 5}]}],
+      UserPromptSubmit: [{hooks: [{type: "command", command: $st, timeout: 5}]}],
+      Stop: [{hooks: [{type: "command", command: $st, timeout: 5}]}],
+      SessionEnd: [{hooks: [{type: "command", command: $st, timeout: 2}]}],
+      Notification: [{hooks: [{type: "command", command: $st, timeout: 5}]}],
+      PreToolUse: [{hooks: [{type: "command", command: $pt, timeout: 5}]}]}}' > "$f.cdamux.tmp" \
+    && mv "$f.cdamux.tmp" "$f" || { rm -f "$f.cdamux.tmp"; return 0; }
+  log "hook $f (cdamux: SessionStart/End + status + PreToolUse)"
+}
+
 unwire_file() { # strip cdamux entries (both hook-file shapes), drop now-empty events
   local f="$1"
   [ -f "$f" ] || return 0
@@ -171,15 +192,16 @@ target_on() { # explicit target list, or auto = the tool's config dir exists
     opencode) [ -d "$XDG/opencode" ];;
     codex) [ -d "$CODEX_HOME" ];;
     antigravity) [ -d "$GEMINI_HOME" ];;
+    grok) [ -d "$GROK_HOME" ];;
   esac
 }
 
 ACTION="${1:-}"; shift || true
 for t in "$@"; do
-  case "$t" in claude|cursor|opencode|codex|antigravity) ;; *) log "unknown target: $t"; exit 2;; esac
+  case "$t" in claude|cursor|opencode|codex|antigravity|grok) ;; *) log "unknown target: $t"; exit 2;; esac
 done
 TARGETS="$*"
-case "$ACTION" in wire|unwire) ;; *) log "usage: cdamux-hooks wire|unwire [claude] [cursor] [opencode] [codex] [antigravity]"; exit 2;; esac
+case "$ACTION" in wire|unwire) ;; *) log "usage: cdamux-hooks wire|unwire [claude] [cursor] [opencode] [codex] [antigravity] [grok]"; exit 2;; esac
 command -v jq >/dev/null 2>&1 || { log "skip cdamux hooks: jq not found"; exit 0; }
 
 if [ "$ACTION" = wire ]; then
@@ -189,6 +211,7 @@ if [ "$ACTION" = wire ]; then
   if target_on opencode; then link "$DIR/opencode-subagent.js" "$OC_PLUGIN"; fi
   if target_on codex; then wire_codex; fi
   if target_on antigravity; then wire_antigravity; fi
+  if target_on grok; then wire_grok; fi
 else
   if target_on claude; then unwire_file "$CLAUDE_HOME/settings.json"; fi
   if target_on cursor; then unwire_file "$CURSOR_HOME/hooks.json"; fi
@@ -197,4 +220,5 @@ else
   fi
   if target_on codex; then unwire_file "$CODEX_HOME/hooks.json"; fi
   if target_on antigravity; then unwire_named "$AGY_HOOKS"; fi
+  if target_on grok && [ -f "$GROK_HOOKS" ]; then rm "$GROK_HOOKS"; log "rm   $GROK_HOOKS"; fi
 fi

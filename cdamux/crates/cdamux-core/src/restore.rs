@@ -90,6 +90,7 @@ pub fn resume_command(agents: &AgentsConfig, agent: &str, id: &str) -> Option<St
                 "opencode" => format!("{cmd} --session {{id}}"),
                 "antigravity" => format!("{cmd} --conversation {{id}}"),
                 "codex" => format!("{cmd} resume {{id}}"),
+                "grok" => format!("{cmd} --resume {{id}}"),
                 _ => return None,
             }
         }
@@ -214,10 +215,8 @@ fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<St
     if let Some(why) = crate::worker::worker_boundary_refusal(client, web, unguarded) {
         return Err(RestoreError::Boundary(why));
     }
-    if client == "codex" {
-        if let Some(why) = crate::worker::codex_version_refusal(&cmd) {
-            return Err(RestoreError::Boundary(why));
-        }
+    if let Some(why) = crate::worker::client_setup_refusal(client, &cmd) {
+        return Err(RestoreError::Boundary(why));
     }
     crate::worker::with_worker_permissions(&cmd, &rec.agent, &rec.name, &rec.cwd, web, unguarded)
         .ok_or(RestoreError::Settings)
@@ -731,6 +730,7 @@ mod tests {
             pi: entry("pi", None),
             antigravity: entry("agy", None),
             codex: entry("codex", None),
+            grok: entry("grok", None),
         }
     }
 

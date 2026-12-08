@@ -1,0 +1,313 @@
+//! cdamux-provided OS sandbox for worker clients that have none of their own (ADR-019
+//! amendment 2026-12-08 (c); macOS first, Linux refused until a bubblewrap renderer exists).
+//! Spawn renders `$CDAMUX_HOME/sandbox/<host>/` (outside the worktree):
+//! - `spec.json`: what the supervisor needs (worktree, client env, proxy domains, `--web`);
+//! - `home/`: the client's own config / state dir (Grok Build: `GROK_HOME`), writable except
+//!   its config, hooks and trust files;
+//! - `guard/`: the PreToolUse guard and its allowlist (readable, not writable);
+//! - `tmp/`: the commands' temp dir; `run/`: the broker socket and the profile.
+//! The pane runs `<cdamux> worker sandbox-run <host> -- <client argv>`: this supervisor stays
+//! outside the sandbox, starts the CONNECT proxy ([`crate::sandbox_proxy`]) and the broker
+//! ([`crate::sandbox_broker`]), writes the Seatbelt profile ([`crate::sandbox_profile`]) and
+//! runs the client under `/usr/bin/sandbox-exec` with a cleared agent environment.
+
+use crate::paths::cdamux_state_dir;
+use crate::sandbox_profile::{seatbelt_profile, SandboxSpec};
+use crate::sandbox_proxy::ProxyPolicy;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Rendered at spawn, read by the supervisor.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SandboxRun {
+    pub client: String,
+    pub worktree: PathBuf,
+    pub web: bool,
+    /// CONNECT targets without `--web` (`*.domain` or `host`).
+    pub domains: Vec<String>,
+    /// Environment set for the client (on top of the cleared one).
+    pub env: Vec<(String, String)>,
+    /// File holding the client's API key, put in `key_env` (never in spec / profile).
+    pub key_file: Option<PathBuf>,
+    pub key_env: Option<String>,
+    /// Paths under the worktree / home the sandbox may read but not write.
+    pub read_only: Vec<PathBuf>,
+    /// Git dirs / files the sandbox may write (the worker's own gitdir, objects, branch ref).
+    pub git_write: Vec<PathBuf>,
+    /// Git files the sandbox may not write (they redirect git's config).
+    pub git_read_only: Vec<PathBuf>,
+    pub node: PathBuf,
+    pub hooks_dir: PathBuf,
+    pub cdamux: PathBuf,
+}
+
+/// `$CDAMUX_HOME/sandbox/<host>`.
+pub fn sandbox_dir(host: &str) -> Option<PathBuf> {
+    Some(cdamux_state_dir("sandbox")?.join(host))
+}
+
+/// Environment variables never passed into the sandbox: agent sockets (the helpers use the
+/// recorded SSH agent outside it) and proxy settings the supervisor sets itself.
+pub const STRIPPED_ENV: [&str; 11] = [
+    "SSH_AUTH_SOCK", "SSH_AGENT_PID", "GPG_AGENT_INFO", "NO_PROXY", "no_proxy", "HTTPS_PROXY",
+    "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy",
+];
+
+/// Paths under `$HOME` no sandboxed worker reads: the Codex worker's secret list, plus every
+/// agent client's own state (credentials, other sessions' transcripts).
+pub const SANDBOX_SECRET_PATHS: [&str; 12] = [
+    ".ssh", ".gnupg", ".aws", ".config/gh", ".codex", ".git-credentials", ".netrc",
+    ".config/git/credentials", ".grok", ".cursor", ".claude", ".config/cursor",
+];
+
+/// The Seatbelt spec of a run: `dir` = the worker's sandbox dir, `port` the proxy.
+pub fn sandbox_spec(run: &SandboxRun, dir: &Path, port: u16) -> SandboxSpec {
+    let home_dir = std::env::var_os("HOME").map(PathBuf::from);
+    let mut unreadable: Vec<PathBuf> =
+        home_dir.iter().flat_map(|h| SANDBOX_SECRET_PATHS.map(|s| h.join(s))).collect();
+    // Other workers' sandbox dirs and cdamux's records (git records name the SSH agent),
+    // the API keys, the SSH agent socket and its dir.
+    unreadable.extend(["sandbox", "settings", "codex", "keys"].iter().filter_map(|s| cdamux_state_dir(s)));
+    if let Some(sock) = std::env::var_os("SSH_AUTH_SOCK").map(PathBuf::from).filter(|p| p.is_absolute()) {
+        unreadable.extend(sock.parent().map(Path::to_path_buf));
+        unreadable.push(sock);
+    }
+    unreadable.extend(run.key_file.clone());
+    let (git_dirs, git_files): (Vec<PathBuf>, Vec<PathBuf>) = run.git_write.iter().cloned().partition(|p| p.is_dir());
+    SandboxSpec {
+        writable: [run.worktree.clone(), dir.join("home"), dir.join("tmp")].into_iter().chain(git_dirs).collect(),
+        writable_files: git_files,
+        read_only: run.read_only.iter().chain(&run.git_read_only).cloned().collect(),
+        unreadable,
+        readable: ["home", "tmp", "guard"].map(|d| dir.join(d)).into(),
+        sockets: vec![dir.join("run/b.sock")],
+        proxy_port: port,
+    }
+}
+
+/// True when an environment variable name looks like a credential (`GH_TOKEN`,
+/// `AWS_SECRET_ACCESS_KEY`, `OPENAI_API_KEY`, `NPM_AUTH`, …): the worker's code would read it.
+pub fn secret_env_name(k: &str) -> bool {
+    let u = k.to_ascii_uppercase();
+    ["TOKEN", "SECRET", "KEY", "PASS", "CREDENTIAL", "AUTH", "COOKIE"].iter().any(|s| u.contains(s)) || u.starts_with("AWS_")
+}
+
+/// The client environment inside the sandbox: the caller's minus [`STRIPPED_ENV`] and
+/// credential-looking names ([`secret_env_name`]), the spec's `env`, the proxy, the broker
+/// socket, `TMPDIR`, the dedicated API key.
+fn client_env(run: &SandboxRun, dir: &Path, port: u16) -> Result<Vec<(String, String)>, String> {
+    let proxy = format!("http://127.0.0.1:{port}");
+    let mut env: Vec<(String, String)> = std::env::vars()
+        .filter(|(k, _)| !STRIPPED_ENV.contains(&k.as_str()) && !secret_env_name(k))
+        .collect();
+    env.extend(run.env.iter().cloned());
+    for k in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
+        env.push((k.into(), proxy.clone()));
+    }
+    let tmp = dir.join("tmp").to_string_lossy().into_owned();
+    env.extend([
+        ("CDAMUX_BROKER".to_string(), dir.join("run/b.sock").to_string_lossy().into_owned()),
+        ("TMPDIR".into(), tmp.clone()),
+        ("TMP".into(), tmp.clone()),
+        ("TEMP".into(), tmp),
+    ]);
+    if let (Some(file), Some(var)) = (&run.key_file, &run.key_env) {
+        let key = fs::read_to_string(file).map_err(|e| format!("API key file {}: {e}", file.display()))?;
+        let key = key.trim();
+        if key.is_empty() || key.contains(['\n', '\0']) {
+            return Err(format!("API key file {} is empty or not one line", file.display()));
+        }
+        env.push((var.clone(), key.to_string()));
+    }
+    Ok(env)
+}
+
+/// `cdamux worker sandbox-run <host> -- <argv>`: run `argv` under the worker's sandbox and
+/// return its exit code. `agent_id` comes from the pane environment cdamux set at spawn.
+pub fn sandbox_run(host: &str, agent_id: &str, argv: &[String]) -> Result<i32, String> {
+    if !cfg!(target_os = "macos") {
+        return Err("the cdamux worker sandbox is macOS-only for now (Linux: refused)".into());
+    }
+    let dir = sandbox_dir(host).ok_or("no CDAMUX_HOME")?;
+    let run: SandboxRun = serde_json::from_str(&fs::read_to_string(dir.join("spec.json")).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("spec.json: {e}"))?;
+    if argv.is_empty() || agent_id.is_empty() {
+        return Err("sandbox-run needs an agent id (CDAMUX_AGENT_ID) and a command".into());
+    }
+    let domains = if run.web { Vec::new() } else { run.domains.clone() };
+    let port = crate::sandbox_proxy::start_proxy(ProxyPolicy { domains, any_host: run.web, ports: vec![443] })
+        .map_err(|e| format!("proxy: {e}"))?;
+    let run_dir = dir.join("run");
+    crate::paths::create_private_dir(&run_dir).map_err(|e| e.to_string())?;
+    crate::sandbox_broker::start_broker(
+        &run_dir.join("b.sock"),
+        crate::sandbox_broker::BrokerConfig {
+            agent_id: agent_id.into(),
+            cdamux: run.cdamux.clone(),
+            worktree: run.worktree.clone(),
+            hooks_dir: run.hooks_dir.clone(),
+            node: run.node.clone(),
+        },
+    )
+    .map_err(|e| format!("broker: {e}"))?;
+    let profile = seatbelt_profile(&sandbox_spec(&run, &dir, port)).ok_or("a sandbox path cannot be written in the profile")?;
+    let profile_file = run_dir.join("profile.sb");
+    crate::state::write_atomic(&profile_file, profile.as_bytes()).map_err(|e| e.to_string())?;
+    let env = client_env(&run, &dir, port)?;
+    let status = Command::new("/usr/bin/sandbox-exec")
+        .arg("-f")
+        .arg(&profile_file)
+        .arg("--")
+        .args(argv)
+        .env_clear()
+        .envs(env)
+        .current_dir(&run.worktree)
+        .status()
+        .map_err(|e| format!("sandbox-exec: {e}"))?;
+    Ok(status.code().unwrap_or(1))
+}
+
+/// Grok Build (the Cursor CLI's successor): first release covered (hooks `failClosed`,
+/// `--sandbox off`, permission modes).
+pub const GROK_MIN_VERSION: [u64; 3] = [2, 0, 13];
+
+/// Domains Grok Build needs (docs.grok.com/build/enterprise, firewall allowlist, 2026-12-08);
+/// no installer / update hosts (auto-update is off).
+pub const GROK_DOMAINS: [&str; 5] = ["cli-chat-proxy.grok.com", "auth.x.ai", "api.x.ai", "code.grok.com", "assets.grok.com"];
+
+/// True when `grok --version` output names a version at or above [`GROK_MIN_VERSION`] (the
+/// first `X.Y.Z` word; pre-release suffixes refused).
+pub fn grok_version_ok(out: &str) -> bool {
+    out.split_whitespace()
+        .map(|w| w.trim_start_matches('v'))
+        .find(|w| w.split('.').count() == 3 && w.chars().next().is_some_and(|c| c.is_ascii_digit()))
+        .and_then(|w| w.split('.').map(|n| n.parse::<u64>().ok()).collect::<Option<Vec<u64>>>())
+        .is_some_and(|n| n.as_slice() >= GROK_MIN_VERSION.as_slice())
+}
+
+/// Why the Grok CLI of `command` may not run a worker, or `None`.
+pub fn grok_version_refusal(command: &str) -> Option<String> {
+    let exe = command.split_whitespace().next().unwrap_or("grok");
+    let out = Command::new(exe).arg("--version").output().ok().filter(|o| o.status.success());
+    let text = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    let min = GROK_MIN_VERSION.map(|n| n.to_string()).join(".");
+    (!grok_version_ok(&text)).then(|| format!("grok worker needs Grok Build >= {min}, `{exe} --version` gave {text:?}"))
+}
+
+/// Read-only paths of a Grok worker: its config, hooks, trust and extension dirs in `home`,
+/// and the worktree's agent config dirs (a project config could widen permissions or add
+/// hooks) and `.git` pointer.
+pub fn grok_read_only(home: &Path, wt: &Path) -> Vec<PathBuf> {
+    let in_home = ["config.toml", "hooks", "requirements.toml", "managed_config.toml", "trusted_folders.toml", "sandbox.toml",
+        "plugins", "skills", "agents", "personas", "auth.json", "mcp_credentials.json"];
+    let in_wt = [".git", ".grok", ".claude", ".cursor", ".codex", ".agents"];
+    in_home.iter().map(|p| home.join(p)).chain(in_wt.iter().map(|p| wt.join(p))).collect()
+}
+
+/// Grok's `config.toml` for a worker: no permission prompt (`dontAsk`: unlisted denied), the
+/// Claude worker allowlist's `Bash(…)` rules (same syntax) plus reads / edits (the sandbox
+/// confines writes), its own sandbox off (nested Seatbelt fails), no telemetry, no update,
+/// no Codex compat, web tools only with `web`.
+pub fn grok_config(allow: &[String], deny: &[String], web: bool) -> Option<String> {
+    let mut allow: Vec<String> = allow.iter().filter(|r| r.starts_with("Bash(")).cloned().collect();
+    allow.extend(["Read(**)", "Edit(**)", "Write(**)"].map(String::from));
+    if web {
+        allow.push("WebFetch(*)".into());
+    }
+    let deny: Vec<String> = deny.iter().filter(|r| r.starts_with("Bash(")).cloned().collect();
+    let doc = serde_json::json!({
+        "disable_web_search": !web,
+        "ui": { "permission_mode": "dontAsk" },
+        "permission": { "allow": allow, "deny": deny },
+        "sandbox": { "profile": "off" },
+        "features": { "telemetry": false },
+        "telemetry": { "mixpanel_enabled": false, "trace_upload": false },
+        "cli": { "auto_update": false },
+        "compat": { "codex": { "hooks": false, "skills": false } },
+    });
+    toml::to_string(&toml::Value::try_from(doc).ok()?).ok()
+}
+
+/// Grok's `hooks/cdamux.json`: the guard on every shell call (`failClosed`), then the cdamux
+/// status hooks through the broker (`<cdamux> worker broker-hook <script>`).
+pub fn grok_hooks(guard_cmd: &str, cdamux: &str) -> String {
+    let q = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+    let hook = |script: &str, timeout: u32| {
+        serde_json::json!({ "hooks": [{ "type": "command", "command": format!("{} worker broker-hook {script}", q(cdamux)), "timeout": timeout }] })
+    };
+    let guard = serde_json::json!({ "matcher": "Bash", "hooks": [{ "type": "command", "command": guard_cmd, "timeout": 30, "failClosed": true }] });
+    serde_json::to_string_pretty(&serde_json::json!({ "hooks": {
+        "PreToolUse": [guard, hook("status.js", 5)],
+        "SessionStart": [hook("session-start.js", 5)],
+        "UserPromptSubmit": [hook("status.js", 5)],
+        "Stop": [hook("status.js", 5)],
+        "SessionEnd": [hook("status.js", 2)],
+        "Notification": [hook("status.js", 5)],
+    }}))
+    .unwrap_or_default()
+}
+
+/// Environment of a Grok worker: home, its sandbox off, no update / telemetry, no Claude /
+/// Cursor compat import (their files are unreadable anyway), web fetch only with `web`.
+pub fn grok_env(home: &Path, web: bool) -> Vec<(String, String)> {
+    let mut env: Vec<(String, String)> = vec![
+        ("GROK_HOME".into(), home.to_string_lossy().into_owned()),
+        ("GROK_SANDBOX".into(), "off".into()),
+        ("GROK_DISABLE_AUTOUPDATER".into(), "1".into()),
+        ("GROK_TELEMETRY_ENABLED".into(), "0".into()),
+        ("GROK_WEB_FETCH".into(), if web { "1" } else { "0" }.into()),
+    ];
+    for tool in ["CLAUDE", "CURSOR"] {
+        for what in ["SKILLS", "RULES", "AGENTS", "MCPS", "HOOKS"] {
+            env.push((format!("GROK_{tool}_{what}_ENABLED"), "0".into()));
+        }
+    }
+    env.extend(crate::worker::CODEX_WORKER_ENV.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+    env
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn credential_env_names_are_dropped() {
+        for k in ["GH_TOKEN", "GITHUB_TOKEN", "AWS_ACCESS_KEY_ID", "AWS_PROFILE", "OPENAI_API_KEY", "NPM_AUTH",
+            "DB_PASSWORD", "my_secret", "GOOGLE_APPLICATION_CREDENTIALS", "SSH_AUTH_SOCK"] {
+            assert!(secret_env_name(k), "{k}");
+        }
+        for k in ["PATH", "HOME", "TERM", "LANG", "CARGO_HOME", "CDAMUX_AGENT_ID", "TMUX"] {
+            assert!(!secret_env_name(k), "{k}");
+        }
+    }
+
+    #[test]
+    fn grok_version_gate() {
+        for ok in ["2.0.13", "grok 2.0.13", "grok version 2.1.0", "v3.0.0"] {
+            assert!(grok_version_ok(ok), "{ok}");
+        }
+        for bad in ["2.0.12", "1.0.94", "2026.12.04-3564be9", "", "grok"] {
+            assert!(!grok_version_ok(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn grok_config_denies_unlisted_and_web() {
+        let cfg: toml::Table = grok_config(&["Bash(cargo *)".into(), "Edit(//w/**)".into()], &["Bash(sudo *)".into()], false)
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert_eq!(cfg["ui"]["permission_mode"].as_str(), Some("dontAsk"));
+        assert_eq!(cfg["sandbox"]["profile"].as_str(), Some("off"), "nested Seatbelt fails");
+        assert_eq!(cfg["disable_web_search"].as_bool(), Some(true));
+        let allow: Vec<&str> = cfg["permission"]["allow"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
+        assert!(allow.contains(&"Bash(cargo *)") && !allow.iter().any(|r| r.starts_with("WebFetch")), "{allow:?}");
+        let web: toml::Table = grok_config(&[], &[], true).unwrap().parse().unwrap();
+        assert_eq!(web["disable_web_search"].as_bool(), Some(false));
+        let h: serde_json::Value = serde_json::from_str(&grok_hooks("'node' 'g.mjs' || exit 2", "/opt/cdamux")).unwrap();
+        assert_eq!(h["hooks"]["PreToolUse"][0]["hooks"][0]["failClosed"], true);
+        assert_eq!(h["hooks"]["Stop"][0]["hooks"][0]["command"], "'/opt/cdamux' worker broker-hook status.js");
+    }
+}

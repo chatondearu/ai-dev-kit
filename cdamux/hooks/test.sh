@@ -537,6 +537,17 @@ done
 [ "$(CX_SETTINGS=/nonexistent cx Bash 'git status')" = 2 ] || fail "codex guard must deny without its allowlist"
 rc=0; printf 'not json' | node "$CG" worker/r1/w main "$CR" "" "$CS" 2>/dev/null || rc=$?
 [ "$rc" = 2 ] || fail "codex guard must deny a bad payload"
+# Grok Build payload (camelCase, run_terminal_command = Bash): same verdicts (amendment (c)).
+gx() {
+  local rc=0
+  jq -n --arg c "$1" --arg d "$CR" '{hookEventName:"PreToolUse",toolName:"run_terminal_command",toolInput:{command:$c},cwd:$d}' \
+    | node "$CG" worker/r1/w main "$CR" "" "$CS" "$CXC" 2>/dev/null || rc=$?
+  echo "$rc"
+}
+[ "$(gx 'git status')" = 0 ] || fail "grok guard must allow git status"
+for c in 'git push origin HEAD:refs/heads/main' 'curl https://example.com' 'gh pr view 1' "cat $HOME/.ssh/id_rsa"; do
+  [ "$(gx "$c")" = 2 ] || fail "grok guard must deny: $c"
+done
 : > "$INBOX/a-hook1.jsonl"
 printf '0\n' > "$INBOX/a-hook1.cursor"
 printf '{"id":"a-hook1","status":"working","turn":"running"}\n' > "$AF"

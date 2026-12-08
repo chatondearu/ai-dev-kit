@@ -1,0 +1,221 @@
+//! macOS Seatbelt profile for a worker client run whole-process under `sandbox-exec`
+//! (ADR-019 amendment 2026-12-08 (c)). Closed by default; derived from the Codex base,
+//! network and preferences policies (openai/codex `codex-rs/sandboxing/src/*.sbpl`,
+//! Apache-2.0) without the keychain (`com.apple.SecurityServer`): the agent and the
+//! worker's code share this one profile.
+//! - Reads: the whole disk minus `unreadable` (secrets, other workers, cdamux records), plus
+//!   `readable` exceptions inside them.
+//! - Writes: `writable` dirs minus `read_only` paths under them, `writable_files` (literal),
+//!   ttys and `/dev/null`; no system temp dir.
+//! - Network: only `localhost:<proxy_port>` (the cdamux CONNECT proxy) and the unix
+//!   sockets under `sockets` (the cdamux broker); no other unix socket (tmux server, SSH /
+//!   GPG agent), no XPC service, no AppleEvents, no keystroke injection (`TIOCSTI`).
+//! - Signals and process info: same sandbox only.
+
+use std::path::{Path, PathBuf};
+
+/// What the profile opens; every path is made canonical (existing prefix resolved).
+#[derive(Debug, Clone, Default)]
+pub struct SandboxSpec {
+    pub writable: Vec<PathBuf>,
+    pub writable_files: Vec<PathBuf>,
+    pub read_only: Vec<PathBuf>,
+    pub unreadable: Vec<PathBuf>,
+    pub readable: Vec<PathBuf>,
+    pub sockets: Vec<PathBuf>,
+    pub proxy_port: u16,
+}
+
+/// `p` with its longest existing prefix resolved (`/var` → `/private/var`, links followed).
+pub fn canonical(p: &Path) -> PathBuf {
+    let mut rest = Vec::new();
+    let mut cur = p.to_path_buf();
+    loop {
+        if let Ok(real) = cur.canonicalize() {
+            return rest.iter().rev().fold(real, |acc: PathBuf, c| acc.join(c));
+        }
+        match (cur.parent(), cur.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name.to_os_string());
+                cur = parent.to_path_buf();
+            }
+            _ => return p.to_path_buf(),
+        }
+    }
+}
+
+/// A Seatbelt string literal for `p`; `None` when `p` holds a quote, backslash or newline.
+fn lit(p: &Path) -> Option<String> {
+    let s = canonical(p).to_string_lossy().into_owned();
+    (s.starts_with('/') && !s.contains(['"', '\\', '\n', '\r'])).then(|| format!("\"{s}\""))
+}
+
+const BASE: &str = r#"(version 1)
+(deny default)
+(allow process-exec)
+(allow process-fork)
+(allow signal (target same-sandbox))
+(allow process-info* (target same-sandbox))
+(allow file-write-data (require-all (path "/dev/null") (vnode-type CHARACTER-DEVICE)))
+(allow sysctl-read)
+(allow sysctl-write (sysctl-name "kern.grade_cputype"))
+(allow iokit-open (iokit-registry-entry-class "RootDomainUserClient"))
+(allow mach-lookup
+  (global-name "com.apple.system.opendirectoryd.libinfo")
+  (global-name "com.apple.system.opendirectoryd.membership")
+  (global-name "com.apple.PowerManagement.control")
+  (global-name "com.apple.bsd.dirhelper")
+  (global-name "com.apple.system.logger")
+  (global-name "com.apple.system.notification_center")
+  (global-name "com.apple.logd")
+  (global-name "com.apple.diagnosticd")
+  (global-name "com.apple.trustd")
+  (global-name "com.apple.trustd.agent")
+  (global-name "com.apple.TrustEvaluationAgent")
+  (global-name "com.apple.ocspd")
+  (global-name "com.apple.networkd")
+  (global-name "com.apple.SystemConfiguration.DNSConfiguration")
+  (global-name "com.apple.SystemConfiguration.configd")
+  (global-name "com.apple.cfprefsd.daemon")
+  (global-name "com.apple.cfprefsd.agent")
+  (local-name "com.apple.cfprefsd.agent"))
+(allow ipc-posix-sem)
+(allow ipc-posix-shm-read* (ipc-posix-name-prefix "apple.cfprefs."))
+(allow ipc-posix-shm-read* (ipc-posix-name "apple.shm.notification_center"))
+(allow user-preference-read)
+(allow system-socket (require-all (socket-domain AF_SYSTEM) (socket-protocol 2)))
+(allow pseudo-tty)
+(allow file-read* file-write* file-ioctl (literal "/dev/ptmx"))
+(allow file-read* file-write* file-ioctl (regex #"^/dev/ttys[0-9]+$"))
+(allow file-read* file-write* (literal "/dev/tty"))
+(allow file-read* file-write-data (literal "/dev/null") (literal "/dev/zero"))
+(allow file-read-data file-write-data (subpath "/dev/fd"))
+(allow network-outbound (literal "/private/var/run/syslog"))
+"#;
+
+/// Last rules, after every allow: they win.
+const TAIL: &str = r#"(deny mach-lookup (xpc-service-name-prefix ""))
+(deny appleevent-send)
+(deny file-ioctl (ioctl-command TIOCSTI))
+"#;
+
+/// The profile text; `None` when a path cannot be written as a literal.
+pub fn seatbelt_profile(spec: &SandboxSpec) -> Option<String> {
+    let mut out = String::from(BASE);
+    // Reads: everything but `unreadable` (dir and the path itself), plus exceptions.
+    let mut nots = String::new();
+    for u in &spec.unreadable {
+        let l = lit(u)?;
+        nots.push_str(&format!(" (require-not (subpath {l})) (require-not (literal {l}))"));
+    }
+    out.push_str(&format!("(allow file-read* (require-all (subpath \"/\"){nots}))\n"));
+    for r in &spec.readable {
+        let l = lit(r)?;
+        out.push_str(&format!("(allow file-read* (subpath {l}))\n"));
+        // `mkdir -p` / path checks stat the (unreadable) parents: metadata only.
+        out.push_str(&format!("(allow file-read-metadata (path-ancestors {l}))\n"));
+    }
+    // Writes: each writable dir minus the read-only paths under it.
+    for w in &spec.writable {
+        let (wl, wc) = (lit(w)?, canonical(w));
+        let mut ro = String::new();
+        for r in spec.read_only.iter().filter(|r| canonical(r).starts_with(&wc)) {
+            let l = lit(r)?;
+            ro.push_str(&format!(" (require-not (subpath {l})) (require-not (literal {l}))"));
+        }
+        out.push_str(&format!("(allow file-write* (require-all (subpath {wl}){ro}))\n"));
+        out.push_str(&format!("(deny file-write-unlink (require-all (literal {wl}) (vnode-type DIRECTORY)))\n"));
+    }
+    for f in &spec.writable_files {
+        out.push_str(&format!("(allow file-write* (literal {}))\n", lit(f)?));
+    }
+    // Network: the proxy port and the broker's sockets only.
+    out.push_str(&format!("(allow network-outbound (remote ip \"localhost:{}\"))\n", spec.proxy_port));
+    if !spec.sockets.is_empty() {
+        out.push_str("(allow system-socket (socket-domain AF_UNIX))\n");
+    }
+    for s in &spec.sockets {
+        out.push_str(&format!("(allow network-outbound (remote unix-socket (path-literal {})))\n", lit(s)?));
+    }
+    out.push_str(TAIL);
+    Some(out)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    /// Run `script` with bash under the profile; true when it exits 0.
+    fn sandboxed(profile: &str, script: &str, env: &[(&str, &str)]) -> bool {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("p.sb");
+        std::fs::write(&f, profile).unwrap();
+        Command::new("/usr/bin/sandbox-exec")
+            .arg("-f")
+            .arg(&f)
+            .args(["/bin/bash", "-c", script])
+            .envs(env.iter().copied())
+            .output()
+            .unwrap()
+            .status
+            .success()
+    }
+
+    #[test]
+    fn seatbelt_confines_writes_reads_and_network() {
+        let t = tempfile::tempdir().unwrap();
+        let (wt, home, outside) = (t.path().join("wt"), t.path().join("home"), t.path().join("outside"));
+        for d in [&wt, &home.join(".ssh"), &outside, &wt.join(".grok")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(home.join(".ssh/id_rsa"), "SECRET").unwrap();
+        std::fs::write(wt.join(".grok/config.toml"), "x").unwrap();
+        let proxy = crate::sandbox_proxy::start_proxy(crate::sandbox_proxy::ProxyPolicy {
+            domains: vec![],
+            any_host: false,
+            ports: vec![443],
+        })
+        .unwrap();
+        let spec = SandboxSpec {
+            writable: vec![wt.clone()],
+            read_only: vec![wt.join(".grok")],
+            unreadable: vec![home.join(".ssh")],
+            proxy_port: proxy,
+            ..Default::default()
+        };
+        let p = seatbelt_profile(&spec).unwrap();
+        let w = |path: &Path| format!("echo x > '{}'", path.display());
+        assert!(sandboxed(&p, &w(&wt.join("ok.txt")), &[]), "write in the worktree");
+        assert!(sandboxed(&p, "git --version >/dev/null && ls / >/dev/null", &[]), "tools run");
+        assert!(!sandboxed(&p, &w(&outside.join("no.txt")), &[]), "(c) write outside");
+        assert!(!sandboxed(&p, "echo x > /tmp/cdamux-sb-test-$$", &[]), "(c) /tmp");
+        assert!(!sandboxed(&p, &w(&wt.join(".grok/config.toml")), &[]), "(d) read-only config");
+        assert!(!sandboxed(&p, &format!("mv '{0}/.grok' '{0}/g2'", wt.display()), &[]), "(d) no rename of it");
+        assert!(!sandboxed(&p, &format!("cat '{}'", home.join(".ssh/id_rsa").display()), &[]), "(f) secret read");
+        assert!(sandboxed(&p, &format!("cat '{}'", wt.join(".grok/config.toml").display()), &[]), "reads elsewhere");
+        // (e) no direct network; through the proxy only listed hosts (none here: 403).
+        assert!(!sandboxed(&p, "exec 3<>/dev/tcp/1.1.1.1/443", &[]), "(e) direct socket");
+        assert!(sandboxed(&p, &format!("exec 3<>/dev/tcp/127.0.0.1/{proxy}"), &[]), "the proxy port");
+        assert!(!sandboxed(&p, "exec 3<>/dev/tcp/127.0.0.1/22", &[]), "another local port");
+        // No unix socket but the broker's: the tmux server, an SSH agent.
+        let sock_dir = tempfile::Builder::new().prefix("sb").tempdir_in("/tmp").unwrap();
+        let sock = sock_dir.path().join("s");
+        let _l = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let nc = format!("/usr/bin/nc -U -w1 '{}' </dev/null", sock.display());
+        assert!(!sandboxed(&p, &nc, &[]), "(f) unix socket not listed");
+        let with_sock = seatbelt_profile(&SandboxSpec { sockets: vec![sock.clone()], ..spec.clone() }).unwrap();
+        assert!(sandboxed(&with_sock, &nc, &[]), "the broker socket");
+        // The keychain is not reachable: an item the user's keychain holds (attributes only,
+        // never the secret) is found outside the sandbox and not inside. Skipped on a host
+        // whose keychain holds none of these.
+        for service in ["cursor-access-token", "Chrome Safe Storage", "gh:github.com", "Slack Safe Storage"] {
+            let lookup = format!("/usr/bin/security find-generic-password -s '{service}' >/dev/null 2>&1");
+            let outside = Command::new("/bin/bash").args(["-c", &lookup]).status().unwrap().success();
+            if outside {
+                assert!(!sandboxed(&p, &lookup, &[]), "(f) keychain item {service} readable in the sandbox");
+                break;
+            }
+        }
+    }
+}

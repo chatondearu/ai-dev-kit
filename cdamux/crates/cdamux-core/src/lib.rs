@@ -43,6 +43,10 @@ mod worktree;
 mod worktree_clean;
 mod worker;
 pub mod worker_git;
+pub mod sandbox_proxy;
+pub mod sandbox_profile;
+pub mod sandbox_broker;
+pub mod worker_sandbox;
 mod tiers;
 mod tailnet_api;
 mod tmux;
@@ -551,6 +555,10 @@ pub struct AgentsConfig {
     pub antigravity: Option<AgentEntry>,
     #[serde(default)]
     pub codex: Option<AgentEntry>,
+    /// Grok Build (`grok`), run only under the cdamux OS sandbox (ADR-019 amendment
+    /// 2026-12-08 (c)).
+    #[serde(default)]
+    pub grok: Option<AgentEntry>,
 }
 
 /// Claude: the only client whose workers get the full ADR-019 boundary, so a spawn that
@@ -569,6 +577,7 @@ impl Default for AgentsConfig {
             pi: None,
             antigravity: None,
             codex: None,
+            grok: None,
         }
     }
 }

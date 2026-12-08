@@ -680,6 +680,108 @@ opencode.ai/v1/docs/permissions; github.com/anomalyco/opencode v1.19.6 source
   plugin for the push / helper rules, a version gate on `opencode --version`; or opencode
   ships an OS sandbox (#68165 or later).
 
+## Amendment 2026-12-08 (c) — cdamux OS sandbox wrapper; Grok Build guarded (macOS)
+
+Owner decisions 2026-12-08 ("cursor go"): a cdamux-provided OS sandbox for clients that
+have none; network through a cdamux CONNECT proxy with a client-domain allowlist
+(everything with `--web`); a broker for every cdamux write of the worker; a dedicated
+low-privilege API key per worker host, readable by the worker, keychain denied; target
+Grok Build (the Cursor CLI's successor, `cursor-agent update --channel grok`), not the
+legacy `cursor-agent`. Orchestrator 2026-12-08: a NEW agent id `grok`; `cursor` stays the
+legacy `cursor-agent` (refused, `unguarded = true` keeps working; the owner's live Cursor
+sessions resume with `--resume=<id> --trust`). Sources (read 2026-12-08):
+docs.grok.com/build/{overview,cli/reference,cli/headless-scripting,features/hooks,
+features/permissions,features/sandbox,features/sessions,features/subagents,
+settings/reference,enterprise,whats-new}, grok.com/product/build/changelog,
+github.com/xai-org/grok-build user guide (`crates/codegen/xai-grok-pager/docs/user-guide/`
+01, 02, 05, 10, 14, 18, 22, 26); openai/codex `codex-rs/sandboxing/src/*.sbpl`,
+`seatbelt.rs` (Apache-2.0, the profile's base); Apple DTS forum thread 747880 and Mozilla
+bug 1415159 (nested Seatbelt fails); forum.cursor.com staff posts on the legacy CLI.
+
+- **Why a whole-process sandbox differs from Codex.** Codex sandboxes the commands it
+  spawns; the codex process stays outside. `sandbox-exec` around the client puts the agent
+  and the worker's code in ONE profile, so: the agent's network is the worker's network
+  (hence the proxy), cdamux's own hooks and `cdamux msg` run inside (hence the broker), and
+  the agent's credential is readable by the worker's code (hence a dedicated key).
+- **Pieces** (`cdamux-core`): `sandbox_profile.rs` (Seatbelt, closed by default),
+  `sandbox_proxy.rs` (CONNECT proxy), `sandbox_broker.rs` (unix-socket broker),
+  `worker_sandbox.rs` (render + supervisor), `worker.rs` `with_grok_boundary`.
+- **Render at spawn / restore** (`$CDAMUX_HOME/sandbox/<host>/`, outside the worktree):
+  `spec.json`; `home/` = `GROK_HOME` (`config.toml`: `permission_mode = "dontAsk"`, the
+  Claude template's `Bash(…)` allow / deny rules plus `Read/Edit/Write(**)`, `WebFetch(*)`
+  only with `--web`, `disable_web_search` unless `--web`, `[sandbox] profile = "off"`,
+  telemetry / auto-update / Codex compat off; `hooks/cdamux.json`: the PreToolUse guard on
+  `Bash` with `failClosed`, then the status hooks through the broker); `guard/` (the Codex
+  guard, which now also reads Grok's camelCase payload, the push guard, the allowlist);
+  `tmp/`; `run/` (socket, profile). The pane runs `<cdamux> worker sandbox-run <host> --
+  grok --sandbox off --permission-mode dontAsk --no-auto-update [--disable-web-search]
+  [prompt]`; restore: `grok --resume <id>` + the same.
+- **Supervisor** (`cdamux worker sandbox-run`, outside the sandbox, in the pane, agent id
+  from the pane env cdamux set): starts the proxy and the broker, writes the profile with
+  the proxy port, runs `/usr/bin/sandbox-exec -f <profile> -- <argv>` with the caller's
+  env minus agent sockets, proxy vars and every credential-looking name (`*TOKEN*`,
+  `*SECRET*`, `*KEY*`, `*PASS*`, `*CREDENTIAL*`, `*AUTH*`, `*COOKIE*`, `AWS_*`: a `GH_TOKEN`
+  in the pane would be the worker's), plus `HTTPS_PROXY` & co., `CDAMUX_BROKER`,
+  `TMPDIR` = `tmp/`, `GROK_HOME`, `GROK_SANDBOX=off`, `GROK_DISABLE_AUTOUPDATER=1`,
+  `GROK_{CLAUDE,CURSOR}_*_ENABLED=0` (no compat import), `XAI_API_KEY` from
+  `$CDAMUX_HOME/keys/grok` (owner-provided; spawn refuses without it), the editor / pager
+  env of Codex workers.
+- **Profile** (closed by default; Codex base minus the keychain): reads everything but
+  `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gh`, `~/.codex`, `~/.git-credentials`,
+  `~/.netrc`, `~/.config/git/credentials`, `~/.grok`, `~/.cursor`, `~/.claude`,
+  `~/.config/cursor`, `$CDAMUX_HOME/{sandbox,settings,codex,keys}` (other workers, git
+  records, keys), the SSH agent socket and its dir, the key file — except the worker's own
+  `home/`, `tmp/`, `guard/` (metadata of their parents only). Writes: the worktree, `home/`,
+  `tmp/` and the Codex git entries (exact gitdir, objects, own ref / lock / reflog), minus
+  read-only `home/{config.toml, hooks, requirements.toml, managed_config.toml,
+  trusted_folders.toml, sandbox.toml, plugins, skills, agents, personas, auth.json,
+  mcp_credentials.json}`, the worktree's `.git`, `.grok`, `.claude`, `.cursor`, `.codex`,
+  `.agents` (no project config, hooks or trust can be planted), `commondir`, `gitdir`,
+  `config.worktree`, `objects/info`. Network: only `localhost:<proxy>` and the broker
+  socket (no other unix socket: tmux server, agents); no XPC services, no AppleEvents, no
+  `TIOCSTI`; signals and process info same-sandbox only.
+- **Proxy**: CONNECT only (no plain HTTP, no IP literal), port 443, hosts
+  `cli-chat-proxy.grok.com`, `auth.x.ai`, `api.x.ai`, `code.grok.com`, `assets.grok.com`
+  (docs' firewall list; no installer / update host); any host name with `--web`.
+- **Broker**: one JSON request per connection on the worker's own socket; runs, as the
+  worker (agent id fixed by the supervisor), `cdamux msg send|read|due …` (never `--from`
+  or `--agent`: they forge the sender or read another inbox; never `answer`, `wake`,
+  `say-drain`, which act for others), `cdamux worker
+  push|fetch|pr-create …` (the #504 helpers, from the caller's cwd when it lies in the
+  worktree) and the status hooks `status.js` / `session-start.js` with the payload minus
+  its transcript paths; anything else refused. Inside the sandbox, `cdamux msg` and the
+  helpers forward to it (`CDAMUX_BROKER`); `$CDAMUX_HOME` stays read-only.
+- **(a)–(f) for `grok` (macOS):**
+  - (a) Grok `dontAsk` (unlisted denied without a prompt) with the Claude allowlist, and
+    the PreToolUse guard (`failClosed`) on every shell call.
+  - (b) git has no network but through the helpers (proxy allows no git host), which push
+    only `worker/<run>/<name>`; `git push` / `gh` refused by the guard.
+  - (c) the profile: worktree, own `home/`, own `tmp/`, own git entries only; `/tmp`,
+    `$TMPDIR`, other workers, the main repo's config / refs / hooks denied.
+  - (d) config, hooks, trust and extension files read-only; guard and allowlist
+    read-only; `$CDAMUX_HOME` read-only (broker for writes); the cdamux binary outside every
+    writable dir; Grok's own sandbox off (nested Seatbelt fails) and no `--trust`.
+  - (e) proxy: Grok's domains only without `--web` (`curl` elsewhere: 403, direct: denied);
+    server-side web search disabled, `web_fetch` off, unless `--web`.
+  - (f) secrets, other agents' state, the key file, the SSH agent socket and the keychain
+    unreadable; the dedicated API key is readable by the worker (owner decision).
+- **Tests**: profile under the real `sandbox-exec` (writes, `/tmp`, read-only config,
+  secrets, direct network, proxy port, unix sockets, keychain item); proxy (allowlist, IP
+  literal, plain HTTP); broker (ops, worker id, cwd, payload sanitised, bad requests); Grok
+  config / hooks / version gate; an end-to-end run of the supervisor with a script in
+  place of `grok` (worktree and git commit work; outside writes, `/tmp`, `~/.ssh`, the key
+  file, `$CDAMUX_HOME`, other sandboxes, Grok config / hooks, project `.grok`, `main` ref,
+  repo config, `commondir`, `curl` via proxy and direct all fail); the Codex escapes
+  (nested repo filters, links in the git dirs, body-file TOCTOU, cwd outside the worktree)
+  stay covered by the #504 helper and guard tests.
+- **Residual / not verified**: not run with a real `grok` (not installed here; nix-beam
+  ships 2.0.15): the profile may lack a mach service Grok needs (it fails closed), Grok's
+  TUI honouring `dontAsk` and `failClosed` is documented but untested; a client that
+  ignores `HTTPS_PROXY` cannot reach its API (closed); the dedicated key can leave through
+  the allowed Grok endpoints or a pushed commit; Linux has no renderer: `grok` workers are
+  refused there; a nested CLI inside the sandbox reports status as the worker (the broker
+  cannot tell). Version gate: Grok Build ≥ 2.0.13.
+
 ## Alternatives considered
 
 | Alternative | Why rejected |

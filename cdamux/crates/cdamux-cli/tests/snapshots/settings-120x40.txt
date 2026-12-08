@@ -26,11 +26,11 @@
 │  [ ] claude       claude                                                                                             │
 │  [ ] codex        codex                                                                                              │
 │  [ ] cursor       cursor                                                                                             │
+│  [ ] grok         grok                                                                                               │
 │  [ ] opencode     opencode                                                                                           │
 │  [ ] pi           pi                                                                                                 │
 │                                                                                                                      │
 │S: save to disk                                                                                                       │
-│                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │

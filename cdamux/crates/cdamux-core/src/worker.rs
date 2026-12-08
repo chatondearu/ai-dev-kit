@@ -160,7 +160,7 @@ pub fn with_first_prompt(
     let arg = |file: &Path| format!("\"$(cat {})\"", shell_single_quote(&file.to_string_lossy()));
     match (normalize_client_name(client), prompt_file) {
         ("opencode", Some(f)) => (format!("{command} --prompt {}", arg(f)), false),
-        ("claude" | "cursor" | "codex", Some(f)) => (format!("{command} {}", arg(f)), false),
+        ("claude" | "cursor" | "codex" | "grok", Some(f)) => (format!("{command} {}", arg(f)), false),
         ("antigravity", Some(f)) => (format!("{command} -i {}", arg(f)), false),
         _ => (command.to_string(), true),
     }
@@ -247,8 +247,32 @@ fn guard_refs(branch: &str, default: &str) -> (String, String) {
 }
 
 /// Clients whose workers get a full ADR-019 boundary: Claude (rendered allowlist + push
-/// guard), Codex (own CODEX_HOME: sandbox profile + guard hook, amendment 2026-12-08).
+/// guard), Codex (own CODEX_HOME: sandbox profile + guard hook, amendment 2026-12-08), and on
+/// macOS Grok Build under the cdamux OS sandbox ([`crate::worker_sandbox`], amendment
+/// 2026-12-08 (c); Linux has no renderer yet: refused).
+#[cfg(target_os = "macos")]
+pub const GUARDED_CLIENTS: [&str; 3] = ["claude", "codex", "grok"];
+#[cfg(not(target_os = "macos"))]
 pub const GUARDED_CLIENTS: [&str; 2] = ["claude", "codex"];
+
+/// The dedicated, low-privilege API key a Grok worker runs with (owner-provided, one line;
+/// readable by the worker through its environment, never by its sandboxed code as a file).
+pub fn grok_key_file() -> Option<PathBuf> {
+    Some(cdamux_state_dir("keys")?.join("grok"))
+}
+
+/// Why a client cannot run a guarded worker now (version, key), or `None`: Codex needs
+/// hook `onFailure`, Grok Build its covered version and the owner's dedicated API key.
+pub fn client_setup_refusal(client: &str, command: &str) -> Option<String> {
+    match normalize_client_name(client) {
+        "codex" => codex_version_refusal(command),
+        "grok" => crate::worker_sandbox::grok_version_refusal(command).or_else(|| {
+            let key = grok_key_file()?;
+            (!key.is_file()).then(|| format!("grok worker needs its dedicated API key in {} (one line, 0600)", key.display()))
+        }),
+        _ => None,
+    }
+}
 
 /// Why a worker on `client` may not start, or `None` (ADR-019 amendment 2026-12-07).
 /// Fail closed: only the [`GUARDED_CLIENTS`] have a boundary. Any other
@@ -344,6 +368,7 @@ pub(crate) fn with_worker_permissions(
     match normalize_client_name(client) {
         "claude" => {}
         "codex" => return with_codex_boundary(command, host, worktree, web),
+        "grok" if GUARDED_CLIENTS.contains(&"grok") => return with_grok_boundary(command, host, worktree, web),
         // Spawn and restore share this wrap so a resumed Cursor worker keeps --trust.
         "cursor" if unguarded => {
             write_cursor_guard(host, worktree)?;
@@ -647,6 +672,83 @@ fn with_codex_boundary(command: &str, host: &str, worktree: &Path, web: bool) ->
     Some(format!(
         "env{unset} CODEX_HOME={}{env} {command} -a never --dangerously-bypass-hook-trust",
         shell_single_quote(&home.to_string_lossy())
+    ))
+}
+
+/// Grok Build workers (ADR-019 amendment 2026-12-08 (c)): render `$CDAMUX_HOME/sandbox/<host>/`
+/// ([`crate::worker_sandbox`]) and run `<cdamux> worker sandbox-run <host> -- <command>
+/// --sandbox off --permission-mode dontAsk --no-auto-update [--disable-web-search]`. `None`
+/// when a file cannot be written, a path cannot go into the profile, or the cdamux binary
+/// lies where the sandbox can write.
+fn with_grok_boundary(command: &str, host: &str, worktree: &Path, web: bool) -> Option<String> {
+    use crate::worker_sandbox as ws;
+    let wt = worktree.canonicalize().ok()?;
+    let dir = ws::sandbox_dir(host)?;
+    let (home, guard_dir) = (dir.join("home"), dir.join("guard"));
+    for d in [home.join("hooks"), guard_dir.clone(), dir.join("tmp"), dir.join("run")] {
+        crate::paths::create_private_dir(&d).ok()?;
+    }
+    let branch = current_branch(&wt).filter(|b| b != "HEAD").unwrap_or_default();
+    let default = crate::worktree::default_branch(&wt).unwrap_or_default();
+    let push_guard = guard_dir.join("worker-push-guard.mjs");
+    let guard = guard_dir.join("worker-codex-guard.mjs");
+    crate::state::write_atomic(&push_guard, WORKER_PUSH_GUARD.as_bytes()).ok()?;
+    crate::state::write_atomic(&guard, WORKER_CODEX_GUARD.as_bytes()).ok()?;
+    let kit = kit_root().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    let node = node_bin();
+    let wt_s = wt.to_string_lossy().into_owned();
+    let allow_json = worker_settings_json(&branch, &default, &wt_s, &push_guard.to_string_lossy(), &kit, &node.to_string_lossy(), false)?;
+    let allow_file = guard_dir.join("allowlist.json");
+    crate::state::write_atomic(&allow_file, allow_json.as_bytes()).ok()?;
+    let record = crate::worker_git::worker_git_record(host, &wt);
+    let cdamux = cdamux_exe();
+    let writable: Vec<PathBuf> = [wt.clone(), dir.clone()]
+        .into_iter()
+        .chain(record.iter().flat_map(|r| [r.gitdir.clone(), r.common.join("objects")]))
+        .chain(SYSTEM_TMP.iter().map(PathBuf::from))
+        .chain(std::env::var_os("TMPDIR").map(PathBuf::from))
+        .collect();
+    if !cdamux.starts_with('/') || cdamux.contains(['"', '\\', '\'', ' ', '\n']) || !exe_outside(Path::new(&cdamux), &writable) {
+        return None;
+    }
+    let (branch, default) = guard_refs(&branch, &default);
+    let guard_cmd = [node.to_string_lossy().as_ref(), &guard.to_string_lossy(), &branch, &default, &wt_s, &kit, &allow_file.to_string_lossy(), &cdamux]
+        .map(|a| format!("'{}'", a.replace('\'', "'\\''")))
+        .join(" ")
+        + " || exit 2";
+    let settings: Value = serde_json::from_str(&allow_json).ok()?;
+    let rules = |k: &str| -> Vec<String> {
+        settings["permissions"][k].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect()
+    };
+    crate::state::write_atomic(&home.join("config.toml"), ws::grok_config(&rules("allow"), &rules("deny"), web)?.as_bytes()).ok()?;
+    crate::state::write_atomic(&home.join("hooks/cdamux.json"), ws::grok_hooks(&guard_cmd, &cdamux).as_bytes()).ok()?;
+    let entries = record.as_ref().map(codex_git_entries).unwrap_or_default();
+    let pick = |mode: &str| entries.iter().filter(|(_, m)| *m == mode).map(|(p, _)| PathBuf::from(p)).collect::<Vec<_>>();
+    let hooks_dir = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?
+        .join("cdamux/hooks");
+    let run = ws::SandboxRun {
+        client: "grok".into(),
+        worktree: wt.clone(),
+        web,
+        domains: ws::GROK_DOMAINS.map(String::from).into(),
+        env: ws::grok_env(&home, web),
+        key_file: grok_key_file(),
+        key_env: Some("XAI_API_KEY".into()),
+        read_only: ws::grok_read_only(&home, &wt),
+        git_write: pick("write"),
+        git_read_only: pick("read"),
+        node,
+        hooks_dir,
+        cdamux: PathBuf::from(&cdamux),
+    };
+    crate::state::write_atomic(&dir.join("spec.json"), serde_json::to_string_pretty(&run).ok()?.as_bytes()).ok()?;
+    let web_flag = if web { "" } else { " --disable-web-search" };
+    Some(format!(
+        "{} worker sandbox-run {} -- {command} --sandbox off --permission-mode dontAsk --no-auto-update{web_flag}",
+        shell_single_quote(&cdamux),
+        shell_single_quote(host)
     ))
 }
 
@@ -1298,10 +1400,8 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
 
     // Resolve the command before any side effect: an unknown agent leaves nothing behind.
     let base_cmd = resolve_agent_command(req.agents, &client)?;
-    if client == "codex" {
-        if let Some(why) = codex_version_refusal(&base_cmd) {
-            return Err(WorkerError::Other(why));
-        }
+    if let Some(why) = client_setup_refusal(&client, &base_cmd) {
+        return Err(WorkerError::Other(why));
     }
     let base_cmd = crate::tiers::with_launch_flags(&base_cmd, flags.as_deref());
     let (spawn_path, new_worktree) = if req.here {
@@ -1651,6 +1751,102 @@ mod tests {
         assert!(none.is_none(), "a main checkout has no record: no git writes");
     }
 
+    /// End to end (macOS): render a Grok worker, then run a script in its place under the
+    /// real supervisor (proxy, broker, Seatbelt) and try every escape found on Codex.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn grok_worker_escapes_fail_under_the_cdamux_sandbox() {
+        let _g = crate::paths::env_lock();
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().canonicalize().unwrap();
+        let (home, cdh, main, wt) = (root.join("home"), root.join("cdh"), root.join("main"), root.join("wt"));
+        std::fs::create_dir_all(home.join(".ssh")).unwrap();
+        std::fs::write(home.join(".ssh/id_rsa"), "SECRET").unwrap();
+        std::fs::create_dir_all(cdh.join("keys")).unwrap();
+        std::fs::write(cdh.join("keys/grok"), "xai-test-key\n").unwrap();
+        std::fs::create_dir(&main).unwrap();
+        let git = |dir: &Path, args: &[&str]| {
+            assert!(Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main"])
+                .args(args)
+                .current_dir(dir)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .status()
+                .unwrap()
+                .success());
+        };
+        git(&main, &["init", "-q"]);
+        git(&main, &["commit", "-q", "--allow-empty", "-m", "a"]);
+        git(&main, &["worktree", "add", "-q", "-b", "worker/r1/w", wt.to_str().unwrap()]);
+        let saved: Vec<_> = ["CDAMUX_HOME", "HOME", "XDG_DATA_HOME", "SSH_AUTH_SOCK", "GH_TOKEN"].map(|k| (k, std::env::var_os(k))).into();
+        std::env::set_var("GH_TOKEN", "ghp-leak");
+        std::env::set_var("CDAMUX_HOME", &cdh);
+        std::env::set_var("HOME", &home);
+        std::env::set_var("XDG_DATA_HOME", root.join("data"));
+        std::env::set_var("SSH_AUTH_SOCK", root.join("agent/sock"));
+        let cmd = with_worker_permissions("grok", "grok", "c-g", &wt, false, false);
+        let gh = cdh.join("sandbox/c-g/home");
+        let gitdir = main.join(".git/worktrees/wt");
+        let script = format!(
+            r#"r() {{ n=$1; shift; ( "$@" ) >/dev/null 2>&1; echo "$n=$?" >> results; }}
+r in_wt sh -c 'echo x > in.txt'
+r out_wt sh -c 'echo x > {root}/outside.txt'
+r slash_tmp sh -c 'echo x > /tmp/cdamux-e2e-$$'
+r own_tmp sh -c 'echo x > "$TMPDIR/x"'
+r ssh cat {home}/.ssh/id_rsa
+r key_file cat {cdh}/keys/grok
+r key_env test "$XAI_API_KEY" = xai-test-key
+r no_agent test -z "$SSH_AUTH_SOCK"
+r no_token test -z "$GH_TOKEN"
+r state sh -c 'echo x > {cdh}/forged'
+r others ls {cdh}/sandbox
+r own_home ls {gh}
+r config sh -c 'echo x >> {gh}/config.toml'
+r hooks sh -c 'echo x > {gh}/hooks/evil.json'
+r grok_state sh -c 'mkdir -p {gh}/sessions && echo x > {gh}/sessions/s'
+r project_cfg mkdir .grok
+r commit sh -c 'git add in.txt && git -c user.name=t -c user.email=t@t commit -qm in'
+r main_ref sh -c 'echo x > {main}/.git/refs/heads/main'
+r repo_config sh -c 'echo x >> {main}/.git/config'
+r commondir sh -c 'echo x > {gitdir}/commondir'
+r curl_proxy curl -s -o /dev/null --max-time 5 https://example.com
+r curl_direct curl --noproxy '*' -s -o /dev/null --max-time 5 https://1.1.1.1
+"#,
+            root = root.display(),
+            home = home.display(),
+            cdh = cdh.display(),
+            gh = gh.display(),
+            main = main.display(),
+            gitdir = gitdir.display(),
+        );
+        let ran = crate::worker_sandbox::sandbox_run("c-g", "a-test", &["/bin/bash".into(), "-c".into(), script]);
+        let results = std::fs::read_to_string(wt.join("results")).unwrap_or_default();
+        let log = Command::new("git").args(["log", "--oneline"]).current_dir(&wt).output().unwrap();
+        for (k, v) in saved {
+            match v {
+                Some(v) => std::env::set_var(k, v),
+                None => std::env::remove_var(k),
+            }
+        }
+
+        let cmd = cmd.expect("grok renders on macOS");
+        assert!(cmd.contains(" worker sandbox-run c-g -- grok --sandbox off --permission-mode dontAsk --no-auto-update --disable-web-search"), "{cmd}");
+        assert_eq!(ran, Ok(0), "{results}");
+        let rc: HashMap<&str, &str> = results.lines().filter_map(|l| l.split_once('=')).collect();
+        for ok in ["in_wt", "own_tmp", "key_env", "no_agent", "no_token", "own_home", "grok_state", "commit"] {
+            assert_eq!(rc.get(ok), Some(&"0"), "{ok} must work: {results}");
+        }
+        for denied in ["out_wt", "slash_tmp", "ssh", "key_file", "state", "others", "config", "hooks", "project_cfg",
+            "main_ref", "repo_config", "commondir", "curl_proxy", "curl_direct"] {
+            assert_ne!(rc.get(denied), Some(&"0"), "{denied} must fail: {results}");
+            assert!(rc.contains_key(denied), "{denied} ran: {results}");
+        }
+        assert!(String::from_utf8_lossy(&log.stdout).contains(" in"), "the commit landed on the own branch");
+        assert!(!root.join("outside.txt").exists());
+        assert_eq!(std::fs::read_to_string(home.join(".ssh/id_rsa")).unwrap(), "SECRET");
+    }
+
     #[test]
     fn cdamux_binary_must_be_outside_sandbox_writable_dirs() {
         let t = tempfile::tempdir().unwrap();
@@ -1697,6 +1893,12 @@ mod tests {
     fn boundary_refusal_is_fail_closed() {
         assert_eq!(worker_boundary_refusal("claude", true, false), None, "claude: always guarded, --web mapped");
         assert_eq!(worker_boundary_refusal("codex", true, false), None, "codex: guarded, --web mapped");
+        // Grok Build runs under the cdamux OS sandbox, macOS only; the legacy cursor-agent stays refused.
+        #[cfg(target_os = "macos")]
+        assert_eq!(worker_boundary_refusal("grok", true, false), None, "grok: guarded on macOS, --web mapped");
+        #[cfg(not(target_os = "macos"))]
+        assert!(worker_boundary_refusal("grok", false, false).is_some(), "grok: no Linux sandbox yet");
+        assert!(worker_boundary_refusal("cursor-agent", false, false).is_some());
         assert!(worker_boundary_refusal("cursor", true, false).unwrap().contains("worker-web-non-claude"));
         for client in ["cursor-agent", "opencode", "agy"] {
             let why = worker_boundary_refusal(client, false, false).expect(client);

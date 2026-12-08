@@ -821,7 +821,10 @@ bug 1415159 (nested Seatbelt fails); forum.cursor.com staff posts on the legacy 
   another repo, an agent config dir, `/private/tmp`, `$TMPDIR` and the host's real
   `CLAUDE_CONFIG_DIR` / `GH_CONFIG_DIR` denied in the end-to-end run. `--ref` TOCTOU: the
   broker copies each `--ref` (no-follow descriptor chain, ≤ 4 MiB) into its own
-  `refs/` dir, unreadable and unwritable in the sandbox, and passes the copy.
+  `refs/` dir, unreadable and unwritable in the sandbox, and passes the copy. Third review:
+  Codex also reads the main repo's common git dir (`git status` / `commit` read its config
+  and refs; grok already did), and both read only `<kit>/skills` (the guard's kit scripts),
+  not the kit checkout with its `.claude/worktrees` and `.orch`.
 - **Residual / not verified**: not run with a real `grok` (not installed here; nix-beam
   ships 2.0.15): the profile may lack a mach service Grok needs (it fails closed), Grok's
   TUI honouring `dontAsk` and `failClosed` is documented but untested; a client that

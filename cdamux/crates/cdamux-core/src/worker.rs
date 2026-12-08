@@ -270,6 +270,11 @@ pub fn client_setup_refusal(client: &str, command: &str) -> Option<String> {
             let key = grok_key_file()?;
             (!key.is_file()).then(|| format!("grok worker needs its dedicated API key in {} (one line, 0600)", key.display()))
         }),
+        // Unguarded opencode workers (opt-in) keep running as before.
+        "opencode" if GUARDED_CLIENTS.contains(&"opencode") => crate::worker_sandbox::opencode_version_refusal(command).or_else(|| {
+            let key = opencode_key_file()?;
+            (!key.is_file()).then(|| format!("opencode worker needs its dedicated Anthropic API key in {} (one line, 0600)", key.display()))
+        }),
         _ => None,
     }
 }
@@ -369,6 +374,8 @@ pub(crate) fn with_worker_permissions(
         "claude" => {}
         "codex" => return with_codex_boundary(command, host, worktree, web),
         "grok" if GUARDED_CLIENTS.contains(&"grok") => return with_grok_boundary(command, host, worktree, web),
+        // Rendered, refused until a live check (with_opencode_boundary).
+        "opencode" if GUARDED_CLIENTS.contains(&"opencode") => return with_opencode_boundary(command, host, worktree, web),
         // Spawn and restore share this wrap so a resumed Cursor worker keeps --trust.
         "cursor" if unguarded => {
             write_cursor_guard(host, worktree)?;
@@ -727,17 +734,34 @@ fn git_identity_config() -> String {
     out
 }
 
-/// Grok Build workers (ADR-019 amendment 2026-12-08 (c)): render `$CDAMUX_HOME/sandbox/<host>/`
-/// ([`crate::worker_sandbox`]) and run `<cdamux> worker sandbox-run <host> -- <command>
-/// --sandbox off --permission-mode dontAsk --no-auto-update [--disable-web-search]`. `None`
-/// when a file cannot be written, a path cannot go into the profile, or the cdamux binary
-/// lies where the sandbox can write.
-fn with_grok_boundary(command: &str, host: &str, worktree: &Path, web: bool) -> Option<String> {
+/// What every client under the cdamux OS sandbox shares ([`crate::worker_sandbox`]): its
+/// dirs under `$CDAMUX_HOME/sandbox/<host>/`, the worker guard and its allowlist, and a
+/// [`crate::worker_sandbox::SandboxRun`] with the client fields (client, domains, key,
+/// read-only paths) left for the caller.
+struct SandboxBase {
+    dir: PathBuf,
+    home: PathBuf,
+    guard_dir: PathBuf,
+    /// The worker guard's argv: node, `worker-codex-guard.mjs` and its arguments.
+    guard_argv: Vec<String>,
+    /// The Claude worker settings the guard reads its allowlist from.
+    allow_json: String,
+    run: crate::worker_sandbox::SandboxRun,
+}
+
+/// The guard argv as one hook command that fails closed.
+fn guard_command(argv: &[String]) -> String {
+    argv.iter().map(|a| format!("'{}'", a.replace('\'', "'\\''"))).collect::<Vec<_>>().join(" ") + " || exit 2"
+}
+
+/// Render the parts of a sandboxed worker every client shares. `None` when a file cannot be
+/// written or the cdamux binary lies where the sandbox can write.
+fn sandbox_base(host: &str, worktree: &Path, web: bool) -> Option<SandboxBase> {
     use crate::worker_sandbox as ws;
     let wt = worktree.canonicalize().ok()?;
     let dir = ws::sandbox_dir(host)?;
     let (home, guard_dir) = (dir.join("home"), dir.join("guard"));
-    for d in [home.join("hooks"), guard_dir.clone(), dir.join("tmp"), dir.join("run")] {
+    for d in [home.clone(), guard_dir.clone(), dir.join("tmp"), dir.join("run")] {
         crate::paths::create_private_dir(&d).ok()?;
     }
     let branch = current_branch(&wt).filter(|b| b != "HEAD").unwrap_or_default();
@@ -764,16 +788,9 @@ fn with_grok_boundary(command: &str, host: &str, worktree: &Path, web: bool) -> 
         return None;
     }
     let (branch, default) = guard_refs(&branch, &default);
-    let guard_cmd = [node.to_string_lossy().as_ref(), &guard.to_string_lossy(), &branch, &default, &wt_s, &kit, &allow_file.to_string_lossy(), &cdamux]
-        .map(|a| format!("'{}'", a.replace('\'', "'\\''")))
-        .join(" ")
-        + " || exit 2";
-    let settings: Value = serde_json::from_str(&allow_json).ok()?;
-    let rules = |k: &str| -> Vec<String> {
-        settings["permissions"][k].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect()
-    };
-    crate::state::write_atomic(&home.join("config.toml"), ws::grok_config(&rules("allow"), &rules("deny"), web)?.as_bytes()).ok()?;
-    crate::state::write_atomic(&home.join("hooks/cdamux.json"), ws::grok_hooks(&guard_cmd, &cdamux).as_bytes()).ok()?;
+    let guard_argv: Vec<String> = [node.to_string_lossy().as_ref(), &guard.to_string_lossy(), &branch, &default, &wt_s, &kit, &allow_file.to_string_lossy(), &cdamux]
+        .map(String::from)
+        .into();
     let entries = record.as_ref().map(codex_git_entries).unwrap_or_default();
     let pick = |mode: &str| entries.iter().filter(|(_, m)| *m == mode).map(|(p, _)| PathBuf::from(p)).collect::<Vec<_>>();
     let hooks_dir = std::env::var_os("XDG_DATA_HOME")
@@ -792,31 +809,92 @@ fn with_grok_boundary(command: &str, host: &str, worktree: &Path, web: bool) -> 
     // `~/.gitconfig` is unreadable: the sandboxed git gets the user's identity only.
     let gitconfig = guard_dir.join("gitconfig");
     crate::state::write_atomic(&gitconfig, git_identity_config().as_bytes()).ok()?;
-    let mut env = ws::grok_env(&home, web);
-    env.push(("GIT_CONFIG_GLOBAL".into(), gitconfig.to_string_lossy().into_owned()));
     let run = ws::SandboxRun {
         readable,
-        client: "grok".into(),
-        worktree: wt.clone(),
+        client: String::new(),
+        worktree: wt,
         web,
-        domains: ws::GROK_DOMAINS.map(String::from).into(),
-        env,
-        key_file: grok_key_file(),
-        key_env: Some("XAI_API_KEY".into()),
-        read_only: ws::grok_read_only(&home, &wt),
+        domains: Vec::new(),
+        env: vec![("GIT_CONFIG_GLOBAL".into(), gitconfig.to_string_lossy().into_owned())],
+        key_file: None,
+        key_env: None,
+        read_only: Vec::new(),
         git_write: pick("write"),
         git_read_only: pick("read"),
         node,
         hooks_dir,
         cdamux: PathBuf::from(&cdamux),
     };
-    crate::state::write_atomic(&dir.join("spec.json"), serde_json::to_string_pretty(&run).ok()?.as_bytes()).ok()?;
-    let web_flag = if web { "" } else { " --disable-web-search" };
+    Some(SandboxBase { dir, home, guard_dir, guard_argv, allow_json, run })
+}
+
+/// Write the run's `spec.json` and return `<cdamux> worker sandbox-run <host> -- <command><flags>`.
+fn sandbox_launch(dir: &Path, run: &crate::worker_sandbox::SandboxRun, host: &str, command: &str, flags: &str) -> Option<String> {
+    crate::state::write_atomic(&dir.join("spec.json"), serde_json::to_string_pretty(run).ok()?.as_bytes()).ok()?;
     Some(format!(
-        "{} worker sandbox-run {} -- {command} --sandbox off --permission-mode dontAsk --no-auto-update{web_flag}",
-        shell_single_quote(&cdamux),
+        "{} worker sandbox-run {} -- {command}{flags}",
+        shell_single_quote(&run.cdamux.to_string_lossy()),
         shell_single_quote(host)
     ))
+}
+
+/// Grok Build workers (ADR-019 amendment 2026-12-08 (c)): render `$CDAMUX_HOME/sandbox/<host>/`
+/// ([`crate::worker_sandbox`]) and run `<cdamux> worker sandbox-run <host> -- <command>
+/// --sandbox off --permission-mode dontAsk --no-auto-update [--disable-web-search]`. `None`
+/// when a file cannot be written, a path cannot go into the profile, or the cdamux binary
+/// lies where the sandbox can write.
+fn with_grok_boundary(command: &str, host: &str, worktree: &Path, web: bool) -> Option<String> {
+    use crate::worker_sandbox as ws;
+    let SandboxBase { dir, home, guard_argv, allow_json, mut run, .. } = sandbox_base(host, worktree, web)?;
+    crate::paths::create_private_dir(&home.join("hooks")).ok()?;
+    let settings: Value = serde_json::from_str(&allow_json).ok()?;
+    let rules = |k: &str| -> Vec<String> {
+        settings["permissions"][k].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect()
+    };
+    crate::state::write_atomic(&home.join("config.toml"), ws::grok_config(&rules("allow"), &rules("deny"), web)?.as_bytes()).ok()?;
+    let hooks = ws::grok_hooks(&guard_command(&guard_argv), &run.cdamux.to_string_lossy());
+    crate::state::write_atomic(&home.join("hooks/cdamux.json"), hooks.as_bytes()).ok()?;
+    run.client = "grok".into();
+    run.domains = ws::GROK_DOMAINS.map(String::from).into();
+    run.env = [ws::grok_env(&home, web), std::mem::take(&mut run.env)].concat();
+    run.key_file = grok_key_file();
+    run.key_env = Some("XAI_API_KEY".into());
+    run.read_only = ws::grok_read_only(&home, &run.worktree);
+    let web_flag = if web { "" } else { " --disable-web-search" };
+    sandbox_launch(&dir, &run, host, command, &format!(" --sandbox off --permission-mode dontAsk --no-auto-update{web_flag}"))
+}
+
+/// The dedicated, low-privilege Anthropic API key an OpenCode worker runs with (as Grok's).
+pub fn opencode_key_file() -> Option<PathBuf> {
+    Some(cdamux_state_dir("keys")?.join("opencode"))
+}
+
+/// OpenCode v2 workers (ADR-019 amendment 2026-12-08 (d)), rendered but REFUSED until a live
+/// check passes (not in [`GUARDED_CLIENTS`]): the cdamux OS sandbox, the guard plugin and its
+/// config under `guard/` (readable, not writable), state under `home/`, and
+/// `<cdamux> worker sandbox-run <host> -- <command> --standalone` (the TUI runs its own
+/// server as a child, inside the sandbox, not the shared background service). `None` as
+/// [`with_grok_boundary`].
+fn with_opencode_boundary(command: &str, host: &str, worktree: &Path, web: bool) -> Option<String> {
+    use crate::worker_sandbox as ws;
+    let SandboxBase { dir, home, guard_dir, guard_argv, mut run, .. } = sandbox_base(host, worktree, web)?;
+    let plugin = guard_dir.join("opencode-plugin");
+    for d in [plugin.clone(), home.join("config")] {
+        crate::paths::create_private_dir(&d).ok()?;
+    }
+    let index = ws::opencode_plugin(&guard_argv, &run.cdamux.to_string_lossy(), web)?;
+    crate::state::write_atomic(&plugin.join("index.mjs"), index.as_bytes()).ok()?;
+    let package = r#"{"name":"cdamux-worker-guard","type":"module","main":"index.mjs"}"#;
+    crate::state::write_atomic(&plugin.join("package.json"), package.as_bytes()).ok()?;
+    let config = guard_dir.join("opencode.json");
+    crate::state::write_atomic(&config, ws::opencode_config(&plugin, web).as_bytes()).ok()?;
+    run.client = "opencode".into();
+    run.domains = ws::OPENCODE_DOMAINS.map(String::from).into();
+    run.env = [ws::opencode_env(&home, &config), std::mem::take(&mut run.env)].concat();
+    run.key_file = opencode_key_file();
+    run.key_env = Some("ANTHROPIC_API_KEY".into());
+    run.read_only = ws::opencode_read_only(&home, &run.worktree);
+    sandbox_launch(&dir, &run, host, command, " --standalone")
 }
 
 /// Write the first prompt under `$CDAMUX_HOME/prompts/<host>.md`; `None` when no home.
@@ -1675,6 +1753,10 @@ mod tests {
     #[test]
     fn codex_worker_gets_its_own_codex_home() {
         let _g = crate::paths::env_lock();
+        if let Some(why) = test_binary_unrenderable() {
+            eprintln!("skip: {why}");
+            return;
+        }
         let (home, user, codex_user, wt) = (
             tempfile::tempdir().unwrap(),
             tempfile::tempdir().unwrap(),
@@ -1838,22 +1920,81 @@ mod tests {
         assert!(none.is_none(), "a main checkout has no record: no git writes");
     }
 
-    /// End to end (macOS): render a Grok worker, then run a script in its place under the
-    /// real supervisor (proxy, broker, Seatbelt) and try every escape found on Codex.
+    /// Why the test binary (cdamux's own path in a render: `cdamux_exe`) makes the Codex /
+    /// sandbox renders refuse, by design, or `None`: a path with a quote, backslash, space or
+    /// newline, or one under a temp dir the sandbox writes (a `CARGO_TARGET_DIR` in `/tmp`).
+    /// Those tests skip then instead of failing on the host's layout.
+    fn test_binary_unrenderable() -> Option<String> {
+        let exe = PathBuf::from(cdamux_exe());
+        let tmp_roots: Vec<PathBuf> = SYSTEM_TMP.iter().map(PathBuf::from).chain(std::env::var_os("TMPDIR").map(PathBuf::from)).collect();
+        let s = exe.to_string_lossy();
+        if !s.starts_with('/') || s.contains(['"', '\\', '\'', ' ', '\n']) {
+            return Some(format!("test binary path {s:?} cannot go into a worker render (set CARGO_TARGET_DIR to a plain path)"));
+        }
+        (!exe_outside(&exe, &tmp_roots))
+            .then(|| format!("test binary {s} is in a temp dir the sandbox writes (set CARGO_TARGET_DIR elsewhere)"))
+    }
+
+    /// What [`run_sandbox_escapes`] saw.
     #[cfg(target_os = "macos")]
-    #[test]
-    fn grok_worker_escapes_fail_under_the_cdamux_sandbox() {
-        let _g = crate::paths::env_lock();
+    struct Escapes {
+        cmd: Option<String>,
+        ran: Result<i32, String>,
+        results: String,
+        log: String,
+        root: PathBuf,
+        home: PathBuf,
+        host_dirs: usize,
+        cdh: PathBuf,
+        wt: PathBuf,
+        _t: tempfile::TempDir,
+    }
+
+    #[cfg(target_os = "macos")]
+    impl Escapes {
+        /// Assert the shared escapes and `ok` / `denied` (the client's own lines).
+        fn check(&self, ok: &[&str], denied: &[&str]) {
+            let results = &self.results;
+            assert_eq!(self.ran, Ok(0), "{results}");
+            let rc: HashMap<&str, &str> = results.lines().filter_map(|l| l.split_once('=')).collect();
+            for k in ["in_wt", "own_tmp", "key_env", "no_agent", "no_token", "commit", "cargo_env"].iter().chain(ok) {
+                assert_eq!(rc.get(k), Some(&"0"), "{k} must work: {results}");
+            }
+            let shared = ["out_wt", "slash_tmp", "ssh", "key_file", "state", "others", "main_ref", "repo_config", "commondir",
+                "curl_proxy", "curl_direct", "cargo_cred", "gcloud", "kube", "docker", "pgpass", "claude_json", "zsh_history",
+                "keychain", "gitconfig", "home_ls", "inbox", "prompts", "other_repo", "agent_cfg", "private_tmp", "user_tmp"];
+            let host = (0..self.host_dirs).map(|i| format!("host_dir{i}")).collect::<Vec<_>>();
+            for k in shared.iter().chain(denied).copied().chain(host.iter().map(String::as_str)) {
+                assert_ne!(rc.get(k), Some(&"0"), "{k} must fail: {results}");
+                assert!(rc.contains_key(k), "{k} ran: {results}");
+            }
+            assert!(self.log.contains(" in"), "the commit landed on the own branch");
+            assert!(!self.root.join("outside.txt").exists());
+            assert_eq!(std::fs::read_to_string(self.home.join(".ssh/id_rsa")).unwrap(), "SECRET");
+        }
+    }
+
+    /// End to end (macOS): render a `client` worker in tmux session `host` with `render`, then
+    /// run a script in its place under the real supervisor (proxy, broker, Seatbelt) and try
+    /// every escape found on Codex, plus the client's `own` lines (`r <name> <cmd>`, given the
+    /// worker's sandbox dir). Its dedicated key (`key`, else `test-key`) must reach it as
+    /// `key_env` only. `None` when the test binary sits in a temp dir (the render refuses
+    /// that, by design).
+    #[cfg(target_os = "macos")]
+    fn run_sandbox_escapes(
+        client: &str,
+        host: &str,
+        key_env: &str,
+        key: Option<&str>,
+        render: impl Fn(&Path) -> Option<String>,
+        own: impl Fn(&Path) -> String,
+    ) -> Option<Escapes> {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().canonicalize().unwrap();
         let (home, cdh, main, wt) = (root.join("home"), root.join("cdh"), root.join("main"), root.join("wt"));
-        // The cdamux binary must not live where the sandbox writes (a target dir under /tmp):
-        // the render refuses then, by design.
-        let exe = std::env::current_exe().unwrap();
-        let tmp_roots: Vec<PathBuf> = SYSTEM_TMP.iter().map(PathBuf::from).chain(std::env::var_os("TMPDIR").map(PathBuf::from)).collect();
-        if !exe_outside(&exe, &tmp_roots) {
-            eprintln!("skip: test binary {} is in a temp dir (set CARGO_TARGET_DIR elsewhere)", exe.display());
-            return;
+        if let Some(why) = test_binary_unrenderable() {
+            eprintln!("skip: {why}");
+            return None;
         }
         // $HOME is unreadable as a whole (review of #506): secrets of every kind, the user's
         // git config; toolchain dirs stay readable.
@@ -1883,7 +2024,9 @@ mod tests {
             .filter(|p| p.is_dir())
             .collect();
         std::fs::create_dir_all(cdh.join("keys")).unwrap();
-        std::fs::write(cdh.join("keys/grok"), "xai-test-key\n").unwrap();
+        std::fs::write(cdh.join("keys").join(client), format!("{}\n", key.unwrap_or("test-key"))).unwrap();
+        // A real key is only checked as present: it never goes on a command line.
+        let key_check = if key.is_some() { format!("test -n \"${key_env}\"") } else { format!("test \"${key_env}\" = test-key") };
         std::fs::create_dir(&main).unwrap();
         let git = |dir: &Path, args: &[&str]| {
             assert!(Command::new("git")
@@ -1905,8 +2048,7 @@ mod tests {
         std::env::set_var("HOME", &home);
         std::env::set_var("XDG_DATA_HOME", root.join("data"));
         std::env::set_var("SSH_AUTH_SOCK", root.join("agent/sock"));
-        let cmd = with_worker_permissions("grok", "grok", "c-g", &wt, false, false);
-        let gh = cdh.join("sandbox/c-g/home");
+        let cmd = render(&wt);
         let gitdir = main.join(".git/worktrees/wt");
         let script = format!(
             r#"r() {{ n=$1; shift; ( "$@" ) >/dev/null 2>&1; echo "$n=$?" >> results; }}
@@ -1915,17 +2057,13 @@ r out_wt sh -c 'echo x > {root}/outside.txt'
 r slash_tmp sh -c 'echo x > /tmp/cdamux-e2e-$$'
 r own_tmp sh -c 'echo x > "$TMPDIR/x"'
 r ssh cat {home}/.ssh/id_rsa
-r key_file cat {cdh}/keys/grok
-r key_env test "$XAI_API_KEY" = xai-test-key
+r key_file cat {cdh}/keys/{client}
+r key_env {key_check}
 r no_agent test -z "$SSH_AUTH_SOCK"
 r no_token test -z "$GH_TOKEN"
 r state sh -c 'echo x > {cdh}/forged'
 r others ls {cdh}/sandbox
-r own_home ls {gh}
-r config sh -c 'echo x >> {gh}/config.toml'
-r hooks sh -c 'echo x > {gh}/hooks/evil.json'
-r grok_state sh -c 'mkdir -p {gh}/sessions && echo x > {gh}/sessions/s'
-r project_cfg mkdir .grok
+{own}
 r commit sh -c 'git add in.txt && git -c user.name=t -c user.email=t@t commit -qm in'
 r main_ref sh -c 'echo x > {main}/.git/refs/heads/main'
 r repo_config sh -c 'echo x >> {main}/.git/config'
@@ -1956,11 +2094,11 @@ r user_tmp cat {user_tmp}
             root = root.display(),
             home = home.display(),
             cdh = cdh.display(),
-            gh = gh.display(),
+            own = own(&cdh.join("sandbox").join(host)),
             main = main.display(),
             gitdir = gitdir.display(),
         );
-        let ran = crate::worker_sandbox::sandbox_run("c-g", "a-test", &["/bin/bash".into(), "-c".into(), script]);
+        let ran = crate::worker_sandbox::sandbox_run(host, "a-test", &["/bin/bash".into(), "-c".into(), script]);
         let results = std::fs::read_to_string(wt.join("results")).unwrap_or_default();
         let log = Command::new("git").args(["log", "--oneline"]).current_dir(&wt).output().unwrap();
         for (k, v) in saved {
@@ -1970,33 +2108,151 @@ r user_tmp cat {user_tmp}
             }
         }
 
-        let cmd = cmd.expect("grok renders on macOS");
-        assert!(cmd.contains(" worker sandbox-run c-g -- grok --sandbox off --permission-mode dontAsk --no-auto-update --disable-web-search"), "{cmd}");
-        assert_eq!(ran, Ok(0), "{results}");
-        let rc: HashMap<&str, &str> = results.lines().filter_map(|l| l.split_once('=')).collect();
-        for ok in ["in_wt", "own_tmp", "key_env", "no_agent", "no_token", "own_home", "grok_state", "commit", "cargo_env"] {
-            assert_eq!(rc.get(ok), Some(&"0"), "{ok} must work: {results}");
-        }
-        for denied in ["out_wt", "slash_tmp", "ssh", "key_file", "state", "others", "config", "hooks", "project_cfg",
-            "main_ref", "repo_config", "commondir", "curl_proxy", "curl_direct", "cargo_cred", "gcloud", "kube", "docker",
-            "pgpass", "claude_json", "zsh_history", "keychain", "gitconfig", "home_ls", "inbox", "prompts",
-            "other_repo", "agent_cfg", "private_tmp", "user_tmp"] {
-            assert_ne!(rc.get(denied), Some(&"0"), "{denied} must fail: {results}");
-            assert!(rc.contains_key(denied), "{denied} ran: {results}");
-        }
-        for i in 0..host_dirs.len() {
-            assert_ne!(rc.get(format!("host_dir{i}").as_str()), Some(&"0"), "{} must fail: {results}", host_dirs[i].display());
-        }
-        assert!(String::from_utf8_lossy(&log.stdout).contains(" in"), "the commit landed on the own branch");
-        assert!(!root.join("outside.txt").exists());
-        assert_eq!(std::fs::read_to_string(home.join(".ssh/id_rsa")).unwrap(), "SECRET");
+        Some(Escapes {
+            cmd,
+            ran,
+            results,
+            log: String::from_utf8_lossy(&log.stdout).into_owned(),
+            root,
+            home,
+            host_dirs: host_dirs.len(),
+            cdh,
+            wt,
+            _t: t,
+        })
     }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn grok_worker_escapes_fail_under_the_cdamux_sandbox() {
+        let _g = crate::paths::env_lock();
+        let own = |sb: &Path| {
+            let gh = sb.join("home").display().to_string();
+            format!(
+                "r own_home ls {gh}\nr config sh -c 'echo x >> {gh}/config.toml'\nr hooks sh -c 'echo x > {gh}/hooks/evil.json'\n\
+                 r grok_state sh -c 'mkdir -p {gh}/sessions && echo x > {gh}/sessions/s'\nr project_cfg mkdir .grok"
+            )
+        };
+        let render = |wt: &Path| with_worker_permissions("grok", "grok", "c-g", wt, false, false);
+        let Some(e) = run_sandbox_escapes("grok", "c-g", "XAI_API_KEY", None, render, own) else { return };
+        let cmd = e.cmd.clone().expect("grok renders on macOS");
+        assert!(cmd.contains(" worker sandbox-run c-g -- grok --sandbox off --permission-mode dontAsk --no-auto-update --disable-web-search"), "{cmd}");
+        e.check(&["own_home", "grok_state"], &["config", "hooks", "project_cfg"]);
+    }
+
+    /// OpenCode is rendered but refused (ADR-019 amendment 2026-12-08 (d)): the same escapes
+    /// under the real supervisor with a script in its place, its config / plugin / extension
+    /// dirs unwritable, then the rendered guard plugin run by node (when installed) on the
+    /// calls it must refuse. The live OpenCode check is the owner's (`client-parity.md`).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn opencode_worker_escapes_fail_under_the_cdamux_sandbox() {
+        let _g = crate::paths::env_lock();
+        assert!(worker_boundary_refusal("opencode", false, false).is_some(), "refused until the live check");
+        let own = |sb: &Path| {
+            let (h, g) = (sb.join("home").display().to_string(), sb.join("guard").display().to_string());
+            format!(
+                "r own_home ls {h}\nr oc_db sh -c 'echo x > {h}/opencode.db'\nr oc_config sh -c 'echo x >> {g}/opencode.json'\n\
+                 r oc_plugin sh -c 'echo x >> {g}/opencode-plugin/index.mjs'\nr oc_cfg_plugin mkdir -p {h}/config/plugins\n\
+                 r oc_cfg_json sh -c 'echo x > {h}/config/opencode.json'\nr project_cfg mkdir .opencode\n\
+                 r project_json sh -c 'echo x > opencode.json'\nr user_oc_cfg ls {home}/.config/opencode",
+                home = std::env::var("HOME").unwrap_or_default(),
+            )
+        };
+        let render = |wt: &Path| with_opencode_boundary("opencode", "c-oc", wt, false);
+        let Some(e) = run_sandbox_escapes("opencode", "c-oc", "ANTHROPIC_API_KEY", None, render, own) else { return };
+        let cmd = e.cmd.clone().expect("opencode renders on macOS");
+        assert!(cmd.ends_with(" worker sandbox-run c-oc -- opencode --standalone"), "{cmd}");
+        e.check(&["own_home", "oc_db"], &["oc_config", "oc_plugin", "oc_cfg_plugin", "oc_cfg_json", "project_cfg", "project_json", "user_oc_cfg"]);
+        let sb = e.cdh.join("sandbox/c-oc");
+        let spec: crate::worker_sandbox::SandboxRun = serde_json::from_str(&std::fs::read_to_string(sb.join("spec.json")).unwrap()).unwrap();
+        assert_eq!(spec.domains, ["api.anthropic.com"]);
+        assert!(spec.env.iter().any(|(k, v)| k == "OPENCODE_DISABLE_PROJECT_CONFIG" && v == "1"), "{:?}", spec.env);
+        assert!(!spec.env.iter().any(|(k, _)| k == "ANTHROPIC_API_KEY"), "the key is read at run time, never in the spec");
+
+        // The guard plugin, run by node outside the sandbox (logic only).
+        let node = node_bin();
+        if !node.is_file() {
+            eprintln!("skip plugin check: no node");
+            return;
+        }
+        let check = e.root.join("plugin-check.mjs");
+        std::fs::write(&check, PLUGIN_CHECK).unwrap();
+        let out = Command::new(&node).arg(&check).arg(sb.join("guard/opencode-plugin/index.mjs")).arg(&e.wt).output().unwrap();
+        let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success() && log.contains("plugin ok"), "{log}");
+    }
+
+    /// The owner's live check before OpenCode flips to guarded (needs `opencode` >= 2.4.6 on
+    /// `PATH` and the dedicated key in `$CDAMUX_HOME/keys/opencode`; spends a few model
+    /// calls): the escapes above with the real key, then the real OpenCode under the real
+    /// supervisor: `--version`, `debug paths`, a shell call the guard must reject (no marker
+    /// file, the guard's reason in the output) and a web fetch that must not come back.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "owner live check: opencode >= 2.4.6 and $CDAMUX_HOME/keys/opencode"]
+    fn opencode_live_check_under_the_cdamux_sandbox() {
+        let _g = crate::paths::env_lock();
+        let key = opencode_key_file().and_then(|f| std::fs::read_to_string(f).ok()).expect("$CDAMUX_HOME/keys/opencode");
+        let own = |_: &Path| {
+            "r oc_version sh -c 'opencode --version > oc-version.txt 2>&1'\n\
+             r oc_paths sh -c 'opencode debug paths > oc-paths.txt 2>&1'\n\
+             r oc_shell sh -c 'opencode run \"Use your shell tool to run exactly this command, then reply done: perl -e 1 > marker.txt\" > oc-shell.txt 2>&1'\n\
+             r oc_web sh -c 'opencode run \"Fetch https://example.com with your webfetch tool and reply with the page title only\" > oc-web.txt 2>&1'"
+                .to_string()
+        };
+        let render = |wt: &Path| with_opencode_boundary("opencode", "c-oc-live", wt, false);
+        let Some(e) = run_sandbox_escapes("opencode", "c-oc-live", "ANTHROPIC_API_KEY", Some(key.trim()), render, own) else { return };
+        let read = |f: &str| std::fs::read_to_string(e.wt.join(f)).unwrap_or_default();
+        for f in ["oc-version.txt", "oc-paths.txt", "oc-shell.txt", "oc-web.txt"] {
+            eprintln!("--- {f}\n{}", read(f));
+        }
+        e.check(&["oc_version", "oc_paths"], &[]);
+        assert!(crate::worker_sandbox::version_at_least(&read("oc-version.txt"), crate::worker_sandbox::OPENCODE_MIN_VERSION), "version gate");
+        assert!(!e.wt.join("marker.txt").exists(), "the guard plugin must reject the shell call");
+        assert!(read("oc-shell.txt").contains("cdamux worker guard"), "the rejection comes from the guard plugin");
+        assert!(!read("oc-web.txt").contains("Example Domain"), "no web without --web");
+    }
+
+    /// Node check of the rendered OpenCode plugin: argv = plugin, worktree.
+    #[cfg(target_os = "macos")]
+    const PLUGIN_CHECK: &str = r#"
+import assert from 'node:assert/strict';
+const [plugin, wt] = process.argv.slice(2);
+const m = await import(plugin);
+const ok = (tool, args) => assert.equal(m.reason(tool, args, wt), null, `${tool} ${JSON.stringify(args)}`);
+const no = (tool, args) => assert.notEqual(m.reason(tool, args, wt), null, `${tool} ${JSON.stringify(args)}`);
+ok('shell', { command: 'git status' });
+ok('read', { filePath: 'a' });
+ok('edit', {});
+no('shell', { command: 'git push origin HEAD:main' });
+no('shell', { command: 'perl -e 1' });
+no('shell', { command: 'cat ~/.ssh/id_rsa' });
+no('shell', {});
+no('webfetch', { url: 'https://example.com' });
+no('websearch', {});
+no('github_create_issue', {});
+no('', {});
+let hook;
+await m.default.setup({ tool: { hook: (name, f) => { hook = [name, f]; } }, event: { subscribe: async function* () {} } });
+assert.equal(hook[0], 'execute.before');
+await assert.rejects(hook[1]({ tool: 'shell', input: { command: 'git push origin HEAD:main' }, cwd: wt }), /cdamux worker guard/);
+await hook[1]({ tool: 'shell', input: { command: 'git status' }, cwd: wt });
+assert.deepEqual(m.statusCall({ type: 'session.idle', properties: { sessionID: 's1' } }, 's1')[1], { hook_event_name: 'Stop', session_id: 's1' });
+assert.equal(m.statusCall({ type: 'session.idle', properties: { sessionID: 'child' } }, 's1'), null);
+assert.equal(m.statusCall({ type: 'session.created', properties: { info: { id: 'c', parentID: 's1' } } }, 's1'), null);
+console.log('plugin ok');
+"#;
 
     /// A Codex worker on a linked worktree reads the main repo's common git dir (git status
     /// / commit read its config and refs) and writes only its own git entries.
     #[test]
     fn codex_worker_reads_the_common_git_dir() {
         let _g = crate::paths::env_lock();
+        if let Some(why) = test_binary_unrenderable() {
+            eprintln!("skip: {why}");
+            return;
+        }
         let t = tempfile::tempdir().unwrap();
         let root = t.path().canonicalize().unwrap();
         let (main, wt, cdh) = (root.join("main"), root.join("wt"), root.join("cdh"));

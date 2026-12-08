@@ -804,6 +804,24 @@ bug 1415159 (nested Seatbelt fails); forum.cursor.com staff posts on the legacy 
      `RUSTUP_TOOLCHAIN`, `SSL_CERT_FILE`, `CDAMUX_AGENT_ID`) instead of a name filter
      (`DATABASE_URL` passed). The end-to-end test skips when the test binary sits in a temp
      dir (a `CARGO_TARGET_DIR` under `/tmp`): the render refuses that binary by design.
+- **Second review of #506 (BLOCK on (f): reads stayed open outside `$HOME` /
+  `$CDAMUX_HOME`: `/cda/.claude`, gh config, `/cda/dev/*`, `/private/tmp`, `$TMPDIR` …),
+  folded in, grok and Codex alike:** reads are closed by default. Readable: the system roots
+  `SYSTEM_READ` (`/System`, `/usr`, `/bin`, `/sbin`, `/Library/{Apple,Frameworks,Preferences,
+  Developer/CommandLineTools}`, `/private/etc`, `/private/var/db/{timezone,dyld}`,
+  `/private/var/select`, `/opt/homebrew`, `/nix`, `/dev/{random,urandom}` …), the active
+  developer dir (`DEVELOPER_DIR` or `xcode-select -p`, as its `.app`: the linker of every
+  macOS build), the `TOOLCHAIN_READ` dirs (now with `~/.cache/node/corepack`), the install
+  root of each `BUILD_TOOLS` binary on `PATH` (cargo, rustc, node, pnpm, corepack, git, mise …;
+  links resolved; a root that would be `/`, `$HOME` or `$CDAMUX_HOME` shrinks to the binary's
+  dir), the worktree, its git dirs, the worker's own dirs; every path canonical. Metadata
+  (`stat`) stays readable everywhere so paths resolve. Codex: `":root" = "deny"`,
+  `":minimal" = "read"` plus the same read entries. Tests: a real cargo build (link included),
+  node and `pnpm install --offline` with the host's toolchains under the closed profile;
+  another repo, an agent config dir, `/private/tmp`, `$TMPDIR` and the host's real
+  `CLAUDE_CONFIG_DIR` / `GH_CONFIG_DIR` denied in the end-to-end run. `--ref` TOCTOU: the
+  broker copies each `--ref` (no-follow descriptor chain, ≤ 4 MiB) into its own
+  `refs/` dir, unreadable and unwritable in the sandbox, and passes the copy.
 - **Residual / not verified**: not run with a real `grok` (not installed here; nix-beam
   ships 2.0.15): the profile may lack a mach service Grok needs (it fails closed), Grok's
   TUI honouring `dontAsk` and `failClosed` is documented but untested; a client that

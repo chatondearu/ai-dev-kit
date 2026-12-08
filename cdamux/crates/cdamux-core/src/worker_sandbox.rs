@@ -47,20 +47,79 @@ pub struct SandboxRun {
     pub readable: Vec<PathBuf>,
 }
 
-/// Toolchain dirs under `$HOME` a build reads (read-only; `$HOME` itself is unreadable):
-/// Rust, mise, nix, fnm node, `~/.local/bin`. Anything else under `$HOME` stays closed.
-pub const TOOLCHAIN_READ: [&str; 11] = [
+/// Toolchain dirs under `$HOME` a build reads (read-only; nothing else of `$HOME` is
+/// readable): Rust, mise, nix, fnm node, corepack's package-manager cache, `~/.local/bin`.
+pub const TOOLCHAIN_READ: [&str; 12] = [
     ".cargo", ".rustup", ".local/share/mise", ".local/state/mise", ".config/mise", ".cache/mise",
     ".nix-profile", ".local/state/nix", ".local/share/fnm", ".local/state/fnm_multishells", ".local/bin",
+    ".cache/node/corepack",
 ];
 
 /// Secrets that may sit inside a [`TOOLCHAIN_READ`] dir: denied after every allow.
 pub const TOOLCHAIN_SECRETS: [&str; 2] = [".cargo/credentials.toml", ".cargo/credentials"];
 
-/// The toolchain dirs of `home` that exist, plus `extra` paths (their dirs) when they lie
-/// under `home` or `$CDAMUX_HOME` (both unreadable).
+/// Build tools whose install roots (found on `PATH`, links resolved) become readable.
+pub const BUILD_TOOLS: [&str; 16] = [
+    "cargo", "rustc", "rustup", "node", "npm", "npx", "pnpm", "corepack", "yarn", "git", "mise", "make", "just",
+    "python3", "bash", "sh",
+];
+
+/// The install root of each [`BUILD_TOOLS`] binary on `path` (the `PATH` value): the dir of
+/// the binary as found and as resolved, and the prefix above a resolved `bin/`. A root that
+/// would be `/`, `$HOME`, an ancestor of it or `$CDAMUX_HOME` shrinks to the binary's dir.
+pub fn tool_roots(path: &std::ffi::OsStr, home: Option<&Path>) -> Vec<PathBuf> {
+    let cdh = crate::paths::cdamux_home().map(|p| crate::sandbox_profile::canonical(&p));
+    let home = home.map(crate::sandbox_profile::canonical);
+    let too_wide = |r: &Path| {
+        r.parent().is_none() || home.as_ref().is_some_and(|h| h.starts_with(r)) || cdh.as_ref().is_some_and(|c| c == r)
+    };
+    let mut out = Vec::new();
+    for dir in std::env::split_paths(path).filter(|d| d.is_absolute()) {
+        for tool in BUILD_TOOLS {
+            let found = dir.join(tool);
+            let Ok(real) = found.canonicalize() else { continue };
+            let bin = real.parent().map(Path::to_path_buf);
+            let prefix = bin.as_ref().filter(|b| b.file_name().is_some_and(|n| n == "bin")).and_then(|b| b.parent().map(Path::to_path_buf));
+            let link_dir = found.parent().map(crate::sandbox_profile::canonical);
+            for r in [prefix.or(bin.clone()), bin, link_dir].into_iter().flatten() {
+                if !too_wide(&r) && !out.contains(&r) {
+                    out.push(r);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The active Apple developer dir (`DEVELOPER_DIR`, else `xcode-select -p`), as its `.app`
+/// bundle when it is one: the linker and `xcrun` of every macOS build live there, and the
+/// bundle name varies (`Xcode-26.5.0.app`).
+pub fn developer_root() -> Option<PathBuf> {
+    let dir = std::env::var_os("DEVELOPER_DIR").map(PathBuf::from).or_else(|| {
+        let out = Command::new("/usr/bin/xcode-select").arg("-p").output().ok()?;
+        out.status.success().then(|| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
+    })?;
+    let app = dir.ancestors().find(|a| a.extension().is_some_and(|e| e == "app")).map(Path::to_path_buf);
+    Some(app.unwrap_or(dir))
+}
+
+/// What a sandboxed worker reads beyond the system roots: the toolchain dirs of `home`
+/// that exist, the build tools' install roots on the caller's `PATH`, the active developer
+/// dir, and `extra` (the worktree's git dirs, the node / cdamux installs, the kit); all
+/// canonical.
 pub fn readable_exceptions(home: &Path, extra: &[PathBuf]) -> Vec<PathBuf> {
-    TOOLCHAIN_READ.iter().map(|d| home.join(d)).filter(|p| p.exists()).chain(extra.iter().cloned()).collect()
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut out: Vec<PathBuf> = TOOLCHAIN_READ
+        .iter()
+        .map(|d| home.join(d))
+        .filter(|p| p.exists())
+        .chain(tool_roots(&path, Some(home)))
+        .chain(developer_root())
+        .chain(extra.iter().cloned())
+        .map(|p| crate::sandbox_profile::canonical(&p))
+        .collect();
+    out.dedup();
+    out
 }
 
 /// `$CDAMUX_HOME/sandbox/<host>`.
@@ -83,29 +142,23 @@ pub const SANDBOX_SECRET_PATHS: [&str; 12] = [
 ];
 
 /// The Seatbelt spec of a run: `dir` = the worker's sandbox dir, `port` the proxy, `tty` the
-/// pane's terminal. `$HOME` and `$CDAMUX_HOME` (other agents' inboxes, prompts, records,
-/// sandboxes, keys) are unreadable as a whole; `run.readable` and the worker's own dirs are
-/// the exceptions; the secret paths, the key file and the SSH agent socket are denied even
-/// inside an exception.
+/// pane's terminal. Reads are closed but for the system roots, the worker's own dirs, the
+/// worktree and `run.readable` (toolchains, git dirs, installs); the secret paths, the key
+/// file and the SSH agent socket are denied even inside those.
 pub fn sandbox_spec(run: &SandboxRun, dir: &Path, port: u16, tty: Option<PathBuf>) -> SandboxSpec {
     let home_dir = std::env::var_os("HOME").map(PathBuf::from);
-    let mut unreadable: Vec<PathBuf> = home_dir.iter().cloned().chain(crate::paths::cdamux_home()).collect();
     let mut denied: Vec<PathBuf> = home_dir
         .iter()
         .flat_map(|h| SANDBOX_SECRET_PATHS.iter().chain(&TOOLCHAIN_SECRETS).map(|s| h.join(s)))
         .chain(run.key_file.clone())
         .collect();
-    if let Some(sock) = std::env::var_os("SSH_AUTH_SOCK").map(PathBuf::from).filter(|p| p.is_absolute()) {
-        unreadable.extend(sock.parent().map(Path::to_path_buf));
-        denied.push(sock);
-    }
+    denied.extend(std::env::var_os("SSH_AUTH_SOCK").map(PathBuf::from).filter(|p| p.is_absolute()));
     let (git_dirs, git_files): (Vec<PathBuf>, Vec<PathBuf>) = run.git_write.iter().cloned().partition(|p| p.is_dir());
     let own = ["home", "tmp", "guard", "run"].map(|d| dir.join(d));
     SandboxSpec {
         writable: [run.worktree.clone(), dir.join("home"), dir.join("tmp")].into_iter().chain(git_dirs).collect(),
         writable_files: git_files,
         read_only: run.read_only.iter().chain(&run.git_read_only).cloned().collect(),
-        unreadable,
         readable: own.into_iter().chain([run.worktree.clone()]).chain(run.readable.iter().cloned()).collect(),
         denied,
         sockets: vec![dir.join("run/b.sock")],
@@ -189,6 +242,7 @@ pub fn sandbox_run(host: &str, agent_id: &str, argv: &[String]) -> Result<i32, S
             hooks_dir: run.hooks_dir.clone(),
             node: run.node.clone(),
             ref_dirs: vec![run.worktree.clone(), dir.join("tmp")],
+            refs_dir: dir.join("refs"),
         },
     )
     .map_err(|e| format!("broker: {e}"))?;
@@ -311,6 +365,66 @@ pub fn grok_env(home: &Path, web: bool) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The host's real toolchains (real `$HOME`, `PATH`) build under the worker profile with
+    /// reads closed by default: cargo (offline, a crate without deps), node, pnpm when
+    /// installed. Skipped where cargo is missing.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn builds_run_under_the_worker_profile() {
+        let _g = crate::paths::env_lock();
+        let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return };
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let on_path = |t: &str| std::env::split_paths(&path).any(|d| d.join(t).is_file());
+        if !on_path("cargo") {
+            eprintln!("skip: no cargo on PATH");
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        let (wt, tmp) = (t.path().join("wt"), t.path().join("tmp"));
+        std::fs::create_dir_all(wt.join("src")).unwrap();
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(wt.join("Cargo.toml"), "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"2021\"\n").unwrap();
+        std::fs::write(wt.join("src/main.rs"), "fn main() { println!(\"hi\"); }\n").unwrap();
+        std::fs::write(wt.join("package.json"), "{\"name\":\"hello\",\"version\":\"1.0.0\",\"private\":true}\n").unwrap();
+        let spec = SandboxSpec {
+            writable: vec![wt.clone(), tmp.clone()],
+            readable: [wt.clone(), tmp.clone()].into_iter().chain(readable_exceptions(&home, &[])).collect(),
+            denied: SANDBOX_SECRET_PATHS.iter().chain(&TOOLCHAIN_SECRETS).map(|s| home.join(s)).collect(),
+            ..Default::default()
+        };
+        let profile = seatbelt_profile(&spec).unwrap();
+        let pf = t.path().join("p.sb");
+        std::fs::write(&pf, profile).unwrap();
+        let run = |script: &str| {
+            let mut env: Vec<(String, String)> = std::env::vars().filter(|(k, _)| env_allowed(k)).collect();
+            env.extend([("TMPDIR".into(), tmp.to_string_lossy().into_owned()), ("GIT_CONFIG_GLOBAL".into(), "/dev/null".into())]);
+            let out = Command::new("/usr/bin/sandbox-exec")
+                .arg("-f")
+                .arg(&pf)
+                .args(["/bin/bash", "-c", script])
+                .env_clear()
+                .envs(env)
+                .current_dir(&wt)
+                .output()
+                .unwrap();
+            (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+        };
+        let (ok, log) = run("cargo build --offline -q && ./target/debug/hello");
+        assert!(ok && log.contains("hi"), "cargo build in the sandbox: {log}");
+        if on_path("node") {
+            let (ok, log) = run("node -e 'console.log(1+1)'");
+            assert!(ok && log.contains('2'), "node in the sandbox: {log}");
+        }
+        if on_path("pnpm") {
+            let (ok, log) = run("pnpm --version && pnpm install --offline");
+            assert!(ok, "pnpm in the sandbox: {log}");
+        }
+        eprintln!("built in the sandbox: cargo, node={}, pnpm={}", on_path("node"), on_path("pnpm"));
+        // And still nothing else of $HOME.
+        let (ok, _) = run(&format!("ls '{}'", home.display()));
+        assert!(!ok, "$HOME listing stays closed");
+    }
 
     #[test]
     fn only_allowed_env_names_pass() {

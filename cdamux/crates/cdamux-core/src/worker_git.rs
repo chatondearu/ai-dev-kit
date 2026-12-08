@@ -449,7 +449,14 @@ pub fn read_body(worktree: &Path, path: &Path) -> Result<Vec<u8>, String> {
     } else {
         std::env::current_dir().map_err(|e| e.to_string())?.join(path)
     };
-    let refuse = || format!("--body-file must be a regular file of the worktree: {}", path.display());
+    read_nofollow(worktree, &abs, BODY_MAX).map_err(|e| e.replace("{what}", "--body-file"))
+}
+
+/// [`read_body`]'s descriptor chain for absolute `abs` under `root`, at most `max` bytes.
+/// Errors name the file as `{what}` for the caller to fill.
+pub fn read_nofollow(root: &Path, abs: &Path, max: u64) -> Result<Vec<u8>, String> {
+    let (worktree, path) = (root, abs);
+    let refuse = || format!("{{what}} must be a regular file of the worktree: {}", path.display());
     let rel = abs.strip_prefix(worktree).map_err(|_| refuse())?;
     let comps: Vec<&std::ffi::OsStr> = rel
         .components()
@@ -470,8 +477,8 @@ pub fn read_body(worktree: &Path, path: &Path) -> Result<Vec<u8>, String> {
     if !meta.file_type().is_file() || std::os::unix::fs::MetadataExt::nlink(&meta) != 1 {
         return Err(format!("{} (not a regular file with one link)", refuse()));
     }
-    if meta.len() > BODY_MAX {
-        return Err(format!("--body-file is larger than {BODY_MAX} bytes"));
+    if meta.len() > max {
+        return Err(format!("{{what}} is larger than {max} bytes"));
     }
     let fd = OwnedFd::from(file);
     let real = fd_path(&fd).ok_or_else(refuse)?;
@@ -480,9 +487,9 @@ pub fn read_body(worktree: &Path, path: &Path) -> Result<Vec<u8>, String> {
         return Err(format!("{} (it resolves to {})", refuse(), real.display()));
     }
     let mut body = Vec::new();
-    fs::File::from(fd).take(BODY_MAX + 1).read_to_end(&mut body).map_err(|e| e.to_string())?;
-    if body.len() as u64 > BODY_MAX {
-        return Err(format!("--body-file is larger than {BODY_MAX} bytes"));
+    fs::File::from(fd).take(max + 1).read_to_end(&mut body).map_err(|e| e.to_string())?;
+    if body.len() as u64 > max {
+        return Err(format!("{{what}} is larger than {max} bytes"));
     }
     Ok(body)
 }

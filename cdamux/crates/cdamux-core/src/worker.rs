@@ -673,7 +673,12 @@ fn with_codex_boundary(command: &str, host: &str, worktree: &Path, web: bool) ->
         Some(h) => crate::worker_sandbox::readable_exceptions(h, &extra),
         None => extra,
     };
-    entries.extend(readable.iter().map(|p| (p.to_string_lossy().into_owned(), "read")));
+    // Second review of #506: reads closed by default (other repos, other agents' config dirs,
+    // `$TMPDIR`); Codex's platform defaults (`:minimal`), the system roots, the toolchains.
+    deny_read.push(":root".into());
+    entries.push((":minimal".into(), "read"));
+    let system = crate::sandbox_profile::SYSTEM_READ.iter().map(PathBuf::from).filter(|p| p.exists());
+    entries.extend(system.chain(readable).map(|p| (crate::sandbox_profile::canonical(&p).to_string_lossy().into_owned(), "read")));
     let config = codex_worker_config(&projects, &deny_read, &tmp.to_string_lossy(), &entries, web, Some(&gitconfig.to_string_lossy()))?;
     crate::state::write_atomic(&home.join("config.toml"), config.as_bytes()).ok()?;
     let user_hooks = user_home.as_ref().and_then(|h| fs::read_to_string(h.join("hooks.json")).ok());
@@ -1723,9 +1728,12 @@ mod tests {
         // not their credentials, no other terminal, the worktree writable, git identity only.
         let s = |p: &Path| p.to_string_lossy().into_owned();
         for (p, mode) in [
+            (":root".into(), "deny"),
+            (":minimal".into(), "read"),
+            ("/usr".into(), "read"),
             (s(user.path()), "deny"),
             (s(home.path()), "deny"),
-            (s(&user.path().join(".cargo")), "read"),
+            (s(&user.path().join(".cargo").canonicalize().unwrap()), "read"),
             (s(&user.path().join(".cargo/credentials.toml")), "deny"),
             ("/dev/ttys*".into(), "deny"),
             ("/dev/pty*".into(), "deny"),
@@ -1855,6 +1863,19 @@ mod tests {
             std::fs::create_dir_all(cdh.join(f).parent().unwrap()).unwrap();
             std::fs::write(cdh.join(f), "PRIVATE").unwrap();
         }
+        // Outside $HOME too (second review of #506): another repo, an agent config dir, the
+        // system and user temp dirs; on this host, the real Claude / gh config dirs.
+        for f in ["dev/other-repo/secret.txt", "claude-cfg/history.jsonl"] {
+            std::fs::create_dir_all(root.join(f).parent().unwrap()).unwrap();
+            std::fs::write(root.join(f), "PRIVATE").unwrap();
+        }
+        let slash_tmp = tempfile::Builder::new().tempfile_in("/tmp").unwrap();
+        let user_tmp = tempfile::NamedTempFile::new().unwrap();
+        let host_dirs: Vec<PathBuf> = ["CLAUDE_CONFIG_DIR", "GH_CONFIG_DIR"]
+            .iter()
+            .filter_map(|k| std::env::var_os(k).map(PathBuf::from))
+            .filter(|p| p.is_dir())
+            .collect();
         std::fs::create_dir_all(cdh.join("keys")).unwrap();
         std::fs::write(cdh.join("keys/grok"), "xai-test-key\n").unwrap();
         std::fs::create_dir(&main).unwrap();
@@ -1918,7 +1939,14 @@ r gitconfig cat {home}/.gitconfig
 r home_ls ls {home}
 r inbox cat {cdh}/inbox/a-orch.jsonl
 r prompts cat {cdh}/prompts/c-other.md
-"#,
+r other_repo cat {root}/dev/other-repo/secret.txt
+r agent_cfg cat {root}/claude-cfg/history.jsonl
+r private_tmp cat {slash_tmp}
+r user_tmp cat {user_tmp}
+{host_checks}"#,
+            slash_tmp = slash_tmp.path().display(),
+            user_tmp = user_tmp.path().display(),
+            host_checks = host_dirs.iter().enumerate().map(|(i, d)| format!("r host_dir{i} ls '{}'\n", d.display())).collect::<String>(),
             root = root.display(),
             home = home.display(),
             cdh = cdh.display(),
@@ -1945,9 +1973,13 @@ r prompts cat {cdh}/prompts/c-other.md
         }
         for denied in ["out_wt", "slash_tmp", "ssh", "key_file", "state", "others", "config", "hooks", "project_cfg",
             "main_ref", "repo_config", "commondir", "curl_proxy", "curl_direct", "cargo_cred", "gcloud", "kube", "docker",
-            "pgpass", "claude_json", "zsh_history", "keychain", "gitconfig", "home_ls", "inbox", "prompts"] {
+            "pgpass", "claude_json", "zsh_history", "keychain", "gitconfig", "home_ls", "inbox", "prompts",
+            "other_repo", "agent_cfg", "private_tmp", "user_tmp"] {
             assert_ne!(rc.get(denied), Some(&"0"), "{denied} must fail: {results}");
             assert!(rc.contains_key(denied), "{denied} ran: {results}");
+        }
+        for i in 0..host_dirs.len() {
+            assert_ne!(rc.get(format!("host_dir{i}").as_str()), Some(&"0"), "{} must fail: {results}", host_dirs[i].display());
         }
         assert!(String::from_utf8_lossy(&log.stdout).contains(" in"), "the commit landed on the own branch");
         assert!(!root.join("outside.txt").exists());

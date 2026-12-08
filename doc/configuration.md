@@ -200,11 +200,13 @@ profile|copy`, `darwin-rebuild`, `nixos-rebuild`), `mise ls-remote <tool>`, `mis
 log|diff|show|ls-tree|hash-object` (no `-w`). No web tool by default: `cdamux worker spawn
 --web` adds `WebSearch` and `WebFetch` for that Claude worker only (research workers;
 refused for other clients but Codex; ADR-019 amendment 2026-12-07). Claude workers get
-this boundary; Codex workers get the same allowlist and push guard through their own
-`CODEX_HOME` (`$CDAMUX_HOME/codex/<session>`, orch.sh `.orch/run/codex-<worktree>`: OS
-sandbox profile with workspace-only writes, secret dirs unreadable, no network or web
-search without `--web`, a fail-closed `PreToolUse` guard; amendment 2026-12-08). Any other
-client (or orch.sh with an `ORCH_AGENT` other than the `claude` / `codex` on PATH) is
+this boundary; Codex workers get the same allowlist through their own `CODEX_HOME`
+(`$CDAMUX_HOME/codex/<session>`: OS sandbox profile with workspace-only writes, secret
+dirs unreadable, no network or web search without `--web`, a fail-closed `PreToolUse`
+guard); their git never leaves the sandbox and they publish with `cdamux worker push`,
+`cdamux worker fetch` and `cdamux worker pr-create` (hardened git on the own branch;
+amendment 2026-12-08). Any other client (or orch.sh with an `ORCH_AGENT` other than the
+`claude` on PATH, Codex included) is
 refused unless `--unguarded`, `[agents.<id>] unguarded = true` or `ORCH_UNGUARDED=1`. An
 opted-in Cursor worker keeps a best-effort hook guard, not a boundary (amendment
 2026-12-07 (b)). Reads and reports typed as literal

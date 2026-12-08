@@ -57,9 +57,9 @@ Gaps: card `inbox-handover-non-claude`.
 | ------- | ------ | ------ | -------- | ----- | ----------- |
 | Worker spawn without opt-in (`worker.rs` `worker_boundary_refusal`) | guarded | **refused** | **refused** | **guarded (amendment 2026-12-08)** | **refused** |
 | Allowlist rendered per worker | yes `--permission-mode dontAsk --settings <host>.json` (`worker.rs` `with_worker_permissions`) | no | no | yes: own `CODEX_HOME` (`with_codex_boundary`): `-a never`, `PreToolUse` `worker-codex-guard.mjs` (Claude allow/deny rules, literal lines, `onFailure: "block"`) + sandbox profile `cdamux_worker` | no |
-| Push guard (own branch only) | yes `PreToolUse` guard in the rendered settings | opt-in only, **best effort, not a boundary**: `status.js` runs `worker-push-guard.mjs` on shell commands (args in `settings/<host>.guard.json`), `deny` + exit 2; also denies MCP, secret-dir reads; the worker can disarm it | no | yes: the same guard inside the Codex guard, before the exec policy; push leaves the sandbox only through a guarded `allow` rule | no |
-| Writes confined to the worktree | `Edit` rule only (Bash can write anywhere) | no | no | yes: OS sandbox (`:workspace`) + apply_patch paths checked by the guard | no |
-| Secret reads denied | `Read` denies (Bash not filtered) | best effort | no | yes: profile `filesystem` `deny` (Seatbelt) + guard word check on unsandboxed git / gh | no |
+| Push guard (own branch only) | yes `PreToolUse` guard in the rendered settings | opt-in only, **best effort, not a boundary**: `status.js` runs `worker-push-guard.mjs` on shell commands (args in `settings/<host>.guard.json`), `deny` + exit 2; also denies MCP, secret-dir reads; the worker can disarm it | no | yes: git / gh never leave the sandbox; `cdamux worker push|fetch|pr-create` (`worker_git.rs`) run a hardened git on `worker/<run>/<name>` only | no |
+| Writes confined to the worktree | `Edit` rule only (Bash can write anywhere) | no | no | yes: OS sandbox (`:workspace`, own temp dir, own gitdir / objects / branch ref) + apply_patch paths checked by the guard | no |
+| Secret reads denied | `Read` denies (Bash not filtered) | best effort | no | yes: profile `filesystem` `deny` (Seatbelt) + guard word check | no |
 | `--web` | yes adds `WebSearch` / `WebFetch` to `allow` | **refused**; opted-in worker without it: `preToolUse` denies tools named `*web*` (best effort) | **refused** | yes: `web_search = "live"` + sandbox network on (default: disabled, off) | **refused** |
 | `--unguarded` / `[agents.<id>] unguarded = true` | ignored (always guarded) | runs with `--trust` + the best-effort hook guard | runs bare | ignored (always guarded) | runs bare |
 | `--tier` / `--model` (`tiers.rs` :46) | yes `--model` (+ effort) | yes `--model` | yes `-m` (rows unverified) | yes `-m` (rows unverified) | yes effort only (unverified) |
@@ -67,15 +67,17 @@ Gaps: card `inbox-handover-non-claude`.
 
 ADR-019 amendment 2026-12-07 (b). The opt-in is on the agent record and the `spawn` item
 of the events journal (`unguarded: true`). orch.sh (`lib/agents.sh` `orch_agent_boundary`):
-only the `claude` and `codex` on PATH run (codex on `orch_codex_home`, amendment
-2026-12-08); any other CLI, custom `ORCH_AGENT` or other binary of those names needs
-`ORCH_UNGUARDED=1`. Codex limits (amendment 2026-12-08 residuals): not run live (Codex not
-installed on the build host); spawn / restore / orch.sh refuse `codex --version` below
-`codex-cli 0.173.0` (hook `onFailure`); permission profiles are Beta; keyring logins are
-not shared with the worker's `CODEX_HOME`; sandboxed tooling has no network or cache dirs
-outside the worktree without `--web`, and its temp dir is `<CODEX_HOME>.tmp`; git writes
-take the form `git -c core.hooksPath=/dev/null -c core.fsmonitor=false <sub> …` and run
-only from the worktree's own repo (no repo hooks); the TUI shows its restricted trust
+only the `claude` on PATH runs; any other CLI (Codex included: orch.sh workers have no
+cdamux worker record for the network helpers), custom `ORCH_AGENT` or other `claude`
+binary needs `ORCH_UNGUARDED=1`. Codex limits (amendment 2026-12-08 residuals): not run
+live (Codex not installed on the build host); spawn / restore refuse `codex --version`
+below `codex-cli 0.173.0` (hook `onFailure`); permission profiles are Beta; keyring logins
+are not shared with the worker's `CODEX_HOME`; sandboxed tooling has no network or cache
+dirs outside the worktree without `--web`, and its temp dir is `<CODEX_HOME>.tmp`; git
+runs only inside the sandbox (network: `cdamux worker push [--force-with-lease]`, `cdamux
+worker fetch`, `cdamux worker pr-create --title … --body-file …`; no `gh pr view|checks`);
+the helpers refuse a nested `.git`, a gitlink or a repo config key outside their
+allowlist; `--here` Codex workers cannot commit; the TUI shows its restricted trust
 screen, where Enter never saves trust. `status.js` answers Cursor pre-exec events with no output
 + exit 1 ("hook failed, action proceeds" in the docs) unless it denies: never `allow`.
 Why Cursor's hook guard is not a boundary: the worker can rewrite its agent record, the

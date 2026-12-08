@@ -593,7 +593,7 @@ function reason(cmd, cwd) {
 }
 
 // The Codex worker guard (worker-codex-guard.mjs) imports these with the same argv order.
-export { inRoot, literalCommands, literalSafe, ownRepo, reason };
+export { inRoot, literalCommands, literalSafe, reason };
 
 let main = false;
 try {

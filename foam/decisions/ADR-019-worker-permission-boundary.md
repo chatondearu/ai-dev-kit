@@ -397,7 +397,7 @@ Cursor got `--trust`, every other client ran bare, `[agents].default` was `curso
     no guard file: an opted-in orch.sh Cursor worker has none.
   - **codex**: refused. Hooks must be trusted per hash in `/hooks` before they run (a
     per-worker hook is skipped until then) and rules files are experimental; no
-    `[agents.codex]` slot in cdamux anyway.
+    `[agents.codex]` slot in cdamux anyway. Superseded by amendment 2026-12-08 (guarded).
   - **opencode**: refused. v1 (`permission`, `OPENCODE_PERMISSION`) and v2 (`permissions`
     list) differ; card `opencode-v2-plugin` first.
   - **antigravity**: refused. Permissions live in the global
@@ -419,6 +419,119 @@ Cursor got `--trust`, every other client ran bare, `[agents].default` was `curso
   worker (same agent id) is guarded too.
   `cursor-subagent.js` still answers `allow` on `subagentStart` (it starts a sub-agent,
   not a command; unchanged).
+
+## Amendment 2026-12-08 — Codex workers guarded
+
+Owner order 2026-12-08: real per-CLI guards, one PR per CLI, a CLI flips from refused to
+guarded only when all of (a) allowlist, (b) own-branch push guard, (c) writes confined to
+the worktree, (d) guard not disarmable by the worker, (e) web only with `--web`, (f) no
+secret reads hold. Codex first. Sources (read 2026-12-08; `developers.openai.com/codex`
+redirects to `learn.chatgpt.com/docs`): hooks `learn.chatgpt.com/docs/hooks`, rules
+`learn.chatgpt.com/docs/agent-configuration/rules`, permissions
+`learn.chatgpt.com/codex/permissions`, sandboxing / approvals
+`learn.chatgpt.com/docs/sandboxing`, `/docs/agent-approvals-security`, config
+`/docs/config-file/config-reference`, `/docs/config-file/config-advanced`, auth
+`/docs/auth`; source `github.com/openai/codex` (main): `core/src/tools/registry.rs`
+(`dispatch_any_with_state`: PreToolUse before the handler), `core/src/exec_policy.rs`,
+`hooks/src/events/pre_tool_use.rs` (`parse_completed`), `hooks/src/engine/discovery.rs`
+(`onFailure`, trust bypass), `protocol/src/hooks.rs` (`HookFailurePolicy`),
+`core/src/safety.rs` (`assess_patch_safety`), `sandboxing/src/seatbelt.rs`,
+`utils/cli/src/shared_options.rs` (`--dangerously-bypass-hook-trust`, rust-v0.131.0),
+`login/src/auth/storage.rs`, `tui/src/onboarding/directory_trust.rs`; release
+`rust-v0.131.0`, PR #62831 (`onFailure`, merged 2026-11-20).
+
+- **Mechanism.** Each Codex worker runs `env CODEX_HOME=<dir> codex … -a never
+  --dangerously-bypass-hook-trust` (orch.sh: `CODEX_HOME=<dir> codex exec
+  --dangerously-bypass-hook-trust -`; never `--sandbox`, which would replace the
+  profile), `<dir>` = `$CDAMUX_HOME/codex/<session>` (cdamux, 0700, sessions kept for
+  `codex resume`) or `$ORCH_REPO/.orch/run/codex-<worktree>` (orch.sh), rewritten at every
+  spawn / restore / run:
+  - `config.toml`: `approval_policy = "never"` (a rule or sandbox escalation that would
+    prompt is rejected), `default_permissions = "cdamux_worker"` with `[permissions.
+    cdamux_worker] extends = ":workspace"`, `filesystem` `deny` on `~/.ssh`, `~/.gnupg`,
+    `~/.aws`, `~/.config/gh`, `~/.codex`, the user's `$CODEX_HOME` and `<dir>` (absolute
+    paths), `network.enabled = <web>`, `web_search = "disabled"` (`"live"` with `--web`),
+    `[features] hooks = true`, the worktree and its main checkout `[projects.…]
+    trust_level = "untrusted"` (project `.codex/` config, rules and hooks never load),
+    `cli_auth_credentials_store = "file"`.
+  - `hooks.json`: `PreToolUse` with no matcher (every hooked tool) →
+    `node worker-codex-guard.mjs <own> <default> <worktree> <kit> <allowlist.json> || exit
+    2`, `onFailure: "block"`, then only the cdamux entries of the user's hooks file (status
+    feed); other user hooks are dropped (they would run untrusted under the bypass flag).
+  - `rules/cdamux-worker.rules` (`cdamux/config/worker-codex.rules`, kit copy identical):
+    `allow` (= outside the sandbox) only for `git add|commit|restore|rm|mv|fetch|rebase|
+    merge|push`, `gh pr|issue|repo|release|run|auth|search|api`, `cdamux msg` (git writes
+    the linked worktree's git dir, which the sandbox keeps read-only; push and gh need the
+    network); `forbidden` for plain force / mirror / delete pushes, `gh pr merge`, `sudo`,
+    `brew`, `nix-env`, `darwin-rebuild`, `nixos-rebuild`.
+  - `auth.json`: a link to the user's file login, if any (a keyring login is keyed by
+    `CODEX_HOME` and cannot be shared: the worker then asks to log in).
+  - `<allowlist.json>` is the Claude worker settings rendered for that worktree (one
+    template, point 3).
+- **`worker-codex-guard.mjs`** (identical in `cdamux/config/` and the kit templates; it
+  imports `worker-push-guard.mjs`, whose main block now runs only when it is the script):
+  - Bash: the push guard first (same rules, same argv); then the line must be literal
+    words (the 2026-12-01 grammar: no `$`, redirect, heredoc), and every simple command
+    must match a `Bash(…)` allow rule of the template and no deny rule, or be one of the
+    built-in readers (`literalSafe`); a word naming `~/.ssh`, `~/.gnupg`, `~/.aws`,
+    `~/.config/gh`, `~/.codex`, `$CODEX_HOME` (symlinks resolved) or any `.codex` dir is
+    refused (`git mv x .codex/rules/…` would plant project rules, git runs unsandboxed).
+    Since git leaves the sandbox, options that run a program are refused too (self-review
+    of this change: `git fetch --upload-pack=<cmd>` ran any command unsandboxed):
+    `--upload-pack`, `--receive-pack`, `--exec` and every unique abbreviation, `git rebase
+    -x|-i|--interactive`, and `git fetch` from anything but `origin` (another local repo
+    pushed out on the own branch).
+  - Environment (`CODEX_WORKER_ENV`, on the launch command and in `[shell_environment_
+    policy.set]`): `GIT_EDITOR`, `GIT_SEQUENCE_EDITOR`, `GH_EDITOR`, `EDITOR`, `VISUAL` =
+    `false`, `GIT_PAGER`, `GH_PAGER`, `PAGER` = `cat`, `GIT_TERMINAL_PROMPT=0`,
+    `GH_PROMPT_DISABLED=1`: an editor or pager opened by an unsandboxed git / gh (vim,
+    less) could otherwise be driven through `write_stdin` into a shell escape. The guard
+    refuses `VAR=` prefixes and `export`, so the worker cannot reset them.
+  - apply_patch / Edit / Write: every `Add|Update|Delete File` / `Move to` path resolves
+    (symlinks included) inside the worktree, or matches another `Edit(/…)` rule of the
+    allowlist (the orch.sh reviewer's verdict file); no `..`, no `.codex`.
+  - Any other tool (MCP `mcp__*`, unknown): refused. Exit 2 + stderr = blocked.
+- **(a)–(f):**
+  - (a) the guard is the allowlist (Claude's rules), and it runs before the exec policy
+    for every `exec_command` call (registry dispatch order), so also before the `allow`
+    rules that leave the sandbox. Fail closed: a crash, timeout or bad output blocks
+    (`onFailure: "block"`; the `|| exit 2` blocks a missing node on older releases).
+  - (b) the push guard, unchanged, plus `forbidden` rules; push itself only works
+    outside the sandbox (no network inside), i.e. through the guarded `allow` rule.
+  - (c) OS sandbox (Seatbelt / bubblewrap): writes only in the workspace roots (cwd and
+    temp dirs; `.git`, `.codex`, `.agents` read-only inside them); apply_patch outside the
+    writable roots is rejected under `never` (`assess_patch_safety`) and by the guard.
+  - (d) the guard, its allowlist, `CODEX_HOME` and the agent record are outside every
+    writable root; the commands that run unsandboxed are git / gh / `cdamux msg` in the
+    guard's forms; project config is untrusted; trust is not persisted to disk by the
+    worker (`/permissions` and `/hooks` are human-typed).
+  - (e) `web_search = "disabled"` (the hosted tool is not registered) and sandbox network
+    off unless `--web`; `curl` / `wget` are off the allowlist either way.
+  - (f) `deny` read in the profile (enforced by Seatbelt for sandboxed commands) plus the
+    guard's word check for the unsandboxed git / gh lines.
+- **Residual** (accepted, same class as the Claude ones in point 3 and the amendments):
+  - `write_stdin` into an already running process has no hook; that process is sandboxed
+    (no interpreter or shell is allowed bare: `bash`, `node`, `python` need a worktree
+    file or are off the list).
+  - Unsandboxed `git commit|merge|rebase` run the repo's git hooks: a repo that sets
+    `core.hooksPath` to a tracked dir (husky) runs worker-edited hook code outside the
+    sandbox. Claude workers have no sandbox at all, so this is parity, not a regression.
+  - Repo tooling runs sandboxed without network: `cargo` / `npm` that must download, or
+    write a cache outside the worktree (`~/.cargo`, `~/.npm`), fail unless `--web` (network)
+    and the cache is already there. Writable cache roots are a follow-up, not part of (c).
+  - The TUI still shows the directory-trust screen for the untrusted repo: answer it
+    without trusting (a trusted repo would load its `.codex/` layers). Restore re-renders
+    `untrusted`.
+  - Not run live: Codex is not installed on the build host. Verified from the docs and
+    source above and by unit tests (rendering, guard verdicts); `onFailure` needs a release
+    after 2026-11-20 and permission profiles are Beta. An older Codex that rejects a key
+    or flag fails to start (closed).
+- **Spawn / restore / orch.sh.** `worker_boundary_refusal` treats `claude` and `codex`
+  as guarded (`GUARDED_CLIENTS`); `--web` is accepted for both; `unguarded` is never set
+  for them. `[agents.codex]` exists (resume `codex resume {id}`; Settings, doctor).
+  orch.sh trusts `codex` like `claude`: only the `codex` on PATH, and only when the home
+  renders (`orch_codex_home`), else it refuses.
+- Cursor, opencode and Antigravity stay refused until their own amendment.
 
 ## Alternatives considered
 
@@ -457,7 +570,8 @@ Cursor got `--trust`, every other client ran bare, `[agents].default` was `curso
   `orch_render_settings`, `_orch_agent_exec`), `lib/graph.sh`
   (`orch_integrator_agent_run`), `cdamux-core/src/worker.rs`
   (`worker_settings_json`, `with_worker_permissions`), `restore.rs`,
-  `cdamux/config/worker-push-guard.mjs`,
+  `cdamux/config/worker-push-guard.mjs`, `worker-codex-guard.mjs`, `worker-codex.rules`
+  (`worker.rs` `with_codex_boundary`, `agents.sh` `orch_codex_home`),
   `tailnet_api.rs` (`resolve_tailnet_token`, `send_gate`), `paths.rs`
   (`create_private_dir`)
 - Tests: `tests/test_agents.sh`, `tests/test_integrator_worktree.sh`,

@@ -89,6 +89,7 @@ pub fn resume_command(agents: &AgentsConfig, agent: &str, id: &str) -> Option<St
                 "cursor" => format!("{cmd} --resume={{id}}"),
                 "opencode" => format!("{cmd} --session {{id}}"),
                 "antigravity" => format!("{cmd} --conversation {{id}}"),
+                "codex" => format!("{cmd} resume {{id}}"),
                 _ => return None,
             }
         }
@@ -208,7 +209,7 @@ fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<St
         return Ok(if cursor { format!("{cmd} --trust") } else { cmd });
     }
     let client = normalize_client_name(&rec.agent);
-    let unguarded = client != "claude"
+    let unguarded = !crate::worker::GUARDED_CLIENTS.contains(&client)
         && (flag("unguarded") || agent_entry(agents, client).is_some_and(|e| e.unguarded));
     if let Some(why) = crate::worker::worker_boundary_refusal(client, web, unguarded) {
         return Err(RestoreError::Boundary(why));
@@ -724,6 +725,7 @@ mod tests {
             claude: entry("/opt/bin/claude --model opus", None),
             pi: entry("pi", None),
             antigravity: entry("agy", None),
+            codex: entry("codex", None),
         }
     }
 

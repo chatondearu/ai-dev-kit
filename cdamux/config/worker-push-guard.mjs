@@ -26,6 +26,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const [own = '', dflt = '', worktree = '', kit = ''] = process.argv.slice(2);
 let root = '';
@@ -591,16 +592,27 @@ function reason(cmd, cwd) {
   return null;
 }
 
-let input;
+// The Codex worker guard (worker-codex-guard.mjs) imports these with the same argv order.
+export { inRoot, literalCommands, literalSafe, reason };
+
+let main = false;
 try {
-  input = JSON.parse(readFileSync(0, 'utf8'));
+  main = realpathSync(process.argv[1] ?? '') === realpathSync(fileURLToPath(import.meta.url));
 } catch {
-  process.exit(0); // no hook payload: nothing to judge
+  main = false;
 }
-const cmd = input?.tool_name === 'Bash' ? String(input?.tool_input?.command ?? '') : '';
-const r = cmd && reason(cmd, String(input?.cwd || process.cwd()));
-if (r) {
-  process.stderr.write(`worker push guard: ${r} (ADR-019). A denied command is an escalation `
-    + 'to the maintainer through the orchestrator; never work around it.\n');
-  process.exit(2);
+if (main) {
+  let input;
+  try {
+    input = JSON.parse(readFileSync(0, 'utf8'));
+  } catch {
+    process.exit(0); // no hook payload: nothing to judge
+  }
+  const cmd = input?.tool_name === 'Bash' ? String(input?.tool_input?.command ?? '') : '';
+  const r = cmd && reason(cmd, String(input?.cwd || process.cwd()));
+  if (r) {
+    process.stderr.write(`worker push guard: ${r} (ADR-019). A denied command is an escalation `
+      + 'to the maintainer through the orchestrator; never work around it.\n');
+    process.exit(2);
+  }
 }

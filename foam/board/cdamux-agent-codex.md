@@ -1,9 +1,8 @@
 ---
 title: "feat(cdamux): codex as a spawnable agent ([agents.codex])"
-status: backlog
+status: in-review
 priority: P2
-updated: 2026-12-07
-blocked_by: [worker-boundary-non-claude]
+updated: 2026-12-08
 ---
 
 ## Goal
@@ -23,6 +22,7 @@ codex like the other product clients.
 
 ## Acceptance
 
-- [ ] `[agents.codex]` parses; picker, Settings and doctor list it
-- [ ] Restore resumes a recorded codex conversation
-- [ ] Workers on codex get the boundary chosen in `worker-boundary-non-claude`
+- [x] `[agents.codex]` parses; picker, Settings and doctor list it (snapshots updated)
+- [x] Restore resumes a recorded codex conversation (`codex resume {id}`; not run live)
+- [x] Workers on codex get the boundary chosen in `worker-boundary-non-claude`: ADR-019
+  amendment 2026-12-08 (own `CODEX_HOME`, guarded)

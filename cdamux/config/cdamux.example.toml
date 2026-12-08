@@ -51,7 +51,7 @@ default = "claude"
 # New session modal and the `cdamux spawn` picker; `--agent` and restore still use it
 # (ADR-022). `default` must name an enabled agent.
 # `unguarded = true` (optional, per agent) lets `worker spawn` / restore run workers of a
-# client cdamux has no ADR-019 boundary for (every client but claude), like
+# client cdamux has no ADR-019 boundary for (all but claude and codex), like
 # `worker spawn --unguarded`. Default: such workers are refused.
 
 [agents.cursor]
@@ -69,6 +69,11 @@ command = "pi"
 
 [agents.antigravity]
 command = "agy"
+
+# Codex workers run on their own CODEX_HOME under $CDAMUX_HOME/codex/<session> (ADR-019
+# amendment 2026-12-08); a keyring login is not shared with it (file login is linked).
+[agents.codex]
+command = "codex"
 
 [ui]
 # dashboard = full TUI (future)

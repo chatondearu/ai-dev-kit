@@ -1,0 +1,11 @@
+# Exec-policy rules of a cdamux / orch.sh Codex worker (ADR-019 amendment 2026-12-08).
+# `allow` runs a command outside the sandbox: git writes the linked worktree's git dir (the
+# sandbox keeps it read-only), push and gh need the network. The PreToolUse guard
+# (worker-codex-guard.mjs) judges every one of them first. `forbidden` repeats the plainest
+# denies as a second layer.
+prefix_rule(pattern = ["git", ["add", "commit", "restore", "rm", "mv", "fetch", "rebase", "merge", "push"]], decision = "allow")
+prefix_rule(pattern = ["gh", ["pr", "issue", "repo", "release", "run", "auth", "search", "api"]], decision = "allow")
+prefix_rule(pattern = ["cdamux", "msg"], decision = "allow")
+prefix_rule(pattern = ["git", "push", ["-f", "--force", "--mirror", "--all", "--delete", "-d"]], decision = "forbidden")
+prefix_rule(pattern = ["gh", "pr", "merge"], decision = "forbidden")
+prefix_rule(pattern = [["sudo", "brew", "nix-env", "darwin-rebuild", "nixos-rebuild"]], decision = "forbidden")

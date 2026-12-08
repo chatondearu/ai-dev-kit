@@ -476,6 +476,46 @@ worker c-w1
 [ "$(CHAIN="sh claude zsh claude fish" PANE_PID=90000005 verdict "$(shell 'sudo ls')" | cut -c1)" = 2 ] \
   || fail "a nested CLI of a worker is guarded too"
 grep -q '"worker_guard_deny"' "$tmp/state/cdamux/logs/hooks.log" || fail "a deny must reach the hook log"
+
+# ADR-019 amendment 2026-12-08, Codex worker guard (PreToolUse, onFailure block): the push
+# guard, then the Claude worker allowlist on literal lines, apply_patch inside the worktree,
+# secret dirs and .codex refused, every other tool refused. Exit 2 = blocked.
+CG="$PWD/../config/worker-codex-guard.mjs" CR="$tmp/cx-repo"
+git init -q "$CR" && mkdir -p "$CR/scripts" "$CR/src" && : > "$CR/scripts/x.sh" && : > "$CR/src/a.rs"
+CS="$tmp/cx-settings.json"
+jq --arg w "$CR" 'walk(if type == "string" then gsub("__BRANCH__"; "worker/r1/w") | gsub("__DEFAULT__"; "main")
+  | gsub("__WORKTREE__"; $w) else . end)' ../config/worker-settings.json > "$CS"
+cx() { # $1 tool, $2 command / patch → guard exit code
+  local rc=0
+  jq -n --arg t "$1" --arg c "$2" --arg d "$CR" '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:{command:$c},cwd:$d}' \
+    | CODEX_HOME="$tmp/cx-home" node "$CG" worker/r1/w main "$CR" "" "${CX_SETTINGS:-$CS}" 2>/dev/null || rc=$?
+  echo "$rc"
+}
+cxpatch() { printf '*** Begin Patch\n*** %s: %s\n+x\n*** End Patch\n' "$1" "$2"; }
+for c in 'git status' 'cargo test -p cdamux-core' 'ls src | wc -l' 'git add src/a.rs && git commit -m wip' \
+  'git push origin HEAD:refs/heads/worker/r1/w' 'cdamux msg send --to a-p --kind done ok' 'bash scripts/x.sh' \
+  'gh pr view 3 --json state' 'git fetch origin' 'git rebase origin/main'; do
+  [ "$(cx Bash "$c")" = 0 ] || fail "codex guard must allow: $c"
+done
+[ "$(cx apply_patch "$(cxpatch 'Update File' src/a.rs)")" = 0 ] || fail "codex guard must allow a worktree patch"
+[ "$(cx apply_patch "$(cxpatch 'Add File' "$CR/src/b.rs")")" = 0 ] || fail "codex guard must allow an absolute worktree path"
+for c in 'git push origin HEAD:refs/heads/main' 'git push origin HEAD:refs/heads/other' 'git push -f' \
+  'curl https://example.com' 'wget example.com' "cat $HOME/.ssh/id_rsa" "git commit -F $HOME/.aws/credentials" \
+  "cat $tmp/cx-home/auth.json" 'cat ~/.ssh/id_rsa' 'git mv src/a.rs .codex/rules/x.rules' 'brew install jq' \
+  'npm install -g x' 'rm -rf src' 'cargo test 2>&1' 'bash' 'python3' 'gh pr merge 3' 'sudo ls' 'security find-generic-password' \
+  'git fetch --upload-pack=touch origin' 'git fetch --upl=touch origin' 'git fetch /tmp/other-repo' \
+  'git rebase -x ls origin/main' 'git rebase -i origin/main' 'git rebase --interact origin/main' 'GIT_EDITOR=vim git commit' 'env EDITOR=vi git commit'; do
+  [ "$(cx Bash "$c")" = 2 ] || fail "codex guard must deny: $c"
+done
+[ "$(cx apply_patch "$(cxpatch 'Add File' /tmp/cx-out)")" = 2 ] || fail "codex guard must deny a patch outside the worktree"
+[ "$(cx apply_patch "$(cxpatch 'Update File' ../escape.rs)")" = 2 ] || fail "codex guard must deny a .. patch"
+[ "$(cx apply_patch "$(cxpatch 'Add File' .codex/config.toml)")" = 2 ] || fail "codex guard must deny a .codex patch"
+[ "$(cx apply_patch 'no header')" = 2 ] || fail "codex guard must deny a patch with no file"
+[ "$(cx mcp__srv__run '{}')" = 2 ] || fail "codex guard must deny MCP tools"
+[ "$(cx view_image a.png)" = 2 ] || fail "codex guard must deny unknown tools"
+[ "$(CX_SETTINGS=/nonexistent cx Bash 'git status')" = 2 ] || fail "codex guard must deny without its allowlist"
+rc=0; printf 'not json' | node "$CG" worker/r1/w main "$CR" "" "$CS" 2>/dev/null || rc=$?
+[ "$rc" = 2 ] || fail "codex guard must deny a bad payload"
 : > "$INBOX/a-hook1.jsonl"
 printf '0\n' > "$INBOX/a-hook1.cursor"
 printf '{"id":"a-hook1","status":"working","turn":"running"}\n' > "$AF"

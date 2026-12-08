@@ -46,6 +46,7 @@ pub(crate) fn agent_entry<'a>(agents: &'a AgentsConfig, name: &str) -> Option<&'
         "claude" => agents.claude.as_ref(),
         "pi" => agents.pi.as_ref(),
         "antigravity" => agents.antigravity.as_ref(),
+        "codex" => agents.codex.as_ref(),
         _ => None,
     }
 }
@@ -528,7 +529,7 @@ fn apply_pane_split(session_name: &str, layout: PaneLayout) -> Result<(), SpawnE
 }
 
 /// Agent slots of `AgentsConfig`, sorted like [`configured_agent_ids`].
-pub const AGENT_IDS: [&str; 5] = ["antigravity", "claude", "cursor", "opencode", "pi"];
+pub const AGENT_IDS: [&str; 6] = ["antigravity", "claude", "codex", "cursor", "opencode", "pi"];
 
 /// `[agents.<id>]` exists and is not `enabled = false` (ADR-022).
 pub fn agent_enabled(agents: &AgentsConfig, id: &str) -> bool {
@@ -697,6 +698,7 @@ mod tests {
             claude: None,
             pi: None,
             antigravity: None,
+            codex: None,
         };
         assert_eq!(resolve_agent_command(&agents, "agent").unwrap(), "cursor-agent");
         assert_eq!(resolve_agent_command(&agents, "cursor-agent").unwrap(), "cursor-agent");
@@ -716,6 +718,7 @@ mod tests {
                 enabled: true,
                 unguarded: false,
             }),
+            codex: None,
         };
         assert_eq!(resolve_agent_command(&agents, "agy").unwrap(), "agy");
         assert_eq!(resolve_agent_command(&agents, "antigravity").unwrap(), "agy");
@@ -821,6 +824,7 @@ mod tests {
             }),
             pi: None,
             antigravity: None,
+            codex: None,
         };
         assert_eq!(resolve_agent_command(&agents, "claude").unwrap(), "claude");
     }

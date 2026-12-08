@@ -115,21 +115,25 @@ assert_eq "$r" "agy${TAB}parent" "ps ancestry -> agy"
 # orch_agent_run picks the CLI of ORCH_ROLE; codex runs `exec -` on stdin
 out_role="$(PATH="$P2" ORCH_AGENT=claude ORCH_AGENT_REVIEWER="$FAKE/custom-stub" ORCH_ROLE=reviewer orch_agent_run "$FAKE" "$PROMPT")"
 assert_contains "$out_role" "custom-stub-marker" "orch_agent_run honors ORCH_ROLE"
-out_codex="$(PATH="$P2" ORCH_AGENT=codex orch_agent_run "$FAKE" "$PROMPT")"
-assert_contains "$out_codex" "codex-ok exec --sandbox workspace-write -m gpt-6.1-sol -c model_reasoning_effort=high -" "codex exec flags + medium tier"
+out_codex="$(PATH="$P2" ORCH_UNGUARDED= ORCH_AGENT=codex orch_agent_run "$FAKE" "$PROMPT" 2>&1 || true)"
+assert_contains "$out_codex" "not running codex" "codex without ORCH_REPO: no CODEX_HOME rendered, refused"
+out_codex="$(PATH="$P2" ORCH_UNGUARDED= ORCH_AGENT=codex ORCH_REPO="$FAKE/repo" orch_agent_run "$FAKE" "$PROMPT")"
+assert_contains "$out_codex" "codex-ok exec --dangerously-bypass-hook-trust -m gpt-6.1-sol -c model_reasoning_effort=high -" "codex exec flags + medium tier, no --sandbox"
 assert_contains "$out_codex" "hi" "codex reads the prompt on stdin"
+CXH="$FAKE/repo/.orch/run/codex-$(basename "$FAKE")"
+assert_eq "$(grep -c '^approval_policy = "never"' "$CXH/config.toml")" "1" "codex home rendered for the run"
 
-# ADR-019 amendment 2026-12-07: without ORCH_UNGUARDED=1 only claude runs (fail closed),
-# and only the claude on PATH: another binary named claude is not trusted by its name.
-mkdir "$FAKE2/alt"; cp "$FAKE2/claude" "$FAKE2/alt/claude"
-for c in codex cursor-agent agy "$FAKE/custom-stub" "$FAKE2/alt/claude"; do
+# ADR-019 amendments 2026-12-07 / 2026-12-08: without ORCH_UNGUARDED=1 only claude and codex
+# run (fail closed), and only the ones on PATH: another binary of that name is not trusted.
+mkdir "$FAKE2/alt"; cp "$FAKE2/claude" "$FAKE2/alt/claude"; cp "$FAKE2/codex" "$FAKE2/alt/codex"
+for c in cursor-agent agy "$FAKE/custom-stub" "$FAKE2/alt/claude" "$FAKE2/alt/codex"; do
   rc=0
   out_g="$(PATH="$P2" ORCH_UNGUARDED= ORCH_AGENT="$c" orch_agent_run "$FAKE" "$PROMPT" 2>&1)" || rc=$?
   assert_eq "$rc" "1" "$c refused without ORCH_UNGUARDED"
   assert_contains "$out_g" "worker-boundary-non-claude" "$c refusal names the card"
   case "$out_g" in *-ok*|*marker*) fail_msg="$c ran"; assert_eq "$fail_msg" "" "$c must not run";; esac
 done
-out_g="$(PATH="$P2" ORCH_AGENT=codex orch_agent_run "$FAKE" "$PROMPT" 2>&1)"
+out_g="$(PATH="$P2" ORCH_UNGUARDED=1 ORCH_AGENT=agy orch_agent_run "$FAKE" "$PROMPT" 2>&1)"
 assert_contains "$out_g" "WITHOUT the ADR-019 boundary" "ORCH_UNGUARDED=1 runs it, loudly"
 out_g="$(PATH="$P2" ORCH_UNGUARDED= ORCH_AGENT=claude ORCH_REPO="$FAKE/repo" orch_agent_run "$FAKE" "$PROMPT" 2>&1)"
 assert_contains "$out_g" "claude-ok -p --permission-mode dontAsk" "claude needs no opt-in"
@@ -209,8 +213,9 @@ assert_eq "$out_t" "aid=unset" "no worker id: agent does not inherit orch's id"
 unset CDAMUX_AGENT_ID
 
 # ADR-019 worker permissions: no bypass flag; the settings template is rendered per worktree.
-assert_eq "$(grep -c 'dangerously\|--force' "$TROOT/../lib/agents.sh" | tr -d ' ')" "0" "no bypass flag in agents.sh"
-for f in worker-settings.json worker-push-guard.mjs; do
+# (`--dangerously-bypass-hook-trust` only lets the rendered Codex hooks run unreviewed.)
+assert_eq "$(grep -v 'dangerously-bypass-hook-trust' "$TROOT/../lib/agents.sh" | grep -c 'dangerously\|--force' | tr -d ' ')" "0" "no bypass flag in agents.sh"
+for f in worker-settings.json worker-push-guard.mjs worker-codex-guard.mjs worker-codex.rules; do
   same=no; cmp -s "$(dirname "$ORCH_SETTINGS_TEMPLATE")/$f" "$TROOT/../../../../../cdamux/config/$f" && same=yes
   assert_eq "$same" "yes" "kit and cdamux $f are identical"
 done
@@ -264,6 +269,38 @@ sf="$(ORCH_REPO="$G" TMPDIR="$G/tmp/" orch_agent_settings "$G" worker)"
 assert_eq "$(jq '[.permissions.allow[] | select(contains("orch-review"))] | length' "$sf")" "0" "worker gets no verdict rule"
 sf="$(ORCH_REPO="$G" ORCH_PUSH_BRANCH=pr-head orch_agent_settings "$G")"
 assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command | contains("'"'pr-head'"'")' "$sf")" "true" "ORCH_PUSH_BRANCH overrides the checked-out branch"
+
+# ADR-019 amendment 2026-12-08: a Codex worker's CODEX_HOME, rendered from those settings.
+sf="$(ORCH_REPO="$G" orch_agent_settings "$G")"
+GP="$(cd "$G" && pwd -P)"
+mkdir -p "$G/cxuser"; printf '{}' >"$G/cxuser/auth.json"
+printf '%s' '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node /s/cdamux/hooks/status.js"}]},{"hooks":[{"type":"command","command":"echo foreign"}]}]}}' >"$G/cxuser/hooks.json"
+ch="$(ORCH_REPO="$G" CODEX_HOME="$G/cxuser" orch_codex_home "$G" "$sf")"
+assert_eq "$ch" "$G/.orch/run/codex-$(basename "$G")" "codex home under .orch/run, outside the worktree"
+for l in 'approval_policy = "never"' 'default_permissions = "cdamux_worker"' 'web_search = "disabled"' \
+  'extends = ":workspace"' 'enabled = false' "\"$HOME/.ssh\" = \"deny\"" "\"$HOME/.config/gh\" = \"deny\"" \
+  "\"$G/cxuser\" = \"deny\"" "\"$ch\" = \"deny\"" "[projects.\"$GP\"]" 'trust_level = "untrusted"' \
+  '[shell_environment_policy.set]' 'GIT_EDITOR = "false"' 'GH_PAGER = "cat"'; do
+  assert_eq "$(grep -cxF "$l" "$ch/config.toml")" "1" "codex config.toml: $l"
+done
+if command -v python3 >/dev/null && python3 -c 'import tomllib' 2>/dev/null; then
+  python3 -c 'import sys, tomllib; tomllib.load(open(sys.argv[1], "rb"))' "$ch/config.toml" || assert_eq "bad" "toml" "codex config.toml parses"
+fi
+cxg="$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$ch/hooks.json")"
+assert_eq "$cxg" "'$(command -v node)' '$G/.orch/run/worker-codex-guard.mjs' 'feat/a' 'dev' '$GP' '$KIT' '$sf' || exit 2" "codex guard: push guard args + allowlist file"
+assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].onFailure' "$ch/hooks.json")" "block" "codex guard fails closed"
+assert_eq "$(jq -c '[.hooks.Stop[].hooks[].command]' "$ch/hooks.json")" '["node /s/cdamux/hooks/status.js"]' "user cdamux hooks kept, foreign dropped"
+same=no; cmp -s "$ch/rules/cdamux-worker.rules" "$(dirname "$ORCH_SETTINGS_TEMPLATE")/worker-codex.rules" && same=yes
+assert_eq "$same" "yes" "codex exec-policy rules from the template"
+assert_eq "$(readlink "$ch/auth.json")" "$G/cxuser/auth.json" "user login linked in"
+cxrun() { jq -n --arg c "$1" --arg d "$GP" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' | (cd "$GP" && sh -c "$cxg") 2>/dev/null; }
+rc=0; cxrun 'git push origin HEAD:refs/heads/dev' || rc=$?; assert_eq "$rc" "2" "rendered codex guard denies a push to the default branch"
+rc=0; cxrun 'curl https://example.com' || rc=$?; assert_eq "$rc" "2" "rendered codex guard denies curl"
+rc=0; cxrun 'git status' || rc=$?; assert_eq "$rc" "0" "rendered codex guard allows git status"
+ch="$(ORCH_REPO="$G" CODEX_HOME= orch_codex_home "$G" "$sf")"
+assert_eq "$(grep -c "^\"$HOME/.codex\" = " "$ch/config.toml")" "1" "default codex home denied once (no duplicate TOML key)"
+mkdir -p "$G/q\"x"; rc=0; ORCH_REPO="$G" orch_codex_home "$G/q\"x" "$sf" >/dev/null 2>&1 || rc=$?
+assert_eq "$rc" "1" "a path that cannot go into TOML is refused"
 rm -rf "$G"
 
 # ADR-020: a mode-0444 installed guard is replaced; the copy stays owner-writable and matches the template.
@@ -279,7 +316,7 @@ sf0444="$(ORCH_REPO="$G0444" orch_agent_settings "$G0444")"
 writable=no
 [ -w "$guard0444" ] && writable=yes
 assert_eq "$writable" "yes" "0444 guard replaced and left owner-writable"
-perm="$(stat -c '%a' "$guard0444")"
+perm="$(stat -c '%a' "$guard0444" 2>/dev/null || stat -f '%Lp' "$guard0444")" # GNU, else BSD
 not444=no
 [ "$perm" != 444 ] && not444=yes
 assert_eq "$not444" "yes" "installed guard is not mode 0444"

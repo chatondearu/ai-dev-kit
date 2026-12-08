@@ -548,6 +548,8 @@ pub struct AgentsConfig {
     pub pi: Option<AgentEntry>,
     #[serde(default)]
     pub antigravity: Option<AgentEntry>,
+    #[serde(default)]
+    pub codex: Option<AgentEntry>,
 }
 
 /// Claude: the only client whose workers get the full ADR-019 boundary, so a spawn that
@@ -565,6 +567,7 @@ impl Default for AgentsConfig {
             claude: None,
             pi: None,
             antigravity: None,
+            codex: None,
         }
     }
 }

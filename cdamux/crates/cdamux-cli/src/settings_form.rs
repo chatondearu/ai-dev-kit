@@ -222,6 +222,7 @@ pub fn validate(cfg: &Config) -> Result<(), String> {
 fn agent_slot<'a>(agents: &'a mut AgentsConfig, id: &str) -> &'a mut Option<AgentEntry> {
     match id {
         "antigravity" => &mut agents.antigravity,
+        "codex" => &mut agents.codex,
         "claude" => &mut agents.claude,
         "cursor" => &mut agents.cursor,
         "opencode" => &mut agents.opencode,

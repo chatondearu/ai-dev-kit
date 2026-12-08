@@ -74,11 +74,15 @@ live (Codex not installed on the build host); spawn / restore refuse `codex --ve
 below `codex-cli 0.173.0` (hook `onFailure`); permission profiles are Beta; keyring logins
 are not shared with the worker's `CODEX_HOME`; sandboxed tooling has no network or cache
 dirs outside the worktree without `--web`, and its temp dir is `<CODEX_HOME>.tmp`; git
-runs only inside the sandbox (network: `cdamux worker push [--force-with-lease]`, `cdamux
-worker fetch`, `cdamux worker pr-create --title … --body-file …`; no `gh pr view|checks`);
-the helpers refuse a nested `.git`, a gitlink or a repo config key outside their
-allowlist; `--here` Codex workers cannot commit; the TUI shows its restricted trust
-screen, where Enter never saves trust. `status.js` answers Cursor pre-exec events with no output
+runs only inside the sandbox (network: `<cdamux> worker push [--force-with-lease]`,
+`<cdamux> worker fetch`, `<cdamux> worker pr-create --title … --body-file …`, cdamux typed
+by its absolute path; no `gh pr view|checks`); the helpers pin `GIT_DIR` /
+`GIT_COMMON_DIR` to the spawn record, read the PR body through a no-follow descriptor
+chain, and refuse a nested `.git`, a gitlink, a repo config key outside their allowlist or
+an origin with several URLs / a pushurl; the sandbox env has no SSH / GPG agent socket and
+cannot read `~/.git-credentials`, `~/.netrc`, `~/.config/git/credentials`; `--here` Codex
+workers cannot commit; the TUI shows its restricted trust screen, where Enter never saves
+trust. `status.js` answers Cursor pre-exec events with no output
 + exit 1 ("hook failed, action proceeds" in the docs) unless it denies: never `allow`.
 Why Cursor's hook guard is not a boundary: the worker can rewrite its agent record, the
 guard file or `~/.cursor/hooks.json`, and the guard is no allowlist. Why the others have

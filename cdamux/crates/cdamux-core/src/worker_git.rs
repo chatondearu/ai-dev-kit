@@ -1,26 +1,81 @@
 //! Network git for workers whose own git never leaves their sandbox (Codex, ADR-019
-//! amendment 2026-12-08): `cdamux worker push` and `cdamux worker pr-create`. cdamux runs
-//! them on the worker's own branch (`worker/<run>/<name>`, fixed at spawn) from its canonical
-//! worktree (the session registry, outside the sandbox), never from the caller's cwd, with a
-//! hardened git: no system / global config (a minimal global keeps only the user's
-//! credential helpers and `core.sshCommand`), a local-config key allowlist, repo hooks and
-//! fsmonitor off, no submodule recursion, no local or `ext::` transports, and a refusal when
-//! the worktree holds a nested `.git` or a gitlink (a nested repo's config could hold a
-//! filter, hook or fsmonitor program). The walk never follows symlinks.
+//! amendment 2026-12-08): `cdamux worker push|fetch|pr-create`. cdamux runs them on the
+//! worker's own branch from its canonical worktree, with the git dirs and the own branch
+//! recorded at spawn ([`WorkerGitRecord`], outside the sandbox), never from the caller's cwd
+//! or its `.git` pointer, with a hardened git: no system / global config (a minimal global
+//! keeps only the user's credential helpers and `core.sshCommand`), a local-config key
+//! allowlist, repo hooks and fsmonitor off, no submodule recursion, https / ssh remotes
+//! only, and a refusal when the worktree holds a nested `.git` or a gitlink (a nested repo's
+//! config could hold a filter, hook or fsmonitor program). The walk never follows symlinks;
+//! the PR body is read through one no-follow descriptor chain (no check-then-open race).
 
 use crate::paths::cdamux_state_dir;
 use crate::state::{state_get, StateKind};
+use serde::{Deserialize, Serialize};
+use std::ffi::CString;
 use std::fs;
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::io::{Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
-/// A worker's repo as cdamux sees it: canonical worktree, own branch, default branch.
+/// What spawn records about a worker's repo, before the worker runs (the sandbox can later
+/// write `HEAD` and the gitdir): its own branch, the gitdir as the worktree's `.git` pointer
+/// spells it, the canonical common dir, and the SSH agent socket the helpers may use (the
+/// sandbox env has none).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct WorkerGitRecord {
+    pub branch: String,
+    pub gitdir: PathBuf,
+    pub common: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_auth_sock: Option<String>,
+}
+
+fn record_file(host: &str) -> Option<PathBuf> {
+    Some(cdamux_state_dir("settings")?.join(format!("{host}.git.json")))
+}
+
+/// The record of worker session `host`: read back when it exists (restore), else taken now
+/// from linked worktree `wt` and written once (spawn). `None` when `wt` is no linked worktree.
+pub fn worker_git_record(host: &str, wt: &Path) -> Option<WorkerGitRecord> {
+    let file = record_file(host)?;
+    if let Some(rec) = load_worker_git_record(host) {
+        return Some(rec);
+    }
+    let pointer = fs::read_to_string(wt.join(".git")).ok()?;
+    let gitdir = wt.join(pointer.trim().strip_prefix("gitdir: ")?);
+    let common = fs::read_to_string(gitdir.join("commondir")).ok().map(|c| gitdir.join(c.trim()))?;
+    let rec = WorkerGitRecord {
+        branch: crate::worktree::current_branch(wt).filter(|b| b != "HEAD")?,
+        gitdir,
+        common: common.canonicalize().ok()?,
+        ssh_auth_sock: std::env::var("SSH_AUTH_SOCK").ok().filter(|s| !s.is_empty()),
+    };
+    crate::paths::create_private_dir(file.parent()?).ok()?;
+    crate::state::write_atomic(&file, serde_json::to_string(&rec).ok()?.as_bytes()).ok()?;
+    Some(rec)
+}
+
+/// The spawn record of worker session `host`, if any.
+pub fn load_worker_git_record(host: &str) -> Option<WorkerGitRecord> {
+    serde_json::from_str(&fs::read_to_string(record_file(host)?).ok()?).ok()
+}
+
+/// A worker's repo as cdamux sees it: canonical worktree, the recorded git dirs and own
+/// branch, the default branch.
 #[derive(Debug, Clone)]
 pub struct WorkerRepo {
     pub worktree: PathBuf,
-    pub branch: String,
+    pub git: WorkerGitRecord,
     pub default: String,
+}
+
+impl WorkerRepo {
+    fn branch(&self) -> &str {
+        &self.git.branch
+    }
 }
 
 /// Local config keys the helper accepts (lower case, as `git config --list` prints them).
@@ -51,7 +106,8 @@ fn local_key_ok(key: &str) -> bool {
 fn plain_branch(b: &str) -> bool {
     !b.is_empty()
         && b.chars().all(|c| c.is_ascii_alphanumeric() || "._/@+-".contains(c))
-        && !b.starts_with(['-', '+'])
+        && !b.starts_with(['-', '+', '.', '/'])
+        && !b.contains("..")
         && !["refs/", "heads/", "tags/", "remotes/"].iter().any(|p| b.starts_with(p))
 }
 
@@ -62,7 +118,9 @@ fn remote_url_ok(url: &str, allow_local: bool) -> bool {
     url.starts_with("https://") || url.starts_with("ssh://") || scp || (allow_local && url.starts_with('/'))
 }
 
-/// The worker repo of cdamux agent `agent_id` (a worker record, its session's worktree).
+/// The worker repo of cdamux agent `agent_id`: a worker record, its session's worktree
+/// (canonical) and the git record written at its spawn, whose branch must be
+/// `worker/<run>/<name>` of the record.
 pub fn resolve_worker_repo(agent_id: &str) -> Result<WorkerRepo, String> {
     let doc = state_get(StateKind::Agents, agent_id)
         .ok()
@@ -77,20 +135,24 @@ pub fn resolve_worker_repo(agent_id: &str) -> Result<WorkerRepo, String> {
     };
     let rec = crate::session_registry::load(&host).ok_or_else(|| format!("no session record for {host}"))?;
     let worktree = rec.cwd.canonicalize().map_err(|e| format!("worktree {}: {e}", rec.cwd.display()))?;
-    let branch = format!("worker/{run}/{name}");
+    let git = load_worker_git_record(&host).ok_or_else(|| format!("{host}: no git record from spawn (helpers refused)"))?;
+    if git.branch != format!("worker/{run}/{name}") {
+        return Err(format!("{host}: recorded branch {} is not worker/{run}/{name}", git.branch));
+    }
+    let repo = WorkerRepo { worktree, git, default: String::new() };
     // Read before any other git: the default branch comes from refs, after the repo check.
-    check_repo(&worktree)?;
-    let default = hardened_git(&worktree, None)
+    check_repo(&repo)?;
+    let default = hardened_git(&repo, None)
         .args(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
         .output()
         .ok()
         .filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().trim_start_matches("origin/").to_string())
         .unwrap_or_default();
-    if !plain_branch(&branch) || !plain_branch(&default) || branch == default {
-        return Err(format!("own branch {branch:?} / default {default:?}: no push (fail closed)"));
+    if !plain_branch(repo.branch()) || !plain_branch(&default) || repo.branch() == default {
+        return Err(format!("own branch {:?} / default {default:?}: no push (fail closed)", repo.branch()));
     }
-    Ok(WorkerRepo { worktree, branch, default })
+    Ok(WorkerRepo { default, ..repo })
 }
 
 /// The caller's `PATH` without relative entries or dirs under `wt` or `$TMPDIR` (the
@@ -142,18 +204,27 @@ fn minimal_global(wt: &Path) -> Option<PathBuf> {
     Some(file)
 }
 
-/// `git` in `wt` with a cleared environment (PATH, HOME, USER, SSH agent kept), no system
-/// config, `global` (or `/dev/null`) as global config, repo hooks / fsmonitor / submodule
-/// recursion / `ext` and `file` transports off.
-fn hardened_git(wt: &Path, global: Option<&Path>) -> Command {
+/// `git` on `repo`: cleared environment (trusted PATH, HOME, USER, the recorded SSH agent),
+/// `GIT_DIR` / `GIT_COMMON_DIR` / `GIT_WORK_TREE` pinned to the spawn record (the worktree's
+/// `.git` pointer and `commondir` are never followed), no system config, `global` (or
+/// `/dev/null`) as global config, repo hooks / fsmonitor / submodule recursion / `ext`,
+/// `fd` transports off.
+fn hardened_git(repo: &WorkerRepo, global: Option<&Path>) -> Command {
+    let wt = &repo.worktree;
     let mut c = Command::new("git");
     c.env_clear().env("PATH", trusted_path(wt));
-    for k in ["HOME", "USER", "LOGNAME", "SSH_AUTH_SOCK", "LANG"] {
+    for k in ["HOME", "USER", "LOGNAME", "LANG"] {
         if let Some(v) = std::env::var_os(k) {
             c.env(k, v);
         }
     }
-    c.env("GIT_CONFIG_NOSYSTEM", "1")
+    if let Some(sock) = &repo.git.ssh_auth_sock {
+        c.env("SSH_AUTH_SOCK", sock);
+    }
+    c.env("GIT_DIR", &repo.git.gitdir)
+        .env("GIT_COMMON_DIR", &repo.git.common)
+        .env("GIT_WORK_TREE", wt)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", global.map_or_else(|| PathBuf::from("/dev/null"), Path::to_path_buf))
         .env("GIT_TERMINAL_PROMPT", "0")
         .current_dir(wt)
@@ -172,17 +243,26 @@ fn run(cmd: &mut Command) -> Result<String, String> {
     }
 }
 
-/// Why the worktree at `wt` may not be handed to git outside the sandbox: a nested `.git`
-/// (dir, file or link) anywhere below the root, a gitlink (mode 160000) in the index, or a
-/// local config key outside the allowlist (repo config and `config.worktree`).
-pub fn check_repo(wt: &Path) -> Result<(), String> {
+/// Why `repo` may not be handed to git outside the sandbox: a local config key outside the
+/// allowlist (repo config and `config.worktree`), a nested `.git` (dir, file or link)
+/// anywhere below the root, or a gitlink (mode 160000) in the index.
+pub fn check_repo(repo: &WorkerRepo) -> Result<(), String> {
+    let wt = &repo.worktree;
+    // Config first: no other git runs on a config outside the allowlist.
+    for scope in ["--local", "--worktree"] {
+        // `--worktree` without extensions.worktreeConfig reads the same file as --local.
+        let keys = run(hardened_git(repo, None).args(["config", scope, "--list", "--name-only"])).unwrap_or_default();
+        if let Some(bad) = keys.lines().find(|k| !local_key_ok(k)) {
+            return Err(format!("repo config key {bad} is outside the worker allowlist: refused"));
+        }
+    }
     let mut stack = vec![wt.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let entries = fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         for e in entries.flatten() {
             let path = e.path();
             if e.file_name() == ".git" {
-                if dir != wt {
+                if dir != *wt {
                     return Err(format!("nested repo {}: refused (its config could run programs)", path.display()));
                 }
                 continue;
@@ -193,15 +273,7 @@ pub fn check_repo(wt: &Path) -> Result<(), String> {
             }
         }
     }
-    // Config first: no other git runs on a config outside the allowlist.
-    for scope in ["--local", "--worktree"] {
-        // `--worktree` without extensions.worktreeConfig reads the same file as --local.
-        let keys = run(hardened_git(wt, None).args(["config", scope, "--list", "--name-only"])).unwrap_or_default();
-        if let Some(bad) = keys.lines().find(|k| !local_key_ok(k)) {
-            return Err(format!("repo config key {bad} is outside the worker allowlist: refused"));
-        }
-    }
-    let staged = run(hardened_git(wt, None).args(["ls-files", "-s"]))?;
+    let staged = run(hardened_git(repo, None).args(["ls-files", "-s"]))?;
     no_gitlink(&staged, "the index")
 }
 
@@ -213,25 +285,42 @@ fn no_gitlink(listing: &str, what: &str) -> Result<(), String> {
     }
 }
 
+/// The one origin URL, when it is an https / ssh remote and no push URL is set.
+fn origin_url(repo: &WorkerRepo, allow_local: bool) -> Result<String, String> {
+    let urls = run(hardened_git(repo, None).args(["config", "--get-all", "remote.origin.url"]))?;
+    let urls: Vec<&str> = urls.lines().map(str::trim).filter(|u| !u.is_empty()).collect();
+    let push = run(hardened_git(repo, None).args(["config", "--get-all", "remote.origin.pushurl"])).unwrap_or_default();
+    match urls.as_slice() {
+        [url] if push.trim().is_empty() && remote_url_ok(url, allow_local) => Ok(url.to_string()),
+        _ => Err(format!("origin must be one https / ssh url and no pushurl, got {urls:?}: refused")),
+    }
+}
+
+/// `hardened_git` for a network call: the minimal global, and no `file` transport outside
+/// tests (`allow_local`).
+fn network_git(repo: &WorkerRepo, allow_local: bool) -> Command {
+    let global = minimal_global(&repo.worktree);
+    let mut git = hardened_git(repo, global.as_deref());
+    if !allow_local {
+        git.args(["-c", "protocol.file.allow=never"]);
+    }
+    git
+}
+
 /// `cdamux worker push`: `git push origin refs/heads/<own>:refs/heads/<own>` (leased on the
-/// remote-tracking ref with `lease`), from the canonical worktree, after [`check_repo`].
+/// remote-tracking ref with `lease`), after [`check_repo`].
 pub fn worker_push(repo: &WorkerRepo, lease: bool) -> Result<String, String> {
     push_impl(repo, lease, false)
 }
 
 pub(crate) fn push_impl(repo: &WorkerRepo, lease: bool, allow_local: bool) -> Result<String, String> {
-    check_repo(&repo.worktree)?;
-    let wt = &repo.worktree;
-    let url = run(hardened_git(wt, None).args(["config", "--get", "remote.origin.url"]))?;
-    if !remote_url_ok(url.trim(), allow_local) {
-        return Err(format!("origin {:?} is not an https / ssh remote: refused", url.trim()));
-    }
-    let own = format!("refs/heads/{}", repo.branch);
-    run(hardened_git(wt, None).args(["rev-parse", "--verify", "--quiet", &own]))
-        .map_err(|_| format!("no local branch {}", repo.branch))?;
-    no_gitlink(&run(hardened_git(wt, None).args(["ls-tree", "-r", &own]))?, &repo.branch)?;
-    let global = minimal_global(wt);
-    let mut git = hardened_git(wt, global.as_deref());
+    check_repo(repo)?;
+    origin_url(repo, allow_local)?;
+    let own = format!("refs/heads/{}", repo.branch());
+    run(hardened_git(repo, None).args(["rev-parse", "--verify", "--quiet", &own]))
+        .map_err(|_| format!("no local branch {}", repo.branch()))?;
+    no_gitlink(&run(hardened_git(repo, None).args(["ls-tree", "-r", &own]))?, repo.branch())?;
+    let mut git = network_git(repo, allow_local);
     git.arg("push");
     if lease {
         git.arg(format!("--force-with-lease={own}"));
@@ -253,15 +342,10 @@ pub fn worker_fetch(repo: &WorkerRepo) -> Result<String, String> {
 }
 
 pub(crate) fn fetch_impl(repo: &WorkerRepo, allow_local: bool) -> Result<String, String> {
-    check_repo(&repo.worktree)?;
-    let wt = &repo.worktree;
-    let url = run(hardened_git(wt, None).args(["config", "--get", "remote.origin.url"]))?;
-    if !remote_url_ok(url.trim(), allow_local) {
-        return Err(format!("origin {:?} is not an https / ssh remote: refused", url.trim()));
-    }
-    let global = minimal_global(wt);
+    check_repo(repo)?;
+    origin_url(repo, allow_local)?;
     let spec = format!("+refs/heads/{0}:refs/remotes/origin/{0}", repo.default);
-    run(hardened_git(wt, global.as_deref()).args(["fetch", "--no-tags", "--no-recurse-submodules", "origin", &spec]))
+    run(network_git(repo, allow_local).args(["fetch", "--no-tags", "--no-recurse-submodules", "origin", &spec]))
 }
 
 /// `owner/repo` of a GitHub remote URL (https, ssh or scp form).
@@ -272,13 +356,126 @@ fn github_slug(url: &str) -> Option<String> {
         .or_else(|| url.strip_prefix("git@github.com:"))?;
     let slug = rest.trim_end_matches('/').trim_end_matches(".git");
     let ok = slug.split('/').count() == 2
+        && slug.split('/').all(|s| !s.is_empty() && !s.starts_with(['.', '-']))
         && slug.chars().all(|c| c.is_ascii_alphanumeric() || "._-/".contains(c));
     ok.then(|| slug.to_string())
 }
 
-/// `cdamux worker pr-create`: `gh pr create --repo <origin> --head <own> --base <default|base>`
-/// with the title and the body read by cdamux from `body_file` (a regular file of the
-/// worktree, no symlink), run from a directory that is no repo (gh then runs no git there).
+/// Largest PR body cdamux reads for a worker.
+pub const BODY_MAX: u64 = 256 * 1024;
+
+/// `openat(dir, name, flags)` as an owned fd.
+fn openat(dir: &OwnedFd, name: &std::ffi::OsStr, flags: libc::c_int) -> Result<OwnedFd, String> {
+    let c = CString::new(name.as_bytes()).map_err(|_| "path holds a NUL".to_string())?;
+    // SAFETY: valid dir fd and NUL-terminated name; the result is checked before use.
+    let fd = unsafe { libc::openat(dir.as_raw_fd(), c.as_ptr(), flags | libc::O_CLOEXEC) };
+    if fd < 0 {
+        return Err(format!("{}: {}", name.to_string_lossy(), std::io::Error::last_os_error()));
+    }
+    // SAFETY: fd is a fresh descriptor we own.
+    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+}
+
+/// The path the kernel holds for open file `fd`.
+fn fd_path(fd: &OwnedFd) -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        let mut buf = vec![0u8; libc::PATH_MAX as usize];
+        // SAFETY: F_GETPATH writes at most PATH_MAX bytes into buf.
+        let r = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETPATH, buf.as_mut_ptr()) };
+        if r < 0 {
+            return None;
+        }
+        let end = buf.iter().position(|&b| b == 0)?;
+        Some(PathBuf::from(std::ffi::OsStr::from_bytes(&buf[..end])))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        fs::read_link(format!("/proc/self/fd/{}", fd.as_raw_fd())).ok()
+    }
+}
+
+/// The PR body at `path` (absolute, or relative to the caller's cwd), read so that no swap
+/// in the sandbox can make cdamux read another file: the path must lie lexically under the
+/// worktree (plain components, no `..`); every directory is opened from the worktree root
+/// with `O_NOFOLLOW | O_DIRECTORY` through the previous descriptor, the file with
+/// `O_NOFOLLOW`; it must be a regular file with one link and at most [`BODY_MAX`] bytes,
+/// whose kernel path (F_GETPATH / `/proc/self/fd`) lies in the worktree; it is read from
+/// that same descriptor.
+pub fn read_body(worktree: &Path, path: &Path) -> Result<Vec<u8>, String> {
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir().map_err(|e| e.to_string())?.join(path)
+    };
+    let refuse = || format!("--body-file must be a regular file of the worktree: {}", path.display());
+    let rel = abs.strip_prefix(worktree).map_err(|_| refuse())?;
+    let comps: Vec<&std::ffi::OsStr> = rel
+        .components()
+        .map(|c| match c {
+            Component::Normal(s) => Ok(s),
+            _ => Err(refuse()),
+        })
+        .collect::<Result<_, _>>()?;
+    let (name, dirs) = comps.split_last().ok_or_else(refuse)?;
+    let root = fs::File::open(worktree).map_err(|e| format!("{}: {e}", worktree.display()))?;
+    let mut dir = OwnedFd::from(root);
+    for d in dirs {
+        dir = openat(&dir, d, libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW).map_err(|e| format!("{}: {e}", refuse()))?;
+    }
+    let fd = openat(&dir, name, libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK).map_err(|e| format!("{}: {e}", refuse()))?;
+    let file = fs::File::from(fd);
+    let meta = file.metadata().map_err(|e| e.to_string())?;
+    if !meta.file_type().is_file() || std::os::unix::fs::MetadataExt::nlink(&meta) != 1 {
+        return Err(format!("{} (not a regular file with one link)", refuse()));
+    }
+    if meta.len() > BODY_MAX {
+        return Err(format!("--body-file is larger than {BODY_MAX} bytes"));
+    }
+    let fd = OwnedFd::from(file);
+    let real = fd_path(&fd).ok_or_else(refuse)?;
+    let root_real = worktree.canonicalize().map_err(|e| e.to_string())?;
+    if !real.starts_with(&root_real) {
+        return Err(format!("{} (it resolves to {})", refuse(), real.display()));
+    }
+    let mut body = Vec::new();
+    fs::File::from(fd).take(BODY_MAX + 1).read_to_end(&mut body).map_err(|e| e.to_string())?;
+    if body.len() as u64 > BODY_MAX {
+        return Err(format!("--body-file is larger than {BODY_MAX} bytes"));
+    }
+    Ok(body)
+}
+
+/// `gh` arguments of a worker PR: every value in `--flag=value` form (a title or base that
+/// starts with `-` stays a value), base and head plain branch names, a slug `owner/repo`, a
+/// one-line title of at most 256 characters.
+pub fn pr_create_args(slug: &str, head: &str, base: &str, title: &str, draft: bool) -> Result<Vec<String>, String> {
+    if !plain_branch(head) || !plain_branch(base) || head == base {
+        return Err(format!("head {head:?} / base {base:?} must be distinct plain branch names"));
+    }
+    if github_slug(&format!("https://github.com/{slug}")).as_deref() != Some(slug) {
+        return Err(format!("repo {slug:?} is not owner/repo"));
+    }
+    if title.trim().is_empty() || title.chars().count() > 256 || title.chars().any(char::is_control) {
+        return Err("--title must be one non-empty line of at most 256 characters".into());
+    }
+    let mut args: Vec<String> = ["pr", "create"].map(String::from).into();
+    args.extend([
+        format!("--repo={slug}"),
+        format!("--head={head}"),
+        format!("--base={base}"),
+        format!("--title={title}"),
+        "--body-file=-".into(),
+    ]);
+    if draft {
+        args.push("--draft".into());
+    }
+    Ok(args)
+}
+
+/// `cdamux worker pr-create`: `gh pr create` of the own branch on origin's GitHub repo, the
+/// body read by cdamux ([`read_body`]) and passed on stdin, run from a directory that is no
+/// repo (gh then runs no git there).
 pub fn worker_pr_create(
     repo: &WorkerRepo,
     title: &str,
@@ -286,19 +483,11 @@ pub fn worker_pr_create(
     base: Option<&str>,
     draft: bool,
 ) -> Result<String, String> {
-    check_repo(&repo.worktree)?;
-    let meta = fs::symlink_metadata(body_file).map_err(|e| format!("{}: {e}", body_file.display()))?;
-    let real = body_file.canonicalize().map_err(|e| format!("{}: {e}", body_file.display()))?;
-    if !meta.file_type().is_file() || !real.starts_with(&repo.worktree) {
-        return Err(format!("--body-file must be a regular file of the worktree: {}", body_file.display()));
-    }
-    let body = fs::read(&real).map_err(|e| e.to_string())?;
-    let base = base.unwrap_or(&repo.default);
-    if !plain_branch(base) {
-        return Err(format!("base {base:?} is not a plain branch name"));
-    }
-    let url = run(hardened_git(&repo.worktree, None).args(["config", "--get", "remote.origin.url"]))?;
-    let slug = github_slug(url.trim()).ok_or_else(|| format!("origin {:?} is not a GitHub repo", url.trim()))?;
+    check_repo(repo)?;
+    let body = read_body(&repo.worktree, body_file)?;
+    let url = origin_url(repo, false)?;
+    let slug = github_slug(&url).ok_or_else(|| format!("origin {url:?} is not a GitHub repo"))?;
+    let args = pr_create_args(&slug, repo.branch(), base.unwrap_or(&repo.default), title, draft)?;
     let neutral = cdamux_state_dir("settings").ok_or("no CDAMUX_HOME")?;
     crate::paths::create_private_dir(&neutral).map_err(|e| e.to_string())?;
     let mut gh = Command::new("gh");
@@ -309,12 +498,7 @@ pub fn worker_pr_create(
         }
     }
     gh.env("GH_PROMPT_DISABLED", "1").env("GH_NO_UPDATE_NOTIFIER", "1").env("GIT_CONFIG_NOSYSTEM", "1");
-    gh.env("GIT_CONFIG_GLOBAL", "/dev/null").current_dir(&neutral);
-    gh.args(["pr", "create", "--repo", &slug, "--head", &repo.branch, "--base", base, "--title", title]);
-    gh.args(["--body-file", "-"]);
-    if draft {
-        gh.arg("--draft");
-    }
+    gh.env("GIT_CONFIG_GLOBAL", "/dev/null").current_dir(&neutral).args(&args);
     let mut child = gh
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -347,8 +531,8 @@ mod tests {
         assert!(ok, "git {args:?}");
     }
 
-    /// A worktree on `worker/r1/w` with one commit, cloned from a bare `origin` (local path,
-    /// allowed in tests only), `origin/HEAD` → main.
+    /// A clone on `worker/r1/w` with one commit, from a bare `origin` (local path, allowed
+    /// in tests only), `origin/HEAD` → main.
     fn fixture() -> (tempfile::TempDir, WorkerRepo, PathBuf) {
         let t = tempfile::tempdir().unwrap();
         let (origin, wt) = (t.path().join("origin.git"), t.path().join("wt"));
@@ -360,9 +544,9 @@ mod tests {
         git(&wt, &["push", "-q", "origin", "HEAD:refs/heads/main"]);
         git(&wt, &["remote", "set-head", "origin", "main"]);
         git(&wt, &["switch", "-qc", "worker/r1/w"]);
-        // The clone wrote init.defaultBranch etc. only through -c: config holds core/remote/branch.
         let wt = wt.canonicalize().unwrap();
-        let repo = WorkerRepo { worktree: wt.clone(), branch: "worker/r1/w".into(), default: "main".into() };
+        let rec = WorkerGitRecord { branch: "worker/r1/w".into(), gitdir: wt.join(".git"), common: wt.join(".git"), ssh_auth_sock: None };
+        let repo = WorkerRepo { worktree: wt, git: rec, default: "main".into() };
         (t, repo, origin)
     }
 
@@ -410,6 +594,35 @@ mod tests {
     }
 
     #[test]
+    fn origin_must_be_one_url_without_pushurl() {
+        let (_t, repo, _origin) = fixture();
+        assert!(origin_url(&repo, true).is_ok());
+        git(&repo.worktree, &["config", "--add", "remote.origin.url", "https://github.com/o/second"]);
+        assert!(origin_url(&repo, true).unwrap_err().contains("one https / ssh url"));
+        git(&repo.worktree, &["config", "--unset-all", "remote.origin.url", "second"]);
+        git(&repo.worktree, &["config", "remote.origin.pushurl", "https://github.com/evil/r"]);
+        assert!(origin_url(&repo, true).unwrap_err().contains("pushurl"));
+        assert!(push_impl(&repo, false, true).is_err(), "pushurl is outside the key allowlist too");
+    }
+
+    #[test]
+    fn git_dirs_are_pinned_to_the_spawn_record() {
+        let (t, mut repo, _origin) = fixture();
+        // A .git pointer swapped by the worker to a planted repo is never followed.
+        let evil = t.path().join("evil");
+        git(t.path(), &["init", "-q", evil.to_str().unwrap()]);
+        git(&evil, &["config", "core.sshCommand", "touch /tmp/x"]);
+        let real_git = t.path().join("real.git");
+        fs::rename(repo.worktree.join(".git"), &real_git).unwrap();
+        fs::write(repo.worktree.join(".git"), format!("gitdir: {}\n", evil.join(".git").display())).unwrap();
+        repo.git.gitdir = real_git.clone();
+        repo.git.common = real_git;
+        assert!(check_repo(&repo).is_ok(), "the pinned git dir, not the pointer");
+        let branch = run(hardened_git(&repo, None).args(["rev-parse", "--abbrev-ref", "HEAD"])).unwrap();
+        assert_eq!(branch.trim(), "worker/r1/w");
+    }
+
+    #[test]
     fn push_sends_only_the_own_branch_and_runs_no_repo_program() {
         let (t, repo, origin) = fixture();
         let pwned = t.path().join("pwned");
@@ -432,11 +645,10 @@ mod tests {
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&main_remote.stdout).trim(), "1", "main untouched on the remote");
         assert!(!pwned.exists(), "the repo's pre-push hook must not run");
-        // fetch updates only origin/<default>.
         assert!(fetch_impl(&repo, true).is_ok());
         // A local origin outside tests is refused.
-        assert!(worker_push(&repo, false).unwrap_err().contains("not an https / ssh remote"));
-        assert!(worker_fetch(&repo).unwrap_err().contains("not an https / ssh remote"));
+        assert!(worker_push(&repo, false).unwrap_err().contains("one https / ssh url"));
+        assert!(worker_fetch(&repo).unwrap_err().contains("one https / ssh url"));
     }
 
     #[test]
@@ -444,27 +656,27 @@ mod tests {
         let (t, repo, _origin) = fixture();
         let wt = &repo.worktree;
         let pwned = t.path().join("pwned");
-        assert!(check_repo(wt).is_ok());
+        assert!(check_repo(&repo).is_ok());
         // A nested repo whose gitdir lives elsewhere and defines a clean filter.
         let evil = t.path().join("evilgit");
         git(t.path(), &["init", "-q", "--separate-git-dir", evil.to_str().unwrap(), wt.join("sub").to_str().unwrap()]);
         git(&wt.join("sub"), &["config", "filter.x.clean", &format!("touch {}", pwned.display())]);
         fs::write(wt.join("sub/.gitattributes"), "* filter=x\n").unwrap();
-        let err = check_repo(wt).unwrap_err();
+        let err = check_repo(&repo).unwrap_err();
         assert!(err.contains("nested repo"), "{err}");
         assert!(push_impl(&repo, false, true).unwrap_err().contains("nested repo"));
         fs::remove_dir_all(wt.join("sub")).unwrap();
         // A nested .git directory, and one behind a symlinked dir (not followed: allowed).
         fs::create_dir_all(wt.join("deep/x/.git")).unwrap();
-        assert!(check_repo(wt).unwrap_err().contains("nested repo"));
+        assert!(check_repo(&repo).unwrap_err().contains("nested repo"));
         fs::remove_dir_all(wt.join("deep")).unwrap();
         std::os::unix::fs::symlink(t.path(), wt.join("link")).unwrap();
-        assert!(check_repo(wt).is_ok(), "a symlink is never followed");
+        assert!(check_repo(&repo).is_ok(), "a symlink is never followed");
         fs::remove_file(wt.join("link")).unwrap();
         // A gitlink in the index.
-        let head = run(hardened_git(wt, None).args(["rev-parse", "HEAD"])).unwrap();
+        let head = run(hardened_git(&repo, None).args(["rev-parse", "HEAD"])).unwrap();
         git(wt, &["update-index", "--add", "--cacheinfo", &format!("160000,{},mod", head.trim())]);
-        assert!(check_repo(wt).unwrap_err().contains("gitlink"));
+        assert!(check_repo(&repo).unwrap_err().contains("gitlink"));
         // Committed, then dropped from the index: the own branch's tree still refuses.
         git(wt, &["commit", "-qm", "gitlink"]);
         git(wt, &["rm", "-q", "--cached", "mod"]);
@@ -474,11 +686,102 @@ mod tests {
         // Config keys outside the allowlist.
         for (k, v) in [("core.sshCommand", "touch /tmp/x"), ("filter.x.clean", "touch /tmp/x"), ("core.hooksPath", ".husky")] {
             git(wt, &["config", k, v]);
-            let err = check_repo(wt).unwrap_err();
+            let err = check_repo(&repo).unwrap_err();
             assert!(err.contains(&k.to_ascii_lowercase()), "{err}");
             git(wt, &["config", "--unset", k]);
         }
-        assert!(check_repo(wt).is_ok());
+        assert!(check_repo(&repo).is_ok());
         assert!(!pwned.exists(), "no filter ran");
+    }
+
+    #[test]
+    fn pr_body_is_read_without_following_links() {
+        let t = tempfile::tempdir().unwrap();
+        let wt = t.path().join("wt");
+        let secret = t.path().join("secret");
+        fs::create_dir_all(wt.join("target/pr")).unwrap();
+        fs::create_dir_all(&secret).unwrap();
+        fs::write(secret.join("body.md"), "SECRET").unwrap();
+        let wt = wt.canonicalize().unwrap();
+        fs::write(wt.join("target/pr/body.md"), "body").unwrap();
+        assert_eq!(read_body(&wt, &wt.join("target/pr/body.md")).unwrap(), b"body");
+        // Outside the worktree, by absolute path or by `..`.
+        assert!(read_body(&wt, &secret.join("body.md")).is_err());
+        assert!(read_body(&wt, &wt.join("target/../../secret/body.md")).is_err());
+        // A symlinked file, and a symlinked parent dir.
+        std::os::unix::fs::symlink(secret.join("body.md"), wt.join("link.md")).unwrap();
+        assert!(read_body(&wt, &wt.join("link.md")).is_err());
+        std::os::unix::fs::symlink(&secret, wt.join("ldir")).unwrap();
+        assert!(read_body(&wt, &wt.join("ldir/body.md")).is_err());
+        // A hard link to a file outside (nlink 2).
+        let outside = t.path().join("hard-src");
+        fs::write(&outside, "SECRET").unwrap();
+        fs::hard_link(&outside, wt.join("hard.md")).unwrap();
+        assert!(read_body(&wt, &wt.join("hard.md")).unwrap_err().contains("one link"));
+        // Not a regular file, and too big.
+        assert!(read_body(&wt, &wt.join("target")).is_err());
+        fs::write(wt.join("big.md"), vec![b'x'; BODY_MAX as usize + 1]).unwrap();
+        assert!(read_body(&wt, &wt.join("big.md")).unwrap_err().contains("larger"));
+        // A race: a sandboxed process swaps the dir for a link to the secret dir meanwhile.
+        let dir = wt.join("swap");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("body.md"), "body").unwrap();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (d, s, st) = (dir.clone(), secret.clone(), stop.clone());
+        let swapper = std::thread::spawn(move || {
+            let real = d.with_file_name("swap-real");
+            while !st.load(std::sync::atomic::Ordering::Relaxed) {
+                let _ = fs::rename(&d, &real);
+                let _ = std::os::unix::fs::symlink(&s, &d);
+                let _ = fs::remove_file(&d);
+                let _ = fs::rename(&real, &d);
+            }
+        });
+        for _ in 0..400 {
+            if let Ok(b) = read_body(&wt, &dir.join("body.md")) {
+                assert_eq!(b, b"body", "never the secret");
+            }
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        swapper.join().unwrap();
+    }
+
+    #[test]
+    fn pr_args_keep_values_as_values() {
+        let a = pr_create_args("o/r", "worker/r1/w", "main", "--repo=evil/x", false).unwrap();
+        assert!(a.contains(&"--title=--repo=evil/x".to_string()) && a.contains(&"--repo=o/r".to_string()), "{a:?}");
+        assert_eq!(a.iter().filter(|x| x.starts_with("--repo")).count(), 1);
+        for base in ["main --repo x", "-x", "../x", "refs/heads/main", "", "worker/r1/w"] {
+            assert!(pr_create_args("o/r", "worker/r1/w", base, "t", false).is_err(), "base {base:?}");
+        }
+        for head in ["main;rm", "--head=x", "worker/../x"] {
+            assert!(pr_create_args("o/r", head, "main", "t", false).is_err(), "head {head:?}");
+        }
+        for title in ["", "a\nb", "x\u{1b}[2J"] {
+            assert!(pr_create_args("o/r", "worker/r1/w", "main", title, false).is_err(), "title {title:?}");
+        }
+        assert!(pr_create_args("evil/x --repo", "worker/r1/w", "main", "t", false).is_err());
+        assert!(pr_create_args("o/r", "worker/r1/w", "main", "t", true).unwrap().contains(&"--draft".to_string()));
+    }
+
+    #[test]
+    fn spawn_record_is_written_once() {
+        let _g = crate::paths::env_lock();
+        let home = tempfile::tempdir().unwrap();
+        let t = tempfile::tempdir().unwrap();
+        let (main, wt) = (t.path().join("main"), t.path().join("wt"));
+        fs::create_dir(&main).unwrap();
+        git(&main, &["init", "-q"]);
+        git(&main, &["commit", "-q", "--allow-empty", "-m", "a"]);
+        git(&main, &["worktree", "add", "-q", "-b", "worker/r1/w", wt.to_str().unwrap()]);
+        std::env::set_var("CDAMUX_HOME", home.path());
+        let first = worker_git_record("c-w", &wt);
+        git(&wt, &["switch", "-qc", "other"]);
+        let again = worker_git_record("c-w", &wt);
+        std::env::remove_var("CDAMUX_HOME");
+        let first = first.unwrap();
+        assert_eq!(first.branch, "worker/r1/w");
+        assert_eq!(first.common, main.join(".git").canonicalize().unwrap());
+        assert_eq!(again.unwrap(), first, "restore reads the spawn record, not the current HEAD");
     }
 }

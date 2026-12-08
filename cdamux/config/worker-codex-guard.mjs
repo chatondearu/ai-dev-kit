@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Codex worker guard (ADR-019 amendment 2026-12-08): the PreToolUse hook of a cdamux Codex
 // worker, rendered into its own CODEX_HOME as
-//   node worker-codex-guard.mjs <own> <default> <worktree> <kit> <settings.json>
+//   node worker-codex-guard.mjs <own> <default> <worktree> <kit> <settings.json> <cdamux>
 // with `onFailure: "block"`. Codex runs it before every hooked tool call, also before the
 // exec policy, so it judges the commands `prefix_rule` allows outside the sandbox too.
-// git and gh never leave the sandbox (worker-codex.rules): network git is `cdamux worker
+// git and gh never leave the sandbox (worker-codex.rules): network git is `<cdamux> worker
 // push|fetch|pr-create`, which cdamux runs hardened (worker_git.rs); only those and
-// `cdamux msg` run outside the sandbox.
+// `<cdamux> msg` run outside the sandbox, `<cdamux>` being cdamux's absolute path (a bare
+// `cdamux` would resolve through PATH: refused).
 // - Every command runs from inside the worktree (the tool's working dir, symlinks resolved).
 // - Bash: a literal line only (no $, redirect, heredoc: worker-push-guard.mjs
 //   literalCommands); `git push` and `gh` are refused with the helper to use; each other
@@ -24,7 +25,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, resolve, sep } from 'node:path';
 import { inRoot, literalCommands, literalSafe, reason } from './worker-push-guard.mjs';
 
-const [, , worktree = '', , settingsFile = ''] = process.argv.slice(2);
+const [, , worktree = '', , settingsFile = '', cdamux = ''] = process.argv.slice(2);
 
 function deny(why) {
   process.stderr.write(`worker codex guard: ${why} (ADR-019). A denied command is an escalation `
@@ -46,8 +47,10 @@ function realish(p) {
 }
 
 const HOME = process.env.HOME || '';
+// Same list as cdamux CODEX_SECRET_PATHS (the sandbox denies reading them too).
 const SECRETS = [
-  ...['.ssh', '.gnupg', '.aws', '.config/gh', '.codex'].map((d) => HOME && resolve(HOME, d)),
+  ...['.ssh', '.gnupg', '.aws', '.config/gh', '.codex', '.git-credentials', '.netrc', '.config/git/credentials']
+    .map((d) => HOME && resolve(HOME, d)),
   process.env.CODEX_HOME || '',
 ].filter(Boolean);
 const under = (p, dir) => p === dir || p.startsWith(dir + sep);
@@ -94,19 +97,26 @@ function gitReason([cmd, sub = '', ...a]) {
 
 // cdamux's network helpers, run by cdamux outside the sandbox on the worker's own branch;
 // cdamux checks their arguments itself.
+// (argv already normalized: the absolute cdamux path reads `cdamux`).
 const isHelper = (w) => w[0] === 'cdamux' && w[1] === 'worker' && /^(push|fetch|pr-create)$/.test(w[2] ?? '');
+const C = cdamux || 'cdamux';
 // Network git / gh a Codex worker types, and the helper to use instead.
 function networkReason([cmd, sub]) {
-  if (cmd === 'git' && sub === 'push') return 'git push does not run in a Codex worker: use cdamux worker push [--force-with-lease]';
-  if (cmd === 'git' && (sub === 'fetch' || sub === 'pull')) return `git ${sub} does not run in a Codex worker: use cdamux worker fetch`;
-  if (cmd === 'gh' || cmd?.endsWith('/gh')) return 'gh does not run in a Codex worker: use cdamux worker pr-create --title <t> --body-file <file>';
+  if (cmd === 'git' && sub === 'push') return `git push does not run in a Codex worker: use ${C} worker push [--force-with-lease]`;
+  if (cmd === 'git' && (sub === 'fetch' || sub === 'pull')) return `git ${sub} does not run in a Codex worker: use ${C} worker fetch`;
+  if (cmd === 'gh' || cmd?.endsWith('/gh')) return `gh does not run in a Codex worker: use ${C} worker pr-create --title <t> --body-file <file>`;
   return null;
 }
 
 function bashReason(cmd, cwd) {
   if (!inRoot(realish(cwd))) return `commands run only from inside the worktree, not ${cwd}`;
-  const cmds = literalCommands(cmd.trim());
-  if (!cmds) return 'a Codex worker runs plain literal lines only: no $, backticks, redirects or heredocs';
+  const typed = literalCommands(cmd.trim());
+  if (!typed) return 'a Codex worker runs plain literal lines only: no $, backticks, redirects or heredocs';
+  // cdamux only by its absolute path (the one the rules let out of the sandbox).
+  const bare = typed.find((w) => w[0] !== cdamux && (w[0] === 'cdamux' || w[0].endsWith('/cdamux')));
+  if (bare) return `type cdamux by its absolute path: ${C} ${bare.slice(1, 3).join(' ')} …`;
+  const cmds = typed.map((w) => (cdamux && w[0] === cdamux ? ['cdamux', ...w.slice(1)] : w));
+  cmd = cdamux ? cmd.split(cdamux).join('cdamux') : cmd;
   let rules;
   try {
     rules = JSON.parse(readFileSync(settingsFile, 'utf8')).permissions;

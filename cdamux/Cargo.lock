@@ -188,6 +188,7 @@ dependencies = [
 name = "cdamux-core"
 version = "0.0.1"
 dependencies = [
+ "libc",
  "pulldown-cmark",
  "serde",
  "serde_json",

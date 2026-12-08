@@ -2,9 +2,10 @@
 # git and gh never run outside the sandbox: the worker's git writes its own gitdir inside
 # the sandbox (profile entries), and network git goes through cdamux helpers that cdamux
 # runs with a hardened git on the own branch. `allow` = outside the sandbox: only cdamux's
-# own commands, judged first by the PreToolUse guard (worker-codex-guard.mjs).
-prefix_rule(pattern = ["cdamux", "msg"], decision = "allow")
-prefix_rule(pattern = ["cdamux", "worker", ["push", "fetch", "pr-create"]], decision = "allow")
+# own commands, by absolute path (__CDAMUX__ is rendered per worker; no PATH lookup),
+# judged first by the PreToolUse guard (worker-codex-guard.mjs).
+prefix_rule(pattern = ["__CDAMUX__", "msg"], decision = "allow")
+prefix_rule(pattern = ["__CDAMUX__", "worker", ["push", "fetch", "pr-create"]], decision = "allow")
 # Even sandboxed (with --web the sandbox has network): no push, no gh.
 prefix_rule(pattern = ["git", "push"], decision = "forbidden")
 prefix_rule(pattern = [["gh", "sudo", "brew", "nix-env", "darwin-rebuild", "nixos-rebuild"]], decision = "forbidden")

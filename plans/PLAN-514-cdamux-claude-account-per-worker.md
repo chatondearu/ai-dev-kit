@@ -26,7 +26,7 @@ Do not violate accepted ADRs without superseding them.
 
 ### In scope
 
-- Config: `accounts` (label → dir) and `default` on the Claude `AgentEntry` (`lib.rs`), `~` expanded; example in `config/cdamux.example.toml`
+- Config: `accounts` (label → dir) and `default_account` on the Claude `AgentEntry` (`lib.rs`), `~` expanded; example in `config/cdamux.example.toml`
 - `--account <label>` on `cdamux spawn` and `cdamux worker spawn` (`cdamux-cli/src/main.rs`), carried in `WorkerSpawnRequest`
 - Resolution: flag → caller's account (from the caller's agent doc) → configured default → none
 - `spawn_worker` (`worker.rs`): after `with_worker_permissions`, prefix `env CLAUDE_CONFIG_DIR=<quoted dir>` for Claude workers with an account
@@ -43,7 +43,7 @@ Do not violate accepted ADRs without superseding them.
 
 ## Technical approach
 
-`AgentEntry` gains `accounts: BTreeMap<String, PathBuf>` and `default_account: Option<String>` (TOML key `default` inside `[agents.claude.accounts]` or a sibling key: pick the shape that reads clearest in `cdamux.example.toml` and keep it). A small resolver in `cdamux-core` returns `Option<(label, dir)>` or an error; `spawn_worker` and the interactive spawn call it once. The env prefix is applied to the final command string, outside the boundary rendering, so boundary tests keep their exact expected strings when no account is set.
+`AgentEntry` gains `accounts: BTreeMap<String, PathBuf>` (`[agents.claude.accounts]`, label → dir) and `default_account: Option<String>` (a sibling key on `[agents.claude]`, not inside `accounts`, so no label collides with it). A small resolver in `cdamux-core` returns `Option<(label, dir)>` or an error; `spawn_worker` and the interactive spawn call it once. The env prefix is applied to the final command string, outside the boundary rendering, so boundary tests keep their exact expected strings when no account is set.
 
 ## Tasks
 

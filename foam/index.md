@@ -62,6 +62,7 @@ Index: [[decisions/index|All ADRs]]
 
 | PRD | Status |
 | --- | ------ |
+| [[../prd/PRD-513-cdamux-agent-accounts|PRD-513-cdamux-agent-accounts]] | approved |
 | [[../prd/PRD-482-cdamux-live-board|PRD-482]] live Board projection (plan: [[../plans/PLAN-482-cdamux-live-board|PLAN-482]]) | approved |
 | [[../prd/PRD-459-orch-run-liveness|PRD-459]] orch run liveness: replaceable push guard, lab verify blocks, silent graph-fix watchdog, lock retry after release, parent heartbeat (plans: [[../plans/PLAN-460-guard-mode-0444|PLAN-460]], [[../plans/PLAN-461-lab-verify-blocked|PLAN-461]], [[../plans/PLAN-462-lock-retry-after-release|PLAN-462]], [[../plans/PLAN-463-silent-graph-fix-watchdog|PLAN-463]], [[../plans/PLAN-464-orch-parent-heartbeat|PLAN-464]], [[../plans/PLAN-471-merge-lock-board-reconcile|PLAN-471]]) | approved |
 | [[../prd/PRD-403-foam-first-kanban|PRD-403]] foam-first kanban, worker meta auto-merge, global resume index (plans: [[../plans/PLAN-404-adr-016-foam-first-kanban|PLAN-404]], [[../plans/PLAN-405-skills-foam-board|PLAN-405]], [[../plans/PLAN-406-worker-meta-automerge|PLAN-406]], [[../plans/PLAN-407-cdamux-board-index|PLAN-407]], [[../plans/PLAN-408-foam-board-rollout|PLAN-408]]) | approved |

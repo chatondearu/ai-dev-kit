@@ -253,6 +253,17 @@ without a narrower pattern) is refused before anything is spawned: allow rules o
 scope add up, so such a rule would reopen the allowlist (narrow user allows stay the
 accepted residual noted above).
 
+`cdamux account add <label> <dir>` prepares such a dir: it creates it, links `skills/`,
+`CLAUDE.md`, `settings.json` and `agents/` from the primary config dir (`$CLAUDE_CONFIG_DIR`,
+else `~/.claude`) without overwriting anything that exists, runs `cdamux-hooks wire claude`
+for it (needs `jq`; a failure or a missing script is a printed note, not an error), writes
+the label under `[agents.claude.accounts]`, and prints `CLAUDE_CONFIG_DIR=<dir> claude /login`
+for you to run. cdamux never logs in nor reads credentials. Wiring rewrites `settings.json`
+in place, so a linked one becomes the account's own copy (the primary file is untouched).
+Repeating the command changes nothing; a label already pointing to another dir is refused.
+`cdamux account list` prints label, default marker, a login presence check (a
+`.credentials.json` or `.claude.json` file exists; nothing is read) and dir.
+
 ## Systemd env file
 
 Example: `skills/core/cda-dev/templates/systemd/cda-orch-auto.env.example` →

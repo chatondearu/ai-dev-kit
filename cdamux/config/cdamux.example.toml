@@ -67,8 +67,9 @@ command = "claude"
 # `worker spawn --account <label>` / `spawn --account <label>` runs that worker with
 # `CLAUDE_CONFIG_DIR=<dir>`. Without the flag: the caller's account, then `default_account`,
 # then today's behaviour (the caller's own config dir). `cdamux restore` keeps the account.
-# Log in once per dir (`CLAUDE_CONFIG_DIR=<dir> claude`, then `/login`) and wire the cdamux
-# hooks there (`cdamux-hooks wire claude` with the same variable). A dir whose settings.json
+# `cdamux account add <label> <dir>` creates the dir, links the shared files, wires the cdamux
+# hooks and writes the label below; log in once per dir with the command it prints
+# (`CLAUDE_CONFIG_DIR=<dir> claude /login`). A dir whose settings.json
 # allows a whole tool (`Bash`, `Bash(*)`, `Edit`, …) is refused for workers (ADR-019).
 # default_account = "work"
 # [agents.claude.accounts]

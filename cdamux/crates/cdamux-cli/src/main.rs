@@ -195,6 +195,11 @@ enum Commands {
         #[command(subcommand)]
         command: WorktreeCommands,
     },
+    /// Claude accounts: one config dir per login (PRD-513).
+    Account {
+        #[command(subcommand)]
+        command: AccountCommands,
+    },
     /// Read/write agent and run state under `CDAMUX_HOME` (ADR-011).
     State {
         #[command(subcommand)]
@@ -627,6 +632,23 @@ enum EventsCommands {
 }
 
 #[derive(Subcommand)]
+enum AccountCommands {
+    /// Prepare a Claude account dir and register its label under `[agents.claude.accounts]`.
+    #[command(after_help = "Links skills/, CLAUDE.md, settings.json and agents/ from the primary config dir \
+($CLAUDE_CONFIG_DIR, else ~/.claude) without overwriting, wires the cdamux hooks in the new dir, and prints \
+the login command. cdamux never logs in nor reads credentials: run the printed command yourself.\n\
+Safe to repeat; a label already pointing to another dir is refused.")]
+    Add {
+        /// Name to pass to `--account`.
+        label: String,
+        /// Claude config dir of that account (created when missing).
+        dir: String,
+    },
+    /// List the configured accounts: label, default marker, login presence, dir.
+    List,
+}
+
+#[derive(Subcommand)]
 enum WorktreeCommands {
     /// List linked worktrees (`git worktree list`).
     List {
@@ -788,6 +810,10 @@ fn main() -> ExitCode {
         },
         Some(Commands::Worktree { command }) => match command {
             WorktreeCommands::List { path } => cmd_worktree_list(path),
+        },
+        Some(Commands::Account { command }) => match command {
+            AccountCommands::Add { label, dir } => cmd_account_add(&label, &dir),
+            AccountCommands::List => cmd_account_list(),
         },
         Some(Commands::State { command }) => match command {
             StateCommands::Set { kind, id, json } => cmd_state_set(&kind, &id, &json),
@@ -2054,6 +2080,43 @@ fn cmd_worktree_list(path: Option<String>) -> ExitCode {
     }
 }
 
+fn cmd_account_add(label: &str, dir: &str) -> ExitCode {
+    let Some(cfg_path) = config_path() else {
+        eprintln!("account add: cannot resolve the config path (set CDAMUX_CONFIG, XDG_CONFIG_HOME, or HOME)");
+        return ExitCode::from(1);
+    };
+    // The caller's own config dir, as for worker inheritance (PRD-513).
+    let primary = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude")))
+        .unwrap_or_default();
+    let hooks = cdamux_core::find_hooks_script();
+    match cdamux_core::account_add(&cfg_path, &primary, hooks.as_deref(), label, dir) {
+        Ok(lines) => {
+            lines.iter().for_each(|l| println!("{l}"));
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("account add: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn cmd_account_list() -> ExitCode {
+    match load_config() {
+        Ok(cfg) => {
+            cdamux_core::account_list_lines(&cfg.agents).iter().for_each(|l| println!("{l}"));
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("account list: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
 fn shell_escape(s: &str) -> String {
     if s.chars()
         .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.' || c == '/')
@@ -3170,6 +3233,17 @@ mod tests {
             Some(Commands::Spawn { account, .. }) => assert_eq!(account.as_deref(), Some("perso")),
             _ => panic!("not spawn"),
         }
+    }
+
+    #[test]
+    fn account_add_needs_label_and_dir_list_takes_none() {
+        let cli = Cli::try_parse_from(["cdamux", "account", "add", "perso", "/d"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Commands::Account { command: AccountCommands::Add { ref label, ref dir } }) if label == "perso" && dir == "/d"
+        ));
+        assert!(Cli::try_parse_from(["cdamux", "account", "add", "perso"]).is_err());
+        assert!(Cli::try_parse_from(["cdamux", "account", "list"]).is_ok());
     }
 
     #[test]

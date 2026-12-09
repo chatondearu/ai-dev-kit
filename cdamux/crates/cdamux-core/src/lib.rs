@@ -192,7 +192,7 @@ pub use spawn::{
     session_name_for_path, spawn_tmux_session_ex, spawn_tmux_session_with_layout, PaneLayout,
     SpawnError, SpawnExtra, SpawnOutcome,
 };
-pub use account::{resolve_account, with_account, Account};
+pub use account::{account_add, account_list_lines, find_hooks_script, resolve_account, with_account, Account};
 pub use tiers::{launch_flags, with_launch_flags, Launch};
 pub use worker::{
     compose_worker_first_prompt, count_live_workers, ensure_orch_run, kill_worker, list_workers,

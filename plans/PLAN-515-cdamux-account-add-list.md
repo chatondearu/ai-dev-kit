@@ -32,11 +32,11 @@
 
 ## Test plan
 
-- [ ] Temp `HOME` / `CLAUDE_CONFIG_DIR` only (never the live config dir)
-- [ ] Links created, existing files kept, second run is a no-op
-- [ ] Hooks wired in the account dir
-- [ ] Conflicting label refused; `list` output stable
+- [x] Temp dirs only (never the live config dir): `account.rs` tests pass explicit primary / config paths
+- [x] Links created, existing files kept, second run is a no-op
+- [x] Hooks wired in the account dir (real `cdamux-hooks`, needs `jq`)
+- [x] Conflicting label refused; `list` output stable
 
 ## Verification
 
-- [ ] `cargo test` for the touched crates and `bash scripts/verify.sh`
+- [x] `cargo test` for the touched crates and `bash scripts/verify.sh`

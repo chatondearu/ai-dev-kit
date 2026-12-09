@@ -108,6 +108,119 @@ pub fn with_account(command: &str, account: Option<&Account>) -> String {
     }
 }
 
+/// Files an account dir shares with the primary config dir (PRD-513).
+const SHARED: [&str; 4] = ["skills", "CLAUDE.md", "settings.json", "agents"];
+
+/// The `cdamux-hooks` script: next to the binary (Nix package), in the checkout the binary
+/// was built from (`cdamux/target/<profile>/cdamux`), else on `PATH`.
+pub fn find_hooks_script() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    [dir.join("cdamux-hooks"), dir.join("../../hooks/cdamux-hooks")]
+        .into_iter()
+        .find(|p| p.is_file())
+        .or_else(|| crate::command_on_path("cdamux-hooks").then(|| PathBuf::from("cdamux-hooks")))
+}
+
+/// `cdamux account add <label> <dir>`: make `dir` a usable Claude account dir and register
+/// it under `[agents.claude.accounts]`. Shared files are linked from `primary` (never
+/// overwritten), the cdamux hooks are wired with `hooks` (fail-open: a failure is a printed
+/// note), and the label is written to the config at `cfg_path`. Idempotent; a label that
+/// already points elsewhere is refused. Returns the lines to print. Never logs in and never
+/// reads credentials: the caller prints the login command.
+pub fn account_add(
+    cfg_path: &Path,
+    primary: &Path,
+    hooks: Option<&Path>,
+    label: &str,
+    dir: &str,
+) -> Result<Vec<String>, String> {
+    if label.is_empty() {
+        return Err("account label must not be empty".into());
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let mut dir = expand_tilde(dir, home.clone());
+    if dir.is_relative() {
+        dir = std::env::current_dir().map_err(|e| e.to_string())?.join(dir);
+    }
+    let mut cfg = crate::load_config_from(cfg_path).map_err(|e| e.to_string())?;
+    let entry = cfg.agents.claude.get_or_insert_with(Default::default);
+    let known = entry.accounts.get(label).map(|d| expand_tilde(d, home));
+    if known.as_ref().is_some_and(|k| *k != dir) {
+        return Err(format!(
+            "account '{label}' already points to {}: pick another label, or edit [agents.claude.accounts]",
+            known.unwrap().display()
+        ));
+    }
+
+    let mut out = Vec::new();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    for name in SHARED {
+        let (src, target) = (primary.join(name), dir.join(name));
+        // symlink_metadata: a dangling link at the target still counts as "exists".
+        if src.exists() && target.symlink_metadata().is_err() {
+            std::os::unix::fs::symlink(&src, &target).map_err(|e| format!("link {}: {e}", target.display()))?;
+            out.push(format!("link {name} -> {}", src.display()));
+        }
+    }
+    out.push(match hooks.map(|h| wire_hooks(h, &dir)) {
+        Some(Ok(lines)) => lines,
+        Some(Err(why)) => format!("hooks not wired ({why}): run `CLAUDE_CONFIG_DIR={} cdamux-hooks wire claude`", dir.display()),
+        None => format!("hooks not wired (cdamux-hooks not found): run `CLAUDE_CONFIG_DIR={} cdamux-hooks wire claude`", dir.display()),
+    });
+    if let Some(why) = settings_refusal(&dir) {
+        out.push(format!("warning: workers on this account will be refused: {why}"));
+    }
+    if known.is_none() {
+        entry.accounts.insert(label.to_string(), dir.to_string_lossy().into_owned());
+        crate::save_config_to(&cfg, cfg_path).map_err(|e| e.to_string())?;
+        out.push(format!("registered '{label}' in {}", cfg_path.display()));
+    }
+    out.push(format!("log in yourself: CLAUDE_CONFIG_DIR={} claude /login", shell_single_quote(&dir.to_string_lossy())));
+    Ok(out)
+}
+
+fn wire_hooks(script: &Path, dir: &Path) -> Result<String, String> {
+    let out = std::process::Command::new(script)
+        .args(["wire", "claude"])
+        .env("CLAUDE_CONFIG_DIR", dir)
+        .output()
+        .map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&out.stdout).trim_end().to_string();
+    if out.status.success() { Ok(text) } else { Err(format!("{}: {text}", out.status)) }
+}
+
+/// Whether the account dir shows a Claude login. A presence check only (no file is read):
+/// `.credentials.json` where the login is a file, `.claude.json` where it is the keychain.
+/// The default dir keeps its `.claude.json` next to it, in `$HOME`.
+fn logged_in(dir: &Path) -> bool {
+    let home_json = std::env::var_os("HOME").map(PathBuf::from).filter(|h| h.join(".claude") == dir).map(|h| h.join(".claude.json"));
+    [dir.join(".credentials.json"), dir.join(".claude.json")]
+        .into_iter()
+        .chain(home_json)
+        .any(|p| p.is_file())
+}
+
+/// `cdamux account list`: one line per account, sorted by label (a header first).
+pub fn account_list_lines(agents: &AgentsConfig) -> Vec<String> {
+    let Some(entry) = agents.claude.as_ref().filter(|e| !e.accounts.is_empty()) else {
+        return vec!["no accounts: add one with `cdamux account add <label> <dir>`".into()];
+    };
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let width = entry.accounts.keys().map(String::len).max().unwrap_or(0).max("LABEL".len());
+    let mut lines = vec![format!("{:<width$}  DEFAULT  LOGIN  DIR", "LABEL")];
+    for (label, dir) in &entry.accounts {
+        let dir = expand_tilde(dir, home.clone());
+        lines.push(format!(
+            "{label:<width$}  {:<7}  {:<5}  {}",
+            if entry.default_account.as_deref() == Some(label) { "yes" } else { "-" },
+            if logged_in(&dir) { "yes" } else { "no" },
+            dir.display()
+        ));
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -184,6 +297,88 @@ mod tests {
         assert!(resolve_account(&cfg, "claude", Some("a"), None).is_err());
         std::fs::remove_file(d.path().join("settings.json")).unwrap();
         assert!(resolve_account(&cfg, "claude", Some("a"), None).unwrap().is_some());
+    }
+
+    /// Temp primary dir (skills/, CLAUDE.md, settings.json with a foreign hook) + config path.
+    fn setup() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let t = tempfile::tempdir().unwrap();
+        let primary = t.path().join("primary");
+        std::fs::create_dir_all(primary.join("skills")).unwrap();
+        std::fs::write(primary.join("CLAUDE.md"), "rules").unwrap();
+        std::fs::write(primary.join("settings.json"), r#"{"model":"opus"}"#).unwrap();
+        let cfg = t.path().join("cfg").join("config.toml");
+        (t, primary, cfg)
+    }
+
+    fn real_hooks() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../hooks/cdamux-hooks")
+    }
+
+    #[test]
+    fn add_links_wires_registers_and_second_run_is_a_noop() {
+        let (t, primary, cfg) = setup();
+        let dir = t.path().join("perso");
+        let add = || account_add(&cfg, &primary, Some(&real_hooks()), "perso", dir.to_str().unwrap()).unwrap();
+        let first = add();
+        // Shared files linked when the primary has them; absent ones (agents/) are skipped.
+        assert!(dir.join("skills").is_symlink() && dir.join("CLAUDE.md").is_symlink());
+        assert!(!dir.join("agents").exists());
+        assert!(first.iter().any(|l| l.contains("claude /login")), "{first:?}");
+        // Hooks wiring (needs jq, as install.sh): settings.json becomes the account's own
+        // copy (the primary one is untouched) and keeps what it had.
+        if command_exists("jq") {
+            let s: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("settings.json")).unwrap()).unwrap();
+            assert_eq!(s["model"], "opus");
+            assert!(s["hooks"]["SessionStart"].to_string().contains("/cdamux/hooks/"), "{s}");
+            assert_eq!(std::fs::read_to_string(primary.join("settings.json")).unwrap(), r#"{"model":"opus"}"#);
+        }
+        let loaded = crate::load_config_from(&cfg).unwrap();
+        assert_eq!(loaded.agents.claude.unwrap().accounts["perso"], dir.to_str().unwrap());
+
+        let (settings, config) = (std::fs::read(dir.join("settings.json")).unwrap(), std::fs::read(&cfg).unwrap());
+        let again = add();
+        assert_eq!(std::fs::read(dir.join("settings.json")).unwrap(), settings);
+        assert_eq!(std::fs::read(&cfg).unwrap(), config);
+        assert!(!again.iter().any(|l| l.starts_with("link ") || l.starts_with("registered")), "{again:?}");
+    }
+
+    fn command_exists(c: &str) -> bool {
+        crate::command_on_path(c)
+    }
+
+    #[test]
+    fn add_keeps_existing_files_and_refuses_a_label_pointing_elsewhere() {
+        let (t, primary, cfg) = setup();
+        let dir = t.path().join("w");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("CLAUDE.md"), "mine").unwrap();
+        account_add(&cfg, &primary, None, "w", dir.to_str().unwrap()).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("CLAUDE.md")).unwrap(), "mine");
+        let err = account_add(&cfg, &primary, None, "w", t.path().join("other").to_str().unwrap()).unwrap_err();
+        assert!(err.contains("already points to"), "{err}");
+        assert!(!t.path().join("other").exists(), "refused before anything is created");
+        assert!(account_add(&cfg, &primary, None, "", "/x").is_err());
+    }
+
+    #[test]
+    fn add_without_hooks_script_says_how_to_wire() {
+        let (t, primary, cfg) = setup();
+        let out = account_add(&cfg, &primary, None, "w", t.path().join("w").to_str().unwrap()).unwrap();
+        assert!(out.iter().any(|l| l.contains("hooks not wired") && l.contains("cdamux-hooks wire claude")), "{out:?}");
+    }
+
+    #[test]
+    fn list_shows_default_and_login_presence_sorted() {
+        let t = tempfile::tempdir().unwrap();
+        let (a, b) = (t.path().join("a"), t.path().join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(b.join(".credentials.json"), "{}").unwrap();
+        let lines = account_list_lines(&agents(&[("work", &b), ("alpha", &a)], Some("work")));
+        assert_eq!(lines[0], "LABEL  DEFAULT  LOGIN  DIR");
+        assert_eq!(lines[1], format!("alpha  -        no     {}", a.display()));
+        assert_eq!(lines[2], format!("work   yes      yes    {}", b.display()));
+        assert_eq!(account_list_lines(&AgentsConfig::default()).len(), 1);
     }
 
     #[test]

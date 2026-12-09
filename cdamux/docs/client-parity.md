@@ -62,7 +62,7 @@ Gaps: card `inbox-handover-non-claude`.
 | Secret reads denied | `Read` denies (Bash not filtered) | best effort | no | yes: profile `filesystem` `deny` (Seatbelt) + guard word check | no |
 | `--web` | yes adds `WebSearch` / `WebFetch` to `allow` | **refused**; opted-in worker without it: `preToolUse` denies tools named `*web*` (best effort) | **refused** | yes: `web_search = "live"` + sandbox network on (default: disabled, off) | **refused** |
 | `--unguarded` / `[agents.<id>] unguarded = true` | ignored (always guarded) | runs with `--trust` + the best-effort hook guard | runs bare | ignored (always guarded) | runs bare |
-| `--account <label>` / `[agents.claude.accounts]` (`account.rs`, PRD-513) | yes `env CLAUDE_CONFIG_DIR=<dir>` in front of the launch command, after the boundary is rendered; recorded as `account` on the agent doc, kept by restore | refused | refused | not yet (#517) | refused |
+| `--account <label>` / `[agents.claude.accounts]` (`account.rs`, PRD-513) | yes `env CLAUDE_CONFIG_DIR=<dir>` in front of the launch command, after the boundary is rendered; recorded as `account` on the agent doc, kept by restore | refused | refused | yes links the account home's `auth.json` into the worker's own `CODEX_HOME` (`[agents.codex.accounts]`); no file login: refused | refused |
 | `--tier` / `--model` (`tiers.rs` :46) | yes `--model` (+ effort) | yes `--model` | yes `-m` (rows unverified) | yes `-m` (rows unverified) | yes effort only (unverified) |
 | Restore keeps the boundary (`restore.rs` `guarded`) | yes | same refusal rule (opted in: `--trust` + guard file) | same refusal rule | yes (re-renders `CODEX_HOME`, `codex resume {id}`) | same refusal rule |
 

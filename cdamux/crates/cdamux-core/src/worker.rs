@@ -378,10 +378,11 @@ pub(crate) fn with_worker_permissions(
     worktree: &Path,
     web: bool,
     unguarded: bool,
+    account: Option<&crate::account::Account>,
 ) -> Option<String> {
     match normalize_client_name(client) {
         "claude" => {}
-        "codex" => return with_codex_boundary(command, host, worktree, web),
+        "codex" => return with_codex_boundary(command, host, worktree, web, account),
         "grok" if GUARDED_CLIENTS.contains(&"grok") => return with_grok_boundary(command, host, worktree, web),
         // Rendered, refused until a live check (with_opencode_boundary).
         "opencode" if GUARDED_CLIENTS.contains(&"opencode") => return with_opencode_boundary(command, host, worktree, web),
@@ -601,9 +602,16 @@ fn user_codex_home() -> Option<PathBuf> {
 /// sandbox cannot write it) and run `env CODEX_HOME=<it> <command> -a never
 /// --dangerously-bypass-hook-trust` (the per-worker hooks would otherwise wait for a trust
 /// review in `/hooks`). Sessions stay in that dir across restores; config, hooks and rules
-/// are rewritten each time. `None` when a file cannot be written or a path cannot be put in
-/// a rule.
-fn with_codex_boundary(command: &str, host: &str, worktree: &Path, web: bool) -> Option<String> {
+/// are rewritten each time. `account` (PRD-513) picks whose `auth.json` is linked in; its home
+/// is unreadable in the sandbox like the user's. `None` when a file cannot be written or a
+/// path cannot be put in a rule.
+fn with_codex_boundary(
+    command: &str,
+    host: &str,
+    worktree: &Path,
+    web: bool,
+    account: Option<&crate::account::Account>,
+) -> Option<String> {
     let branch = current_branch(worktree).filter(|b| b != "HEAD").unwrap_or_default();
     let default = crate::worktree::default_branch(worktree).unwrap_or_default();
     let dir = cdamux_state_dir("settings")?;
@@ -654,6 +662,7 @@ fn with_codex_boundary(command: &str, host: &str, worktree: &Path, web: bool) ->
         .into_iter()
         .flat_map(|h| CODEX_SECRET_PATHS.map(|d| h.join(d)))
         .chain(user_home.clone())
+        .chain(account.map(|a| a.dir.clone()))
         .chain([home.clone()])
         .map(|p| p.to_string_lossy().into_owned())
         .collect();
@@ -710,10 +719,12 @@ fn with_codex_boundary(command: &str, host: &str, worktree: &Path, web: bool) ->
     crate::state::write_atomic(&home.join("hooks.json"), codex_worker_hooks(&guard_cmd, user_hooks.as_deref()).as_bytes()).ok()?;
     let rules = CODEX_WORKER_RULES.replace("__CDAMUX__", &cdamux);
     crate::state::write_atomic(&home.join("rules/cdamux-worker.rules"), rules.as_bytes()).ok()?;
-    // Reuse the user's login (file store); a keyring login is keyed by CODEX_HOME and is not
-    // reachable from here: the worker then asks to log in.
+    // Reuse the account's login, else the user's (file store); a keyring login is keyed by
+    // CODEX_HOME and is not reachable from here: the worker then asks to log in (an account
+    // without `auth.json` is refused at spawn instead).
     let auth = home.join("auth.json");
-    if let Some(src) = user_home.map(|h| h.join("auth.json")).filter(|p| p.is_file()) {
+    let login_home = account.map(|a| a.dir.clone()).or(user_home);
+    if let Some(src) = login_home.map(|h| h.join("auth.json")).filter(|p| p.is_file()) {
         if fs::symlink_metadata(&auth).is_err() {
             let _ = std::os::unix::fs::symlink(src, &auth);
         }
@@ -1555,13 +1566,13 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
     }
 
     // Unknown label, missing dir or a widening settings.json: refused here too (PRD-513).
-    let account = crate::account::resolve_account(
-        req.agents,
-        &client,
-        req.account,
-        caller.get("account").and_then(|a| a.as_str()),
-    )
-    .map_err(WorkerError::Other)?;
+    // A label belongs to one client's table: a Claude caller's account is not inherited by a
+    // Codex child (and the other way round).
+    let inherited = caller.get("account").and_then(|a| a.as_str()).filter(|_| {
+        caller.get("client").and_then(|c| c.as_str()).map_or(true, |c| normalize_client_name(c) == client)
+    });
+    let account = crate::account::resolve_account(req.agents, &client, req.account, inherited)
+        .map_err(WorkerError::Other)?;
 
     // An unknown tier or a bad model id leaves nothing behind either.
     let flags = req
@@ -1650,7 +1661,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         slug_session(&name)
     };
     let host = unique_session_name(&session_base);
-    let base_cmd = with_worker_permissions(&base_cmd, &client, &host, &spawn_path, req.web, unguarded)
+    let base_cmd = with_worker_permissions(&base_cmd, &client, &host, &spawn_path, req.web, unguarded, account.as_ref())
         .ok_or_else(|| WorkerError::Other("cannot write worker permission settings".into()))?;
     // After the boundary is rendered: the account never changes the boundary flags.
     let base_cmd = crate::account::with_account(&base_cmd, account.as_ref());
@@ -1788,22 +1799,22 @@ mod tests {
         std::env::set_var("CDAMUX_HOME", home.path());
         let nowhere = Path::new("/nonexistent");
         // Cursor without the opt-in: refused, no file written.
-        let refused = with_worker_permissions("cursor-agent", "cursor", "c-r", wt.path(), false, false);
+        let refused = with_worker_permissions("cursor-agent", "cursor", "c-r", wt.path(), false, false, None);
         let no_file = home.path().join("settings/c-r.guard.json").exists();
         // Opt-in: --trust + the best-effort guard arguments status.js runs the push guard with.
-        let opted = with_worker_permissions("cursor-agent", "cursor", "c-g", wt.path(), false, true);
+        let opted = with_worker_permissions("cursor-agent", "cursor", "c-g", wt.path(), false, true, None);
         let guard = std::fs::read_to_string(home.path().join("settings/c-g.guard.json"));
-        let resume = with_worker_permissions("cursor-agent --resume=c1", "agent", "c-x", wt.path(), false, true);
+        let resume = with_worker_permissions("cursor-agent --resume=c1", "agent", "c-x", wt.path(), false, true, None);
         // No worktree to resolve: no guard file, so no spawn (fail closed).
-        let lost = with_worker_permissions("cursor-agent", "cursor", "c-l", nowhere, false, true);
+        let lost = with_worker_permissions("cursor-agent", "cursor", "c-l", nowhere, false, true, None);
         let (oc, oc_opt) = (
-            with_worker_permissions("opencode", "opencode", "c-x", nowhere, false, false),
-            with_worker_permissions("opencode", "opencode", "c-x", nowhere, false, true),
+            with_worker_permissions("opencode", "opencode", "c-x", nowhere, false, false, None),
+            with_worker_permissions("opencode", "opencode", "c-x", nowhere, false, true, None),
         );
         let (agy, codex) = (
-            with_worker_permissions("agy", "agy", "c-x", nowhere, false, false),
+            with_worker_permissions("agy", "agy", "c-x", nowhere, false, false, None),
             // Codex is guarded, but a worktree that cannot be resolved renders nothing.
-            with_worker_permissions("codex", "codex", "c-x", nowhere, false, true),
+            with_worker_permissions("codex", "codex", "c-x", nowhere, false, true, None),
         );
         std::env::remove_var("CDAMUX_HOME");
 
@@ -1848,8 +1859,13 @@ mod tests {
         let sock = user.path().join("agent.d/agent.sock");
         std::env::set_var("SSH_AUTH_SOCK", &sock);
         // `unguarded` changes nothing for a guarded client.
-        let cmd = with_worker_permissions("codex -m gpt-5", "codex", "c-c", wt.path(), false, true);
-        let web = with_worker_permissions("codex resume u1", "codex", "c-w", wt.path(), true, false);
+        let cmd = with_worker_permissions("codex -m gpt-5", "codex", "c-c", wt.path(), false, true, None);
+        let web = with_worker_permissions("codex resume u1", "codex", "c-w", wt.path(), true, false, None);
+        // PRD-513: an account links its own login (not the user's) and its home is unreadable too.
+        let acct_dir = tempfile::tempdir().unwrap();
+        std::fs::write(acct_dir.path().join("auth.json"), "{}").unwrap();
+        let account = crate::account::Account { label: "perso".into(), dir: acct_dir.path().into(), client: "codex" };
+        let on_account = with_worker_permissions("codex", "codex", "c-a", wt.path(), false, false, Some(&account));
         for (k, v) in saved {
             match v {
                 Some(v) => std::env::set_var(k, v),
@@ -1933,6 +1949,12 @@ mod tests {
         assert_eq!(rules, CODEX_WORKER_RULES.replace("__CDAMUX__", &exe));
         assert!(rules.contains(&format!("[\"{exe}\", \"msg\"]")) && !rules.contains("[\"cdamux\""), "(4) no PATH lookup");
         assert_eq!(std::fs::read_link(ch.join("auth.json")).unwrap(), codex_user.path().join("auth.json"));
+        let ca = home.path().join("codex/c-a");
+        assert_eq!(std::fs::read_link(ca.join("auth.json")).unwrap(), acct_dir.path().join("auth.json"));
+        assert!(on_account.unwrap().contains(&format!("CODEX_HOME={}", shell_single_quote(&ca.to_string_lossy()))), "own home, not the account's");
+        let acct_cfg: toml::Table = std::fs::read_to_string(ca.join("config.toml")).unwrap().parse().unwrap();
+        let acct_rules = &acct_cfg["permissions"]["cdamux_worker"]["filesystem"];
+        assert_eq!(acct_rules[&*acct_dir.path().to_string_lossy()].as_str(), Some("deny"), "account home unreadable");
         let web_cfg: toml::Table =
             std::fs::read_to_string(home.path().join("codex/c-w/config.toml")).unwrap().parse().unwrap();
         assert_eq!(web_cfg["web_search"].as_str(), Some("live"));
@@ -2203,7 +2225,7 @@ r user_tmp cat {user_tmp}
                  r grok_state sh -c 'mkdir -p {gh}/sessions && echo x > {gh}/sessions/s'\nr project_cfg mkdir .grok"
             )
         };
-        let render = |wt: &Path| with_worker_permissions("grok", "grok", "c-g", wt, false, false);
+        let render = |wt: &Path| with_worker_permissions("grok", "grok", "c-g", wt, false, false, None);
         let Some(e) = run_sandbox_escapes("grok", "c-g", "XAI_API_KEY", None, render, own) else { return };
         let cmd = e.cmd.clone().expect("grok renders on macOS");
         assert!(cmd.contains(" worker sandbox-run c-g -- grok --sandbox off --permission-mode dontAsk --no-auto-update --disable-web-search"), "{cmd}");
@@ -2431,7 +2453,7 @@ console.log('plugin ok');
         let saved: Vec<_> = ["CDAMUX_HOME", "CODEX_HOME"].map(|k| (k, std::env::var_os(k))).into();
         std::env::set_var("CDAMUX_HOME", &cdh);
         std::env::set_var("CODEX_HOME", root.join("codex-user"));
-        let cmd = with_worker_permissions("codex", "codex", "c-cx", &wt, false, false);
+        let cmd = with_worker_permissions("codex", "codex", "c-cx", &wt, false, false, None);
         let cfg: Option<toml::Table> = std::fs::read_to_string(cdh.join("codex/c-cx/config.toml")).ok().and_then(|s| s.parse().ok());
         for (k, v) in saved {
             match v {

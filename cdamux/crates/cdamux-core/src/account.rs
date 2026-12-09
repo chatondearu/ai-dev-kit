@@ -1,17 +1,20 @@
-//! Claude accounts (PRD-513): a label names a Claude config dir; a worker on that account
-//! runs with `CLAUDE_CONFIG_DIR=<dir>` (one login per config dir). cdamux never reads or
-//! stores credentials.
+//! Agent accounts (PRD-513): a label names a Claude config dir or a Codex home. A Claude
+//! session on that account runs with `CLAUDE_CONFIG_DIR=<dir>` (one login per config dir); a
+//! Codex worker gets that home's `auth.json` linked into its own `CODEX_HOME`
+//! (`with_codex_boundary`). cdamux never reads or stores credentials.
 
 use crate::client_name::normalize_client_name;
 use crate::worker::shell_single_quote;
 use crate::AgentsConfig;
 use std::path::{Path, PathBuf};
 
-/// A resolved account: the label recorded on the agent doc and its config dir.
+/// A resolved account: the label recorded on the agent doc and its config dir / Codex home.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Account {
     pub label: String,
     pub dir: PathBuf,
+    /// `claude` or `codex`: the table the label came from.
+    pub client: &'static str,
 }
 
 /// `~` / `~/x` → `$HOME[/x]`; anything else as is.
@@ -60,22 +63,26 @@ fn settings_refusal(dir: &Path) -> Option<String> {
 }
 
 /// Pick the account of a worker or session: `flag` (`--account`), else `inherited` (the
-/// caller's, ADR-010), else `[agents.claude] default_account`, else none (today's
-/// behaviour). Claude only. An unknown label, a dir that does not exist or a settings file
-/// that widens the boundary is an error, checked before anything is spawned.
+/// caller's, ADR-010), else the client's `default_account`, else none (today's behaviour).
+/// Claude and Codex only. An unknown label or a dir that does not exist is an error, and so
+/// is a Claude settings file that widens the boundary or a Codex home without `auth.json`
+/// (a keyring login cannot be linked), all checked before anything is spawned.
 pub fn resolve_account(
     agents: &AgentsConfig,
     client: &str,
     flag: Option<&str>,
     inherited: Option<&str>,
 ) -> Result<Option<Account>, String> {
-    if normalize_client_name(client) != "claude" {
-        return match flag {
-            Some(_) => Err(format!("--account is only supported for claude workers, not {client}")),
-            None => Ok(None),
-        };
-    }
-    let entry = agents.claude.as_ref();
+    let (client, entry) = match normalize_client_name(client) {
+        "claude" => ("claude", agents.claude.as_ref()),
+        "codex" => ("codex", agents.codex.as_ref()),
+        _ => {
+            return match flag {
+                Some(_) => Err(format!("--account is only supported for claude and codex, not {client}")),
+                None => Ok(None),
+            }
+        }
+    };
     let label = flag
         .or(inherited)
         .or(entry.and_then(|e| e.default_account.as_deref()))
@@ -85,7 +92,7 @@ pub fn resolve_account(
     let Some(dir) = known.and_then(|a| a.get(label)) else {
         let names: Vec<&str> = known.map(|a| a.keys().map(String::as_str).collect()).unwrap_or_default();
         return Err(format!(
-            "unknown account '{label}' (configured: {}): add it under [agents.claude.accounts]",
+            "unknown account '{label}' (configured: {}): add it under [agents.{client}.accounts]",
             if names.is_empty() { "none".to_string() } else { names.join(", ") }
         ));
     };
@@ -93,18 +100,35 @@ pub fn resolve_account(
     if !dir.is_dir() {
         return Err(format!("account '{label}': config dir {} does not exist", dir.display()));
     }
-    if let Some(why) = settings_refusal(&dir) {
+    let refusal = if client == "codex" {
+        // Today the link is skipped silently and the worker asks to log in.
+        (!dir.join("auth.json").is_file()).then(|| {
+            format!(
+                "{}/auth.json is missing: run `CODEX_HOME={} codex login` with a file credential store \
+                 (`cli_auth_credentials_store = \"file\"`), a keyring login cannot be shared with a worker",
+                dir.display(),
+                dir.display()
+            )
+        })
+    } else {
+        settings_refusal(&dir)
+    };
+    if let Some(why) = refusal {
         return Err(format!("account '{label}': {why}"));
     }
-    Ok(Some(Account { label: label.to_string(), dir }))
+    Ok(Some(Account { label: label.to_string(), dir, client }))
 }
 
 /// Run `command` with the account's config dir. Applied after the ADR-019 boundary is
-/// rendered, to the final command, so an account never changes the boundary flags.
+/// rendered, to the final command, so an account never changes the boundary flags. A Codex
+/// account is applied by the boundary itself (it links `auth.json` into the worker's own
+/// `CODEX_HOME`), so the command stays as it is.
 pub fn with_account(command: &str, account: Option<&Account>) -> String {
     match account {
-        Some(a) => format!("env CLAUDE_CONFIG_DIR={} {command}", shell_single_quote(&a.dir.to_string_lossy())),
-        None => command.to_string(),
+        Some(a) if a.client == "claude" => {
+            format!("env CLAUDE_CONFIG_DIR={} {command}", shell_single_quote(&a.dir.to_string_lossy()))
+        }
+        _ => command.to_string(),
     }
 }
 
@@ -252,8 +276,31 @@ mod tests {
         assert_eq!(resolve_account(&bare, "claude", None, None), Ok(None));
         assert_eq!(with_account("claude", None), "claude");
         // Another client neither inherits nor accepts an account.
-        assert_eq!(resolve_account(&cfg, "codex", None, Some("work")), Ok(None));
-        assert!(resolve_account(&cfg, "codex", Some("work"), None).is_err());
+        assert_eq!(resolve_account(&cfg, "cursor", None, Some("work")), Ok(None));
+        assert!(resolve_account(&cfg, "cursor", Some("work"), None).is_err());
+    }
+
+    #[test]
+    fn codex_account_needs_a_file_login_and_never_prefixes_the_command() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = AgentsConfig {
+            codex: Some(AgentEntry {
+                accounts: [("perso".to_string(), d.path().display().to_string())].into(),
+                default_account: Some("perso".into()),
+                ..Default::default()
+            }),
+            ..AgentsConfig::default()
+        };
+        // Keyring-only home: no auth.json, refused (flag or default) rather than a silent no-login.
+        let err = resolve_account(&cfg, "codex", None, None).unwrap_err();
+        assert!(err.contains("auth.json is missing") && err.contains("keyring"), "{err}");
+        std::fs::write(d.path().join("auth.json"), "{}").unwrap();
+        let a = resolve_account(&cfg, "codex", None, None).unwrap().unwrap();
+        assert_eq!((a.label.as_str(), a.client, a.dir.as_path()), ("perso", "codex", d.path()));
+        assert_eq!(with_account("codex -m x", Some(&a)), "codex -m x");
+        // Labels are per client: a Claude label is unknown to Codex.
+        let err = resolve_account(&cfg, "codex", Some("work"), None).unwrap_err();
+        assert!(err.contains("[agents.codex.accounts]") && err.contains("perso"), "{err}");
     }
 
     #[test]
@@ -270,12 +317,12 @@ mod tests {
 
     #[test]
     fn env_prefix_quotes_the_dir() {
-        let a = Account { label: "p".into(), dir: PathBuf::from("/a b/it's") };
+        let a = Account { label: "p".into(), dir: PathBuf::from("/a b/it's"), client: "claude" };
         assert_eq!(
             with_account("claude --x", Some(&a)),
             "env CLAUDE_CONFIG_DIR='/a b/it'\\''s' claude --x"
         );
-        let plain = Account { label: "p".into(), dir: PathBuf::from("/c/p") };
+        let plain = Account { label: "p".into(), dir: PathBuf::from("/c/p"), client: "claude" };
         assert_eq!(with_account("claude", Some(&plain)), "env CLAUDE_CONFIG_DIR=/c/p claude");
     }
 

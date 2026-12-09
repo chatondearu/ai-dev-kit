@@ -43,7 +43,7 @@ Claude Code already keeps one login per config dir (macOS keychain entry suffixe
 
 ### Functional
 
-- [ ] Config: `[agents.claude.accounts]` maps a label to a config dir (`~` expanded) and `default = "<label>"` names the default; same shape under `[agents.codex]` (label → Codex home holding `auth.json`). No accounts configured = today's behaviour.
+- [ ] Config: `[agents.claude.accounts]` maps a label to a config dir (`~` expanded) and `default_account = "<label>"` on `[agents.claude]` names the default; same shape under `[agents.codex]` (label → Codex home holding `auth.json`). No accounts configured = today's behaviour.
 - [ ] `--account <label>` on `cdamux spawn` and `cdamux worker spawn`. Without it: the caller's account (ADR-010 inheritance), else the configured default, else today's behaviour.
 - [ ] Claude: the worker command sets `CLAUDE_CONFIG_DIR=<dir>` for that worker only, after the ADR-019 boundary is rendered; the client stays `claude`.
 - [ ] Codex: `with_codex_boundary` links the chosen account's `auth.json` instead of the user's.

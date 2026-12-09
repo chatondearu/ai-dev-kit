@@ -22,7 +22,7 @@ Codex workers already run on their own `CODEX_HOME` and cdamux links the user's 
 ### In scope
 
 - Config `[agents.codex.accounts]` + default; `--account` and inheritance as in #514
-- `with_codex_boundary`: link the chosen account's `auth.json`; a keyring-only account is refused with today's message
+- `with_codex_boundary`: link the chosen account's `auth.json`; an account without a file login (`auth.json`, e.g. keyring-only) is refused at spawn with a clear message (today the link is silently skipped and the worker asks to log in)
 - Account recorded on the agent doc and re-applied by restore
 
 ### Out of scope

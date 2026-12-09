@@ -2914,20 +2914,21 @@ fn spawn_with_path_and_agent(
         }
     };
 
-    let account = match cdamux_core::resolve_account(&cfg.agents, &agent_name, account, None) {
-        // A Codex account is applied by the worker boundary only: a plain session keeps the
-        // user's Codex home, and says so instead of recording an account that does nothing.
-        Ok(Some(a)) if a.client == "codex" => {
-            if account.is_some() {
-                eprintln!("spawn: codex accounts apply to workers only (`cdamux worker spawn --account`)");
+    // A Codex account is applied by the worker boundary only: a plain session keeps the
+    // user's Codex home, and says so instead of recording an account that does nothing.
+    let account = if cdamux_core::normalize_client_name(&agent_name) == "codex" {
+        if account.is_some() {
+            eprintln!("spawn: codex accounts apply to workers only (`cdamux worker spawn --account`)");
+            return ExitCode::from(1);
+        }
+        None
+    } else {
+        match cdamux_core::resolve_account(&cfg.agents, &agent_name, account, None) {
+            Ok(a) => a,
+            Err(e) => {
+                eprintln!("spawn: {e}");
                 return ExitCode::from(1);
             }
-            None
-        }
-        Ok(a) => a,
-        Err(e) => {
-            eprintln!("spawn: {e}");
-            return ExitCode::from(1);
         }
     };
     let command = cdamux_core::with_account(&command, account.as_ref());

@@ -142,6 +142,20 @@ case ",$child_ready," in
   *) printf 'FAIL expected import-board-fix after done blocker, got %s\n' "$child_ready" >&2; FAILS=$((FAILS + 1)) ;;
 esac
 
+# render: an Obsidian Kanban / Fluffmind board of the cards, nothing but items inside columns.
+update_fm_field "$TMP/repo/foam/board/backlog-item.md" status done
+view="$(cmd_render)"
+assert_eq "$view" "$TMP/repo/foam/board/_board.md" "render writes foam/board/_board.md"
+assert_eq "$(head -3 "$view" | paste -sd'|' -)" "---|kanban-plugin: board|---" "render: kanban frontmatter"
+assert_eq "$(grep '^## ' "$view" | paste -sd'|' -)" "## Backlog|## Ready|## In progress|## In review|## Done" "render: one column per status"
+assert_eq "$(awk '/^## Ready/{c=1;next} /^## /{c=0} c && NF' "$view" | head -1)" "- [ ] [[blocked-item]] feat: blocked by backlog card · P1" "render: card line with link, title, priority"
+assert_eq "$(grep -c '\[x\] \[\[backlog-item\]\]' "$view")" "1" "render: done card is checked"
+assert_eq "$(grep -c '_template\|README' "$view")" "0" "render: skips README and _template"
+assert_eq "$(awk '/^## /{c=1;next} c && NF && !/^- \[[ x]\] /' "$view")" "" "render: no other line inside a column"
+assert_eq "$(OUT_JSON=0 cmd_list_ready | grep -c '^_board$' || true)" "0" "render: _board.md is not a card"
+update_fm_field "$TMP/repo/foam/board/backlog-item.md" status review
+assert_eq "$(cmd_render 2>&1 >/dev/null)" "foam-board: not in the view: backlog-item (status 'review')" "render: names a card with an unknown status"
+
 # Skill contract: orchestrator names the index path (ADR-015 / #407 file).
 SKILL_ROOT="$(cd "$ROOT/../.." && pwd)"
 if grep -q 'board-index.json' "$SKILL_ROOT/cda-orchestrator/SKILL.md"; then

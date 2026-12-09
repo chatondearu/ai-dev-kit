@@ -870,10 +870,14 @@ mod tests {
         let back = guarded(&r, "codex resume u1".into(), &cfg);
         std::env::remove_var("CDAMUX_HOME");
         assert!(lost.contains("auth.json is missing"), "{lost}");
-        // Rendering needs a test binary outside the temp dirs; the link is checked when it ran.
-        if back.is_ok() {
-            let link = std::fs::read_link(home.path().join("codex/c-cx1/auth.json")).unwrap();
-            assert_eq!(link, acct.path().join("auth.json"));
+        // Rendering needs codex >= 0.173 and a test binary outside the temp dirs: the link
+        // check is skipped (visibly) on a host without them; the refusal above always runs.
+        match back {
+            Ok(_) => assert_eq!(
+                std::fs::read_link(home.path().join("codex/c-cx1/auth.json")).unwrap(),
+                acct.path().join("auth.json")
+            ),
+            Err(e) => eprintln!("skip link check: {e}"),
         }
     }
 

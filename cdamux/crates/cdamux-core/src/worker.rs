@@ -724,7 +724,13 @@ fn with_codex_boundary(
     // without `auth.json` is refused at spawn instead).
     let auth = home.join("auth.json");
     let login_home = account.map(|a| a.dir.clone()).or(user_home);
-    if let Some(src) = login_home.map(|h| h.join("auth.json")).filter(|p| p.is_file()) {
+    let src = login_home.map(|h| h.join("auth.json")).filter(|p| p.is_file());
+    // A host name is reused after a reap: drop a link left by a spawn on another account (a
+    // real file written by a login inside the worker is kept).
+    if fs::read_link(&auth).is_ok_and(|t| Some(&t) != src.as_ref()) {
+        let _ = fs::remove_file(&auth);
+    }
+    if let Some(src) = src {
         if fs::symlink_metadata(&auth).is_err() {
             let _ = std::os::unix::fs::symlink(src, &auth);
         }
@@ -1866,6 +1872,15 @@ mod tests {
         std::fs::write(acct_dir.path().join("auth.json"), "{}").unwrap();
         let account = crate::account::Account { label: "perso".into(), dir: acct_dir.path().into(), client: "codex" };
         let on_account = with_worker_permissions("codex", "codex", "c-a", wt.path(), false, false, Some(&account));
+        // A reused host name follows the account of its latest spawn, in both directions.
+        let link = home.path().join("codex/c-r/auth.json");
+        let render = |a: Option<&crate::account::Account>| {
+            with_worker_permissions("codex", "codex", "c-r", wt.path(), false, false, a).unwrap();
+            std::fs::read_link(&link).unwrap()
+        };
+        assert_eq!(render(None), codex_user.path().join("auth.json"));
+        assert_eq!(render(Some(&account)), acct_dir.path().join("auth.json"));
+        assert_eq!(render(None), codex_user.path().join("auth.json"));
         for (k, v) in saved {
             match v {
                 Some(v) => std::env::set_var(k, v),

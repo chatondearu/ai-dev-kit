@@ -131,6 +131,7 @@ pub(crate) fn fixture_link_rows() -> Vec<TreeRow> {
     with_pr.links = AgentLinks {
         pr: Some(link(318, "https://github.com/o/r/pull/318", Some("OPEN"), Some("feat(cdamux): show links"))),
         issue: Some(link(312, "https://github.com/o/r/issues/312", None, None)),
+        account: None,
     };
     let mut worker_row = worker("320", "running", "implementing");
     if let TreeRow::Child { row, .. } = &mut worker_row {
@@ -601,6 +602,18 @@ fn form_controls_render_input_bg_select_checkbox_and_active_tab() {
     let y = lines.iter().position(|l| l.contains("preview_max_lines")).expect("scalar row") as u16;
     let x = (lines[y as usize].find("= ").unwrap() + 2) as u16;
     assert_eq!(buf[(x, y)].bg, CLR_INPUT_BG, "text field input bg");
+}
+
+#[test]
+fn fleet_rows_show_the_account_only_when_recorded() {
+    let line = |row: &TreeRow| {
+        let item = crate::fleet_draw::tree_row_item(row);
+        render(80, 1, |f| f.render_widget(ratatui::widgets::List::new([item]), f.area())).join("")
+    };
+    let mut s = session("alpha-1", "/src/alpha", SessionState::Working, "claude", None);
+    assert!(line(&row(s.clone(), 1, None)).contains("claude  "), "no account, no suffix");
+    s.links.account = Some("perso".into());
+    assert!(line(&row(s, 1, None)).contains("claude@perso"));
 }
 
 #[test]

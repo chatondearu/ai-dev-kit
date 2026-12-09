@@ -616,7 +616,7 @@ fn tree_row_parts(row: &TreeRow) -> (ListItem<'_>, Vec<RowLink>) {
                 Span::styled(format!("{icon} "), Style::default().fg(color)),
                 Span::styled(head, Style::default().fg(CLR_TEXT).add_modifier(Modifier::BOLD)),
             ];
-            let pr = AgentLinks { pr: row.links.pr.clone(), issue: None };
+            let pr = AgentLinks { pr: row.links.pr.clone(), ..Default::default() };
             push_badges(&mut spans, &mut row_links, link_badges(&pr, None));
             spans.extend(inbox_badge_spans(row.unread, row.pending_ask));
             spans.push(Span::styled(tail, Style::default().fg(CLR_MUTED)));
@@ -648,8 +648,9 @@ fn tree_row_parts(row: &TreeRow) -> (ListItem<'_>, Vec<RowLink>) {
                 spans.push(Span::styled("⚠  ", Style::default().fg(CLR_WARN)));
             }
             push_badges(&mut spans, &mut row_links, link_badges(&s.links, s.issue));
+            let account = s.links.account.as_deref().map(|a| format!("@{a}")).unwrap_or_default();
             spans.push(Span::styled(
-                format!("{}  ", s.agent),
+                format!("{}{account}  ", s.agent),
                 Style::default().fg(CLR_MUTED),
             ));
             spans.push(Span::styled(s.path.clone(), Style::default().fg(CLR_MUTED)));

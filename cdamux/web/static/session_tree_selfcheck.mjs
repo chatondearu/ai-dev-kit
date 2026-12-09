@@ -21,6 +21,8 @@ assert(nested.map((r) => `${r.depth}:${r.session.name}`).join(",") === "0:orch,1
 assert(sessionGlyph(nested[0].session) === "◎", "orch glyph");
 assert(sessionBadges(nested[0].session).join(" ") === "✉2", "unread badge");
 assert(sessionBadges(nested[1].session).join(" ") === "?", "ask badge");
+assert(sessionBadges({ unread: 0, links: { account: "perso" } }).join(" ") === "@perso", "account badge");
+assert(sessionBadges({ unread: 0, links: {} }).length === 0, "no account, no badge");
 
 const cycle = nestSessions([
   { name: "a", parent: "b" },

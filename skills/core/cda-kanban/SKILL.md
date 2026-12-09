@@ -109,6 +109,7 @@ Pipeline context: `cda-plan` § End-to-end feature pipeline.
 ./scripts/foam-board.sh list-ready --json
 ./scripts/foam-board.sh set-status <id> in-progress
 ./scripts/foam-board.sh claim <id>
+./scripts/foam-board.sh render              # foam/board/_board.md: read-only Kanban view (Obsidian, Fluffmind)
 ```
 
 Used by `cda-dev` `orch-auto.sh` (AFK poller). Filtering `triage:ready-for-human`

@@ -10,6 +10,11 @@ One markdown file per card. Readers glob `foam/board/*.md` and skip
 are not cards. Do not add a hand-edited `index.md` here — it becomes a merge
 conflict.
 
+A Kanban view for Obsidian or Fluffmind: `cda-kanban` `foam-board.sh render`
+writes `_board.md` (Obsidian Kanban format) from the cards. It is read-only:
+a move made there is not read back. Keep it out of commits (`.gitignore` it),
+or every branch that re-renders it conflicts.
+
 Status flow: **Backlog → Ready → In progress → In review → Done**.
 
 ## Frontmatter

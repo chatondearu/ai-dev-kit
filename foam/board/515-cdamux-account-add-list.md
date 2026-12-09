@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): account add|list prepares an account dir and wires hooks"
-status: ready
+status: in-progress
 priority: P1
 updated: 2026-12-09
 github_issue: 515

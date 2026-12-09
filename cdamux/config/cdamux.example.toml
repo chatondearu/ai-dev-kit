@@ -86,6 +86,15 @@ command = "agy"
 # amendment 2026-12-08); a keyring login is not shared with it (file login is linked).
 [agents.codex]
 command = "codex"
+# Several Codex logins at once (PRD-513): a label per Codex home holding a file login
+# (`auth.json`; `cli_auth_credentials_store = "file"`, then `CODEX_HOME=<dir> codex login`).
+# `worker spawn --account <label>` links that `auth.json` into the worker's own CODEX_HOME;
+# inheritance and `default_account` work as for Claude (labels are per client). A home without
+# `auth.json` (keyring login) is refused at spawn. Workers only; `cdamux restore` keeps it.
+# default_account = "work"
+# [agents.codex.accounts]
+# work  = "~/.codex"
+# perso = "~/.codex-perso"
 
 # Grok Build (`grok`, the Cursor CLI's successor). Workers run under the cdamux OS sandbox
 # (macOS; ADR-019 amendment 2026-12-08 (c)) with the dedicated API key in

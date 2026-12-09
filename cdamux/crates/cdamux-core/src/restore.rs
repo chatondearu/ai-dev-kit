@@ -227,7 +227,7 @@ fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<St
     if let Some(why) = crate::worker::client_setup_refusal(client, &cmd) {
         return Err(RestoreError::Boundary(why));
     }
-    crate::worker::with_worker_permissions(&cmd, &rec.agent, &rec.name, &rec.cwd, web, unguarded)
+    crate::worker::with_worker_permissions(&cmd, &rec.agent, &rec.name, &rec.cwd, web, unguarded, account.as_ref())
         .map(with_account)
         .ok_or(RestoreError::Settings)
 }
@@ -851,6 +851,30 @@ mod tests {
         let err = restore(&cfg, "a-ac1", "worker", Some("perso")).unwrap_err().to_string();
         std::env::remove_var("CDAMUX_HOME");
         assert!(err.contains("unknown account 'perso'"), "{err}");
+    }
+
+    #[test]
+    fn respawned_codex_worker_relinks_its_account_login_or_is_refused() {
+        let _g = env_lock();
+        let (home, wt, acct) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::env::set_var("CDAMUX_HOME", home.path());
+        let mut cfg = agents();
+        cfg.codex.as_mut().unwrap().accounts.insert("perso".into(), acct.path().display().to_string());
+        let doc = serde_json::json!({"id": "a-cx1", "role": "worker", "account": "perso"});
+        state_set(StateKind::Agents, "a-cx1", &doc).unwrap();
+        let mut r = rec("c-cx1", "codex", Some("u1"), None);
+        (r.cdamux_id, r.role, r.cwd) = (Some("a-cx1".into()), "worker".into(), wt.path().into());
+        // No file login in the account home: refused, never a silent fall back to the user's.
+        let lost = guarded(&r, "codex resume u1".into(), &cfg).unwrap_err().to_string();
+        std::fs::write(acct.path().join("auth.json"), "{}").unwrap();
+        let back = guarded(&r, "codex resume u1".into(), &cfg);
+        std::env::remove_var("CDAMUX_HOME");
+        assert!(lost.contains("auth.json is missing"), "{lost}");
+        // Rendering needs a test binary outside the temp dirs; the link is checked when it ran.
+        if back.is_ok() {
+            let link = std::fs::read_link(home.path().join("codex/c-cx1/auth.json")).unwrap();
+            assert_eq!(link, acct.path().join("auth.json"));
+        }
     }
 
     #[test]

@@ -91,7 +91,7 @@ enum Commands {
         #[arg(long, short)]
         interactive: bool,
         /// Claude account (label of `[agents.claude.accounts]`); default:
-        /// `[agents.claude] default_account`.
+        /// `[agents.claude] default_account`. Codex accounts apply to workers only.
         #[arg(long)]
         account: Option<String>,
     },
@@ -394,9 +394,9 @@ enum WorkerCommands {
         /// in the events journal. Same as `[agents.<id>] unguarded = true`.
         #[arg(long)]
         unguarded: bool,
-        /// Claude account (label of `[agents.claude.accounts]`): the worker runs with that
-        /// config dir as `CLAUDE_CONFIG_DIR`. Default: the caller's account, then
-        /// `[agents.claude] default_account`.
+        /// Account (label of `[agents.<claude|codex>.accounts]`): a Claude worker runs with
+        /// that config dir as `CLAUDE_CONFIG_DIR`, a Codex worker links that home's
+        /// `auth.json`. Default: the caller's account, then the client's `default_account`.
         #[arg(long)]
         account: Option<String>,
         #[command(flatten)]
@@ -1253,7 +1253,7 @@ fn cmd_worker_spawn(
                 r.outcome.note()
             );
             if let Some(a) = &r.account {
-                println!("account: worker '{}' runs on Claude account '{a}'", r.name);
+                println!("account: worker '{}' runs on account '{a}'", r.name);
             }
             if let Some(w) = r.base.and_then(|b| b.warning) {
                 println!("warning: {w}");
@@ -2915,6 +2915,15 @@ fn spawn_with_path_and_agent(
     };
 
     let account = match cdamux_core::resolve_account(&cfg.agents, &agent_name, account, None) {
+        // A Codex account is applied by the worker boundary only: a plain session keeps the
+        // user's Codex home, and says so instead of recording an account that does nothing.
+        Ok(Some(a)) if a.client == "codex" => {
+            if account.is_some() {
+                eprintln!("spawn: codex accounts apply to workers only (`cdamux worker spawn --account`)");
+                return ExitCode::from(1);
+            }
+            None
+        }
         Ok(a) => a,
         Err(e) => {
             eprintln!("spawn: {e}");

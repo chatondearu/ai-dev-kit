@@ -264,6 +264,15 @@ Repeating the command changes nothing; a label already pointing to another dir i
 `cdamux account list` prints label, default marker, a login presence check (a
 `.credentials.json` or `.claude.json` file exists; nothing is read) and dir.
 
+Codex accounts work the same way with `[agents.codex.accounts]` (label → Codex home) and
+`default_account` under `[agents.codex]`; labels are per client, so a Claude caller's
+account is not inherited by a Codex worker. A Codex worker keeps its own `CODEX_HOME`
+(boundary above); the account only changes whose `auth.json` is linked into it, and that
+home is unreadable in the sandbox like the user's. A home without `auth.json` (a keyring
+login) is refused before anything is spawned, with the login command to run; `cdamux restore`
+relinks the recorded account. Codex accounts apply to workers: `cdamux spawn --account` on a
+Codex session is refused.
+
 ## Systemd env file
 
 Example: `skills/core/cda-dev/templates/systemd/cda-orch-auto.env.example` →

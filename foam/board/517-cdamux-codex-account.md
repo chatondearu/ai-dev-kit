@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): Codex account per worker"
-status: ready
+status: in-progress
 priority: P2
 updated: 2026-12-09
 github_issue: 517

@@ -110,7 +110,7 @@ fn orchestrator_loop_spawn_ask_answer_done() {
 
     let agents = AgentsConfig {
         default: "claude".into(),
-        claude: Some(AgentEntry { command: "claude".into(), resume: None, enabled: true, unguarded: false }),
+        claude: Some(AgentEntry { command: "claude".into(), ..Default::default() }),
         cursor: None,
         opencode: None,
         pi: None,
@@ -156,6 +156,7 @@ fn orchestrator_loop_spawn_ask_answer_done() {
         launch: None,
         web: false,
         unguarded: false,
+        account: None,
     })
     .expect("hop 2 (worker spawn) failed");
     let wid = w.agent_id.as_str();

@@ -932,6 +932,38 @@ sandbox,enterprise,changelog,cli/install,cli/reference}.
   passes on the owner's host: add `antigravity` to `GUARDED_CLIENTS` (macOS), drop it from
   the refused list in `boundary_refusal_is_fail_closed`, update this amendment.
 
+## Amendment 2026-12-09 — Claude account config dirs (PRD-513, #514)
+
+A Claude worker can run on another login: `CLAUDE_CONFIG_DIR=<dir>` of an account in
+`[agents.claude.accounts]` (`--account`, else the caller's, else `default_account`).
+
+- **Client unchanged, boundary first.** The client stays `claude`:
+  `with_worker_permissions` renders and applies `--permission-mode dontAsk --settings
+  <host>.json` as before; `env CLAUDE_CONFIG_DIR=<dir>` is prefixed to the final command
+  afterwards (`account.rs` `with_account`). `worker_tmux` asserts the flags are the same
+  with and without an account.
+- **Merge of the account's `settings.json` (PRD-513 open question).** The dir is the user
+  scope of that worker. Per the point 4 mechanism, allow and deny rules of managed,
+  `--settings`, local, project and user scopes are concatenated and deny wins: an account
+  cannot lift a template deny, but its allow rules are added to the allowlist, exactly as
+  the primary config dir's are today. The user scope cannot be dropped for a worker
+  (`--setting-sources` without `user` would also drop the cdamux status hooks wired in
+  that dir). Decision: **refuse** an account whose `settings.json` has an allow rule
+  covering a whole tool (`Bash`, `Bash(*)`, `Bash(:*)`, `Edit`, `Write`, `MultiEdit`,
+  `NotebookEdit`, `PowerShell`, bare or with `*` / `:*` / `**`) or does not parse; narrower
+  user allows stay the accepted residual of the Constraint below ("keep user-level allows
+  narrow"). The check runs at spawn and at restore, before anything is created. Not
+  verified live: the rule syntax variants a user could write for the same effect
+  (`Bash(git:*)` is narrow by this test and was already the documented residual). Also
+  not checked, same residual as the primary dir: a bare `WebSearch` / `WebFetch` allow
+  (web without `--web`), `permissions.additionalDirectories`, and user hooks.
+- **Restore.** The label is recorded as `account` on the agent doc and re-resolved at
+  restore; a label no longer configured is refused (the conversation lives in that dir),
+  and only the recorded account counts: a `default_account` added later never moves an
+  old session. Old docs without `account` restore as before.
+- **Not here.** Codex accounts (#517, `with_codex_boundary` links the chosen `auth.json`),
+  `cdamux account add|list` (#515), Fleet (#516). cdamux never reads credentials.
+
 ## Alternatives considered
 
 | Alternative | Why rejected |

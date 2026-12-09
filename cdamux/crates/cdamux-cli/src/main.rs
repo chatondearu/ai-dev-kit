@@ -30,13 +30,13 @@ use cdamux_core::{
     parents_first, peek_worker, parse_unified_diff, resolve_agent_command,
     is_done_record, last_global_orch_record, restore_one, restore_targets, reap_dead_agent_panes, restart_plan, session_registry, resolve_note_path, send_input,
     find_live_global_orchestrator, run_gc_agents_only,
-    session_name_for_path, spawn_orchestrator, spawn_tmux_session_with_layout, spawn_worker,
+    session_name_for_path, spawn_orchestrator, spawn_tmux_session_ex, spawn_worker,
     worker_ls_line,
     agent_cwd, clear_links, parse_link_ref, refresh_links, resolve_agent_id, set_link_override,
     state_append, state_get, state_set, run_gc, sweep_orphans, unique_session_name,
     valid_kind,
     AttachMode, DEFAULT_NUDGE_QUIET_SECS, DiffError, GroupBy, OrchNewRequest, PaneLayout,
-    SendError, SidebarSide, SpawnError, StateKind, WorkerSpawnRequest, ORCHESTRATOR_SKILL,
+    SendError, SidebarSide, SpawnError, SpawnExtra, StateKind, WorkerSpawnRequest, ORCHESTRATOR_SKILL,
 };
 use clap::{Parser, Subcommand};
 use skim::prelude::*;
@@ -90,6 +90,10 @@ enum Commands {
         /// Pick project path and agent interactively (skim).
         #[arg(long, short)]
         interactive: bool,
+        /// Claude account (label of `[agents.claude.accounts]`); default:
+        /// `[agents.claude] default_account`.
+        #[arg(long)]
+        account: Option<String>,
     },
     /// Recreate recorded sessions that are not live, resuming their agent conversation.
     /// An orchestrator name also restores its workers (parents first).
@@ -385,6 +389,11 @@ enum WorkerCommands {
         /// in the events journal. Same as `[agents.<id>] unguarded = true`.
         #[arg(long)]
         unguarded: bool,
+        /// Claude account (label of `[agents.claude.accounts]`): the worker runs with that
+        /// config dir as `CLAUDE_CONFIG_DIR`. Default: the caller's account, then
+        /// `[agents.claude] default_account`.
+        #[arg(long)]
+        account: Option<String>,
         #[command(flatten)]
         launch: LaunchArgs,
     },
@@ -736,7 +745,8 @@ fn main() -> ExitCode {
             agent,
             path,
             interactive,
-        }) => cmd_spawn(agent, path, interactive),
+            account,
+        }) => cmd_spawn(agent, path, interactive, account.as_deref()),
         Some(Commands::Restore { name, all, last_orch }) => cmd_restore(name, all, last_orch),
         Some(Commands::Restart { name, all, force, fresh, handoff }) => {
             cmd_restart(name, all, force, fresh, handoff.as_deref())
@@ -885,6 +895,7 @@ fn main() -> ExitCode {
                 repo,
                 web,
                 unguarded,
+                account,
                 launch,
             } => cmd_worker_spawn(
                 &name,
@@ -893,6 +904,7 @@ fn main() -> ExitCode {
                 here,
                 repo.as_deref(),
                 (web, unguarded),
+                account.as_deref(),
                 launch.launch(),
             ),
             WorkerCommands::Ls { all } => cmd_worker_ls(all),
@@ -1153,6 +1165,7 @@ fn cmd_worker_spawn(
     here: bool,
     repo: Option<&str>,
     (web, unguarded): (bool, bool),
+    account: Option<&str>,
     launch: Option<cdamux_core::Launch<'_>>,
 ) -> ExitCode {
     let caller_id = match resolve_caller_agent_id("worker") {
@@ -1192,6 +1205,7 @@ fn cmd_worker_spawn(
         launch,
         web,
         unguarded,
+        account,
     };
     match spawn_worker(req) {
         Ok(r) => {
@@ -1212,6 +1226,9 @@ fn cmd_worker_spawn(
                 home_display(),
                 r.outcome.note()
             );
+            if let Some(a) = &r.account {
+                println!("account: worker '{}' runs on Claude account '{a}'", r.name);
+            }
             if let Some(w) = r.base.and_then(|b| b.warning) {
                 println!("warning: {w}");
             }
@@ -2782,7 +2799,7 @@ fn restart_detached(name: &str, fresh: bool, handoff: Option<&Path>) -> io::Resu
         .map(drop)
 }
 
-fn cmd_spawn(agent: Option<String>, path: Option<String>, interactive: bool) -> ExitCode {
+fn cmd_spawn(agent: Option<String>, path: Option<String>, interactive: bool, account: Option<&str>) -> ExitCode {
     let cfg = match load_config() {
         Ok(c) => c,
         Err(e) => {
@@ -2811,13 +2828,14 @@ fn cmd_spawn(agent: Option<String>, path: Option<String>, interactive: bool) -> 
         (path_buf, agent_name)
     };
 
-    spawn_with_path_and_agent(&cfg, path_buf, agent_name)
+    spawn_with_path_and_agent(&cfg, path_buf, agent_name, account)
 }
 
 fn spawn_with_path_and_agent(
     cfg: &cdamux_core::Config,
     path_buf: PathBuf,
     agent_name: String,
+    account: Option<&str>,
 ) -> ExitCode {
     let command = match resolve_agent_command(&cfg.agents, &agent_name) {
         Ok(c) => c,
@@ -2833,8 +2851,16 @@ fn spawn_with_path_and_agent(
         }
     };
 
+    let account = match cdamux_core::resolve_account(&cfg.agents, &agent_name, account, None) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("spawn: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let command = cdamux_core::with_account(&command, account.as_ref());
     let session_name = unique_session_name(&session_name_for_path(&path_buf));
-    match spawn_tmux_session_with_layout(
+    match spawn_tmux_session_ex(
         &session_name,
         &path_buf,
         &command,
@@ -2842,6 +2868,7 @@ fn spawn_with_path_and_agent(
         true,
         Some(agent_name.as_str()),
         None,
+        SpawnExtra { account: account.as_ref().map(|a| a.label.as_str()), ..Default::default() },
     ) {
         Ok(o) => {
             println!("spawned session '{}' in {}{}", session_name, path_buf.display(), o.note());
@@ -3129,6 +3156,20 @@ mod tests {
         };
         assert!(!web(&["cdamux", "worker", "spawn", "w1"]));
         assert!(web(&["cdamux", "worker", "spawn", "w1", "--web", "--tier", "small"]));
+    }
+
+    #[test]
+    fn account_flag_on_spawn_and_worker_spawn() {
+        let worker = |args: &[&str]| match Cli::try_parse_from(args).unwrap().command {
+            Some(Commands::Worker { command: WorkerCommands::Spawn { account, .. } }) => account,
+            _ => panic!("not worker spawn"),
+        };
+        assert_eq!(worker(&["cdamux", "worker", "spawn", "w1"]), None);
+        assert_eq!(worker(&["cdamux", "worker", "spawn", "w1", "--account", "perso"]).as_deref(), Some("perso"));
+        match Cli::try_parse_from(["cdamux", "spawn", "--path", "/p", "--account", "perso"]).unwrap().command {
+            Some(Commands::Spawn { account, .. }) => assert_eq!(account.as_deref(), Some("perso")),
+            _ => panic!("not spawn"),
+        }
     }
 
     #[test]

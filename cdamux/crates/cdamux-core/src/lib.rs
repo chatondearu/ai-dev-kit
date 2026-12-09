@@ -1,5 +1,6 @@
 //! Shared configuration and domain types for cdamux.
 
+mod account;
 mod agent_status;
 mod agents_util;
 mod board_index;
@@ -191,6 +192,7 @@ pub use spawn::{
     session_name_for_path, spawn_tmux_session_ex, spawn_tmux_session_with_layout, PaneLayout,
     SpawnError, SpawnExtra, SpawnOutcome,
 };
+pub use account::{resolve_account, with_account, Account};
 pub use tiers::{launch_flags, with_launch_flags, Launch};
 pub use worker::{
     compose_worker_first_prompt, count_live_workers, ensure_orch_run, kill_worker, list_workers,
@@ -600,6 +602,27 @@ pub struct AgentEntry {
     /// when `true`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unguarded: bool,
+    /// `[agents.claude.accounts]`: label → Claude config dir (`~` expanded), PRD-513. A
+    /// worker started with `--account <label>` runs with `CLAUDE_CONFIG_DIR=<dir>`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub accounts: std::collections::BTreeMap<String, String>,
+    /// Label used when neither `--account` nor the caller names one. A sibling key of
+    /// `accounts`, so no label can collide with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_account: Option<String>,
+}
+
+impl Default for AgentEntry {
+    fn default() -> Self {
+        Self {
+            command: String::new(),
+            resume: None,
+            enabled: true,
+            unguarded: false,
+            accounts: Default::default(),
+            default_account: None,
+        }
+    }
 }
 
 fn enabled_default() -> bool {
@@ -981,7 +1004,7 @@ editor = "nvim"
         let cfg: Config = toml::from_str(raw).unwrap();
         assert_eq!(cfg.agents.default, "cursor");
         assert!(cfg.agents.opencode.as_ref().is_some_and(|e| e.unguarded && e.enabled));
-        let entry = AgentEntry { command: "x".into(), resume: None, enabled: true, unguarded: false };
+        let entry = AgentEntry { command: "x".into(), resume: None, enabled: true, ..AgentEntry::default() };
         assert!(!toml::to_string(&entry).unwrap().contains("unguarded"), "written only when true");
     }
 
@@ -997,6 +1020,18 @@ retention_days = 7
 "#;
         let cfg: Config = toml::from_str(raw).unwrap();
         assert_eq!(cfg.state.retention_days, 7);
+    }
+
+    #[test]
+    fn claude_accounts_parse_and_default_to_none() {
+        let none: Config = toml::from_str("schema_version = 1\n[agents.claude]\ncommand = \"claude\"\n").unwrap();
+        let entry = none.agents.claude.unwrap();
+        assert!(entry.accounts.is_empty() && entry.default_account.is_none());
+        let raw = "schema_version = 1\n[agents.claude]\ndefault_account = \"work\"\n\
+                   [agents.claude.accounts]\nwork = \"~/.claude\"\nperso = \"~/.claude-perso\"\n";
+        let entry = toml::from_str::<Config>(raw).unwrap().agents.claude.unwrap();
+        assert_eq!(entry.default_account.as_deref(), Some("work"));
+        assert_eq!(entry.accounts["perso"], "~/.claude-perso");
     }
 
     #[test]
@@ -1104,7 +1139,7 @@ preview_max_lines = 200
     #[test]
     fn save_adds_a_new_table_next_to_its_parent() {
         let out = save_then_read(COMMENTED, |c| {
-            c.agents.claude = Some(AgentEntry { command: String::new(), resume: None, enabled: true, unguarded: false });
+            c.agents.claude = Some(AgentEntry::default());
             c.projects.max_depth = 3;
         });
         // A table the file lacks gets only the changed key, not every default.

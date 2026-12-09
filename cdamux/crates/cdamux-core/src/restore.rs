@@ -205,9 +205,18 @@ fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<St
     let flag = |key: &str| doc.as_ref().and_then(|v| v.get(key)?.as_bool()).unwrap_or(false);
     let web = flag("web");
     let cmd = crate::tiers::with_launch_flags(&cmd, flags.as_deref());
+    // The conversation lives in the account's config dir (PRD-513): refuse rather than
+    // resume on another login when the label is gone. Only the recorded account counts:
+    // a default set since then must not move an old session off its login.
+    let account = match doc.as_ref().and_then(|v| v.get("account")?.as_str()) {
+        Some(label) => crate::account::resolve_account(agents, &rec.agent, Some(label), None)
+            .map_err(RestoreError::Boundary)?,
+        None => None,
+    };
+    let with_account = |cmd: String| crate::account::with_account(&cmd, account.as_ref());
     if rec.role != "worker" {
         let cursor = normalize_client_name(&rec.agent) == "cursor";
-        return Ok(if cursor { format!("{cmd} --trust") } else { cmd });
+        return Ok(with_account(if cursor { format!("{cmd} --trust") } else { cmd }));
     }
     let client = normalize_client_name(&rec.agent);
     let unguarded = !crate::worker::GUARDED_CLIENTS.contains(&client)
@@ -219,6 +228,7 @@ fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<St
         return Err(RestoreError::Boundary(why));
     }
     crate::worker::with_worker_permissions(&cmd, &rec.agent, &rec.name, &rec.cwd, web, unguarded)
+        .map(with_account)
         .ok_or(RestoreError::Settings)
 }
 
@@ -716,8 +726,7 @@ mod tests {
         Some(AgentEntry {
             command: command.into(),
             resume: resume.map(str::to_string),
-            enabled: true,
-            unguarded: false,
+            ..Default::default()
         })
     }
 
@@ -813,6 +822,35 @@ mod tests {
         std::env::remove_var("CDAMUX_HOME");
         assert!(on.contains("\"WebFetch\"") && on.contains("\"WebSearch\""), "{on}");
         assert!(!off.contains("\"WebFetch\""), "{off}");
+    }
+
+    #[test]
+    fn respawned_session_keeps_its_account_and_refuses_a_lost_one() {
+        let _g = env_lock();
+        let (home, wt, dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::env::set_var("CDAMUX_HOME", home.path());
+        let mut cfg = agents();
+        let claude = cfg.claude.as_mut().unwrap();
+        claude.accounts.insert("perso".into(), dir.path().display().to_string());
+        // A default set after the session started must not move it to another login.
+        claude.default_account = Some("perso".into());
+        let restore = |cfg: &AgentsConfig, id: &str, role: &str, account: Option<&str>| {
+            let doc = serde_json::json!({"id": id, "role": role, "account": account});
+            state_set(StateKind::Agents, id, &doc).unwrap();
+            let mut r = rec(&format!("c-{id}"), "claude", Some("u1"), None);
+            (r.cdamux_id, r.role, r.cwd) = (Some(id.into()), role.into(), wt.path().into());
+            guarded(&r, "claude --resume u1".into(), cfg)
+        };
+        let prefix = format!("env CLAUDE_CONFIG_DIR={} claude --resume u1", crate::worker::shell_single_quote(&dir.path().to_string_lossy()));
+        let worker = restore(&cfg, "a-ac1", "worker", Some("perso")).unwrap();
+        assert!(worker.starts_with(&prefix) && worker.contains("--permission-mode dontAsk"), "{worker}");
+        assert!(restore(&cfg, "a-ac2", "orchestrator", Some("perso")).unwrap().starts_with(&prefix));
+        let old = restore(&cfg, "a-ac3", "worker", None).unwrap();
+        assert!(old.starts_with("claude --resume u1") && !old.contains("CLAUDE_CONFIG_DIR"), "{old}");
+        cfg.claude.as_mut().unwrap().accounts.clear();
+        let err = restore(&cfg, "a-ac1", "worker", Some("perso")).unwrap_err().to_string();
+        std::env::remove_var("CDAMUX_HOME");
+        assert!(err.contains("unknown account 'perso'"), "{err}");
     }
 
     #[test]

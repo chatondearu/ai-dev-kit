@@ -226,7 +226,8 @@ fn push_badges(
 
 /// Review tab header: `PR #12 OPEN · issue #7` (+ the PR title); `None` without links.
 pub(crate) fn review_header(links: &AgentLinks) -> Option<(Vec<Line<'static>>, Vec<RowLink>)> {
-    if links.is_empty() {
+    // Not `links.is_empty()`: an account alone has no PR/issue to show here.
+    if links.pr.is_none() && links.issue.is_none() {
         return None;
     }
     let mut spans = Vec::new();
@@ -845,6 +846,17 @@ pub(crate) fn draw_sidecar(
 mod tests {
     use super::*;
     use cdamux_core::EnrichedSession;
+
+    #[test]
+    fn review_header_ignores_an_account_without_pr_or_issue() {
+        let account_only = AgentLinks { account: Some("perso".into()), ..Default::default() };
+        assert!(review_header(&account_only).is_none());
+        let with_pr = AgentLinks {
+            pr: Some(cdamux_core::LinkRef { number: 12, url: None, state: None, title: None }),
+            ..account_only
+        };
+        assert!(review_header(&with_pr).is_some());
+    }
 
     #[test]
     fn orch_glyph_and_inbox_badge_text() {

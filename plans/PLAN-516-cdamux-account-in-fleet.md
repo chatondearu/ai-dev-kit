@@ -1,6 +1,6 @@
 # PLAN-516 — feat(cdamux): show and pick a worker's account in Fleet and New session
 
-- **Status**: draft
+- **Status**: in-review
 - **PRD**: [[../prd/PRD-513-cdamux-agent-accounts|PRD-513]]
 - **GitHub**: [#516](https://github.com/chatondearu/ai-dev-kit/issues/516)
 - **Date**: 2026-12-09
@@ -22,7 +22,7 @@ Fleet (TUI and web) shows the account label of each Claude worker; the New sessi
 ### In scope
 
 - Fleet TUI row and web Fleet: account label from the agent doc
-- New session modal (`spawn_modal.rs` and the web modal): account dropdown, default preselected
+- New session modal (`spawn_modal.rs`): account dropdown, default preselected (the web modal is N/A: no web New session form exists, `cdamuxd` has no spawn endpoint)
 - Hidden when no accounts are configured
 
 ### Out of scope
@@ -31,9 +31,9 @@ Fleet (TUI and web) shows the account label of each Claude worker; the New sessi
 
 ## Test plan
 
-- [ ] Rendering with and without accounts
-- [ ] The modal's choice reaches the spawn as `--account`
+- [x] Rendering with and without accounts (an account alone adds no Review header)
+- [x] The modal's choice reaches the spawn as `--account` (`spawn_command`)
 
 ## Verification
 
-- [ ] `cargo test` for the touched crates and `bash scripts/verify.sh`
+- [x] `cargo test` for the touched crates and `bash scripts/verify.sh`

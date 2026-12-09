@@ -86,7 +86,7 @@ fn orch_new_sets_role_run_and_boot_prompt() {
             command: "claude".into(),
             resume: None,
             enabled: true,
-            unguarded: false,
+            ..Default::default()
         }),
         cursor: None,
         opencode: None,
@@ -186,7 +186,7 @@ fn orch_new_global_sets_scope_and_reuses_live() {
             command: "claude".into(),
             resume: None,
             enabled: true,
-            unguarded: false,
+            ..Default::default()
         }),
         cursor: None,
         opencode: None,
@@ -297,7 +297,7 @@ fn orch_new_child_under_global_then_worker_msg() {
             command: "claude".into(),
             resume: None,
             enabled: true,
-            unguarded: false,
+            ..Default::default()
         }),
         cursor: None,
         opencode: None,
@@ -362,6 +362,7 @@ fn orch_new_child_under_global_then_worker_msg() {
         launch: None,
         web: false,
         unguarded: false,
+        account: None,
     })
     .expect("worker under child");
     let wdoc = state_get(StateKind::Agents, &worker.agent_id).unwrap().unwrap();

@@ -122,6 +122,9 @@ pub struct SpawnExtra<'a> {
     /// Worker spawned without the ADR-019 boundary (opt-in): stored as `unguarded: true`,
     /// so restore keeps the opt-in and the spawn item of the events journal shows it.
     pub unguarded: bool,
+    /// Claude account label (PRD-513): stored as `account` so restore and the child
+    /// workers of this agent keep it.
+    pub account: Option<&'a str>,
 }
 
 /// Primary pane runs `primary_command`; optional split adds a second pane with a shell.
@@ -366,7 +369,7 @@ fn write_agent_state(
             .as_object_mut()
             .map(|m| m.insert("run".into(), serde_json::Value::String(run.into())));
     }
-    for (key, v) in [("name", extra.name), ("launch_flags", extra.launch_flags)] {
+    for (key, v) in [("name", extra.name), ("launch_flags", extra.launch_flags), ("account", extra.account)] {
         if let Some(v) = v.filter(|s| !s.is_empty()) {
             value
                 .as_object_mut()
@@ -691,9 +694,7 @@ mod tests {
             default: "cursor".into(),
             cursor: Some(AgentEntry {
                 command: "cursor-agent".into(),
-                resume: None,
-                enabled: true,
-                unguarded: false,
+                ..Default::default()
             }),
             opencode: None,
             claude: None,
@@ -707,7 +708,7 @@ mod tests {
         // `grok` is its own product id (ADR-019 amendment 2026-12-08 (c)): never the cursor slot.
         assert!(resolve_agent_command(&agents, "grok").is_err());
         let with_grok = AgentsConfig {
-            grok: Some(AgentEntry { command: "grok".into(), resume: None, enabled: true, unguarded: false }),
+            grok: Some(AgentEntry { command: "grok".into(), ..Default::default() }),
             ..agents
         };
         assert_eq!(resolve_agent_command(&with_grok, "grok").unwrap(), "grok");
@@ -723,9 +724,7 @@ mod tests {
             pi: None,
             antigravity: Some(AgentEntry {
                 command: "agy".into(),
-                resume: None,
-                enabled: true,
-                unguarded: false,
+                ..Default::default()
             }),
             codex: None,
             grok: None,
@@ -827,10 +826,7 @@ mod tests {
             cursor: None,
             opencode: None,
             claude: Some(AgentEntry {
-                command: String::new(),
-                resume: None,
-                enabled: true,
-                unguarded: false,
+                ..Default::default()
             }),
             pi: None,
             antigravity: None,
@@ -842,7 +838,7 @@ mod tests {
 
     #[test]
     fn disabled_agent_leaves_pickers_but_still_resolves() {
-        let entry = |enabled| Some(AgentEntry { command: String::new(), resume: None, enabled, unguarded: false });
+        let entry = |enabled| Some(AgentEntry { enabled, ..Default::default() });
         let mut agents = AgentsConfig {
             default: "claude".into(),
             claude: entry(true),

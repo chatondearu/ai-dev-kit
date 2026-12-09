@@ -63,6 +63,17 @@ command = "opencode"
 [agents.claude]
 command = "claude"
 # resume = "claude --resume {id}"
+# Several Claude logins at once (PRD-513): a label per Claude config dir (`~` expanded).
+# `worker spawn --account <label>` / `spawn --account <label>` runs that worker with
+# `CLAUDE_CONFIG_DIR=<dir>`. Without the flag: the caller's account, then `default_account`,
+# then today's behaviour (the caller's own config dir). `cdamux restore` keeps the account.
+# Log in once per dir (`CLAUDE_CONFIG_DIR=<dir> claude`, then `/login`) and wire the cdamux
+# hooks there (`cdamux-hooks wire claude` with the same variable). A dir whose settings.json
+# allows a whole tool (`Bash`, `Bash(*)`, `Edit`, …) is refused for workers (ADR-019).
+# default_account = "work"
+# [agents.claude.accounts]
+# work  = "~/.claude"
+# perso = "~/.claude-perso"
 
 [agents.pi]
 command = "pi"

@@ -1,0 +1,178 @@
+//! `worker spawn --account` (PRD-513) on a throwaway tmux server: the worker runs with the
+//! account's `CLAUDE_CONFIG_DIR` and still gets the ADR-019 boundary flags.
+
+use cdamux_core::{
+    env_lock, list_workers, spawn_worker, state_get, state_set, AgentEntry, AgentsConfig, StateKind,
+    WorkerError, WorkerSpawnRequest,
+};
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+const SOCKET: &str = "cdamux-account-test";
+
+fn which(bin: &str) -> Option<String> {
+    Command::new("sh")
+        .args(["-c", &format!("command -v {bin}")])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+}
+
+fn git(repo: &Path, args: &[&str]) {
+    let ok = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["-c", "user.email=t@t", "-c", "user.name=t"])
+        .args(args)
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok, "git {args:?}");
+}
+
+/// What the stub `claude` of the last spawn saw, once it has written it.
+fn stub_saw(bin: &Path) -> String {
+    let (cfg, args) = (bin.join("claude.cfg"), bin.join("claude.args"));
+    let start = Instant::now();
+    loop {
+        let text = std::fs::read_to_string(&cfg).unwrap_or_default();
+        let args_text = std::fs::read_to_string(&args).unwrap_or_default();
+        if (!text.is_empty() && !args_text.is_empty()) || start.elapsed() > Duration::from_secs(5) {
+            return format!("{text}\n{args_text}");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn worker_runs_on_the_flag_then_inherited_then_default_account() {
+    let (Some(real_tmux), Some(_)) = (which("tmux"), which("git")) else {
+        eprintln!("tmux or git not on PATH: skipped");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let bin = tmp.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let exe = |path: &Path, body: String| {
+        std::fs::write(path, body).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    exe(&bin.join("tmux"), format!("#!/bin/sh\nexec {real_tmux} -L {SOCKET} -f /dev/null \"$@\"\n"));
+    // Stub agent CLI: record the config dir and the args it was started with.
+    exe(
+        &bin.join("claude"),
+        "#!/bin/sh\nprintf '%s' \"$CLAUDE_CONFIG_DIR\" > \"$0.cfg\"\nprintf '%s\\n' \"$@\" > \"$0.args\"\nexec sleep 30\n".into(),
+    );
+
+    let repo = tmp.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-b", "main"]);
+    std::fs::write(repo.join("README"), "x").unwrap();
+    git(&repo, &["add", "README"]);
+    git(&repo, &["commit", "-m", "init"]);
+
+    let (work, perso) = (tmp.path().join("acct-work"), tmp.path().join("acct-perso dir"));
+    std::fs::create_dir(&work).unwrap();
+    std::fs::create_dir(&perso).unwrap();
+    // A permissive settings.json is refused: it would reopen the worker allowlist.
+    let widened = tmp.path().join("acct-widened");
+    std::fs::create_dir(&widened).unwrap();
+    std::fs::write(widened.join("settings.json"), r#"{"permissions":{"allow":["Bash(*)"]}}"#).unwrap();
+
+    let _env = env_lock();
+    std::env::set_var("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
+    std::env::set_var("TMUX_TMPDIR", tmp.path());
+    std::env::set_var("CDAMUX_HOME", tmp.path().join("cdamux"));
+    std::env::remove_var("TMUX");
+
+    assert!(Command::new("tmux")
+        .args(["new-session", "-d", "-s", "c-orch", "-c", repo.to_str().unwrap(), "sh", "-c", "sleep 60"])
+        .status()
+        .unwrap()
+        .success());
+    let orch = |account: Option<&str>| {
+        let doc = serde_json::json!({
+            "id": "a-orch1", "client": "claude", "host": "c-orch", "role": "orchestrator",
+            "parent": null, "run": null, "status": "idle", "account": account,
+        });
+        state_set(StateKind::Agents, "a-orch1", &doc).unwrap();
+    };
+    orch(None);
+
+    let agents = AgentsConfig {
+        claude: Some(AgentEntry {
+            command: "claude".into(),
+            accounts: [("work", &work), ("perso", &perso), ("widened", &widened)]
+                .into_iter()
+                .map(|(l, d)| (l.to_string(), d.display().to_string()))
+                .collect(),
+            default_account: Some("work".into()),
+            ..Default::default()
+        }),
+        ..AgentsConfig::default()
+    };
+    let wt_root = tmp.path().join("wts");
+    let spawn = |name: &str, account: Option<&str>| {
+        let _ = std::fs::remove_file(bin.join("claude.cfg"));
+        let _ = std::fs::remove_file(bin.join("claude.args"));
+        spawn_worker(WorkerSpawnRequest {
+            name,
+            caller_id: "a-orch1",
+            agent: None,
+            prompt_file: None,
+            here: false,
+            repo: None,
+            worktree_root: Some(&wt_root),
+            agents: &agents,
+            cwd: &repo,
+            max_workers: 0,
+            min_free_gib: 0,
+            launch: None,
+            web: false,
+            unguarded: false,
+            account,
+        })
+    };
+    let check = |name: &str, account: Option<&str>, want: &str| {
+        let out = spawn(name, account).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let saw = stub_saw(&bin);
+        let (cfg, args) = saw.split_once('\n').unwrap();
+        assert_eq!(cfg, if want == "work" { work.to_str().unwrap() } else { perso.to_str().unwrap() }, "{name}");
+        // The boundary is untouched by the account.
+        assert!(args.starts_with("--permission-mode\ndontAsk\n--settings\n"), "{name}: {args}");
+        assert_eq!(out.account.as_deref(), Some(want));
+        let doc = state_get(StateKind::Agents, &out.agent_id).unwrap().unwrap();
+        assert_eq!(doc["account"], want, "{name}: recorded for restore");
+    };
+
+    // Nothing named anywhere: the configured default.
+    check("w-default", None, "work");
+    // The flag beats the default.
+    check("w-flag", Some("perso"), "perso");
+    // The caller's account is inherited (ADR-010) and beats the default; the flag beats both.
+    orch(Some("perso"));
+    check("w-inherit", None, "perso");
+    check("w-override", Some("work"), "work");
+
+    // Refused before anything is spawned: no worktree, no tmux session, no new worker.
+    orch(None);
+    let before = list_workers("a-orch1").unwrap().len();
+    for (name, label, why) in [("w-bad", "nope", "unknown account"), ("w-wide", "widened", "ADR-019")] {
+        match spawn(name, Some(label)) {
+            Err(WorkerError::Other(msg)) => assert!(msg.contains(why), "{label}: {msg}"),
+            other => panic!("{label}: expected a refusal, got {other:?}"),
+        }
+        assert!(!wt_root.read_dir().unwrap().any(|r| r.unwrap().path().join(name).exists()), "{name}: worktree left");
+    }
+    assert_eq!(list_workers("a-orch1").unwrap().len(), before);
+
+    let sock = Command::new("tmux").args(["display-message", "-p", "#{socket_path}"]).output().unwrap();
+    let sock = String::from_utf8_lossy(&sock.stdout);
+    assert!(sock.contains(tmp.path().to_str().unwrap()), "refusing kill-server: socket {sock} not under temp");
+    let _ = Command::new("tmux").arg("kill-server").status();
+    std::env::remove_var("TMUX_TMPDIR");
+    std::env::remove_var("CDAMUX_HOME");
+}

@@ -238,7 +238,7 @@ fn toggle_agent(agents: &mut AgentsConfig, id: &str) -> Result<(), String> {
     let is_default = agents.default == id;
     let slot = agent_slot(agents, id);
     match slot {
-        None => *slot = Some(AgentEntry { command: String::new(), resume: None, enabled: true, unguarded: false }),
+        None => *slot = Some(AgentEntry::default()),
         Some(e) if e.enabled && is_default => {
             return Err(format!("{id} is the default agent: change default first"));
         }
@@ -576,8 +576,7 @@ mod tests {
         cfg.agents.cursor = Some(AgentEntry {
             command: "cursor-agent".into(),
             resume: Some("cursor-agent --resume {id}".into()),
-            enabled: true,
-            unguarded: false,
+            ..Default::default()
         });
         let mut form = SettingsForm::new(Some(path.clone()));
 
@@ -617,7 +616,7 @@ mod tests {
         assert_eq!(cfg.agents.default, "claude", "nothing checked: unchanged");
         assert!(form.status.contains("check an agent"));
 
-        let on = || Some(AgentEntry { command: String::new(), resume: None, enabled: true, unguarded: false });
+        let on = || Some(AgentEntry::default());
         cfg.agents.claude = on();
         cfg.agents.pi = on();
         cfg.agents.opencode = Some(AgentEntry { enabled: false, ..on().unwrap() });
@@ -634,7 +633,7 @@ mod tests {
         let mut cfg = Config::default();
         // No agent table at all: legacy fallback, accepted.
         assert!(validate(&cfg).is_ok());
-        cfg.agents.cursor = Some(AgentEntry { command: String::new(), resume: None, enabled: true, unguarded: false });
+        cfg.agents.cursor = Some(AgentEntry::default());
         assert!(validate(&cfg).unwrap_err().contains("claude"));
         cfg.agents.default = "cursor".into();
         assert!(validate(&cfg).is_ok());
@@ -646,7 +645,7 @@ mod tests {
     fn agent_rows_show_exe_and_path_verdict() {
         let mut cfg = Config::default();
         cfg.agents.antigravity =
-            Some(AgentEntry { command: "agy".into(), resume: None, enabled: true, unguarded: false });
+            Some(AgentEntry { command: "agy".into(), ..Default::default() });
         let mut form = SettingsForm::default();
         let i = |id| AGENT_IDS.iter().position(|a| *a == id).unwrap();
         assert_eq!(agent_row(&cfg, &form, i("antigravity")).0, "[x] antigravity  agy");

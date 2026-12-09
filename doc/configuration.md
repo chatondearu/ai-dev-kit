@@ -241,6 +241,18 @@ runs `exec --sandbox workspace-write`, cursor-agent `-p --trust` without `--forc
 (`--trust` skips the workspace-trust prompt, not command approval); their
 allowlists live in their own CLI config.
 
+Claude accounts (PRD-513): `[agents.claude.accounts]` maps a label to a Claude config dir
+and `default_account` names the default (see `cdamux/config/cdamux.example.toml`).
+`cdamux worker spawn --account <label>` (and `cdamux spawn --account <label>`) runs that
+Claude session with `CLAUDE_CONFIG_DIR=<dir>`, after the boundary above is rendered, so
+the account never changes the worker flags. Without the flag a worker inherits its
+caller's account, then `default_account`. `cdamux restore` relaunches on the recorded
+account, and refuses when its label is no longer configured. An unknown label, a missing
+dir, or a dir whose `settings.json` allows a whole tool (`Bash`, `Bash(*)`, `Edit`, `Write`
+without a narrower pattern) is refused before anything is spawned: allow rules of every
+scope add up, so such a rule would reopen the allowlist (narrow user allows stay the
+accepted residual noted above).
+
 ## Systemd env file
 
 Example: `skills/core/cda-dev/templates/systemd/cda-orch-auto.env.example` →

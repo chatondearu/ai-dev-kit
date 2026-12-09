@@ -1,6 +1,6 @@
 # PLAN-514 — feat(cdamux): run a Claude worker on a chosen account
 
-- **Status**: draft
+- **Status**: in-progress
 - **PRD**: [[../prd/PRD-513-cdamux-agent-accounts|PRD-513]]
 - **GitHub**: [#514](https://github.com/chatondearu/ai-dev-kit/issues/514)
 - **Date**: 2026-12-09
@@ -47,13 +47,13 @@ Do not violate accepted ADRs without superseding them.
 
 ## Tasks
 
-- [ ] Config types + parsing + example config
-- [ ] Resolver (flag, inheritance, default) with unit tests
-- [ ] CLI flags on `spawn` / `worker spawn`, plumbed through
-- [ ] Command prefix in `spawn_worker` (+ interactive spawn)
-- [ ] `account` on the agent doc; restore re-applies it
-- [ ] Settings-merge check + ADR-019 amendment
-- [ ] Docs: `cdamux/README.md` or `docs/client-parity.md` row, example config
+- [x] Config types + parsing + example config
+- [x] Resolver (flag, inheritance, default) with unit tests
+- [x] CLI flags on `spawn` / `worker spawn`, plumbed through
+- [x] Command prefix in `spawn_worker` (+ interactive spawn)
+- [x] `account` on the agent doc; restore re-applies it
+- [x] Settings-merge check + ADR-019 amendment (refuse blanket allow rules; narrow ones stay the residual)
+- [x] Docs: `docs/client-parity.md` row, `doc/configuration.md`, example config
 
 ## Risks & mitigations
 
@@ -65,14 +65,14 @@ Do not violate accepted ADRs without superseding them.
 
 ## Test plan
 
-- [ ] No accounts configured: spawn command byte-identical to today
-- [ ] `--account perso`: command starts with `env CLAUDE_CONFIG_DIR='<dir>'` and still carries the boundary flags
-- [ ] Child worker inherits the caller's account; `--account` overrides
-- [ ] Unknown label / missing dir refused, nothing spawned
-- [ ] Restore of a worker with an account re-applies it; old doc without `account` restores as today
-- [ ] Permissive account `settings.json` does not widen the worker allowlist (or the account is refused)
+- [x] No accounts configured: spawn command byte-identical to today (`with_account(_, None)` test; existing boundary tests untouched)
+- [x] `--account perso`: command starts with `env CLAUDE_CONFIG_DIR='<dir>'` and still carries the boundary flags (`worker_account_tmux`)
+- [x] Child worker inherits the caller's account; `--account` overrides
+- [x] Unknown label / missing dir refused, nothing spawned
+- [x] Restore of a worker with an account re-applies it; old doc without `account` restores as today
+- [x] Permissive account `settings.json` is refused (`permissive_account_settings_are_refused_narrow_ones_pass`)
 
 ## Verification
 
-- [ ] `cargo test -p cdamux-core -p cdamux-cli` and `bash scripts/verify.sh` (known unrelated failure: `test_merge_lock_reconcile.sh` on main)
-- [ ] ADR-019 amendment written
+- [x] `cargo test --workspace` (cdamux) and `bash scripts/verify.sh`
+- [x] ADR-019 amendment written

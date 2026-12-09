@@ -146,7 +146,7 @@ fn spawn_ls_peek_and_msg_by_name() {
             command: "claude".into(),
             resume: None,
             enabled: true,
-            unguarded: false,
+            ..Default::default()
         }),
         cursor: None,
         opencode: None,
@@ -174,6 +174,7 @@ fn spawn_ls_peek_and_msg_by_name() {
         launch: None,
         web: false,
         unguarded: false,
+        account: None,
     })
     .expect("spawn worker");
     assert!(!out.agent_id.is_empty(), "missing agent id");
@@ -415,7 +416,7 @@ fn spawn_repo_from_non_git_caller_cwd() {
             command: "claude".into(),
             resume: None,
             enabled: true,
-            unguarded: false,
+            ..Default::default()
         }),
         cursor: None,
         opencode: None,
@@ -440,6 +441,7 @@ fn spawn_repo_from_non_git_caller_cwd() {
         launch: None,
         web: false,
         unguarded: false,
+        account: None,
     })
     .expect("spawn into --repo from non-git cwd");
 

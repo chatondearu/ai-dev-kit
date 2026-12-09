@@ -62,7 +62,7 @@ fn spawn_kill_restore_resumes_claude_conversation() {
             command: "echo claude".into(),
             resume: None,
             enabled: true,
-            unguarded: false,
+            ..Default::default()
         }),
         ..AgentsConfig::default()
     };
@@ -175,7 +175,7 @@ fn restore_orch_restores_workers_with_resume_and_parent() {
             command: "echo claude".into(),
             resume: None,
             enabled: true,
-            unguarded: false,
+            ..Default::default()
         }),
         ..AgentsConfig::default()
     };
@@ -216,8 +216,7 @@ fn restore_orch_restores_workers_with_resume_and_parent() {
             parent_agent_id: Some(orch_id.as_str()),
             name: Some("w1"),
             launch_flags: None,
-            web: false,
-            unguarded: false,
+            ..Default::default()
         },
     )
     .expect("spawn worker");

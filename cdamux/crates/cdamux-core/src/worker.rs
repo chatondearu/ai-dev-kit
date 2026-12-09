@@ -87,6 +87,9 @@ pub struct WorkerSpawnRequest<'a> {
     pub web: bool,
     /// `--unguarded`: run a client cdamux has no boundary for (recorded on the agent doc).
     pub unguarded: bool,
+    /// `--account`: Claude account label (PRD-513); `None` inherits the caller's, then the
+    /// configured default.
+    pub account: Option<&'a str>,
 }
 
 #[derive(Debug, Clone)]
@@ -101,6 +104,8 @@ pub struct WorkerSpawnResult {
     pub base: Option<crate::worktree::SpawnBase>,
     /// Runs without the ADR-019 boundary (opt-in); the caller says so loudly.
     pub unguarded: bool,
+    /// Label of the Claude account the worker runs on, if any.
+    pub account: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -1549,6 +1554,15 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         return Err(WorkerError::Other(why));
     }
 
+    // Unknown label, missing dir or a widening settings.json: refused here too (PRD-513).
+    let account = crate::account::resolve_account(
+        req.agents,
+        &client,
+        req.account,
+        caller.get("account").and_then(|a| a.as_str()),
+    )
+    .map_err(WorkerError::Other)?;
+
     // An unknown tier or a bad model id leaves nothing behind either.
     let flags = req
         .launch
@@ -1638,6 +1652,8 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
     let host = unique_session_name(&session_base);
     let base_cmd = with_worker_permissions(&base_cmd, &client, &host, &spawn_path, req.web, unguarded)
         .ok_or_else(|| WorkerError::Other("cannot write worker permission settings".into()))?;
+    // After the boundary is rendered: the account never changes the boundary flags.
+    let base_cmd = crate::account::with_account(&base_cmd, account.as_ref());
     let prompt_file = write_first_prompt(&host, &prompt);
     let (launch_cmd, paste_after) =
         with_first_prompt(&base_cmd, &client, Some(&prompt), prompt_file.as_deref());
@@ -1650,6 +1666,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         launch_flags: flags.as_deref(),
         web: req.web,
         unguarded,
+        account: account.as_ref().map(|a| a.label.as_str()),
     };
     let outcome = match spawn_tmux_session_ex(
         &host,
@@ -1702,6 +1719,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         outcome,
         base: new_worktree.map(|(_, _, _, base)| base),
         unguarded,
+        account: account.map(|a| a.label),
     })
 }
 
@@ -2764,6 +2782,7 @@ console.log('plugin ok');
             launch: None,
             web: false,
             unguarded: false,
+            account: None,
         });
         match inherited {
             Err(WorkerError::Other(msg)) => assert!(msg.contains("worker-boundary-non-claude"), "{msg}"),
@@ -2784,6 +2803,7 @@ console.log('plugin ok');
             launch: None,
             web: false,
             unguarded: false,
+            account: None,
         });
         std::env::remove_var("TMUX_TMPDIR");
         std::env::remove_var("CDAMUX_HOME");
@@ -2822,6 +2842,7 @@ console.log('plugin ok');
             launch: None,
             web: false,
             unguarded: false,
+            account: None,
         });
         std::env::remove_var("TMUX_TMPDIR");
         std::env::remove_var("CDAMUX_HOME");

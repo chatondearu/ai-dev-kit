@@ -3,9 +3,9 @@
 use cdamux_core::{
     configured_agent_ids, current_branch, default_agent_name, default_shell_command,
     discover_projects, git_toplevel, list_local_branches, list_tmux_sessions,
-    normalize_client_name, preferred_spawn_agent_index, resolve_account, resolve_agent_command, resolve_worktree_dest,
-    session_name_for_path, spawn_orchestrator, spawn_tmux_session_ex, unique_session_name,
-    with_account, worktree_add_new_branch, Config, OrchNewRequest, PaneLayout, SpawnExtra,
+    normalize_client_name, preferred_spawn_agent_index, resolve_account, resolve_agent_command,
+    resolve_worktree_dest, session_name_for_path, spawn_orchestrator, spawn_tmux_session_ex, unique_session_name,
+    with_account, worktree_add_new_branch, Account, Config, OrchNewRequest, PaneLayout, SpawnExtra,
     ORCHESTRATOR_SKILL,
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -412,6 +412,22 @@ pub(crate) fn on_key(cfg: &Config, state: &mut ModalState, key: KeyEvent) -> Spa
     }
 }
 
+/// The command to run and the account it runs under (`None` for a shell).
+fn spawn_command(cfg: &Config, state: &ModalState) -> Result<(String, Option<Account>), String> {
+    if state.shell_only {
+        return Ok((default_shell_command(), None));
+    }
+    let agent = state
+        .agents
+        .get(state.agent_index)
+        .cloned()
+        .unwrap_or_else(|| default_agent_name(&cfg.agents));
+    let command = resolve_agent_command(&cfg.agents, &agent).map_err(|e| e.to_string())?;
+    // Same resolution as `cdamux spawn --account`: the pick, else `default_account`.
+    let account = resolve_account(&cfg.agents, &agent, state.account_flag(), None)?;
+    Ok((with_account(&command, account.as_ref()), account))
+}
+
 fn execute_spawn(
     cfg: &Config,
     state: &ModalState,
@@ -473,19 +489,7 @@ fn execute_spawn(
         ));
     }
 
-    let (command, account) = if state.shell_only {
-        (default_shell_command(), None)
-    } else {
-        let agent = state
-            .agents
-            .get(state.agent_index)
-            .cloned()
-            .unwrap_or_else(|| default_agent_name(&cfg.agents));
-        let command = resolve_agent_command(&cfg.agents, &agent).map_err(|e| e.to_string())?;
-        // Same resolution as `cdamux spawn --account`: the pick, else `default_account`.
-        let account = resolve_account(&cfg.agents, &agent, state.account_flag(), None)?;
-        (with_account(&command, account.as_ref()), account)
-    };
+    let (command, account) = spawn_command(cfg, state)?;
 
     let session_name = unique_session_name(&session_name_for_path(&spawn_path));
     let agent_label: Option<&str> = if state.shell_only {
@@ -924,6 +928,32 @@ mod tests {
         state.agent_index = 0;
         state.shell_only = true;
         assert_eq!(state.account_flag(), None);
+    }
+
+    #[test]
+    fn the_modal_pick_reaches_the_spawn_command_and_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = Config::default();
+        cfg.agents.claude = Some(cdamux_core::AgentEntry {
+            accounts: [("perso".to_string(), dir.path().display().to_string())].into(),
+            ..Default::default()
+        });
+        let mut state = ModalState::fixture(vec![PathBuf::from("/nonexistent/p0")], vec!["claude".into()]);
+        state.accounts = vec!["perso".into()];
+
+        // No pick and no default: today's command, no account.
+        let (command, account) = spawn_command(&cfg, &state).unwrap();
+        assert!(account.is_none() && !command.contains("CLAUDE_CONFIG_DIR"));
+
+        // The pick wraps the command and names the account that `SpawnExtra` records.
+        state.account_index = 1;
+        let (command, account) = spawn_command(&cfg, &state).unwrap();
+        assert_eq!(account.map(|a| a.label), Some("perso".to_string()));
+        assert!(command.starts_with("env CLAUDE_CONFIG_DIR="), "{command}");
+
+        // A shell never takes an account.
+        state.shell_only = true;
+        assert!(spawn_command(&cfg, &state).unwrap().1.is_none());
     }
 
     fn term_shows_orch_hint(state: &mut ModalState) {

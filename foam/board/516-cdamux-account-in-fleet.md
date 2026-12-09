@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): show and pick a worker's account in Fleet and New session"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-09
 github_issue: 516

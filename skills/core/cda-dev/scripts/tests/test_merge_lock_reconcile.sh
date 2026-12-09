@@ -71,8 +71,8 @@ chmod +x "$STUB/gh"
 cat >"$STUB/foam-board.sh" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >>"$LOG"
-exec 7>>"$R/.orch/merge.lock"
-if flock -n 7; then
+# perl flock(2): stock macOS has no flock(1).
+if perl -MFcntl=:flock -e 'open(my \$f, ">>", \$ARGV[0]) or die; exit(flock(\$f, LOCK_EX | LOCK_NB) ? 0 : 1)' "$R/.orch/merge.lock"; then
   echo lock-free >>"$LOG"
 else
   echo lock-held >>"$LOG"

@@ -27,13 +27,17 @@ pub struct LinkRef {
     pub title: Option<String>,
 }
 
-/// The cached PR and source issue of one agent; read-only, no network (Fleet / Review).
+/// The cached PR and source issue of one agent, plus its Claude account label (PRD-513);
+/// read-only, no network (Fleet / Review).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentLinks {
     #[serde(default)]
     pub pr: Option<LinkRef>,
     #[serde(default)]
     pub issue: Option<LinkRef>,
+    /// `account` of the agent doc: absent when no account is configured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
 impl AgentLinks {
@@ -41,12 +45,16 @@ impl AgentLinks {
         let agent = state_get(StateKind::Agents, id).ok().flatten();
         agent.map_or_else(Self::default, |a| {
             let field = |k: &str| a.get(k).and_then(|v| serde_json::from_value(v.clone()).ok());
-            Self { pr: field("pr"), issue: field("issue") }
+            Self {
+                pr: field("pr"),
+                issue: field("issue"),
+                account: a.get("account").and_then(Value::as_str).map(str::to_string),
+            }
         })
     }
 
     pub fn is_empty(&self) -> bool {
-        self.pr.is_none() && self.issue.is_none()
+        self.pr.is_none() && self.issue.is_none() && self.account.is_none()
     }
 }
 
@@ -284,6 +292,11 @@ mod tests {
         // A cleared (null) field reads as absent.
         state_append(StateKind::Agents, "a-ld1", &json!({"pr": null, "issue": null})).unwrap();
         assert!(AgentLinks::load("a-ld1").is_empty());
+        // The account label rides along; no account serializes to nothing.
+        state_append(StateKind::Agents, "a-ld1", &json!({"account": "perso"})).unwrap();
+        let l = AgentLinks::load("a-ld1");
+        assert_eq!((l.account.as_deref(), l.is_empty()), (Some("perso"), false));
+        assert!(!serde_json::to_string(&AgentLinks::default()).unwrap().contains("account"));
         std::env::remove_var("CDAMUX_HOME");
     }
 

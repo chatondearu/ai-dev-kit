@@ -3,9 +3,9 @@
 use cdamux_core::{
     configured_agent_ids, current_branch, default_agent_name, default_shell_command,
     discover_projects, git_toplevel, list_local_branches, list_tmux_sessions,
-    preferred_spawn_agent_index, resolve_agent_command, resolve_worktree_dest,
-    session_name_for_path, spawn_orchestrator, spawn_tmux_session_with_layout,
-    unique_session_name, worktree_add_new_branch, Config, OrchNewRequest, PaneLayout,
+    normalize_client_name, preferred_spawn_agent_index, resolve_account, resolve_agent_command, resolve_worktree_dest,
+    session_name_for_path, spawn_orchestrator, spawn_tmux_session_ex, unique_session_name,
+    with_account, worktree_add_new_branch, Config, OrchNewRequest, PaneLayout, SpawnExtra,
     ORCHESTRATOR_SKILL,
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -58,6 +58,11 @@ pub(crate) struct ModalState {
     global: bool,
     agent_index: usize,
     agents: Vec<String>,
+    /// `[agents.claude.accounts]` labels (PRD-513); the dropdown is hidden when empty.
+    accounts: Vec<String>,
+    /// 0 = no `--account` (inherit / `default_account`), `n` = `accounts[n - 1]`.
+    account_index: usize,
+    default_account: Option<String>,
     layout: PaneLayout,
     editing_custom: bool,
     editing_new_branch: bool,
@@ -133,6 +138,14 @@ impl ModalState {
             global: false,
             agent_index,
             agents,
+            accounts: cfg
+                .agents
+                .claude
+                .as_ref()
+                .map(|e| e.accounts.keys().cloned().collect())
+                .unwrap_or_default(),
+            account_index: 0,
+            default_account: cfg.agents.claude.as_ref().and_then(|e| e.default_account.clone()),
             layout: PaneLayout::Single,
             editing_custom: false,
             editing_new_branch: false,
@@ -144,6 +157,29 @@ impl ModalState {
         };
         state.sync_git_fields();
         state
+    }
+
+    /// The dropdown only applies to a plain Claude session: accounts are Claude-only and an
+    /// orchestrator or a shell spawn does not take `--account`.
+    fn account_applies(&self) -> bool {
+        !self.accounts.is_empty()
+            && !self.shell_only
+            && !self.orchestrator
+            && self.agents.get(self.agent_index).is_some_and(|a| normalize_client_name(a) == "claude")
+    }
+
+    /// The `--account` the spawn passes: `None` keeps the default resolution.
+    fn account_flag(&self) -> Option<&str> {
+        let i = self.account_index.checked_sub(1)?;
+        self.accounts.get(i).map(String::as_str).filter(|_| self.account_applies())
+    }
+
+    fn account_label(&self) -> String {
+        match (self.account_flag(), &self.default_account) {
+            (Some(a), _) => a.to_string(),
+            (None, Some(d)) => format!("default ({d})"),
+            (None, None) => "default".to_string(),
+        }
     }
 
     pub(crate) fn sync_git_fields(&mut self) {
@@ -324,6 +360,10 @@ pub(crate) fn on_key(cfg: &Config, state: &mut ModalState, key: KeyEvent) -> Spa
             }
             SpawnModalAction::Continue
         }
+        KeyCode::Char('A') if state.account_applies() => {
+            state.account_index = (state.account_index + 1) % (state.accounts.len() + 1);
+            SpawnModalAction::Continue
+        }
         KeyCode::Char('p') if key.modifiers.is_empty() && !state.orchestrator => {
             state.cycle_layout();
             SpawnModalAction::Continue
@@ -433,16 +473,18 @@ fn execute_spawn(
         ));
     }
 
-    let command = if state.shell_only {
-        default_shell_command()
+    let (command, account) = if state.shell_only {
+        (default_shell_command(), None)
     } else {
         let agent = state
             .agents
             .get(state.agent_index)
             .cloned()
             .unwrap_or_else(|| default_agent_name(&cfg.agents));
-        resolve_agent_command(&cfg.agents, &agent)
-            .map_err(|e| e.to_string())?
+        let command = resolve_agent_command(&cfg.agents, &agent).map_err(|e| e.to_string())?;
+        // Same resolution as `cdamux spawn --account`: the pick, else `default_account`.
+        let account = resolve_account(&cfg.agents, &agent, state.account_flag(), None)?;
+        (with_account(&command, account.as_ref()), account)
     };
 
     let session_name = unique_session_name(&session_name_for_path(&spawn_path));
@@ -452,7 +494,7 @@ fn execute_spawn(
         state.agents.get(state.agent_index).map(|s| s.as_str())
     };
 
-    match spawn_tmux_session_with_layout(
+    match spawn_tmux_session_ex(
         &session_name,
         &spawn_path,
         &command,
@@ -460,6 +502,7 @@ fn execute_spawn(
         switch_to_session,
         agent_label,
         None,
+        SpawnExtra { account: account.as_ref().map(|a| a.label.as_str()), ..Default::default() },
     ) {
         Ok(o) => Ok((
             format!(
@@ -639,7 +682,7 @@ pub(crate) fn draw_modal(f: &mut Frame, state: &mut ModalState) {
             } else {
                 format!("layout: {layout}  (p cycle)")
             };
-            Text::from(vec![
+            let mut lines = vec![
                 Line::from(format!(
                     "agent: {}  (a)  |  shell: {}  (s)  |  orchestrator: {}  (o)",
                     select(a),
@@ -658,7 +701,11 @@ pub(crate) fn draw_modal(f: &mut Frame, state: &mut ModalState) {
                 } else {
                     "secondary pane: shell when split"
                 }),
-            ])
+            ];
+            if state.account_applies() {
+                lines.push(Line::from(format!("account: {}  (A)", select(&state.account_label()))));
+            }
+            Text::from(lines)
         }
     };
     f.render_widget(
@@ -721,6 +768,9 @@ impl ModalState {
             global: false,
             agent_index: 0,
             agents,
+            accounts: Vec::new(),
+            account_index: 0,
+            default_account: None,
             layout: PaneLayout::Single,
             editing_custom: false,
             editing_new_branch: false,
@@ -835,6 +885,45 @@ mod tests {
             lines.iter().any(|l| l.contains("layout ignored") || l.contains("ignored for orch")),
             "{lines:?}"
         );
+    }
+
+    #[test]
+    fn account_dropdown_hidden_without_accounts_and_feeds_the_flag() {
+        let cfg = Config::default();
+        let mut state = ModalState::fixture(vec![PathBuf::from("/nonexistent/p0")], vec!["claude".into(), "cursor".into()]);
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 34)).unwrap();
+        let shown = |state: &mut ModalState, term: &mut ratatui::Terminal<ratatui::backend::TestBackend>| {
+            term.draw(|f| draw_modal(f, state)).unwrap();
+            rendered(term).iter().any(|l| l.contains("account:"))
+        };
+        let key = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::SHIFT);
+
+        // No accounts configured: no line, `A` does nothing, no flag.
+        assert!(!shown(&mut state, &mut term));
+        on_key(&cfg, &mut state, key('A'));
+        assert_eq!((state.account_index, state.account_flag()), (0, None));
+
+        // Accounts configured: default first, then each label, then back to default.
+        state.accounts = vec!["perso".into(), "work".into()];
+        state.default_account = Some("work".into());
+        assert!(shown(&mut state, &mut term));
+        assert_eq!(state.account_label(), "default (work)");
+        on_key(&cfg, &mut state, key('A'));
+        assert_eq!(state.account_flag(), Some("perso"));
+        on_key(&cfg, &mut state, key('A'));
+        assert_eq!(state.account_flag(), Some("work"));
+        on_key(&cfg, &mut state, key('A'));
+        assert_eq!(state.account_flag(), None);
+
+        // Accounts are Claude-only: another agent, a shell or an orchestrator hides the line
+        // and drops the flag.
+        state.account_index = 1;
+        state.agent_index = 1;
+        assert!(!shown(&mut state, &mut term));
+        assert_eq!(state.account_flag(), None);
+        state.agent_index = 0;
+        state.shell_only = true;
+        assert_eq!(state.account_flag(), None);
     }
 
     fn term_shows_orch_hint(state: &mut ModalState) {

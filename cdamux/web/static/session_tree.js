@@ -14,6 +14,8 @@
     const parts = [];
     if (s.unread > 0) parts.push(`✉${s.unread}`);
     if (s.pending_ask) parts.push("?");
+    // Claude account label (PRD-513); absent when no account is recorded.
+    if (s.links && s.links.account) parts.push(`@${s.links.account}`);
     return parts;
   }
 

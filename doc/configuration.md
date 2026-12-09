@@ -273,6 +273,14 @@ login) is refused before anything is spawned, with the login command to run; `cd
 relinks the recorded account. Codex accounts apply to workers: `cdamux spawn --account` on a
 Codex session is refused.
 
+With accounts configured, Fleet shows the recorded account as `@<label>` after the agent
+(session rows, `claude@perso`; worker rows, `[claude·hard@perso]`; the web list as an
+`@<label>` badge), and the TUI New session modal gets an `account` dropdown (`A` cycles:
+`default`, then each label) for a plain Claude session; it is hidden for another agent, a
+shell or an orchestrator. The pick is the same as `spawn --account`; `default` resolves
+to `default_account`. Nothing shows when no accounts are configured. The web dashboard has
+no New session form.
+
 ## Systemd env file
 
 Example: `skills/core/cda-dev/templates/systemd/cda-orch-auto.env.example` →

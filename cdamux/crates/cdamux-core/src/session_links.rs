@@ -60,20 +60,23 @@ impl ChildRow {
             "pending" => SessionState::Idle,
             _ => SessionState::Working,
         };
-        let mut label = if w.message.is_empty() {
-            w.phase.clone()
-        } else {
-            format!("{}  {}", w.phase, w.message)
-        };
-        if let Some(tag) = w.agent_tag() {
-            label.push_str(&format!("  [{tag}]"));
-        }
         let agent_id = w.agent_id.clone();
         let (unread, pending_ask) = agent_id
             .as_deref()
             .map(inbox_badges)
             .unwrap_or((0, false));
         let links = agent_id.as_deref().map(AgentLinks::load).unwrap_or_default();
+        let mut label = if w.message.is_empty() {
+            w.phase.clone()
+        } else {
+            format!("{}  {}", w.phase, w.message)
+        };
+        // `cli·tier@account`: the account label (PRD-513) shows only when one is recorded.
+        let account = links.account.as_deref().map(|a| format!("@{a}")).unwrap_or_default();
+        let tag = w.agent_tag().unwrap_or_default() + &account;
+        if !tag.is_empty() {
+            label.push_str(&format!("  [{tag}]"));
+        }
         Self {
             id: w.id.clone(),
             label,
@@ -267,6 +270,29 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(ChildRow::from_orch_worker(&w, false).label, "agent  iter 1/10  [claude·hard]");
+    }
+
+    #[test]
+    fn worker_label_shows_its_recorded_account() {
+        use crate::state::{state_append, StateKind};
+        let _g = crate::paths::env_lock();
+        let dir = tempfile::tempdir().unwrap();
+        std::env::set_var("CDAMUX_HOME", dir.path());
+        state_append(StateKind::Agents, "a-acct1", &serde_json::json!({"account": "perso"})).unwrap();
+        let mut w = OrchWorkerStatus {
+            id: "8".into(),
+            phase: "agent".into(),
+            agent_id: Some("a-acct1".into()),
+            cli: Some("claude".into()),
+            ..Default::default()
+        };
+        assert_eq!(ChildRow::from_orch_worker(&w, false).label, "agent  [claude@perso]");
+        // No tag known: the account still shows; no account recorded: label unchanged.
+        w.cli = None;
+        assert_eq!(ChildRow::from_orch_worker(&w, false).label, "agent  [@perso]");
+        w.agent_id = Some("a-none".into());
+        assert_eq!(ChildRow::from_orch_worker(&w, false).label, "agent");
+        std::env::remove_var("CDAMUX_HOME");
     }
 
     #[test]

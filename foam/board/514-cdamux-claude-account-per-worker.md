@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): run a Claude worker on a chosen account"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-09
 github_issue: 514

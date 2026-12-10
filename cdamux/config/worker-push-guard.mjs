@@ -5,9 +5,12 @@
 // bypasses). A command whose text mentions push / send-pack / receive-pack (quotes and
 // backslashes removed, any case) runs only as one plain line without shell metacharacters:
 //   git push [-u|--set-upstream] [--force-with-lease[=refs/heads/<own>[:<40-hex sha>]]]
-//     origin HEAD:refs/heads/<own>
-//   only (an explicit destination: no refmap, symref or upstream picks it), and only with
-//   no push-redirecting git state (pushStateReason, fail closed).
+//     origin HEAD:refs/heads/<own> | <own>
+//   only, and only with no push-redirecting git state (pushStateReason, fail closed). The
+//   short `<own>` form also needs git state that cannot send it elsewhere (shortFormReason).
+// `git apply` runs only as a plain line inside the worktree's own repo (applyReason).
+// Extra `--allow=<prefix>` arguments (cdamux `[worker.projects]`) let one plain line starting
+// with that prefix past the runner and tool-form rules, after the push and gh rules.
 // Repo tooling with a shell, node or a command runner in it (`bash|sh|./|scripts/<file>`,
 // `node <file>`, `mise exec --` / `nix develop [.#<attr>] -c` + cargo, make, just, npm|pnpm run …)
 // follows the same plain-line rule, files inside the worktree (`mise ls-remote|registry|install`
@@ -28,7 +31,11 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const [own = '', dflt = '', worktree = '', kit = ''] = process.argv.slice(2);
+const [own = '', dflt = '', worktree = '', kit = '', ...extra] = process.argv.slice(2);
+// Command prefixes the user opted this project into; cdamux validates them. Other extra
+// arguments (the Codex guard has its own) are ignored.
+const OPT_INS = extra.filter((a) => a.startsWith('--allow='))
+  .map((a) => a.slice('--allow='.length)).filter(Boolean);
 let root = '';
 try {
   root = worktree && realpathSync(worktree);
@@ -40,7 +47,7 @@ try {
 const META = /[$`'"\\;&|<>(){}#\n\r\t]/;
 const DST = `HEAD:refs/heads/${own}`;
 const LEASE = `--force-with-lease[=refs/heads/${own}[:<40-hex sha>]]`;
-const PUSH_FORM = `git push [-u] [${LEASE}] origin ${DST}`;
+const PUSH_FORM = `git push [-u] [${LEASE}] origin ${DST} (or origin ${own})`;
 
 // Run git in `cwd`: { status, out }; status -1 when git cannot run or its output overflows.
 const gitRun = (cwd, ...a) => {
@@ -50,7 +57,8 @@ const gitRun = (cwd, ...a) => {
 };
 
 // Git state that can still redirect an explicit `HEAD:refs/heads/<own>` push, or that the
-// guard does not model: any `push.*` but `push.default` simple/current/upstream,
+// guard does not model: any `push.*` but `push.default` simple/current/upstream and
+// `push.autoSetupRemote` (it only changes a push that names no refspec),
 // `remote.pushDefault`, `remote.*.push*` (refmap, pushurl), `remote.*.mirror`,
 // `branch.*.pushRemote`, `url.*.insteadOf` / `pushInsteadOf`, `submodule.recurse`,
 // `core.sshCommand`, `remote.*.vcs` / `receivepack`, `protocol.ext.allow`, a credential
@@ -63,6 +71,7 @@ const PUSH_CONFIG = '^(push\\.|remote\\.pushdefault$|remote\\..*\\.(push|mirror)
   + '|protocol\\.ext\\.allow$)';
 const MODELED = [
   /^push\.default (simple|current|upstream)$/i,
+  /^push\.autosetupremote (true|false)$/i,
   /^credential\.helper (osxkeychain|manager|manager-core|libsecret|wincred|cache|store)$/i,
 ];
 function pushStateReason(cwd) {
@@ -77,6 +86,24 @@ function pushStateReason(cwd) {
     return `refs/heads/${own} is a symbolic ref (or unreadable); push refused`;
   }
   return null;
+}
+
+// `origin <own>` names no destination. git then updates the same ref, except that
+// `push.default=upstream` sends it to `branch.<own>.merge` (which may be the default
+// branch), and a tag of that name competes as the source. Fails closed.
+function shortFormReason(cwd) {
+  const has = (ref) => gitRun(cwd, 'show-ref', '--verify', '-q', ref).status;
+  if (has(`refs/heads/${own}`) !== 0) return `no local branch ${own}; use ${DST}`;
+  if (has(`refs/tags/${own}`) !== 1) return `a tag may be named ${own}; use ${DST}`;
+  const mode = gitRun(cwd, 'config', '--get', 'push.default');
+  if (mode.status === 1) return null; // unset: git's `simple`
+  if (mode.status !== 0) return `git config could not be read; use ${DST}`;
+  if (mode.out.toLowerCase() !== 'upstream') return null;
+  const merge = gitRun(cwd, 'config', '--get-all', `branch.${own}.merge`);
+  const elsewhere = merge.status === 0
+    ? merge.out.split('\n').some((m) => m !== `refs/heads/${own}`)
+    : merge.status !== 1;
+  return elsewhere ? `push.default=upstream sends ${own} to its upstream branch; use ${DST}` : null;
 }
 
 // Reason a line that mentions a push is refused, or null.
@@ -110,11 +137,30 @@ function pushReason(t, cwd) {
     if (flag && seen.has(flag)) return `git push ${a} repeated`;
     if (flag) seen.add(flag);
   }
-  // Only an explicit refs/heads destination: refmaps and symrefs cannot redirect it.
-  if (pos.length !== 2 || pos[0] !== 'origin' || pos[1] !== DST) {
-    return `push only with an explicit destination: ${PUSH_FORM}`;
+  // The own branch only: spelled as an explicit refs/heads destination, or by its name.
+  if (pos.length !== 2 || pos[0] !== 'origin' || (pos[1] !== DST && pos[1] !== own)) {
+    return `push only your own branch: ${PUSH_FORM}`;
   }
-  return pushStateReason(cwd);
+  return pushStateReason(cwd) ?? (pos[1] === own ? shortFormReason(cwd) : null);
+}
+
+// `git apply` writes whatever files the patch names under cwd, even outside a repository:
+// only a plain line run inside the worktree's own repo, never --unsafe-paths (git accepts
+// any unambiguous abbreviation, `--uns…`, and the shell expands a glob into it).
+function applyReason(t, cwd) {
+  const w = t.split(/ +/);
+  if (META.test(t) || /[*?[]/.test(t) || w[0] !== 'git' || w[1] !== 'apply') {
+    return 'run git apply as one plain line from the worktree: git apply <patch file>';
+  }
+  if (w.some((a) => a.startsWith('--uns'))) return 'git apply --unsafe-paths is not allowed';
+  return ownRepo(cwd) ? null : 'git apply runs only from inside the worktree\'s own repo';
+}
+
+// One plain command that starts with an opted-in prefix, word for word.
+function optedIn(t) {
+  if (META.test(t)) return false;
+  const line = `${t.split(/ +/).join(' ')} `;
+  return OPT_INS.some((p) => line.startsWith(`${p} `));
 }
 
 // Read-only kit scripts a worker may run by absolute path, with exactly these arguments
@@ -554,9 +600,14 @@ function reason(cmd, cwd) {
   if (/push|send-pack|receive-pack/i.test(flat)) return pushReason(t, cwd);
   const cmds = literalCommands(t);
   const precise = Boolean(cmds?.every(literalSafe));
+  // `apply` is not a fast-path subcommand, so a precise line only mentions it.
+  if (!precise && flat.split(/[;&|(){}\n]+/).some((s) => /^\s*(\S*\/)?git\s+apply(\s|$)/.test(s))) {
+    return applyReason(t, cwd);
+  }
   // Blunt refusals for any line off the literal fast path.
   if (!precise && /[$`]/.test(t)) return '$ and backticks run only on a literal read line';
-  const seg = precise ? null : segmentReason(flat);
+  const opted = optedIn(t);
+  const seg = precise || opted ? null : segmentReason(flat);
   if (seg) return seg;
   if (!precise && /(^|\s)-(exec|execdir|ok|okdir)(\s|$)/.test(flat)) {
     return 'find -exec / -execdir / -ok / -okdir are not allowed';
@@ -568,7 +619,7 @@ function reason(cmd, cwd) {
     const g = w.map((x, i) => (isGh(x) ? ghReason(w.slice(i), cwd, precise) : null)).find(Boolean);
     if (g) return g;
   }
-  if (precise) return null;
+  if (precise || opted) return null;
   if (git && (/[$`*?[]/.test(t) || /\b(xargs|eval)\b/.test(flat))) {
     return 'git with $, backticks, globs, xargs or eval cannot be checked';
   }

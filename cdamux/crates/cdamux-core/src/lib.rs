@@ -44,6 +44,7 @@ mod worktree;
 mod worktree_clean;
 mod worker;
 pub mod worker_git;
+mod worker_optin;
 pub mod sandbox_proxy;
 pub mod sandbox_profile;
 pub mod sandbox_broker;
@@ -250,6 +251,30 @@ pub struct Config {
     /// Machine-wide orchestrator policy (ADR-015 / PRD-357).
     #[serde(default)]
     pub orchestrator: OrchestratorConfig,
+    /// Per-project worker allowlist opt-ins (ADR-019 amendment 2026-12-10).
+    #[serde(default, skip_serializing_if = "WorkerConfig::is_empty")]
+    pub worker: WorkerConfig,
+}
+
+/// `[worker]`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct WorkerConfig {
+    /// `[worker.projects."<main checkout path>"]` (`~` expanded).
+    #[serde(default)]
+    pub projects: std::collections::BTreeMap<String, WorkerProject>,
+}
+
+impl WorkerConfig {
+    fn is_empty(&self) -> bool {
+        self.projects.is_empty()
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct WorkerProject {
+    /// Extra command prefixes this project's Claude workers may run ([`worker_optin`]).
+    #[serde(default)]
+    pub allow: Vec<String>,
 }
 
 impl Default for Config {
@@ -265,6 +290,7 @@ impl Default for Config {
             worktrees: WorktreesConfig::default(),
             state: StateConfig::default(),
             orchestrator: OrchestratorConfig::default(),
+            worker: WorkerConfig::default(),
         }
     }
 }

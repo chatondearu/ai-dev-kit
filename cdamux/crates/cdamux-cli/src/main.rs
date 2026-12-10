@@ -389,9 +389,12 @@ enum WorkerCommands {
         /// Refused for other clients.
         #[arg(long)]
         web: bool,
-        /// Run a client cdamux has no ADR-019 boundary for (all but claude and codex): its own
-        /// approvals only (Cursor: plus a best-effort hook guard). Recorded on the agent and
-        /// in the events journal. Same as `[agents.<id>] unguarded = true`.
+        /// Run without the ADR-019 guard (maintainer's call). Claude: no push guard hook, and
+        /// permission mode `default`, so an unlisted command prompts in the pane (allow and
+        /// deny rules stay; `[agents.claude] unguarded` is ignored). A client with no
+        /// boundary (Cursor …): its own approvals only (Cursor: plus a best-effort hook
+        /// guard), same as `[agents.<id>] unguarded = true`. Codex ignores it. Recorded on
+        /// the agent and in the events journal.
         #[arg(long)]
         unguarded: bool,
         /// Account (label of `[agents.<claude|codex>.accounts]`): a Claude worker runs with

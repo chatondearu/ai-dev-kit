@@ -18,7 +18,7 @@ pub struct Account {
 }
 
 /// `~` / `~/x` → `$HOME[/x]`; anything else as is.
-fn expand_tilde(dir: &str, home: Option<PathBuf>) -> PathBuf {
+pub(crate) fn expand_tilde(dir: &str, home: Option<PathBuf>) -> PathBuf {
     match (dir.strip_prefix('~'), home) {
         (Some(""), Some(h)) => h,
         (Some(rest), Some(h)) if rest.starts_with('/') => h.join(&rest[1..]),

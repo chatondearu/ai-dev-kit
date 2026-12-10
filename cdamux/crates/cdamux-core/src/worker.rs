@@ -363,9 +363,23 @@ fn node_bin() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("node"))
 }
 
+/// Whether a worker on `client` runs without its guard: `flag` is the per-spawn
+/// `--unguarded` (or its record), `configured` is `[agents.<id>] unguarded`. Claude lifts
+/// its push guard only for the flag, never for a config line that would unguard every
+/// worker; the other guarded clients ignore both.
+pub(crate) fn effective_unguarded(client: &str, flag: bool, configured: bool) -> bool {
+    match normalize_client_name(client) {
+        "claude" => flag,
+        c => !GUARDED_CLIENTS.contains(&c) && (flag || configured),
+    }
+}
+
 /// Claude workers: write `$CDAMUX_HOME/settings/<host>.json` (and the push guard next to
-/// it) and append `--permission-mode dontAsk --settings <file>` to `command`. Any other
-/// client runs only when `unguarded`: Cursor with the best-effort guard arguments for
+/// it), with the project's opted-in prefixes ([`crate::worker_optin`]), and append
+/// `--permission-mode dontAsk --settings <file>` to `command`; `unguarded` drops the guard
+/// hook and uses `--permission-mode default`, so an unlisted command prompts in the pane.
+/// Any other client without a boundary runs only when `unguarded`: Cursor with the
+/// best-effort guard arguments for
 /// `status.js` ([`write_cursor_guard`]) and `--trust` so a new worktree does not prompt
 /// "Trust this workspace" (`--trust` is not `--force`; ADR-019), the others as they are.
 /// `None` when the files cannot be written or the client is refused: the caller refuses
@@ -405,10 +419,14 @@ pub(crate) fn with_worker_permissions(
     let kit = kit_root().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     let node = node_bin().to_string_lossy().into_owned();
     let json = worker_settings_json(&branch, &default, &wt.to_string_lossy(), &guard.to_string_lossy(), &kit, &node, web)?;
+    // An unreadable config or an invalid entry renders nothing (fail closed).
+    let prefixes = crate::worker_optin::project_allow(&crate::load_config().ok()?.worker, &wt).ok()?;
+    let json = crate::worker_optin::customize_settings(json, &prefixes, unguarded)?;
     let file = dir.join(format!("{host}.json"));
     crate::state::write_atomic(&file, json.as_bytes()).ok()?;
+    let mode = if unguarded { "default" } else { "dontAsk" };
     Some(format!(
-        "{command} --permission-mode dontAsk --settings {}",
+        "{command} --permission-mode {mode} --settings {}",
         shell_single_quote(&file.to_string_lossy())
     ))
 }
@@ -1564,9 +1582,9 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         })
         .unwrap_or_else(|| normalize_client_name(&req.agents.default).to_string());
 
-    // ADR-019, fail closed, before any side effect. Never set for a guarded client.
-    let unguarded = !GUARDED_CLIENTS.contains(&client.as_str())
-        && (req.unguarded || crate::spawn::agent_entry(req.agents, &client).is_some_and(|e| e.unguarded));
+    // ADR-019, fail closed, before any side effect.
+    let configured = crate::spawn::agent_entry(req.agents, &client).is_some_and(|e| e.unguarded);
+    let unguarded = effective_unguarded(&client, req.unguarded, configured);
     if let Some(why) = worker_boundary_refusal(&client, req.web, unguarded) {
         return Err(WorkerError::Other(why));
     }
@@ -1611,6 +1629,11 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         .map(Path::to_path_buf)
         .or_else(|| cdamux_state_dir("worktrees"));
     let target_repo = git_toplevel(&base_cwd);
+    // A bad `[worker.projects]` entry is refused here, with its reason.
+    if let (true, Some(repo)) = (client == "claude", target_repo.as_deref()) {
+        let cfg = crate::load_config().map_err(|e| WorkerError::Other(e.to_string()))?;
+        crate::worker_optin::project_allow(&cfg.worker, repo).map_err(WorkerError::Other)?;
+    }
     // `--here` writes no checkout; a new worktree writes the repo's tracked files.
     let (guard_path, checkout) = if req.here {
         (Some(base_cwd.clone()), 0)
@@ -1864,7 +1887,7 @@ mod tests {
         std::env::set_var("CODEX_HOME", codex_user.path());
         let sock = user.path().join("agent.d/agent.sock");
         std::env::set_var("SSH_AUTH_SOCK", &sock);
-        // `unguarded` changes nothing for a guarded client.
+        // `unguarded` changes nothing for Codex.
         let cmd = with_worker_permissions("codex -m gpt-5", "codex", "c-c", wt.path(), false, true, None);
         let web = with_worker_permissions("codex resume u1", "codex", "c-w", wt.path(), true, false, None);
         // PRD-513: an account links its own login (not the user's) and its home is unreadable too.

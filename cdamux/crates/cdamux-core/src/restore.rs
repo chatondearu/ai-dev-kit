@@ -219,8 +219,8 @@ fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<St
         return Ok(with_account(if cursor { format!("{cmd} --trust") } else { cmd }));
     }
     let client = normalize_client_name(&rec.agent);
-    let unguarded = !crate::worker::GUARDED_CLIENTS.contains(&client)
-        && (flag("unguarded") || agent_entry(agents, client).is_some_and(|e| e.unguarded));
+    let configured = agent_entry(agents, client).is_some_and(|e| e.unguarded);
+    let unguarded = crate::worker::effective_unguarded(client, flag("unguarded"), configured);
     if let Some(why) = crate::worker::worker_boundary_refusal(client, web, unguarded) {
         return Err(RestoreError::Boundary(why));
     }
@@ -822,6 +822,34 @@ mod tests {
         std::env::remove_var("CDAMUX_HOME");
         assert!(on.contains("\"WebFetch\"") && on.contains("\"WebSearch\""), "{on}");
         assert!(!off.contains("\"WebFetch\""), "{off}");
+    }
+
+    #[test]
+    fn respawned_claude_worker_is_unguarded_only_when_spawned_so() {
+        let _g = env_lock();
+        let home = tempfile::tempdir().unwrap();
+        let wt = tempfile::tempdir().unwrap();
+        std::env::set_var("CDAMUX_HOME", home.path());
+        let mut cfg = agents();
+        // The config line never unguards a Claude worker.
+        cfg.claude.as_mut().unwrap().unguarded = true;
+        let restore = |id: &str, unguarded: bool| {
+            let doc = serde_json::json!({"id": id, "role": "worker", "unguarded": unguarded});
+            state_set(StateKind::Agents, id, &doc).unwrap();
+            let mut r = rec(&format!("c-{id}"), "claude", Some("u1"), None);
+            (r.cdamux_id, r.role, r.cwd) = (Some(id.into()), "worker".into(), wt.path().into());
+            let cmd = guarded(&r, "claude --resume u1".into(), &cfg).unwrap();
+            let file = home.path().join(format!("settings/c-{id}.json"));
+            let settings = std::fs::read_to_string(&file).unwrap();
+            (cmd, settings, file)
+        };
+        let ((cmd, settings, file), free) = (restore("a-ug0", false), restore("a-ug1", true));
+        std::env::remove_var("CDAMUX_HOME");
+        let quoted = crate::worker::shell_single_quote(&file.to_string_lossy());
+        assert_eq!(cmd, format!("claude --resume u1 --permission-mode dontAsk --settings {quoted}"));
+        assert!(settings.contains("PreToolUse"), "{settings}");
+        assert!(free.0.contains("--permission-mode default --settings"), "{}", free.0);
+        assert!(!free.1.contains("PreToolUse") && free.1.contains("Bash(gh pr merge *)"), "{}", free.1);
     }
 
     #[test]

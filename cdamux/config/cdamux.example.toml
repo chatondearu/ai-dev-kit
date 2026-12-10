@@ -52,7 +52,14 @@ default = "claude"
 # (ADR-022). `default` must name an enabled agent.
 # `unguarded = true` (optional, per agent) lets `worker spawn` / restore run workers of a
 # client cdamux has no ADR-019 boundary for (all but claude and codex), like
-# `worker spawn --unguarded`. Default: such workers are refused.
+# `worker spawn --unguarded`. Default: such workers are refused. Ignored for claude, where
+# only the per-spawn flag lifts the push guard (and sets permission mode `default`).
+
+# Extra command prefixes the Claude workers of one project may run (ADR-019 amendment
+# 2026-12-10), keyed by the main checkout path. Read from this user file only. Each entry is
+# a tool (not a bare shell, runner, git or gh); a tool that runs other commands opens them all.
+# [worker.projects."~/dev/my-app"]
+# allow = ["pnpm exec dotenvx", "dotenvx"]
 
 [agents.cursor]
 command = "cursor-agent"

@@ -24,6 +24,8 @@
         default = nix-maid pkgs (import ./nix/maid.nix {});
         activate = default;
         cdamux = pkgs.callPackage ./cdamux/nix/package.nix {};
+        # The worker guards alone (PRD-533): what orch.sh needs without cdamux.
+        cda-hook = pkgs.callPackage ./cdamux/nix/cda-hook.nix {};
         graphify = pkgs.callPackage ./aitools/nix/graphify-package.nix {};
         coolify-cli = pkgs.callPackage ./aitools/nix/coolify-cli-package.nix {};
       });

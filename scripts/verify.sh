@@ -3,6 +3,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+# The worker guard binary (PRD-533): orch.sh and the hook tests run the real one.
+(cd cdamux && cargo build -q -p cda-hook)
+export CDA_HOOK="${CARGO_TARGET_DIR:-$ROOT/cdamux/target}/debug/cda-hook"
+
 for t in skills/core/cda-dev/scripts/tests/test_*.sh \
   skills/core/cda-dev/scripts/tests/smoke_orch_dry.sh \
   scripts/tests/test_doctor.sh \

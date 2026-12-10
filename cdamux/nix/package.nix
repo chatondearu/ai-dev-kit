@@ -1,4 +1,5 @@
-# cdamux CLI + cdamuxd (in-tree; used by cda.aitools Nix modules).
+# cdamux CLI + cdamuxd + cda-hook (the worker guards, found next to cdamux at spawn;
+# in-tree; used by cda.aitools Nix modules).
 # Also ships the agent hooks under share/cdamux/hooks (+ a `node` link, so hook
 # commands never need a host node) and bin/cdamux-hooks to wire them.
 {
@@ -24,6 +25,8 @@ rustPlatform.buildRustPackage {
   doCheck = false;
 
   postInstall = ''
+    # Workers refuse to spawn without it (cda_hook_bin): fail the build instead.
+    test -x $out/bin/cda-hook
     hooks=$out/share/cdamux/hooks
     mkdir -p $hooks
     cp hooks/*.js hooks/cdamux-hooks $hooks/

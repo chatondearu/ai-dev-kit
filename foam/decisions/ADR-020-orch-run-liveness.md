@@ -34,6 +34,9 @@ rejection stands.
    The file that install leaves in place is owner-writable (not `0444`). The
    template bytes stay the ADR-019 pair. The cdamux copy under
    `$CDAMUX_HOME/settings/` is a different path and is unchanged here.
+   *Superseded 2026-12-10 (PRD-533, #534):* the guard is the `cda-hook` binary named by
+   absolute path; nothing is copied into `.orch/run/` any more (ADR-019 amendment
+   2026-12-10).
 2. **Host lab is not a product bug.** When verify fails and the failing step is
    lab up/down, compose, missing containers, or the podman/docker daemon, the
    issue becomes `blocked` and the parent receives `kind=report`. Graph-fix does

@@ -31,20 +31,22 @@ cdamux code; the `--unguarded` sentence (card `worker-writer-flow`).
 
 Read the shipped CLI help first and use the names it has. Follow skill `cda-writing`.
 
-- [ ] Rule: every command handed to the maintainer is a one-liner using
+- [x] Rule: every command handed to the maintainer is a one-liner using
       `git -C <abs path>`; never a `cd` that a later block relies on
-- [ ] Uncommitted work on the maintainer checkout: spawn with `--from-wip`, then hand
+- [x] Uncommitted work on the maintainer checkout: spawn with `--from-wip`, then hand
       over the printed cleanup line; the orchestrator does not stash it
-- [ ] `worker kill --force`: only on a maintainer order naming a blocked worker
-- [ ] After escalating an ask to the maintainer: `cdamux msg escalated <id>`
-- [ ] Update the lines that say a blocked worker cannot be killed and that the 15-min
+- [x] `worker kill --force`: only on a maintainer order naming a blocked worker
+- [x] After escalating an ask to the maintainer: `cdamux msg escalated <id>`
+- [x] Update the lines that say a blocked worker cannot be killed and that the 15-min
       `error` always follows
 
 ## Test plan
 
-- [ ] Every command and flag named in the skill appears in the CLI help
-- [ ] No contradiction left: search the skill for `kill`, `blocked`, `15 min`
+- [x] Every command and flag named in the skill appears in the CLI help (checked
+      against the clap definitions in `cdamux/crates/cdamux-cli/src/main.rs`; running
+      `--help` is denied to workers)
+- [x] No contradiction left: search the skill for `kill`, `blocked`, `15 min`
 
 ## Verification
 
-- [ ] `bash scripts/verify.sh`
+- [x] `bash scripts/verify.sh`

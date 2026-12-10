@@ -1,6 +1,6 @@
 ---
 title: "docs(cda-orchestrator): maintainer one-liners, from-wip, kill --force, msg escalated"
-status: ready
+status: in-review
 priority: P2
 updated: 2026-12-10
 blocked_by: [worker-wip-handoff]

@@ -29,6 +29,9 @@ PR, its report file and its one `done` line. Kill the session once that is read.
 - You are a dispatcher: question round + GO, then spawn / `orch.sh`, then stop.
 - Never spawn host IDE sub-agents (`Task`, Claude `Agent`, etc.).
 - Never call host IDE question forms (`AskQuestion`, equivalent Cursor/Claude structured-question tools).
+- Every command you hand the maintainer is a one-liner with `git -C <abs path>`
+  (or another absolute path). Never a `cd` that a later block relies on: they
+  may paste one block, in another shell.
 
 ## Session retro
 
@@ -197,11 +200,11 @@ irreversible step is an ask`. Research only: say "change nothing in the repo"
 and give a report path.
 
 ```bash
-cdamux worker spawn <name> --prompt-file spec.md [--agent X] [--tier small|medium|large] [--here] [--repo <path|project>] [--web]
+cdamux worker spawn <name> --prompt-file spec.md [--agent X] [--tier small|medium|large] [--here] [--repo <path|project>] [--web] [--from-wip]
 cdamux digest               # status / before a spawn: unread counts, due asks, your workers (live + dormant), ≤ 1 KB
 cdamux worker ls [--all]    # live workers only: session, status, path; --all adds dormant (session gone)
 cdamux worker peek <name> [--lines N]
-cdamux worker kill <name> [--subtree]
+cdamux worker kill <name> [--subtree] [--force]
 cdamux worker reap          # kill your finished workers (Killing workers)
 ```
 
@@ -224,6 +227,13 @@ Default spawn creates a worktree + branch from a freshly fetched `origin/<defaul
 (output `base=<rev>@<commit>`); a `warning:` line means the fetch failed and the
 base is the local default, possibly stale. The preamble already tells the
 worker how to report, verify, self-review and open a PR.
+
+Work to continue sits uncommitted in the maintainer's checkout: spawn with
+`--from-wip` (Claude only, not with `--here`). The worker gets that work as a
+patch it applies first; the checkout is not touched. Hand the maintainer the
+`git -C … stash push -u -m cdamux-wip-<name>` line printed under
+`wip cleanup` as-is, to run once the worker has applied the patch. Never stash,
+reset or clean that checkout yourself.
 
 ## Relay (maintainer → worker)
 
@@ -262,10 +272,13 @@ behind `--ref`.
 3. A product decision, or outside the spec: ask the maintainer in **plain Fil
    text** (this pane's reply), then answer the worker once they decide. Do not
    wait on an IDE form.
+4. Once you have passed an ask on to the maintainer (step 3, or an ask about a
+   denied command): `cdamux msg escalated <ask-id>` (`m-xxxxx`). That ask then
+   raises no 15 min alert; a later ask from the same worker is alerted again.
 
 `kind=ask` leaves the worker `blocked` (Fleet `?`) until an `answer` or a `relay`
-from you, or its own `done`. After 15 min blocked,
-cdamux sends you one `error` about it: answer, or escalate.
+from you, or its own `done`. After 15 min blocked on an ask that is not marked
+escalated, cdamux sends you one `error` about it: answer, or escalate.
 
 ## Delivery
 
@@ -411,9 +424,11 @@ duty, done in the turn that learns the fact:
 `cdamux worker reap [--dry-run]` does it in one call: it kills each of your
 `done` workers (and `idle` ones quiet for 10 min with no open ask) whose branch
 has a merged or closed PR, and each `done` worker with no commit of its own and
-no PR; it keeps the rest and says why. cdamux refuses to kill a working or blocked worker:
-that one → ask the maintainer. Fold the kills into your next digest ("killed 6
-finished workers"); no turn of prose for them.
+no PR; it keeps the rest and says why. cdamux refuses to kill a working worker,
+and a blocked one without `--force`: ask the maintainer. Run
+`cdamux worker kill <name> --force` only on a maintainer order that names that
+blocked worker; a working one stays refused. Fold the kills into your next
+digest ("killed 6 finished workers"); no turn of prose for them.
 
 On `error`: summarise the cause and the next step for the maintainer.
 Read `ref` paths instead of pasting bodies; do not dump JSON. Messages stay

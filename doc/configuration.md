@@ -142,7 +142,8 @@ or when tmux cannot be listed; each spawn also runs it in the background (one pa
 time, log `$CDAMUX_HOME/logs/worker-clean.log`, ADR-017). Small hosts: set
 `min_free_gib = 0` (and `ORCH_MIN_FREE_GIB=0` for orch.sh) to turn the guard off.
 `cdamux restore <orch>` rebuilds the
-orchestrator host and its workers (resume by id when recorded). Retention:
+orchestrator host and its workers (resume by id when recorded; a claude id whose
+conversation never started relaunches fresh with its first prompt, #532). Retention:
 `cdamux state gc` (optional `--retention-days N`, or `--unrestorable` for N = 0)
 archives then removes done/error agents and finished runs with no live host older
 than `[state].retention_days` (default 14; `0` = now) into `$CDAMUX_HOME/archive/`;

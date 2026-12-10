@@ -72,6 +72,43 @@ enum Plan {
         command: String,
         reason: &'static str,
     },
+    /// The recorded claude id was pre-assigned but its conversation never started (#532):
+    /// launch fresh again, with the original first prompt.
+    Relaunch(String),
+}
+
+/// `RestoreOutcome::Fresh` reason of [`Plan::Relaunch`].
+const NEVER_STARTED: &str = "never started";
+
+/// Claude config dirs a conversation may live in: `$CLAUDE_CONFIG_DIR`, `~/.claude`, and
+/// every `[agents.claude.accounts]` dir (PRD-513).
+fn claude_config_roots(agents: &AgentsConfig) -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let accounts = agents.claude.iter().flat_map(|e| e.accounts.values());
+    std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .into_iter()
+        .chain(home.as_ref().map(|h| h.join(".claude")))
+        .chain(accounts.map(|d| crate::account::expand_tilde(d, home.clone())))
+        .collect()
+}
+
+/// Whether claude wrote the transcript of conversation `id`
+/// (`<root>/projects/<any project>/<id>.jsonl`). `None` when no root has a `projects` dir:
+/// nothing to tell from, so the caller resumes as before.
+fn claude_transcript_exists(roots: &[PathBuf], id: &str) -> Option<bool> {
+    let file = format!("{id}.jsonl");
+    let mut known = false;
+    for root in roots {
+        let Ok(dirs) = std::fs::read_dir(root.join("projects")) else {
+            continue;
+        };
+        known = true;
+        if dirs.flatten().any(|d| d.path().join(&file).is_file()) {
+            return Some(true);
+        }
+    }
+    known.then_some(false)
 }
 
 /// Resume command for `agent` on conversation `id`: the `resume` template of
@@ -106,7 +143,15 @@ fn safe_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
-fn plan(rec: &SessionRecord, agents: &AgentsConfig, live: bool) -> Result<Plan, SpawnError> {
+/// `claude_roots`: where claude transcripts live ([`claude_config_roots`]). A claude id
+/// with no transcript there was pre-assigned (`--session-id`) by a launch that never
+/// started (untrusted `mise.toml`, trust prompt, …): `--resume` would fail, so relaunch.
+fn plan(
+    rec: &SessionRecord,
+    agents: &AgentsConfig,
+    live: bool,
+    claude_roots: &[PathBuf],
+) -> Result<Plan, SpawnError> {
     if live {
         return Ok(Plan::SkipLive);
     }
@@ -121,6 +166,12 @@ fn plan(rec: &SessionRecord, agents: &AgentsConfig, live: bool) -> Result<Plan, 
             reason: "no id",
         },
         Some(id) => match resume_command(agents, &rec.agent, id) {
+            Some(_)
+                if normalize_client_name(&rec.agent) == "claude"
+                    && claude_transcript_exists(claude_roots, id) == Some(false) =>
+            {
+                Plan::Relaunch(fresh)
+            }
             Some(cmd) => Plan::Resume(cmd),
             None => Plan::Fresh {
                 command: fresh,
@@ -133,7 +184,8 @@ fn plan(rec: &SessionRecord, agents: &AgentsConfig, live: bool) -> Result<Plan, 
 /// Recreate `rec`'s tmux session (same name, cwd, layout, agent / role / parent options)
 /// unless one with that name is live. Never switches the client. Missing cwd →
 /// `Err` and the record is kept. A fresh claude conversation gets a new `--session-id`
-/// that replaces the stale one in the record.
+/// that replaces the stale one in the record; a claude id whose conversation never
+/// started is relaunched fresh with its recorded first prompt (`restart` too).
 pub fn restore_one(
     rec: &SessionRecord,
     agents: &AgentsConfig,
@@ -165,26 +217,46 @@ fn restore_plan_run(
     live: bool,
 ) -> Result<RestoreOutcome, RestoreError> {
     let guard = |cmd: String| guarded(rec, cmd, agents);
-    let planned = match plan(rec, agents, live)? {
+    let planned = match plan(rec, agents, live, &claude_config_roots(agents))? {
         Plan::Resume(cmd) => Plan::Resume(guard(cmd)?),
         Plan::Fresh { command, reason } => Plan::Fresh { command: guard(command)?, reason },
+        Plan::Relaunch(command) => Plan::Relaunch(guard(command)?),
         p => p,
     };
-    Ok(match planned {
-        Plan::SkipLive => RestoreOutcome::SkippedLive,
-        Plan::Resume(cmd) => RestoreOutcome::Restored(respawn_recorded(rec, &cmd)?),
-        Plan::Fresh { command, reason } => {
-            let (command, new_id) = with_claude_session_id(&command, Some(&rec.agent));
-            let rec = SessionRecord {
-                agent_session_id: new_id,
-                ..rec.clone()
-            };
-            RestoreOutcome::Fresh {
-                reason,
-                spawn: respawn_recorded(&rec, &command)?,
-            }
-        }
-    })
+    let fresh = |command: &str, reason| -> Result<RestoreOutcome, RestoreError> {
+        let (command, new_id) = with_claude_session_id(command, Some(&rec.agent));
+        let rec = SessionRecord {
+            agent_session_id: new_id,
+            ..rec.clone()
+        };
+        let command = match reason {
+            NEVER_STARTED => with_recorded_first_prompt(&rec, &command),
+            _ => command,
+        };
+        Ok(RestoreOutcome::Fresh {
+            reason,
+            spawn: respawn_recorded(&rec, &command)?,
+        })
+    };
+    match planned {
+        Plan::SkipLive => Ok(RestoreOutcome::SkippedLive),
+        Plan::Resume(cmd) => Ok(RestoreOutcome::Restored(respawn_recorded(rec, &cmd)?)),
+        Plan::Fresh { command, reason } => fresh(&command, reason),
+        Plan::Relaunch(command) => fresh(&command, NEVER_STARTED),
+    }
+}
+
+/// `command` with the first prompt `worker spawn` / `orch new` wrote for this session
+/// (`$CDAMUX_HOME/prompts/<session>.md`), so a launch that never started gets its task.
+/// Plain sessions had no first prompt: unchanged, as is a missing file.
+fn with_recorded_first_prompt(rec: &SessionRecord, command: &str) -> String {
+    let file = (rec.role == "worker" || rec.role == "orchestrator")
+        .then(|| crate::paths::cdamux_state_dir("prompts"))
+        .flatten()
+        .map(|d| d.join(format!("{}.md", rec.name)));
+    let prompt = file.as_deref().and_then(|f| std::fs::read_to_string(f).ok());
+    // Claude reads the file on its command line: never a paste.
+    crate::worker::with_first_prompt(command, &rec.agent, prompt.as_deref(), file.as_deref()).0
 }
 
 /// What a respawned session keeps from its spawn: the model / effort flags of
@@ -1061,7 +1133,7 @@ mod tests {
     #[test]
     fn plan_resume_fresh_shell_and_live() {
         let a = agents();
-        let p = |r: &SessionRecord, live| plan(r, &a, live).unwrap();
+        let p = |r: &SessionRecord, live| plan(r, &a, live, &[]).unwrap();
         assert_eq!(
             p(&rec("c", "claude", Some("u1"), None), true),
             Plan::SkipLive
@@ -1097,9 +1169,47 @@ mod tests {
             Plan::Resume(default_shell_command())
         );
         assert!(matches!(
-            plan(&rec("c", "gone", Some("x"), None), &a, false),
+            plan(&rec("c", "gone", Some("x"), None), &a, false, &[]),
             Err(SpawnError::UnknownAgent(_))
         ));
+    }
+
+    /// #532: a pre-assigned claude id with no transcript relaunches fresh; one with a
+    /// transcript (in any root) resumes; no `projects` dir anywhere resumes as before.
+    #[test]
+    fn plan_relaunches_a_claude_id_that_never_started() {
+        let _g = env_lock();
+        let (home, cfg, acct) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        // A row written before #532: the stored JSON still loads as is.
+        let json = r#"{"name":"c-w","cwd":"/tmp","agent":"claude","agent_session_id":"u-new",
+            "cdamux_id":"a-w","parent":null,"role":"worker","layout":"single","created_ts":1,"updated_ts":1}"#;
+        let old: SessionRecord = serde_json::from_str(json).unwrap();
+        let a = agents();
+        let p = |r: &SessionRecord, roots: &[PathBuf]| plan(r, &a, false, roots).unwrap();
+        let roots = [cfg.path().to_path_buf(), acct.path().to_path_buf()];
+        let unknown = p(&old, &roots);
+        std::fs::create_dir_all(cfg.path().join("projects/-tmp")).unwrap();
+        let never = p(&old, &roots);
+        let started = acct.path().join("projects/-hdd-x");
+        std::fs::create_dir_all(&started).unwrap();
+        std::fs::write(started.join("u-new.jsonl"), "{}\n").unwrap();
+        let resumed = p(&old, &roots);
+        // Only claude pre-assigns ids: other agents' ids come from a started session.
+        let cursor = p(&rec("c", "cursor", Some("c9"), None), &roots);
+
+        // The relaunch replays the first prompt `worker spawn` wrote for this session.
+        std::env::set_var("CDAMUX_HOME", home.path());
+        let first = crate::worker::write_first_prompt("c-w", "do #532").unwrap();
+        let worker_cmd = with_recorded_first_prompt(&old, "claude --session-id n1");
+        let plain = with_recorded_first_prompt(&SessionRecord { role: "agent".into(), ..old.clone() }, "claude");
+        std::env::remove_var("CDAMUX_HOME");
+
+        assert_eq!(unknown, Plan::Resume("/opt/bin/claude --model opus --resume u-new".into()));
+        assert_eq!(never, Plan::Relaunch("/opt/bin/claude --model opus".into()));
+        assert_eq!(resumed, Plan::Resume("/opt/bin/claude --model opus --resume u-new".into()));
+        assert_eq!(cursor, Plan::Resume("cursor-agent --resume=c9".into()));
+        assert_eq!(worker_cmd, format!("claude --session-id n1 \"$(cat {})\"", first.display()));
+        assert_eq!(plain, "claude");
     }
 
     #[test]

@@ -126,5 +126,7 @@ settings and launch command; the config parser.
 ## Verification
 
 - [x] `cargo test --workspace` (cdamux)
-- [ ] `bash scripts/verify.sh`
-- [ ] Comment left on #534
+- [x] `bash scripts/verify.sh`
+- [x] New cases carried to #534 in
+      [[PLAN-534-cda-hook-worker-guards|PLAN-534]] § Carried from card worker-writer-flow;
+      this replaces the GitHub comment, none is due

@@ -74,9 +74,10 @@ jq -e '.hooks.SubagentStart == null and .hooks.SubagentStop == null' "$S" >/dev/
 [ "$(n "$S" cda-kiss "$claude_cmds")" = 1 ] && [ "$(n "$C" "echo mine" "$cursor_cmds")" = 1 ] || fail "unwire touched kiss/foreign"
 [ ! -L "$OCL" ] || fail "opencode plugin link left after unwire"
 
-# checkout mode (no `node` next to the script): plain `node "<checkout>/x.js"`
+# checkout mode (no `node` next to the script): with-node.sh, not a bare `node`
 bash "$CHECKOUT/cdamux-hooks" wire claude >/dev/null
-jq -e --arg c "node \"$CHECKOUT/claude-subagent.js\"" '[.hooks.SubagentStart[].hooks[].command] | index($c)' "$S" >/dev/null \
+WRAP="$(cd "$CHECKOUT/../.." && pwd)/hooks/with-node.sh"
+jq -e --arg c "sh \"$WRAP\" \"$CHECKOUT/claude-subagent.js\"" '[.hooks.SubagentStart[].hooks[].command] | index($c)' "$S" >/dev/null \
   || fail "checkout command wrong"
 [ "$(n "$S" "$STABLE/" "$claude_cmds")" = 0 ] || fail "checkout wire kept stable entries"
 

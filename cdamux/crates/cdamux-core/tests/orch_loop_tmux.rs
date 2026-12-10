@@ -157,6 +157,7 @@ fn orchestrator_loop_spawn_ask_answer_done() {
         web: false,
         unguarded: false,
         account: None,
+        from_wip: false,
     })
     .expect("hop 2 (worker spawn) failed");
     let wid = w.agent_id.as_str();

@@ -175,6 +175,7 @@ fn spawn_ls_peek_and_msg_by_name() {
         web: false,
         unguarded: false,
         account: None,
+        from_wip: false,
     })
     .expect("spawn worker");
     assert!(!out.agent_id.is_empty(), "missing agent id");
@@ -444,6 +445,7 @@ fn spawn_repo_from_non_git_caller_cwd() {
         web: false,
         unguarded: false,
         account: None,
+        from_wip: false,
     })
     .expect("spawn into --repo from non-git cwd");
 

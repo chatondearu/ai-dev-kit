@@ -61,6 +61,18 @@ fn msg_send_read_ack_and_ask_status() {
         String::from_utf8_lossy(&blocked.stdout)
     );
 
+    // The asking worker cannot mark its own ask; a human (no agent id) can.
+    let ask_id = mid.split_whitespace().next().unwrap();
+    let own = run(&["msg", "escalated", ask_id]);
+    assert_eq!(own.status.code(), Some(2), "{}", String::from_utf8_lossy(&own.stderr));
+    let human = Command::new(bin)
+        .args(["msg", "escalated", ask_id])
+        .env("CDAMUX_HOME", &home)
+        .env_remove("CDAMUX_AGENT_ID")
+        .output()
+        .unwrap();
+    assert!(human.status.success(), "{}", String::from_utf8_lossy(&human.stderr));
+
     let read = run(&["msg", "read", "--agent", "a-cli01"]);
     assert!(read.status.success(), "{}", String::from_utf8_lossy(&read.stderr));
     let out = String::from_utf8_lossy(&read.stdout);

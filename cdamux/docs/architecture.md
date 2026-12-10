@@ -299,7 +299,7 @@ until a turn end) and answers a worker's ask with `cdamux msg answer`: see
 
 Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
 
-- `cdamux worker spawn <name> [--agent X] [--prompt-file f] [--here] [--repo <path|project>] [--web] [--unguarded] [--tier T | --model ID]`
+- `cdamux worker spawn <name> [--agent X] [--prompt-file f] [--here] [--repo <path|project>] [--web] [--unguarded] [--from-wip] [--tier T | --model ID]`
   — tmux host with `role=worker`, `parent` = caller id, `run` = caller's long-lived run
   (minted if missing). Default: new git worktree `<root>/<run>/<name>` + branch
   `worker/<run>/<name>`, with `<root>` = `[worktrees].root` or `$CDAMUX_HOME/worktrees`
@@ -328,6 +328,16 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   launches with `--permission-mode default`. `[worker.projects."<main checkout>"] allow`
   adds command prefixes to that project's Claude workers (ADR-019 amendment 2026-12-10).
   Matrix: `docs/client-parity.md`.
+  `--from-wip` (Claude only, not with `--here`) hands the target checkout's uncommitted
+  work to the worker: tracked changes and untracked files against its `HEAD`, ignored
+  files left out, written as a 0600 binary patch `$CDAMUX_HOME/wip/<run>-<id>.patch` that
+  the first message tells the worker to `git apply`. The checkout is only read (the
+  snapshot uses a throwaway index). Refused before anything is created when the checkout
+  is clean, when the patch does not apply on the worker's base, or when it would have to
+  carry a submodule move or a nested repository. Local commits of that checkout are not
+  part of the patch. The spawn prints the file count and the line that cleans the
+  checkout, `git -C <path> stash push -u -m cdamux-wip-<name>`; run it once the worker
+  has applied the patch. Patch files are not garbage-collected.
   `--tier small|medium|large` appends the client's flags from the kit tier table
   (`skills/core/cda-dev/config/tiers.tsv`, embedded as `cdamux/config/tiers.tsv`;
   `ORCH_TIERS_FILE` replaces it, as for orch.sh); `--model <id>` is the escape hatch
@@ -376,9 +386,10 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   filesystem has less than `[worktrees].min_free_gib` free plus the checkout size
   (default 40, `0` = off) or when `df` cannot be read (ADR-017).
 - `cdamux worker peek <name> [--lines N]` — last N pane lines.
-- `cdamux worker kill <name> [--subtree] [--orchestrator]` — permanent kill (see the
+- `cdamux worker kill <name> [--subtree] [--orchestrator] [--force]` — permanent kill (see the
   kill table above): inside an agent only the caller's own workers, and only `done` /
-  `idle` / `error` ones (Q23, every `--subtree` target too); a human outside any agent
+  `idle` / `error` ones (Q23, every `--subtree` target too); `--force` adds `blocked`
+  ones, on the maintainer's order only (`working` stays refused); a human outside any agent
   may name any agent (name, id or host), an orchestrator only with `--orchestrator`. A
   name or host matching several records is refused (pass the id). The tmux session is
   killed only when its `@cdamux_id` is the target (or unset), and only the target
@@ -400,6 +411,11 @@ once, a `report` would wait; the worker's sticky `blocked` is kept). No timer: t
 most once a minute (stamp `logs/blocked-alert.stamp`) on any pass that reaps panes
 (Fleet refresh, `cdamux list`, `worker ls|spawn`, `restore`) and on `cdamux state
 tick`, which the status hooks start detached on every status write.
+`cdamux msg escalated <ask-id>` says the ask was passed on to the maintainer: it sets
+`blocked_alert_ts` (and `escalated_ask`), so no alert is sent for it. Only the agent that
+was asked, or a human outside any agent, may run it (a worker cannot silence its own
+alert); unknown, answered, or superseded by a newer ask → exit 2. The worker's next ask
+clears the mark and restarts the 15 min.
 
 **Stuck workers** (ADR-023 guard 6b). The same pass checks every `working` worker: N
 identical consecutive tool calls (hook log `tool` lines, `[orchestrator].stuck_repeat_calls`,

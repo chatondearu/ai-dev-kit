@@ -116,8 +116,15 @@ worker preamble for `cdamux msg`). Spawn refuses when live workers already meet
 live tmux host + live parent orchestrator, excluding status `done`/`error` — missing
 status counts, `idle` keeps its slot for 10 min; dormant hosts and workers of a dead
 orchestrator never count; all projects). `cdamux worker kill <name> [--subtree]`
-frees a slot for good (never respawned by `restore`); `cdamux worker reap` kills every
+frees a slot for good (never respawned by `restore`; an orchestrator kills only
+`done` / `idle` / `error` workers, plus `blocked` ones with `--force` on the maintainer's
+order); `cdamux worker reap` kills every
 finished worker of the caller whose PR is merged or closed, or that left no commit.
+`worker spawn --from-wip` hands the target checkout's uncommitted work (not ignored files)
+to a Claude worker as a patch under `$CDAMUX_HOME/wip/`, leaves the checkout untouched and
+prints the `git -C <path> stash push -u` line that cleans it. `cdamux msg escalated
+<ask-id>` (the asked orchestrator, or you) stops the 15-min blocked alert for an ask
+already passed on to the maintainer.
 `worker spawn` / `orch new` take `--tier small|medium|large` (the tier table above) or
 `--model <id>`; `cdamux restart <orchestrator> --fresh` starts a new conversation for the
 same orchestrator (`cdamux/docs/restore.md`). A message wakes its recipient by kind:

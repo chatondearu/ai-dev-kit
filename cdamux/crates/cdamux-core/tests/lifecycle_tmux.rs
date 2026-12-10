@@ -117,6 +117,7 @@ fn home_propagation_cap_and_permanent_kill() {
             web: false,
             unguarded: false,
             account: None,
+            from_wip: false,
         })
     };
 
@@ -148,17 +149,22 @@ fn home_propagation_cap_and_permanent_kill() {
     let w3 = spawn("a-orch2", "w3", 2, None).expect("dead orchestrator's workers must not hold the cap");
 
     // Permanent kill of an own worker: session gone, finalized, never restored.
-    assert!(matches!(kill_worker(Some("a-orch2"), "w1", false, false), Err(WorkerError::NotFound(_))), "not its worker");
+    assert!(matches!(kill_worker(Some("a-orch2"), "w1", false, false, false), Err(WorkerError::NotFound(_))), "not its worker");
     // Q23: an orchestrator only kills a finished worker (done / idle / error), --subtree too.
-    assert!(kill_worker(Some("a-orch2"), "w3", false, false).is_err(), "no status yet: refused");
-    assert!(kill_worker(Some("a-orch2"), "w3", true, false).is_err(), "--subtree: refused too");
+    assert!(kill_worker(Some("a-orch2"), "w3", false, false, false).is_err(), "no status yet: refused");
+    assert!(kill_worker(Some("a-orch2"), "w3", true, false, false).is_err(), "--subtree: refused too");
     cdamux_core::state_append(StateKind::Agents, &w3.agent_id, &serde_json::json!({"status": "working"})).unwrap();
-    assert!(kill_worker(Some("a-orch2"), "w3", false, false).is_err(), "working: refused");
+    assert!(kill_worker(Some("a-orch2"), "w3", false, false, false).is_err(), "working: refused");
+    assert!(kill_worker(Some("a-orch2"), "w3", false, false, true).is_err(), "working: refused with --force");
     assert!(has_session(&w3.host));
-    cdamux_core::state_append(StateKind::Agents, &w3.agent_id, &serde_json::json!({"status": "idle"})).unwrap();
+    cdamux_core::state_append(StateKind::Agents, &w3.agent_id, &serde_json::json!({"status": "blocked"})).unwrap();
+    let why = kill_worker(Some("a-orch2"), "w3", false, false, false).unwrap_err().to_string();
+    assert!(why.contains("--force") && why.contains("maintainer"), "{why}");
+    assert!(kill_worker(Some("a-orch2"), "w3", true, false, false).is_err(), "--subtree: blocked refused too");
+    assert!(has_session(&w3.host));
     // Another (stale) record naming the same host is not finalized by the kill.
     state_set(StateKind::Agents, "a-stale", &serde_json::json!({"id": "a-stale", "host": w3.host, "status": "idle"})).unwrap();
-    let killed = kill_worker(Some("a-orch2"), &w3.agent_id, false, false).unwrap();
+    let killed = kill_worker(Some("a-orch2"), &w3.agent_id, false, false, true).unwrap();
     assert_eq!(killed.len(), 1);
     assert!(!has_session(&w3.host));
     let rec = state_get(StateKind::Agents, &w3.agent_id).unwrap().unwrap();
@@ -187,9 +193,9 @@ fn home_propagation_cap_and_permanent_kill() {
     )
     .unwrap();
     // A human must opt in to kill an orchestrator record.
-    assert!(kill_worker(None, "a-yi5om", false, false).is_err());
+    assert!(kill_worker(None, "a-yi5om", false, false, false).is_err());
     assert!(has_session("c-global"));
-    let k = kill_worker(None, "a-yi5om", false, true).unwrap();
+    let k = kill_worker(None, "a-yi5om", false, true, false).unwrap();
     assert_eq!(k[0].host, "", "session not killed: no host reported");
     assert!(has_session("c-global"), "the live orchestrator's session must survive");
     let ghost = state_get(StateKind::Agents, "a-yi5om").unwrap().unwrap();
@@ -198,12 +204,12 @@ fn home_propagation_cap_and_permanent_kill() {
     assert_eq!((live["status"].as_str(), live["host"].as_str()), (Some("idle"), Some("c-global")));
     // Two records on one host: a human kill by host name is refused.
     state_set(StateKind::Agents, "a-dup", &serde_json::json!({"id": "a-dup", "host": "c-orch2"})).unwrap();
-    assert!(kill_worker(None, "c-orch2", false, true).is_err());
+    assert!(kill_worker(None, "c-orch2", false, true, false).is_err());
 
     // A human kills the dead orchestrator's whole subtree (explicit --orchestrator).
-    assert!(kill_worker(None, "a-orch1", true, false).is_err());
+    assert!(kill_worker(None, "a-orch1", true, false, false).is_err());
     assert!(has_session(&w1.host));
-    let killed = kill_worker(None, "a-orch1", true, true).unwrap();
+    let killed = kill_worker(None, "a-orch1", true, true, false).unwrap();
     let ids: Vec<&str> = killed.iter().map(|k| k.id.as_str()).collect();
     assert_eq!(ids.len(), 3, "{ids:?}");
     assert_eq!(ids.last(), Some(&"a-orch1"));

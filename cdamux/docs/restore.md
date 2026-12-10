@@ -34,6 +34,16 @@ cdamux restore --last-orch  # prune unrestorable, then last global orch + worker
 Resume command comes from the registry `agent_session_id` and `[agents.<id>].resume`
 (Cursor default: `cursor-agent --resume={id}`). No id → fresh conversation.
 
+Claude gets its id before it starts (`--session-id`), so a launch that never started
+(untrusted `mise.toml`, folder-trust prompt, blocked `.envrc`) leaves an id with no
+conversation. `restore` and plain `restart` resume a claude id only when its transcript
+exists (`<config dir>/projects/*/<id>.jsonl`, looked up in `$CLAUDE_CONFIG_DIR`,
+`~/.claude` and every `[agents.claude.accounts]` dir). Otherwise the session starts
+fresh (`fresh (never started)`): new `--session-id`, same launch flags and account,
+and for a worker or orchestrator the first prompt it was spawned with
+(`$CDAMUX_HOME/prompts/<session>.md`). When none of those dirs has a `projects/`
+folder, cdamux cannot tell and resumes as before (#532).
+
 A session spawned with `--tier` / `--model` (`worker spawn`, `orch new`) keeps those
 flags: they are stored on its agent record (`launch_flags`) and put back on the resume
 or fresh command by `restore` and `restart` (ADR-010 amendment 2026-12-07).

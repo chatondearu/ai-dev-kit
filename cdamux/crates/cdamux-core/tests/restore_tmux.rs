@@ -54,6 +54,10 @@ fn spawn_kill_restore_resumes_claude_conversation() {
     std::env::remove_var("CDAMUX_HOME");
     std::env::set_var("SHELL", "/bin/sh");
     std::env::remove_var("TMUX");
+    // Claude transcripts live under a private config dir (#532).
+    let claude_cfg = tmp.path().join("claude");
+    std::env::set_var("CLAUDE_CONFIG_DIR", &claude_cfg);
+    std::env::set_var("HOME", tmp.path());
 
     let agents = AgentsConfig {
         default: "claude".into(),
@@ -73,6 +77,11 @@ fn spawn_kill_restore_resumes_claude_conversation() {
         .expect("spawn");
     let before = session_registry::load(name).expect("recorded");
     let id = before.agent_session_id.clone().expect("pre-assigned id");
+    // The conversation started: claude wrote its transcript.
+    let project = claude_cfg.join("projects/-tmp-restore");
+    std::fs::create_dir_all(&project).unwrap();
+    let transcript = project.join(format!("{id}.jsonl"));
+    std::fs::write(&transcript, "{}\n").unwrap();
     let cdamux_id = before.cdamux_id.clone().expect("cdamux_id");
     assert_eq!(
         tmux(&["show-options", "-v", "-t", name, "@cdamux_id"]).trim(),
@@ -124,6 +133,20 @@ fn spawn_kill_restore_resumes_claude_conversation() {
         assert_eq!(after_doc["status"], "idle");
         assert_eq!(after_doc["resume_id"], "keep-me");
         assert_eq!(after_doc["host"], name);
+
+        // #532: the id never got a conversation → fresh launch with a new id, no `--resume`.
+        std::fs::remove_file(&transcript).unwrap();
+        tmux(&["kill-session", "-t", &format!("={name}")]);
+        let outcome = restore_one(&after, &agents).unwrap();
+        assert!(
+            matches!(&outcome, RestoreOutcome::Fresh { reason: "never started", .. }),
+            "{outcome:?}"
+        );
+        let pane = wait_for_pane(name, "--session-id");
+        assert!(pane.contains("claude --session-id") && !pane.contains("--resume"), "pane: {pane}");
+        let fresh = session_registry::load(name).unwrap();
+        assert!(fresh.agent_session_id.is_some() && fresh.agent_session_id != after.agent_session_id);
+        assert_eq!(fresh.cdamux_id.as_deref(), Some(cdamux_id.as_str()));
     });
 
     // Kill only our private server, after checking its socket lives under tmp
@@ -168,6 +191,9 @@ fn restore_orch_restores_workers_with_resume_and_parent() {
     std::env::remove_var("CDAMUX_HOME");
     std::env::set_var("SHELL", "/bin/sh");
     std::env::remove_var("TMUX");
+    // No claude config dir with transcripts: restore cannot tell, so it resumes (#532).
+    std::env::remove_var("CLAUDE_CONFIG_DIR");
+    std::env::set_var("HOME", tmp.path());
 
     let agents = AgentsConfig {
         default: "claude".into(),

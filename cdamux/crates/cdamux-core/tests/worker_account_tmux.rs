@@ -134,6 +134,7 @@ fn worker_runs_on_the_flag_then_inherited_then_default_account() {
             web: false,
             unguarded: false,
             account,
+            from_wip: false,
         })
     };
     let check = |name: &str, account: Option<&str>, want: &str| {

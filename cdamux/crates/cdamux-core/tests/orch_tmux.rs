@@ -363,6 +363,7 @@ fn orch_new_child_under_global_then_worker_msg() {
         web: false,
         unguarded: false,
         account: None,
+        from_wip: false,
     })
     .expect("worker under child");
     let wdoc = state_get(StateKind::Agents, &worker.agent_id).unwrap().unwrap();

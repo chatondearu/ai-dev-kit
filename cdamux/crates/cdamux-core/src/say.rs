@@ -13,7 +13,7 @@ use crate::msg::{
 use crate::paths::cdamux_state_dir;
 use crate::send::send_to_session;
 use crate::session::SessionState;
-use crate::state::{state_append, try_entity_lock, with_entity_lock, write_atomic, StateKind};
+use crate::state::{state_append, state_update, try_entity_lock, with_entity_lock, write_atomic, StateKind};
 use crate::tmux::list_panes_all;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -337,6 +337,56 @@ pub fn answer_ask(ask_id: &str, from: &str, text: &str) -> Result<AnswerResult, 
     Ok(AnswerResult { id: out.message.id, ask: ask_id.into(), worker: ask.from, relayed })
 }
 
+/// `msg escalated`: the asked agent passed this ask on to the maintainer, so the 15 min
+/// blocked alert is not sent for it. `caller` is the calling agent (`None`: a human
+/// outside any agent); only the ask's recipient may mark it, so a worker cannot silence
+/// its own alert. Sets the alert's once-per-episode marker; the worker's next ask clears
+/// it. Returns the worker id.
+pub fn escalate_ask(ask_id: &str, caller: Option<&str>) -> Result<String, MsgError> {
+    let ask = find_message(ask_id)?.ok_or_else(|| MsgError::NotFound(format!("ask {ask_id}")))?;
+    if ask.kind != "ask" {
+        return Err(MsgError::Invalid(format!("message {ask_id} is a '{}', not an ask", ask.kind)));
+    }
+    if caller.is_some_and(|c| c != ask.to) {
+        return Err(MsgError::Invalid(format!(
+            "only {}, who was asked, or a human may mark ask {ask_id} escalated",
+            ask.to
+        )));
+    }
+    let answers = read_inbox_all(&ask.from)?;
+    if ask_answered(&ask, &answers) {
+        return Err(MsgError::Invalid(format!("ask {ask_id} is already answered")));
+    }
+    // The marker covers the whole episode: it must not hide a later ask nobody passed on.
+    // Looked up under the record lock: an ask appended after it re-arms the alert.
+    let mut newer = Ok(None);
+    let marked = state_update(StateKind::Agents, &ask.from, |cur| {
+        let mut cur = cur?;
+        newer = read_inbox_all(&ask.to).map(|msgs| {
+            msgs.into_iter()
+                .skip_while(|m| m.id != ask.id)
+                .skip(1)
+                .filter(|m| m.kind == "ask" && m.from == ask.from && !ask_answered(m, &answers))
+                .last()
+        });
+        if !matches!(newer, Ok(None)) {
+            return None;
+        }
+        let m = cur.as_object_mut()?;
+        m.insert("blocked_alert_ts".into(), crate::session_registry::now_secs().into());
+        m.insert("escalated_ask".into(), ask.id.clone().into());
+        Some(cur)
+    })
+    .map_err(|e| MsgError::Io(e.to_string()))?;
+    if let Some(n) = newer? {
+        return Err(MsgError::Invalid(format!("{} asked again since: escalate {}", ask.from, n.id)));
+    }
+    if !marked {
+        return Err(MsgError::NotFound(ask.from));
+    }
+    Ok(ask.from)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -348,6 +398,36 @@ mod tests {
     fn agent(id: &str, role: &str, parent: Option<&str>, status: &str) {
         let v = json!({"id": id, "role": role, "parent": parent, "status": status});
         state_set(StateKind::Agents, id, &v).unwrap();
+    }
+
+    #[test]
+    fn escalated_ask_is_not_alerted_but_the_next_one_is() {
+        use crate::restore::{alert_long_blocked, BLOCKED_ALERT_SECS};
+        use crate::state::state_get;
+        with_home(|| {
+            agent("a-orch", "orchestrator", None, "working");
+            agent("a-w", "worker", Some("a-orch"), "working");
+            let ask = |text: &str| msg_send("a-w", "a-orch", "ask", text, None, Some(None)).unwrap().message.id;
+            let since = || state_get(StateKind::Agents, "a-w").unwrap().unwrap()["status_ts"].as_u64().unwrap();
+            let first = ask("may I?");
+
+            assert!(matches!(escalate_ask("m-nope", None), Err(MsgError::NotFound(_))));
+            let own = escalate_ask(&first, Some("a-w")).unwrap_err().to_string();
+            assert!(own.contains("only a-orch"), "a worker cannot silence its own alert: {own}");
+            assert_eq!(escalate_ask(&first, Some("a-orch")).unwrap(), "a-w");
+            assert!(alert_long_blocked(since() + BLOCKED_ALERT_SECS).is_empty(), "escalated: no alert");
+
+            // Still blocked, a second ask: alerted again, and the old id no longer covers it.
+            let second = ask("and this?");
+            let stale = escalate_ask(&first, None).unwrap_err().to_string();
+            assert!(stale.contains(&second), "{stale}");
+            assert_eq!(alert_long_blocked(since() + BLOCKED_ALERT_SECS), ["a-w"]);
+
+            assert_eq!(escalate_ask(&second, None).unwrap(), "a-w", "a human may mark it");
+            answer_ask(&second, "me", "yes").unwrap();
+            let done = escalate_ask(&second, None).unwrap_err().to_string();
+            assert!(done.contains("already answered"), "{done}");
+        });
     }
 
     fn with_home(f: impl FnOnce()) {

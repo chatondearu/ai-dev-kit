@@ -402,6 +402,12 @@ enum WorkerCommands {
         /// `auth.json`. Default: the caller's account, then the client's `default_account`.
         #[arg(long)]
         account: Option<String>,
+        /// Hand the target checkout's uncommitted work (tracked changes and untracked files,
+        /// not ignored ones) to the worker as a patch it applies first. The checkout is not
+        /// touched; a `git -C … stash push` line to clean it is printed. Claude only, not
+        /// with `--here`.
+        #[arg(long)]
+        from_wip: bool,
         #[command(flatten)]
         launch: LaunchArgs,
     },
@@ -443,6 +449,10 @@ enum WorkerCommands {
         /// Allow the target (or its subtree) to include an orchestrator (human only).
         #[arg(long)]
         orchestrator: bool,
+        /// Inside an agent: also kill a `blocked` worker, on the maintainer's order only.
+        /// A `working` one stays refused.
+        #[arg(long)]
+        force: bool,
     },
     /// Show the last N lines of a worker pane.
     Peek {
@@ -578,6 +588,13 @@ enum MsgCommands {
         json: bool,
         /// Answer text (words joined with spaces); `-`: read it from stdin.
         text: Vec<String>,
+    },
+    /// Mark a worker's pending ask as passed on to the maintainer: no 15 min blocked
+    /// alert for it (a later ask is alerted again). Only the agent that was asked, or a
+    /// human outside any agent. Exit 2: unknown, answered or not yours.
+    Escalated {
+        /// Id of the `ask` message (`m-xxxxx`).
+        ask_id: String,
     },
     /// Turn-end hook: paste the next queued `say` prompt into an idle orchestrator.
     #[command(hide = true)]
@@ -849,6 +866,7 @@ fn main() -> ExitCode {
             MsgCommands::Answer { ask_id, from, json, text } => {
                 cmd_msg_answer(&ask_id, &from, json, &text)
             }
+            MsgCommands::Escalated { ask_id } => cmd_msg_escalated(&ask_id),
             MsgCommands::Drain { agent, retry } => {
                 // Fail-open hook path: nothing to report, never a failing exit.
                 if retry {
@@ -925,6 +943,7 @@ fn main() -> ExitCode {
                 web,
                 unguarded,
                 account,
+                from_wip,
                 launch,
             } => cmd_worker_spawn(
                 &name,
@@ -932,7 +951,7 @@ fn main() -> ExitCode {
                 prompt_file.as_deref(),
                 here,
                 repo.as_deref(),
-                (web, unguarded),
+                (web, unguarded, from_wip),
                 account.as_deref(),
                 launch.launch(),
             ),
@@ -940,8 +959,8 @@ fn main() -> ExitCode {
             WorkerCommands::Reap { dry_run } => cmd_worker_reap(dry_run),
             WorkerCommands::Clean { dry_run, root } => cmd_worker_clean(dry_run, root),
             WorkerCommands::Peek { name, lines } => cmd_worker_peek(&name, lines),
-            WorkerCommands::Kill { name, subtree, orchestrator } => {
-                cmd_worker_kill(&name, subtree, orchestrator)
+            WorkerCommands::Kill { name, subtree, orchestrator, force } => {
+                cmd_worker_kill(&name, subtree, orchestrator, force)
             }
             WorkerCommands::Push { force_with_lease } => {
                 cmd_worker_git(|r| cdamux_core::worker_git::worker_push(r, force_with_lease))
@@ -1193,7 +1212,7 @@ fn cmd_worker_spawn(
     prompt_file: Option<&std::path::Path>,
     here: bool,
     repo: Option<&str>,
-    (web, unguarded): (bool, bool),
+    (web, unguarded, from_wip): (bool, bool, bool),
     account: Option<&str>,
     launch: Option<cdamux_core::Launch<'_>>,
 ) -> ExitCode {
@@ -1235,6 +1254,7 @@ fn cmd_worker_spawn(
         web,
         unguarded,
         account,
+        from_wip,
     };
     match spawn_worker(req) {
         Ok(r) => {
@@ -1260,6 +1280,11 @@ fn cmd_worker_spawn(
             }
             if let Some(w) = r.base.and_then(|b| b.warning) {
                 println!("warning: {w}");
+            }
+            if let Some(w) = &r.wip {
+                println!("wip: {} file(s) from {} in {}", w.files, w.checkout.display(), w.patch.display());
+                println!("wip cleanup, once the worker has applied it (a stash, nothing is lost):");
+                println!("{}", w.cleanup_line(&r.name));
             }
             if r.unguarded {
                 println!("warning: worker '{}' runs WITHOUT the ADR-019 boundary (unguarded opt-in)", r.name);
@@ -1482,11 +1507,11 @@ fn cmd_worker_reap(dry_run: bool) -> ExitCode {
     }
 }
 
-fn cmd_worker_kill(name: &str, subtree: bool, orchestrator: bool) -> ExitCode {
+fn cmd_worker_kill(name: &str, subtree: bool, orchestrator: bool, force: bool) -> ExitCode {
     let caller = std::env::var("CDAMUX_AGENT_ID")
         .ok()
         .filter(|s| !s.trim().is_empty());
-    match cdamux_core::kill_worker(caller.as_deref().map(str::trim), name, subtree, orchestrator) {
+    match cdamux_core::kill_worker(caller.as_deref().map(str::trim), name, subtree, orchestrator, force) {
         Ok(killed) => {
             for k in &killed {
                 println!(
@@ -1679,6 +1704,22 @@ fn cmd_msg_answer(ask_id: &str, from: &str, json: bool, text: &[String]) -> Exit
         }
         Err(e) => {
             eprintln!("msg answer: {e}");
+            msg_exit(&e)
+        }
+    }
+}
+
+fn cmd_msg_escalated(ask_id: &str) -> ExitCode {
+    let caller = std::env::var("CDAMUX_AGENT_ID")
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+    match cdamux_core::escalate_ask(ask_id, caller.as_deref().map(str::trim)) {
+        Ok(worker) => {
+            println!("{ask_id} escalated (no blocked alert for {worker})");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("msg escalated: {e}");
             msg_exit(&e)
         }
     }

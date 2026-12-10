@@ -90,6 +90,9 @@ pub struct WorkerSpawnRequest<'a> {
     /// `--account`: Claude account label (PRD-513); `None` inherits the caller's, then the
     /// configured default.
     pub account: Option<&'a str>,
+    /// `--from-wip`: hand the target checkout's uncommitted work to the worker (Claude,
+    /// new worktree only).
+    pub from_wip: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -106,6 +109,8 @@ pub struct WorkerSpawnResult {
     pub unguarded: bool,
     /// Label of the Claude account the worker runs on, if any.
     pub account: Option<String>,
+    /// The patch written for `--from-wip`.
+    pub wip: Option<crate::wip::WipHandoff>,
 }
 
 #[derive(Debug, Clone)]
@@ -1223,7 +1228,8 @@ pub struct KilledAgent {
 /// `cdamux worker kill`: permanent kill of a worker (by name, id or host) and, with
 /// `subtree`, of every agent below it. `caller` limits the target to its own workers
 /// (an orchestrator) and, per Q23, to finished ones (`done` / `idle` / `error`: the
-/// maintainer kills a working one); `None` (a human outside any agent) may name any
+/// maintainer kills a working one), plus `blocked` ones with `force` (`--force`, on the
+/// maintainer's order); `None` (a human outside any agent) may name any
 /// agent, but an orchestrator only with `allow_orchestrator` (`--orchestrator`). A name
 /// or host matching several records is refused: names are unique per orchestrator
 /// only, and a ghost record can share a live host.
@@ -1232,6 +1238,7 @@ pub fn kill_worker(
     key: &str,
     subtree: bool,
     allow_orchestrator: bool,
+    force: bool,
 ) -> Result<Vec<KilledAgent>, WorkerError> {
     let hits: Vec<(String, Value)> = state_list(StateKind::Agents)
         .into_iter()
@@ -1278,10 +1285,14 @@ pub fn kill_worker(
             let status = state_get(StateKind::Agents, t)?
                 .and_then(|v| v.get("status")?.as_str().map(str::to_string))
                 .unwrap_or_default();
-            if !matches!(status.as_str(), "done" | "idle" | "error") {
-                return Err(WorkerError::Other(format!(
-                    "refuse to kill {t}: status '{status}' (only done/idle/error; ask the maintainer)"
-                )));
+            let blocked = status == "blocked";
+            if !(matches!(status.as_str(), "done" | "idle" | "error") || (force && blocked)) {
+                let hint = if blocked {
+                    "--force kills it, on the maintainer's order only"
+                } else {
+                    "only done/idle/error; ask the maintainer"
+                };
+                return Err(WorkerError::Other(format!("refuse to kill {t}: status '{status}' ({hint})")));
             }
         }
     }
@@ -1375,7 +1386,7 @@ pub fn reap_workers(
             Verdict::Keep("detached HEAD")
         };
         let error = match verdict {
-            Verdict::Clean(_) if !dry_run => kill_worker(Some(caller_id), &row.id, false, false)
+            Verdict::Clean(_) if !dry_run => kill_worker(Some(caller_id), &row.id, false, false, false)
                 .err()
                 .map(|e| e.to_string()),
             _ => None,
@@ -1615,6 +1626,13 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
     if let Some(why) = worker_boundary_refusal(&client, req.web, unguarded) {
         return Err(WorkerError::Other(why));
     }
+    if req.from_wip && req.here {
+        return Err(WorkerError::Other("--from-wip needs a new worktree: drop --here".into()));
+    }
+    // A sandboxed client cannot read the patch under $CDAMUX_HOME.
+    if req.from_wip && client != "claude" {
+        return Err(WorkerError::Other(format!("--from-wip is Claude-only, not {client}")));
+    }
 
     // Unknown label, missing dir or a widening settings.json: refused here too (PRD-513).
     // A label belongs to one client's table: a Claude caller's account is not inherited by a
@@ -1640,7 +1658,6 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         Some(p) => Some(fs::read_to_string(p).map_err(|e| WorkerError::Io(e.to_string()))?),
         None => None,
     };
-    let prompt = compose_worker_first_prompt(req.caller_id, user_prompt.as_deref());
 
     // Run stays on the caller's orchestrator cwd even when `--repo` retargets the worktree.
     let caller_cwd = resolve_caller_cwd(&caller, req.cwd);
@@ -1674,14 +1691,32 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         crate::worktree_clean::check_free_space(&p, req.min_free_gib, checkout)
             .map_err(WorkerError::Other)?;
     }
-    let run = ensure_orch_run(req.caller_id, &caller, &caller_cwd)?;
-
     // Resolve the command before any side effect: an unknown agent leaves nothing behind.
     let base_cmd = resolve_agent_command(req.agents, &client)?;
     if let Some(why) = client_setup_refusal(&client, &base_cmd) {
         return Err(WorkerError::Other(why));
     }
     let base_cmd = crate::tiers::with_launch_flags(&base_cmd, flags.as_deref());
+    // Taken and checked against the worker's base before anything is created.
+    let wip = if req.from_wip {
+        let repo = target_repo.as_deref().ok_or(WorkerError::NotGit)?;
+        let base = crate::worktree::resolve_spawn_base(repo);
+        let snapshot = crate::wip::snapshot(repo, &base.rev).map_err(WorkerError::Other)?;
+        Some((snapshot, base))
+    } else {
+        None
+    };
+    let run = ensure_orch_run(req.caller_id, &caller, &caller_cwd)?;
+    let (wip, wip_base) = match wip {
+        Some((snapshot, base)) => (Some(snapshot.write(&run).map_err(WorkerError::Other)?), Some(base)),
+        None => (None, None),
+    };
+    let user_prompt = match &wip {
+        Some(w) => Some(format!("{}\n\n{}", w.instruction(), user_prompt.unwrap_or_default())),
+        None => user_prompt,
+    };
+    let prompt = compose_worker_first_prompt(req.caller_id, user_prompt.as_deref());
+
     let (spawn_path, new_worktree) = if req.here {
         (base_cwd.clone(), None)
     } else {
@@ -1697,7 +1732,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
             return Err(WorkerError::Exists(format!("branch {branch}")));
         }
         // Fresh `origin/<default>`, not a possibly stale local checkout.
-        let spawn_base = crate::worktree::resolve_spawn_base(&repo);
+        let spawn_base = wip_base.unwrap_or_else(|| crate::worktree::resolve_spawn_base(&repo));
         if let Err(e) = worktree_add_new_branch(&repo, &dest, &branch, &spawn_base.rev) {
             // A failed or timed-out add can leave a half checkout and the branch; an
             // "already exists" means a concurrent spawn owns them, so leave them alone.
@@ -1790,6 +1825,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         base: new_worktree.map(|(_, _, _, base)| base),
         unguarded,
         account: account.map(|a| a.label),
+        wip,
     })
 }
 
@@ -2674,7 +2710,7 @@ console.log('plugin ok');
         for id in ["a-api1", "a-api2"] {
             state_set(StateKind::Agents, id, &json!({"id": id, "role": "worker", "name": "api"})).unwrap();
         }
-        let err = kill_worker(None, "api", false, false).unwrap_err().to_string();
+        let err = kill_worker(None, "api", false, false, false).unwrap_err().to_string();
         std::env::remove_var("CDAMUX_HOME");
         assert!(err.contains("ambiguous"), "{err}");
     }
@@ -2873,6 +2909,7 @@ console.log('plugin ok');
             web: false,
             unguarded: false,
             account: None,
+            from_wip: false,
         });
         match inherited {
             Err(WorkerError::Other(msg)) => assert!(msg.contains("worker-boundary-non-claude"), "{msg}"),
@@ -2894,6 +2931,7 @@ console.log('plugin ok');
             web: false,
             unguarded: false,
             account: None,
+            from_wip: false,
         });
         std::env::remove_var("TMUX_TMPDIR");
         std::env::remove_var("CDAMUX_HOME");
@@ -2933,6 +2971,7 @@ console.log('plugin ok');
             web: false,
             unguarded: false,
             account: None,
+            from_wip: false,
         });
         std::env::remove_var("TMUX_TMPDIR");
         std::env::remove_var("CDAMUX_HOME");

@@ -40,6 +40,7 @@ mod state_finalize;
 mod state_gc;
 mod stuck;
 mod subagent_ledger;
+mod wip;
 mod worktree;
 mod worktree_clean;
 mod worker;
@@ -173,7 +174,8 @@ pub use msg::{
     valid_kind, wake_once, wake_plan, wake_quiet_secs, wake_text, Delivery, Message, MsgError,
     SendOutcome, WakePlan, DEFAULT_NUDGE_QUIET_SECS, DEFAULT_WAKE_QUIET_SECS, MAX_MSG_BYTES,
 };
-pub use say::{answer_ask, run_drain_retry, say, say_drain, AnswerResult, SayOutcome, SayResult};
+pub use say::{answer_ask, escalate_ask, run_drain_retry, say, say_drain, AnswerResult, SayOutcome, SayResult};
+pub use wip::WipHandoff;
 pub use sidebar::{
     client_session, default_client, find_sidebar, focus_main_pane, follow_session, spawn_sidebar,
     SidebarSide, DEFAULT_SIDEBAR_WIDTH,

@@ -636,8 +636,11 @@ fn set_status(id: &str, status: &str) -> Result<(), MsgError> {
 fn apply_kind_status(kind: &str, from: &str, to: &str) -> Result<(), MsgError> {
     match kind {
         // Sticky: an ask never turns a finished `done`/`error` back into `blocked`.
-        "ask" => crate::state::state_append_sticky(StateKind::Agents, from, &json!({ "status": "blocked" }))
-            .map_err(|e| MsgError::Io(e.to_string()))?,
+        "ask" => {
+            crate::state::state_append_sticky(StateKind::Agents, from, &json!({ "status": "blocked" }))
+                .map_err(|e| MsgError::Io(e.to_string()))?;
+            rearm_blocked_alert(from)?;
+        }
         "done" | "error" => {
             let known = state_get(StateKind::Agents, from)
                 .map_err(|e| MsgError::Io(e.to_string()))?
@@ -660,6 +663,23 @@ fn apply_kind_status(kind: &str, from: &str, to: &str) -> Result<(), MsgError> {
         _ => {}
     }
     Ok(())
+}
+
+/// A new ask after `msg escalated`: drop the mark and restart the 15 min clock, so this
+/// ask is alerted like any other. Without an escalation nothing changes.
+fn rearm_blocked_alert(id: &str) -> Result<(), MsgError> {
+    crate::state::state_update(StateKind::Agents, id, |cur| {
+        let mut cur = cur?;
+        let m = cur.as_object_mut()?;
+        m.remove("escalated_ask")?;
+        m.remove("blocked_alert_ts");
+        if m.get("status").and_then(|s| s.as_str()) == Some("blocked") {
+            m.insert("status_ts".into(), crate::session_registry::now_secs().into());
+        }
+        Some(cur)
+    })
+    .map(|_| ())
+    .map_err(|e| MsgError::Io(e.to_string()))
 }
 
 /// Background wakers are spawned only from the `cdamux` binary (it calls

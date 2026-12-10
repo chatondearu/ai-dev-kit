@@ -58,10 +58,10 @@ one goes first, it adds the `git apply` rule itself.
 
 ## Tasks
 
-- [ ] `--from-wip`: snapshot, apply check, prompt instruction, cleanup line, refusals
-- [ ] `kill --force` on a blocked worker
-- [ ] `msg escalated <id>` and the alert skipping it
-- [ ] CLI help and `doc/configuration.md`
+- [x] `--from-wip`: snapshot, apply check, prompt instruction, cleanup line, refusals
+- [x] `kill --force` on a blocked worker
+- [x] `msg escalated <id>` and the alert skipping it
+- [x] CLI help and `doc/configuration.md`
 
 ## Risks & mitigations
 
@@ -77,17 +77,20 @@ one goes first, it adds the `git apply` rule itself.
 Seams: the CLI commands against a temp `CDAMUX_HOME`, a temp repo and a throwaway tmux
 server.
 
-- [ ] `--from-wip` with a modified, a deleted, a binary and an untracked file: applying
+- [x] `--from-wip` with a modified, a deleted, a binary and an untracked file: applying
       the patch in a fresh worktree reproduces them; maintainer `git status` and index
       unchanged; ignored file absent
-- [ ] `--from-wip` refused on a clean checkout, with `--here`, for a non-Claude client,
+- [x] `--from-wip` refused on a clean checkout, with `--here`, for a non-Claude client,
       and when the patch does not apply; nothing created
-- [ ] `kill` refuses a blocked worker without `--force`, kills it with; `--force` still
+- [x] `kill` refuses a blocked worker without `--force`, kills it with; `--force` still
       refuses a `working` one
-- [ ] `msg escalated`: no alert after 15 min; unknown id and a non-recipient caller
+- [x] `msg escalated`: no alert after 15 min; unknown id and a non-recipient caller
       refused; a new ask alerts again
+
+Not checked: a live Claude worker running `git apply` on the patch under `$CDAMUX_HOME`
+through its real permission settings (a worker cannot spawn one).
 
 ## Verification
 
-- [ ] `cargo test --workspace` (cdamux)
-- [ ] `bash scripts/verify.sh`
+- [x] `cargo test --workspace` (cdamux)
+- [x] `bash scripts/verify.sh`

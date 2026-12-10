@@ -93,6 +93,31 @@ per-issue marker, so a following progress `blocked` sends no second line.
 Unchanged: heartbeats (decision 5), the exit 75 lock notices (decision 4) and the
 run-end message stay `kind=report`.
 
+## Amendment 2026-12-11 — exit 75 enqueues for the holding run
+
+Owner GO 2026-12-11 ([#549](https://github.com/chatondearu/ai-dev-kit/issues/549),
+[[../../prd/PRD-549-orch-lock-queue|PRD-549]]). On 2026-12-10/11 three pr-fix
+runs (#540, #541, #542) waited hours behind another session's ready-pickup on
+the same lock; one gave up on a second 75 and its job was lost. Decision 4
+changes:
+
+- On exit 75 the launcher writes the job (mode, issues or PR, requester agent,
+  an `ORCH_*` env allowlist) to `.orch/queue/` atomically, prints
+  `queued for run <id>`, and exits 0.
+- The lock holder drains the queue into its pool (at start, between slots,
+  before release), within `ORCH_MAX_PARALLEL`. One issue or PR never gets two
+  workers: dedupe across the run, the queue and claimed jobs.
+- **1a**: a queued job's `done` / `blocked` / `error` go to its requester, not
+  to the holder's parent.
+- **2a**: the queue is durable. Undrained jobs survive the run; the next lock
+  holder drains them first and requeues claims of dead runs. The run re-checks
+  the queue after release and the launcher re-checks the lock after enqueue;
+  either side that sees work and a free lock starts a drain run.
+- The wait + one retry stays only as the fallback when enqueue fails.
+
+Unchanged: one run per repo ([[ADR-002-orch-auto-and-fast-lane|ADR-002]]), no
+worker spawn while the lock is held, orch-auto and the merge lock.
+
 ## References
 
 - Epic [#459](https://github.com/chatondearu/ai-dev-kit/issues/459), [[../../prd/PRD-459-orch-run-liveness|PRD-459]]

@@ -32,6 +32,10 @@ Do not violate accepted ADRs without superseding them.
   exists, no tag has its name, and `push.default=upstream` does not track another branch.
   `push.autoSetupRemote` is accepted. Bare, other-branch and default-branch pushes stay
   refused.
+- Credential helper: a URL-scoped `credential.<url>.helper` is accepted when empty or
+  exactly `!<absolute path ending in /gh or /.gh-wrapped> auth git-credential` (no shell
+  metacharacter in the path); any other value is refused. Read config with
+  `git config -z` and match key and value separately.
 - `--unguarded` (Claude, per-spawn flag only): the rendered settings have no `PreToolUse`
   hook and the worker runs `--permission-mode default`.
 - Also port: the `git apply` rule (plain line, own repo, no `--unsafe-paths`, no glob) and

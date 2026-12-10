@@ -976,6 +976,11 @@ A default Claude worker could not finish the flow its preamble asks for
   would send it to that branch. All other state refusals apply to both forms.
 - **`push.autoSetupRemote`** (`true` / `false`) is modeled: it only changes a push that
   names no refspec, and those stay refused.
+- **gh credential helper** (maintainer decision 2026-12-10). A URL-scoped
+  `credential.<url>.helper` passes when its value is empty (the reset line) or exactly
+  `!<absolute path ending in /gh or /.gh-wrapped> auth git-credential`, as written by
+  `gh auth setup-git`; the path holds no shell metacharacter. Any other value stays
+  refused. The guard checks the file name, not what that binary is.
 - **New allow rules**: `git switch -c`, `git checkout -b`, `git apply`,
   `gh pr edit --body-file`, `gh issue list`. Only the spawn branch can be pushed. `git
   apply` writes any file the patch names under the cwd, even outside a repository, so the

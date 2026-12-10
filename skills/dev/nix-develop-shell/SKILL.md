@@ -37,18 +37,29 @@ cold), pulls store paths, and saturates disk when agents wrap every `cargo` /
    `mise exec`|`mise run` — **not** Mise shims as the primary agent PATH.
 3. **Try host (or activated Mise) first** for `pnpm`, `npm`, `node`, `python`,
    `uv`, `cargo`, `pytest`, etc.
-4. **Only if missing or wrong version — then wrap once.**  
-   `nix develop -c <that command>` (or one outer `mise exec` / `mise run` when
-   `mise.toml` pins the tool). Prefer batching:  
-   `nix develop -c bash -c 'cd cdamux && cargo test -p cdamux-cli && cargo test -p cdamux-core'`  
-   instead of two separate develops.
+4. **Only if missing or wrong version — wrap once, by repo kind**
+   (ADR-013 amendment 2026-12-10):
+   - **Repo has `mise.toml`** → Mise: **one** outer `mise exec -- …` /
+     `mise run …`. App repos are in this group.
+   - **No `mise.toml`, NixOS / dotfiles / micro-tool / script repo** →
+     `nix shell` / `nix develop -c <that command>`. Prefer batching:  
+     `nix develop -c bash -c 'cd cdamux && cargo test -p cdamux-cli && cargo test -p cdamux-core'`  
+     instead of two separate develops.
+   - **App repo without `mise.toml`** → propose creating one; the owner
+     approves before it is committed.
 5. **No usable `devShell` — do not wrap.** If `nix develop -c true` fails
    (flake has no `devShells.default`), stay on host PATH and say so. Do not
    retry every command through a broken develop.
+6. **Tool still missing — ask, never install silently.** No global install, no
+   ad-hoc `nix profile`. Ask the owner with the exact `mise.toml` line to add
+   (cdamux worker: `cdamux msg send --kind ask`); add that line in your PR only
+   after approval.
 
 Presence of `flake.nix` or `.envrc` means “a project shell *may* exist”, not
 “wrap every shell invocation”. Optional `mise.toml` pins language tools only
-(ADR-013); it does not replace flake packages or modules.
+(ADR-013); it does not replace flake packages or modules. The kit's own
+dependencies (hooks, guards, `jq`, `cdamux`) come from the kit Nix package,
+never from the project toolchain.
 
 ## Command patterns
 
@@ -76,11 +87,12 @@ nix develop -c bash scripts/verify.sh
   host/Mise failed — **once per batch**, not per keystroke.
 - **`flake.nix` without a devShell** (e.g. NixOS config flakes): never use
   `nix develop` for day-to-day commands.
-- **Combined**: host → activated Mise / direnv → rare `nix develop` fallback.
+- **Combined**: host → activated Mise / direnv → one wrap by repo kind
+  (`mise.toml` → Mise, else rare `nix develop`) → `ask` if still missing.
 
 ## Verification
 
 If a project command fails with `command not found` for a **toolchain** binary,
-retry **once** inside `nix develop -c …` (or one outer `mise exec` / `mise run`
-when `mise.toml` pins that tool). Do not pre-wrap. Do not nest verify scripts
-that each re-enter `nix develop`.
+retry **once**: one outer `mise exec` / `mise run` when the repo has
+`mise.toml`, else `nix develop -c …`. Still missing → `ask` (ladder step 6).
+Do not pre-wrap. Do not nest verify scripts that each re-enter `nix develop`.

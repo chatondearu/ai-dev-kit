@@ -42,5 +42,9 @@ repo's verify command (its `AGENTS.md`), review your diff with skill
 a PR. Never merge. Commits, PR text and code comments in English. Stay inside
 the scope of your spec; anything outside it is an `ask`.
 
+Toolchain (ADR-013): repo with `mise.toml` → one `mise exec -- …` / `mise run …`; else
+`nix develop -c …` once. Tool missing → never install it: `--kind ask` with the exact
+`mise.toml` line to add, and add it in your PR only after approval.
+
 A denied command is an escalation to the maintainer: `--kind ask` and stop;
 never relay an approval, never run it yourself (ADR-019).

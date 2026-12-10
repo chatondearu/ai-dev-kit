@@ -1018,11 +1018,13 @@ across restores.
 
 The JS guards (`worker-push-guard.mjs`, `worker-codex-guard.mjs`, `worker-agy-hook.mjs`
 and the kit copy) are replaced by one Rust binary, `cda-hook` (`cdamux/crates/cda-hook`,
-std + `serde_json`). Same allow/deny table, same stdin JSON, exit codes and stderr text;
-the recorded JS cases are a table test (`tests/fixtures/guard_cases.jsonl`) and the shell
-suites (`test_agents.sh`, `cdamux/hooks/test.sh`) now run the binary. The writer-flow
-guard rules of the amendment above (`push.autoSetupRemote`, gh credential helper,
-`git apply`, `--allow=<prefix>`) are part of that table.
+std + `serde_json`). Same allow/deny table, same stdin JSON, exit codes and stderr text,
+with one deliberate change: an unreadable payload now blocks (exit 2; the JS push guard
+exited 0). `CDA_HOOK`, when set, is that path or nothing (no fallback). The recorded JS
+cases are a table test (`tests/fixtures/guard_cases.jsonl`) and the shell suites
+(`test_agents.sh`, `cdamux/hooks/test.sh`) now run the binary. The writer-flow guard rules
+of the amendment above (`push.autoSetupRemote`, gh credential helper, `git apply`,
+`--allow=<prefix>`) are ported, with their own tests in `tests/guards.rs`.
 
 - **Hook commands.** Claude: `'<abs cda-hook>' push-guard '<own>' '<default>' '<worktree>'
   '<kit>' || exit 2` (placeholder `__CDA_HOOK__`; the two templates stay identical).

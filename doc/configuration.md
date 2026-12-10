@@ -261,10 +261,12 @@ code a worker writes and runs through the repo's tooling: branch protection on t
 default branch is the real guard.
 
 The guard hooks run the `cda-hook` binary (`cda-hook push-guard`, `codex-guard`,
-`agy-hook`; PRD-533), not node. cdamux looks for it in `CDA_HOOK` (absolute path), next to
-the running `cdamux` (the Nix package installs both), then on `PATH`; orch.sh in `CDA_HOOK`,
-then on `PATH`. Without it no guarded worker starts (`orch: cda-hook not found …`). Build it
-with `nix build .#cda-hook` or `cargo build -p cda-hook` in `cdamux/`.
+`agy-hook`; PRD-533), not node. cdamux looks for it in `CDA_HOOK` (absolute path; when set,
+only there), next to the running `cdamux` (the Nix package installs both), then on `PATH`;
+orch.sh in `CDA_HOOK`, then on `PATH`. Without it no guarded worker starts (`orch: cda-hook
+not found …`). Build it with `nix build .#cda-hook` or `cargo build -p cda-hook` in
+`cdamux/`. A dev `cdamux` run from `cdamux/target/debug/` uses the `cda-hook` beside it:
+rebuild both (`cargo build`, not only `-p cdamux-cli`) after a guard change.
 
 `cdamux worker spawn --here` lets the worker edit
 that checkout; prefer a worktree. codex

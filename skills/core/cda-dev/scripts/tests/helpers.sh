@@ -40,8 +40,9 @@ orch_test_real_cda_hook() {
     printf '%s\n' "$CDA_HOOK"; return 0
   fi
   kit="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../.." && pwd -P)"
-  t="${CARGO_TARGET_DIR:-$kit/cdamux/target}"
-  [ -x "$t/debug/cda-hook" ] || cargo build -q --manifest-path "$kit/cdamux/Cargo.toml" -p cda-hook >&2 || return 1
+  (cd "$kit/cdamux" && cargo build -q -p cda-hook) >&2 || return 1
+  # A relative CARGO_TARGET_DIR is relative to cdamux/, where cargo ran.
+  t="$(cd "$kit/cdamux" && cd "${CARGO_TARGET_DIR:-target}" && pwd -P)" || return 1
   printf '%s\n' "$t/debug/cda-hook"
 }
 

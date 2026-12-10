@@ -44,7 +44,7 @@ pub struct SandboxRun {
     pub hooks_dir: PathBuf,
     pub cdamux: PathBuf,
     /// Readable exceptions inside the unreadable `$HOME` / `$CDAMUX_HOME`: toolchain dirs,
-    /// the worktree and its git dirs, the node and cdamux installs, the kit.
+    /// the worktree and its git dirs, the cda-hook and cdamux installs, the kit.
     #[serde(default)]
     pub readable: Vec<PathBuf>,
 }
@@ -107,7 +107,7 @@ pub fn developer_root() -> Option<PathBuf> {
 
 /// What a sandboxed worker reads beyond the system roots: the toolchain dirs of `home`
 /// that exist, the build tools' install roots on the caller's `PATH`, the active developer
-/// dir, and `extra` (the worktree's git dirs, the node / cdamux installs, the kit); all
+/// dir, and `extra` (the worktree's git dirs, the cda-hook / cdamux installs, the kit); all
 /// canonical.
 pub fn readable_exceptions(home: &Path, extra: &[PathBuf]) -> Vec<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();

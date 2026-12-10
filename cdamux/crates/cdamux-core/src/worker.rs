@@ -379,11 +379,25 @@ pub(crate) fn cda_hook_bin() -> Option<PathBuf> {
 }
 
 /// [`cda_hook_bin`] on explicit inputs: `env` (`CDA_HOOK`), `exe` (the running binary),
-/// `path` (`PATH`).
+/// `path` (`PATH`). A set, non-empty `CDA_HOOK` is that path or nothing (no silent fallback
+/// to another build, as orch.sh).
 fn find_cda_hook(env: Option<std::ffi::OsString>, exe: Option<PathBuf>, path: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let usable = |p: &PathBuf| p.is_absolute() && p.is_file();
+    if let Some(env) = env.filter(|e| !e.is_empty()) {
+        return Some(PathBuf::from(env)).filter(usable);
+    }
     let sibling = exe.and_then(|e| Some(e.canonicalize().ok()?.parent()?.join("cda-hook")));
     let on_path = path.into_iter().flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>()).map(|d| d.join("cda-hook"));
-    env.map(PathBuf::from).into_iter().chain(sibling).chain(on_path).find(|p| p.is_absolute() && p.is_file())
+    sibling.into_iter().chain(on_path).find(usable)
+}
+
+/// Why a worker's permission settings could not be rendered, naming a missing `cda-hook`.
+pub(crate) fn permission_settings_error() -> String {
+    let mut msg = String::from("cannot write worker permission settings");
+    if cda_hook_bin().is_none() {
+        msg.push_str(" (cda-hook not found: set CDA_HOOK, or install it next to cdamux or on PATH: nix build .#cda-hook)");
+    }
+    msg
 }
 
 /// `node` for the cdamux status hooks the sandbox broker runs (not the guards): first on
@@ -1752,7 +1766,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
     // Pinned now, before the worker runs: restore refuses any other branch.
     let branch = own_branch(&spawn_path);
     let base_cmd = with_worker_permissions(&base_cmd, &client, &host, &spawn_path, req.web, unguarded, account.as_ref())
-        .ok_or_else(|| WorkerError::Other("cannot write worker permission settings".into()))?;
+        .ok_or_else(|| WorkerError::Other(permission_settings_error()))?;
     // After the boundary is rendered: the account never changes the boundary flags.
     let base_cmd = crate::account::with_account(&base_cmd, account.as_ref());
     let prompt_file = write_first_prompt(&host, &prompt);
@@ -1860,6 +1874,7 @@ mod tests {
         let exe = Some(bin.join("cdamux"));
         assert_eq!(find_cda_hook(None, None, os(&empty)), None, "nowhere: none (the spawn refuses)");
         assert_eq!(find_cda_hook(os(&empty.join("cda-hook")), None, os(&empty)), None, "CDA_HOOK naming nothing: none");
+        assert_eq!(find_cda_hook(os(&empty.join("cda-hook")), exe.clone(), os(&other)), None, "a bad CDA_HOOK never falls back");
         assert_eq!(find_cda_hook(Some("cda-hook".into()), None, Some(".".into())), None, "relative paths never count");
         let sibling = bin.canonicalize().unwrap().join("cda-hook");
         assert_eq!(find_cda_hook(None, exe.clone(), os(&other)), Some(sibling), "next to cdamux before PATH");

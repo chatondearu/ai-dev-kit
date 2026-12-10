@@ -1,0 +1,150 @@
+# PRD — cdamux workers run read-only commands unattended
+
+- **Status**: approved (maintainer decisions 2026-12-10, final: scope A, method A)
+- **GitHub**: none (foam-only card, ADR-016)
+- **Date**: 2026-12-10
+- **Tags**: #product #cdamux #security
+
+## Problem
+
+A Claude worker runs in `dontAsk` mode behind the push guard (ADR-019). Commands that only
+read the repo or GitHub are still denied, either because no allow rule covers them or
+because a text rule of the guard matches a word inside their arguments. Each denial costs
+an `ask`, a 15-min blocked `error`, or a maintainer action. The
+[[PRD-worker-writer-flow-unattended|writer flow]] fixed the writing steps; this PRD covers
+reading.
+
+## Decisions (maintainer, 2026-12-10)
+
+- **Scope A**: read-only commands, plus two writer gestures:
+  `gh pr edit <n> --body-file <file>` is allowed, and the worker prompts tell
+  `gh pr create` to always pass `--head <own>`.
+- **Method A**: a systematic audit of every recorded denial, not one fix per report.
+
+## Goals
+
+- [ ] A worker lists, searches and shows repo and GitHub state with no denial.
+- [ ] A worker updates a PR body by number.
+- [ ] Nothing newly allowed writes a file, moves a ref or runs another program.
+
+## Non-goals
+
+- Other writer commands (see "Out of scope" in the audit).
+- `gh api`, `gh issue create|comment`, `git cherry-pick`, `git worktree add|remove`.
+- Making the guard parse shell (ADR-019 amendment 2026-11-24 stands).
+- Porting the guard to Rust (card 534, PR #542).
+
+## Audit
+
+Sources: worker reports (cdamux and `orch.sh` worktrees), the orchestrator's worker
+friction recap of 2026-12-10, the cdamux events journal, and the live acceptance run in
+[[../plans/PLAN-worker-writer-flow-permissions|PLAN writer-flow]]. Paths and names of
+other projects are replaced by placeholders.
+
+### Allow (reads repo or GitHub state only)
+
+| # | Denied command | Denied by | Change |
+| - | -------------- | --------- | ------ |
+| R1 | `git grep -niE "<regex with * or [>" -- <paths>` | guard: git with globs | new read form; a quoted `* ? [` is not a glob |
+| R2 | `git branch -r --list "origin/feat/<name>*"` | guard: git with globs | new read form (`--list` only) |
+| R3 | `git ls-remote --heads origin` | no allow rule | new read form, `origin` only |
+| R4 | `cat cdamux/config/worker-push-guard.mjs` | guard: text names a push | readers are judged by argv |
+| R5 | `grep -nE "<regex naming push>" <guard file>` (two denials) | guard: text names a push | same as R4 |
+| R6 | `grep -ohiE ".{0,140}(…).{0,160}" <journal files>` | don't-ask mode, cause not verified | reproduce, then add the rule |
+| R7 | `git -C <path> worktree list --porcelain` | guard: git global option | plain `git worktree list [--porcelain]`; `-C` stays refused |
+
+### Already fixed (keep a regression test)
+
+| # | Command | Fixed by |
+| - | ------- | -------- |
+| F1 | `gh issue list --state open --limit 60` (also with `--repo`, `--json`) | writer-flow allow rule |
+| F2 | `git switch -c`, `git checkout -b`, `git apply`, `gh pr create`, the explicit own-branch push, the gh credential helper | writer-flow |
+
+### Writer gestures in scope
+
+| # | Command | Change |
+| - | ------- | ------ |
+| W1 | `gh pr edit <n> --body-file <file>` (guard: no PR number) | allow, `--body-file` only |
+| W2 | `gh pr create` fails when the local branch name differs from the pushed one (a gh error, not a denial) | prompts always pass `--head <own>` |
+
+### Keep refused
+
+| # | Command | Why |
+| - | ------- | --- |
+| K1 | `env` | prints secrets, runs any command |
+| K2 | `git -C <path> status` and other git global options | reaches any repo, whose config can run programs |
+| K3 | `git worktree add --detach` (reviewer verify) | writes a checkout outside the worktree and runs checkout hooks; a reviewer verifies in the writer's worktree. A dedicated rule is a separate card if it recurs |
+| K4 | `git diff --output=<file>` | writes any file |
+| K5 | `pnpm exec <tool>` | runs any package; the per-project opt-in exists |
+| K6 | `--body-file` outside the worktree | exfiltration through a posted file |
+| K7 | compound read lines with shell constructs (two reported, exact text not recorded) | the preamble asks for one plain command per call; literal `;`, `&&` and pipes already run |
+
+### Out of scope (writer commands, recorded for a later card)
+
+`gh issue create|comment`, `git checkout -B`, `git cherry-pick`, `git worktree remove`,
+`rm <file of the worktree>`, `git switch -` and `git branch -D` (left out on purpose), a
+report written under another checkout's `.orch/`.
+
+### Gaps found by comparing the guard with the template
+
+The guard already accepts these reads, but no allow rule names them: `git status`,
+`git ls-files`, `git rev-parse`, `gh pr status`, `gh run view|list`,
+`gh release view|list`, `gh search`.
+
+## Requirements
+
+### Functional
+
+- [ ] Read forms for `git grep`, `git branch`, `git ls-remote` and `git worktree list`,
+      each with a closed flag list.
+- [ ] A literal line made only of pure readers is allowed even when its text names a push.
+- [ ] Allow rules for every row above marked "allow" and for the template gaps.
+- [ ] `gh pr edit <n> --body-file <file>`: one number, one body file of the worktree.
+- [ ] Both worker prompts: `gh pr create --head <own branch>`, and the numbered edit form.
+
+### Non-functional
+
+- [ ] Still refused on every new form: `$`, backticks, redirections, unquoted globs,
+      `xargs`, `eval`, `--output`, and any git or gh subcommand that writes.
+- [ ] One test per allowed case and per still-refused case.
+- [ ] Both `worker-settings.json` templates stay identical (ADR-019 point 3).
+- [ ] Secret directories are no more readable than today.
+- [ ] ADR-019 amendment.
+
+## Assumptions (planner, stand unless the maintainer says otherwise)
+
+| # | Assumption | Why it matters |
+| - | ---------- | -------------- |
+| A1 | Pure-reader lines skip the push-word rule | changes "push detection runs first" (amendment 2026-12-01). The line is literal, so a reader cannot run a push |
+| A2 | `git ls-remote` is added | reverses "Not added" (amendment 2026-12-10): closed flags and the literal `origin` shut out `--upload-pack` and `ext::` |
+| A3 | The template gaps are added although no denial was recorded for them | method A |
+| A4 | `git worktree add` stays refused (K3) | the maintainer's note said "probably keep out" |
+
+## Residual risk
+
+With a number, a worker can rewrite the body of **any** PR of its own repo. ADR-019
+already says "own PR only" is not a real boundary for `gh pr edit` (a checkout of another
+PR changes the target).
+
+## Related project memory
+
+- ADRs: [[../foam/decisions/ADR-019-worker-permission-boundary|ADR-019]] (amendments
+  2026-11-24, 2026-12-01, 2026-12-07 "allowlist gap audit", 2026-12-10),
+  [[../foam/decisions/ADR-016-foam-first-kanban|ADR-016]]
+- PRDs: [[PRD-worker-writer-flow-unattended|writer flow]],
+  [[PRD-533-node-free-kit-hooks|PRD-533]] (Rust guards)
+- No open issue or PR covers this (checked 2026-12-10)
+
+## Open questions
+
+None blocking.
+
+## Success metrics
+
+- A planner or reviewer worker finishes with no read-only denial.
+- Every refused-command test that passes today still passes, except the two
+  `gh pr edit <n> --body-file` expectations.
+
+## Implementation pointer
+
+[[../plans/PLAN-worker-readonly-allowlist|PLAN worker-readonly-allowlist]]

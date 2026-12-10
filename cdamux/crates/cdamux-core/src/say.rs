@@ -362,10 +362,10 @@ pub fn escalate_ask(ask_id: &str, caller: Option<&str>) -> Result<String, MsgErr
     let mut newer = Ok(None);
     let marked = state_update(StateKind::Agents, &ask.from, |cur| {
         let mut cur = cur?;
-        newer = read_inbox_all(&ask.to).map(|msgs| {
-            msgs.into_iter()
-                .skip_while(|m| m.id != ask.id)
-                .skip(1)
+        newer = read_inbox_all(&ask.to).map(|mut msgs| {
+            let after = msgs.iter().position(|m| m.id == ask.id).map_or(msgs.len(), |i| i + 1);
+            msgs.split_off(after)
+                .into_iter()
                 .filter(|m| m.kind == "ask" && m.from == ask.from && !ask_answered(m, &answers))
                 .last()
         });

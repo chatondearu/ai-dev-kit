@@ -191,7 +191,8 @@ fn restore_plan_run(
 /// `--tier` / `--model` (agent record `launch_flags`, ADR-010 amendment 2026-12-07), and
 /// for a worker the ADR-019 permission boundary (with the web tools of `--web`, agent
 /// record `web`), under the same fail-closed rule as `worker spawn` (a client without a
-/// boundary needs the recorded `unguarded` opt-in or `[agents.<id>] unguarded`). Cursor
+/// boundary needs the recorded `unguarded` opt-in or `[agents.<id>] unguarded`), on the
+/// branch recorded at spawn ([`crate::worker::spawn_branch_refusal`]). Cursor
 /// sessions (worker or not) keep `--trust` so a restored worktree does not re-prompt
 /// "Trust this workspace".
 fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<String, RestoreError> {
@@ -225,6 +226,10 @@ fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<St
         return Err(RestoreError::Boundary(why));
     }
     if let Some(why) = crate::worker::client_setup_refusal(client, &cmd) {
+        return Err(RestoreError::Boundary(why));
+    }
+    let pinned = doc.as_ref().and_then(|v| v.get("branch")?.as_str());
+    if let Some(why) = crate::worker::spawn_branch_refusal(client, pinned, &rec.cwd) {
         return Err(RestoreError::Boundary(why));
     }
     crate::worker::with_worker_permissions(&cmd, &rec.agent, &rec.name, &rec.cwd, web, unguarded, account.as_ref())
@@ -811,7 +816,7 @@ mod tests {
         let wt = tempfile::tempdir().unwrap();
         std::env::set_var("CDAMUX_HOME", home.path());
         let settings = |id: &str, web: bool| {
-            let doc = serde_json::json!({"id": id, "role": "worker", "web": web});
+            let doc = serde_json::json!({"id": id, "role": "worker", "web": web, "branch": ""});
             state_set(StateKind::Agents, id, &doc).unwrap();
             let mut r = rec(&format!("c-{id}"), "claude", Some("u1"), None);
             (r.cdamux_id, r.role, r.cwd) = (Some(id.into()), "worker".into(), wt.path().into());
@@ -825,6 +830,45 @@ mod tests {
     }
 
     #[test]
+    fn respawned_worker_pushes_only_its_spawn_branch() {
+        let _g = env_lock();
+        let home = tempfile::tempdir().unwrap();
+        let wt = tempfile::tempdir().unwrap();
+        std::env::set_var("CDAMUX_HOME", home.path());
+        let git = |args: &[&str]| {
+            let ok = std::process::Command::new("git").arg("-C").arg(wt.path()).args(args).status().unwrap();
+            assert!(ok.success(), "git {args:?}");
+        };
+        git(&["init", "-q", "-b", "worker/r1/x"]);
+        git(&["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "i"]);
+        git(&["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+        let restore = |id: &str, branch: Option<&str>| {
+            let mut doc = serde_json::json!({"id": id, "role": "worker"});
+            if let Some(b) = branch {
+                doc["branch"] = b.into();
+            }
+            state_set(StateKind::Agents, id, &doc).unwrap();
+            let mut r = rec(&format!("c-{id}"), "claude", Some("u1"), None);
+            (r.cdamux_id, r.role, r.cwd) = (Some(id.into()), "worker".into(), wt.path().into());
+            let out = guarded(&r, "claude --resume u1".into(), &agents()).map_err(|e| e.to_string());
+            let settings = std::fs::read_to_string(home.path().join(format!("settings/c-{id}.json")));
+            (out, settings.unwrap_or_default())
+        };
+        let same = restore("a-br0", Some("worker/r1/x"));
+        let unpinned = restore("a-br1", None);
+        git(&["switch", "-q", "-c", "release/1.0"]);
+        let moved = restore("a-br2", Some("worker/r1/x"));
+        std::env::remove_var("CDAMUX_HOME");
+
+        // The guard's argv: own branch, default branch.
+        assert!(same.0.is_ok() && same.1.contains("'worker/r1/x' 'main'"), "{same:?}");
+        let err = unpinned.0.unwrap_err();
+        assert!(err.contains("no spawn branch") && unpinned.1.is_empty(), "{err}");
+        let err = moved.0.unwrap_err();
+        assert!(err.contains("release/1.0") && err.contains("worker/r1/x") && moved.1.is_empty(), "{err}");
+    }
+
+    #[test]
     fn respawned_claude_worker_is_unguarded_only_when_spawned_so() {
         let _g = env_lock();
         let home = tempfile::tempdir().unwrap();
@@ -834,7 +878,7 @@ mod tests {
         // The config line never unguards a Claude worker.
         cfg.claude.as_mut().unwrap().unguarded = true;
         let restore = |id: &str, unguarded: bool| {
-            let doc = serde_json::json!({"id": id, "role": "worker", "unguarded": unguarded});
+            let doc = serde_json::json!({"id": id, "role": "worker", "unguarded": unguarded, "branch": ""});
             state_set(StateKind::Agents, id, &doc).unwrap();
             let mut r = rec(&format!("c-{id}"), "claude", Some("u1"), None);
             (r.cdamux_id, r.role, r.cwd) = (Some(id.into()), "worker".into(), wt.path().into());
@@ -863,7 +907,7 @@ mod tests {
         // A default set after the session started must not move it to another login.
         claude.default_account = Some("perso".into());
         let restore = |cfg: &AgentsConfig, id: &str, role: &str, account: Option<&str>| {
-            let doc = serde_json::json!({"id": id, "role": role, "account": account});
+            let doc = serde_json::json!({"id": id, "role": role, "account": account, "branch": ""});
             state_set(StateKind::Agents, id, &doc).unwrap();
             let mut r = rec(&format!("c-{id}"), "claude", Some("u1"), None);
             (r.cdamux_id, r.role, r.cwd) = (Some(id.into()), role.into(), wt.path().into());
@@ -888,7 +932,7 @@ mod tests {
         std::env::set_var("CDAMUX_HOME", home.path());
         let mut cfg = agents();
         cfg.codex.as_mut().unwrap().accounts.insert("perso".into(), acct.path().display().to_string());
-        let doc = serde_json::json!({"id": "a-cx1", "role": "worker", "account": "perso"});
+        let doc = serde_json::json!({"id": "a-cx1", "role": "worker", "account": "perso", "branch": ""});
         state_set(StateKind::Agents, "a-cx1", &doc).unwrap();
         let mut r = rec("c-cx1", "codex", Some("u1"), None);
         (r.cdamux_id, r.role, r.cwd) = (Some("a-cx1".into()), "worker".into(), wt.path().into());

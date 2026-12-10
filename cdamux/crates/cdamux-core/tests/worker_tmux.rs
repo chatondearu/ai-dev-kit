@@ -199,6 +199,8 @@ fn spawn_ls_peek_and_msg_by_name() {
     assert_eq!(worker["name"], "api");
     assert_eq!(worker["run"], out.run);
     assert_eq!(worker["host"], out.host);
+    // Pinned at spawn: restore accepts no other branch.
+    assert_eq!(worker["branch"], format!("worker/{}/api", out.run));
     assert_eq!(
         worker["repo"].as_str().map(std::path::Path::new),
         Some(repo.canonicalize().unwrap()).as_deref() // macOS: /tmp -> /private/tmp

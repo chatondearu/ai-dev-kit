@@ -315,6 +315,33 @@ pub fn worker_boundary_refusal(client: &str, web: bool, unguarded: bool) -> Opti
     ))
 }
 
+/// The branch the guard of a worker in `worktree` would name as its own: the one checked
+/// out, empty when detached or unknown.
+fn own_branch(worktree: &Path) -> String {
+    current_branch(worktree).filter(|b| b != "HEAD").unwrap_or_default()
+}
+
+/// Why a worker may not be restored in `worktree`, or `None`. The renderers take the own
+/// branch from `HEAD`, which the worker can move (`git switch -c`), so `HEAD` must still be
+/// `pinned`, the branch recorded on the agent doc at spawn (ADR-019 amendment 2026-12-10).
+/// Clients that get no own-branch rules are not concerned.
+pub(crate) fn spawn_branch_refusal(client: &str, pinned: Option<&str>, worktree: &Path) -> Option<String> {
+    let client = normalize_client_name(client);
+    if !GUARDED_CLIENTS.contains(&client) && client != "cursor" {
+        return None;
+    }
+    let Some(pinned) = pinned else {
+        return Some("no spawn branch on the agent record: cannot tell which branch this worker may push; spawn a new one".into());
+    };
+    let head = own_branch(worktree);
+    (head != pinned).then(|| {
+        format!(
+            "{} is on branch {head:?}, the worker was spawned on {pinned:?}: switch it back, then restore",
+            worktree.display()
+        )
+    })
+}
+
 /// Best effort, not a boundary (the worker can rewrite these files): write the push guard
 /// and `$CDAMUX_HOME/settings/<host>.guard.json`, the arguments `status.js` runs it with on
 /// each shell command of the Cursor worker in tmux session `host` (`args`: own branch,
@@ -1690,6 +1717,8 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         slug_session(&name)
     };
     let host = unique_session_name(&session_base);
+    // Pinned now, before the worker runs: restore refuses any other branch.
+    let branch = own_branch(&spawn_path);
     let base_cmd = with_worker_permissions(&base_cmd, &client, &host, &spawn_path, req.web, unguarded, account.as_ref())
         .ok_or_else(|| WorkerError::Other("cannot write worker permission settings".into()))?;
     // After the boundary is rendered: the account never changes the boundary flags.
@@ -1707,6 +1736,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         web: req.web,
         unguarded,
         account: account.as_ref().map(|a| a.label.as_str()),
+        branch: Some(branch.as_str()),
     };
     let outcome = match spawn_tmux_session_ex(
         &host,

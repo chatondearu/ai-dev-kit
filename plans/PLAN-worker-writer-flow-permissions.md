@@ -103,26 +103,28 @@ add a rule only if it stays read-only, otherwise leave them.
 Seams: the guard's exit code for a command line in a real temp repo; the rendered
 settings and launch command; the config parser.
 
-- [ ] Guard table, with a temp system git config holding `push.autoSetupRemote=true`
+- [x] Guard table, with a temp system git config holding `push.autoSetupRemote=true`
       (`GIT_CONFIG_SYSTEM`): the explicit form allowed; `git push origin <own>`, bare
       `git push`, `git push origin`, force, default branch, other branch, `+refspec`, `--delete`
       refused
-- [ ] End to end without an agent: temp repo with a local bare remote; run each writer
+- [x] End to end without an agent: temp repo with a local bare remote; run each writer
       step (switch, apply, add, commit, push) through the guard and rendered rules,
       then for real; assert the bare remote has the commit and its default branch did
       not move
-- [ ] `gh pr create` literal form shown allowed by the guard and settings test (no
+- [x] `gh pr create` literal form shown allowed by the guard and settings test (no
       scratch GitHub repo)
-- [ ] Opt-in: listed prefix allowed, unlisted `pnpm exec x` refused, invalid entry
+- [x] Opt-in: listed prefix allowed, unlisted `pnpm exec x` refused, invalid entry
       refused at spawn, another project unaffected
-- [ ] `--unguarded`: command has `--permission-mode default`, settings have no guard
+- [x] `--unguarded`: command has `--permission-mode default`, settings have no guard
       hook; without the flag the command is byte-identical to today
+- [x] Restore: own branch stays the spawn branch; refused when `HEAD` moved or the
+      record has none
 - [ ] Live check (maintainer or orchestrator, since a worker cannot spawn one): temp
       `CDAMUX_HOME`, throwaway tmux server, scratch repo with a local bare remote; a
       fresh `cdamux worker spawn` branches, commits and pushes with no denial
 
 ## Verification
 
-- [ ] `cargo test --workspace` (cdamux)
+- [x] `cargo test --workspace` (cdamux)
 - [ ] `bash scripts/verify.sh`
 - [ ] Comment left on #534

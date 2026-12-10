@@ -125,6 +125,9 @@ pub struct SpawnExtra<'a> {
     /// Claude account label (PRD-513): stored as `account` so restore and the child
     /// workers of this agent keep it.
     pub account: Option<&'a str>,
+    /// A worker's own branch at spawn (empty when detached): stored as `branch`, the only
+    /// one restore accepts (ADR-019 amendment 2026-12-10).
+    pub branch: Option<&'a str>,
 }
 
 /// Primary pane runs `primary_command`; optional split adds a second pane with a shell.
@@ -375,6 +378,10 @@ fn write_agent_state(
                 .as_object_mut()
                 .map(|m| m.insert(key.into(), serde_json::Value::String(v.into())));
         }
+    }
+    // Kept even when empty: absent means "spawned before the pin", which restore refuses.
+    if let Some(b) = extra.branch {
+        value.as_object_mut().map(|m| m.insert("branch".into(), serde_json::Value::String(b.into())));
     }
     for (key, on) in [("web", extra.web), ("unguarded", extra.unguarded)] {
         if on {

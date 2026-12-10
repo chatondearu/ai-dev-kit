@@ -62,6 +62,7 @@ Index: [[decisions/index|All ADRs]]
 
 | PRD | Status |
 | --- | ------ |
+| [[../prd/PRD-worker-writer-flow-unattended|PRD worker writer flow]] workers run the writer flow unattended (plans: [[../plans/PLAN-worker-writer-flow-permissions|permissions]], [[../plans/PLAN-worker-wip-handoff-cdamux|wip handoff]], [[../plans/PLAN-orch-wip-rules-skill|orchestrator skill]]) | approved |
 | [[../prd/PRD-513-cdamux-agent-accounts|PRD-513-cdamux-agent-accounts]] | approved |
 | [[../prd/PRD-482-cdamux-live-board|PRD-482]] live Board projection (plan: [[../plans/PLAN-482-cdamux-live-board|PLAN-482]]) | approved |
 | [[../prd/PRD-459-orch-run-liveness|PRD-459]] orch run liveness: replaceable push guard, lab verify blocks, silent graph-fix watchdog, lock retry after release, parent heartbeat (plans: [[../plans/PLAN-460-guard-mode-0444|PLAN-460]], [[../plans/PLAN-461-lab-verify-blocked|PLAN-461]], [[../plans/PLAN-462-lock-retry-after-release|PLAN-462]], [[../plans/PLAN-463-silent-graph-fix-watchdog|PLAN-463]], [[../plans/PLAN-464-orch-parent-heartbeat|PLAN-464]], [[../plans/PLAN-471-merge-lock-board-reconcile|PLAN-471]]) | approved |

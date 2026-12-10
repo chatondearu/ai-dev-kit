@@ -2,8 +2,8 @@
 title: "fix(cdamux): workers run read-only commands unattended (allowlist audit)"
 status: ready
 priority: P1
-updated: 2026-12-10
-blocked_by: [534]
+updated: 2026-12-11
+blocked_by: [534, worker-flow-parity]
 ---
 
 ## Goal
@@ -20,6 +20,11 @@ Lands **after PR #542** (card 534, another session), which deletes both
 `worker-push-guard.mjs` copies: write the rules in
 `cdamux/crates/cda-hook/src/push_guard.rs`. If #542 is closed unmerged, drop the blocker
 and change both JS copies instead.
+
+**Round 2 (2026-12-11):** also lands after [[worker-flow-parity]] (same guard, templates and
+prompts). That card delivers `Bash(gh run view *)` (drop it from this plan) and, by
+maintainer decision, replaces K6: `--body-file` is also accepted under `/tmp` and
+`$CDAMUX_HOME`. Pipes and compound reads stay here.
 
 **Comment required:** before coding, post on #534 that this card edits `push_guard.rs` and
 its fixtures. The worker allowlist has no `gh issue comment` rule, so the orchestrator or

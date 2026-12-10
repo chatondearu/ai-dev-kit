@@ -1,0 +1,23 @@
+---
+title: "fix(orch): verifier accepts known conditional skips, maintainer waivers and a missing browser"
+status: ready
+priority: P1
+updated: 2026-12-11
+blocked_by: [worker-flow-parity, orch-foam-card-brief]
+---
+
+## Goal
+
+The verifier stops failing on a conditional skip the repo already uses or on a missing
+browser, and the maintainer can waive the rest with a file.
+
+Plan: [[../../plans/PLAN-verifier-waivers-skip-design|PLAN]] · PRD: [[../../prd/PRD-worker-flow-round-2|PRD]]
+
+## Acceptance
+
+- [ ] The `.skip(` rule applies to test files only
+- [ ] `test.skip(<cond>, '<reason>')` with a condition already on the default branch passes,
+      citing the line; a hard skip or new condition fails without a waiver file
+- [ ] A waiver file under `$CDAMUX_HOME/waivers/` is read and quoted in the verdict
+- [ ] No browser: no FAIL, and the PR body says the design loop did not run
+- [ ] `bash scripts/verify.sh` green

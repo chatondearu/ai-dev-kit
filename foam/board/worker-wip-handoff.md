@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): spawn --from-wip, kill --force on blocked, msg escalated"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-10
 ---

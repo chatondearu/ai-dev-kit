@@ -62,6 +62,7 @@ Index: [[decisions/index|All ADRs]]
 
 | PRD | Status |
 | --- | ------ |
+| [[../prd/PRD-533-node-free-kit-hooks|PRD-533]] node-free kit hooks: `cda-hook` replaces every JS hook and guard (plans: [[../plans/PLAN-534-cda-hook-worker-guards|PLAN-534]], [[../plans/PLAN-535-cda-hook-cdamux-hooks|PLAN-535]], [[../plans/PLAN-536-cda-hook-kiss-hooks|PLAN-536]]) | approved |
 | [[../prd/PRD-530-toolchain-policy-and-worktree-trust|PRD-530]] toolchain policy (ADR-013 amendment) + worktree trust + restore of never-started sessions (plan: [[../plans/PLAN-531-worktree-trust-preflight|PLAN-531]]; #530, #532 fast lane) | approved |
 | [[../prd/PRD-worker-writer-flow-unattended|PRD worker writer flow]] workers run the writer flow unattended (plans: [[../plans/PLAN-worker-writer-flow-permissions|permissions]], [[../plans/PLAN-worker-wip-handoff-cdamux|wip handoff]], [[../plans/PLAN-orch-wip-rules-skill|orchestrator skill]]) | approved |
 | [[../prd/PRD-513-cdamux-agent-accounts|PRD-513-cdamux-agent-accounts]] | approved |

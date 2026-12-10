@@ -88,7 +88,8 @@ what a worker does when a tool is missing. Owner GO 2026-12-10
    `nix profile`, consistent with ADR-019 denies).
 5. **The kit's own dependencies** (hooks, guards, `jq`, `cdamux`, …) come from
    the kit Nix package, never from the project toolchain. A project without
-   `node` must still run kit hooks (node-free hooks: separate epic).
+   `node` must still run kit hooks (node-free hooks: epic
+   [#533](https://github.com/chatondearu/ai-dev-kit/issues/533)).
 6. **Worktree trust** (mise, direnv, Claude folder trust) is granted only to
    owner project roots and the kit's worktree roots under them, never wider; a
    worktree inherits trust from its source repo, it does not mint new trust
@@ -97,7 +98,7 @@ what a worker does when a tool is missing. Owner GO 2026-12-10
 **Consequences.** `rules/nix-develop-shell.md`, skill `nix-develop-shell` and
 `cdamux/prompts/worker-preamble.md` carry rules 1–4 (#530). orch.sh /
 `cdamux worker spawn` preflight and the opt-in `cda.aitools` trust config carry
-rule 6 (#531). Rule 5 is implemented by the node-free hooks epic. Rules 1–2
+rule 6 (#531). Rule 5 is implemented by epic #533 (`cda-hook`). Rules 1–2
 refine Decision §3; nothing above is superseded.
 
 ## References

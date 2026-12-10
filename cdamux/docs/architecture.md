@@ -652,7 +652,10 @@ Operator curl examples: [tailnet-api.md](tailnet-api.md).
   `[A-Za-z0-9._-]`, or no template → the plain agent command (fresh conversation; a fresh
   claude gets a new `--session-id`, recorded). Shell entries reopen a shell. A resumed
   record keeps its id and `created_ts`. Live sessions are skipped; a missing cwd is an
-  error and the record is kept. `--all` restores parents before children and skips
+  error and the record is kept. A Claude, Codex, Grok or Cursor worker's spawn branch is
+  pinned on its agent doc (`branch`): restore and `restart` refuse it when the record has
+  none (spawn a new worker) or when `HEAD` is on another branch (switch it back, then
+  restore). `--all` restores parents before children and skips
   records whose agent reported `done` (`skipped (agent done; …)`; restore it by name to
   revive it). `--last-orch` prunes unrestorable agent stubs (not `runs/`) then restores a
   live `scope=global` orch if one is up, else the newest recorded global orch and its

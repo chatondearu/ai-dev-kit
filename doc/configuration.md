@@ -220,8 +220,14 @@ opted-in Cursor worker keeps a best-effort hook guard, not a boundary (amendment
 guard hook and runs `--permission-mode default`: allow and deny rules stay, and an unlisted
 command prompts in the pane. "Yes, don't ask again" there writes a settings file that the
 repo's other workers read too. Only the per-spawn flag does this; `[agents.claude]
-unguarded = true` is ignored, and `cdamux restore` keeps the flag. Reads and reports typed
-as literal
+unguarded = true` is ignored, and `cdamux restore` keeps the flag.
+
+The spawn branch of a `cdamux worker spawn` worker (Claude, Codex, Grok, Cursor) is pinned
+on its agent doc. `cdamux restore` and `restart` refuse the worker when the record has no
+branch, which includes every worker spawned before the pin (spawn a new one), or when
+`HEAD` is on another branch (switch it back, then restore).
+
+Reads and reports typed as literal
 words (no `$`, redirect or substitution; `;` `&&` `||` `|` allowed) — `grep`, `rg`, `cat`,
 `head`, `tail`, `wc`, `ls`, `find`, `jq`, `sed -n Np`, read/stage `git` subcommands, `gh pr
 create|view|checks|diff|list`, `cdamux msg` — are judged by their command, not by words

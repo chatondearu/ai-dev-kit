@@ -232,6 +232,12 @@ fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<St
     if let Some(why) = crate::worker::spawn_branch_refusal(client, pinned, &rec.cwd) {
         return Err(RestoreError::Boundary(why));
     }
+    // `with_worker_permissions` only says no: name the bad opt-in entry, as spawn does.
+    if client == "claude" {
+        if let Ok(cfg) = crate::load_config() {
+            crate::worker_optin::project_allow(&cfg.worker, &rec.cwd).map_err(RestoreError::Boundary)?;
+        }
+    }
     crate::worker::with_worker_permissions(&cmd, &rec.agent, &rec.name, &rec.cwd, web, unguarded, account.as_ref())
         .map(with_account)
         .ok_or(RestoreError::Settings)
@@ -856,9 +862,23 @@ mod tests {
         };
         let same = restore("a-br0", Some("worker/r1/x"));
         let unpinned = restore("a-br1", None);
+        // An invalid opt-in entry of this project is named in the refusal.
+        let config = home.path().join("config.toml");
+        let toml = format!("schema_version = 1\n[worker.projects.\"{}\"]\nallow = [\"pnpm exec\"]\n", wt.path().display());
+        std::fs::write(&config, toml).unwrap();
+        let previous = std::env::var_os("CDAMUX_CONFIG");
+        std::env::set_var("CDAMUX_CONFIG", &config);
+        let bad_entry = restore("a-br3", Some("worker/r1/x"));
+        match previous {
+            Some(v) => std::env::set_var("CDAMUX_CONFIG", v),
+            None => std::env::remove_var("CDAMUX_CONFIG"),
+        }
         git(&["switch", "-q", "-c", "release/1.0"]);
         let moved = restore("a-br2", Some("worker/r1/x"));
         std::env::remove_var("CDAMUX_HOME");
+
+        let err = bad_entry.0.unwrap_err();
+        assert!(err.contains("\"pnpm exec\"") && bad_entry.1.is_empty(), "{err}");
 
         // The guard's argv: own branch, default branch.
         assert!(same.0.is_ok() && same.1.contains("'worker/r1/x' 'main'"), "{same:?}");

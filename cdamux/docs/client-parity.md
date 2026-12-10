@@ -65,7 +65,7 @@ Gaps: card `inbox-handover-non-claude`.
 | `[worker.projects."<path>"] allow` (command prefix opt-in, `worker_optin.rs`) | yes: two allow rules per prefix + `--allow=` to the guard | no | no | no | no |
 | `--account <label>` / `[agents.claude.accounts]` (`account.rs`, PRD-513) | yes `env CLAUDE_CONFIG_DIR=<dir>` in front of the launch command, after the boundary is rendered; recorded as `account` on the agent doc, kept by restore | refused | refused | yes links the account home's `auth.json` into the worker's own `CODEX_HOME` (`[agents.codex.accounts]`); no file login: refused | refused |
 | `--tier` / `--model` (`tiers.rs` :46) | yes `--model` (+ effort) | yes `--model` | yes `-m` (rows unverified) | yes `-m` (rows unverified) | yes effort only (unverified) |
-| Restore keeps the boundary (`restore.rs` `guarded`) | yes | same refusal rule (opted in: `--trust` + guard file) | same refusal rule | yes (re-renders `CODEX_HOME`, `codex resume {id}`) | same refusal rule |
+| Restore keeps the boundary (`restore.rs` `guarded`); spawn branch pinned on the agent doc (`branch`): refused when the record has none (spawn a new worker) or `HEAD` is on another branch (switch it back). Also applies to `grok` | yes, pinned | same refusal rule (opted in: `--trust` + guard file), pinned | same refusal rule | yes (re-renders `CODEX_HOME`, `codex resume {id}`), pinned | same refusal rule |
 
 ### `grok` (Grok Build) — cdamux OS sandbox (ADR-019 amendment 2026-12-08 (c))
 

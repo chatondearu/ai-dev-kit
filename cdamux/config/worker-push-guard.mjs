@@ -73,7 +73,8 @@ const PUSH_CONFIG = '^(push\\.|remote\\.pushdefault$|remote\\..*\\.(push|mirror)
 // Matched against `key\nvalue` (`git config -z`), so a value cannot pose as part of a key.
 const MODELED = [
   /^push\.default\n(simple|current|upstream)$/i,
-  /^push\.autosetupremote\n(true|false)$/i,
+  // Any git boolean, including the valueless form (no `\n` under `-z`).
+  /^push\.autosetupremote(\n(true|false|yes|no|on|off|1|0))?$/i,
   /^credential\.helper\n(osxkeychain|manager|manager-core|libsecret|wincred|cache|store)$/i,
   // `gh auth setup-git`, URL-scoped: the empty reset line, or gh by absolute path with no
   // shell metacharacter (git runs the value through a shell).

@@ -788,6 +788,16 @@ done
 git -C "$R" config push.default simple && git -C "$R" config credential.helper osxkeychain
 rc=0; GUARD_CWD="$R" guard "${P_ALL[2]}" || rc=$?; assert_eq "$rc" "0" "push.default=simple and a stock credential helper are modeled"
 git -C "$R" config --unset push.default && git -C "$R" config --unset credential.helper
+# autoSetupRemote cannot redirect an explicit destination: every git boolean spelling passes.
+for v in true false yes no on off 1 0; do
+  git -C "$R" config push.autoSetupRemote "$v"
+  rc=0; GUARD_CWD="$R" guard "${P_ALL[0]}" || rc=$?; assert_eq "$rc" "0" "push.autoSetupRemote=$v is modeled"
+done
+git -C "$R" config --unset push.autoSetupRemote
+cp "$R/.git/config" "$R/config.bak"
+printf '[push]\n\tautoSetupRemote\n' >>"$R/.git/config"
+rc=0; GUARD_CWD="$R" guard "${P_ALL[0]}" || rc=$?; assert_eq "$rc" "0" "valueless push.autoSetupRemote is modeled"
+mv "$R/config.bak" "$R/.git/config"
 # More than the old 1 MB exec buffer of config output: read in full, the refmap is found.
 cp "$R/.git/config" "$R/config.bak"
 { printf '[push]\n\tdefault = simple\n%.0s' $(seq 60000)

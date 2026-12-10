@@ -974,7 +974,7 @@ A default Claude worker could not finish the flow its preamble asks for
   HEAD:refs/heads/<own>` is accepted. The colon-less `origin <own>` and bare pushes stay
   refused, since local git state picks where they land; the refusal prints the accepted
   form.
-- **`push.autoSetupRemote`** (`true` / `false`) is modeled, so it no longer blocks the
+- **`push.autoSetupRemote`** (any git boolean, or valueless) is modeled, so it no longer blocks the
   explicit form: it only changes a push that names no refspec, and those stay refused.
 - **gh credential helper** (maintainer decision 2026-12-10). A URL-scoped
   `credential.<url>.helper` passes when its value is empty (the reset line) or exactly

@@ -1,6 +1,6 @@
 # ADR-013 — Mise alongside Nix for daily Node/Rust toolchain
 
-- **Status**: accepted
+- **Status**: accepted (amended 2026-12-10)
 - **Date**: 2026-11-13
 - **Tags**: #architecture #tooling
 - **GitHub**: [#287](https://github.com/chatondearu/ai-dev-kit/issues/287)
@@ -62,6 +62,43 @@ Explore research:
 - **Constraint**: Do not rewrite `aitools/` modules or `install.sh` skill
   delivery in Mise. Implementation of `mise.toml` / `mise run verify` is
   follow-up work under map #284 fog, not implied shipped by this ADR.
+
+## Amendment 2026-12-10 — toolchain per repo kind, ask on missing tool
+
+**Context.** On 2026-12-10 `orch.sh` for a neomind issue refused to start
+`claude` because `node` was absent from the global orchestrator PATH (no
+mise/direnv there), and `.orch/worktrees/` / cdamux worktrees hit "mise.toml not
+trusted", Claude folder-trust prompts and blocked `.envrc`. The ladder above
+("host first, `nix develop` last") did not say which manager a repo uses, nor
+what a worker does when a tool is missing. Owner GO 2026-12-10
+([#530](https://github.com/chatondearu/ai-dev-kit/issues/530)).
+
+**Decision.**
+
+1. **Repo has `mise.toml`** → its toolchain runs via Mise: activated Mise, or
+   **one** outer `mise exec -- …` / `mise run …`. App repos (neomind,
+   fluffmind, bajo*, …) are in this group.
+2. **No `mise.toml`, and the repo is a NixOS / dotfiles / micro-tool / script
+   repo** → `nix shell` / `nix develop` (still once per batch, ladder above).
+3. **App repo without `mise.toml`** → the agent proposes creating one; the owner
+   approves before it is committed.
+4. **Tool missing in a project** → the worker sends `ask` with the exact
+   `mise.toml` line to add; it adds that line in its PR only after owner
+   approval. **Never install silently** (no global install, no ad-hoc
+   `nix profile`, consistent with ADR-019 denies).
+5. **The kit's own dependencies** (hooks, guards, `jq`, `cdamux`, …) come from
+   the kit Nix package, never from the project toolchain. A project without
+   `node` must still run kit hooks (node-free hooks: separate epic).
+6. **Worktree trust** (mise, direnv, Claude folder trust) is granted only to
+   owner project roots and the kit's worktree roots under them, never wider; a
+   worktree inherits trust from its source repo, it does not mint new trust
+   ([#531](https://github.com/chatondearu/ai-dev-kit/issues/531)).
+
+**Consequences.** `rules/nix-develop-shell.md`, skill `nix-develop-shell` and
+`cdamux/prompts/worker-preamble.md` carry rules 1–4 (#530). orch.sh /
+`cdamux worker spawn` preflight and the opt-in `cda.aitools` trust config carry
+rule 6 (#531). Rule 5 is implemented by the node-free hooks epic. Rules 1–2
+refine Decision §3; nothing above is superseded.
 
 ## References
 

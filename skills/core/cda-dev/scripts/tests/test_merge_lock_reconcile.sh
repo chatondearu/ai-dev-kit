@@ -167,6 +167,9 @@ trap '
 ' DEBUG
 EOF
 export BASH_ENV="$TMP/force-fail.bash"
+# Under orch the env exports orch_* functions (BASH_FUNC_*): an inherited
+# orch_board_reconcile would fire the trap before meta.sh redefines it.
+unset -f orch_board_reconcile
 : >"$LOG"
 set +e
 out="$(cd /tmp && env -u POSIXLY_CORRECT \

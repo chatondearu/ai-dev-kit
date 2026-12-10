@@ -125,12 +125,12 @@ Do not invent product decisions. Do not merge yourself. Do not start another chi
   `-f` / `+ref` are denied, ADR-019); or, if `gh pr view` reports `CONFLICTING` /
   `DIRTY`, merge the updated base (`git merge --no-edit origin/{{DEFAULT_BRANCH}}`),
   resolve, and push normally.
-- The push guard (ADR-019) accepts only your own branch, typed alone with no `&&`, pipe,
+- The push guard (ADR-019) accepts exactly one push form, typed alone with no `&&`, pipe,
   redirect or quotes: `git push [-u] [--force-with-lease[=refs/heads/<branch>[:<40-hex
-  sha>]]] origin HEAD:refs/heads/<branch>`, or the same ending in `origin <branch>`
-  (`<branch>` = the branch you were spawned on; a branch you create cannot be pushed).
-  A bare `git push` and any other text that mentions a push (even inside a message) are
-  refused: write such commit messages to a file and use `git commit -F <file>`.
+  sha>]]] origin HEAD:refs/heads/<branch>` (`<branch>` = the branch you were spawned on; a
+  branch you create cannot be pushed). `git push`, `git push origin <branch>` and any other
+  text that mentions a push (even inside a message) are refused: write such commit messages
+  to a file and use `git commit -F <file>`.
 - Open the PR as one literal line from the worktree: `gh pr create --title "<title>"
   --body-file <file>` (a body file inside the worktree; no `$(…)`, heredoc or `-R`). To
   update its body, run `gh pr edit --body-file <file>` with no PR number (it edits this

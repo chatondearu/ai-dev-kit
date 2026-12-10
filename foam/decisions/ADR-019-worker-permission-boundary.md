@@ -969,13 +969,13 @@ A Claude worker can run on another login: `CLAUDE_CONFIG_DIR=<dir>` of an accoun
 A default Claude worker could not finish the flow its preamble asks for
 ([[../../prd/PRD-worker-writer-flow-unattended|PRD]], maintainer decisions 2026-12-10).
 
-- **Own branch by name.** `origin <own>` is accepted next to `origin HEAD:refs/heads/<own>`
-  (amends 2026-11-24, which required the explicit destination). The short form names no
-  destination, so it also needs: `refs/heads/<own>` exists, no tag of that name, and not
-  (`push.default=upstream` with `branch.<own>.merge` other than `refs/heads/<own>`), which
-  would send it to that branch. All other state refusals apply to both forms.
-- **`push.autoSetupRemote`** (`true` / `false`) is modeled: it only changes a push that
-  names no refspec, and those stay refused.
+- **Explicit destination kept** (maintainer decision 2026-12-10, replaces the PRD's 1a
+  wording). 2026-11-24 stands: only `git push [-u] [--force-with-lease…] origin
+  HEAD:refs/heads/<own>` is accepted. The colon-less `origin <own>` and bare pushes stay
+  refused, since local git state picks where they land; the refusal prints the accepted
+  form.
+- **`push.autoSetupRemote`** (`true` / `false`) is modeled, so it no longer blocks the
+  explicit form: it only changes a push that names no refspec, and those stay refused.
 - **gh credential helper** (maintainer decision 2026-12-10). A URL-scoped
   `credential.<url>.helper` passes when its value is empty (the reset line) or exactly
   `!<absolute path ending in /gh or /.gh-wrapped> auth git-credential`, as written by

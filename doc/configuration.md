@@ -185,11 +185,10 @@ Every Claude Code worker (orch.sh roles and `cdamux worker spawn`) runs
 guard hook in
 [`templates/worker-settings.json`](../skills/core/cda-dev/templates/worker-settings.json)
 (same file as `cdamux/config/worker-settings.json`): push only as `git push [-u]
-[--force-with-lease[=refs/heads/<own>[:<sha>]]] origin HEAD:refs/heads/<own>` or `… origin
-<own>` (one plain line, no push-redirecting git config; `push.autoSetupRemote` and the
-URL-scoped helper of `gh auth setup-git` are fine; the short form is refused when
-`push.default=upstream` tracks another branch, or a tag has the branch's name), no merge, no plain force push, no push to the default branch, no `sudo`, no
-global install. A worker may create local branches (`git switch -c`, `git checkout -b`) and
+[--force-with-lease[=refs/heads/<own>[:<sha>]]] origin HEAD:refs/heads/<own>` (one plain
+line, no push-redirecting git config; `push.autoSetupRemote` and the URL-scoped helper of
+`gh auth setup-git` are fine), no merge, no plain force push, no push to the default
+branch, no `sudo`, no global install. A worker may create local branches (`git switch -c`, `git checkout -b`) and
 apply patches (`git apply <file>`, one plain line from its worktree, never
 `--unsafe-paths`). Repo tooling runs as plain lines: cargo,
 make, just, `npm|pnpm run`, `node <file>`, worktree scripts (`bash|sh|source|.|./|scripts/`),

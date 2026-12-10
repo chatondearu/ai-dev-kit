@@ -1208,7 +1208,8 @@ mod tests {
         assert_eq!(never, Plan::Relaunch("/opt/bin/claude --model opus".into()));
         assert_eq!(resumed, Plan::Resume("/opt/bin/claude --model opus --resume u-new".into()));
         assert_eq!(cursor, Plan::Resume("cursor-agent --resume=c9".into()));
-        assert_eq!(worker_cmd, format!("claude --session-id n1 \"$(cat {})\"", first.display()));
+        let quoted = crate::worker::shell_single_quote(&first.to_string_lossy());
+        assert_eq!(worker_cmd, format!("claude --session-id n1 \"$(cat {quoted})\""));
         assert_eq!(plain, "claude");
     }
 

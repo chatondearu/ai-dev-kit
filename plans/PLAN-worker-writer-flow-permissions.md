@@ -124,8 +124,8 @@ settings and launch command; the config parser.
       fresh `cdamux worker spawn` branches, commits and pushes with no denial
 
   Live run 2026-12-10 by a fresh default Claude worker on the real repo (not the temp
-  setup above): **not passed**, the item stays open. Commit, push and PR outcomes come
-  after this file is committed: see the PR.
+  setup above): **not passed** (PR #544 opened, but with three denials), the item stays
+  open.
 
   | Command | Outcome |
   | ------- | ------- |
@@ -135,6 +135,11 @@ settings and launch command; the config parser.
   | `git status --short --branch` | allowed (HEAD still on the test branch) |
   | `git diff --output=accept.patch plans/PLAN-worker-writer-flow-permissions.md` | denied by the push guard: "git --output and git format-patch write files anywhere (ADR-019)" |
   | `git apply <patch>` | not run: no patch file |
+  | `git add plans/PLAN-worker-writer-flow-permissions.md` | allowed |
+  | `git commit -F accept-msg.txt` | allowed (on the test branch) |
+  | `git push -u origin HEAD:refs/heads/worker/r-w83ja/accept-wf` | allowed (from the test branch) |
+  | `gh pr create --base main --title … --body-file accept-pr.md` | allowed, but gh failed: "you must first push the current branch to a remote, or use the --head flag" (local branch name differs, since `git switch -` was denied) |
+  | `gh pr create --base main --head worker/r-w83ja/accept-wf --title … --body-file accept-pr.md` | allowed: PR #544 |
 
 ## Verification
 

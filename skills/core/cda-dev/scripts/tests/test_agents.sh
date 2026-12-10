@@ -355,14 +355,18 @@ assert_eq "$rc" "1" "unsafe worktree path refused"
 # Push guard (PreToolUse hook): strict whitelist, push detection by text. Text that mentions a
 # push runs only as one plain `git push` line to the own branch.
 guard() { jq -Rn --arg c "$1" --arg d "${GUARD_CWD:-/}" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' \
-  | GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
-    node "$(dirname "$ORCH_SETTINGS_TEMPLATE")/worker-push-guard.mjs" "${GUARD_OWN:-feat/a}" main "${GUARD_WT:-}" "${GUARD_KIT:-}" 2>/dev/null; }
+  | GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM="${GUARD_SYSCONFIG:-/dev/null}" \
+    node "$(dirname "$ORCH_SETTINGS_TEMPLATE")/worker-push-guard.mjs" "${GUARD_OWN:-feat/a}" main "${GUARD_WT:-}" "${GUARD_KIT:-}" \
+    ${GUARD_ALLOW:+"--allow=$GUARD_ALLOW"} 2>/dev/null; }
 SHA=0123456789abcdef0123456789abcdef01234567
 R="$(mktemp -d)"
 git -C "$R" init -q -b main && git -C "$R" commit -q --allow-empty -m init && git -C "$R" switch -q -c feat/a
 touch "$R/b.md" "$R/c.md" # body files of the worktree for gh writes
-# The one accepted push: explicit refs/heads destination, from inside the worktree.
+# Accepted pushes: the own branch, as an explicit refs/heads destination or by name, from
+# inside the worktree.
 for c in 'git push origin HEAD:refs/heads/feat/a' '  git push  origin HEAD:refs/heads/feat/a ' \
+  'git push origin feat/a' 'git push -u origin feat/a' 'git push --set-upstream origin feat/a' \
+  'git push --force-with-lease origin feat/a' 'git push --force-with-lease=refs/heads/feat/a origin feat/a' \
   'git push -u origin HEAD:refs/heads/feat/a' 'git push --set-upstream origin HEAD:refs/heads/feat/a' \
   'git push --force-with-lease origin HEAD:refs/heads/feat/a' \
   'git push --force-with-lease=refs/heads/feat/a origin HEAD:refs/heads/feat/a' \
@@ -379,11 +383,10 @@ for c in 'git push origin HEAD:refs/heads/feat/a' 'git push -u origin HEAD:refs/
   rc=0; guard "$c" || rc=$?; assert_eq "$rc" "2" "guard refuses a push outside a git worktree: $c"
 done
 HEREDOC_COMMIT="$(printf 'git commit -m "$(cat <<%sEOF%s\nfix: avoid git push -f origin main\nEOF\n)"' "'" "'")"
-# Every bypass from the #436 reviews, plus forms outside the whitelist (colon-less and bare
-# destinations included: local git state picks where they land).
+# Every bypass from the #436 reviews, plus forms outside the whitelist (bare pushes
+# included: local git state picks where they land).
 for c in \
-  'git push' 'git push origin' 'git push origin feat/a' 'git push -u origin feat/a' \
-  'git push --set-upstream origin feat/a' 'git push --force-with-lease origin feat/a' \
+  'git push' 'git push origin' 'git push -u origin' 'git push origin HEAD' \
   "git push --force-with-lease=feat/a:$SHA origin HEAD:refs/heads/feat/a" \
   'git push --force-with-lease=feat/a origin HEAD:refs/heads/feat/a' 'git push origin HEAD:refs/heads/feat/a:x' \
   'git push origin HEAD:refs/heads/feat/a HEAD:refs/heads/main' 'git push upstream HEAD:refs/heads/feat/a' \
@@ -394,7 +397,7 @@ for c in \
   'git push --force origin feat/a' 'git push -f origin feat/a' 'git push --force-with-lease --force origin feat/a' \
   'git push --force-with-lease origin main' 'git push --force-with-lease=main origin feat/a' \
   "git push --force-with-lease=main:$SHA origin feat/a" 'git push --force-with-lease=feat/a:0123abc origin feat/a' \
-  'git push --force-with-lease=refs/heads/feat/a origin feat/a' 'git push --force-with-lease= origin feat/a' \
+  'git push --force-with-lease= origin feat/a' \
   'git push --force-with-lease origin other' 'git push --force-if-includes origin feat/a' \
   'git push --force-with-lease --tags origin feat/a' 'git push --force-with-lease --all origin' \
   'git push -u -u origin feat/a' 'git push origin feat/a 2>&1' 'git push origin feat/a && echo ok' \
@@ -807,5 +810,88 @@ for o in heads/main refs/heads/x tags/v1 remotes/origin/x +x -x; do
   assert_eq "$rc" "2" "guard refuses own branch $o"
 done
 rm -rf "$R"
+
+# ADR-019 amendment 2026-12-10: the writer flow of a default worker, end to end without an
+# agent, on a host whose system config sets push.autoSetupRemote. Each step passes the text
+# rules and the guard, then runs for real against a local bare remote.
+E="$(mktemp -d)"
+printf '[push]\n\tautoSetupRemote = true\n' >"$E/system.cfg"
+export GIT_CONFIG_SYSTEM="$E/system.cfg" GIT_CONFIG_GLOBAL=/dev/null
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+git init -q --bare -b main "$E/remote.git"
+git clone -q "$E/remote.git" "$E/main" 2>/dev/null
+git -C "$E/main" commit -q --allow-empty -m init && git -C "$E/main" push -q origin HEAD:refs/heads/main
+git -C "$E/main" worktree add -q -b feat/a "$E/wt" origin/main 2>/dev/null
+printf -- '--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1 @@\n+hello\n' >"$E/wt/x.patch"
+r="$(orch_render_settings feat/a main "$E/wt" /g/guard.mjs <"$ORCH_SETTINGS_TEMPLATE")"
+# matches <allow|deny> <command>: Claude Code `*` ≈ shell glob.
+matches() { local p; while IFS= read -r p; do [[ "$2" == $p ]] && return 0; done \
+  < <(jq -r --arg k "$1" '.permissions[$k][] | select(startswith("Bash(")) | .[5:-1]' <<<"$r"); return 1; }
+permitted() { matches allow "$1" && ! matches deny "$1" \
+  && GUARD_SYSCONFIG="$E/system.cfg" GUARD_CWD="$E/wt" GUARD_WT="$E/wt" guard "$1"; }
+before="$(git -C "$E/remote.git" rev-parse main)"
+for c in 'git switch -c scratch' 'git checkout -b scratch2' 'git apply x.patch' 'git add new.txt' \
+  'git commit -q -m feat' 'git push -u origin HEAD:refs/heads/feat/a' 'git push -u origin feat/a'; do
+  # The two new local branches are only created: the commit goes on the spawn branch.
+  if [ "$c" = 'git apply x.patch' ]; then git -C "$E/wt" switch -q feat/a; fi
+  rc=0; permitted "$c" || rc=$?; assert_eq "$rc" "0" "writer flow permitted: $c"
+  rc=0; (cd "$E/wt" && $c >/dev/null 2>&1) || rc=$?; assert_eq "$rc" "0" "writer flow runs: $c"
+done
+assert_eq "$(git -C "$E/remote.git" rev-parse feat/a)" "$(git -C "$E/wt" rev-parse HEAD)" "the bare remote has the commit"
+assert_eq "$(git -C "$E/remote.git" rev-parse main)" "$before" "the default branch did not move"
+for c in 'gh pr create --title feat --body-file x.patch' 'gh pr edit --body-file x.patch' 'gh issue list --state open'; do
+  rc=0; permitted "$c" || rc=$?; assert_eq "$rc" "0" "permitted: $c"
+done
+for c in 'git push' 'git push origin' 'git push origin main' 'git push origin scratch' \
+  'git push -u origin HEAD:refs/heads/main' 'git push -u origin HEAD:refs/heads/scratch' \
+  'git push --force origin feat/a' 'git push -f origin feat/a' 'git push origin +feat/a' \
+  'git push origin --delete feat/a' 'git push -u origin main'; do
+  rc=0; GUARD_SYSCONFIG="$E/system.cfg" GUARD_CWD="$E/wt" guard "$c" || rc=$?
+  assert_eq "$rc" "2" "still refused with autoSetupRemote: $c"
+done
+# git apply: a plain line, inside the worktree's own repo, never --unsafe-paths.
+for c in 'git apply --unsafe-paths x.patch' 'git apply --unsaf x.patch' "git apply --un''safe-paths x.patch" \
+  'cd /tmp && git apply x.patch' 'git apply x.patch; ls' \
+  'git apply --un?afe-paths x.patch' 'git apply ?-unsafe-paths x.patch' 'git apply [-]-unsafe-paths x.patch'; do
+  rc=0; GUARD_CWD="$E/wt" GUARD_WT="$E/wt" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks: $c"
+done
+# A literal line that only talks about it is judged by its argv.
+rc=0; GUARD_CWD="$E/wt" GUARD_WT="$E/wt" guard 'git commit -m "feat: allow patches (git apply)"' || rc=$?
+assert_eq "$rc" "0" "commit message naming git apply"
+rc=0; GUARD_CWD="$E" GUARD_WT="$E/wt" guard 'git apply x.patch' || rc=$?
+assert_eq "$rc" "2" "git apply outside the worktree"
+rc=0; matches deny 'git apply --unsafe-paths x.patch' || rc=$?; assert_eq "$rc" "0" "text rules deny --unsafe-paths"
+# The short form follows branch.<own>.merge under push.default=upstream: refused when that
+# is another branch (here the default one), allowed when it is the own branch.
+git -C "$E/wt" config push.default upstream
+git -C "$E/wt" config branch.feat/a.merge refs/heads/main
+rc=0; GUARD_SYSCONFIG="$E/system.cfg" GUARD_CWD="$E/wt" guard 'git push -u origin feat/a' || rc=$?
+assert_eq "$rc" "2" "short form with upstream = default branch"
+rc=0; GUARD_SYSCONFIG="$E/system.cfg" GUARD_CWD="$E/wt" guard 'git push -u origin HEAD:refs/heads/feat/a' || rc=$?
+assert_eq "$rc" "0" "explicit destination ignores the upstream"
+git -C "$E/wt" config branch.feat/a.merge refs/heads/feat/a
+rc=0; GUARD_SYSCONFIG="$E/system.cfg" GUARD_CWD="$E/wt" guard 'git push origin feat/a' || rc=$?
+assert_eq "$rc" "0" "short form with upstream = own branch"
+git -C "$E/wt" config --unset push.default
+git -C "$E/wt" tag feat/a
+rc=0; GUARD_SYSCONFIG="$E/system.cfg" GUARD_CWD="$E/wt" guard 'git push origin feat/a' || rc=$?
+assert_eq "$rc" "2" "short form with a tag of the same name"
+git -C "$E/wt" tag -d feat/a >/dev/null
+rc=0; GUARD_OWN=feat/none GUARD_CWD="$E/wt" guard 'git push origin feat/none' || rc=$?
+assert_eq "$rc" "2" "short form without that local branch"
+# Opted-in prefixes (cdamux [worker.projects]): that prefix only, as one plain line.
+rc=0; GUARD_CWD="$E/wt" GUARD_WT="$E/wt" guard 'pnpm exec dotenvx run -- vitest' || rc=$?
+assert_eq "$rc" "2" "pnpm exec refused without the opt-in"
+for c in 'pnpm exec dotenvx' 'pnpm exec dotenvx run -- vitest' 'pnpm  exec  dotenvx get X'; do
+  rc=0; GUARD_ALLOW='pnpm exec dotenvx' GUARD_CWD="$E/wt" GUARD_WT="$E/wt" guard "$c" || rc=$?
+  assert_eq "$rc" "0" "opted in: $c"
+done
+for c in 'pnpm exec other' 'pnpm exec dotenvxx' 'pnpm dlx dotenvx' 'pnpm exec dotenvx; pnpm exec other' \
+  'pnpm exec dotenvx $(id)' 'pnpm exec dotenvx run -- git push origin main' 'pnpm exec dotenvx run -- gh pr merge 3'; do
+  rc=0; GUARD_ALLOW='pnpm exec dotenvx' GUARD_CWD="$E/wt" GUARD_WT="$E/wt" guard "$c" || rc=$?
+  assert_eq "$rc" "2" "opt-in does not open: $c"
+done
+unset GIT_CONFIG_SYSTEM GIT_CONFIG_GLOBAL GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
+rm -rf "$E"
 
 summary

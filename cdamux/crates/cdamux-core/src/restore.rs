@@ -27,8 +27,8 @@ pub enum RestoreError {
     Spawn(#[from] SpawnError),
     #[error("tmux: cannot check whether the session is live")]
     LiveCheck,
-    #[error("cannot write worker permission settings")]
-    Settings,
+    #[error("{0}")]
+    Settings(String),
     /// The worker's client has no ADR-019 boundary and no `unguarded` opt-in.
     #[error("{0}")]
     Boundary(String),
@@ -312,7 +312,7 @@ fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<St
     }
     crate::worker::with_worker_permissions(&cmd, &rec.agent, &rec.name, &rec.cwd, web, unguarded, account.as_ref())
         .map(with_account)
-        .ok_or(RestoreError::Settings)
+        .ok_or_else(|| RestoreError::Settings(crate::worker::permission_settings_error()))
 }
 
 /// Handoff file an orchestrator leaves before `cdamux restart <session> --fresh`:

@@ -441,8 +441,12 @@ out="$(verdict '{"hook_event_name":"preToolUse"}')"
 GD="$tmp/state/cdamux/settings"
 mkdir -p "$GD"
 # The guard binary (PRD-533): CDA_HOOK (verify.sh builds it), else a workspace build.
-CH="${CDA_HOOK:-${CARGO_TARGET_DIR:-$PWD/../target}/debug/cda-hook}"
-[ -x "$CH" ] || (cd .. && cargo build -q -p cda-hook) || fail "cannot build cda-hook"
+CH="${CDA_HOOK:-}"
+if [ -z "$CH" ]; then
+  (cd .. && cargo build -q -p cda-hook) || fail "cannot build cda-hook"
+  # A relative CARGO_TARGET_DIR is relative to cdamux/, where cargo ran.
+  CH="$(cd .. && cd "${CARGO_TARGET_DIR:-target}" && pwd -P)/debug/cda-hook"
+fi
 jq -n --arg h "$CH" --arg w "$tmp" \
   '{argv:[$h, "push-guard", "worker/r1/w", "main", $w, ""]}' > "$GD/c-w1.guard.json"
 shell() { printf '{"hook_event_name":"beforeShellExecution","command":"%s","cwd":"%s"}' "$1" "$tmp"; }

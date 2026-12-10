@@ -5,7 +5,9 @@ cd "$ROOT"
 
 # The worker guard binary (PRD-533): orch.sh and the hook tests run the real one.
 (cd cdamux && cargo build -q -p cda-hook)
-export CDA_HOOK="${CARGO_TARGET_DIR:-$ROOT/cdamux/target}/debug/cda-hook"
+# A relative CARGO_TARGET_DIR is relative to cdamux/, where cargo ran.
+CDA_HOOK="$(cd cdamux && mkdir -p "${CARGO_TARGET_DIR:-target}" && cd "${CARGO_TARGET_DIR:-target}" && pwd -P)/debug/cda-hook"
+export CDA_HOOK
 
 for t in skills/core/cda-dev/scripts/tests/test_*.sh \
   skills/core/cda-dev/scripts/tests/smoke_orch_dry.sh \

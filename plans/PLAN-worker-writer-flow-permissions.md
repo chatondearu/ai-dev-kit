@@ -66,20 +66,20 @@ amendment, worker prompts (`cdamux` preamble and `cda-dev` worker prompt), docs
 
 ## Tasks
 
-- [ ] Guard: accept `git push -u origin HEAD:refs/heads/<own>` with
+- [x] Guard: accept `git push -u origin HEAD:refs/heads/<own>` with
       `push.autoSetupRemote=true`; test allowed and refused cases
-- [ ] Guard: accept `git push -u origin <own>` under the conditions above; test that it
+- [x] Guard: accept `git push -u origin <own>` under the conditions above; test that it
       is refused with `push.default=upstream` tracking the default branch
-- [ ] Template: allow `git switch -c`, `git checkout -b`, `git apply`; deny
+- [x] Template: allow `git switch -c`, `git checkout -b`, `git apply`; deny
       `git apply --unsafe-paths`; keep both copies identical
-- [ ] Config key (assumption A1) with parsing, validation, example, and rendering into
+- [x] Config key (assumption A1) with parsing, validation, example, and rendering into
       settings and guard at spawn and restore
-- [ ] `--unguarded` for Claude (assumption A2), persisted across restore
-- [ ] Worker prompts: both push forms, the exact `gh pr create --title … --body-file …`
+- [x] `--unguarded` for Claude (assumption A2), persisted across restore
+- [x] Worker prompts: both push forms, the exact `gh pr create --title … --body-file …`
       form, "a new local branch cannot be pushed: push the spawn branch"
-- [ ] ADR-019 amendment (1a, 2a, 3a, new rules, residual risks: an opted-in tool such as
+- [x] ADR-019 amendment (1a, 2a, 3a, new rules, residual risks: an opted-in tool such as
       `dotenvx run` can run any command)
-- [ ] Docs listed in scope
+- [x] Docs listed in scope
 
 ## Observed denials (planner worker, 2026-12-10)
 

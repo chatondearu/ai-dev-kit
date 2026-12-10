@@ -22,6 +22,22 @@ and stays fail closed.
 
 Do not violate accepted ADRs without superseding them.
 
+## Carried from card worker-writer-flow
+
+`cda-hook push-guard` must carry the explicit own-branch push rule and the
+`--unguarded` semantics from [[../foam/board/worker-writer-flow|worker-writer-flow]]
+(ADR-019 amendment 2026-12-10):
+
+- Allowed: `origin HEAD:refs/heads/<own>`, or `origin <own>` only when the local branch
+  exists, no tag has its name, and `push.default=upstream` does not track another branch.
+  `push.autoSetupRemote` is accepted. Bare, other-branch and default-branch pushes stay
+  refused.
+- `--unguarded` (Claude, per-spawn flag only): the rendered settings have no `PreToolUse`
+  hook and the worker runs `--permission-mode default`.
+- Also port: the `git apply` rule (plain line, own repo, no `--unsafe-paths`, no glob) and
+  the trailing `--allow=<prefix>` arguments (`worker_optin.rs` inserts them before
+  ` || exit 2`).
+
 ## Scope
 
 ### In scope

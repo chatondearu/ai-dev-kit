@@ -1,6 +1,6 @@
 ---
 title: "fix(cdamux): cda-hook crate and Rust worker guards; orch.sh no longer needs node"
-status: in-progress
+status: in-review
 priority: P0
 updated: 2026-12-10
 github_issue: 534

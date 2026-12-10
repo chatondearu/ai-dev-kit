@@ -987,6 +987,11 @@ A default Claude worker could not finish the flow its preamble asks for
   guard runs it only as a plain line inside the worktree's own repo, and both layers refuse
   `--unsafe-paths` and its abbreviations. Not added: `git ls-remote` (`--upload-pack` runs a
   command).
+- **Spawn branch pinned.** `git switch -c` / `checkout -b` let a worker move `HEAD`, which
+  the renderers read, so `cdamux worker spawn` records its branch on the agent doc
+  (`branch`; the worker can only read that doc). `restore` of a worker whose client gets
+  own-branch rules (Claude, Codex, Grok, Cursor) is refused when the record has no
+  `branch` (workers spawned before this) or when `HEAD` is on another one.
 - **Project opt-in.** `[worker.projects."<main checkout>"] allow = [...]` in the user
   config (never a repo file: the worker could edit it). Each prefix renders `Bash(p)` and
   `Bash(p *)` and reaches the guard as `--allow=<p>`, where one plain line starting with it
@@ -1005,7 +1010,8 @@ unchecked except for text naming a push or `gh`. Without the guard, the text den
 the only push limit (another branch is reachable). In `default` mode, "Yes, don't ask
 again" writes a settings file shared by the repo's workers, so one approval widens later
 ones. `git switch -c` / `checkout -b` let a worker leave its spawn branch; a commit made
-there is published only through `HEAD:refs/heads/<own>`.
+there is published only through `HEAD:refs/heads/<own>`, `<own>` staying the spawn branch
+across restores.
 
 ## Alternatives considered
 

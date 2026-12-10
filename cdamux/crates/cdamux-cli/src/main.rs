@@ -1713,16 +1713,14 @@ fn cmd_msg_escalated(ask_id: &str) -> ExitCode {
     let caller = std::env::var("CDAMUX_AGENT_ID")
         .ok()
         .filter(|s| !s.trim().is_empty());
-    match cdamux_core::escalate_ask(ask_id, caller.as_deref().map(str::trim)) {
-        Ok(worker) => {
-            println!("{ask_id} escalated (no blocked alert for {worker})");
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            eprintln!("msg escalated: {e}");
-            msg_exit(&e)
-        }
+    let res = cdamux_core::escalate_ask(ask_id, caller.as_deref().map(str::trim));
+    if let Err(e) = &res {
+        eprintln!("msg escalated: {e}");
     }
+    res.as_ref().map_or_else(msg_exit, |worker| {
+        println!("{ask_id} escalated (no blocked alert for {worker})");
+        ExitCode::SUCCESS
+    })
 }
 
 fn cmd_msg_read(agent: Option<&str>, ack: bool, digest: bool, max_bytes: Option<usize>) -> ExitCode {

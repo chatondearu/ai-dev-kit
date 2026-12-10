@@ -432,7 +432,7 @@ pub fn opencode_config(plugin: &Path, web: bool) -> String {
     .unwrap_or_default()
 }
 
-/// The guard plugin's `index.mjs`: `guard` is the worker guard's argv (node, script, args),
+/// The guard plugin's `index.mjs`: `guard` is the worker guard's argv (`cda-hook codex-guard …`),
 /// `cdamux` the binary the status hooks go through (`worker broker-hook`).
 pub fn opencode_plugin(guard: &[String], cdamux: &str, web: bool) -> Option<String> {
     Some(
@@ -532,7 +532,7 @@ pub fn agy_settings(allow: &[String], deny: &[String], web: bool) -> String {
 }
 
 /// `~/.gemini/config/hooks.json` of the worker: a named `cdamux` hook with the guard on every
-/// tool call (`PreToolUse`, `hook_cmd`: `worker-agy-hook.mjs`) and the cdamux status hooks
+/// tool call (`PreToolUse`, `hook_cmd`: `cda-hook agy-hook …`) and the cdamux status hooks
 /// through the broker (`<cdamux> worker broker-hook <script>`), as `cdamux-hooks wire
 /// antigravity` does for plain sessions.
 pub fn agy_hooks(hook_cmd: &str, cdamux: &str) -> String {
@@ -729,8 +729,8 @@ mod tests {
         for p in ["/s/home/config/plugins", "/s/home/config/opencode.json", "/w/.opencode", "/w/opencode.json", "/w/.git"] {
             assert!(ro.contains(&PathBuf::from(p)), "{p}");
         }
-        let plugin = opencode_plugin(&["/n/node".into(), "/g/guard.mjs".into(), "it's".into()], "/opt/cdamux", false).unwrap();
-        assert!(plugin.contains(r#"const GUARD = ["/n/node","/g/guard.mjs","it's"];"#) && plugin.contains("const WEB = false;"));
+        let plugin = opencode_plugin(&["/h/cda-hook".into(), "codex-guard".into(), "it's".into()], "/opt/cdamux", false).unwrap();
+        assert!(plugin.contains(r#"const GUARD = ["/h/cda-hook","codex-guard","it's"];"#) && plugin.contains("const WEB = false;"));
         assert!(!plugin.contains("__GUARD_ARGV__") && !plugin.contains("__CDAMUX__") && !plugin.contains("__WEB__"));
     }
 }

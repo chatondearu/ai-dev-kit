@@ -893,6 +893,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let wt = tempfile::tempdir().unwrap();
         std::env::set_var("CDAMUX_HOME", home.path());
+        crate::worker::use_test_cda_hook();
         let settings = |id: &str, web: bool| {
             let doc = serde_json::json!({"id": id, "role": "worker", "web": web, "branch": ""});
             state_set(StateKind::Agents, id, &doc).unwrap();
@@ -913,6 +914,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let wt = tempfile::tempdir().unwrap();
         std::env::set_var("CDAMUX_HOME", home.path());
+        crate::worker::use_test_cda_hook();
         let git = |args: &[&str]| {
             let ok = std::process::Command::new("git").arg("-C").arg(wt.path()).args(args).status().unwrap();
             assert!(ok.success(), "git {args:?}");
@@ -966,6 +968,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let wt = tempfile::tempdir().unwrap();
         std::env::set_var("CDAMUX_HOME", home.path());
+        crate::worker::use_test_cda_hook();
         let mut cfg = agents();
         // The config line never unguards a Claude worker.
         cfg.claude.as_mut().unwrap().unguarded = true;
@@ -993,6 +996,7 @@ mod tests {
         let _g = env_lock();
         let (home, wt, dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         std::env::set_var("CDAMUX_HOME", home.path());
+        crate::worker::use_test_cda_hook();
         let mut cfg = agents();
         let claude = cfg.claude.as_mut().unwrap();
         claude.accounts.insert("perso".into(), dir.path().display().to_string());

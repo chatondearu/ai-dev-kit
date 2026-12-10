@@ -168,6 +168,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cda-hook"
+version = "0.0.1"
+dependencies = [
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "cdamux-cli"
 version = "0.0.1"
 dependencies = [

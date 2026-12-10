@@ -440,8 +440,11 @@ out="$(verdict '{"hook_event_name":"preToolUse"}')"
 # gets no opinion. An `unguarded` worker is judged too (the opt-in only allows the spawn).
 GD="$tmp/state/cdamux/settings"
 mkdir -p "$GD"
-jq -n --arg n "$(command -v node)" --arg g "$PWD/../config/worker-push-guard.mjs" --arg w "$tmp" \
-  '{node:$n, guard:$g, args:["worker/r1/w", "main", $w, ""]}' > "$GD/c-w1.guard.json"
+# The guard binary (PRD-533): CDA_HOOK (verify.sh builds it), else a workspace build.
+CH="${CDA_HOOK:-${CARGO_TARGET_DIR:-$PWD/../target}/debug/cda-hook}"
+[ -x "$CH" ] || (cd .. && cargo build -q -p cda-hook) || fail "cannot build cda-hook"
+jq -n --arg h "$CH" --arg w "$tmp" \
+  '{argv:[$h, "push-guard", "worker/r1/w", "main", $w, ""]}' > "$GD/c-w1.guard.json"
 shell() { printf '{"hook_event_name":"beforeShellExecution","command":"%s","cwd":"%s"}' "$1" "$tmp"; }
 worker() { printf '{"id":"a-hook1","role":"worker","host":"%s","status":"working"%s}\n' "$1" "${2:-}" > "$AF"; }
 worker c-w1
@@ -465,6 +468,13 @@ worker c-w1 ',"web":true'
 [ "$(verdict '{"hook_event_name":"preToolUse","tool_name":"WebFetch"}')" = '1 ' ] || fail "--web worker: web tool left to Cursor"
 worker c-missing
 v="$(verdict "$(shell 'cargo test')")"; case "$v" in 2\ *deny*) ;; *) fail "worker without guard file must be denied (fail closed), got: $v";; esac
+# A pre-PRD-533 guard file (node + script, no argv) or a relative binary: denied.
+jq -n '{node:"node", guard:"/g.mjs", args:[]}' > "$GD/c-old.guard.json"
+jq -n '{argv:["cda-hook", "push-guard"]}' > "$GD/c-rel.guard.json"
+for h in c-old c-rel; do
+  worker "$h"
+  v="$(verdict "$(shell 'cargo test')")"; case "$v" in 2\ *deny*) ;; *) fail "$h guard file must be denied, got: $v";; esac
+done
 worker c-w1 ',"unguarded":true'
 v="$(verdict "$(shell 'git push origin HEAD:refs/heads/main')")"
 case "$v" in 2\ *deny*) ;; *) fail "unguarded cursor worker keeps the best-effort guard, got: $v";; esac
@@ -481,7 +491,7 @@ grep -q '"worker_guard_deny"' "$tmp/state/cdamux/logs/hooks.log" || fail "a deny
 # from the worktree only, git push / fetch and gh refused for cdamux's helpers, the push
 # guard, then the Claude worker allowlist on literal lines, apply_patch inside the
 # worktree, secret dirs and .codex refused, every other tool refused. Exit 2 = blocked.
-CG="$PWD/../config/worker-codex-guard.mjs" CR="$tmp/cx-repo"
+CR="$tmp/cx-repo"
 git init -q "$CR" && mkdir -p "$CR/scripts" "$CR/src" && : > "$CR/scripts/x.sh" && : > "$CR/src/a.rs"
 CS="$tmp/cx-settings.json"
 jq --arg w "$CR" 'walk(if type == "string" then gsub("__BRANCH__"; "worker/r1/w") | gsub("__DEFAULT__"; "main")
@@ -490,7 +500,7 @@ cx() { # $1 tool, $2 command / patch → guard exit code; CX_DIR: hook cwd, CX_W
   local rc=0
   jq -n --arg t "$1" --arg c "$2" --arg d "${CX_DIR:-$CR}" --arg wd "${CX_WORKDIR:-}" \
     '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:({command:$c} + (if $wd == "" then {} else {workdir:$wd} end)),cwd:$d}' \
-    | CODEX_HOME="$tmp/cx-home" node "$CG" worker/r1/w main "$CR" "" "${CX_SETTINGS:-$CS}" "$CXC" 2>/dev/null || rc=$?
+    | CODEX_HOME="$tmp/cx-home" "$CH" codex-guard worker/r1/w main "$CR" "" "${CX_SETTINGS:-$CS}" "$CXC" 2>/dev/null || rc=$?
   echo "$rc"
 }
 cxpatch() { printf '*** Begin Patch\n*** %s: %s\n+x\n*** End Patch\n' "$1" "$2"; }
@@ -535,13 +545,13 @@ done
 [ "$(cx mcp__srv__run '{}')" = 2 ] || fail "codex guard must deny MCP tools"
 [ "$(cx view_image a.png)" = 2 ] || fail "codex guard must deny unknown tools"
 [ "$(CX_SETTINGS=/nonexistent cx Bash 'git status')" = 2 ] || fail "codex guard must deny without its allowlist"
-rc=0; printf 'not json' | node "$CG" worker/r1/w main "$CR" "" "$CS" 2>/dev/null || rc=$?
+rc=0; printf 'not json' | "$CH" codex-guard worker/r1/w main "$CR" "" "$CS" 2>/dev/null || rc=$?
 [ "$rc" = 2 ] || fail "codex guard must deny a bad payload"
 # Grok Build payload (camelCase, run_terminal_command = Bash): same verdicts (amendment (c)).
 gx() {
   local rc=0
   jq -n --arg c "$1" --arg d "$CR" '{hookEventName:"PreToolUse",toolName:"run_terminal_command",toolInput:{command:$c},cwd:$d}' \
-    | node "$CG" worker/r1/w main "$CR" "" "$CS" "$CXC" 2>/dev/null || rc=$?
+    | "$CH" codex-guard worker/r1/w main "$CR" "" "$CS" "$CXC" 2>/dev/null || rc=$?
   echo "$rc"
 }
 [ "$(gx 'git status')" = 0 ] || fail "grok guard must allow git status"

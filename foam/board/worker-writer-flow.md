@@ -1,6 +1,6 @@
 ---
 title: "fix(cdamux): a default worker runs the writer flow unattended"
-status: ready
+status: in-progress
 priority: P0
 updated: 2026-12-10
 ---

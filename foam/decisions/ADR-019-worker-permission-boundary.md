@@ -964,6 +964,44 @@ A Claude worker can run on another login: `CLAUDE_CONFIG_DIR=<dir>` of an accoun
 - **Not here.** Codex accounts (#517, `with_codex_boundary` links the chosen `auth.json`),
   `cdamux account add|list` (#515), Fleet (#516). cdamux never reads credentials.
 
+## Amendment 2026-12-10 — writer flow, project opt-in, `--unguarded` for Claude
+
+A default Claude worker could not finish the flow its preamble asks for
+([[../../prd/PRD-worker-writer-flow-unattended|PRD]], maintainer decisions 2026-12-10).
+
+- **Own branch by name.** `origin <own>` is accepted next to `origin HEAD:refs/heads/<own>`
+  (amends 2026-11-24, which required the explicit destination). The short form names no
+  destination, so it also needs: `refs/heads/<own>` exists, no tag of that name, and not
+  (`push.default=upstream` with `branch.<own>.merge` other than `refs/heads/<own>`), which
+  would send it to that branch. All other state refusals apply to both forms.
+- **`push.autoSetupRemote`** (`true` / `false`) is modeled: it only changes a push that
+  names no refspec, and those stay refused.
+- **New allow rules**: `git switch -c`, `git checkout -b`, `git apply`,
+  `gh pr edit --body-file`, `gh issue list`. Only the spawn branch can be pushed. `git
+  apply` writes any file the patch names under the cwd, even outside a repository, so the
+  guard runs it only as a plain line inside the worktree's own repo, and both layers refuse
+  `--unsafe-paths` and its abbreviations. Not added: `git ls-remote` (`--upload-pack` runs a
+  command).
+- **Project opt-in.** `[worker.projects."<main checkout>"] allow = [...]` in the user
+  config (never a repo file: the worker could edit it). Each prefix renders `Bash(p)` and
+  `Bash(p *)` and reaches the guard as `--allow=<p>`, where one plain line starting with it
+  skips the runner and tool-form refusals; push, `gh` and deny rules still apply. A spawn
+  is refused when an entry is empty, holds a metacharacter or `*`, or is a bare shell,
+  interpreter, runner, wrapper, `git` or `gh`. Claude workers of `cdamux worker spawn`
+  only.
+- **`--unguarded` on Claude** (amends 2026-12-07 (b), where guarded clients ignored it):
+  the settings have no `PreToolUse` guard and the worker runs `--permission-mode default`
+  (amends point 2 for this flag only; `dontAsk` stays the default). Allow and deny rules
+  stay. Per spawn only: `[agents.claude] unguarded = true` stays ignored. Recorded on the
+  agent doc, kept by restore, warned at spawn; the orchestrator never adds it on its own.
+
+Residual risks: an opted-in tool that runs commands (`dotenvx run -- …`) runs anything,
+unchecked except for text naming a push or `gh`. Without the guard, the text deny rules are
+the only push limit (another branch is reachable). In `default` mode, "Yes, don't ask
+again" writes a settings file shared by the repo's workers, so one approval widens later
+ones. `git switch -c` / `checkout -b` let a worker leave its spawn branch; a commit made
+there is published only through `HEAD:refs/heads/<own>`.
+
 ## Alternatives considered
 
 | Alternative | Why rejected |

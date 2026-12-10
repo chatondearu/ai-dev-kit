@@ -20,8 +20,11 @@ when your spec asks for it (a live operation: one per phase).
 
 Put durable detail behind `--ref` (a log or report file); keep `text` short. One plain
 command per call (no pipe, `2>&1`, `cd … &&`, `VAR=`, `$VAR`); the word "push" only in
-`git push [-u] [--force-with-lease] origin HEAD:refs/heads/<your spawn branch>` (else
-`--ref`, `git commit -F <file>`). Codex and Grok workers: type cdamux as `__CDAMUX__` (its absolute
+`git push [-u] [--force-with-lease] origin HEAD:refs/heads/<your spawn branch>` or
+`git push -u origin <your spawn branch>` (else `--ref`, `git commit -F <file>`). A branch
+you create cannot be pushed: publish from your spawn branch. Claude workers open the PR
+with `gh pr create --title "…" --body-file <file in your worktree>` (no command
+substitution, heredoc or `-R`). Codex and Grok workers: type cdamux as `__CDAMUX__` (its absolute
 path, also for `msg`); git and gh have no network: publish with `__CDAMUX__ worker push
 [--force-with-lease]`, rebase input with `__CDAMUX__ worker fetch`, open the PR with
 `__CDAMUX__ worker pr-create --title "…" --body-file <file>`.

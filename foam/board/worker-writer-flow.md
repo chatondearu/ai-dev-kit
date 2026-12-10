@@ -1,6 +1,6 @@
 ---
 title: "fix(cdamux): a default worker runs the writer flow unattended"
-status: in-progress
+status: in-review
 priority: P0
 updated: 2026-12-10
 ---
@@ -20,4 +20,4 @@ Related: #534 ports the guards to Rust and must keep the new rules.
 - [ ] In a scratch repo with a local bare remote, a fresh `cdamux worker spawn` worker
       branches, commits and pushes with no denial; `gh pr create` is shown allowed by
       the guard / settings test
-- [ ] Guard tests cover allowed and refused pushes, with `push.autoSetupRemote=true`
+- [x] Guard tests cover allowed and refused pushes, with `push.autoSetupRemote=true`

@@ -158,8 +158,12 @@ function guardShell(rec, cmd, cwd) {
   const host = String(rec.host || '');
   if (!host || host.includes('/')) return 'worker guard: no host on the agent record';
   const g = JSON.parse(fs.readFileSync(path.join(stateDir(process.env, 'settings'), `${host}.guard.json`), 'utf8'));
+  // `argv`: `<cda-hook> push-guard <own> <default> <worktree> <kit>` (absolute binary path).
+  if (!Array.isArray(g.argv) || typeof g.argv[0] !== 'string' || !path.isAbsolute(g.argv[0])) {
+    return 'worker guard: no guard argv in the guard file';
+  }
   const payload = { tool_name: 'Bash', tool_input: { command: cmd }, cwd: cwd || process.cwd() };
-  const r = spawnSync(g.node, [g.guard, ...g.args], { input: JSON.stringify(payload), encoding: 'utf8', timeout: 4000 });
+  const r = spawnSync(g.argv[0], g.argv.slice(1).map(String), { input: JSON.stringify(payload), encoding: 'utf8', timeout: 4000 });
   if (r.status === 0) return null;
   return (r.stderr || '').trim() || 'worker push guard failed to run';
 }

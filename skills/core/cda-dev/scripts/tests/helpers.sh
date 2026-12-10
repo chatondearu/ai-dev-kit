@@ -22,6 +22,28 @@ export ORCH_UNGUARDED=1
 # Tests that need a specific home or id re-export after sourcing.
 export CDAMUX_HOME="$(mktemp -d)"
 unset CDAMUX_AGENT_ID
+# The worker guard binary orch.sh names in Claude settings (PRD-533): CDA_HOOK when it is
+# one (verify.sh builds it), else a stub that blocks every call. Tests of the guard itself
+# use orch_test_real_cda_hook.
+_ORCH_TEST_HOOK_STUB=""
+if [ ! -x "${CDA_HOOK:-}" ]; then
+  printf '#!/bin/sh\nexit 2\n' >"$CDAMUX_HOME/cda-hook" && chmod +x "$CDAMUX_HOME/cda-hook"
+  export CDA_HOOK="$CDAMUX_HOME/cda-hook"
+  _ORCH_TEST_HOOK_STUB=1
+fi
+
+# Print the path of a built cda-hook (CDA_HOOK when real, else cargo build in the kit's
+# cdamux workspace); fails when it cannot be built.
+orch_test_real_cda_hook() {
+  local kit t
+  if [ -z "$_ORCH_TEST_HOOK_STUB" ]; then
+    printf '%s\n' "$CDA_HOOK"; return 0
+  fi
+  kit="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../.." && pwd -P)"
+  t="${CARGO_TARGET_DIR:-$kit/cdamux/target}"
+  [ -x "$t/debug/cda-hook" ] || cargo build -q --manifest-path "$kit/cdamux/Cargo.toml" -p cda-hook >&2 || return 1
+  printf '%s\n' "$t/debug/cda-hook"
+}
 
 FAILS=0
 PASSES=0

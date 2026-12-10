@@ -235,20 +235,20 @@ unset CDAMUX_AGENT_ID
 
 # ADR-019 worker permissions: no bypass flag; the settings template is rendered per worktree.
 assert_eq "$(grep -c 'dangerously\|--force' "$TROOT/../lib/agents.sh" | tr -d ' ')" "0" "no bypass flag in agents.sh"
-for f in worker-settings.json worker-push-guard.mjs; do
-  same=no; cmp -s "$(dirname "$ORCH_SETTINGS_TEMPLATE")/$f" "$TROOT/../../../../../cdamux/config/$f" && same=yes
-  assert_eq "$same" "yes" "kit and cdamux $f are identical"
-done
+same=no; cmp -s "$ORCH_SETTINGS_TEMPLATE" "$TROOT/../../../../../cdamux/config/worker-settings.json" && same=yes
+assert_eq "$same" "yes" "kit and cdamux worker-settings.json are identical"
+# PRD-533: the guard is the cda-hook binary; no script copy remains to drift.
+assert_eq "$(ls "$(dirname "$ORCH_SETTINGS_TEMPLATE")" "$TROOT/../../../../../cdamux/config" | grep -c 'guard.mjs\|agy-hook.mjs' | tr -d ' ')" "0" "no .mjs guard left"
 # The tier table cdamux embeds for `worker spawn --tier` (ADR-010 amendment 2026-12-07).
 same=no; cmp -s "$_ORCH_KIT_TIERS" "$TROOT/../../../../../cdamux/config/tiers.tsv" && same=yes
 assert_eq "$same" "yes" "kit and cdamux tiers.tsv are identical"
-render() { orch_render_settings "$1" "$2" /w/t /g/guard.mjs <"$ORCH_SETTINGS_TEMPLATE"; }
+render() { orch_render_settings "$1" "$2" /w/t "" /h/cda-hook <"$ORCH_SETTINGS_TEMPLATE"; }
 r="$(render worker/r1/x main)"
 assert_eq "$(jq -r '.permissions.allow | index("Bash(git push *)") != null' <<<"$r")" "true" "push allowed by text, the guard checks the branch"
 assert_eq "$(jq -r '.permissions.deny | index("Bash(git push * main)") != null' <<<"$r")" "true" "push to default denied"
 assert_eq "$(jq -r '.permissions.deny | index("Bash(gh pr merge *)") != null' <<<"$r")" "true" "gh pr merge denied"
 assert_eq "$(grep -c '__' <<<"$r" | tr -d ' ')" "0" "no placeholder left"
-assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' <<<"$r")" "'node' '/g/guard.mjs' 'worker/r1/x' 'main' '/w/t' '' || exit 2" "no kit root: the guard gets an empty one"
+assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' <<<"$r")" "'/h/cda-hook' push-guard 'worker/r1/x' 'main' '/w/t' '' || exit 2" "no kit root: the guard gets an empty one"
 assert_eq "$(jq '[.permissions.allow[] | select(test("^Bash\\((bash |sh |\\./)"))] | sort' -c <<<"$r")" '["Bash(./*)","Bash(bash *)","Bash(sh *)"]' "shell runs: one rule each, the guard checks the script"
 # Text layer, Claude Code `*` ≈ shell glob: a lease is not denied, a plain force is.
 denied() { local p; while IFS= read -r p; do [[ "$1" == $p ]] && return 0; done \
@@ -264,8 +264,8 @@ done
 assert_eq "$(jq -c '[.permissions.allow[] | select(test("git (log|diff|show|ls-tree|hash-object) |mise (ls-remote|registry|install)"))] | length' <<<"$r")" "10" "read-only git and mise rules (allowlist gap audit)"
 assert_eq "$(jq -r '.permissions.deny | index("Bash(git hash-object * -w*)") != null' <<<"$r")" "true" "hash-object -w denied"
 assert_eq "$(jq -r '[.permissions.allow[] | select(startswith("Web"))] | length' <<<"$r")" "0" "no web tools by default (cdamux worker spawn --web)"
-r="$(orch_render_settings feat/a main /w/t /g/guard.mjs /k <"$ORCH_SETTINGS_TEMPLATE")"
-assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' <<<"$r")" "'node' '/g/guard.mjs' 'feat/a' 'main' '/w/t' '/k' || exit 2" "guard gets the worktree and kit root"
+r="$(orch_render_settings feat/a main /w/t /k /h/cda-hook <"$ORCH_SETTINGS_TEMPLATE")"
+assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' <<<"$r")" "'/h/cda-hook' push-guard 'feat/a' 'main' '/w/t' '/k' || exit 2" "guard gets the worktree and kit root"
 assert_eq "$(jq '[.permissions.allow[] | select(test("foam-board.sh \\*|reconcile .|archive"))] | length' <<<"$r")" "0" "foam-board: no reconcile --pr / --write, no wildcard"
 r="$(render main main)"
 assert_eq "$(jq '[.permissions.allow[] | select(startswith("Bash(git push"))] | length' <<<"$r")" "0" "on the default branch: no push allowed"
@@ -280,7 +280,8 @@ sf="$(ORCH_REPO="$G" orch_agent_settings "$G")"
 assert_eq "$(jq -r '.permissions.deny | index("Bash(git push * dev)") != null' "$sf")" "true" "settings file denies push to dev"
 assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command | contains("'"'feat/a' 'dev'"'")' "$sf")" "true" "settings file guards the own branch"
 KIT="$(cd "$TROOT/../../../../.." && pwd -P)"
-assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$sf" | grep -c "^'$(command -v node)' ")" "1" "hook runs node by absolute path"
+assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$sf" | grep -c "^'$CDA_HOOK' push-guard ")" "1" "hook runs cda-hook by absolute path"
+assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$sf" | grep -c "node")" "0" "no node in the rendered hook"
 assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$sf" | grep -c "'$(cd "$G" && pwd -P)' '$KIT' ||")" "1" "settings file hands the guard the worktree and the kit root"
 mkdir -p "$G/tmp"
 sf="$(ORCH_REPO="$G" TMPDIR="$G/tmp/" orch_agent_settings "$G" reviewer)"
@@ -291,43 +292,34 @@ sf="$(ORCH_REPO="$G" ORCH_PUSH_BRANCH=pr-head orch_agent_settings "$G")"
 assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command | contains("'"'pr-head'"'")' "$sf")" "true" "ORCH_PUSH_BRANCH overrides the checked-out branch"
 rm -rf "$G"
 
-# ADR-020: a mode-0444 installed guard is replaced; the copy stays owner-writable and matches the template.
+# ADR-020 / PRD-533: nothing is copied into .orch/run any more (a stale 0444 guard stays
+# untouched), and no cda-hook means no settings, with one line (fail closed).
 G0444="$(mktemp -d)"
 git -C "$G0444" init -q -b main
 git -C "$G0444" commit -q --allow-empty -m init
 git -C "$G0444" switch -q -c feat/a
-guard0444="$G0444/.orch/run/worker-push-guard.mjs"
 mkdir -p "$G0444/.orch/run"
-printf 'stale-guard\n' >"$guard0444"
-chmod 0444 "$guard0444"
+printf 'stale-guard\n' >"$G0444/.orch/run/worker-push-guard.mjs"
+chmod 0444 "$G0444/.orch/run/worker-push-guard.mjs"
 sf0444="$(ORCH_REPO="$G0444" orch_agent_settings "$G0444")"
-writable=no
-[ -w "$guard0444" ] && writable=yes
-assert_eq "$writable" "yes" "0444 guard replaced and left owner-writable"
-perm="$(stat -c '%a' "$guard0444" 2>/dev/null || stat -f '%Lp' "$guard0444")" # GNU, else BSD
-not444=no
-[ "$perm" != 444 ] && not444=yes
-assert_eq "$not444" "yes" "installed guard is not mode 0444"
-same=no
-cmp -s "$guard0444" "$(dirname "$ORCH_SETTINGS_TEMPLATE")/worker-push-guard.mjs" && same=yes
-assert_eq "$same" "yes" "installed guard bytes match the template"
-assert_eq "$(jq -r --arg g "$guard0444" '.hooks.PreToolUse[0].hooks[0].command | contains($g)' "$sf0444")" "true" "settings name the installed guard"
-sf0444="$(ORCH_REPO="$G0444" orch_agent_settings "$G0444")"
-assert_eq "$(jq -r --arg g "$guard0444" '.hooks.PreToolUse[0].hooks[0].command | contains($g)' "$sf0444")" "true" "second install still names the guard"
-same=no
-cmp -s "$guard0444" "$(dirname "$ORCH_SETTINGS_TEMPLATE")/worker-push-guard.mjs" && same=yes
-assert_eq "$same" "yes" "second install keeps the template bytes"
-rm -rf "$G0444"
-Gdir="$(mktemp -d)"
-git -C "$Gdir" init -q -b main && git -C "$Gdir" commit -q --allow-empty -m init && git -C "$Gdir" switch -q -c feat/a
-mkdir -p "$Gdir/.orch/run/worker-push-guard.mjs"
-rc=0
-ORCH_REPO="$Gdir" orch_agent_settings "$Gdir" >/dev/null 2>&1 || rc=$?
-assert_eq "$rc" "1" "a directory at the guard path is not replaced"
-still=no
-[ -d "$Gdir/.orch/run/worker-push-guard.mjs" ] && still=yes
-assert_eq "$still" "yes" "guard-path directory left in place"
-rm -rf "$Gdir"
+assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command | contains(".mjs")' "$sf0444")" "false" "settings name no script guard"
+assert_eq "$(cat "$G0444/.orch/run/worker-push-guard.mjs")" "stale-guard" "no guard copy written"
+# A PATH with the tools orch needs but neither node nor cda-hook.
+NONODE="$(mktemp -d)"
+for t in jq git awk sed grep basename dirname mkdir cat mktemp rm mv chmod; do
+  p="$(command -v "$t")" && ln -s "$p" "$NONODE/$t"
+done
+rc=0; err="$(ORCH_REPO="$G0444" CDA_HOOK="$G0444/none" PATH="$NONODE" orch_agent_settings "$G0444" 2>&1)" || rc=$?
+assert_eq "$rc" "1" "no cda-hook: no settings"
+assert_eq "$err" "orch: cda-hook not found (set CDA_HOOK or put it on PATH: nix build .#cda-hook)" "one-line refusal"
+rc=0; ORCH_REPO="$G0444" CDA_HOOK=relative/cda-hook PATH="$NONODE" orch_agent_settings "$G0444" >/dev/null 2>&1 || rc=$?
+assert_eq "$rc" "1" "a relative CDA_HOOK is refused"
+# Node absent from PATH: the guarded claude stub still starts (orch.sh no longer needs node).
+ln -s "$FAKE/claude" "$NONODE/claude"
+out_t="$(PATH="$NONODE" ORCH_AGENT=claude ORCH_REPO="$G0444" orch_agent_run "$G0444" "$PROMPT" 2>&1)" || true
+assert_contains "$out_t" "--permission-mode dontAsk --settings $G0444/.orch/run/settings-" "no node on PATH: guarded claude still starts"
+assert_eq "$(grep -c 'command not found' <<<"$out_t" | tr -d ' ')" "0" "no missing tool on the node-free PATH"
+rm -rf "$G0444" "$NONODE"
 
 # Agents run in a child `bash -c` (orch_sandbox_wrap): the template path must reach it.
 for f in $(declare -F | awk '{print $3}' | grep -E '^_?orch_'); do export -f "$f"; done
@@ -344,19 +336,24 @@ assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command | contains("'"'feat/he
 r="$(render feat/a main)"
 assert_eq "$(jq -r '.permissions.allow | index("Edit(//w/t/**)") != null' <<<"$r")" "true" "edits allowed in the worktree only"
 assert_eq "$(jq -r '.permissions.allow | index("Bash(git merge origin/main)") != null' <<<"$r")" "true" "merge of the default branch allowed"
-assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' <<<"$r")" "'node' '/g/guard.mjs' 'feat/a' 'main' '/w/t' '' || exit 2" "push guard hook wired, fails closed"
-assert_eq "$(render "a'b" main | jq -r '.hooks.PreToolUse[0].hooks[0].command')" "'node' '/g/guard.mjs' '' 'main' '/w/t' '' || exit 2" "unsafe branch name: no push"
+assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' <<<"$r")" "'/h/cda-hook' push-guard 'feat/a' 'main' '/w/t' '' || exit 2" "push guard hook wired, fails closed"
+assert_eq "$(render "a'b" main | jq -r '.hooks.PreToolUse[0].hooks[0].command')" "'/h/cda-hook' push-guard '' 'main' '/w/t' '' || exit 2" "unsafe branch name: no push"
 hook="$(jq -r '.hooks.PreToolUse[0].hooks[0].command' <<<"$r")"
 rc=0; jq -n '{tool_name:"Bash",tool_input:{command:"git status"}}' | PATH=/nonexistent /bin/sh -c "$hook" 2>/dev/null || rc=$?
-assert_eq "$rc" "2" "no node: the hook blocks instead of letting the command through"
-rc=0; orch_render_settings feat/a main "/w/(t)" /g <"$ORCH_SETTINGS_TEMPLATE" >/dev/null || rc=$?
+assert_eq "$rc" "2" "missing cda-hook: the hook blocks instead of letting the command through"
+rc=0; orch_render_settings feat/a main "/w/(t)" "" /h/cda-hook <"$ORCH_SETTINGS_TEMPLATE" >/dev/null || rc=$?
 assert_eq "$rc" "1" "unsafe worktree path refused"
+rc=0; orch_render_settings feat/a main /w/t "" "/h/it's" <"$ORCH_SETTINGS_TEMPLATE" >/dev/null || rc=$?
+assert_eq "$rc" "1" "unsafe cda-hook path refused"
+rc=0; orch_render_settings feat/a main /w/t "" "" <"$ORCH_SETTINGS_TEMPLATE" >/dev/null || rc=$?
+assert_eq "$rc" "1" "no cda-hook: nothing rendered"
 
 # Push guard (PreToolUse hook): strict whitelist, push detection by text. Text that mentions a
 # push runs only as one plain `git push` line to the own branch.
+REAL_HOOK="$(orch_test_real_cda_hook)"
 guard() { jq -Rn --arg c "$1" --arg d "${GUARD_CWD:-/}" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' \
   | GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM="${GUARD_SYSCONFIG:-/dev/null}" \
-    node "$(dirname "$ORCH_SETTINGS_TEMPLATE")/worker-push-guard.mjs" "${GUARD_OWN:-feat/a}" main "${GUARD_WT:-}" "${GUARD_KIT:-}" \
+    "$REAL_HOOK" push-guard "${GUARD_OWN:-feat/a}" main "${GUARD_WT:-}" "${GUARD_KIT:-}" \
     ${GUARD_ALLOW:+"--allow=$GUARD_ALLOW"} 2>/dev/null; }
 SHA=0123456789abcdef0123456789abcdef01234567
 R="$(mktemp -d)"
@@ -652,7 +649,7 @@ for c in 'gh pr comment -b -t 12' 'gh pr comment -wF pr-body.md 12' 'gh pr edit 
   rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows: $c"
 done
 msg="$(jq -n --arg d "$R" '{tool_name:"Bash",tool_input:{command:"gh pr edit 305 --body-file target/pr-body.md"},cwd:$d}' \
-  | node "$(dirname "$ORCH_SETTINGS_TEMPLATE")/worker-push-guard.mjs" feat/a main "$R" "" 2>&1 >/dev/null || true)"
+  | "$REAL_HOOK" push-guard feat/a main "$R" "" 2>&1 >/dev/null || true)"
 assert_contains "$msg" "gh pr edit --body-file <file> with no number" "pr edit <N> refusal names the no-number form"
 rc=0; GUARD_CWD=/ GUARD_WT="$R" guard 'gh run download 123' || rc=$?; assert_eq "$rc" "2" "gh download outside the worktree cwd"
 rc=0; GUARD_CWD="$R" guard 'gh run download 123' || rc=$?; assert_eq "$rc" "2" "gh download with no worktree"
@@ -833,7 +830,7 @@ git clone -q "$E/remote.git" "$E/main" 2>/dev/null
 git -C "$E/main" commit -q --allow-empty -m init && git -C "$E/main" push -q origin HEAD:refs/heads/main
 git -C "$E/main" worktree add -q -b feat/a "$E/wt" origin/main 2>/dev/null
 printf -- '--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1 @@\n+hello\n' >"$E/wt/x.patch"
-r="$(orch_render_settings feat/a main "$E/wt" /g/guard.mjs <"$ORCH_SETTINGS_TEMPLATE")"
+r="$(orch_render_settings feat/a main "$E/wt" "" /h/cda-hook <"$ORCH_SETTINGS_TEMPLATE")"
 # matches <allow|deny> <command>: Claude Code `*` ≈ shell glob.
 matches() { local p; while IFS= read -r p; do [[ "$2" == $p ]] && return 0; done \
   < <(jq -r --arg k "$1" '.permissions[$k][] | select(startswith("Bash(")) | .[5:-1]' <<<"$r"); return 1; }
@@ -862,7 +859,7 @@ for c in 'git push' 'git push origin' 'git push origin main' 'git push origin sc
 done
 # The refusal names the form that works.
 msg="$(jq -n --arg d "$E/wt" '{tool_name:"Bash",tool_input:{command:"git push -u origin feat/a"},cwd:$d}' \
-  | node "$(dirname "$ORCH_SETTINGS_TEMPLATE")/worker-push-guard.mjs" feat/a main 2>&1)" || true
+  | "$REAL_HOOK" push-guard feat/a main 2>&1)" || true
 case "$msg" in *'git push [-u]'*'origin HEAD:refs/heads/feat/a'*) rc=0 ;; *) rc=1 ;; esac
 assert_eq "$rc" "0" "refusal prints the accepted form"
 # git apply: a plain line, inside the worktree's own repo, never --unsafe-paths.

@@ -2,8 +2,8 @@
 // $CDAMUX_HOME/sandbox/<host>/guard/opencode-plugin/ (readable, not writable in the sandbox)
 // and loaded through the worker's OPENCODE_CONFIG `plugins`. The cdamux OS sandbox confines
 // writes, reads and network; this plugin adds the command allowlist and the status hooks:
-// - shell: every call goes through the worker guard (worker-codex-guard.mjs: the Claude
-//   allowlist + push guard); a guard that fails, times out or is missing denies the call;
+// - shell: every call spawns the worker guard (`cda-hook codex-guard`: the Claude allowlist +
+//   push guard); a guard that fails, times out or is missing denies the call;
 // - webfetch / websearch: only with --web; any tool not listed below (MCP, unknown): denied;
 // - session events: the cdamux status hooks, through the sandbox broker.
 // UNVERIFIED against a live OpenCode (docs and `dev` source of 2026-12-08, v2.4.6): the

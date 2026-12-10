@@ -69,9 +69,13 @@ fn spawn_ls_peek_and_msg_by_name() {
         "#!/bin/sh\nprintf '%s\\n' \"$@\" | tee \"$0.args\"\nexec sleep 30\n",
     )
     .unwrap();
+    // The guard binary the rendered settings name (found on PATH; never run here).
+    let cda_hook = bin.join("cda-hook");
+    std::fs::write(&cda_hook, "#!/bin/sh\nexit 2\n").unwrap();
     use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for f in [&wrapper, &stub, &cda_hook] {
+        std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
 
     let repo = tmp.path().join("repo");
     std::fs::create_dir(&repo).unwrap();
@@ -236,7 +240,6 @@ fn spawn_ls_peek_and_msg_by_name() {
         "worker preamble missing from pane: {prompt_pane}"
     );
     // ADR-019: claude workers start in dontAsk with the rendered allowlist + push guard.
-    assert!(tmp.path().join("cdamux/settings/worker-push-guard.mjs").is_file());
     let settings = tmp.path().join("cdamux/settings").join(format!("{}.json", out.host));
     let args = std::fs::read_to_string(bin.join("claude.args")).unwrap();
     assert!(args.starts_with("--permission-mode\ndontAsk\n--settings\n"), "{args}");
@@ -250,6 +253,8 @@ fn spawn_ls_peek_and_msg_by_name() {
     // No origin → default branch unknown → no push allowed (fail closed).
     let allow = rendered["permissions"]["allow"].as_array().unwrap();
     assert!(!allow.iter().any(|r| r.as_str().unwrap().starts_with("Bash(git push")), "{rendered}");
+    let hook = rendered["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap();
+    assert!(hook.contains("cda-hook' push-guard ") && hook.ends_with(" || exit 2"), "{hook}");
     // L4: state is owner-only.
     let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(&tmp.path().join("cdamux")), 0o700);
@@ -340,9 +345,12 @@ fn spawn_repo_from_non_git_caller_cwd() {
     .unwrap();
     let stub = bin.join("claude");
     std::fs::write(&stub, "#!/bin/sh\nprintf '%s\\n' \"$@\"\nexec sleep 30\n").unwrap();
+    let cda_hook = bin.join("cda-hook");
+    std::fs::write(&cda_hook, "#!/bin/sh\nexit 2\n").unwrap();
     use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for f in [&wrapper, &stub, &cda_hook] {
+        std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
 
     let outside = tmp.path().join("outside");
     std::fs::create_dir(&outside).unwrap();

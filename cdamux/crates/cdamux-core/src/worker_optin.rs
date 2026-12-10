@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     fn settings_take_prefixes_and_drop_the_hook_when_unguarded() {
-        let base = crate::worker::worker_settings_json("feat/a", "main", "/w/t", "/g", "/k", "/n", false).unwrap();
+        let base = crate::worker::worker_settings_json("feat/a", "main", "/w/t", "/k", "/h/cda-hook", false).unwrap();
         assert_eq!(customize_settings(base.clone(), &[], false).as_ref(), Some(&base));
 
         let prefixes = ["pnpm exec dotenvx".to_string()];
@@ -149,7 +149,7 @@ mod tests {
         assert!(allow.contains(&json!("Bash(pnpm exec dotenvx *)")));
         assert_eq!(
             v["hooks"]["PreToolUse"][0]["hooks"][0]["command"],
-            "'/n' '/g' 'feat/a' 'main' '/w/t' '/k' '--allow=pnpm exec dotenvx' || exit 2"
+            "'/h/cda-hook' push-guard 'feat/a' 'main' '/w/t' '/k' '--allow=pnpm exec dotenvx' || exit 2"
         );
 
         let before: Value = serde_json::from_str(&base).unwrap();

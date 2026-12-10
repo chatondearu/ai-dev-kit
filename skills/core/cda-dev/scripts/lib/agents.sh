@@ -240,7 +240,7 @@ orch_agent_run() {
   ORCH_AGENT_SETTINGS="$(orch_agent_settings "$wt" "$role")" || ORCH_AGENT_SETTINGS=""
   export ORCH_AGENT_SETTINGS
   if [ -z "$ORCH_AGENT_SETTINGS" ] && [ "$ORCH_AGENT_CLI" = claude ]; then
-    printf 'orch: cannot render worker permission settings (ORCH_REPO, jq, node or %s missing); not running claude\n' \
+    printf 'orch: cannot render worker permission settings (ORCH_REPO, jq, cda-hook or %s missing); not running claude\n' \
       "$ORCH_SETTINGS_TEMPLATE" >&2
     return 1
   fi
@@ -262,30 +262,32 @@ export ORCH_SETTINGS_TEMPLATE
 # orch_default_branch (Q4) lives in worktree.sh; headless.sh and tests source agents.sh alone.
 declare -F orch_default_branch >/dev/null || source "$(dirname "${BASH_SOURCE[0]}")/worktree.sh"
 
-# Render the worker permission template (ADR-019) for worktree $1 (role $2) next to the push guard
-# hook: push only to its own branch (ORCH_PUSH_BRANCH, e.g. a pr-fix head ref, else the
-# checked-out branch), never to the default one. Prints the settings file path; fails
-# without ORCH_REPO (the files never go inside the worktree), jq, node or the template.
+# The worker guard binary (PRD-533) as an absolute path: CDA_HOOK, else `cda-hook` on PATH.
+# Fails with one line when absent: no guard, no claude worker (ADR-019, fail closed).
+orch_cda_hook() {
+  local h="${CDA_HOOK:-}"
+  [ -n "$h" ] || h="$(command -v cda-hook 2>/dev/null || true)"
+  case "$h" in
+    /*) [ -f "$h" ] && [ -x "$h" ] && { printf '%s\n' "$h"; return 0; } ;;
+  esac
+  printf 'orch: cda-hook not found (set CDA_HOOK or put it on PATH: nix build .#cda-hook)\n' >&2
+  return 1
+}
+
+# Render the worker permission template (ADR-019) for worktree $1 (role $2) with the
+# `cda-hook push-guard` hook: push only to its own branch (ORCH_PUSH_BRANCH, e.g. a pr-fix
+# head ref, else the checked-out branch), never to the default one. Prints the settings file
+# path; fails without ORCH_REPO (the file never goes inside the worktree), jq, cda-hook or
+# the template.
 orch_agent_settings() {
-  local wt="$1" out dir branch="" default="" tdir kit="" guard tmp
+  local wt="$1" out dir branch="" default="" tdir kit="" hook
   [ -n "${ORCH_REPO:-}" ] || return 1
-  command -v jq >/dev/null 2>&1 && command -v node >/dev/null 2>&1 && [ -f "$ORCH_SETTINGS_TEMPLATE" ] || return 1
+  command -v jq >/dev/null 2>&1 && [ -f "$ORCH_SETTINGS_TEMPLATE" ] || return 1
+  hook="$(orch_cda_hook)" || return 1
   dir="$ORCH_REPO/.orch/run"
   out="$dir/settings-$(command -p basename "$wt").json"
   tdir="$(dirname "$ORCH_SETTINGS_TEMPLATE")"
-  guard="$dir/worker-push-guard.mjs"
   mkdir -p "$dir" || return 1
-  # A directory (or a symlink to one) stays. Rename onto a mode-0444 file:
-  # unlink needs a writable directory, not a writable file (ADR-020).
-  # Plain mv, not mv -T: stock macOS mv has no -T.
-  if [ -d "$guard" ]; then
-    return 1
-  fi
-  tmp="$(mktemp "$dir/.worker-push-guard.XXXXXX")" || return 1
-  if ! cp -- "$tdir/worker-push-guard.mjs" "$tmp" || ! chmod u+w "$tmp" || ! mv -f -- "$tmp" "$guard"; then
-    rm -f -- "$tmp"
-    return 1
-  fi
   if git -C "$wt" rev-parse --git-dir >/dev/null 2>&1; then
     branch="${ORCH_PUSH_BRANCH:-$(git -C "$wt" branch --show-current 2>/dev/null || true)}"
     default="$(orch_default_branch "$wt")" || default=""
@@ -293,9 +295,9 @@ orch_agent_settings() {
   # Kit root (templates live in <kit>/skills/core/cda-dev/templates): the guard lets its
   # read-only scripts run.
   [ -f "$tdir/../../cda-kanban/scripts/foam-board.sh" ] && kit="$(cd "$tdir/../../../.." && pwd -P)"
-  # Absolute node: the hook fails closed (`|| exit 2`), and a worker PATH may lack node.
-  orch_render_settings "$branch" "$default" "$(cd "$wt" && pwd -P)" "$guard" "$kit" \
-    "$(command -v node)" <"$ORCH_SETTINGS_TEMPLATE" >"$out" || return 1
+  # Absolute cda-hook: the hook fails closed (`|| exit 2`), and a worker PATH may lack it.
+  orch_render_settings "$branch" "$default" "$(cd "$wt" && pwd -P)" "$kit" "$hook" \
+    <"$ORCH_SETTINGS_TEMPLATE" >"$out" || return 1
   # The reviewer writes its verdict in a mktemp dir outside the worktree (orch.sh review
   # gate): allow that one file by glob, so the settings never name the random dir.
   if [ "${2:-}" = reviewer ]; then
@@ -308,24 +310,23 @@ orch_agent_settings() {
 }
 
 # Template on stdin → settings on stdout for branch $1, default branch $2, worktree $3,
-# push guard $4, kit root $5 and node binary $6 (default `node`; same rule as cdamux
-# `worker_settings_json`). A branch or default branch outside [A-Za-z0-9._/@+-] counts as
-# unknown; no push is allowed when either is unknown or they are equal. The guard gets the
-# worktree and kit root (empty: no kit script runs). A path with a quote, paren or `*` is
-# refused.
+# kit root $4 and the cda-hook binary $5 (same rule as cdamux `worker_settings_json`). A
+# branch or default branch outside [A-Za-z0-9._/@+-] counts as unknown; no push is allowed
+# when either is unknown or they are equal. The guard gets the worktree and kit root
+# (empty: no kit script runs). A path with a quote, paren or `*` is refused.
 orch_render_settings() {
-  local b="$1" d="$2" k="${5:-}" n="${6:-node}" ref='^[A-Za-z0-9._/@+-]+$'
-  case "$3$4$k$n" in *[\'\"\(\)\*]*) return 1;; esac
-  [ -n "$3" ] && [ -n "$4" ] || return 1
+  local b="$1" d="$2" k="${4:-}" h="${5:-}" ref='^[A-Za-z0-9._/@+-]+$'
+  case "$3$k$h" in *[\'\"\(\)\*]*) return 1;; esac
+  [ -n "$3" ] && [ -n "$h" ] || return 1
   [[ "$b" =~ $ref ]] || b=""
   [[ "$d" =~ $ref ]] || d=""
   { [ -n "$d" ] && [ "$b" != "$d" ]; } || b=""
-  jq --arg b "$b" --arg d "$d" --arg w "$3" --arg g "$4" --arg k "$k" --arg n "$n" '
+  jq --arg b "$b" --arg d "$d" --arg w "$3" --arg k "$k" --arg h "$h" '
     (if $d == "" then .permissions |= map_values(map(select(contains("__DEFAULT__") | not))) else . end)
     | (if $b == "" then .permissions.allow |= map(select(startswith("Bash(git push") | not)) else . end)
     | walk(if type == "string"
-           then gsub("__BRANCH__"; $b) | gsub("__DEFAULT__"; $d) | gsub("__WORKTREE__"; $w) | gsub("__GUARD__"; $g)
-             | gsub("__KIT__"; $k) | gsub("__NODE__"; $n)
+           then gsub("__BRANCH__"; $b) | gsub("__DEFAULT__"; $d) | gsub("__WORKTREE__"; $w)
+             | gsub("__KIT__"; $k) | gsub("__CDA_HOOK__"; $h)
            else . end)'
 }
 

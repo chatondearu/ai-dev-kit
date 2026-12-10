@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/cda-hook",
     "crates/cdamux-core",
     "crates/cdamuxd",
     "crates/cdamux-cli",

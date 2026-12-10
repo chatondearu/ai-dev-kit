@@ -1,0 +1,19 @@
+[package]
+name = "cda-hook"
+description = "Kit hooks and cdamux worker guards, without node (PRD-533)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "cda-hook"
+path = "src/main.rs"
+
+# Standalone on purpose (PRD-533 Q1a): no tmux / TUI crates, no cdamux-core.
+[dependencies]
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

@@ -161,7 +161,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "'__NODE__' '__GUARD__' '__BRANCH__' '__DEFAULT__' '__WORKTREE__' '__KIT__' || exit 2"
+            "command": "'__CDA_HOOK__' push-guard '__BRANCH__' '__DEFAULT__' '__WORKTREE__' '__KIT__' || exit 2"
           }
         ]
       }

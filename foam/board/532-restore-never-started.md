@@ -1,6 +1,6 @@
 ---
 title: "fix(cdamux): restore must not --resume a conversation that never started"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-10
 github_issue: 532

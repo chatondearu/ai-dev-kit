@@ -879,6 +879,27 @@ assert_eq "$rc" "2" "short form with a tag of the same name"
 git -C "$E/wt" tag -d feat/a >/dev/null
 rc=0; GUARD_OWN=feat/none GUARD_CWD="$E/wt" guard 'git push origin feat/none' || rc=$?
 assert_eq "$rc" "2" "short form without that local branch"
+# What `gh auth setup-git` writes: a URL-scoped reset line, then `!<abs>/gh auth
+# git-credential`. Any other helper value stays refused.
+HK=credential.https://github.com.helper
+helper_rc() { # <value…>: sets rc to the guard's verdict with those $HK values
+  local v
+  for v in "$@"; do git -C "$E/wt" config --add "$HK" "$v"; done
+  rc=0; GUARD_SYSCONFIG="$E/system.cfg" GUARD_CWD="$E/wt" guard 'git push -u origin HEAD:refs/heads/feat/a' || rc=$?
+  git -C "$E/wt" config --unset-all "$HK"
+}
+for h in '!/usr/bin/gh auth git-credential' '!/nix/store/abc123-gh-2.104.0/bin/.gh-wrapped auth git-credential'; do
+  helper_rc '' "$h"; assert_eq "$rc" "0" "gh credential helper accepted: $h"
+done
+for h in '!cmd' '!gh auth git-credential' '!/usr/bin/xgh auth git-credential' '!/usr/bin/gh auth token' \
+  '!/usr/bin/gh auth git-credential; id' '!/tmp/x;id;/gh auth git-credential' '/usr/bin/gh auth git-credential' \
+  store $'!/usr/bin/gh auth git-credential\ncredential.helper store' $'\npush.default simple' '!id;x.helper '; do
+  helper_rc '' "$h"; assert_eq "$rc" "2" "credential helper refused: $h"
+done
+git -C "$E/wt" config credential.helper '!/usr/bin/gh auth git-credential'
+rc=0; GUARD_SYSCONFIG="$E/system.cfg" GUARD_CWD="$E/wt" guard 'git push -u origin HEAD:refs/heads/feat/a' || rc=$?
+assert_eq "$rc" "2" "gh helper without a URL scope stays refused"
+git -C "$E/wt" config --unset credential.helper
 # Opted-in prefixes (cdamux [worker.projects]): that prefix only, as one plain line.
 rc=0; GUARD_CWD="$E/wt" GUARD_WT="$E/wt" guard 'pnpm exec dotenvx run -- vitest' || rc=$?
 assert_eq "$rc" "2" "pnpm exec refused without the opt-in"

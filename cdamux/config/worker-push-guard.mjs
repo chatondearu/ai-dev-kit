@@ -62,26 +62,31 @@ const gitRun = (cwd, ...a) => {
 // `remote.pushDefault`, `remote.*.push*` (refmap, pushurl), `remote.*.mirror`,
 // `branch.*.pushRemote`, `url.*.insteadOf` / `pushInsteadOf`, `submodule.recurse`,
 // `core.sshCommand`, `remote.*.vcs` / `receivepack`, `protocol.ext.allow`, a credential
-// helper other than a stock one, and a symbolic `refs/heads/<own>`. Fails closed: outside
+// helper other than a stock one or what `gh auth setup-git` writes, and a symbolic
+// `refs/heads/<own>`. Fails closed: outside
 // a git worktree, or when git config cannot be read in full (status other than 0 or 1),
 // the push is refused.
 const PUSH_CONFIG = '^(push\\.|remote\\.pushdefault$|remote\\..*\\.(push|mirror)'
   + '|branch\\..*\\.pushremote$|url\\..*\\.(push)?insteadof$|submodule\\.recurse$'
   + '|core\\.sshcommand$|credential\\..*helper$|remote\\..*\\.(vcs|receivepack)$'
   + '|protocol\\.ext\\.allow$)';
+// Matched against `key\nvalue` (`git config -z`), so a value cannot pose as part of a key.
 const MODELED = [
-  /^push\.default (simple|current|upstream)$/i,
-  /^push\.autosetupremote (true|false)$/i,
-  /^credential\.helper (osxkeychain|manager|manager-core|libsecret|wincred|cache|store)$/i,
+  /^push\.default\n(simple|current|upstream)$/i,
+  /^push\.autosetupremote\n(true|false)$/i,
+  /^credential\.helper\n(osxkeychain|manager|manager-core|libsecret|wincred|cache|store)$/i,
+  // `gh auth setup-git`, URL-scoped: the empty reset line, or gh by absolute path with no
+  // shell metacharacter (git runs the value through a shell).
+  /^credential\.[^\n]+\.helper\n(!(\/[\w.+@-]+)*\/(gh|\.gh-wrapped) auth git-credential)?$/,
 ];
 function pushStateReason(cwd) {
   if (gitRun(cwd, 'rev-parse', '--is-inside-work-tree').out !== 'true') {
     return 'push from inside the worktree';
   }
-  const { status, out } = gitRun(cwd, 'config', '--get-regexp', PUSH_CONFIG);
+  const { status, out } = gitRun(cwd, 'config', '-z', '--get-regexp', PUSH_CONFIG);
   if (status !== 0 && status !== 1) return 'git config could not be read in full; push refused';
-  const bad = out && out.split('\n').find((l) => !MODELED.some((m) => m.test(l.trim())));
-  if (bad) return `git config ${bad.split(' ')[0]} can redirect a push; push refused`;
+  const bad = out.split('\0').find((e) => e && !MODELED.some((m) => m.test(e)));
+  if (bad) return `git config ${bad.split('\n')[0]} can redirect a push; push refused`;
   if (gitRun(cwd, 'symbolic-ref', '-q', `refs/heads/${own}`).status !== 1) {
     return `refs/heads/${own} is a symbolic ref (or unreadable); push refused`;
   }

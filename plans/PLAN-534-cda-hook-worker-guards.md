@@ -41,6 +41,9 @@ Do not violate accepted ADRs without superseding them.
   the trailing `--allow=<prefix>` arguments (`worker_optin.rs` inserts them before
   ` || exit 2`).
 
+Ported after #539 merged: `cdamux/crates/cda-hook/tests/guards.rs` and `test_agents.sh`
+cover these rules against the binary.
+
 ## Scope
 
 ### In scope

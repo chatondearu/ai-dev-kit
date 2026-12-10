@@ -123,6 +123,19 @@ settings and launch command; the config parser.
       `CDAMUX_HOME`, throwaway tmux server, scratch repo with a local bare remote; a
       fresh `cdamux worker spawn` branches, commits and pushes with no denial
 
+  Live run 2026-12-10 by a fresh default Claude worker on the real repo (not the temp
+  setup above): **not passed**, the item stays open. Commit, push and PR outcomes come
+  after this file is committed: see the PR.
+
+  | Command | Outcome |
+  | ------- | ------- |
+  | `git switch -c accept/writer-flow-2026-12-10` | allowed |
+  | `git switch -` | denied: "Permission to use Bash has been denied because Claude Code is running in don't ask mode" |
+  | `git branch -D accept/writer-flow-2026-12-10` | denied: same don't ask mode message |
+  | `git status --short --branch` | allowed (HEAD still on the test branch) |
+  | `git diff --output=accept.patch plans/PLAN-worker-writer-flow-permissions.md` | denied by the push guard: "git --output and git format-patch write files anywhere (ADR-019)" |
+  | `git apply <patch>` | not run: no patch file |
+
 ## Verification
 
 - [x] `cargo test --workspace` (cdamux)

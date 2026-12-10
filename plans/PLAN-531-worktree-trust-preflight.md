@@ -51,7 +51,7 @@ Do not violate accepted ADRs without superseding them.
 ### Out of scope
 
 - Restore `--resume` of a never-started id (#532)
-- Node-free hooks (separate epic)
+- Node-free hooks (epic #533)
 - Any trust write from `install.sh`
 
 ## Technical approach

@@ -91,8 +91,7 @@ messages quote the final rule text.
 
 ## Open questions
 
-None for #530–#532. Node-free hooks shape (binary name, non-Nix install,
-opencode plugins) is pending with the owner in the separate epic.
+None. Node-free hooks: epic #533, [[PRD-533-node-free-kit-hooks|PRD-533]].
 
 ## Success metrics
 

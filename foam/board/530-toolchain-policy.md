@@ -1,6 +1,6 @@
 ---
 title: "docs(adr-013): toolchain policy — mise.toml → mise, else nix, ask on missing tool"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-10
 github_issue: 530

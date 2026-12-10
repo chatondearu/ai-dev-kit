@@ -362,11 +362,8 @@ SHA=0123456789abcdef0123456789abcdef01234567
 R="$(mktemp -d)"
 git -C "$R" init -q -b main && git -C "$R" commit -q --allow-empty -m init && git -C "$R" switch -q -c feat/a
 touch "$R/b.md" "$R/c.md" # body files of the worktree for gh writes
-# Accepted pushes: the own branch, as an explicit refs/heads destination or by name, from
-# inside the worktree.
+# The one accepted push: explicit refs/heads destination, from inside the worktree.
 for c in 'git push origin HEAD:refs/heads/feat/a' '  git push  origin HEAD:refs/heads/feat/a ' \
-  'git push origin feat/a' 'git push -u origin feat/a' 'git push --set-upstream origin feat/a' \
-  'git push --force-with-lease origin feat/a' 'git push --force-with-lease=refs/heads/feat/a origin feat/a' \
   'git push -u origin HEAD:refs/heads/feat/a' 'git push --set-upstream origin HEAD:refs/heads/feat/a' \
   'git push --force-with-lease origin HEAD:refs/heads/feat/a' \
   'git push --force-with-lease=refs/heads/feat/a origin HEAD:refs/heads/feat/a' \
@@ -383,10 +380,13 @@ for c in 'git push origin HEAD:refs/heads/feat/a' 'git push -u origin HEAD:refs/
   rc=0; guard "$c" || rc=$?; assert_eq "$rc" "2" "guard refuses a push outside a git worktree: $c"
 done
 HEREDOC_COMMIT="$(printf 'git commit -m "$(cat <<%sEOF%s\nfix: avoid git push -f origin main\nEOF\n)"' "'" "'")"
-# Every bypass from the #436 reviews, plus forms outside the whitelist (bare pushes
-# included: local git state picks where they land).
+# Every bypass from the #436 reviews, plus forms outside the whitelist (colon-less and bare
+# destinations included: local git state picks where they land).
 for c in \
   'git push' 'git push origin' 'git push -u origin' 'git push origin HEAD' \
+  'git push origin feat/a' 'git push -u origin feat/a' \
+  'git push --set-upstream origin feat/a' 'git push --force-with-lease origin feat/a' \
+  'git push --force-with-lease=refs/heads/feat/a origin feat/a' \
   "git push --force-with-lease=feat/a:$SHA origin HEAD:refs/heads/feat/a" \
   'git push --force-with-lease=feat/a origin HEAD:refs/heads/feat/a' 'git push origin HEAD:refs/heads/feat/a:x' \
   'git push origin HEAD:refs/heads/feat/a HEAD:refs/heads/main' 'git push upstream HEAD:refs/heads/feat/a' \
@@ -831,7 +831,7 @@ permitted() { matches allow "$1" && ! matches deny "$1" \
   && GUARD_SYSCONFIG="$E/system.cfg" GUARD_CWD="$E/wt" GUARD_WT="$E/wt" guard "$1"; }
 before="$(git -C "$E/remote.git" rev-parse main)"
 for c in 'git switch -c scratch' 'git checkout -b scratch2' 'git apply x.patch' 'git add new.txt' \
-  'git commit -q -m feat' 'git push -u origin HEAD:refs/heads/feat/a' 'git push -u origin feat/a'; do
+  'git commit -q -m feat' 'git push -u origin HEAD:refs/heads/feat/a'; do
   # The two new local branches are only created: the commit goes on the spawn branch.
   if [ "$c" = 'git apply x.patch' ]; then git -C "$E/wt" switch -q feat/a; fi
   rc=0; permitted "$c" || rc=$?; assert_eq "$rc" "0" "writer flow permitted: $c"
@@ -845,10 +845,16 @@ done
 for c in 'git push' 'git push origin' 'git push origin main' 'git push origin scratch' \
   'git push -u origin HEAD:refs/heads/main' 'git push -u origin HEAD:refs/heads/scratch' \
   'git push --force origin feat/a' 'git push -f origin feat/a' 'git push origin +feat/a' \
-  'git push origin --delete feat/a' 'git push -u origin main'; do
+  'git push origin --delete feat/a' 'git push -u origin main' \
+  'git push origin feat/a' 'git push -u origin feat/a'; do
   rc=0; GUARD_SYSCONFIG="$E/system.cfg" GUARD_CWD="$E/wt" guard "$c" || rc=$?
   assert_eq "$rc" "2" "still refused with autoSetupRemote: $c"
 done
+# The refusal names the form that works.
+msg="$(jq -n --arg d "$E/wt" '{tool_name:"Bash",tool_input:{command:"git push -u origin feat/a"},cwd:$d}' \
+  | node "$(dirname "$ORCH_SETTINGS_TEMPLATE")/worker-push-guard.mjs" feat/a main 2>&1)" || true
+case "$msg" in *'git push [-u]'*'origin HEAD:refs/heads/feat/a'*) rc=0 ;; *) rc=1 ;; esac
+assert_eq "$rc" "0" "refusal prints the accepted form"
 # git apply: a plain line, inside the worktree's own repo, never --unsafe-paths.
 for c in 'git apply --unsafe-paths x.patch' 'git apply --unsaf x.patch' "git apply --un''safe-paths x.patch" \
   'cd /tmp && git apply x.patch' 'git apply x.patch; ls' \
@@ -861,24 +867,12 @@ assert_eq "$rc" "0" "commit message naming git apply"
 rc=0; GUARD_CWD="$E" GUARD_WT="$E/wt" guard 'git apply x.patch' || rc=$?
 assert_eq "$rc" "2" "git apply outside the worktree"
 rc=0; matches deny 'git apply --unsafe-paths x.patch' || rc=$?; assert_eq "$rc" "0" "text rules deny --unsafe-paths"
-# The short form follows branch.<own>.merge under push.default=upstream: refused when that
-# is another branch (here the default one), allowed when it is the own branch.
+# An upstream on the default branch cannot redirect the explicit destination.
 git -C "$E/wt" config push.default upstream
 git -C "$E/wt" config branch.feat/a.merge refs/heads/main
-rc=0; GUARD_SYSCONFIG="$E/system.cfg" GUARD_CWD="$E/wt" guard 'git push -u origin feat/a' || rc=$?
-assert_eq "$rc" "2" "short form with upstream = default branch"
 rc=0; GUARD_SYSCONFIG="$E/system.cfg" GUARD_CWD="$E/wt" guard 'git push -u origin HEAD:refs/heads/feat/a' || rc=$?
 assert_eq "$rc" "0" "explicit destination ignores the upstream"
-git -C "$E/wt" config branch.feat/a.merge refs/heads/feat/a
-rc=0; GUARD_SYSCONFIG="$E/system.cfg" GUARD_CWD="$E/wt" guard 'git push origin feat/a' || rc=$?
-assert_eq "$rc" "0" "short form with upstream = own branch"
 git -C "$E/wt" config --unset push.default
-git -C "$E/wt" tag feat/a
-rc=0; GUARD_SYSCONFIG="$E/system.cfg" GUARD_CWD="$E/wt" guard 'git push origin feat/a' || rc=$?
-assert_eq "$rc" "2" "short form with a tag of the same name"
-git -C "$E/wt" tag -d feat/a >/dev/null
-rc=0; GUARD_OWN=feat/none GUARD_CWD="$E/wt" guard 'git push origin feat/none' || rc=$?
-assert_eq "$rc" "2" "short form without that local branch"
 # What `gh auth setup-git` writes: a URL-scoped reset line, then `!<abs>/gh auth
 # git-credential`. Any other helper value stays refused.
 HK=credential.https://github.com.helper

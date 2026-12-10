@@ -5,9 +5,9 @@
 // bypasses). A command whose text mentions push / send-pack / receive-pack (quotes and
 // backslashes removed, any case) runs only as one plain line without shell metacharacters:
 //   git push [-u|--set-upstream] [--force-with-lease[=refs/heads/<own>[:<40-hex sha>]]]
-//     origin HEAD:refs/heads/<own> | <own>
-//   only, and only with no push-redirecting git state (pushStateReason, fail closed). The
-//   short `<own>` form also needs git state that cannot send it elsewhere (shortFormReason).
+//     origin HEAD:refs/heads/<own>
+//   only (an explicit destination: no refmap, symref or upstream picks it), and only with
+//   no push-redirecting git state (pushStateReason, fail closed).
 // `git apply` runs only as a plain line inside the worktree's own repo (applyReason).
 // Extra `--allow=<prefix>` arguments (cdamux `[worker.projects]`) let one plain line starting
 // with that prefix past the runner and tool-form rules, after the push and gh rules.
@@ -47,7 +47,7 @@ try {
 const META = /[$`'"\\;&|<>(){}#\n\r\t]/;
 const DST = `HEAD:refs/heads/${own}`;
 const LEASE = `--force-with-lease[=refs/heads/${own}[:<40-hex sha>]]`;
-const PUSH_FORM = `git push [-u] [${LEASE}] origin ${DST} (or origin ${own})`;
+const PUSH_FORM = `git push [-u] [${LEASE}] origin ${DST}`;
 
 // Run git in `cwd`: { status, out }; status -1 when git cannot run or its output overflows.
 const gitRun = (cwd, ...a) => {
@@ -93,24 +93,6 @@ function pushStateReason(cwd) {
   return null;
 }
 
-// `origin <own>` names no destination. git then updates the same ref, except that
-// `push.default=upstream` sends it to `branch.<own>.merge` (which may be the default
-// branch), and a tag of that name competes as the source. Fails closed.
-function shortFormReason(cwd) {
-  const has = (ref) => gitRun(cwd, 'show-ref', '--verify', '-q', ref).status;
-  if (has(`refs/heads/${own}`) !== 0) return `no local branch ${own}; use ${DST}`;
-  if (has(`refs/tags/${own}`) !== 1) return `a tag may be named ${own}; use ${DST}`;
-  const mode = gitRun(cwd, 'config', '--get', 'push.default');
-  if (mode.status === 1) return null; // unset: git's `simple`
-  if (mode.status !== 0) return `git config could not be read; use ${DST}`;
-  if (mode.out.toLowerCase() !== 'upstream') return null;
-  const merge = gitRun(cwd, 'config', '--get-all', `branch.${own}.merge`);
-  const elsewhere = merge.status === 0
-    ? merge.out.split('\n').some((m) => m !== `refs/heads/${own}`)
-    : merge.status !== 1;
-  return elsewhere ? `push.default=upstream sends ${own} to its upstream branch; use ${DST}` : null;
-}
-
 // Reason a line that mentions a push is refused, or null.
 function pushReason(t, cwd) {
   if (!own || own === dflt || /^([+-]|(refs|heads|tags|remotes)\/)/.test(own)) {
@@ -142,11 +124,11 @@ function pushReason(t, cwd) {
     if (flag && seen.has(flag)) return `git push ${a} repeated`;
     if (flag) seen.add(flag);
   }
-  // The own branch only: spelled as an explicit refs/heads destination, or by its name.
-  if (pos.length !== 2 || pos[0] !== 'origin' || (pos[1] !== DST && pos[1] !== own)) {
-    return `push only your own branch: ${PUSH_FORM}`;
+  // Only an explicit refs/heads destination: refmaps and symrefs cannot redirect it.
+  if (pos.length !== 2 || pos[0] !== 'origin' || pos[1] !== DST) {
+    return `push only with an explicit destination: ${PUSH_FORM}`;
   }
-  return pushStateReason(cwd) ?? (pos[1] === own ? shortFormReason(cwd) : null);
+  return pushStateReason(cwd);
 }
 
 // `git apply` writes whatever files the patch names under cwd, even outside a repository:

@@ -28,10 +28,9 @@ Do not violate accepted ADRs without superseding them.
 `--unguarded` semantics from [[../foam/board/worker-writer-flow|worker-writer-flow]]
 (ADR-019 amendment 2026-12-10):
 
-- Allowed: `origin HEAD:refs/heads/<own>`, or `origin <own>` only when the local branch
-  exists, no tag has its name, and `push.default=upstream` does not track another branch.
-  `push.autoSetupRemote` is accepted. Bare, other-branch and default-branch pushes stay
-  refused.
+- Allowed: only `git push [-u] [--force-with-lease…] origin HEAD:refs/heads/<own>`. The
+  colon-less `origin <own>`, bare, other-branch and default-branch pushes stay refused,
+  and the refusal prints the accepted form. `push.autoSetupRemote` must not block it.
 - Credential helper: a URL-scoped `credential.<url>.helper` is accepted when empty or
   exactly `!<absolute path ending in /gh or /.gh-wrapped> auth git-credential` (no shell
   metacharacter in the path); any other value is refused. Read config with

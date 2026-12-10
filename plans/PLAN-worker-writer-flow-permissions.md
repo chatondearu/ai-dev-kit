@@ -16,7 +16,7 @@ do what its name says.
 | ADR | Constraint |
 | --- | ---------- |
 | [[../foam/decisions/ADR-019-worker-permission-boundary|ADR-019]] §3 | One template, two renderers: both `worker-settings.json` identical, both `worker-push-guard.mjs` identical (`test_agents.sh` checks) |
-| ADR-019 amendment 2026-11-24 | The guard parses no shell: a push is one plain line, git state is checked, fail closed. This plan **amends** it for `origin <own>` and `push.autoSetupRemote` |
+| ADR-019 amendment 2026-11-24 | The guard parses no shell: a push is one plain line, git state is checked, fail closed. The explicit destination stays (maintainer, 2026-12-10); this plan only adds `push.autoSetupRemote` and the gh credential helper |
 | ADR-019 amendment 2026-12-01 | The guard refuses `pnpm exec` and other runners. A text allow rule alone does not open an opted-in prefix: the guard must know it too |
 | ADR-019 point 2 | `dontAsk` stays the default. `default` mode only behind `--unguarded`; the amendment records that "Yes, don't ask again" there writes a settings file shared by the repo's workers |
 | ADR-019 amendment 2026-12-08 | Codex / sandboxed clients derive their allowlist from the same template: new rules reach them too |
@@ -44,14 +44,9 @@ amendment, worker prompts (`cdamux` preamble and `cda-dev` worker prompt), docs
 
 ## Technical approach
 
-- **Push guard.** Accept a second destination, the bare own branch name, next to
-  `HEAD:refs/heads/<own>`. Add `push.autosetupremote` to the modeled config.
-- **Trap in the short form.** `git push origin <own>` has no explicit destination: with
-  `push.default=upstream`, git sends it to `branch.<own>.merge`, which can be the default
-  branch. Accept the short form only when that cannot happen (`push.default` is not
-  `upstream`, or `branch.<own>.merge` is unset or `refs/heads/<own>`), when
-  `refs/heads/<own>` exists and no tag has the same name. All existing refusals
-  (refmaps, `pushurl`, `insteadOf`, symref) apply to both forms.
+- **Push guard.** The only destination stays `HEAD:refs/heads/<own>`; colon-less and bare
+  pushes stay refused (maintainer decision 2026-12-10). Add `push.autosetupremote` and the
+  URL-scoped `gh auth setup-git` credential helper to the modeled config.
 - **Opt-in.** Each prefix renders two allow rules (exact, and with arguments) and is
   passed to the guard so that exactly these prefixes pass the runner refusal. Push
   detection and deny rules still run first. Reject an entry at spawn when it is empty,
@@ -68,14 +63,15 @@ amendment, worker prompts (`cdamux` preamble and `cda-dev` worker prompt), docs
 
 - [x] Guard: accept `git push -u origin HEAD:refs/heads/<own>` with
       `push.autoSetupRemote=true`; test allowed and refused cases
-- [x] Guard: accept `git push -u origin <own>` under the conditions above; test that it
-      is refused with `push.default=upstream` tracking the default branch
+- [x] Guard: keep `git push -u origin <own>` refused, with the accepted form in the
+      message
+- [x] Guard: accept the `gh auth setup-git` credential helper, refuse any other
 - [x] Template: allow `git switch -c`, `git checkout -b`, `git apply`; deny
       `git apply --unsafe-paths`; keep both copies identical
 - [x] Config key (assumption A1) with parsing, validation, example, and rendering into
       settings and guard at spawn and restore
 - [x] `--unguarded` for Claude (assumption A2), persisted across restore
-- [x] Worker prompts: both push forms, the exact `gh pr create --title … --body-file …`
+- [x] Worker prompts: the push form, the exact `gh pr create --title … --body-file …`
       form, "a new local branch cannot be pushed: push the spawn branch"
 - [x] ADR-019 amendment (1a, 2a, 3a, new rules, residual risks: an opted-in tool such as
       `dotenvx run` can run any command)
@@ -97,7 +93,7 @@ add a rule only if it stays read-only, otherwise leave them.
 
 | Risk | Mitigation |
 | ---- | ---------- |
-| Short push form reaches the default branch through upstream config | Conditions above, plus a test with a real bare remote |
+| A credential helper runs an arbitrary command | Only the exact gh form passes; tests for refused values |
 | Opt-in entry reopens an arbitrary runner | Entry validation; user config only |
 | `--unguarded` used by habit | Per spawn only; warning; orchestrator never passes it on its own |
 | This card's own worker cannot push (old guard) | The maintainer pushes its branch once |
@@ -108,8 +104,8 @@ Seams: the guard's exit code for a command line in a real temp repo; the rendere
 settings and launch command; the config parser.
 
 - [ ] Guard table, with a temp system git config holding `push.autoSetupRemote=true`
-      (`GIT_CONFIG_SYSTEM`): both push forms allowed; bare `git push`,
-      `git push origin`, force, default branch, other branch, `+refspec`, `--delete`
+      (`GIT_CONFIG_SYSTEM`): the explicit form allowed; `git push origin <own>`, bare
+      `git push`, `git push origin`, force, default branch, other branch, `+refspec`, `--delete`
       refused
 - [ ] End to end without an agent: temp repo with a local bare remote; run each writer
       step (switch, apply, add, commit, push) through the guard and rendered rules,

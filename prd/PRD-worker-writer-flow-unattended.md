@@ -48,9 +48,12 @@ Numbers follow the maintainer's decisions.
 
 - [ ] **Allowlist**: `git switch -c`, `git checkout -b`, `git apply`, `gh pr create`,
       plus anything the worker preamble requires and the template lacks.
-- [ ] **1a Push guard**: `git push -u origin HEAD:refs/heads/<own>` and
-      `git push -u origin <own>` run even with `push.autoSetupRemote=true`. A bare
-      `git push` stays refused. Force, default-branch and other-branch rules unchanged.
+- [ ] **1a Push guard** (revised by the maintainer, 2026-12-10):
+      `git push -u origin HEAD:refs/heads/<own>` runs even with
+      `push.autoSetupRemote=true`. The colon-less `git push -u origin <own>` and a bare
+      `git push` stay refused, and the refusal prints the accepted form. Force,
+      default-branch and other-branch rules unchanged. The `gh auth setup-git` credential
+      helper does not block a push.
 - [ ] **2a Project opt-in**: a cdamux config key lists extra command prefixes
       (`allow = ["pnpm exec dotenvx", "dotenvx"]`) merged into that project's worker
       allowlist.

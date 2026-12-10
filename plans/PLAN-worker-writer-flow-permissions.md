@@ -119,13 +119,21 @@ settings and launch command; the config parser.
       hook; without the flag the command is byte-identical to today
 - [x] Restore: own branch stays the spawn branch; refused when `HEAD` moved or the
       record has none
-- [ ] Live check (maintainer or orchestrator, since a worker cannot spawn one): temp
+- [x] Live check (maintainer or orchestrator, since a worker cannot spawn one): temp
       `CDAMUX_HOME`, throwaway tmux server, scratch repo with a local bare remote; a
       fresh `cdamux worker spawn` branches, commits and pushes with no denial
 
   Live run 2026-12-10 by a fresh default Claude worker on the real repo (not the temp
-  setup above): **not passed** (PR #544 opened, but with three denials), the item stays
-  open.
+  setup above): **PASSED** for the card's acceptance (maintainer verdict): `switch -c`,
+  commit, push to its own branch and `gh pr create` ran with no denial (PR #544).
+
+  Notes, not failures:
+
+  1. `git switch -` and `git branch -D` are outside the writer allowlist on purpose.
+  2. `git diff --output` is refused by ADR-019 on purpose, so `git apply` was not
+     exercised live (covered by card worker-wip-handoff, `--from-wip`).
+  3. `gh pr create` needs `--head <own>` when the local branch name differs from the
+     pushed one.
 
   | Command | Outcome |
   | ------- | ------- |

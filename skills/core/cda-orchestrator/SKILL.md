@@ -215,7 +215,9 @@ maintainer's explicit GO. Restore keeps the choice.
 study workers whose spec needs the web (ADR-019 amendment 2026-12-07).
 
 A worker on any client but Claude (cursor, opencode, codex, antigravity) is refused:
-only Claude has an ADR-019 boundary; the default agent is `claude`. Never add
+only Claude has an ADR-019 boundary; the default agent is `claude`. On a Claude worker
+`--unguarded` removes the push guard and runs it in `default` permission mode, so an
+unlisted command prompts in its pane instead of being denied. Never add
 `--unguarded` on your own: it is the maintainer's call, like `--model`.
 
 Default spawn creates a worktree + branch from a freshly fetched `origin/<default>`

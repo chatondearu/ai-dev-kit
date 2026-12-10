@@ -323,7 +323,10 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   other clients. Any client but Claude (cursor, opencode, codex, antigravity) has no
   ADR-019 boundary and is refused before any side effect unless `--unguarded` or
   `[agents.<id>] unguarded = true`; the opt-in is recorded as `unguarded: true` (restore
-  keeps it), and an opted-in Cursor worker still gets the best-effort hook guard.
+  keeps it), and an opted-in Cursor worker still gets the best-effort hook guard. On a
+  Claude worker the `--unguarded` flag (not the config line) drops the guard hook and
+  launches with `--permission-mode default`. `[worker.projects."<main checkout>"] allow`
+  adds command prefixes to that project's Claude workers (ADR-019 amendment 2026-12-10).
   Matrix: `docs/client-parity.md`.
   `--tier small|medium|large` appends the client's flags from the kit tier table
   (`skills/core/cda-dev/config/tiers.tsv`, embedded as `cdamux/config/tiers.tsv`;

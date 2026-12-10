@@ -185,9 +185,13 @@ Every Claude Code worker (orch.sh roles and `cdamux worker spawn`) runs
 guard hook in
 [`templates/worker-settings.json`](../skills/core/cda-dev/templates/worker-settings.json)
 (same file as `cdamux/config/worker-settings.json`): push only as `git push [-u]
-[--force-with-lease[=refs/heads/<own>[:<sha>]]] origin HEAD:refs/heads/<own>` (one plain
-line, no push-redirecting git config), no merge, no plain force push, no push to the
-default branch, no `sudo`, no global install. Repo tooling runs as plain lines: cargo,
+[--force-with-lease[=refs/heads/<own>[:<sha>]]] origin HEAD:refs/heads/<own>` or `… origin
+<own>` (one plain line, no push-redirecting git config; `push.autoSetupRemote` is fine; the
+short form is refused when `push.default=upstream` tracks another branch, or a tag has the
+branch's name), no merge, no plain force push, no push to the default branch, no `sudo`, no
+global install. A worker may create local branches (`git switch -c`, `git checkout -b`) and
+apply patches (`git apply <file>`, one plain line from its worktree, never
+`--unsafe-paths`). Repo tooling runs as plain lines: cargo,
 make, just, `npm|pnpm run`, `node <file>`, worktree scripts (`bash|sh|source|.|./|scripts/`),
 optionally behind `mise exec --` / `nix develop [.#<attr>] -c`, syntax checks (`bash|sh -n
 <file>`, `shellcheck <files>`), plus the read-only kit scripts
@@ -213,11 +217,18 @@ legacy `cursor-agent`. Any other client (or orch.sh with an `ORCH_AGENT` other t
 `claude` on PATH, Codex included) is
 refused unless `--unguarded`, `[agents.<id>] unguarded = true` or `ORCH_UNGUARDED=1`. An
 opted-in Cursor worker keeps a best-effort hook guard, not a boundary (amendment
-2026-12-07 (b)). Reads and reports typed as literal
+2026-12-07 (b)). On a **Claude** worker, `cdamux worker spawn --unguarded` removes the
+guard hook and runs `--permission-mode default`: allow and deny rules stay, and an unlisted
+command prompts in the pane. "Yes, don't ask again" there writes a settings file that the
+repo's other workers read too. Only the per-spawn flag does this; `[agents.claude]
+unguarded = true` is ignored, and `cdamux restore` keeps the flag. Reads and reports typed
+as literal
 words (no `$`, redirect or substitution; `;` `&&` `||` `|` allowed) — `grep`, `rg`, `cat`,
 `head`, `tail`, `wc`, `ls`, `find`, `jq`, `sed -n Np`, read/stage `git` subcommands, `gh pr
 create|view|checks|diff|list`, `cdamux msg` — are judged by their command, not by words
-such as "merge" or "node" in their arguments (ADR-019 amendment 2026-12-01). `gh` is an
+such as "merge" or "node" in their arguments (ADR-019 amendment 2026-12-01). Open a PR as
+`gh pr create --title "…" --body-file <file in the worktree>`: `--body "$(…)"` and
+heredocs are denied. `gh` is an
 allowlist (optional `-R/--repo` first): `pr view|create|checks|list|diff|status|comment|
 checkout`, `pr edit` of the current branch's PR, `issue view|list|comment|create`, `repo
 view`, `release view|list|download`, `run view|list|watch|download` (downloads only into
@@ -240,6 +251,24 @@ that checkout; prefer a worktree. codex
 runs `exec --sandbox workspace-write`, cursor-agent `-p --trust` without `--force`
 (`--trust` skips the workspace-trust prompt, not command approval); their
 allowlists live in their own CLI config.
+
+### Per-project command opt-in
+
+A project can add command prefixes to its Claude workers' allowlist, in the **user** config
+(`~/.config/cdamux/config.toml`; a file in the repo is not read, since a worker could edit
+it):
+
+```toml
+[worker.projects."~/dev/my-app"]   # main checkout path
+allow = ["pnpm exec dotenvx", "dotenvx"]
+```
+
+Each entry allows that command, alone or with arguments, as one plain line (no pipe, quotes
+or `$`). Push and `gh` rules and every deny rule still apply. An entry that is empty, holds
+a shell metacharacter or `*`, or is a bare shell, interpreter or runner (`bash`, `pnpm`,
+`pnpm exec`, `npx`, `env`, `sudo`, `git`, `gh` …) refuses the spawn. Opting in a tool that
+runs other commands (`dotenvx run -- …`) lets the worker run anything through it. Read at
+spawn and restore; `cdamux worker spawn` workers only (not `orch.sh`, not Codex).
 
 Claude accounts (PRD-513): `[agents.claude.accounts]` maps a label to a Claude config dir
 and `default_account` names the default (see `cdamux/config/cdamux.example.toml`).

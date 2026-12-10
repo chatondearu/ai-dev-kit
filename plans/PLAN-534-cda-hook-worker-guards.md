@@ -71,12 +71,12 @@ template change is only the executable.
 
 ## Tasks
 
-- [ ] Workspace crate + `push-guard` with the table test (deny/allow, branch rules, kit scripts, quoting)
-- [ ] `codex-guard`, `agy-hook` ports + tests
-- [ ] Templates + both renderers (`worker_settings_json`, `orch_render_settings`); identity test kept
-- [ ] cdamux callers (`cda_hook_bin`), sandbox allowlist, opencode thin plugin, Cursor `guard.json` argv
-- [ ] orch.sh: no node, no guard copy; PATH-stub test with node absent
-- [ ] Nix outputs; delete the `.mjs` guards; ADR-019 amendment + docs
+- [x] Workspace crate + `push-guard` with the table test (deny/allow, branch rules, kit scripts, quoting)
+- [x] `codex-guard`, `agy-hook` ports + tests
+- [x] Templates + both renderers (`worker_settings_json`, `orch_render_settings`); identity test kept
+- [x] cdamux callers (`cda_hook_bin`), sandbox allowlist, opencode thin plugin, Cursor `guard.json` argv
+- [x] orch.sh: no node, no guard copy; PATH-stub test with node absent
+- [x] Nix outputs; delete the `.mjs` guards; ADR-019 amendment + docs
 
 ## Risks & mitigations
 

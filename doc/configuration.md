@@ -179,7 +179,6 @@ Under foam / `CDA_FOAM_HOME`, commit `architecture.json`, `descriptions/`, and t
 | `$CDAMUX_HOME/runs/<run_id>.json` | Live orchestration graph (via `cdamux state`; Fleet / API) |
 | `.orch/integrator-report.md` | Post-run synthesis (multi-worker); the integrator itself runs in a throwaway `.orch/worktrees/integrator-<run>` |
 | `.orch/run/settings-<worktree>.json` | Claude Code permission allowlist rendered for that worktree (`--settings`) |
-| `.orch/run/worker-push-guard.mjs` | Installed copy of the push-guard hook. Re-install replaces it even when the file is mode `0444`, and leaves that copy owner-writable (ADR-020) |
 | `.orch/headless/` | Headless prompt copy |
 | `.orch/auto.lock` | orch-auto mutex (same `flock` / `.d/` fallback as `orch.lock`) |
 | `.orch/orch.lock` | orch ready-pickup / pr-fix mutex. Without `flock` it is the dir `.orch/orch.lock.d/` holding the owner `pid`; a dead pid is taken over |
@@ -259,7 +258,15 @@ escalates to the maintainer, the orchestrator never relays an approval
 ([ADR-019](../foam/decisions/ADR-019-worker-permission-boundary.md)). Your own Claude
 allow rules still add up (a template deny always wins). This stops typed commands, not
 code a worker writes and runs through the repo's tooling: branch protection on the
-default branch is the real guard. `cdamux worker spawn --here` lets the worker edit
+default branch is the real guard.
+
+The guard hooks run the `cda-hook` binary (`cda-hook push-guard`, `codex-guard`,
+`agy-hook`; PRD-533), not node. cdamux looks for it in `CDA_HOOK` (absolute path), next to
+the running `cdamux` (the Nix package installs both), then on `PATH`; orch.sh in `CDA_HOOK`,
+then on `PATH`. Without it no guarded worker starts (`orch: cda-hook not found …`). Build it
+with `nix build .#cda-hook` or `cargo build -p cda-hook` in `cdamux/`.
+
+`cdamux worker spawn --here` lets the worker edit
 that checkout; prefer a worktree. codex
 runs `exec --sandbox workspace-write`, cursor-agent `-p --trust` without `--force`
 (`--trust` skips the workspace-trust prompt, not command approval); their

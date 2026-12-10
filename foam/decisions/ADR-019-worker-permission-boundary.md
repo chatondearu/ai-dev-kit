@@ -1014,6 +1014,31 @@ ones. `git switch -c` / `checkout -b` let a worker leave its spawn branch; a com
 there is published only through `HEAD:refs/heads/<own>`, `<own>` staying the spawn branch
 across restores.
 
+## Amendment 2026-12-10 (b) — guards are the `cda-hook` binary (PRD-533, #534)
+
+The JS guards (`worker-push-guard.mjs`, `worker-codex-guard.mjs`, `worker-agy-hook.mjs`
+and the kit copy) are replaced by one Rust binary, `cda-hook` (`cdamux/crates/cda-hook`,
+std + `serde_json`). Same allow/deny table, same stdin JSON, exit codes and stderr text;
+the recorded JS cases are a table test (`tests/fixtures/guard_cases.jsonl`) and the shell
+suites (`test_agents.sh`, `cdamux/hooks/test.sh`) now run the binary. The writer-flow
+guard rules of the amendment above (`push.autoSetupRemote`, gh credential helper,
+`git apply`, `--allow=<prefix>`) are part of that table.
+
+- **Hook commands.** Claude: `'<abs cda-hook>' push-guard '<own>' '<default>' '<worktree>'
+  '<kit>' || exit 2` (placeholder `__CDA_HOOK__`; the two templates stay identical).
+  Codex / Grok / OpenCode: `cda-hook codex-guard …`. Antigravity: `cda-hook agy-hook <web>
+  <codex-guard argv>`. Cursor `guard.json` holds one `argv`. Wherever this ADR says
+  `node worker-*-guard.mjs`, read the matching `cda-hook` subcommand.
+- **Fail closed.** The path is absolute or nothing: cdamux takes `CDA_HOOK`, else the
+  binary next to the running `cdamux` (the Nix package ships both), else `PATH`; orch.sh
+  `CDA_HOOK`, else `PATH`. Not found → no guarded worker (spawn refused / `orch: cda-hook
+  not found …`). A binary the sandbox could write is refused like `cdamux` itself.
+- **No node, no copies.** orch.sh no longer needs node nor copies a guard into
+  `.orch/run/` (ADR-020 point 1 has nothing left to replace); cdamux no longer writes
+  `.mjs` files under `$CDAMUX_HOME`. Old copies left by earlier runs are ignored.
+- **Not here.** cdamux session hooks (#535) and kiss hooks (#536) still run on node; the
+  sandbox broker keeps its `node` for the status hooks until #535.
+
 ## Amendment 2026-12-11 — rebase only to catch up
 
 Maintainer rule: **always rebase, never merge**, when a PR branch catches up with the
@@ -1067,7 +1092,8 @@ rebase merge ("This branch can't be rebased"), and `merge-lock.sh` only merges w
   `orch_render_settings`, `_orch_agent_exec`), `lib/graph.sh`
   (`orch_integrator_agent_run`), `cdamux-core/src/worker.rs`
   (`worker_settings_json`, `with_worker_permissions`), `restore.rs`,
-  `cdamux/config/worker-push-guard.mjs`, `worker-codex-guard.mjs`, `worker-codex.rules`
+  `cdamux/crates/cda-hook/` (`push_guard.rs`, `codex_guard.rs`, `agy_hook.rs`; the
+  `.mjs` guards until 2026-12-10), `cdamux/config/worker-codex.rules`
   (`worker.rs` `with_codex_boundary`, `codex_git_entries`), `worker_git.rs` (helpers),
   `tailnet_api.rs` (`resolve_tailnet_token`, `send_gate`), `paths.rs`
   (`create_private_dir`)

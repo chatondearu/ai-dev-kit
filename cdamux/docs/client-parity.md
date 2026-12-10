@@ -56,8 +56,8 @@ Gaps: card `inbox-handover-non-claude`.
 | Feature | claude | cursor | opencode | codex | antigravity |
 | ------- | ------ | ------ | -------- | ----- | ----------- |
 | Worker spawn without opt-in (`worker.rs` `worker_boundary_refusal`) | guarded | **refused** | **refused** | **guarded (amendment 2026-12-08)** | **refused** |
-| Allowlist rendered per worker | yes `--permission-mode dontAsk --settings <host>.json` (`worker.rs` `with_worker_permissions`) | no | no | yes: own `CODEX_HOME` (`with_codex_boundary`): `-a never`, `PreToolUse` `worker-codex-guard.mjs` (Claude allow/deny rules, literal lines, `onFailure: "block"`) + sandbox profile `cdamux_worker` | no |
-| Push guard (own branch only) | yes `PreToolUse` guard in the rendered settings | opt-in only, **best effort, not a boundary**: `status.js` runs `worker-push-guard.mjs` on shell commands (args in `settings/<host>.guard.json`), `deny` + exit 2; also denies MCP, secret-dir reads; the worker can disarm it | no | yes: git / gh never leave the sandbox; `cdamux worker push|fetch|pr-create` (`worker_git.rs`) run a hardened git on `worker/<run>/<name>` only | no |
+| Allowlist rendered per worker | yes `--permission-mode dontAsk --settings <host>.json` (`worker.rs` `with_worker_permissions`) | no | no | yes: own `CODEX_HOME` (`with_codex_boundary`): `-a never`, `PreToolUse` `cda-hook codex-guard` (Claude allow/deny rules, literal lines, `onFailure: "block"`) + sandbox profile `cdamux_worker` | no |
+| Push guard (own branch only) | yes `PreToolUse` guard in the rendered settings | opt-in only, **best effort, not a boundary**: `status.js` runs `cda-hook push-guard` on shell commands (argv in `settings/<host>.guard.json`), `deny` + exit 2; also denies MCP, secret-dir reads; the worker can disarm it | no | yes: git / gh never leave the sandbox; `cdamux worker push|fetch|pr-create` (`worker_git.rs`) run a hardened git on `worker/<run>/<name>` only | no |
 | Writes confined to the worktree | `Edit` rule only (Bash can write anywhere) | no | no (no OS sandbox in opencode; tool-level `edit` / `external_directory` only) | yes: OS sandbox (`:workspace`, own temp dir, own gitdir / objects / branch ref) + apply_patch paths checked by the guard | no |
 | Secret reads denied | `Read` denies (Bash not filtered) | best effort | no | yes: profile `filesystem` `deny` (Seatbelt) + guard word check | no |
 | `--web` | yes adds `WebSearch` / `WebFetch` to `allow` | **refused**; opted-in worker without it: `preToolUse` denies tools named `*web*` (best effort) | **refused** | yes: `web_search = "live"` + sandbox network on (default: disabled, off) | **refused** |
@@ -75,7 +75,7 @@ it as before). `grok` workers are guarded on macOS only (Linux: refused, no rend
 | Feature | grok |
 | ------- | ---- |
 | Spawn / restore | `<cdamux> worker sandbox-run <host> -- grok --sandbox off --permission-mode dontAsk --no-auto-update [--disable-web-search] [prompt]`; resume `grok --resume {id}`; version gate ≥ 2.0.13; refused without `$CDAMUX_HOME/keys/grok` |
-| Allowlist | Grok `dontAsk` + the Claude template's `Bash(…)` rules (`home/config.toml`), PreToolUse guard (`worker-codex-guard.mjs`, `failClosed`) |
+| Allowlist | Grok `dontAsk` + the Claude template's `Bash(…)` rules (`home/config.toml`), PreToolUse guard (`cda-hook codex-guard`, `failClosed`) |
 | Own branch only | git has no network; `cdamux worker push|fetch|pr-create` through the broker |
 | Writes | Seatbelt (`sandbox_profile.rs`): worktree, own `GROK_HOME`, own temp dir, own git entries; config / hooks / trust / project agent dirs read-only |
 | Secrets | unreadable: the Codex list + `~/.grok`, `~/.cursor`, `~/.claude`, `~/.config/cursor`, cdamux records / keys / other sandboxes, SSH agent socket, keychain; the dedicated `XAI_API_KEY` is readable |
@@ -92,7 +92,7 @@ passes. `--unguarded` / `unguarded = true` keep running it bare, as before.
 | Feature | opencode (rendered) |
 | ------- | ------------------- |
 | Spawn | `<cdamux> worker sandbox-run <host> -- opencode --standalone [--prompt …]`; version gate ≥ 2.4.6 and `$CDAMUX_HOME/keys/opencode` (`ANTHROPIC_API_KEY`) once guarded |
-| Allowlist | guard plugin `guard/opencode-plugin/` (`execute.before`: shell → `worker-codex-guard.mjs`, web only with `--web`, unknown tools rejected); config `permissions` `*` = deny first, `policies` deny `external_directory` / web |
+| Allowlist | guard plugin `guard/opencode-plugin/` (`execute.before`: shell → `cda-hook codex-guard`, web only with `--web`, unknown tools rejected); config `permissions` `*` = deny first, `policies` deny `external_directory` / web |
 | Own branch only | as `grok`: no network git; `cdamux worker push|fetch|pr-create` through the broker |
 | Writes / secrets | the `grok` Seatbelt profile; `guard/` (config, plugin) and `home/config` extension dirs read-only; `~/.config/opencode`, `~/.local/{share,state}/opencode`, `~/.cache/opencode` unreadable |
 | `--web` | proxy any host; webfetch / websearch allowed (default: `api.anthropic.com` only) |
@@ -108,7 +108,7 @@ passes. `--unguarded` / `unguarded = true` keep running it bare.
 | Feature | antigravity (rendered) |
 | ------- | ---------------------- |
 | Spawn | `<cdamux> worker sandbox-run <host> -- agy [-i …]` with `HOME` = the sandbox `home/`; version gate ≥ 1.5.16 and `$CDAMUX_HOME/keys/antigravity` (`GEMINI_API_KEY`) once guarded |
-| Allowlist | `PreToolUse` `.*` → `worker-agy-hook.mjs` (run_command → `worker-codex-guard.mjs`, unknown tools denied); `settings.json` `strict` + the Claude `Bash(…)` rules as `command(…)`, `mcp(*)` denied |
+| Allowlist | `PreToolUse` `.*` → `cda-hook agy-hook` (run_command → `cda-hook codex-guard`, unknown tools denied); `settings.json` `strict` + the Claude `Bash(…)` rules as `command(…)`, `mcp(*)` denied |
 | Own branch only | as `grok`: no network git; `cdamux worker push|fetch|pr-create` through the broker |
 | Writes / secrets | the `grok` Seatbelt profile; `~/.gemini/config`, settings, `~/.agents`, the worktree's `.agents` / `.gemini` read-only; the user's `~/.gemini` unreadable |
 | `--web` | proxy any host; `read_url(*)` allowed, hook allows web tools (default: Gemini API + client services hosts only) |

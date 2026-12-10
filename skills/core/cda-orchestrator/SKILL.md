@@ -272,10 +272,9 @@ behind `--ref`.
 3. A product decision, or outside the spec: ask the maintainer in **plain Fil
    text** (this pane's reply), then answer the worker once they decide. Do not
    wait on an IDE form.
-
 4. Once you have passed an ask on to the maintainer (step 3, or an ask about a
-   denied command): `cdamux msg escalated <ask-id>` (`m-xxxxx`). That ask then raises
-   no 15 min alert; a later ask from the same worker is alerted again.
+   denied command): `cdamux msg escalated <ask-id>` (`m-xxxxx`). That ask then
+   raises no 15 min alert; a later ask from the same worker is alerted again.
 
 `kind=ask` leaves the worker `blocked` (Fleet `?`) until an `answer` or a `relay`
 from you, or its own `done`. After 15 min blocked on an ask that is not marked

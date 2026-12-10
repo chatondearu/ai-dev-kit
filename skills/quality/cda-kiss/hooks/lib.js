@@ -205,9 +205,40 @@ function buildRouting(env = process.env) {
   return ROUTING;
 }
 
+// Session text: routing, then the active KISS level, then the repo map.
+// source "compact" keeps a missing level off. opts.map === false skips the map.
+function buildKissContext(source, opts) {
+  const live = readMode();
+  const mode = live || (source === 'compact' ? 'off' : DEFAULT_MODE);
+  let out = buildRouting();
+  if (mode !== 'off' && process.env.CDA_ROLE !== 'orchestrator') {
+    setMode(mode);
+    out = [out, getInstructions(mode)].filter(Boolean).join('\n\n');
+    if ((!opts || opts.map !== false) && process.env.KISS_MAP !== '0') {
+      const map = buildSessionMap();
+      if (map) out += '\n\n' + map;
+    }
+  }
+  return out;
+}
+
 // Synchronous: hooks call process.exit right after (a pending async pipe write
 // can die with the process).
 function writeHookOutput(event, context) {
+  // Grok sets GROK_HOOK_EVENT on every hook. SessionStart reads only systemMessage.
+  if (process.env.GROK_HOOK_EVENT) {
+    if (!context) return;
+    // PreToolUse additionalContext is the channel Grok 1.0.106 delivers to the model.
+    // SessionStart only reads systemMessage, which stays off the prompt.
+    if (event === 'PreToolUse') {
+      fs.writeSync(1, JSON.stringify({
+        hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: context },
+      }));
+      return;
+    }
+    fs.writeSync(1, JSON.stringify({ systemMessage: context }));
+    return;
+  }
   if (currentHost() === 'antigravity') {
     if (!context) { fs.writeSync(1, '{}'); return; }
     fs.writeSync(1, JSON.stringify({
@@ -243,6 +274,6 @@ function parseCommand(prompt) {
 module.exports = {
   DEFAULT_MODE, isCursor, normalizeMode, setHost, currentHost,
   readMode, setMode,
-  getInstructions, buildMap, buildGraphPointer, buildSessionMap, buildRouting,
+  getInstructions, buildMap, buildGraphPointer, buildSessionMap, buildRouting, buildKissContext,
   writeHookOutput, parseCommand,
 };

@@ -18,7 +18,7 @@
 # Packaged (a `node` sits next to this script, see cdamux/nix/package.nix): wire
 # points ${XDG_DATA_HOME:-~/.local/share}/cdamux/hooks at this dir and writes only
 # that stable path (+ its `node`) into the settings, so a rebuild does not churn
-# them. Checkout: `node "<this dir>/x.js"`, as before.
+# them. Checkout: `sh <kit>/hooks/with-node.sh "<this dir>/x.js"` (Grok's PATH has no node).
 #
 # Before wiring, every entry whose command contains /cdamux/hooks/ is stripped (old
 # checkout or stable path: one source at a time). kiss and foreign entries are kept.
@@ -61,7 +61,9 @@ link() { # $1=src  $2=target: replace a symlink, back up anything else
 }
 
 # Paths written into the settings: the stable link when packaged, else this dir.
-if [ -e "$HERE/node" ]; then DIR="$STABLE"; NODE="\"$DIR/node\""; else DIR="$HERE"; NODE="node"; fi
+KIT_ROOT="$(cd "$HERE/../.." && pwd)"
+NODE_WRAP="$KIT_ROOT/hooks/with-node.sh"
+if [ -e "$HERE/node" ]; then DIR="$STABLE"; NODE="\"$DIR/node\""; else DIR="$HERE"; NODE="sh \"$NODE_WRAP\""; fi
 cmd() { printf '%s "%s/%s"' "$NODE" "$DIR" "$1"; }
 
 wire_claude() {

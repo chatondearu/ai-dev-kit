@@ -142,6 +142,20 @@ echo '{"source":"startup"}' | HOME="$tmp" CURSOR_VERSION=1 KISS_MAP=0 node activ
 echo '{"source":"startup"}' | HOME="$tmp" CURSOR_VERSION=1 CDA_ROLE=orchestrator KISS_MAP=0 node activate.js \
   | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const c=JSON.parse(s).additional_context;if(!c.includes("cdamux orchestrator")||c.includes("KISS MODE ACTIVE"))process.exit(1)})' \
   || { echo "FAIL: cursor additional_context lacks orch routing or still has KISS"; exit 1; }
+out="$(PATH=/usr/bin:/bin HOME="${HOME}" sh ../../../../hooks/with-node.sh -e 'process.stdout.write("ok")')"
+[ "$out" = ok ] || { echo "FAIL: with-node.sh did not find node (got: $out)"; exit 1; }
+rm -rf "$tmp/.grok/kiss-seen"
+one="$(printf '%s' '{"session_id":"s1"}' | HOME="$tmp" GROK_HOOK_EVENT=pre_tool_use GROK_SESSION_ID=s1 KISS_MAP=0 node grok-pretool.js)"
+printf '%s' "$one" | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const t=JSON.parse(s).hookSpecificOutput.additionalContext;if(!t.includes("KISS MODE ACTIVE")||!t.includes("CDA ROUTING"))process.exit(1)})' \
+  || { echo "FAIL: grok PreToolUse missing KISS"; exit 1; }
+two="$(printf '%s' '{"session_id":"s1"}' | HOME="$tmp" GROK_HOOK_EVENT=pre_tool_use GROK_SESSION_ID=s1 KISS_MAP=0 node grok-pretool.js)"
+[ -z "$two" ] || { echo "FAIL: grok PreToolUse injected twice for one session"; exit 1; }
+three="$(printf '%s' '{"session_id":"s2"}' | HOME="$tmp" GROK_HOOK_EVENT=pre_tool_use GROK_SESSION_ID=s2 KISS_MAP=0 node grok-pretool.js)"
+printf '%s' "$three" | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{if(!JSON.parse(s).hookSpecificOutput.additionalContext.includes("KISS MODE ACTIVE"))process.exit(1)})' \
+  || { echo "FAIL: grok PreToolUse missing on a second session"; exit 1; }
+echo '{"source":"new","hook_event_name":"SessionStart"}' | HOME="$tmp" GROK_HOOK_EVENT=session_start KISS_MAP=0 node activate.js \
+  | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const t=JSON.parse(s).systemMessage;if(!t.includes("KISS MODE ACTIVE")||!t.includes("CDA ROUTING"))process.exit(1)})' \
+  || { echo "FAIL: grok SessionStart systemMessage missing KISS/routing"; exit 1; }
 echo '{"hookEventName":"SessionStart","conversationId":"u"}' | HOME="$tmp" KISS_MAP=0 node activate.js \
   | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const t=JSON.parse(s).injectSteps[0].systemMessage.systemMessage;if(!t.includes("KISS MODE ACTIVE")||!t.includes("CDA ROUTING"))process.exit(1)})' \
   || { echo "FAIL: antigravity injectSteps missing KISS/routing"; exit 1; }

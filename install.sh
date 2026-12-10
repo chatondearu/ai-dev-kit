@@ -9,6 +9,7 @@
 #   opencode     ${XDG_CONFIG_HOME:-~/.config}/opencode/skills
 #   agents       ${AGENTS_HOME:-~/.agents}/skills   (universal; opencode also reads this)
 #   antigravity  ${GEMINI_HOME:-~/.gemini}/config/skills  (App + CLI; binary `agy`)
+#   grok         ${GROK_HOME:-~/.grok}/hooks              (hooks only; skills via Claude/Cursor compat)
 #
 # Cursor-specific assets (subagents, local plugins) → ~/.cursor only; rules/ are
 # not copied — paste rules/*.md into Cursor Settings → Rules for AI manually.
@@ -23,7 +24,7 @@
 #   ./install.sh [--dry-run] [--force] [--uninstall] [--no-hooks]
 #                [--cursor|--no-cursor] [--claude|--no-claude]
 #                [--opencode|--no-opencode] [--agents|--no-agents]
-#                [--antigravity|--no-antigravity]
+#                [--antigravity|--no-antigravity] [--grok|--no-grok]
 #                [--cursor-home DIR] [--cdamux-hooks] [--cdamux-nav-bind]
 #
 # Hooks: unless --no-hooks, the kiss code-attitude ruleset is wired into each
@@ -31,9 +32,11 @@
 # sessionStart + beforeSubmitPrompt. Claude Code: SessionStart, SubagentStart,
 # UserPromptSubmit. opencode: kiss.mjs plugin. Antigravity: named hook `kiss` in
 # ~/.gemini/config/hooks.json (SessionStart + PreInvocation injectSteps).
+# Grok Build: ~/.grok/hooks/cda-kiss.json (matcher groups). Commands go through
+# hooks/with-node.sh. Cursor's flat hooks.json entries are not run by Grok.
 # --cdamux-hooks (opt-in) also wires the cdamux adapters (sub-agent ledger +
 # session id capture + agent status, cdamux/docs/subagents.md) into each enabled
-# tool: Claude, Cursor, opencode, Codex, Antigravity. --uninstall removes them.
+# tool: Claude, Cursor, opencode, Codex, Antigravity, Grok. --uninstall removes them.
 # --cdamux-nav-bind (opt-in) installs a managed tmux fragment
 # ($CDA_AITOOLS_HOME/tmux-nav-bind.conf) and a marked source-file line in
 # ~/.tmux.conf for Alt-N → cdamux nav. --uninstall removes both.
@@ -41,7 +44,7 @@
 # Tool selection: a tool defaults to ON when its config dir exists (Cursor is
 # always considered). --<tool> forces ON, --no-<tool> forces OFF. The universal
 # --agents target is OFF unless requested. Antigravity auto-on when ~/.gemini
-# exists.
+# exists. Grok auto-on when ~/.grok (or $GROK_HOME) exists.
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -53,6 +56,7 @@ CURSOR_HOME="${CURSOR_HOME:-$HOME/.cursor}"
 XDG="${XDG_CONFIG_HOME:-$HOME/.config}"
 CLAUDE_HOME="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 GEMINI_HOME="${GEMINI_HOME:-$HOME/.gemini}"
+GROK_HOME="${GROK_HOME:-$HOME/.grok}"
 AGENTS_HOME="${AGENTS_HOME:-$HOME/.agents}"
 AITOOLS_HOME="${CDA_AITOOLS_HOME:-$XDG/cda-aitools}"
 NAV_BIND_SRC="$REPO_DIR/aitools/templates/tmux-nav-bind.conf"
@@ -62,7 +66,7 @@ NAV_BIND_END="# END cda-aitools nav-bind"
 TMUX_CONF="${TMUX_CONF:-$HOME/.tmux.conf}"
 
 # tri-state per tool in WANT_<tool>: "" = auto, 1 = on, 0 = off (no `declare -A`: bash 3.2)
-WANT_cursor=""; WANT_claude=""; WANT_opencode=""; WANT_agents=""; WANT_antigravity=""
+WANT_cursor=""; WANT_claude=""; WANT_opencode=""; WANT_agents=""; WANT_antigravity=""; WANT_grok=""
 want_set() { printf -v "WANT_$1" '%s' "$2"; }
 
 log() { printf '%s\n' "$*"; }
@@ -143,6 +147,10 @@ skill_dir_for() {
 # clobber; idempotent; needs jq). Claude: settings.json SessionStart/Subagent/
 # UserPromptSubmit. Cursor: hooks.json sessionStart/beforeSubmitPrompt.
 KISS_HOOKS_DIR="$REPO_DIR/skills/quality/cda-kiss/hooks"
+NODE_WRAP="$REPO_DIR/hooks/with-node.sh"
+# `node` is often missing on Grok's hook PATH. Claude settings are loaded by Grok
+# too, so those commands use the same wrapper and dedupe with the grok file.
+kiss_node() { printf 'sh "%s" "%s"' "$NODE_WRAP" "$1"; }
 
 _kiss_jq_inplace() { # $1=file  $2=jq-program  (rest: --arg pairs already in program via env)
   local file="$1" prog="$2"; shift 2
@@ -159,10 +167,10 @@ wire_claude_hooks() {
   _kiss_jq_inplace "$f" '
     def strip(ev): (.hooks[ev] // []) | map(select(any(.hooks[]?; (.command? // "") | contains($dir)) | not));
     .hooks //= {}
-    | .hooks.SessionStart     = (strip("SessionStart")     + [{matcher:"startup|resume|clear|compact", hooks:[{type:"command", command:$act, timeout:5}]}])
+    | .hooks.SessionStart     = (strip("SessionStart")     + [{matcher:"startup|resume|clear|compact|new|load", hooks:[{type:"command", command:$act, timeout:5}]}])
     | .hooks.SubagentStart    = (strip("SubagentStart")    + [{hooks:[{type:"command", command:$sub, timeout:5}]}])
     | .hooks.UserPromptSubmit = (strip("UserPromptSubmit") + [{hooks:[{type:"command", command:$trk, timeout:5}]}])
-  ' --arg dir "$dir" --arg act "node \"$dir/activate.js\"" --arg sub "node \"$dir/subagent.js\"" --arg trk "node \"$dir/mode-tracker.js\"" \
+  ' --arg dir "cda-kiss/hooks" --arg act "$(kiss_node "$dir/activate.js")" --arg sub "$(kiss_node "$dir/subagent.js")" --arg trk "$(kiss_node "$dir/mode-tracker.js")" \
     || return 0
   log "hook $f (kiss: SessionStart/SubagentStart/UserPromptSubmit)"
   # statusLine badge — set ONLY when the user has none (never clobber theirs).
@@ -190,6 +198,24 @@ wire_cursor_hooks() {
   log "hook $f (kiss: sessionStart/beforeSubmitPrompt)"
 }
 
+wire_grok_hooks() {
+  local f="$GROK_HOME/hooks/cda-kiss.json" dir="$KISS_HOOKS_DIR"
+  command -v jq >/dev/null 2>&1 || { log "skip kiss hooks (grok): jq not found"; return 0; }
+  if [ "$DRY" = 1 ]; then log "DRY  wire kiss hooks → $f"; return 0; fi
+  mkdir -p "$(dirname "$f")"; [ -f "$f" ] || printf '{"hooks":{}}\n' > "$f"
+  # No matcher: Grok's SessionStart source is "new" or "load", never Claude's names.
+  _kiss_jq_inplace "$f" '
+    def strip(ev): (.hooks[ev] // []) | map(select(any(.hooks[]?; (.command? // "") | contains($dir)) | not));
+    .hooks //= {}
+    | .hooks.SessionStart     = (strip("SessionStart")     + [{hooks:[{type:"command", command:$act, timeout:5}]}])
+    | .hooks.SubagentStart    = (strip("SubagentStart")    + [{hooks:[{type:"command", command:$sub, timeout:5}]}])
+    | .hooks.UserPromptSubmit = (strip("UserPromptSubmit") + [{hooks:[{type:"command", command:$trk, timeout:5}]}])
+    | .hooks.PreToolUse       = (strip("PreToolUse")       + [{hooks:[{type:"command", command:$pre, timeout:5}]}])
+  ' --arg dir "cda-kiss/hooks" --arg act "$(kiss_node "$dir/activate.js")" --arg sub "$(kiss_node "$dir/subagent.js")" --arg trk "$(kiss_node "$dir/mode-tracker.js")" --arg pre "$(kiss_node "$dir/grok-pretool.js")" \
+    || return 0
+  log "hook $f (kiss: SessionStart/SubagentStart/UserPromptSubmit/PreToolUse)"
+}
+
 wire_antigravity_hooks() {
   local f="$GEMINI_HOME/config/hooks.json" dir="$KISS_HOOKS_DIR"
   command -v jq >/dev/null 2>&1 || { log "skip kiss hooks (antigravity): jq not found"; return 0; }
@@ -210,10 +236,10 @@ wire_antigravity_hooks() {
 # cdamux adapters (opt-in): sub-agent ledger + restore-registry session id (ADR-009).
 # Delegated to cdamux/hooks/cdamux-hooks (shared with the Nix package); it strips
 # only entries under /cdamux/hooks/, so the cdamux SessionStart entry sits next to kiss.
-cdamux_hooks() { # $1=wire|unwire  $2=claude|cursor|opencode|antigravity|codex
+cdamux_hooks() { # $1=wire|unwire  $2=claude|cursor|opencode|antigravity|codex|grok
   if [ "$DRY" = 1 ]; then log "DRY  cdamux-hooks $1 $2"; return 0; fi
   CLAUDE_CONFIG_DIR="$CLAUDE_HOME" CURSOR_HOME="$CURSOR_HOME" XDG_CONFIG_HOME="$XDG" \
-    GEMINI_HOME="$GEMINI_HOME" \
+    GEMINI_HOME="$GEMINI_HOME" GROK_HOME="$GROK_HOME" \
     bash "$REPO_DIR/cdamux/hooks/cdamux-hooks" "$1" "$2"
 }
 
@@ -313,6 +339,7 @@ is_enabled() {
     claude) [ -d "$CLAUDE_HOME" ];;
     opencode) [ -d "$XDG/opencode" ];;
     antigravity) [ -d "$GEMINI_HOME" ];;
+    grok) [ -d "$GROK_HOME" ];;
     agents) return 1;;  # opt-in only
   esac
 }
@@ -321,8 +348,8 @@ main() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --dry-run) DRY=1;; --force) FORCE=1;; --uninstall) UNINSTALL=1;;
-      --cursor|--claude|--opencode|--agents|--antigravity) want_set "${1#--}" 1;;
-      --no-cursor|--no-claude|--no-opencode|--no-agents|--no-antigravity) want_set "${1#--no-}" 0;;
+      --cursor|--claude|--opencode|--agents|--antigravity|--grok) want_set "${1#--}" 1;;
+      --no-cursor|--no-claude|--no-opencode|--no-agents|--no-antigravity|--no-grok) want_set "${1#--no-}" 0;;
       --hooks) HOOKS=1;; --no-hooks) HOOKS=0;;
       --cdamux-hooks) CDAMUX_HOOKS=1;;
       --cdamux-nav-bind) CDAMUX_NAV_BIND=1;;
@@ -374,7 +401,7 @@ main() {
   if [ "$HOOKS" = 1 ]; then
     if is_enabled claude; then
       log "# kiss hooks → claude"
-      if [ "$UNINSTALL" = 1 ]; then unwire_hooks "$CLAUDE_HOME/settings.json"; else wire_claude_hooks; fi
+      if [ "$UNINSTALL" = 1 ]; then unwire_hooks "$CLAUDE_HOME/settings.json" "cda-kiss/hooks"; else wire_claude_hooks; fi
     fi
     if is_enabled cursor; then
       log "# kiss hooks → cursor"
@@ -390,6 +417,11 @@ main() {
       log "# kiss hooks → antigravity"
       if [ "$UNINSTALL" = 1 ]; then unwire_hooks "$GEMINI_HOME/config/hooks.json"
       else wire_antigravity_hooks; fi
+    fi
+    if is_enabled grok; then
+      log "# kiss hooks → grok"
+      if [ "$UNINSTALL" = 1 ]; then unwire_hooks "$GROK_HOME/hooks/cda-kiss.json" "cda-kiss/hooks"
+      else wire_grok_hooks; fi
     fi
   fi
 

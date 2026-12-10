@@ -3,23 +3,10 @@
 // Injects the active-level ruleset + orientation (graphify pointer or cheap
 // repo map) as hidden session context.
 // Fresh session → default level; "off" drops the ruleset (routing stays); compact keeps the live level.
-const { readMode, setMode, getInstructions, buildSessionMap, buildRouting, writeHookOutput, setHost, DEFAULT_MODE } = require('./lib');
+const { buildKissContext, writeHookOutput, setHost } = require('./lib');
 
 function activate(source) {
-  const live = readMode();
-  const mode = live || (source === 'compact' ? 'off' : DEFAULT_MODE);
-  // Routing is not part of the KISS level: "stop kiss" keeps it.
-  // Orchestrator is a dispatcher: ORCH_ROUTING only, never the KISS skill.
-  let out = buildRouting();
-  if (mode !== 'off' && process.env.CDA_ROLE !== 'orchestrator') {
-    setMode(mode);
-    out = [out, getInstructions(mode)].filter(Boolean).join('\n\n');
-    if (process.env.KISS_MAP !== '0') {
-      const map = buildSessionMap();
-      if (map) out += '\n\n' + map;
-    }
-  }
-  try { writeHookOutput('SessionStart', out); } catch (e) { /* EPIPE at exit */ }
+  try { writeHookOutput('SessionStart', buildKissContext(source)); } catch (e) { /* EPIPE at exit */ }
 }
 
 let input = '', done = false;

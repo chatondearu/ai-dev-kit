@@ -134,4 +134,34 @@ jq -e '.cdamux.SessionStart and .kiss.SessionStart' "$G/hooks.json" >/dev/null \
 jq -e '.kiss == null and .cdamux == null and .reminder.PreInvocation[0].command == "echo mine"' "$G/hooks.json" >/dev/null \
   || fail "antigravity uninstall wrong"
 
+# Grok: matcher groups under ~/.grok/hooks. Claude's copy (Grok also loads it)
+# matches new|load and uses the same with-node command.
+printf '{}\n' > "$S"
+"$SH" ./install.sh --grok --claude --no-cursor --no-opencode --no-agents --no-antigravity >"$tmp/out" 2>&1 \
+  || { cat "$tmp/out" >&2; fail "install.sh --grok"; }
+GK="$HOME/.grok/hooks/cda-kiss.json"
+[ -f "$GK" ] || fail "grok kiss hook file missing"
+jq -e --arg k "$K" '.hooks.SessionStart[0].hooks[0].command | contains($k) and contains("with-node.sh")' "$GK" >/dev/null \
+  || fail "grok kiss SessionStart missing"
+jq -e '.hooks.SessionStart[0].matcher == null' "$GK" >/dev/null \
+  || fail "grok SessionStart must not use Claude's matcher"
+jq -e --arg k "$K" '.hooks.UserPromptSubmit[0].hooks[0].command | contains($k)' "$GK" >/dev/null \
+  || fail "grok kiss UserPromptSubmit missing"
+jq -e '.hooks.PreToolUse[0].hooks[0].command | contains("grok-pretool.js") and contains("with-node.sh")' "$GK" >/dev/null \
+  || fail "grok kiss PreToolUse missing"
+jq -e '.hooks.SessionStart[-1].matcher == "startup|resume|clear|compact|new|load"' "$S" >/dev/null \
+  || fail "claude SessionStart matcher missing new|load"
+jq -e --arg k "$K" '.hooks.SessionStart[-1].hooks[0].command | contains("with-node.sh") and contains($k)' "$S" >/dev/null \
+  || fail "claude kiss command is not with-node"
+"$SH" ./install.sh --grok --no-cursor --no-claude --no-opencode --no-agents --no-antigravity --cdamux-hooks >"$tmp/out" 2>&1 \
+  || { cat "$tmp/out" >&2; fail "install.sh --grok --cdamux-hooks"; }
+GC="$HOME/.grok/hooks/cdamux.json"
+jq -e '.hooks.SessionStart and .hooks.PreToolUse and .hooks.PermissionRequest == null' "$GC" >/dev/null \
+  || fail "grok cdamux events wrong"
+"$SH" ./install.sh --grok --no-cursor --no-claude --no-opencode --no-agents --no-antigravity --uninstall >"$tmp/out" 2>&1 \
+  || { cat "$tmp/out" >&2; fail "grok uninstall"; }
+jq -e '.hooks.SessionStart == null and .hooks.UserPromptSubmit == null' "$GK" >/dev/null \
+  || fail "grok kiss hooks left after uninstall"
+[ ! -e "$GC" ] || fail "grok cdamux hooks left after uninstall"
+
 echo "ok: install.sh hook wiring"

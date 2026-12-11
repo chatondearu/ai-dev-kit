@@ -44,9 +44,9 @@ pr-fix, graph plans, card format changes.
 
 ## Tasks
 
-- [ ] Test (red): slug card with `## Acceptance` and no plan gets a rendered worker prompt
-- [ ] Card fallback and title
-- [ ] Error message; `cda-dev` skill text
+- [x] Test (red): slug card with `## Acceptance` and no plan gets a rendered worker prompt
+- [x] Card fallback and title
+- [x] Error message; `cda-dev` skill text
 
 ## Risks & mitigations
 
@@ -57,11 +57,11 @@ pr-fix, graph plans, card format changes.
 
 ## Test plan
 
-- [ ] Slug card with acceptance: brief written, no gh call
-- [ ] Slug card without acceptance, or not `ready`: blocked
-- [ ] Numeric id with an agent brief: unchanged
-- [ ] Numeric id without a brief but with a card (`github_issue`): card used
+- [x] Slug card with acceptance: brief written, no gh call
+- [x] Slug card without acceptance, or not `ready`: blocked
+- [x] Numeric id with an agent brief: unchanged
+- [x] Numeric id without a brief but with a card (`github_issue`): card used
 
 ## Verification
 
-- [ ] `bash scripts/verify.sh`
+- [x] `bash scripts/verify.sh`

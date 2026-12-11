@@ -65,9 +65,11 @@ bash "$SKILL/scripts/orch.sh" --mode ready-pickup --issue 12 --dry-run
 bash "$SKILL/scripts/orch.sh" --mode pr-fix --pr 88
 ```
 
-Requires `gh`, an agent CLI, and (for fast-lane) an agent brief on the
-issue when no `plans/PLAN-<id>-*` exists. Only brief comments by an
-`OWNER`/`MEMBER`/`COLLABORATOR` count; anyone else's brief is ignored.
+Requires `gh`, an agent CLI, and (for fast-lane) a brief when no
+`plans/PLAN-<id>-*` exists: an agent brief comment on the issue, or the foam card itself
+(`status: ready` with a `## Acceptance` section). Only brief comments by an
+`OWNER`/`MEMBER`/`COLLABORATOR` count; anyone else's brief is ignored. A foam-only slug
+needs no GitHub issue and `orch.sh` makes no `gh issue` call for it.
 
 Each role (`worker`, `reviewer`, `verifier`, `integrator`, `pr-fix`) runs the CLI
 resolved as `ORCH_AGENT_<ROLE>` > `ORCH_AGENT` / `--agent` > the CLI of the session

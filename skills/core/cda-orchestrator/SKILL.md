@@ -176,9 +176,10 @@ One message per worker (`done` / `blocked` / `error`) and one at run end reach
 your inbox. An `orch.sh` worker is print mode and does not read that inbox.
 While it runs, write one correction to `<repo>/.orch/run/<worker-id>.steer`
 (the issue number, or `task-<id>` while a graph-plan task is the live worker —
-same stem as its `.log`). It stops that attempt, appends the text, and continues
-once at the same tier. A second steer, or a correction after the run has ended,
-is `pr-fix`.
+same stem as its `.log`; a pr-fix run uses `worker.steer`, shared by all pr-fix
+runs of the repo). Write to a temp file, then `mv` it into place. It stops that
+attempt, appends the text, and continues once at the same tier. A second steer,
+or a correction after the run has ended, is `pr-fix`.
 
 One worker per disjoint scope. Never start a second worker on the same scope:
 `peek` the first one.

@@ -101,8 +101,12 @@ run has no worker id, so its file is `.orch/run/worker.steer`). While an
 implement or fix agent runs, the loop consumes the file, stops that attempt, appends
 the text to the prompt as a `## Correction` block and reruns at the same tier. A
 steer does not use an iteration and is allowed once per run; a second one blocks
-(`steered twice; parent decides`, rc 4). A file written while verify, the grounding
-check or the review gate runs is dropped when the next loop for that worker id starts.
+(`steered twice; parent decides`, rc 4). Write the text to a temp file in the same
+directory and `mv` it to `<worker-id>.steer`, so the loop never reads half a message.
+A file written while verify, the grounding check or the review gate runs stays on disk:
+if verify fails, the next fix attempt in the same loop consumes it; if the run ends
+first, it is removed when the next loop for that worker id starts. Every pr-fix run in
+a repo shares `worker.steer`, so steer only one pr-fix run at a time.
 
 Print-mode `orch.sh` with `CDAMUX_AGENT_ID` set sends the parent one more
 `kind=report` every `ORCH_HEARTBEAT_SECS` (default 300). The line names three

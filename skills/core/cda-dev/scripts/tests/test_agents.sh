@@ -282,7 +282,20 @@ assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command | contains("'"'feat/a'
 KIT="$(cd "$TROOT/../../../../.." && pwd -P)"
 assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$sf" | grep -c "^'$CDA_HOOK' push-guard ")" "1" "hook runs cda-hook by absolute path"
 assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$sf" | grep -c "node")" "0" "no node in the rendered hook"
-assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$sf" | grep -c "'$(cd "$G" && pwd -P)' '$KIT' ||")" "1" "settings file hands the guard the worktree and the kit root"
+assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$sf" | grep -cE "'$(cd "$G" && pwd -P)' '$KIT' ('--cdamux-home=[^']+' )?\|\|")" "1" "settings file hands the guard the worktree and the kit root"
+assert_eq "$(grep -c '__' "$sf" | tr -d ' ')" "0" "settings file: no placeholder left"
+# Amendment 2026-12-11: foam-board.sh by kit path and skills dir; the guard gets $CDAMUX_HOME.
+sf="$(ORCH_REPO="$G" CDAMUX_HOME=/c/home CLAUDE_CONFIG_DIR=/cfg orch_agent_settings "$G")"
+assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$sf" | grep -c "'--cdamux-home=/c/home' ||")" "1" "guard gets the cdamux home"
+assert_eq "$(jq -r --arg r "Bash($KIT/skills/core/cda-kanban/scripts/foam-board.sh claim *)" '.permissions.allow | index($r) != null' "$sf")" "true" "foam-board.sh allowed by kit path"
+assert_eq "$(jq -r '.permissions.allow | index("Bash(/cfg/skills/cda-kanban/scripts/foam-board.sh set-status *)") != null' "$sf")" "true" "foam-board.sh allowed by skills dir path"
+# An installed kit (skill linked into it): the kit root is the checkout, not the home dir.
+L="$(mktemp -d)"
+mkdir -p "$L/home/.claude/skills"
+ln -s "$KIT/skills/core/cda-dev" "$L/home/.claude/skills/cda-dev"
+sf="$(ORCH_REPO="$G" ORCH_SETTINGS_TEMPLATE="$L/home/.claude/skills/cda-dev/templates/worker-settings.json" orch_agent_settings "$G")"
+assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$sf" | grep -c "' '$KIT' ")" "1" "installed layout: kit root is the checkout"
+rm -rf "$L"
 mkdir -p "$G/tmp"
 sf="$(ORCH_REPO="$G" TMPDIR="$G/tmp/" orch_agent_settings "$G" reviewer)"
 assert_eq "$(jq -r --arg r "Edit(/$(cd "$G/tmp" && pwd -P)/orch-review.*/verdict)" '.permissions.allow | index($r) != null' "$sf")" "true" "reviewer may write its verdict outside the worktree"
@@ -354,7 +367,7 @@ REAL_HOOK="$(orch_test_real_cda_hook)"
 guard() { jq -Rn --arg c "$1" --arg d "${GUARD_CWD:-/}" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' \
   | GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM="${GUARD_SYSCONFIG:-/dev/null}" \
     "$REAL_HOOK" push-guard "${GUARD_OWN:-feat/a}" main "${GUARD_WT:-}" "${GUARD_KIT:-}" \
-    ${GUARD_ALLOW:+"--allow=$GUARD_ALLOW"} 2>/dev/null; }
+    ${GUARD_ALLOW:+"--allow=$GUARD_ALLOW"} ${GUARD_PLANNER:+--issue-create} 2>/dev/null; }
 SHA=0123456789abcdef0123456789abcdef01234567
 R="$(mktemp -d)"
 git -C "$R" init -q -b main && git -C "$R" commit -q --allow-empty -m init && git -C "$R" switch -q -c feat/a
@@ -493,7 +506,7 @@ done
 # gh commands (own PR edit, downloads into the worktree, -R/--repo, help, version).
 mkdir -p "$R/artifacts" && ln -s /tmp "$R/link"
 for c in 'gh pr comment 1 --body-file c.md' 'gh pr edit --title "x y" --add-label bug' 'gh pr edit --body-file b.md' \
-  'gh issue comment 3 --body ok' 'gh issue create --title t --body-file b.md' 'gh pr checkout 12' \
+  'gh issue comment 3 --body ok' 'gh pr checkout 12' \
   'gh run download 123' 'gh run download 123 -D artifacts' 'gh run download 123 --dir=artifacts/new/sub' \
   'gh release download v1 -O x.tgz' 'gh --version' 'gh version' 'gh help' 'gh help pr' 'gh -R o/r pr view 1' \
   'gh --repo o/r issue list' 'gh --repo=o/r pr checks 1' 'gh -Ro/r pr view 1'; do
@@ -540,7 +553,7 @@ for c in "env -S 'g\${X}h pr merge 1'" "eval 'g\${X}h pr merge 1'" "G=g; eval '\
   'cd /etc && gh pr comment 1 --body-file passwd'; do
   rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks: $c"
 done
-for c in 'gh pr comment 1 --body-file c.md' 'gh pr comment 1 -F c.md' 'gh issue create --title t --body-file b.md' \
+for c in 'gh pr comment 1 --body-file c.md' 'gh pr comment 1 -F c.md' \
   'gh issue comment 3 --body-file=b.md' 'gh pr edit --body-file b.md' 'gh pr create --title t --body "plain text"' \
   "sed -n '\$p' c.md"; do
   rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows: $c"
@@ -607,8 +620,13 @@ for c in 'gh pr edit --attach -t 305 --body-file pr-body.md' \
 done
 for c in "gh pr edit --attach 'target/pr-body.md#Login error'" "gh pr comment 12 --attach $R/pr-body.md" \
   'gh pr create -d=false --title t --body-file b.md' 'gh pr edit --remove-milestone' 'gh pr checkout 12 --detach' \
-  'gh issue create --title t --type Bug -l bug --body-file b.md' 'gh pr create --help'; do
+  'gh pr create --help'; do
   rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "0" "guard allows: $c"
+done
+# ADR-019 amendment 2026-12-11: gh issue create only for a planner worker (--issue-create).
+for c in 'gh issue create --title t --body-file b.md' 'gh issue create --title t --type Bug -l bug --body-file b.md'; do
+  rc=0; GUARD_CWD="$R" GUARD_WT="$R" GUARD_PLANNER=1 guard "$c" || rc=$?; assert_eq "$rc" "0" "planner guard allows: $c"
+  rc=0; GUARD_CWD="$R" GUARD_WT="$R" guard "$c" || rc=$?; assert_eq "$rc" "2" "guard blocks a non-planner: $c"
 done
 # #458 3rd review: gh uploads the whole --attach value when it exists (`secret#` dir), remote
 # rewrites aim gh writes and pushes elsewhere, gh writes run from the worktree, no checkout -f.

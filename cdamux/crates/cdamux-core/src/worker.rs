@@ -87,6 +87,9 @@ pub struct WorkerSpawnRequest<'a> {
     pub web: bool,
     /// `--unguarded`: run a client cdamux has no boundary for (recorded on the agent doc).
     pub unguarded: bool,
+    /// `--planner`: a Claude worker that may run `gh issue create` (recorded on the agent
+    /// doc; ADR-019 amendment 2026-12-11).
+    pub planner: bool,
     /// `--account`: Claude account label (PRD-513); `None` inherits the caller's, then the
     /// configured default.
     pub account: Option<&'a str>,
@@ -197,9 +200,37 @@ pub fn worker_settings_json(
     cda_hook: &str,
     web: bool,
 ) -> Option<String> {
+    worker_settings_json_with(branch, default, worktree, kit, cda_hook, web, &SettingsExtra::default())
+}
+
+/// What a Claude worker's settings add to [`worker_settings_json`] (amendment 2026-12-11).
+#[derive(Default)]
+pub struct SettingsExtra {
+    /// `<claude config dir>/skills` (`__SKILLS__`): `foam-board.sh` allowed by that path too.
+    /// Empty: those rules are dropped.
+    pub skills: String,
+    /// `$CDAMUX_HOME`, handed to the guard (`--cdamux-home=`): `--body-file` may name a
+    /// scratch file there. Empty: no argument.
+    pub cdamux_home: String,
+    /// `cdamux worker spawn --planner`: `gh issue create` allowed and passed by the guard.
+    pub planner: bool,
+}
+
+/// [`worker_settings_json`] with the [`SettingsExtra`] of a Claude worker. Rules naming
+/// the kit or the skills dir are dropped when that path is unknown.
+pub fn worker_settings_json_with(
+    branch: &str,
+    default: &str,
+    worktree: &str,
+    kit: &str,
+    cda_hook: &str,
+    web: bool,
+    extra: &SettingsExtra,
+) -> Option<String> {
+    let SettingsExtra { skills, cdamux_home, planner } = extra;
     if worktree.is_empty()
         || cda_hook.is_empty()
-        || format!("{worktree}{kit}{cda_hook}").contains(['\'', '"', '(', ')', '*'])
+        || format!("{worktree}{kit}{cda_hook}{skills}{cdamux_home}").contains(['\'', '"', '(', ')', '*'])
     {
         return None;
     }
@@ -209,6 +240,8 @@ pub fn worker_settings_json(
             .replace("__DEFAULT__", &default)
             .replace("__WORKTREE__", worktree)
             .replace("__KIT__", kit)
+            .replace("__SKILLS__", skills)
+            .replace("__CDAMUX_HOME__", cdamux_home)
             .replace("__CDA_HOOK__", cda_hook)
     };
     let mut v: Value = serde_json::from_str(WORKER_SETTINGS_TEMPLATE).expect("embedded template");
@@ -220,20 +253,31 @@ pub fn worker_settings_json(
             .filter_map(Value::as_str)
             .filter(|r| !branch.is_empty() || key == "deny" || !r.starts_with("Bash(git push"))
             .filter(|r| !default.is_empty() || !r.contains("__DEFAULT__"))
+            .filter(|r| !kit.is_empty() || !r.contains("__KIT__"))
+            .filter(|r| !skills.is_empty() || !r.contains("__SKILLS__"))
             .map(|r| Value::from(fill(r)))
             .collect();
         v["permissions"][key] = Value::Array(rules);
     }
-    if web {
-        if let Some(allow) = v["permissions"]["allow"].as_array_mut() {
+    if let Some(allow) = v["permissions"]["allow"].as_array_mut() {
+        if web {
             allow.extend(["WebSearch", "WebFetch"].map(Value::from));
+        }
+        if *planner {
+            allow.push(Value::from("Bash(gh issue create *)"));
         }
     }
     for hook in v["hooks"]["PreToolUse"].as_array_mut().into_iter().flatten() {
         for h in hook["hooks"].as_array_mut().into_iter().flatten() {
-            if let Some(c) = h["command"].as_str().map(fill) {
-                h["command"] = Value::from(c);
+            let Some(c) = h["command"].as_str() else { continue };
+            let mut c = c.to_string();
+            if cdamux_home.is_empty() {
+                c = c.replace(" '--cdamux-home=__CDAMUX_HOME__'", "");
             }
+            if *planner {
+                c = c.replace(" || exit 2", " '--issue-create' || exit 2");
+            }
+            h["command"] = Value::from(fill(&c));
         }
     }
     serde_json::to_string_pretty(&v).ok()
@@ -360,13 +404,19 @@ fn write_cursor_guard(host: &str, worktree: &Path) -> Option<()> {
     crate::state::write_atomic(&dir.join(format!("{host}.guard.json")), doc.to_string().as_bytes()).ok()
 }
 
+/// `<claude config dir>/skills`: `$CLAUDE_CONFIG_DIR`, else `~/.claude`.
+fn claude_skills_dir() -> Option<PathBuf> {
+    let claude = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").filter(|h| !h.is_empty()).map(|h| PathBuf::from(h).join(".claude")))?;
+    Some(claude.join("skills"))
+}
+
 /// The ai-dev-kit checkout, found through the skill link `install.sh` writes:
 /// `<claude config dir>/skills/cda-kanban` → `<kit>/skills/core/cda-kanban`.
 fn kit_root() -> Option<PathBuf> {
-    let claude = std::env::var_os("CLAUDE_CONFIG_DIR")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude")))?;
-    let skill = claude.join("skills/cda-kanban").canonicalize().ok()?;
+    let skill = claude_skills_dir()?.join("cda-kanban").canonicalize().ok()?;
     let kit = skill.ancestors().nth(3)?;
     kit.join("skills/core/cda-kanban/scripts/foam-board.sh").is_file().then(|| kit.to_path_buf())
 }
@@ -448,6 +498,19 @@ pub(crate) fn with_worker_permissions(
     unguarded: bool,
     account: Option<&crate::account::Account>,
 ) -> Option<String> {
+    with_worker_permissions_as(command, client, host, worktree, (web, unguarded, false), account)
+}
+
+/// [`with_worker_permissions`] for `(web, unguarded, planner)`; a planner Claude worker
+/// (`--planner`) may also run `gh issue create`.
+pub(crate) fn with_worker_permissions_as(
+    command: &str,
+    client: &str,
+    host: &str,
+    worktree: &Path,
+    (web, unguarded, planner): (bool, bool, bool),
+    account: Option<&crate::account::Account>,
+) -> Option<String> {
     match normalize_client_name(client) {
         "claude" => {}
         "codex" => return with_codex_boundary(command, host, worktree, web, account),
@@ -470,7 +533,12 @@ pub(crate) fn with_worker_permissions(
     let wt = worktree.canonicalize().ok()?;
     let kit = kit_root().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     let cda_hook = cda_hook_bin()?.to_string_lossy().into_owned();
-    let json = worker_settings_json(&branch, &default, &wt.to_string_lossy(), &kit, &cda_hook, web)?;
+    let extra = SettingsExtra {
+        skills: claude_skills_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
+        cdamux_home: crate::paths::cdamux_home().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
+        planner,
+    };
+    let json = worker_settings_json_with(&branch, &default, &wt.to_string_lossy(), &kit, &cda_hook, web, &extra)?;
     // An unreadable config or an invalid entry renders nothing (fail closed).
     let prefixes = crate::worker_optin::project_allow(&crate::load_config().ok()?.worker, &wt).ok()?;
     let json = crate::worker_optin::customize_settings(json, &prefixes, unguarded)?;
@@ -1644,6 +1712,10 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
     if req.from_wip && client != "claude" {
         return Err(WorkerError::Other(format!("--from-wip is Claude-only, not {client}")));
     }
+    // Only the Claude settings carry the issue-create gate.
+    if req.planner && client != "claude" {
+        return Err(WorkerError::Other(format!("--planner is Claude-only, not {client}")));
+    }
 
     // Unknown label, missing dir or a widening settings.json: refused here too (PRD-513).
     // A label belongs to one client's table: a Claude caller's account is not inherited by a
@@ -1765,7 +1837,8 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
     let host = unique_session_name(&session_base);
     // Pinned now, before the worker runs: restore refuses any other branch.
     let branch = own_branch(&spawn_path);
-    let base_cmd = with_worker_permissions(&base_cmd, &client, &host, &spawn_path, req.web, unguarded, account.as_ref())
+    let boundary = (req.web, unguarded, req.planner);
+    let base_cmd = with_worker_permissions_as(&base_cmd, &client, &host, &spawn_path, boundary, account.as_ref())
         .ok_or_else(|| WorkerError::Other(permission_settings_error()))?;
     // After the boundary is rendered: the account never changes the boundary flags.
     let base_cmd = crate::account::with_account(&base_cmd, account.as_ref());
@@ -1781,6 +1854,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         launch_flags: flags.as_deref(),
         web: req.web,
         unguarded,
+        planner: req.planner,
         account: account.as_ref().map(|a| a.label.as_str()),
         branch: Some(branch.as_str()),
     };
@@ -1942,6 +2016,36 @@ mod tests {
         assert!(on.contains(&json!("WebSearch")) && on.contains(&json!("WebFetch")));
         assert!(on.contains(&json!("Bash(git push *)")), "--web keeps the rest of the allowlist");
         assert_eq!(on.len(), off.len() + 2, "--web adds only the two web tools");
+    }
+
+    #[test]
+    fn worker_settings_extra_fill_skills_home_and_planner() {
+        let render = |kit: &str, extra: &SettingsExtra| {
+            let s = worker_settings_json_with("feat/a", "dev", "/w/t", kit, "/h/cda-hook", false, extra).unwrap();
+            assert!(!s.contains("__"), "placeholder left: {s}");
+            serde_json::from_str::<Value>(&s).unwrap()
+        };
+        let allows = |v: &Value, rule: &str| v["permissions"]["allow"].as_array().unwrap().contains(&json!(rule));
+        let hook = |v: &Value| v["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap().to_string();
+        let board = "/cda-kanban/scripts/foam-board.sh claim *";
+
+        let full = SettingsExtra { skills: "/c/skills".into(), cdamux_home: "/s/cdamux".into(), planner: true };
+        let v = render("/k", &full);
+        assert!(allows(&v, &format!("Bash(/k/skills/core{board})")));
+        assert!(allows(&v, &format!("Bash(/c/skills{board})")));
+        assert!(allows(&v, &format!("Bash(~/.claude/skills{board})")));
+        assert!(allows(&v, "Bash(gh issue create *)"), "planner");
+        assert_eq!(hook(&v), "'/h/cda-hook' push-guard 'feat/a' 'dev' '/w/t' '/k' '--cdamux-home=/s/cdamux' '--issue-create' || exit 2");
+
+        // Unknown kit, skills dir and home: their rules and the guard argument are dropped.
+        let v = render("", &SettingsExtra::default());
+        assert!(!v.to_string().contains("/skills/core/cda-kanban"), "no kit rule: {v}");
+        assert!(!allows(&v, "Bash(gh issue create *)"), "not a planner");
+        assert!(allows(&v, &format!("Bash(~/.claude/skills{board})")));
+        assert_eq!(hook(&v), "'/h/cda-hook' push-guard 'feat/a' 'dev' '/w/t' '' || exit 2");
+
+        let bad = SettingsExtra { cdamux_home: "/s/it's".into(), ..SettingsExtra::default() };
+        assert!(worker_settings_json_with("b", "dev", "/w/t", "", "/h/cda-hook", false, &bad).is_none(), "unsafe home refused");
     }
 
     #[test]
@@ -2977,6 +3081,7 @@ console.log('plugin ok');
             launch: None,
             web: false,
             unguarded: false,
+            planner: false,
             account: None,
             from_wip: false,
         });
@@ -2999,6 +3104,7 @@ console.log('plugin ok');
             launch: None,
             web: false,
             unguarded: false,
+            planner: false,
             account: None,
             from_wip: false,
         });
@@ -3039,6 +3145,7 @@ console.log('plugin ok');
             launch: None,
             web: false,
             unguarded: false,
+            planner: false,
             account: None,
             from_wip: false,
         });

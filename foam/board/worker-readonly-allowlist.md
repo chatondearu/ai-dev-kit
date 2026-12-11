@@ -78,7 +78,7 @@ only reads.
   any `-X` / `--method`, `-f` / `-F` / `--field` / `--raw-field`, `--input`, other
   endpoints, other repos. `Bash(gh api *)` is never rendered as an allow rule.
 
-This supersedes the PRD non-goal on `gh api` for this one form only.
+Every other `gh api` form stays a PRD non-goal.
 
 ## Acceptance
 

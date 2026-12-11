@@ -46,8 +46,8 @@ the per-project flake ref opt-in (cdamux config), both worker prompts, ADR-019 a
 
 ### Out of scope
 
-Every "keep refused" and "out of scope" row of the PRD. One exception: the `gh api`
-compare form (Q4).
+Every "keep refused" and "out of scope" row of the PRD, and every `gh api` form but the
+compare read (Q4).
 
 ## Technical approach
 

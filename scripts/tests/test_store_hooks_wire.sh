@@ -47,7 +47,6 @@ jq -e '.model == "opus" and (.hooks.Stop | map(.hooks[0].prompt) | index("keep")
 n() { jq --arg m "$1" '[.. | .command? // empty | strings | select(contains($m))] | length' "$S"; }
 [ "$(n "$KPKG/hooks/")" = 4 ] || fail "expected 3 kiss hooks + status line from the store"
 [ "$(n "$CPKG/")" = 9 ] || fail "expected 9 cdamux hooks from the store"
-[ ! -e "$XDG_DATA_HOME/cdamux/hooks" ] || fail "stable link created"
 
 # the store kiss hook runs (lib.js reads ../SKILL.md) with the packaged node only
 act="$(jq -r '.hooks.SessionStart[-1].hooks[0].command' "$S")"

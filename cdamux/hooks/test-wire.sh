@@ -34,7 +34,9 @@ mkdir -p "$(dirname "$OCL")"; ln -s "/old/kit/cdamux/hooks/opencode-subagent.js"
 wire wire; cp "$S" "$tmp/s1"; cp "$C" "$tmp/c1"
 wire wire
 cmp -s "$S" "$tmp/s1" && cmp -s "$C" "$tmp/c1" || fail "second wire is not a no-op"
-[ ! -e "$XDG_DATA_HOME/cdamux/hooks" ] || fail "stable link created in store-path mode"
+# the link stays for the sandbox broker's node fallback; settings never use it
+[ "$(readlink "$XDG_DATA_HOME/cdamux/hooks")" = "$PKG" ] || fail "node fallback link not pointing at the package dir"
+[ "$(n "$S" "$XDG_DATA_HOME/" "$claude_cmds")" = 0 ] || fail "settings reference the stable link"
 [ "$(readlink "$OCL")" = "$PKG/opencode-subagent.js" ] || fail "opencode plugin not relinked to the store path"
 
 [ "$(n "$S" /old/kit/ "$claude_cmds")" = 0 ] && [ "$(n "$C" /old/kit/ "$cursor_cmds")" = 0 ] || fail "old checkout entries kept"

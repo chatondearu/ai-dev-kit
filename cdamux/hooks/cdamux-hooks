@@ -17,11 +17,14 @@
 #
 # Packaged (a `node` sits next to this script, see cdamux/nix/package.nix): commands
 # are literal store paths, node included; the Nix activation rewires them at every
-# rebuild. Checkout: `sh <kit>/hooks/with-node.sh "<this dir>/x.js"` (Grok's PATH has no node).
+# rebuild. ${XDG_DATA_HOME:-~/.local/share}/cdamux/hooks still links to this dir, only
+# for the sandbox broker's `node` fallback (cdamux-core worker.rs node_bin); settings
+# never reference it. Checkout: `sh <kit>/hooks/with-node.sh "<this dir>/x.js"` (Grok's
+# PATH has no node).
 #
 # Before wiring, every entry whose command contains /cdamux/hooks/ is stripped (old
-# checkout, store path or the former ~/.local/share/cdamux/hooks link: one source at a
-# time). kiss and foreign entries are kept.
+# checkout, store path or the former stable link: one source at a time). kiss and
+# foreign entries are kept.
 # Needs jq; fail-open (a bad JSON file is warned about and left unchanged).
 set -euo pipefail
 
@@ -34,6 +37,7 @@ CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 GEMINI_HOME="${GEMINI_HOME:-$HOME/.gemini}"
 GROK_HOME="${GROK_HOME:-$HOME/.grok}"
 GROK_HOOKS="$GROK_HOME/hooks/cdamux.json"
+STABLE="${XDG_DATA_HOME:-$HOME/.local/share}/cdamux/hooks"
 OC_PLUGIN="$XDG/opencode/plugins/cdamux-subagent.js"
 AGY_HOOKS="$GEMINI_HOME/config/hooks.json"
 
@@ -208,6 +212,7 @@ case "$ACTION" in wire|unwire) ;; *) log "usage: cdamux-hooks wire|unwire [claud
 command -v jq >/dev/null 2>&1 || { log "skip cdamux hooks: jq not found"; exit 0; }
 
 if [ "$ACTION" = wire ]; then
+  [ ! -e "$HERE/node" ] || link "$HERE" "$STABLE"
   if target_on claude; then wire_claude; fi
   if target_on cursor; then wire_cursor; fi
   if target_on opencode; then link "$DIR/opencode-subagent.js" "$OC_PLUGIN"; fi

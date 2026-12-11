@@ -201,7 +201,7 @@ apply patches (`git apply <file>`, one plain line from its worktree, never
 make, just, `npm|pnpm run`, `node <file>`, worktree scripts (`bash|sh|source|.|./|scripts/`),
 optionally behind `mise exec --` / `nix develop [.#<attr>] -c`, syntax checks (`bash|sh -n
 <file>`, `shellcheck <files>`), plus the read-only kit scripts
-(`doc-hygiene.sh --check|--report`, `foam-board.sh list-ready|reconcile`) of the kit
+(`doc-hygiene.sh --check|--report`) of the kit
 checkout `install.sh` linked, and flake maintenance in the worktree (`nix flake update
 <input>`, `nix flake lock --update-input <input>`, `nix flake check`, `nix build .#<attr>
 [--no-link] [-L] [--dry-run]`, `nix eval .#<attr> [--raw|--json]`; no `nix run|shell|
@@ -246,7 +246,17 @@ checkout`, `pr edit` of the current branch's PR, `issue view|list|comment|create
 view`, `release view|list|download`, `run view|list|watch|download` (downloads only into
 the worktree), `auth status`, `search`, `help`, `version`, read-only `api` (GET, no method
 override); gh writes take known flags only and post only files of the worktree, on its own
-repo. Aliases,
+repo. A `--body-file` / `-F` may also be a scratch file (one hard link) under `/tmp` or
+`$CDAMUX_HOME` (not `keys/`, `settings/`, `codex/`, `sandbox/`). `gh issue create` runs
+only for a planner worker (`cdamux worker spawn --planner`, Claude only, kept by restore).
+The kit's `foam-board.sh`, by its full path (kit checkout, `<claude config
+dir>/skills/cda-kanban/scripts/` or `~/.claude/skills/…`), runs as `list-ready [--json]`,
+`path <id>`, `reconcile`, `claim <id>` or `set-status <id> <status>` (`<id>` without a
+slash) from the worktree. `rm [-f] <file>…` removes only untracked files of the worktree
+(no `-r`, glob or `.git`; an `--unguarded` worker gets no `rm` rule). A denied command that
+only reads (`cat`, `grep`, `ls`, `find`, `sed -n`, `git log|show|diff|status` …) is not a
+blocker: the prompts tell the worker to read with its file tools and list the denial
+(ADR-019 amendment 2026-12-11 (b)). Aliases,
 extensions and every other subcommand are refused, as are `$`/backticks outside the
 literal read lines, wrappers (`env`, `eval`, `xargs`, `timeout`, `nohup`, `sudo`, …),
 `VAR=` prefixes other than `UPDATE_GOLDEN` / `CDAMUX_UPDATE_SNAPSHOTS`, `cargo --config|-Z`,

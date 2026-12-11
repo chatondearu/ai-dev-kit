@@ -121,7 +121,8 @@ mkdir -p .orch
 case "\$prompt" in
   *"Verifier (grounding node)"*) touch .orch/verifier-ok ;;
   *"Reviewer prompt"*) echo approved >"\$(printf '%s\n' "\$prompt" | sed -n 's/^Verdict file: //p' | head -n 1)" ;;
-  *"Commit all changes"*) touch "$OPENED_MARKER" ;;
+  *"Commit all changes"*) printf '%s\n' "\$prompt" >"$OPENED_MARKER" ;;
+  *"You are a **cda-dev worker**"*) printf '%s\n' "\$prompt" >"$STUB_BIN/worker-prompt" ;;
 esac
 exit 0
 EOF
@@ -255,6 +256,14 @@ set -e
 assert_eq "$rc_open" "0" "open-PR step then green exits 0"
 assert_file "$OPENED_MARKER" "open-PR agent prompt was run"
 assert_contains "$out_open" "done: issue 41 (PR 202 checks green, mergeable=MERGEABLE)" "done after open-PR step"
+# The prompt names the only forms the worker guard accepts (ADR-019).
+opened="$(cat "$OPENED_MARKER")"
+assert_contains "$opened" "git push -u origin HEAD:refs/heads/feat/41-issue-41" "open-PR prompt names the push form"
+assert_contains "$opened" "--body-file .orch/pr-body.md" "open-PR prompt opens the PR with --body-file"
+assert_contains "$opened" "--head feat/41-issue-41 --base main" "open-PR prompt names head and base"
+# The worker prompt names the kit's foam-board.sh by full physical path.
+board="$(cd "$SCRIPTS/../../cda-kanban/scripts" && pwd -P)/foam-board.sh"
+assert_contains "$(cat "$STUB_BIN/worker-prompt")" "\`$board claim 41\`" "worker prompt: full foam-board.sh path"
 orch_worktree_remove "$TMP" "$(orch_worktree_path "$TMP" 41 issue-41)" 2>/dev/null || true
 
 echo "# ready-pickup: no PR and open-PR step still yields none → blocked"

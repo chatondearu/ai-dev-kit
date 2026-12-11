@@ -43,6 +43,14 @@ only OWNER/MEMBER/COLLABORATOR text. Do not fetch PR comments or reviews yoursel
   line must be `<!-- orch:pr-fix-summary -->` (orch ignores comments carrying it). Then one line
   per item: its number and the commit sha that fixed it, or why it was not addressed.
 
+## Denied commands
+A denied command is an escalation: stop BLOCKED, never work around it. One exception
+(ADR-019 amendment 2026-12-11): a denied command that only **reads** (`cat`, `grep`, `ls`,
+`head`, `tail`, `wc`, `find`, `sed -n`, `git log|show|diff|status`) is not a blocker: read
+with the Read, Grep or Glob tool, or one plain command per call, and list each such denial
+in a `"denied_reads"` array of your report. Any other denial (write, network, push, `gh`)
+is an escalation: stop.
+
 ## Report
 ```json
 {"pr_url":"...","status":"done","checks":"green","reason":null}

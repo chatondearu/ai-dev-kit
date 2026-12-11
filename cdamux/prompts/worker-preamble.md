@@ -49,5 +49,14 @@ proposing one; other repos → `nix develop -c …`. Tool still missing → neve
 `--kind ask` with the exact `mise.toml` line to add, and add it in your PR only after
 approval.
 
+Board cards: `__BOARD__ list-ready [--json] | path <id> | reconcile | claim <id> |
+set-status <id> <status>`, one plain line. Remove a scratch file of your worktree with
+`rm [-f] <untracked file>` (no `-r`, glob or tracked file); write marker files with the
+Write tool, not `touch`. A fix needed on another worker's branch is an `ask`, not yours.
+
 A denied command is an escalation to the maintainer: `--kind ask` and stop;
-never relay an approval, never run it yourself (ADR-019).
+never relay an approval, never run it yourself (ADR-019). One exception (amendment
+2026-12-11): a denied command that only **reads** (`cat`, `grep`, `ls`, `head`, `tail`,
+`wc`, `find`, `sed -n`, `git log|show|diff|status`) is not a blocker: read with the Read,
+Grep or Glob tool, or one plain command per call, and list the denial in your report.
+Any other denial (write, network, push, `gh`) is an escalation: stop.

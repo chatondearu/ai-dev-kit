@@ -79,3 +79,8 @@ The harness gives the worker **one** fix iteration with your findings, then
 re-runs you once; a second `changes_requested` blocks the issue for a human. A
 missing or unreadable verdict file counts as `changes_requested`. If blocked by product ambiguity, say
 so in the findings and request changes — do not rubber-stamp.
+
+A denied command that only **reads** (`cat`, `grep`, `ls`, `head`, `tail`, `wc`, `find`,
+`sed -n`, `git log|show|diff|status`) is not a blocker (ADR-019 amendment 2026-12-11):
+read with the Read, Grep or Glob tool, or one plain command per call, and name the denial
+in your findings. Any other denial (write, network, push, `gh`) is an escalation: stop.

@@ -1,8 +1,8 @@
 ---
 title: "refactor(cda-kiss): port kiss hooks to cda-hook; install.sh without node"
-status: ready
+status: in-progress
 priority: P1
-updated: 2026-12-10
+updated: 2026-12-11
 github_issue: 536
 blocked_by: [534]
 ---

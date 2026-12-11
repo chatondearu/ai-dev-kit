@@ -1,6 +1,6 @@
 # PLAN-549 — queue jobs for the run that holds the repo lock
 
-- **Status**: draft
+- **Status**: in review
 - **PRD**: [[../prd/PRD-549-orch-lock-queue|PRD-549]]
 - **GitHub**: [#549](https://github.com/chatondearu/ai-dev-kit/issues/549)
 - **Date**: 2026-12-11
@@ -198,19 +198,19 @@ run-end line stays with the holder's parent; each requester also gets one
 
 ## Tasks
 
-- [ ] `lib/queue.sh`: `orch_queue_enqueue`, `orch_queue_validate`, `orch_queue_claim`, `orch_queue_requeue_stale` (skips claims with a live worker pid), `orch_queue_owned_ids`
-- [ ] Job subshell records its `$BASHPID` in the claim before any worker starts
-- [ ] `orch-lock-retry.sh`: on 75 enqueue + start the drain waiter + print `queued for run <id>` + exit 0; enqueue failure → current wait + one retry
-- [ ] `orch-lock-retry.sh --drain`: retry on 75, bound counted only without a live holder (`holder.pid`), `kind=error` on expiry
-- [ ] `orch.sh`: `orch_run_setup` shared by the three holder modes; write `holder.pid`
-- [ ] `orch.sh`: `--mode drain` (no own job, no parent: setup, requeue stale, drain, finish `ok`); drain at start, in the pool loop and in the `MAX_P<=1` branch
-- [ ] `orch.sh`: both `*.rc` globs become loops over the holder's `ISSUES`
-- [ ] `lib/queue.sh`: `orch_job_reset`, `orch_job_finalize`
-- [ ] `orch.sh`: split pr-fix (run-level / `orch_pr_fix_one`); own PR runs in the pool
-- [ ] `ORCH_JOB_REQUESTER` + job env in the job subshell; requester job-end line; job file removal
-- [ ] Dedupe + frontier check (explicit held line) for queued ids
-- [ ] Post-release queue check (after `_orch_release_lock`)
-- [ ] Update `cda-orchestrator` SKILL.md exit-75 paragraph and `doc/orchestration.md` to match the ADR-020 amendment 2026-12-11
+- [x] `lib/queue.sh`: `orch_queue_enqueue`, `orch_queue_validate`, `orch_queue_claim`, `orch_queue_requeue_stale` (skips claims with a live worker pid), `orch_queue_owned_ids`
+- [x] Job subshell records its `$BASHPID` in the claim before any worker starts
+- [x] `orch-lock-retry.sh`: on 75 enqueue + start the drain waiter + print `queued for run <id>` + exit 0; enqueue failure → current wait + one retry
+- [x] `orch-lock-retry.sh --drain`: retry on 75, bound counted only without a live holder (`holder.pid`), `kind=error` on expiry
+- [x] `orch.sh`: `orch_run_setup` shared by the three holder modes; write `holder.pid`
+- [x] `orch.sh`: `--mode drain` (no own job, no parent: setup, requeue stale, drain, finish `ok`); drain at start, in the pool loop and in the `MAX_P<=1` branch
+- [x] `orch.sh`: both `*.rc` globs become loops over the holder's `ISSUES`
+- [x] `lib/queue.sh`: `orch_job_reset`, `orch_job_finalize`
+- [x] `orch.sh`: split pr-fix (run-level / `orch_pr_fix_one`); own PR runs in the pool
+- [x] `ORCH_JOB_REQUESTER` + job env in the job subshell; requester job-end line; job file removal
+- [x] Dedupe + frontier check (explicit held line) for queued ids
+- [x] Post-release queue check (after `_orch_release_lock`)
+- [x] Update `cda-orchestrator` SKILL.md exit-75 paragraph and `doc/orchestration.md` to match the ADR-020 amendment 2026-12-11
 
 ## Risks & mitigations
 
@@ -231,30 +231,40 @@ run-end line stays with the holder's parent; each requester also gets one
 Seam: the launcher's enqueue decision and the run's drain loop, with a fixture
 lock holder and a fake orch binary (as `test_lock_retry.sh`).
 
-- [ ] Lock held → one job file, `queued for run <id>` on stdout, exit 0, fake orch called once
-- [ ] Holder drains a ready-pickup job between slots; the requester inbox gets the worker's `done`, the holder's parent does not; the holder's run JSON `parent` is unchanged
-- [ ] pr-fix job runs through `orch_pr_fix_one` in the pool: holder graph nodes and `running` status survive, the holder's run-end line is still sent
-- [ ] pr-fix holder starts a queued job while its own PR is still running
-- [ ] `--max-parallel 1` drains the queue
-- [ ] Queued job fails under the holder's `--fail-fast` → all own issues still run, holder exit 0 and run status `ok`; the requester gets the `error`
-- [ ] pr-fix holder and `--mode drain` each finish a ready-pickup job: terminal line, worktree removed on success, job-end line, job file deleted
-- [ ] Queued worker that writes no `.rc` → requester gets `error` "no worker status file"
-- [ ] `--mode drain` with `CDAMUX_AGENT_ID` set → no heartbeat or run-end line; run JSON `parent` is null
-- [ ] Held queued issue → requester gets one `error` naming the blocker
-- [ ] Two-issue job → file deleted once, after the second terminal line
-- [ ] Same issue twice / already in run → one worker, one `report` duplicate line
-- [ ] Run exits with jobs left → files remain; next `orch.sh` drains them first
-- [ ] Lock released between enqueue and launcher exit, both orderings → the job runs once
-- [ ] Killed run's claimed job → requeued at next start, runs once
-- [ ] Crash exit with a live pool worker → claim not requeued, one worker (flock and mkdir lock)
-- [ ] Lingering fd-8 holder (run gone, a child still holds the lock) → the waiter keeps retrying; child exits → job runs once
-- [ ] Same holder past `ORCH_QUEUE_WAIT_SECS` → one `error` to the requester, job still queued
-- [ ] Live holder past `ORCH_QUEUE_WAIT_SECS` (job queued, then claimed) → no `error`
-- [ ] Invalid job file → `queue/bad/`, not run
-- [ ] Unwritable queue dir → #462 wait + one retry path
-- [ ] mkdir-lock fallback (no `flock` on PATH) passes the same enqueue / drain cases
+- [x] Lock held → one job file, `queued for run <id>` on stdout, exit 0, fake orch called once
+- [x] Holder drains a ready-pickup job between slots; the requester inbox gets the worker's `done`, the holder's parent does not; the holder's run JSON `parent` is unchanged
+- [x] pr-fix job runs through `orch_pr_fix_one` in the pool: holder graph nodes and `running` status survive, the holder's run-end line is still sent
+- [x] pr-fix holder starts a queued job while its own PR is still running
+- [x] `--max-parallel 1` drains the queue
+- [x] Queued job fails under the holder's `--fail-fast` → all own issues still run, holder exit 0 and run status `ok`; the requester gets the `error`
+- [x] pr-fix holder and `--mode drain` each finish a ready-pickup job: terminal line, worktree removed on success, job-end line, job file deleted
+- [x] Queued worker that writes no `.rc` → requester gets `error` "no worker status file"
+- [x] `--mode drain` with `CDAMUX_AGENT_ID` set → no heartbeat or run-end line; run JSON `parent` is null
+- [x] Held queued issue → requester gets one `error` naming the blocker
+- [x] Two-issue job → file deleted once, after the second terminal line
+- [x] Same issue twice / already in run → one worker, one `report` duplicate line
+- [x] Run exits with jobs left → files remain; next `orch.sh` drains them first
+- [x] Lock released between enqueue and launcher exit, both orderings → the job runs once
+- [x] Killed run's claimed job → requeued at next start, runs once
+- [x] Crash exit with a live pool worker → claim not requeued, one worker (flock and mkdir lock)
+- [x] Lingering fd-8 holder (run gone, a child still holds the lock) → the waiter keeps retrying; child exits → job runs once
+- [x] Same holder past `ORCH_QUEUE_WAIT_SECS` → one `error` to the requester, job still queued
+- [x] Live holder past `ORCH_QUEUE_WAIT_SECS` (job queued, then claimed) → no `error`
+- [x] Invalid job file → `queue/bad/`, not run
+- [x] Unwritable queue dir → #462 wait + one retry path
+- [x] mkdir-lock fallback (no `flock` on PATH) passes the same enqueue / drain cases
+
+## Implementation notes
+
+- Dedupe runs right after the claim (only the lock holder claims, so the order is
+  the same); dropped ids get a `.done` marker so the job still ends.
+- A `--graph-plan` holder does not drain; the post-release check gives any queued
+  job a waiter. `--sandbox` and `--graph-plan` jobs are not queueable: they take
+  the #462 fallback.
+- Tests: `tests/test_lock_queue.sh` (queue, waiter, holders);
+  `tests/test_lock_retry.sh` keeps the fallback.
 
 ## Verification
 
-- [ ] `bash scripts/verify.sh`
-- [ ] Skill text, `doc/orchestration.md` and ADR-020 amendment agree
+- [x] `bash scripts/verify.sh`
+- [x] Skill text, `doc/orchestration.md` and ADR-020 amendment agree

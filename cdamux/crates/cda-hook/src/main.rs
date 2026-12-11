@@ -2,7 +2,8 @@
 //!
 //! Callers name it by absolute path and, for guards, append `|| exit 2`: a missing or
 //! crashing binary blocks the call (ADR-019, fail closed). The cdamux session hooks
-//! (`status`, `session-start`, `subagent`) are fail-open: wired by `cdamux-hooks wire`.
+//! (`status`, `session-start`, `subagent`) are fail-open: wired by `cdamux-hooks wire`. So are
+//! the kiss hooks (`kiss …`): wired by `install.sh` / `kiss-hooks wire`.
 
 mod agy_hook;
 mod codex_guard;

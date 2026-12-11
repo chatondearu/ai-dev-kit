@@ -4,19 +4,20 @@
 #
 # Usage: kiss-hooks wire        (settings: ${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json)
 #
-# Packaged (a `node` sits next to this script, see aitools/nix/kiss-hooks-package.nix):
-# commands are literal store paths, node included. Checkout:
-# `sh <kit>/hooks/with-node.sh "<this dir>/x.js"` (Grok also loads Claude settings and
-# its hook PATH often has no node).
+# Every hook is `"<cda-hook>" kiss <activate|subagent|mode-tracker> "<cda-kiss>/SKILL.md"`
+# (PRD-533: no node). Packaged (a `cda-hook` link sits next to this script, see
+# aitools/nix/kiss-hooks-package.nix): literal store paths. Checkout: $CDA_HOOK, an absolute
+# path install.sh resolves (or builds); without it the wiring is skipped with one line.
 #
-# Before wiring, every entry whose command contains cda-kiss/hooks is stripped, whatever
-# its root (old checkout or older store path). Foreign entries are kept. The status line
-# is set when absent or when it is a kiss one; a foreign status line is kept.
+# Before wiring, every entry whose command contains cda-kiss/ is stripped, whatever its
+# root (old node entries, checkout or older store path). Foreign entries are kept. The
+# status line is set when absent or when it is a kiss one; a foreign status line is kept.
 # Needs jq; fail-open (a bad JSON file is warned about and left unchanged).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MATCH="cda-kiss/hooks"
+MATCH="cda-kiss/"
+SKILL="$(dirname "$HERE")/SKILL.md"
 CLAUDE_HOME="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 
 log() { printf '%s\n' "$*"; }
@@ -28,14 +29,14 @@ jq_inplace() { # $1=file  $2=jq-program  (rest: jq args)
   else rm -f "$tmp"; log "warn: $file is not valid JSON — left unchanged, hooks not (un)wired"; return 1; fi
 }
 
-if [ -e "$HERE/node" ]; then
-  cmd() { printf '"%s/node" "%s/%s"' "$HERE" "$HERE" "$1"; }
+if [ -e "$HERE/cda-hook" ]; then
+  BIN="$HERE/cda-hook"
   SL="\"$HERE/kiss-statusline.sh\""
 else
-  WRAP="$(cd -P "$HERE/../../../.." && pwd)/hooks/with-node.sh"  # -P: run via a linked skill dir
-  cmd() { printf 'sh "%s" "%s/%s"' "$WRAP" "$HERE" "$1"; }
+  BIN="${CDA_HOOK:-}"
   SL="bash \"$HERE/kiss-statusline.sh\""
 fi
+cmd() { printf '"%s" kiss %s "%s"' "$BIN" "$1" "$SKILL"; }
 
 wire_claude() {
   local f="$CLAUDE_HOME/settings.json"
@@ -46,7 +47,7 @@ wire_claude() {
     | .hooks.SessionStart     = (strip("SessionStart")     + [{matcher:"startup|resume|clear|compact|new|load", hooks:[{type:"command", command:$act, timeout:5}]}])
     | .hooks.SubagentStart    = (strip("SubagentStart")    + [{hooks:[{type:"command", command:$sub, timeout:5}]}])
     | .hooks.UserPromptSubmit = (strip("UserPromptSubmit") + [{hooks:[{type:"command", command:$trk, timeout:5}]}])
-  ' --arg m "$MATCH" --arg act "$(cmd activate.js)" --arg sub "$(cmd subagent.js)" --arg trk "$(cmd mode-tracker.js)" \
+  ' --arg m "$MATCH" --arg act "$(cmd activate)" --arg sub "$(cmd subagent)" --arg trk "$(cmd mode-tracker)" \
     || return 0
   log "hook $f (kiss: SessionStart/SubagentStart/UserPromptSubmit)"
   if jq -e --arg m "$MATCH" '.statusLine == null or ((.statusLine.command? // "") | contains($m))' "$f" >/dev/null 2>&1; then
@@ -59,4 +60,5 @@ wire_claude() {
 
 case "${1:-}" in wire) ;; *) log "usage: kiss-hooks wire"; exit 2;; esac
 command -v jq >/dev/null 2>&1 || { log "skip kiss hooks (claude): jq not found"; exit 0; }
+case "$BIN" in /*) ;; *) log "skip kiss hooks (claude): no cda-hook (set CDA_HOOK to its absolute path)"; exit 0;; esac
 wire_claude

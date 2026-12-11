@@ -1,6 +1,6 @@
 # PLAN-536 — refactor(cda-kiss): port kiss hooks to cda-hook; install.sh without node
 
-- **Status**: ready
+- **Status**: in review
 - **PRD**: [[../prd/PRD-533-node-free-kit-hooks|PRD-533]]
 - **GitHub**: [#536](https://github.com/chatondearu/ai-dev-kit/issues/536) (epic #533)
 - **Date**: 2026-12-10
@@ -51,12 +51,26 @@ the expected output for `cda-hook kiss`. Routing strings are compared verbatim.
 
 ## Tasks
 
-- [ ] `lib` port (routing, mode state, map/graph pointers) with golden tests
-- [ ] `activate`, `subagent`, `mode-tracker`, `grok-pretool` ports
-- [ ] `install.sh` resolve-or-build + wiring; `test-install.sh` cases (PATH, build, none)
-- [ ] Thin `kiss.mjs`
-- [ ] Doc pointers to the routing source; re-assemble CLAUDE.md
-- [ ] Delete JS hooks and `with-node.sh` once unreferenced
+- [x] `lib` port (routing, mode state, map/graph pointers) with golden tests
+- [x] `activate`, `subagent`, `mode-tracker`, `grok-pretool` ports
+- [x] `install.sh` resolve-or-build + wiring; `test-install.sh` cases (PATH, build, none)
+- [x] Thin `kiss.mjs`
+- [x] Doc pointers to the routing source; re-assemble CLAUDE.md
+- [x] Delete JS hooks and `with-node.sh` once unreferenced
+
+## Implementation notes (2026-12-11)
+
+- CLI: `cda-hook kiss <activate|subagent|mode-tracker|grok-pretool|opencode-system> <SKILL.md>`
+  and `cda-hook kiss opencode-mode <level>` (the opencode plugin's two calls).
+- Every wired command names the stable link `${XDG_STATE_HOME:-~/.local/state}/cda/bin/cda-hook`
+  (not the resolved target), so a Nix upgrade of the PATH binary needs no rewire. Resolve
+  order: `$CDA_HOOK`, `PATH`, `cargo build --release` into `…/cda/target`, an earlier build.
+  A binary without `kiss` (older build) is skipped.
+- The strip / unwire matcher is `cda-kiss/` (old node entries, checkout `SKILL.md` path and
+  the store package all contain it).
+- Golden cases: `cdamux/crates/cda-hook/tests/fixtures/kiss_golden.json`, recorded from the
+  node hooks before their removal (stdout per step + state files, PATH without node).
+- Latency (one SessionStart with the repo map, this repo): node 49 ms, `cda-hook` 5 ms (release).
 
 ## Risks & mitigations
 
@@ -68,10 +82,10 @@ the expected output for `cda-hook kiss`. Routing strings are compared verbatim.
 
 ## Test plan
 
-- [ ] Golden outputs equal for every client/event
-- [ ] Installed configs contain no `node` / `with-node.sh`
-- [ ] No `cda-hook`, no cargo → install exits 0, one warning, kiss unwired
-- [ ] Hooks run with node absent from PATH
+- [x] Golden outputs equal for every client/event
+- [x] Installed configs contain no `node` / `with-node.sh`
+- [x] No `cda-hook`, no cargo → install exits 0, one warning, kiss unwired
+- [x] Hooks run with node absent from PATH
 
 ## Verification
 

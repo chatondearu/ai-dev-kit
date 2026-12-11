@@ -174,12 +174,12 @@ gh pr create --title x --attach /tmp/file
 
 Seams: guard exit code, rendered settings (both renderers), rendered prompts.
 
-- [ ] Both tables
-- [ ] Installed-layout kit root renders the kit, not the home directory
-- [ ] Planner record survives restore
-- [ ] Existing guard cases unchanged
+- [x] Both tables
+- [x] Installed-layout kit root renders the kit, not the home directory
+- [x] Planner record survives restore
+- [x] Existing guard cases unchanged (except `gh issue create`, now planner-only)
 
 ## Verification
 
-- [ ] `cargo test --workspace` (cdamux)
-- [ ] `bash scripts/verify.sh`
+- [x] `cargo test --workspace` (cdamux)
+- [x] `bash scripts/verify.sh`

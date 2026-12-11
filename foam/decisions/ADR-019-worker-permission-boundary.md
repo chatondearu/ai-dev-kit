@@ -1078,12 +1078,19 @@ Workers still stopped short of the flow their prompts ask for
   (no slash: the script takes a file path as an id). `--root`, `--repo`, `--write`, `--pr`
   stay refused. Rules naming an unknown kit or skills dir are not rendered. orch.sh finds
   the kit from the physical template path (an installed skill is a link into the kit).
-  Prompts print the full path.
+  Prompts print the full path. The older bare-name rules (`foam-board.sh …`) stay: the
+  guard holds them to the same forms and repo, but runs whatever `PATH` finds under that
+  name, without resolving it to the kit.
 - **`rm` (3a).** Allow rule `Bash(rm *)`, never alone: the guard refuses every `rm` line
   except `rm [-f] <file>…` as one plain line from the own repo, each target a file or link
   (not followed) whose directory resolves inside the worktree, not under `.git`, and
   unknown to git. No `-r`, `-d`, glob. An `--unguarded` Claude worker has no guard, so its
   settings drop `Bash(rm *)`.
+- **Guard older than the template.** `cda-hook` comes from `$CDA_HOOK`, `PATH` or next to
+  cdamux, so it can lag behind the template (kit updated, binary not rebuilt) and let any
+  `rm` through. Before writing worker settings, both renderers ask it to judge `rm -rf x`;
+  unless it exits 2, `Bash(rm *)` and the by-path `foam-board.sh` rules are dropped, with a
+  warning on stderr.
 - **`--body-file` / `-F` (3a).** Besides a worktree file, a regular file with one hard
   link whose resolved path is under `/tmp` or `$CDAMUX_HOME`, except `keys/`, `settings/`,
   `codex/`, `sandbox/`. `$CDAMUX_HOME` reaches the guard as a rendered argument

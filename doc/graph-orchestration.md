@@ -86,9 +86,10 @@ reminder for a worker that is already `blocked`
 Store plans under `plans/graph/` or `.orch/graph/` (gitignored). Example:
 [`skills/core/cda-graph/templates/graph-plan.example.json`](../skills/core/cda-graph/templates/graph-plan.example.json).
 
-Each task may set `tier` (`small`, `medium`, `large`): the tier its worker starts at
-([ADR-010](../foam/decisions/ADR-010-worker-cli-inheritance-and-tiers.md)); it still
-escalates one tier per failure up to `ORCH_TIER_MAX`. Unset → the role default.
+Each task may set `tier` (`small`, `medium`, `large`, `xxl`): the tier its worker runs at
+([ADR-010](../foam/decisions/ADR-010-worker-cli-inheritance-and-tiers.md)). The task tier
+is kept for the one same-tier quality retry; the worker never climbs a tier on failure
+([ADR-024](../foam/decisions/ADR-024-failure-class-and-tiers.md)). Unset → the role default.
 
 **Parallel safety:** tasks must not share overlapping `paths` prefixes. Validate:
 

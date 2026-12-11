@@ -115,7 +115,7 @@ changes:
   either side that sees work and a free lock starts a drain run. A held lock
   does not prove a live run (children of a killed run inherit it), so the drain
   waiter retries for a bounded time, then sends the requester `kind=error`; the
-  job stays queued.
+  job stays queued. The bound counts only while no holding run is alive.
 - The wait + one retry stays only as the fallback when enqueue fails.
 
 Unchanged: one run per repo ([[ADR-002-orch-auto-and-fast-lane|ADR-002]]), no

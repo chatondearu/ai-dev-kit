@@ -110,12 +110,13 @@ changes:
 - **1a**: a queued job's `done` / `blocked` / `error` go to its requester, not
   to the holder's parent.
 - **2a**: the queue is durable. Undrained jobs survive the run; the next lock
-  holder drains them first and requeues claims of dead runs. The run re-checks
-  the queue after release and the launcher re-checks the lock after enqueue;
-  either side that sees work and a free lock starts a drain run. A held lock
-  does not prove a live run (children of a killed run inherit it), so the drain
-  waiter retries for a bounded time, then sends the requester `kind=error`; the
-  job stays queued. The bound counts only while no holding run is alive.
+  holder drains them first and requeues claims of dead runs, except a claim
+  whose worker is still alive. The run re-checks the queue after release and the
+  launcher re-checks the lock after enqueue; either side that sees work and a
+  free lock starts a drain run. A held lock does not prove a live run (children
+  of a killed run inherit it), so the drain waiter retries for a bounded time,
+  then sends the requester `kind=error`; the job stays queued. The bound counts
+  only while no holding run, and no worker on the job, is alive.
 - The wait + one retry stays only as the fallback when enqueue fails.
 
 Unchanged: one run per repo ([[ADR-002-orch-auto-and-fast-lane|ADR-002]]), no

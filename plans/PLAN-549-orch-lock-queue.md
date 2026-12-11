@@ -61,17 +61,20 @@ outside the allowlist; a rejected file moves to `.orch/queue/bad/` and is
 reported once.
 
 **Claim** — `mv .orch/queue/<f> .orch/queue/claimed/<run_id>/<f>`. Rename is
-atomic, so one job has one owner. At start, under the lock, every
-`claimed/<other run_id>/` is moved back to the queue. Children inherit the lock
-fd (`exec 8>` in `lib/lock.sh`), so a free flock means the run **and** every
-child holding fd 8 are gone; pool workers must keep it. If #550 closes fd 8 in
-pool workers, the requeue must also skip claims whose worker pid is alive. The
-mkdir fallback already takes over a dead pid.
+atomic, so one job has one owner. Each job subshell writes its `$BASHPID` to
+`claimed/<run_id>/<f>.<id>.pid` as its first action, before any worker starts.
+At start, under the lock, every claim in `claimed/<other run_id>/` is moved back
+to the queue, **unless one of its pid files names a live process**: that claim
+stays where it is. A free lock does not prove the other run's workers are gone.
+Since #550, `_orch_release_lock` runs `flock -u 8`, which frees the lock even
+while pool subshells hold a copy of fd 8, and `orch_on_exit` does not kill the
+pool. The mkdir fallback also takes over as soon as the main pid is dead. So the
+pid check is unconditional, in both lock modes.
 
 **Job file removal** — the job subshell does it. Each per-id subshell writes a
 `<file>.<id>.done` marker after its terminal line; the one that finds every id
 marked renames the job file (only one rename wins), sends the job-end line and
-deletes file and markers. A requeued job skips marked ids.
+deletes file, markers and pid files. A requeued job skips marked ids.
 
 **Drain points** (`orch_queue_drain`):
 
@@ -85,23 +88,25 @@ deletes file and markers. A requeued job skips marked ids.
 4. The `MAX_P<=1` branch never calls `orch_pool_slot`: it calls
    `orch_queue_drain` after each own issue and until the queue is empty, one job
    at a time, each in a subshell.
-5. Exit (flock: close fd 8; mkdir: `_orch_release_lock`), then: queue
-   non-empty → start the detached drain waiter.
+5. Exit: `_orch_release_lock` (both lock modes), then: queue non-empty → start
+   the detached drain waiter.
 
 **Drain waiter** (`orch-lock-retry.sh --drain <job>`, detached) — the launcher
 starts one after every enqueue, whatever the lock state; the run starts one at
-step 5. It loops while the job file exists (queued or claimed): lock free → run
+step 5. It loops while the job file exists (queued or claimed): claim with a
+live worker pid → sleep and retry; else lock free → run
 `orch.sh --mode drain --repo R`; lock held, or that run exits 75 → sleep and
-retry. It never exits quietly on 75: a killed run (`orch_on_signal` covers
-INT/TERM only) can leave children holding fd 8, so "held" does not prove a run
-will drain. The bound `ORCH_QUEUE_WAIT_SECS` (default 14400) counts only time
-with no live holder: each holder writes its pid to `.orch/queue/holder.pid`
-right after taking the lock, and the waiter restarts the clock whenever that pid
-is alive. So a job waiting for a slot, or running in a live holder, never
-expires, however long the run takes. On expiry the requester gets one
-`kind=error` naming the job and the holding run, and the job file stays for the
-next run. A lock that is never freed (heartbeat loop after SIGKILL) is fixed by
-#550.
+retry. It never exits quietly on 75: a SIGKILLed run skips its exit trap, and its
+pool subshells keep the lock through their copy of fd 8 until they exit, so
+"held" does not prove a run will drain. (A run that exits through its trap
+unlocks at once, and the heartbeat and dashboard loops do not hold fd 8, #550.)
+The bound `ORCH_QUEUE_WAIT_SECS` (default 14400) counts only time with no live
+holder and no live worker on the job: each holder writes its pid to
+`.orch/queue/holder.pid` right after taking the lock, and the waiter restarts the
+clock whenever that pid, or a pid of the job's claim, is alive. So a job waiting
+for a slot in a live holder, or running, never expires, however long it takes. On
+expiry the requester gets one `kind=error` naming the job and the holding run,
+and the job file stays for the next run.
 
 **Pool jobs** — queued ids never join `ISSUES`, which stays the holder's own
 list. `any_blocked`, `--fail-fast`, the integrator and the end-of-run summary
@@ -193,7 +198,8 @@ run-end line stays with the holder's parent; each requester also gets one
 
 ## Tasks
 
-- [ ] `lib/queue.sh`: `orch_queue_enqueue`, `orch_queue_validate`, `orch_queue_claim`, `orch_queue_requeue_stale`, `orch_queue_owned_ids`
+- [ ] `lib/queue.sh`: `orch_queue_enqueue`, `orch_queue_validate`, `orch_queue_claim`, `orch_queue_requeue_stale` (skips claims with a live worker pid), `orch_queue_owned_ids`
+- [ ] Job subshell records its `$BASHPID` in the claim before any worker starts
 - [ ] `orch-lock-retry.sh`: on 75 enqueue + start the drain waiter + print `queued for run <id>` + exit 0; enqueue failure → current wait + one retry
 - [ ] `orch-lock-retry.sh --drain`: retry on 75, bound counted only without a live holder (`holder.pid`), `kind=error` on expiry
 - [ ] `orch.sh`: `orch_run_setup` shared by the three holder modes; write `holder.pid`
@@ -203,7 +209,7 @@ run-end line stays with the holder's parent; each requester also gets one
 - [ ] `orch.sh`: split pr-fix (run-level / `orch_pr_fix_one`); own PR runs in the pool
 - [ ] `ORCH_JOB_REQUESTER` + job env in the job subshell; requester job-end line; job file removal
 - [ ] Dedupe + frontier check (explicit held line) for queued ids
-- [ ] Post-release queue check (fd 8 closed first under flock)
+- [ ] Post-release queue check (after `_orch_release_lock`)
 - [ ] Update `cda-orchestrator` SKILL.md exit-75 paragraph and `doc/orchestration.md` to match the ADR-020 amendment 2026-12-11
 
 ## Risks & mitigations
@@ -211,11 +217,12 @@ run-end line stays with the holder's parent; each requester also gets one
 | Risk | Mitigation |
 | ---- | ---------- |
 | A job enqueued after the last drain and before release is stranded | Two-sided check: run re-checks the queue after release; the launcher's drain waiter re-checks the lock after enqueue |
-| A killed run strands its claimed jobs | The drain waiter outlives it; the next lock holder requeues every `claimed/<other run>/` |
+| A killed run strands its claimed jobs | The drain waiter outlives it; the next lock holder requeues each claim in `claimed/<other run>/` whose workers have exited |
+| A crashed run frees the lock while its pool workers still run → second worker on the same issue | The requeue skips a claim while its worker pid is alive; the claim still counts for dedupe |
 | A queued job rewrites the holder's run (parent, graph, status, run-end) | `ORCH_JOB_REQUESTER` instead of `CDAMUX_AGENT_ID`; `orch_pr_fix_one` has no run-level calls; queued ids stay out of `ISSUES` and are finished in their own subshell |
 | Two workers on one issue (queue + active run) | Dedupe against `ISSUES`, the queue and claimed dirs before claiming |
 | Queued issues clobber `.orch/run` of the active run | Queued ids join the running pool; no second `.orch/run` reset |
-| fd 8 inherited by children keeps the flock after the run dies or "releases" | The drain waiter retries on 75; with no live holder for the whole bound it reports `kind=error`; leaked helper fds are #550 |
+| A SIGKILLed run's pool subshells keep the flock through fd 8 (a normal release unlocks at once, #550) | The drain waiter retries on 75; with no live holder or job worker for the whole bound it reports `kind=error` |
 | A crafted job file injects env or args | Validate mode/ids/env allowlist; never `eval`; bad files go to `queue/bad/` |
 | `orch.sh` grows further | Queue logic in `lib/queue.sh`; `orch.sh` only calls it |
 
@@ -239,6 +246,7 @@ lock holder and a fake orch binary (as `test_lock_retry.sh`).
 - [ ] Run exits with jobs left → files remain; next `orch.sh` drains them first
 - [ ] Lock released between enqueue and launcher exit, both orderings → the job runs once
 - [ ] Killed run's claimed job → requeued at next start, runs once
+- [ ] Crash exit with a live pool worker → claim not requeued, one worker (flock and mkdir lock)
 - [ ] Lingering fd-8 holder (run gone, a child still holds the lock) → the waiter keeps retrying; child exits → job runs once
 - [ ] Same holder past `ORCH_QUEUE_WAIT_SECS` → one `error` to the requester, job still queued
 - [ ] Live holder past `ORCH_QUEUE_WAIT_SECS` (job queued, then claimed) → no `error`

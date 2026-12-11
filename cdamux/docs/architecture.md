@@ -299,7 +299,7 @@ until a turn end) and answers a worker's ask with `cdamux msg answer`: see
 
 Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
 
-- `cdamux worker spawn <name> [--agent X] [--prompt-file f] [--here] [--repo <path|project>] [--web] [--unguarded] [--from-wip] [--tier T | --model ID]`
+- `cdamux worker spawn <name> [--agent X] [--prompt-file f] [--here] [--repo <path|project>] [--web] [--planner] [--unguarded] [--from-wip] [--tier T | --model ID]`
   — tmux host with `role=worker`, `parent` = caller id, `run` = caller's long-lived run
   (minted if missing). Default: new git worktree `<root>/<run>/<name>` + branch
   `worker/<run>/<name>`, with `<root>` = `[worktrees].root` or `$CDAMUX_HOME/worktrees`
@@ -320,7 +320,11 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   `--prompt`; other clients get a pane paste after launch. `--web` (Claude only) adds
   `WebSearch` and `WebFetch` to the worker's rendered `allow`, records `web: true` on the
   agent (restore keeps it) and prints `web=on` (ADR-019 amendment 2026-12-07); refused for
-  other clients. Any client but Claude (cursor, opencode, codex, antigravity) has no
+  other clients. `--planner` (Claude only) lets the worker run `gh issue create`, records
+  `planner: true` on the agent (restore keeps it; ADR-019 amendment 2026-12-11 (b)). A
+  `cda-hook` that does not refuse `rm -rf` (older than cdamux) costs the worker its `rm` and
+  by-path `foam-board.sh` rules. Any client but Claude (cursor, opencode, codex,
+  antigravity) has no
   ADR-019 boundary and is refused before any side effect unless `--unguarded` or
   `[agents.<id>] unguarded = true`; the opt-in is recorded as `unguarded: true` (restore
   keeps it), and an opted-in Cursor worker still gets the best-effort hook guard. On a

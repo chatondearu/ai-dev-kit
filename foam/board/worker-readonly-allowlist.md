@@ -48,7 +48,8 @@ Reported by the global orchestrator (its other two cases, `git diff … | grep -
 
 1. `grep -rn <pat> <dir> --include=*.nix`
 4. `nix flake metadata github:chatondearu/ai-dev-kit/<rev> --json`
-   Remote flake ref, excluded on purpose by `NIX_FORM`: **open question for the maintainer**.
+   Remote flake ref, excluded on purpose by `NIX_FORM`: stays refused unless the project
+   lists it (Q1).
 5. `nix eval .#nixosConfigurations.<host>.config.programs.nix-ld.libraries --apply builtins.length`
    `nix eval .#<attr> [--raw|--json]` already runs: only `--apply` is missing.
 
@@ -60,6 +61,14 @@ git grep -n -i -E "nix (eval|flake|build)" -- foam/decisions/ADR-019-worker-perm
 git grep -n -i "ADR-019 amendment\|^## Amendment\|nix flake" -- foam/decisions/ADR-019-worker-permission-boundary.md
 ```
 
+## Decisions (maintainer, 2026-12-11, PR #562)
+
+- **Q1 — remote flake refs:** refused by default. A project can opt in to listed refs in
+  the user config, through the per-project allowlist mechanism.
+- **Q2 — `nix eval --apply`:** only `builtins.length` and `builtins.attrNames`.
+- **Q3 — `nix flake metadata|show`:** only with the flags that disable lock file updates
+  and import-from-derivation; any other form is refused.
+
 ## Acceptance
 
 - [ ] Every command classified "allow" in the PRD runs; every "keep refused" case is
@@ -67,10 +76,11 @@ git grep -n -i "ADR-019 amendment\|^## Amendment\|nix flake" -- foam/decisions/A
 - [ ] `gh pr edit <n> --body-file <file>` runs; any other flag with a number is refused
 - [ ] Both worker prompts show `gh pr create --head <own branch>`
 - [ ] `grep -rn <pat> <dir> --include='<glob>'` runs (glob quoted, `<dir>` in the worktree)
-- [ ] `nix flake metadata|show [--json]` runs on the worktree flake (after Q3); any flake
-      ref argument is refused unless the maintainer decides otherwise (Q1). Questions:
-      [[../../plans/PLAN-worker-readonly-allowlist#Open questions (maintainer)|plan]]
-- [ ] `nix eval .#<attr> --apply builtins.length` runs; any `--apply` value outside the
-      plan's list, `--impure` and `--expr` are refused
+- [ ] `nix flake metadata|show --no-update-lock-file --no-allow-import-from-derivation
+      [--json]` runs on the worktree flake; without both flags it is refused
+- [ ] A remote flake ref is refused by default; it runs in those two commands only when
+      the project lists it in the user config
+- [ ] `nix eval .#<attr> --apply builtins.length|builtins.attrNames` runs; any other
+      `--apply` value, `--impure` and `--expr` are refused
 - [ ] The three denied `git grep` lines above run
 - [ ] ADR-019 amendment and docs updated; `bash scripts/verify.sh` green

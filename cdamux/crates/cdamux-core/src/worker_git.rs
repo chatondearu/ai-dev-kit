@@ -756,8 +756,9 @@ mod tests {
         fs::remove_file(gitdir.join("FETCH_HEAD")).unwrap();
         assert!(fetch_impl(&repo, true).is_ok());
         assert!(!gitdir.join("FETCH_HEAD").exists(), "--no-write-fetch-head");
-        // Any link or hard link: ORIG_HEAD, logs/, objects/.
-        for (rel, hard) in [("ORIG_HEAD", false), ("logs/x", false), ("objects/ab", false), ("hard", true)] {
+        // Any link or hard link: ORIG_HEAD, logs/, objects/. Not a two-hex name under
+        // objects/: git may already hold that fan-out dir (#556, EEXIST).
+        for (rel, hard) in [("ORIG_HEAD", false), ("logs/x", false), ("objects/link", false), ("hard", true)] {
             let p = gitdir.join(rel);
             if hard {
                 fs::hard_link(&target, &p).unwrap();

@@ -416,6 +416,16 @@ enum WorkerCommands {
         #[command(flatten)]
         launch: LaunchArgs,
     },
+    /// Trust preflight of a worktree before an agent starts in it (orch.sh): check mise and
+    /// direnv, and copy the Claude folder trust of its source repo. Exit 1: refused, with
+    /// one line naming what to add.
+    Trust {
+        /// The worktree.
+        path: PathBuf,
+        /// Its source repo.
+        #[arg(long)]
+        repo: PathBuf,
+    },
     /// List the workers whose `parent` is `$CDAMUX_AGENT_ID`: `session<TAB>status<TAB>path`.
     /// Default: live workers only, with their reported status. `--all` adds dormant ones.
     Ls {
@@ -961,6 +971,7 @@ fn main() -> ExitCode {
                 account.as_deref(),
                 launch.launch(),
             ),
+            WorkerCommands::Trust { path, repo } => cmd_worker_trust(&repo, &path),
             WorkerCommands::Ls { all } => cmd_worker_ls(all),
             WorkerCommands::Reap { dry_run } => cmd_worker_reap(dry_run),
             WorkerCommands::Clean { dry_run, root } => cmd_worker_clean(dry_run, root),
@@ -1332,6 +1343,33 @@ fn kick_background_clean() {
         .stderr(err)
         .process_group(0)
         .spawn();
+}
+
+fn cmd_worker_trust(repo: &std::path::Path, worktree: &std::path::Path) -> ExitCode {
+    let cfg = match load_config() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("worker trust: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let env = cdamux_core::trust::TrustEnv {
+        claude_config: cdamux_core::trust::claude_config_file(None),
+        worktree_roots: cfg
+            .worktrees
+            .root
+            .into_iter()
+            .chain(cdamux_core::cdamux_state_dir("worktrees"))
+            .collect(),
+        path: std::env::var_os("PATH"),
+    };
+    match cdamux_core::trust::check(repo, worktree, &env) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("{why}");
+            ExitCode::from(1)
+        }
+    }
 }
 
 fn cmd_worker_clean(dry_run: bool, roots: Vec<PathBuf>) -> ExitCode {

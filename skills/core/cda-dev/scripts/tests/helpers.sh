@@ -22,6 +22,19 @@ export ORCH_UNGUARDED=1
 # Tests that need a specific home or id re-export after sourcing.
 export CDAMUX_HOME="$(mktemp -d)"
 unset CDAMUX_AGENT_ID
+# Never read or write the live Claude config (trust preflight, #531). A test that starts
+# claude in a linked worktree trusts its repo with orch_test_trust_claude.
+export CLAUDE_CONFIG_DIR="$CDAMUX_HOME/claude"
+mkdir -p "$CLAUDE_CONFIG_DIR"
+
+# Mark folders $@ as trusted in the test Claude config.
+orch_test_trust_claude() {
+  local cfg="$CLAUDE_CONFIG_DIR/.claude.json" d
+  [ -f "$cfg" ] || echo '{}' >"$cfg"
+  for d in "$@"; do
+    jq --arg p "$(cd "$d" && pwd -P)" '.projects[$p].hasTrustDialogAccepted = true' "$cfg" >"$cfg.tmp" && mv "$cfg.tmp" "$cfg"
+  done
+}
 # The worker guard binary orch.sh names in Claude settings (PRD-533): CDA_HOOK when it is
 # one (verify.sh builds it), else a stub that blocks every call. Tests of the guard itself
 # use orch_test_real_cda_hook.

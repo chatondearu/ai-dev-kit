@@ -1,5 +1,7 @@
 //! Worker spawn|ls|peek + msg targeting on a throwaway tmux server.
 
+mod common;
+
 use cdamux_core::{
     env_lock, list_workers, msg_send, peek_worker, spawn_worker, state_get, state_set, AgentsConfig,
     AgentEntry, StateKind, WorkerSpawnRequest, DEFAULT_WAKE_QUIET_SECS,
@@ -112,6 +114,8 @@ fn spawn_ls_peek_and_msg_by_name() {
     std::env::set_var("TMUX_TMPDIR", tmp.path());
     std::env::set_var("CDAMUX_HOME", tmp.path().join("cdamux"));
     std::env::remove_var("TMUX");
+    std::env::set_var("CLAUDE_CONFIG_DIR", tmp.path().join("claude"));
+    common::trust_claude(&tmp.path().join("claude"), &repo);
 
     assert!(Command::new("tmux")
         .args([
@@ -390,6 +394,8 @@ fn spawn_repo_from_non_git_caller_cwd() {
     std::env::set_var("TMUX_TMPDIR", tmp.path());
     std::env::set_var("CDAMUX_HOME", tmp.path().join("cdamux"));
     std::env::remove_var("TMUX");
+    std::env::set_var("CLAUDE_CONFIG_DIR", tmp.path().join("claude"));
+    common::trust_claude(&tmp.path().join("claude"), &target);
 
     assert!(Command::new("tmux")
         .args([

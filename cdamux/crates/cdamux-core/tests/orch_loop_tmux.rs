@@ -107,6 +107,8 @@ fn orchestrator_loop_spawn_ask_answer_done() {
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
     std::env::set_var("CDAMUX_HOME", tmp.path().join("cdamux"));
+    std::env::set_var("CLAUDE_CONFIG_DIR", tmp.path().join("claude"));
+    common::trust_claude(&tmp.path().join("claude"), &repo);
     // This loop checks each hop's wake; the `done` coalescing window has its own tests.
     std::env::set_var("CDAMUX_WAKE_DONE_SECS", "0");
     std::env::remove_var("TMUX");

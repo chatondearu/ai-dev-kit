@@ -50,6 +50,10 @@ fn from_wip_refuses_early_then_hands_the_work_over() {
     std::fs::write(repo.join("file"), "one\n").unwrap();
     git(&repo, &["add", "file"]);
     git(&repo, &["commit", "-q", "-m", "init"]);
+    // The worker's source repo is trusted in the test Claude config (#531).
+    std::fs::create_dir(root.join("claude")).unwrap();
+    let trusted = format!(r#"{{"projects":{{"{}":{{"hasTrustDialogAccepted":true}}}}}}"#, repo.display());
+    std::fs::write(root.join("claude/.claude.json"), trusted).unwrap();
 
     // No disk guard: the test host may have less free space than the default floor.
     std::fs::create_dir_all(root.join("config/cdamux")).unwrap();
@@ -98,6 +102,9 @@ fn from_wip_refuses_early_then_hands_the_work_over() {
     let cleanup = format!("git -C {} stash push -u -m cdamux-wip-w", repo.display());
     assert!(stdout.lines().any(|l| l == cleanup), "{stdout}");
     assert_eq!(git(&repo, &["status", "--porcelain"]), status, "checkout untouched");
+    // The new worktree inherited the repo's Claude trust (#531).
+    let config = std::fs::read_to_string(root.join("claude/.claude.json")).unwrap();
+    assert!(config.contains(&format!("{}/worktrees/", home.display())), "{config}");
 
     let patch = std::fs::read_dir(home.join("wip"))
         .unwrap()

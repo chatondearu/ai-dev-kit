@@ -53,6 +53,7 @@ pub mod worker_sandbox;
 mod tiers;
 mod tailnet_api;
 mod tmux;
+pub mod trust;
 mod capture;
 
 use serde::{Deserialize, Serialize};

@@ -129,3 +129,8 @@ the shell for the whole session. Status becomes `error`, the parent gets an inbo
 resumes. `restart` no longer skips `role=worker` as a shell session. Missing
 command and comm, or a shell pane idle under 10s, is fail-closed (no reap:
 spawn still shows `sh` wrapping the CLI).
+
+Untrusted `mise.toml`, `.envrc` or Claude folder no longer gets this far on spawn:
+`cdamux worker spawn` and `orch.sh` refuse with the line to add
+([worktree trust](../../doc/configuration.md#worktree-trust)). `restore` and
+`restart` do not run that check.

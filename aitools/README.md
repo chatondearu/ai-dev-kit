@@ -69,6 +69,7 @@ Legacy option names `ccmux.*` / `ccmuxd.*` are renamed automatically (see `mkRen
 | `cdamux.hooks.enable` | default `false`; activation oneshot runs `cdamux-hooks wire` (Claude Code, Cursor, opencode, Codex, Antigravity). Needs `user` |
 | `cdamux.hooks.claudeConfigDir` | `CLAUDE_CONFIG_DIR` for activation (units do not inherit the shell); null = `~/.claude`. Also used by `kissHooks` |
 | `kissHooks.enable` | default `false`; the same oneshot then runs `kiss-hooks wire`: kiss `SessionStart` / `SubagentStart` / `UserPromptSubmit` hooks and the `[KISS]` status line in Claude Code settings (a foreign status line is kept). Needs `user` |
+| `trust.enable` / `trust.extraRoots` | default `false` / `[]`; writes mise `trusted_config_paths` and direnv `whitelist.prefix` for `cdamux.projectsRoot`, the extra roots and the cdamux worktrees dir. Needs `deploy.enable`. See [worktree trust](../doc/configuration.md#worktree-trust) |
 
 Claude Code commands are literal Nix store paths (cdamux and kiss: the packaged
 `cda-hook`, no node); any older

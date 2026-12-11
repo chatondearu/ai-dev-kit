@@ -64,12 +64,13 @@ the preflight, only by the Nix option or by the owner.
 
 ## Tasks
 
-- [ ] Rust: `trust::check(source, worktree, env)` → `Ok | Refuse(line)` with unit tests (temp HOME)
-- [ ] Rust: Claude trust inheritance (read source entry, write worktree entry atomically)
-- [ ] Call it from `spawn_worker` before any tmux work
-- [ ] Bash: same checks in `agents.sh` preflight; `test_agents.sh` cases (trusted / untrusted / no files)
-- [ ] Nix: `trust.enable` + `trust.extraRoots`; eval test that only the listed roots appear
-- [ ] Docs: `doc/configuration.md`, `cdamux/docs/restore.md`
+- [x] Rust: `trust::check(source, worktree, env)` → `Ok | Refuse(line)` with unit tests (temp HOME)
+- [x] Rust: Claude trust inheritance (read source entry, write worktree entry atomically)
+- [x] Call it from `spawn_worker` before any tmux work
+- [x] Bash: same checks in `agents.sh` preflight; `test_trust.sh` cases (trusted / untrusted / no files)
+- [x] Nix: `trust.enable` + `trust.extraRoots`; eval test that only the listed roots appear
+- [x] Docs: `doc/configuration.md`, `cdamux/docs/restore.md`
+- [ ] Maintainer: confirm the real `mise trust --show` / `direnv status` output matches the parsers (denied to the worker)
 
 ## Risks & mitigations
 
@@ -82,11 +83,11 @@ the preflight, only by the Nix option or by the owner.
 
 ## Test plan
 
-- [ ] Untrusted `mise.toml` worktree → refused with the config line; trusted → starts
-- [ ] Source repo trusted in Claude config → worktree entry written; not trusted → refused
-- [ ] Path outside roots → refused, nothing written
-- [ ] Nix eval: trust files list only `projectsRoot` + `extraRoots` (+ worktree roots)
+- [x] Untrusted `mise.toml` worktree → refused with the config line; trusted → starts (fake `mise`)
+- [x] Source repo trusted in Claude config → worktree entry written; not trusted → refused
+- [x] Path outside roots → refused, nothing written
+- [x] Nix eval: trust files list only `projectsRoot` + `extraRoots` (+ worktree roots)
 
 ## Verification
 
-- [ ] `cargo test --workspace` (cdamux) and `bash scripts/verify.sh`
+- [x] `cargo test --workspace` (cdamux) and `bash scripts/verify.sh`

@@ -22,15 +22,15 @@ and tell workers to pass `--head` to `gh pr create`.
 
 ## Coordination with #534
 
-PR #542 was open on 2026-12-10. This plan targets its layout:
+PR #542 is merged: the guard is the Rust `cda-hook`.
 
 - guard: `cdamux/crates/cda-hook/src/push_guard.rs`
 - guard tests: `cdamux/crates/cda-hook/tests/guards.rs`, `tests/fixtures/guard_cases.jsonl`,
   and `skills/core/cda-dev/scripts/tests/test_agents.sh`
 
-Check again before coding. If #542 was closed unmerged, apply the same rules to both
-`worker-push-guard.mjs` copies. Function names below are those of the JS guard
-(`literalSafe`, `literalCommands`, `reason`, `ghReason`); use their Rust equivalents.
+Function names below are those of the former JS guard (`literalSafe`, `literalCommands`,
+`reason`, `ghReason`, `applyReason`); in Rust: `literal_safe`, `literal_commands`,
+`Guard::reason`, `Guard::gh_reason`, `Guard::apply_reason`.
 
 PR #541 (card 530) also edits `cdamux/prompts/worker-preamble.md`: rebase on it.
 
@@ -38,8 +38,9 @@ PR #541 (card 530) also edits `cdamux/prompts/worker-preamble.md`: rebase on it.
 
 ### In scope
 
-Guard read forms, template allow rules, numbered `gh pr edit`, both worker prompts,
-ADR-019 amendment, `doc/configuration.md`, `cdamux/docs/client-parity.md`.
+Guard read forms (git, recursive grep, nix), template allow rules, numbered `gh pr edit`,
+both worker prompts, ADR-019 amendment, `doc/configuration.md`,
+`cdamux/docs/client-parity.md`.
 
 ### Out of scope
 
@@ -75,6 +76,28 @@ Every "keep refused" and "out of scope" row of the PRD.
   it together with a guard refusal for non-literal `grep` / `rg` lines that redirect and
   for words under `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gh`. If no rule can fix it,
   record that in the ADR and tell workers to use Read or `jq`.
+- **Recursive grep with `--include`.** The safe form quotes the glob:
+  `--include='*.nix'`. That line is already literal and `grep` is already a fast-path
+  reader, so the guard needs no new parsing. The ADR-019 glob refusal targets lines that
+  name `git`, not `grep`; still, an unquoted glob is expanded by the shell, so the guard
+  does not see the real argv. Do not model it: the prompts say to quote the glob. If R6
+  adds `Bash(grep *)`, recursion widens what one path word reaches (`grep -r x /home`
+  reads secret directories without naming them), so the guard also accepts `-r` /
+  `--recursive` (also inside a cluster, `-rn`) only with relative paths without `..`, from
+  inside the worktree, and refuses `-R`, `--dereference-recursive`, `-d` and
+  `--directories`.
+- **Nix read forms**, added to `nix_reason` (today: `nix eval .#<attr> [--raw|--json]`, no
+  `flake metadata|show`):
+
+  | Command | Accepted |
+  | ------- | -------- |
+  | `nix flake metadata` / `nix flake show` | alone or with `--json`. No flake ref argument, so only the worktree flake |
+  | `nix eval .#<attr>` | today's form, plus `--apply <f>` once, where `<f>` is exactly `builtins.length` or `builtins.attrNames` |
+
+  Still refused: `--impure`, `--expr`, `--file`, `--option`, `--override-input`, any
+  non-local flake ref, `nix run|shell`. No new build form (`nix build .#<attr>` stays as
+  is). Why a closed `--apply` list: a free expression can call fetchers (network, and a
+  URL can carry data out) or import-from-derivation (runs a builder).
 - **Numbered `gh pr edit`.** In `ghReason`: `pr edit` accepts one all-digit target only
   when the flags are exactly one `--body-file` / `-F`. The file check is unchanged. Without
   a number, behaviour is unchanged. Update the refusal message.
@@ -102,10 +125,17 @@ Bash(gh release view *)
 Bash(gh release list *)
 Bash(gh search *)
 Bash(gh pr edit * --body-file *)
+Bash(nix flake metadata)
+Bash(nix flake metadata --json)
+Bash(nix flake show)
+Bash(nix flake show --json)
 ```
 
+`nix eval --apply` needs no new rule: `Bash(nix eval .#*)` is already there.
+
 Never added: `Bash(git *)`, `Bash(git branch *)`, `Bash(git worktree *)`, `Bash(gh *)`,
-`Bash(gh api *)`, `Bash(gh pr edit *)`.
+`Bash(gh api *)`, `Bash(gh pr edit *)`, `Bash(nix *)`, `Bash(nix flake *)`,
+`Bash(nix eval *)`.
 
 ## Test cases
 
@@ -129,6 +159,16 @@ gh issue list --state open --limit 60
 gh run view 1 --log
 gh pr edit 544 --body-file pr-body.md
 gh pr edit --body-file pr-body.md
+grep -rn 'nix-ld' nix --include='*.nix'
+grep -rn nix-ld aitools --include="*.nix"
+git grep -n -E "Bash\((nix|grep|rg)\b" -- cdamux skills
+git grep -n -i -E "nix (eval|flake|build)" -- foam/decisions prd
+git grep -n -i "ADR-019 amendment\|^## Amendment\|nix flake" -- foam/decisions
+nix flake metadata
+nix flake metadata --json
+nix flake show --json
+nix eval .#nixosConfigurations.host.config.programs.nix-ld.libraries --apply builtins.length
+nix eval .#packages --json --apply builtins.attrNames
 ```
 
 ### Still refused
@@ -172,6 +212,25 @@ gh pr edit 544 545 --body-file pr-body.md
 gh pr edit 544 --body-file /etc/passwd
 gh pr edit 544 -R o/r --body-file pr-body.md
 gh pr edit https://github.com/o/r/pull/1 --body-file pr-body.md
+nix flake metadata github:chatondearu/ai-dev-kit/f0e01fc --json
+nix flake show github:o/r
+nix flake show --impure
+nix flake metadata --override-input nixpkgs github:o/r
+nix eval .#x --impure
+nix eval --expr 1
+nix eval github:o/r#x --apply builtins.length
+nix eval .#x --apply builtins.exec
+nix eval .#x --apply 'x: builtins.fetchurl x'
+nix eval .#x --apply builtins.length --impure
+nix run .#x
+```
+
+Only if R6 adds `Bash(grep *)`:
+
+```text
+grep -Rn x nix
+grep -rn x /home
+grep -rn x ..
 ```
 
 ## Tasks
@@ -187,6 +246,11 @@ gh pr edit https://github.com/o/r/pull/1 --body-file pr-body.md
 - [ ] Templates: add the rules to both copies; settings test asserts each rule is present
       and each "never added" rule is absent
 - [ ] R6: reproduce, then rule + guard refusal, or document
+- [ ] Recursive grep (case 1): reproduce the quoted `--include` form with R6; if
+      `Bash(grep *)` is added, add the recursion refusals and their tests
+- [ ] `nix flake metadata|show [--json]` (case 4, local part): `nix_reason`, `NIX_FORM`
+      text, the four allow rules, tests. Needs the answer to Q3 first; remote refs wait for Q1
+- [ ] `nix eval --apply` (case 5): closed list in `nix_reason`, `NIX_FORM` text, tests
 - [ ] Prompts: `cdamux/prompts/worker-preamble.md` and
       `skills/core/cda-dev/prompts/worker.md`: `gh pr create --head <your spawn branch>
       --title "…" --body-file <file>`, and `gh pr edit <n> --body-file <file>`
@@ -203,6 +267,25 @@ gh pr edit https://github.com/o/r/pull/1 --body-file pr-body.md
 | The pure-reader shortcut lets a push through | Literal lines only, every command in a fixed set; mixed lines keep today's rules |
 | `Bash(grep *)` reads secrets | Guard path refusal, tested |
 | A worker rewrites another PR's body | Accepted by the maintainer; recorded in the ADR |
+| `nix eval --apply` evaluates arbitrary code or reaches the network | Closed list of two builtins; `--impure` and `--expr` refused |
+| A remote flake ref fetches untrusted source | Refused until Q1 is answered |
+| `nix flake metadata\|show` rewrites `flake.lock`, or evaluation builds (IFD) | Q3 |
+
+## Open questions (maintainer)
+
+The new forms that depend on an answer stay refused until then.
+
+- **Q1 — remote flake refs (case 4).** `NIX_FORM` excludes them on purpose. Choose:
+  (a) keep refused; (b) only `nix flake metadata` on this repo's own
+  `github:<owner>/<repo>/<40-hex rev>`; (c) any `github:` ref. Planner recommends (a),
+  or (b) if checking a published revision recurs.
+- **Q2 — `--apply` values (case 5).** Is `builtins.length` + `builtins.attrNames` enough,
+  or are free expressions wanted despite the network and IFD risk? The plan proceeds with
+  the closed list.
+- **Q3 — side effects.** The card says no new command writes or runs a program, but
+  `nix flake metadata|show` can update `flake.lock`, and evaluation can build through IFD
+  (`nix flake check`, already allowed, has the same exposure). Accept this for the two
+  `flake` forms, or require flags that disable both? The `flake` forms wait for this.
 
 ## Test plan
 

@@ -6,8 +6,9 @@
 //! - `msg …`: `cdamux msg` (inbox, ask / done / report lines);
 //! - `worker push|fetch|pr-create …`: the hardened git helpers (`worker_git.rs`), from the
 //!   caller's cwd when it lies in the worktree;
-//! - `hook <status.js|session-start.js>`: the cdamux status hook with the client's payload
-//!   on stdin, minus its transcript paths.
+//! - `hook <status|session-start>`: `cda-hook status|session-start` with the client's payload
+//!   on stdin, minus its transcript paths (the `.js` names of workers rendered before PRD-533
+//!   are read as the same hooks).
 //! Anything else is refused. One JSON request per connection, one JSON response.
 
 use serde::{Deserialize, Serialize};
@@ -46,9 +47,8 @@ pub struct BrokerConfig {
     pub cdamux: PathBuf,
     /// The worker's canonical worktree.
     pub worktree: PathBuf,
-    /// Directory of the cdamux hooks (`status.js`, `session-start.js`) and the node to run them.
-    pub hooks_dir: PathBuf,
-    pub node: PathBuf,
+    /// The `cda-hook` binary the session hooks run as (absolute).
+    pub cda_hook: PathBuf,
     /// Dirs a `msg send --ref` may name (the worktree, the worker's temp dir).
     pub ref_dirs: Vec<PathBuf>,
     /// Where the broker keeps its copy of each `--ref` (outside the sandbox's writes): the
@@ -197,13 +197,13 @@ fn plan(cfg: &BrokerConfig, req: &BrokerRequest) -> Result<(PathBuf, Vec<String>
             _ => Err("only worker push|fetch|pr-create".into()),
         },
         "hook" => match req.args.as_slice() {
-            [s] if s == "status.js" || s == "session-start.js" => Ok((
-                cfg.node.clone(),
-                vec![cfg.hooks_dir.join(s).to_string_lossy().into_owned()],
+            [s] if matches!(s.strip_suffix(".js").unwrap_or(s), "status" | "session-start") => Ok((
+                cfg.cda_hook.clone(),
+                vec![s.strip_suffix(".js").unwrap_or(s).to_string()],
                 cfg.worktree.clone(),
                 Some(sanitize_payload(req.stdin.as_deref().unwrap_or(""))),
             )),
-            _ => Err("only hook status.js|session-start.js".into()),
+            _ => Err("only hook status|session-start".into()),
         },
         other => Err(format!("unknown op {other:?}")),
     }
@@ -282,7 +282,7 @@ pub fn broker_call(sock: &Path, req: &BrokerRequest) -> io::Result<BrokerRespons
 mod tests {
     use super::*;
 
-    /// A fake cdamux / node that prints its args, cwd, agent id and stdin.
+    /// A fake cdamux / cda-hook that prints its args, cwd, agent id and stdin.
     fn fake(dir: &Path) -> PathBuf {
         let p = dir.join("fake");
         std::fs::write(&p, "#!/bin/sh\necho \"args=$* cwd=$(pwd -P) id=$CDAMUX_AGENT_ID broker=${CDAMUX_BROKER:-none}\"\ncat\n").unwrap();
@@ -306,8 +306,7 @@ mod tests {
             agent_id: "a-w1".into(),
             cdamux: f.clone(),
             worktree: wt.clone(),
-            hooks_dir: t.path().into(),
-            node: f,
+            cda_hook: f,
             ref_dirs: vec![wt.clone()],
             refs_dir: t.path().join("refs"),
         };
@@ -341,11 +340,16 @@ mod tests {
         assert!(r.stdout.contains(&format!("cwd={}", wt.join("src").display())), "helper runs from the caller's worktree cwd: {}", r.stdout);
         let r = call("worker", &["fetch"], Some(t.path()), None);
         assert!(r.stdout.contains(&format!("cwd={} ", wt.display())), "a cwd outside the worktree falls back to its root: {}", r.stdout);
-        let r = call("hook", &["status.js"], None, Some(r#"{"hook_event_name":"Stop","transcript_path":"/Users/x/.ssh/id_rsa","sessionId":"s1"}"#));
-        assert!(r.stdout.contains("sessionId") && !r.stdout.contains("transcript"), "payload sanitized: {}", r.stdout);
+        let r = call("hook", &["status"], None, Some(r#"{"hook_event_name":"Stop","transcript_path":"/Users/x/.ssh/id_rsa","sessionId":"s1"}"#));
+        assert!(r.stdout.contains("args=status ") && r.stdout.contains("sessionId") && !r.stdout.contains("transcript"), "payload sanitized: {}", r.stdout);
+        // A worker rendered before PRD-533 still names the script.
+        let r = call("hook", &["session-start.js"], None, Some("{}"));
+        assert!(r.stdout.contains("args=session-start "), "{}", r.stdout);
         for (op, args) in [
             ("worker", vec!["kill", "x"]),
             ("hook", vec!["../evil.js"]),
+            ("hook", vec!["push-guard"]),
+            ("hook", vec!["status", "x"]),
             ("state", vec!["set"]),
             ("sh", vec![]),
             ("worker", vec![]),

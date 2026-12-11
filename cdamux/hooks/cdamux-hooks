@@ -15,19 +15,22 @@
 #   ${GEMINI_HOME:-~/.gemini}/config/hooks.json (named hook objects, not Cursor's
 #   flat .hooks.sessionStart). CLI does not load antigravity-cli/settings.json.
 #
-# Packaged (a `node` sits next to this script, see cdamux/nix/package.nix): wire
+# Every hook is `"<hooks dir>/cda-hook" <status|session-start|subagent <cli>>` (PRD-533: no
+# node). Packaged (cdamux/nix/package.nix sets PACKAGED=1 and links `cda-hook` here): wire
 # points ${XDG_DATA_HOME:-~/.local/share}/cdamux/hooks at this dir. Claude settings get
-# literal store paths (node included; the Nix activation rewires them at every
-# rebuild); the other tools get that stable path (+ its `node`), so a rebuild does not
-# churn them. Checkout: `sh <kit>/hooks/with-node.sh "<this dir>/x.js"` (Grok's PATH
-# has no node).
+# literal store paths (the Nix activation rewires them at every rebuild); the other tools
+# get that stable path, so a rebuild does not churn them. Checkout: wire links
+# `<this dir>/cda-hook` (gitignored) to the binary it finds: $CDA_HOOK (absolute), else
+# `cda-hook` on PATH, else ../target/{release,debug}/cda-hook; none found → wire skips
+# with one line (`nix build .#cda-hook` or `cargo build -p cda-hook`), exit 0.
 #
 # Before wiring, every entry whose command contains /cdamux/hooks/ is stripped (old
-# checkout, store path or stable path: one source at a time). kiss and foreign entries
-# are kept.
+# node entries, checkout, store path or stable path: one source at a time). kiss and
+# foreign entries are kept.
 # Needs jq; fail-open (a bad JSON file is warned about and left unchanged).
 set -euo pipefail
 
+PACKAGED=0
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MATCH="/cdamux/hooks/"
 CLAUDE_HOME="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
@@ -65,11 +68,21 @@ link() { # $1=src  $2=target: replace a symlink, back up anything else
 
 # Paths written into the settings. Packaged: Claude gets literal store paths (the Nix
 # module owns them); the other tools keep the stable link so a rebuild does not churn
-# them (Codex asks to trust every changed hook). Checkout: this dir + with-node.sh.
-if [ -e "$HERE/node" ]; then DIR="$STABLE"; NODE="\"$DIR/node\""; CDIR="$HERE"; CNODE="\"$HERE/node\""
-else DIR="$HERE"; NODE="sh \"$(cd "$HERE/../.." && pwd)/hooks/with-node.sh\""; CDIR="$DIR"; CNODE="$NODE"; fi
-cmd() { printf '%s "%s/%s"' "$NODE" "$DIR" "$1"; }
-ccmd() { printf '%s "%s/%s"' "$CNODE" "$CDIR" "$1"; }
+# them (Codex asks to trust every changed hook). Checkout: this dir.
+if [ "$PACKAGED" = 1 ]; then DIR="$STABLE"; CDIR="$HERE"; else DIR="$HERE"; CDIR="$HERE"; fi
+cmd() { printf '"%s/cda-hook" %s' "$DIR" "$*"; }
+ccmd() { printf '"%s/cda-hook" %s' "$CDIR" "$*"; }
+
+# Checkout: the binary the `cda-hook` link in this dir points at, or nothing.
+find_cda_hook() {
+  local c
+  for c in "${CDA_HOOK:-}" "$(command -v cda-hook 2>/dev/null || true)" \
+    "$HERE/../target/release/cda-hook" "$HERE/../target/debug/cda-hook"; do
+    case "$c" in /*) ;; *) continue;; esac
+    [ -x "$c" ] && [ "$c" != "$HERE/cda-hook" ] && { printf '%s\n' "$c"; return; }
+  done
+  return 0
+}
 
 wire_claude() {
   local f="$CLAUDE_HOME/settings.json"
@@ -86,10 +99,10 @@ wire_claude() {
     | .hooks.Notification = (strip("Notification") + [{hooks:[{type:"command", command:$st, timeout:5}]}])
     | .hooks.PermissionRequest = (strip("PermissionRequest") + [{hooks:[{type:"command", command:$st, timeout:5}]}])
     | .hooks.PreToolUse = (strip("PreToolUse") + [{hooks:[{type:"command", command:$pt, timeout:5}]}])
-  ' --arg m "$MATCH" --arg cmd "$(ccmd claude-subagent.js)" --arg ss "$(ccmd session-start.js)" \
-    --arg st "$(ccmd status.js)" \
-    --arg pt "[ -z \"\$CDAMUX_AGENT_ID\" ] || $(ccmd status.js)" || return 0
-  # PreToolUse feeds the stuck detector's tool log; the shell test keeps node out of
+  ' --arg m "$MATCH" --arg cmd "$(ccmd subagent claude)" --arg ss "$(ccmd session-start)" \
+    --arg st "$(ccmd status)" \
+    --arg pt "[ -z \"\$CDAMUX_AGENT_ID\" ] || $(ccmd status)" || return 0
+  # PreToolUse feeds the stuck detector's tool log; the shell test keeps the hook out of
   # every tool call of sessions cdamux did not spawn.
   log "hook $f (cdamux: subagent + SessionStart + status + SessionEnd + PreToolUse)"
 }
@@ -112,8 +125,8 @@ wire_cursor() {
     | .hooks.beforeShellExecution = (strip("beforeShellExecution") + [{command:$st, timeout:5}])
     | .hooks.beforeMCPExecution = (strip("beforeMCPExecution") + [{command:$st, timeout:5}])
     | .hooks.beforeReadFile = (strip("beforeReadFile") + [{command:$st, timeout:5}])
-  ' --arg m "$MATCH" --arg cmd "$(cmd cursor-subagent.js)" --arg ss "$(cmd session-start.js)" \
-    --arg st "$(cmd status.js)" || return 0
+  ' --arg m "$MATCH" --arg cmd "$(cmd subagent cursor)" --arg ss "$(cmd session-start)" \
+    --arg st "$(cmd status)" || return 0
   log "hook $f (cdamux: subagent + sessionStart/End + beforeSubmitPrompt + stop + postToolUse + pre-exec)"
 }
 
@@ -130,7 +143,7 @@ wire_antigravity() {
         PostInvocation: [{type:"command", command:$st, timeout:5}],
         Stop: [{type:"command", command:$st, timeout:5}]
       }
-  ' --arg m "$MATCH" --arg ss "$(cmd session-start.js)" --arg st "$(cmd status.js)" || return 0
+  ' --arg m "$MATCH" --arg ss "$(cmd session-start)" --arg st "$(cmd status)" || return 0
   log "hook $f (cdamux named hook: SessionStart + Pre/PostInvocation + Stop)"
 }
 
@@ -156,8 +169,8 @@ wire_codex() {
     | .hooks.Stop = (strip("Stop") + [{hooks:[{type:"command", command:$st, timeout:5}]}])
     | .hooks.PermissionRequest = (strip("PermissionRequest") + [{hooks:[{type:"command", command:$st, timeout:5}]}])
     | .hooks.PreToolUse = (strip("PreToolUse") + [{hooks:[{type:"command", command:$pt, timeout:5}]}])
-  ' --arg m "$MATCH" --arg ss "$(cmd session-start.js)" --arg st "$(cmd status.js)" \
-    --arg pt "[ -z \"\$CDAMUX_AGENT_ID\" ] || $(cmd status.js)" || return 0
+  ' --arg m "$MATCH" --arg ss "$(cmd session-start)" --arg st "$(cmd status)" \
+    --arg pt "[ -z \"\$CDAMUX_AGENT_ID\" ] || $(cmd status)" || return 0
   # PreToolUse: stuck detector feed, same shell test as Claude. Codex asks to trust a new or
   # changed hook in /hooks before it runs (docs/client-parity.md).
   log "hook $f (cdamux: SessionStart/End + status + PreToolUse)"
@@ -168,8 +181,8 @@ wire_codex() {
 wire_grok() {
   local f="$GROK_HOOKS"
   mkdir -p "$(dirname "$f")"
-  jq -n --arg ss "$(cmd session-start.js)" --arg st "$(cmd status.js)" \
-    --arg pt "[ -z \"\$CDAMUX_AGENT_ID\" ] || $(cmd status.js)" '{hooks: {
+  jq -n --arg ss "$(cmd session-start)" --arg st "$(cmd status)" \
+    --arg pt "[ -z \"\$CDAMUX_AGENT_ID\" ] || $(cmd status)" '{hooks: {
       SessionStart: [{hooks: [{type: "command", command: $ss, timeout: 5}]}],
       UserPromptSubmit: [{hooks: [{type: "command", command: $st, timeout: 5}]}],
       Stop: [{hooks: [{type: "command", command: $st, timeout: 5}]}],
@@ -214,7 +227,12 @@ case "$ACTION" in wire|unwire) ;; *) log "usage: cdamux-hooks wire|unwire [claud
 command -v jq >/dev/null 2>&1 || { log "skip cdamux hooks: jq not found"; exit 0; }
 
 if [ "$ACTION" = wire ]; then
-  [ "$DIR" = "$HERE" ] || link "$HERE" "$STABLE"
+  if [ "$PACKAGED" = 1 ]; then link "$HERE" "$STABLE"
+  else
+    bin="$(find_cda_hook)"
+    [ -n "$bin" ] || { log "skip cdamux hooks: cda-hook not found (nix build .#cda-hook, or cargo build -p cda-hook in cdamux/)"; exit 0; }
+    link "$bin" "$HERE/cda-hook"
+  fi
   if target_on claude; then wire_claude; fi
   if target_on cursor; then wire_cursor; fi
   if target_on opencode; then link "$DIR/opencode-subagent.js" "$OC_PLUGIN"; fi

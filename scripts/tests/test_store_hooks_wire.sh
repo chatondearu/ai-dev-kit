@@ -13,18 +13,29 @@ mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR" "$CURSOR_HOME"
 S="$CLAUDE_CONFIG_DIR/settings.json"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 NODE="$(command -v node)" || fail "node not found"
+# The cdamux hooks binary (PRD-533): CDA_HOOK (verify.sh builds it), else a workspace build.
+CH="${CDA_HOOK:-}"
+if [ -z "$CH" ]; then
+  (cd "$ROOT/cdamux" && cargo build -q -p cda-hook) || fail "cannot build cda-hook"
+  CH="$(cd "$ROOT/cdamux" && cd "${CARGO_TARGET_DIR:-target}" && pwd -P)/debug/cda-hook"
+  export CDA_HOOK="$CH"   # install.sh --force wires the checkout set with it
+fi
 
-# fake store: the cdamux and kiss package layouts (hooks + wiring script + node link)
+# fake store: the cdamux layout (wiring script with PACKAGED=1, opencode plugin, cda-hook
+# link) and the kiss one (hooks + wiring script + node link)
 CPKG="$tmp/nix/store/aaa-cdamux/share/cdamux/hooks"
 KPKG="$tmp/nix/store/bbb-cda-kiss-hooks/share/cda-kiss"
 mkdir -p "$CPKG" "$KPKG/hooks"
-cp "$ROOT"/cdamux/hooks/*.js "$ROOT/cdamux/hooks/cdamux-hooks" "$CPKG/"
+cp "$ROOT/cdamux/hooks/opencode-subagent.js" "$CPKG/"
+sed 's/^PACKAGED=0$/PACKAGED=1/' "$ROOT/cdamux/hooks/cdamux-hooks" > "$CPKG/cdamux-hooks"
+ln -s "$CH" "$CPKG/cda-hook"
 cp "$ROOT/skills/quality/cda-kiss/SKILL.md" "$KPKG/"
 cp "$ROOT"/skills/quality/cda-kiss/hooks/*.js "$ROOT/skills/quality/cda-kiss/hooks/kiss-statusline.sh" \
   "$ROOT/skills/quality/cda-kiss/hooks/kiss-hooks" "$KPKG/hooks/"
-ln -s "$NODE" "$CPKG/node"; ln -s "$NODE" "$KPKG/hooks/node"
+ln -s "$NODE" "$KPKG/hooks/node"
 
 # settings full of checkout paths (kiss, cdamux, the old stable link) + a foreign hook
+# (node-era cdamux entries: rewired to cda-hook)
 K="/kit/skills/quality/cda-kiss/hooks" D="/kit/cdamux/hooks" L="/home/me/.local/share/cdamux/hooks"
 jq -n --arg k "sh \"/kit/hooks/with-node.sh\" \"$K/activate.js\"" --arg d "sh \"/kit/hooks/with-node.sh\" \"$D/status.js\"" \
   --arg l "\"$L/node\" \"$L/claude-subagent.js\"" --arg sl "bash \"$K/kiss-statusline.sh\"" '{model:"opus",

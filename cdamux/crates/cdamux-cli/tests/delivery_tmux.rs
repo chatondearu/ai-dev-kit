@@ -1,5 +1,5 @@
 //! Message delivery (ADR-018, Q21) end to end on a throwaway tmux server: the real
-//! `cdamux` binary (its detached `msg wake` waker included), the real `hooks/status.js`
+//! `cdamux` binary (its detached `msg wake` waker included), the real `cda-hook status`
 //! status hook, and tmux's own pane idle time — nothing injected. Only the wake window is
 //! shortened (`CDAMUX_WAKE_QUIET_SECS=2` instead of 60 s) so the suite stays fast.
 //!
@@ -27,10 +27,20 @@ fn which(cmd: &str) -> Option<String> {
         .map(|p| p.display().to_string())
 }
 
+/// The `cda-hook` binary: `CDA_HOOK` (verify.sh builds it), else the workspace build next to
+/// this test's `deps/` dir.
+fn cda_hook() -> Option<PathBuf> {
+    let env = std::env::var_os("CDA_HOOK").map(PathBuf::from).filter(|p| p.is_absolute() && p.is_file());
+    env.or_else(|| {
+        let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+        Some(exe.parent()?.parent()?.join("cda-hook")).filter(|p| p.is_file())
+    })
+}
+
 struct Lab {
     tmp: tempfile::TempDir,
     path: String,
-    status_js: PathBuf,
+    cda_hook: PathBuf,
 }
 
 /// Pass or panic, the throwaway server goes (`self.cmd` pins `TMUX_TMPDIR` to the temp dir
@@ -84,13 +94,13 @@ impl Lab {
     fn hook(&self, id: &str, payload: &str) -> String {
         use std::io::Write;
         let mut child = self
-            .cmd("node")
-            .arg(&self.status_js)
+            .cmd(&self.cda_hook.to_string_lossy())
+            .arg("status")
             .env("CDAMUX_AGENT_ID", id)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
-            .expect("node");
+            .expect("cda-hook");
         child.stdin.take().unwrap().write_all(payload.as_bytes()).unwrap();
         let out = child.wait_with_output().unwrap();
         assert!(out.status.success(), "hook {payload}: {out:?}");
@@ -178,10 +188,10 @@ fn quiet_windows(n: u64) {
 }
 
 /// A throwaway server under its own temp dir (tests run in parallel, each on its own
-/// socket path) with the orchestrator record; `None` when tmux or node is missing.
+/// socket path) with the orchestrator record; `None` when tmux or the cda-hook build is missing.
 fn lab() -> Option<Lab> {
-    let (Some(real_tmux), Some(_)) = (which("tmux"), which("node")) else {
-        eprintln!("tmux or node not on PATH: skipped");
+    let (Some(real_tmux), Some(cda_hook)) = (which("tmux"), cda_hook()) else {
+        eprintln!("tmux not on PATH or cda-hook not built: skipped");
         return None;
     };
     let tmp = tempfile::tempdir().unwrap();
@@ -196,7 +206,7 @@ fn lab() -> Option<Lab> {
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_cdamux"), bin.join("cdamux")).unwrap();
     let lab = Lab {
         path: format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()),
-        status_js: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../hooks/status.js"),
+        cda_hook,
         tmp,
     };
     let out = lab.cdamux(&["state", "append", "agents", ORCH, r#"{"id":"a-dorch","role":"orchestrator"}"#]);

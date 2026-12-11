@@ -36,9 +36,10 @@ export function reason(tool, args, cwd) {
   return ALLOWED.has(name) ? null : `${name || 'this tool'} is not available to workers`;
 }
 
-// The cdamux status hook `script` with a Claude-shaped payload (best effort).
-function status(script, payload) {
-  spawnSync(CDAMUX, ['worker', 'broker-hook', script], { input: JSON.stringify(payload), encoding: 'utf8', timeout: 5000 });
+// The cdamux session hook `name` (`cda-hook status|session-start` through the broker) with a
+// Claude-shaped payload (best effort).
+function status(name, payload) {
+  spawnSync(CDAMUX, ['worker', 'broker-hook', name], { input: JSON.stringify(payload), encoding: 'utf8', timeout: 5000 });
 }
 
 // Status hook call for an OpenCode event, or null: top-level session only.
@@ -47,15 +48,15 @@ export function statusCall(event, mainId) {
   const id = p.sessionID ?? p.info?.id;
   switch (event?.type) {
     case 'session.created':
-      return p.info?.parentID ? null : ['session-start.js', { hook_event_name: 'SessionStart', session_id: id }];
+      return p.info?.parentID ? null : ['session-start', { hook_event_name: 'SessionStart', session_id: id }];
     case 'session.status':
-      return id === mainId && p.status?.type === 'busy' ? ['status.js', { hook_event_name: 'UserPromptSubmit', session_id: id }] : null;
+      return id === mainId && p.status?.type === 'busy' ? ['status', { hook_event_name: 'UserPromptSubmit', session_id: id }] : null;
     case 'session.idle':
     case 'session.execution.failed':
     case 'session.execution.interrupted':
-      return id === mainId ? ['status.js', { hook_event_name: 'Stop', session_id: id }] : null;
+      return id === mainId ? ['status', { hook_event_name: 'Stop', session_id: id }] : null;
     case 'permission.asked':
-      return ['status.js', { hook_event_name: 'Notification', session_id: id }];
+      return ['status', { hook_event_name: 'Notification', session_id: id }];
     default:
       return null;
   }

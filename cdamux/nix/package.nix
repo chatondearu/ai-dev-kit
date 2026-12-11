@@ -1,13 +1,12 @@
-# cdamux CLI + cdamuxd + cda-hook (the worker guards, found next to cdamux at spawn;
-# in-tree; used by cda.aitools Nix modules).
-# Also ships the agent hooks under share/cdamux/hooks (+ a `node` link, so hook
-# commands never need a host node) and bin/cdamux-hooks to wire them.
+# cdamux CLI + cdamuxd + cda-hook (the worker guards and the session hooks, found next to
+# cdamux at spawn; in-tree; used by cda.aitools Nix modules).
+# Also ships share/cdamux/hooks (a `cda-hook` link the wired hook commands name, the thin
+# opencode plugin; no node, PRD-533) and bin/cdamux-hooks to wire them.
 {
   lib,
   rustPlatform,
   pkg-config,
   makeWrapper,
-  nodejs,
   jq,
   coreutils,
   runtimeShell,
@@ -29,9 +28,10 @@ rustPlatform.buildRustPackage {
     test -x $out/bin/cda-hook
     hooks=$out/share/cdamux/hooks
     mkdir -p $hooks
-    cp hooks/*.js hooks/cdamux-hooks $hooks/
-    substituteInPlace $hooks/cdamux-hooks --replace-fail '#!/usr/bin/env bash' '#!${runtimeShell}'
-    ln -s ${nodejs}/bin/node $hooks/node
+    cp hooks/opencode-subagent.js hooks/cdamux-hooks $hooks/
+    substituteInPlace $hooks/cdamux-hooks --replace-fail '#!/usr/bin/env bash' '#!${runtimeShell}' \
+      --replace-fail 'PACKAGED=0' 'PACKAGED=1'
+    ln -s $out/bin/cda-hook $hooks/cda-hook
     makeWrapper $hooks/cdamux-hooks $out/bin/cdamux-hooks \
       --prefix PATH : ${lib.makeBinPath [jq coreutils]}
   '';

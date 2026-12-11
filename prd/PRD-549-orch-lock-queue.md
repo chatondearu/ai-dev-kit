@@ -44,7 +44,7 @@ whole time.
 
 - [ ] On exit 75 the launcher writes one job file to `.orch/queue/` (atomic: temp + `mv`) with mode, issues or PR, requester `CDAMUX_AGENT_ID`, and an `ORCH_*` env allowlist; prints `queued for run <id>`; exits 0
 - [ ] `orch.sh` drains at start, between pool slots, and before releasing the lock
-- [ ] A job is claimed by atomic rename into a per-run dir; claims of a run that no longer holds the lock return to the queue at the next start
+- [ ] A job is claimed by atomic rename into a per-run dir; claims of a run that no longer holds the lock return to the queue at the next start, once their workers have exited
 - [ ] Dedupe across the active run, the queue and claimed dirs: one worker per issue / PR (ADR-020 alternatives: two workers on one issue race)
 - [ ] Queued numeric issues pass the `Blocked by:` frontier check
 - [ ] Owner decision **1a**: a job's `done` / `blocked` / `error` go to the job's requester

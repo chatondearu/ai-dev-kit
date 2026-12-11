@@ -7,8 +7,9 @@
 
 ## Summary
 
-Allow the read-only commands the audit found denied, plus `gh pr edit <n> --body-file`,
-and tell workers to pass `--head` to `gh pr create`.
+Allow the read-only commands the audit found denied, plus `gh pr edit <n> --body-file`
+and `gh api …/compare/…` on the own repo, and tell workers to pass `--head` to
+`gh pr create`.
 
 ## Constraints (from ADRs)
 
@@ -45,7 +46,8 @@ the per-project flake ref opt-in (cdamux config), both worker prompts, ADR-019 a
 
 ### Out of scope
 
-Every "keep refused" and "out of scope" row of the PRD.
+Every "keep refused" and "out of scope" row of the PRD. One exception: the `gh api`
+compare form (Q4).
 
 ## Technical approach
 
@@ -109,6 +111,15 @@ Every "keep refused" and "out of scope" row of the PRD.
 - **Numbered `gh pr edit`.** In `ghReason`: `pr edit` accepts one all-digit target only
   when the flags are exactly one `--body-file` / `-F`. The file check is unchanged. Without
   a number, behaviour is unchanged. Update the refusal message.
+- **`gh api` compare (Q4).** In `gh_reason`: an `api` argv with a word containing
+  `/compare/` passes only when the whole argv is `gh api
+  repos/<owner>/<repo>/compare/<base>...<head>`, on a literal line, with no other word (so
+  no flag at all, `-X GET` included). `<owner>/<repo>` is the one of the worktree's
+  `origin`. `<base>` and `<head>` match `[A-Za-z0-9][A-Za-z0-9._/-]*` without `..` (no
+  `owner:branch`, no query string). Other `gh api` lines keep today's guard rules
+  (`gh_api_write`; existing GET fixtures stay green) and stay denied because no allow rule
+  matches them. The allow rule's `*` also matches spaces, so the guard check is what bounds
+  it. (Matching rule and rule text are the planner's proposal.)
 
 ## New allow rules (both templates)
 
@@ -133,6 +144,7 @@ Bash(gh release view *)
 Bash(gh release list *)
 Bash(gh search *)
 Bash(gh pr edit * --body-file *)
+Bash(gh api repos/*/compare/*)
 Bash(nix flake metadata *)
 Bash(nix flake show *)
 ```
@@ -175,7 +187,11 @@ nix flake metadata --no-update-lock-file --no-allow-import-from-derivation --jso
 nix flake show --no-update-lock-file --no-allow-import-from-derivation --json
 nix eval .#nixosConfigurations.host.config.programs.nix-ld.libraries --apply builtins.length
 nix eval .#packages --json --apply builtins.attrNames
+gh api repos/o/r/compare/main...feat/a
+gh api repos/o/r/compare/0123456789abcdef0123456789abcdef01234567...main
 ```
+
+In the `gh api` cases, `o/r` is the `origin` of the temp repo.
 
 Allowed only when the project lists `github:chatondearu/ai-dev-kit`:
 
@@ -240,6 +256,19 @@ nix eval .#x --apply builtins.exec
 nix eval .#x --apply 'x: builtins.fetchurl x'
 nix eval .#x --apply builtins.length --impure
 nix run .#x
+gh api repos/o/r/compare/main...feat/a -X POST
+gh api -X POST repos/o/r/compare/main...feat/a
+gh api repos/o/r/compare/main...feat/a -X GET
+gh api repos/o/r/compare/main...feat/a --method=DELETE
+gh api repos/o/r/compare/main...feat/a -f x=1
+gh api repos/o/r/compare/main...feat/a -F x=1
+gh api repos/o/r/compare/main...feat/a --field x=1
+gh api repos/o/r/compare/main...feat/a --raw-field x=1
+gh api repos/o/r/compare/main...feat/a --input body.json
+gh api repos/other/repo/compare/main...feat/a
+gh api repos/o/r/compare/main...other:feat/a
+gh api repos/o/r/compare/main...feat/a/../../../pulls
+gh api repos/o/r/pulls --jq x/compare/y
 ```
 
 Only if R6 adds `Bash(grep *)`:
@@ -260,6 +289,9 @@ grep -rn x ..
 - [ ] Guard: numbered `gh pr edit` with `--body-file` only; flip the two
       `gh pr edit 305 --body-file` expectations in `test_agents.sh`, its message check and
       the matching rows of `guard_cases.jsonl`
+- [ ] `gh api` compare (Q4): guard check in `gh_reason`, the allow rule in both templates,
+      the allowed and refused cases above; the settings test keeps asserting that
+      `Bash(gh api *)` is never rendered
 - [ ] Templates: add the rules to both copies; settings test asserts each rule is present
       and each "never added" rule is absent
 - [ ] R6: reproduce, then rule + guard refusal, or document
@@ -289,6 +321,7 @@ grep -rn x ..
 | The pure-reader shortcut lets a push through | Literal lines only, every command in a fixed set; mixed lines keep today's rules |
 | `Bash(grep *)` reads secrets | Guard path refusal, tested |
 | A worker rewrites another PR's body | Accepted by the maintainer; recorded in the ADR |
+| `Bash(gh api repos/*/compare/*)` also matches a write or another endpoint | The guard refuses every `/compare/` argv but the exact one |
 | `nix eval --apply` evaluates arbitrary code or reaches the network | Closed list of two builtins; `--impure` and `--expr` refused |
 | A remote flake ref fetches untrusted source | Refused unless the user lists it for that project |
 | `nix flake metadata\|show` rewrites `flake.lock`, or evaluation builds (IFD) | Both disabling flags are required |
@@ -301,6 +334,9 @@ grep -rn x ..
 - **Q3 — side effects:** `nix flake metadata|show` only with flags that disable lock file
   updates and import-from-derivation (`--no-update-lock-file
   --no-allow-import-from-derivation`); anything else is refused.
+- **Q4 — `gh api` ("ok gh api", given after PR #562):** only
+  `gh api repos/<this repo>/compare/<base>...<head>`, GET. No method, field or input flag,
+  no other endpoint, no other repo.
 
 ## Test plan
 

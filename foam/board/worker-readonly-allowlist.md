@@ -16,10 +16,8 @@ Plan: [[../../plans/PLAN-worker-readonly-allowlist|PLAN]] · PRD: [[../../prd/PR
 
 ## Dependency
 
-Lands **after PR #542** (card 534, another session), which deletes both
-`worker-push-guard.mjs` copies: write the rules in
-`cdamux/crates/cda-hook/src/push_guard.rs`. If #542 is closed unmerged, drop the blocker
-and change both JS copies instead.
+PR #542 (card 534) is merged: the guard is the Rust `cda-hook`. Write the rules in
+`cdamux/crates/cda-hook/src/push_guard.rs`.
 
 **Round 2 (2026-12-11):** also lands after [[worker-flow-parity]] (same guard, templates and
 prompts). That card delivers `Bash(gh run view *)` (drop it from this plan) and, by
@@ -43,10 +41,36 @@ allowed by this card.
 
 The full audit is in the PRD.
 
+## Audit cases from 2026-12-11
+
+Reported by the global orchestrator (its other two cases, `git diff … | grep -E …` and
+`git grep -n nix-ld`, are already covered by the plan). Numbers are the report's.
+
+1. `grep -rn <pat> <dir> --include=*.nix`
+4. `nix flake metadata github:chatondearu/ai-dev-kit/<rev> --json`
+   Remote flake ref, excluded on purpose by `NIX_FORM`: **open question for the maintainer**.
+5. `nix eval .#nixosConfigurations.<host>.config.programs.nix-ld.libraries --apply builtins.length`
+   `nix eval .#<attr> [--raw|--json]` already runs: only `--apply` is missing.
+
+Denied to the worker that added these cases (the quoted pattern names `nix` or `eval`):
+
+```text
+git grep -n -E "Bash\((nix|grep|rg)\b" -- cdamux skills
+git grep -n -i -E "nix (eval|flake|build)" -- foam/decisions/ADR-019-worker-permission-boundary.md prd/PRD-worker-readonly-allowlist.md
+git grep -n -i "ADR-019 amendment\|^## Amendment\|nix flake" -- foam/decisions/ADR-019-worker-permission-boundary.md
+```
+
 ## Acceptance
 
 - [ ] Every command classified "allow" in the PRD runs; every "keep refused" case is
       still refused, one test each
 - [ ] `gh pr edit <n> --body-file <file>` runs; any other flag with a number is refused
 - [ ] Both worker prompts show `gh pr create --head <own branch>`
+- [ ] `grep -rn <pat> <dir> --include='<glob>'` runs (glob quoted, `<dir>` in the worktree)
+- [ ] `nix flake metadata|show [--json]` runs on the worktree flake (after Q3); any flake
+      ref argument is refused unless the maintainer decides otherwise (Q1). Questions:
+      [[../../plans/PLAN-worker-readonly-allowlist#Open questions (maintainer)|plan]]
+- [ ] `nix eval .#<attr> --apply builtins.length` runs; any `--apply` value outside the
+      plan's list, `--impure` and `--expr` are refused
+- [ ] The three denied `git grep` lines above run
 - [ ] ADR-019 amendment and docs updated; `bash scripts/verify.sh` green

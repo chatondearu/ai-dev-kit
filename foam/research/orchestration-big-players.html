@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Global session — how the biggest players do it</title>
+<style>
+  :root {
+    --bg: #1e1e2e; --surface: #313244; --text: #cdd6f4; --muted: #a6adc8;
+    --blue: #89b4fa; --green: #a6e3a1; --yellow: #f9e2af; --red: #f38ba8;
+    --peach: #fab387; --mauve: #cba6f7; --teal: #94e2d5; --line: #45475a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.45 ui-sans-serif, system-ui, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 28px 20px 80px; }
+  h1 { font-size: 1.7rem; margin: 0 0 8px; }
+  h2 { font-size: 1.2rem; margin: 36px 0 10px; }
+  p, li { color: var(--text); }
+  .lead { color: var(--muted); margin-top: 0; }
+  .card { background: var(--surface); border-radius: 12px; padding: 16px 16px 8px;
+    margin: 14px 0; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .04em;
+    text-transform: uppercase; padding: 2px 8px; border-radius: 99px; margin-right: 6px; }
+  .fit { background: #1e3a2f; color: var(--green); }
+  .mid { background: #3a3420; color: var(--yellow); }
+  .no { background: #3a2030; color: var(--red); }
+  svg { width: 100%; height: auto; display: block; margin: 8px 0 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  code { font-family: ui-monospace, monospace; font-size: .9em; color: var(--teal); }
+  a { color: var(--blue); }
+</style>
+</head>
+<body>
+<main>
+<h1>Global session: what the biggest players do</h1>
+<p class="lead">For software work, compared with their research systems. December 2026. The target design is on <a href="agent-orchestration-systems.html#schema-preconise">the previous page</a>.</p>
+
+<div class="card">
+<p><span class="tag fit">short answer</span> <code>implement</code>, <code>advise</code> and <code>research</code> are skills: an instruction file, loaded when needed. They are not three programs. The running session stays one agent (the orchestrator, or a worker). A separate worker is coded only if the context has to leave the session, or if the work is parallel.</p>
+</div>
+
+<h2 id="deux-couches">Two layers, not two systems</h2>
+<p>Everything below on this page describes <strong>one session for one topic</strong>. Several topics in parallel, at their shops, means a list of sessions. You are the one who switches topic. Our entry A puts an agent in place of that list. Entry B is exactly their model.</p>
+<svg viewBox="0 0 760 250" role="img" aria-label="Above, the list of topics. Below, one session per topic, and that session is what the big players describe.">
+  <rect x="16" y="8" width="728" height="78" rx="12" fill="#45475a"/>
+  <text x="380" y="32" text-anchor="middle" fill="#cba6f7" font-size="14" font-family="ui-sans-serif">Top layer · several topics</text>
+  <text x="380" y="54" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">At their shops: you, facing a list of sessions</text>
+  <text x="380" y="72" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">For us, entry A: one global session, medium, that does not code</text>
+
+  <rect x="16" y="124" width="230" height="110" rx="10" fill="#313244" stroke="#89b4fa"/>
+  <text x="131" y="150" text-anchor="middle" fill="#89b4fa" font-size="13" font-family="ui-sans-serif">Topic A</text>
+  <text x="131" y="174" text-anchor="middle" fill="#cdd6f4" font-size="13" font-family="ui-sans-serif">1 session</text>
+  <text x="131" y="196" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">skills, sometimes</text>
+  <text x="131" y="214" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">1 or 2 workers</text>
+
+  <rect x="264" y="124" width="232" height="110" rx="10" fill="#313244" stroke="#89b4fa"/>
+  <text x="380" y="150" text-anchor="middle" fill="#89b4fa" font-size="13" font-family="ui-sans-serif">Topic B</text>
+  <text x="380" y="174" text-anchor="middle" fill="#cdd6f4" font-size="13" font-family="ui-sans-serif">1 session</text>
+  <text x="380" y="196" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">this is what the diagrams</text>
+  <text x="380" y="214" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">below describe</text>
+
+  <rect x="514" y="124" width="230" height="110" rx="10" fill="#313244" stroke="#89b4fa"/>
+  <text x="629" y="150" text-anchor="middle" fill="#89b4fa" font-size="13" font-family="ui-sans-serif">Topic C</text>
+  <text x="629" y="174" text-anchor="middle" fill="#cdd6f4" font-size="13" font-family="ui-sans-serif">1 session</text>
+  <text x="629" y="196" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">it does not know</text>
+  <text x="629" y="214" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">that A and B exist</text>
+
+  <path d="M131 86 V124" stroke="#cba6f7" stroke-width="2"/>
+  <path d="M380 86 V124" stroke="#cba6f7" stroke-width="2"/>
+  <path d="M629 86 V124" stroke="#cba6f7" stroke-width="2"/>
+</svg>
+<table>
+  <thead><tr><th>Where</th><th>One session</th><th>Several topics</th></tr></thead>
+  <tbody>
+    <tr><td>Anthropic, coding</td><td>One chat, skills. A sub-agent if the context swells.</td><td>Several chats. You switch between them. An agent team exists for the length of a mission, then it stops.</td></tr>
+    <tr><td>Anthropic, research</td><td>One lead for one question, workers, then it is over.</td><td>The question is the topic. Not your week of projects.</td></tr>
+    <tr><td>OpenAI Codex</td><td>One task, one environment, tests.</td><td>A task list in the product. You pick the next one.</td></tr>
+    <tr><td>Devin</td><td>One writer. A reviewer next to it.</td><td>A manager for a big topic (several PRs), for the length of that topic.</td></tr>
+    <tr><td>Antigravity, Jules</td><td>The open chat, or one VM per task.</td><td>Other chats, other VMs. Not one agent holding them all.</td></tr>
+    <tr><td>Us, entry B</td><td>You, in the project session.</td><td>You switch session yourself.</td></tr>
+    <tr><td>Us, entry A</td><td>Each project still has its own session.</td><td>The durable global session picks the project and the skill. That is the layer they do not automate.</td></tr>
+  </tbody>
+</table>
+<p>Both exist together. The global session does not replace the topic session. It decides which one is running. The Anthropic, OpenAI, Devin and Antigravity diagrams describe the inside of one bottom box.</p>
+
+<h2>Skill, session, worker</h2>
+<svg viewBox="0 0 760 168" role="img" aria-label="A skill loaded into a session, a worker only if the context has to leave">
+  <rect x="16" y="36" width="200" height="96" rx="12" fill="#1e3a2f"/>
+  <text x="116" y="72" text-anchor="middle" fill="#a6e3a1" font-size="15" font-family="ui-sans-serif">Skill</text>
+  <text x="116" y="94" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">SKILL.md</text>
+  <text x="116" y="112" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">loaded on demand</text>
+  <rect x="280" y="36" width="200" height="96" rx="12" fill="#45475a"/>
+  <text x="380" y="72" text-anchor="middle" fill="#cba6f7" font-size="15" font-family="ui-sans-serif">Session</text>
+  <text x="380" y="94" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">one agent, one context</text>
+  <text x="380" y="112" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">global or project</text>
+  <rect x="544" y="36" width="200" height="96" rx="12" fill="#313244" stroke="#f9e2af"/>
+  <text x="644" y="72" text-anchor="middle" fill="#f9e2af" font-size="15" font-family="ui-sans-serif">Worker</text>
+  <text x="644" y="94" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">another session</text>
+  <text x="644" y="112" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">only if needed</text>
+  <path d="M216 84 H280" stroke="#a6e3a1" stroke-width="2"/>
+  <path d="M480 84 H544" stroke="#f9e2af" stroke-width="2"/>
+</svg>
+<p>Claude Code and Cursor: a skill is a <code>SKILL.md</code>. You invoke it, or the agent loads it on its own. A sub-agent is a separate session, with its own context, sometimes another model. A skill can ask to run in that separate session. OpenAI says the same thing differently: an SDK "agent" is instructions + tools + a model, not a binary. You add one only if the instructions, the tools or the policy change.</p>
+
+<h2>1. Anthropic, late 2026</h2>
+<p><span class="tag fit">software</span> One loop, skills. Their Applied AI team measured that folding the router, the planner and the specialists into the main session often beats a zoo of sub-agents, on quality and latency.</p>
+<p><span class="tag mid">research</span> Multi-agent stays, where the work is broad and parallel. It is not the default for coding.</p>
+<svg viewBox="0 0 760 150" role="img" aria-label="One loop with skills for code, sub-agents for broad research">
+  <rect x="16" y="28" width="340" height="100" rx="12" fill="#1e3a2f"/>
+  <text x="186" y="58" text-anchor="middle" fill="#a6e3a1" font-size="14" font-family="ui-sans-serif">Code · one session</text>
+  <text x="186" y="82" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">skills loaded as you go</text>
+  <text x="186" y="102" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">the context of the steps stays</text>
+  <rect x="404" y="28" width="340" height="100" rx="12" fill="#3a3420"/>
+  <text x="574" y="58" text-anchor="middle" fill="#f9e2af" font-size="14" font-family="ui-sans-serif">Research · sub-agents</text>
+  <text x="574" y="82" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">fresh contexts, thrown away after</text>
+  <text x="574" y="102" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">only if it is parallel</text>
+</svg>
+<p>They split out a sub-agent in three cases: the session context swells, independent tasks can run together, or the instructions contradict each other. One sub-agent per problem type copies the org chart, and it shows. Source: <a href="https://claude.com/resources/articles/building-agents-when-to-fold-subagents-into-your-main-agent-loop">When to fold subagents into your main agent loop</a> (October 2026), <a href="https://claude.com/resources/articles/skills-explained">Skills explained</a> (March 2026).</p>
+
+<h2>2. OpenAI</h2>
+<p><span class="tag fit">one session first</span> Two ways to call a specialist. The manager keeps control, or it hands over the conversation.</p>
+<svg viewBox="0 0 760 150" role="img" aria-label="Agent as a tool, or handoff of the conversation">
+  <rect x="16" y="40" width="160" height="70" rx="10" fill="#45475a"/>
+  <text x="96" y="80" text-anchor="middle" fill="#cdd6f4" font-size="14" font-family="ui-sans-serif">Manager</text>
+  <rect x="250" y="16" width="220" height="56" rx="10" fill="#1e3a2f"/>
+  <text x="360" y="48" text-anchor="middle" fill="#a6e3a1" font-size="13" font-family="ui-sans-serif">as a tool · it keeps control</text>
+  <rect x="250" y="84" width="220" height="56" rx="10" fill="#3a3420"/>
+  <text x="360" y="116" text-anchor="middle" fill="#f9e2af" font-size="13" font-family="ui-sans-serif">handoff · the other answers</text>
+  <path d="M176 62 H250" stroke="#a6e3a1" stroke-width="2"/>
+  <path d="M176 88 H250" stroke="#f9e2af" stroke-width="2"/>
+  <text x="560" y="48" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">this is advise</text>
+  <text x="560" y="116" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">rare for us</text>
+</svg>
+<p>Codex, for a coding task, is a session in an environment, with tests. Not a graph of specialists. Source: <a href="https://developers.openai.com/api/docs/guides/agents/orchestration">Orchestration and handoffs</a>.</p>
+
+<h2>3. Cognition (Devin)</h2>
+<p><span class="tag fit">only one writes</span> What works: other agents bring intelligence, only one writes. A reviewer with a clean context finds bugs the author does not see. A "stronger friend" catches what the everyday model misses. A manager splits a big topic and coordinates. The swarm where everyone writes and negotiates does not take.</p>
+<svg viewBox="0 0 760 140" role="img" aria-label="One writer, a reviewer and an advisor around it, a manager above">
+  <rect x="250" y="8" width="260" height="40" rx="8" fill="#45475a"/>
+  <text x="380" y="33" text-anchor="middle" fill="#cba6f7" font-size="13" font-family="ui-sans-serif">Manager · big topic only</text>
+  <rect x="270" y="68" width="220" height="56" rx="10" fill="#313244" stroke="#89b4fa"/>
+  <text x="380" y="100" text-anchor="middle" fill="#cdd6f4" font-size="14" font-family="ui-sans-serif">1 writer</text>
+  <rect x="16" y="68" width="200" height="56" rx="10" fill="#3a3420"/>
+  <text x="116" y="100" text-anchor="middle" fill="#f9e2af" font-size="13" font-family="ui-sans-serif">reviewer, clean context</text>
+  <rect x="544" y="68" width="200" height="56" rx="10" fill="#1e3a2f"/>
+  <text x="644" y="100" text-anchor="middle" fill="#a6e3a1" font-size="13" font-family="ui-sans-serif">strong friend, 1 call</text>
+  <path d="M380 48 V68" stroke="#cba6f7" stroke-width="2"/>
+  <path d="M216 96 H270" stroke="#f9e2af" stroke-width="2"/>
+  <path d="M490 96 H544" stroke="#a6e3a1" stroke-width="2"/>
+</svg>
+<p>Source: <a href="https://cognition.com/blog/multi-agents-working">Multi-Agents: What's Actually Working</a> (April 2026). Their dynamic workflow is a Python script that launches sessions. Broad orchestration is code, not a fourth skill.</p>
+
+<h2>4. Google Antigravity, and Jules</h2>
+<p>Antigravity offers four buttons, not four products. Jules hides the steps inside the VM: plan, execution, critique, tests. The human does not choose the orchestration.</p>
+<table>
+  <thead><tr><th>Button</th><th>When</th><th>For us</th></tr></thead>
+  <tbody>
+    <tr><td>Orchestrator</td><td>Two models in the same chat: one plans, one executes</td><td><code>advise</code> inside the session, not a new session</td></tr>
+    <tr><td><code>/boost</code></td><td>A deep bug, passes that critique each other</td><td>stuck <code>implement</code>, then 1 advise</td></tr>
+    <tr><td><code>/swarm</code></td><td>The work splits into pieces that must join back</td><td>the graph, only one writes at the end</td></tr>
+    <tr><td><code>/run-workflow</code></td><td>The same checklist, many times, scripted</td><td>the harness, already code</td></tr>
+  </tbody>
+</table>
+<p>Sources: <a href="https://antigravity.google/docs/learn/choosing-an-agent-pattern/">Choosing an agent pattern</a>, <a href="https://docs.devin.ai/work-with-devin/dynamic-workflows">Devin Dynamic Workflows</a>.</p>
+
+<h2>Their names, our three skills</h2>
+<table>
+  <thead><tr><th></th><th>Implement</th><th>Advise</th><th>Research</th></tr></thead>
+  <tbody>
+    <tr><td>Anthropic</td><td>The loop + a skill</td><td>One call, the session keeps the thread</td><td>Lead + sub-agents</td></tr>
+    <tr><td>OpenAI</td><td>A Codex session</td><td>Agent as a tool</td><td>Handoff to a specialist</td></tr>
+    <tr><td>Cognition</td><td>The writer</td><td>The strong friend, or the reviewer</td><td>The manager, big topic</td></tr>
+    <tr><td>Antigravity</td><td>Orchestrator / boost</td><td>The planner model, same chat</td><td>Swarm, rare</td></tr>
+    <tr><td>Cursor, Claude Code</td><td>Skill in the session</td><td>Skill, or a short sub-agent</td><td>Sub-agents in parallel</td></tr>
+  </tbody>
+</table>
+
+<h2>Other actions? Almost all stay inside</h2>
+<p>The big players have others. Only one deserves one more name. The rest are already a graph role, or the global session itself.</p>
+<table>
+  <thead><tr><th>Action seen elsewhere</th><th>Where it goes</th></tr></thead>
+  <tbody>
+    <tr><td>Route, triage, pick the project</td><td>The global session. Not one more skill.</td></tr>
+    <tr><td>Plan</td><td>The start of <code>implement</code>, or the content of <code>advise</code>.</td></tr>
+    <tr><td>Review</td><td>A graph role. Clean context, like Devin Review. Not a pattern.</td></tr>
+    <tr><td>Verify, run tests</td><td>The harness. The oracle is not a skill the model invents.</td></tr>
+    <tr><td>Explore the code, read only</td><td>The only useful addition. An <code>explore</code> skill, short session, no write rights. Cursor already does this to avoid flooding the chat.</td></tr>
+    <tr><td>Debug something deep</td><td><code>implement</code>, then <code>advise</code> if the retry is still red. Antigravity's <code>/boost</code>.</td></tr>
+    <tr><td>Swarm, scripted workflow</td><td>Already the graph and <code>orch.sh</code>. Code, not a skill.</td></tr>
+    <tr><td>Ask the human</td><td>The blocked state. Not an action the agent launches to change model.</td></tr>
+  </tbody>
+</table>
+
+<div class="card">
+<p><span class="tag fit">what this confirms</span> Points 1 to 5 fit the trend: one session that routes, three skills, a worker only when context or parallelism requires it, only one writer. The gap with "one sub-agent per job" is deliberate. Anthropic says that zoo often loses.</p>
+<p><code>explore</code> may become the fourth skill, later. It does not change the design. It keeps <code>implement</code> from reading the whole repo in the main session.</p>
+</div>
+<p class="lead">Pages read for this comparison: Anthropic (October 2026, March 2026, December 2024, June 2025), OpenAI orchestration, Cognition April 2026, Antigravity and Devin docs, Cursor 2.4 changelog, Claude Code skills and subagents docs. Not a measurement of your own runs.</p>
+</main>
+</body>
+</html>

@@ -176,7 +176,8 @@ set +e
 product_out="$(orch_loop_worker "$product_wt" "$PROMPT" 2>&1)"
 product_rc=$?
 set -e
-assert_eq "$product_rc" "1" "product failure exhausts the fix budget"
+assert_eq "$product_rc" "4" "product failure retries once at the same tier, then blocks (ADR-024)"
+assert_contains "$product_out" "quality: verify failed" "product failure is classified quality"
 assert_contains "$product_out" "graph fix" "product failure schedules a fix hop"
 assert_file "$product_wt/.orch/worker-prompt-retry.md" "product failure writes a fix prompt"
 assert_contains "$(cat "$product_wt/.orch/worker-prompt-retry.md")" "container web" \
@@ -189,9 +190,10 @@ set +e
 empty_out="$(orch_loop_worker "$empty_wt" "$PROMPT" 2>&1)"
 empty_rc=$?
 set -e
-assert_eq "$empty_rc" "1" "empty verify log stays on the product path"
+assert_eq "$empty_rc" "4" "empty verify log stays on the product path"
 assert_contains "$empty_out" "graph fix" "empty log schedules a fix hop"
-assert_eq "$(test -e "$CDAMUX_HOME/inbox/a-parent461.jsonl" && wc -l <"$CDAMUX_HOME/inbox/a-parent461.jsonl" | tr -d ' ')" "1" \
-  "empty and product failures add no second parent report"
+# Quality blocks report to the parent (ADR-024), but only the host-lab failure is a lab-up report.
+assert_eq "$(grep -c 'lab-up' "$CDAMUX_HOME/inbox/a-parent461.jsonl")" "1" \
+  "empty and product failures add no second host-lab report"
 
 summary

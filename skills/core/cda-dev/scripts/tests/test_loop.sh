@@ -363,7 +363,7 @@ out_steer="$(ORCH_WORKER_ID=77 ORCH_REPO="$TMP_STEER" ORCH_VERIFY='exit 0' ORCH_
 rc_steer=$?
 set -e
 assert_eq "$rc_steer" "0" "one steer then verify passes"
-assert_contains "$out_steer" "orch loop: steered" "steer is logged"
+assert_contains "$out_steer" "steered, same tier" "steer is logged"
 assert_contains "$(cat "$STEER_PROMPT")" "## Correction" "prompt file gains the correction"
 assert_contains "$(cat "$STEER_PROMPT")" "rename the helper" "prompt file gains the steer text"
 assert_contains "$(cat "$TMP_STEER/prompts.txt")" "## Correction" "second attempt reads the correction"
@@ -403,11 +403,75 @@ assert_contains "$(sed -n 1p "$TMP_STEER/calls2.txt")" "--model sonnet --effort 
 assert_contains "$(sed -n 2p "$TMP_STEER/calls2.txt")" "--model sonnet --effort medium" "second steer stays medium"
 assert_eq "$(grep -c -- '--model opus' "$TMP_STEER/calls2.txt" || true)" "0" "two steers do not climb"
 assert_eq "$(wc -l <"$TMP_STEER/calls2.txt" | tr -d ' ')" "2" "no third attempt after the second steer"
+
+# An agent that exits 7 by itself, with no steer file, is a crash (infra), not a steer.
+cat >"$FAKE/claude" <<EOF
+#!$STUB_BASH
+printf '%s\n' "\$*" >>"$TMP_STEER/calls3.txt"
+exit 7
+EOF
+STEER_PROMPT3="$(mktemp)"
+printf 'fix\n' >"$STEER_PROMPT3"
+set +e
+out_steer3="$(ORCH_WORKER_ID=79 ORCH_REPO="$TMP_STEER" ORCH_VERIFY='exit 0' ORCH_AGENT=claude \
+  ORCH_MAX_ITER=3 orch_loop_worker "$TMP_STEER" "$STEER_PROMPT3" 2>&1)"
+rc_steer3=$?
+set -e
+assert_eq "$rc_steer3" "4" "an agent exit 7 without a steer blocks"
+assert_contains "$out_steer3" "infra: agent exited 7" "an agent exit 7 is infra"
+if grep -q "## Correction" "$STEER_PROMPT3"; then
+  FAILS=$((FAILS + 1)); echo "FAIL exit 7 without a steer must not add a correction" >&2
+else
+  PASSES=$((PASSES + 1))
+fi
+
+# A steer left from an earlier run (written outside implement/fix) is dropped at start.
+cat >"$FAKE/claude" <<EOF
+#!$STUB_BASH
+printf '%s\n' "\$*" >>"$TMP_STEER/calls4.txt"
+exit 0
+EOF
+STEER_PROMPT4="$(mktemp)"
+printf 'fix\n' >"$STEER_PROMPT4"
+printf 'stale\n' >"$TMP_STEER/.orch/run/80.steer"
+set +e
+out_steer4="$(ORCH_WORKER_ID=80 ORCH_REPO="$TMP_STEER" ORCH_VERIFY='exit 0' ORCH_AGENT=claude \
+  ORCH_MAX_ITER=3 orch_loop_worker "$TMP_STEER" "$STEER_PROMPT4" 2>&1)"
+rc_steer4=$?
+set -e
+assert_eq "$rc_steer4" "0" "a stale steer does not disturb a new run"
+assert_eq "$(wc -l <"$TMP_STEER/calls4.txt" | tr -d ' ')" "1" "a stale steer does not kill the new agent"
+if [ -e "$TMP_STEER/.orch/run/80.steer" ] || grep -q "stale" "$STEER_PROMPT4"; then
+  FAILS=$((FAILS + 1)); echo "FAIL a stale steer must be dropped, not applied" >&2
+else
+  PASSES=$((PASSES + 1))
+fi
+
+# A steer with ORCH_MAX_ITER=1 (review-fix run) still continues once.
+cat >"$FAKE/claude" <<EOF
+#!$STUB_BASH
+p="\$(cat)"
+printf '%s\n' "\$*" >>"$TMP_STEER/calls5.txt"
+case "\$p" in
+  *"## Correction"*) exit 0 ;;
+esac
+printf 'again\n' >"$TMP_STEER/.orch/run/81.steer"
+sleep 5
+exit 0
+EOF
+STEER_PROMPT5="$(mktemp)"
+printf 'fix\n' >"$STEER_PROMPT5"
+set +e
+ORCH_WORKER_ID=81 ORCH_REPO="$TMP_STEER" ORCH_VERIFY='exit 0' ORCH_AGENT=claude \
+  ORCH_MAX_ITER=1 orch_loop_worker "$TMP_STEER" "$STEER_PROMPT5" >/dev/null 2>&1
+rc_steer5=$?
+set -e
+assert_eq "$rc_steer5" "0" "a steer does not use the last iteration"
 rm -rf "$TMP_STEER"
-rm -f "$STEER_PROMPT" "$STEER_PROMPT2"
+rm -f "$STEER_PROMPT" "$STEER_PROMPT2" "$STEER_PROMPT3" "$STEER_PROMPT4" "$STEER_PROMPT5"
 
 # Test 8 (M14): the review verdict comes only from .orch/review-verdict, never stdout,
-# and the reviewer never inherits the worker's escalated tier.
+# and the reviewer keeps the parent-set tier (ADR-024).
 TMP_REV="$(mktemp -d)"
 cat >"$FAKE/reviewer" <<EOF
 #!$STUB_BASH

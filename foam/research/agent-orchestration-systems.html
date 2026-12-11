@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Orchestration d'agents — comparaison</title>
+<title>Agent orchestration — comparison</title>
 <style>
   :root {
     --bg: #1e1e2e; --surface: #313244; --text: #cdd6f4; --muted: #a6adc8;
@@ -35,88 +35,88 @@
 </head>
 <body>
 <main>
-<h1>Comment les systèmes d'agents décident qui fait le travail</h1>
-<p class="lead">Comparaison pour du développement logiciel, pas seulement de la recherche. Les schémas montrent qui choisit le modèle, et ce qui se passe quand ça échoue. Décembre 2026. Suite : <a href="orchestration-chez-les-grands.html">comment les plus grands font la session globale</a>.</p>
+<h1>How agent systems decide who does the work</h1>
+<p class="lead">A comparison for software development, not only research. The diagrams show who picks the model and what happens on failure. December 2026. Next: <a href="orchestration-big-players.html">how the biggest players run the global session</a>.</p>
 
 <div class="card">
-<p><span class="tag fit">à retenir</span> Personne n'a un détecteur fiable de « le modèle n'était pas assez fort ». Ce qui marche : un oracle extérieur (tests, grille), et un parent qui choisit le modèle avant le run. Monter de modèle parce qu'une commande a planté est le schéma qui brûle le forfait.</p>
+<p><span class="tag fit">takeaway</span> Nobody has a reliable detector for "the model was not strong enough". What works: an outside oracle (tests, a rubric), and a parent that picks the model before the run. Moving up a model because a command crashed is the pattern that burns the quota.</p>
 </div>
 
-<h2 id="schema-preconise">Le schéma préconisé</h2>
-<p><span class="tag mid">pas encore dans le code</span> Deux portes, un seul moteur. Avec une session globale, ou assis dans une session de projet comme celles du bas de cette page. Le parent choisit une fois le patron et le palier. Un crash ne change ni l'un ni l'autre. Profondeur 2, déjà décidée (ADR-015).</p>
-<svg viewBox="0 0 760 500" role="img" aria-label="Deux entrées, un parent, trois patrons, et un échec qui ne monte pas de modèle">
+<h2 id="schema-preconise">The recommended design</h2>
+<p><span class="tag mid">not in the code yet</span> Two doors, one engine. Either a global session, or you sit inside a project session like the ones at the bottom of this page. The parent picks the pattern and the tier once. A crash changes neither. Depth 2, already decided (ADR-015).</p>
+<svg viewBox="0 0 760 500" role="img" aria-label="Two entries, one parent, three patterns, and a failure that does not raise the model">
   <rect x="16" y="8" width="354" height="78" rx="12" fill="#45475a"/>
-  <text x="193" y="32" text-anchor="middle" fill="#cba6f7" font-size="14" font-family="ui-sans-serif">Entrée A · session globale</text>
-  <text x="193" y="52" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">1 seule · medium · plusieurs projets</text>
-  <text x="193" y="70" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">elle ne code pas, elle route</text>
+  <text x="193" y="32" text-anchor="middle" fill="#cba6f7" font-size="14" font-family="ui-sans-serif">Entry A · global session</text>
+  <text x="193" y="52" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">only one · medium · several projects</text>
+  <text x="193" y="70" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">it does not code, it routes</text>
 
   <rect x="390" y="8" width="354" height="78" rx="12" fill="#313244" stroke="#89b4fa"/>
-  <text x="567" y="32" text-anchor="middle" fill="#89b4fa" font-size="14" font-family="ui-sans-serif">Entrée B · session directe</text>
-  <text x="567" y="52" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">toi = le parent · un projet</text>
-  <text x="567" y="70" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">la session du bas de page</text>
+  <text x="567" y="32" text-anchor="middle" fill="#89b4fa" font-size="14" font-family="ui-sans-serif">Entry B · direct session</text>
+  <text x="567" y="52" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">you = the parent · one project</text>
+  <text x="567" y="70" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">the session at the bottom of the page</text>
 
   <rect x="160" y="118" width="440" height="52" rx="12" fill="#1e3a2f"/>
-  <text x="380" y="140" text-anchor="middle" fill="#a6e3a1" font-size="14" font-family="ui-sans-serif">Même parent dans les deux entrées</text>
-  <text x="380" y="158" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">patron + palier choisis une fois, avant le run</text>
+  <text x="380" y="140" text-anchor="middle" fill="#a6e3a1" font-size="14" font-family="ui-sans-serif">Same parent in both entries</text>
+  <text x="380" y="158" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">pattern + tier picked once, before the run</text>
   <path d="M193 86 V104 H380 V118" stroke="#cba6f7" stroke-width="2" fill="none"/>
   <path d="M567 86 V104 H380" stroke="#89b4fa" stroke-width="2" fill="none"/>
 
   <rect x="16" y="204" width="232" height="112" rx="10" fill="#313244" stroke="#a6e3a1"/>
-  <text x="132" y="226" text-anchor="middle" fill="#a6e3a1" font-size="13" font-family="ui-sans-serif">implement · défaut</text>
-  <text x="132" y="248" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">schémas 4 et 5</text>
-  <text x="132" y="268" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">worker medium, tests</text>
-  <text x="132" y="288" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">fix : 1 worker</text>
-  <text x="132" y="304" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">feature : graphe</text>
+  <text x="132" y="226" text-anchor="middle" fill="#a6e3a1" font-size="13" font-family="ui-sans-serif">implement · default</text>
+  <text x="132" y="248" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">diagrams 4 and 5</text>
+  <text x="132" y="268" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">medium worker, tests</text>
+  <text x="132" y="288" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">fix: 1 worker</text>
+  <text x="132" y="304" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">feature: graph</text>
 
   <rect x="264" y="204" width="232" height="112" rx="10" fill="#313244" stroke="#cba6f7"/>
   <text x="380" y="226" text-anchor="middle" fill="#cba6f7" font-size="13" font-family="ui-sans-serif">advise</text>
-  <text x="380" y="248" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">schéma 2</text>
-  <text x="380" y="268" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">1 appel au modèle fort</text>
-  <text x="380" y="288" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">le worker ne change pas</text>
-  <text x="380" y="304" text-anchor="middle" fill="#f9e2af" font-size="12" font-family="ui-sans-serif">1 seul appel par run</text>
+  <text x="380" y="248" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">diagram 2</text>
+  <text x="380" y="268" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">1 call to the strong model</text>
+  <text x="380" y="288" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">the worker does not change</text>
+  <text x="380" y="304" text-anchor="middle" fill="#f9e2af" font-size="12" font-family="ui-sans-serif">1 call per run, no more</text>
 
   <rect x="512" y="204" width="232" height="112" rx="10" fill="#313244" stroke="#f9e2af"/>
   <text x="628" y="226" text-anchor="middle" fill="#f9e2af" font-size="13" font-family="ui-sans-serif">research</text>
-  <text x="628" y="248" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">schéma 1</text>
-  <text x="628" y="268" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">1 lead xxl</text>
-  <text x="628" y="288" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">workers medium</text>
-  <text x="628" y="304" text-anchor="middle" fill="#f9e2af" font-size="12" font-family="ui-sans-serif">le parent l'écrit</text>
+  <text x="628" y="248" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">diagram 1</text>
+  <text x="628" y="268" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">1 xxl lead</text>
+  <text x="628" y="288" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">medium workers</text>
+  <text x="628" y="304" text-anchor="middle" fill="#f9e2af" font-size="12" font-family="ui-sans-serif">the parent writes it</text>
 
   <path d="M250 170 H132 V204" stroke="#a6e3a1" stroke-width="2" fill="none"/>
   <path d="M380 170 V204" stroke="#cba6f7" stroke-width="2"/>
   <path d="M510 170 H628 V204" stroke="#f9e2af" stroke-width="2" fill="none"/>
 
   <rect x="16" y="340" width="232" height="68" rx="10" fill="#3a2030"/>
-  <text x="132" y="366" text-anchor="middle" fill="#f38ba8" font-size="13" font-family="ui-sans-serif">Outil ou crash</text>
-  <text x="132" y="388" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">stop · patron inchangé</text>
+  <text x="132" y="366" text-anchor="middle" fill="#f38ba8" font-size="13" font-family="ui-sans-serif">Tool or crash</text>
+  <text x="132" y="388" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">stop · pattern unchanged</text>
 
   <rect x="264" y="340" width="232" height="68" rx="10" fill="#3a3420"/>
-  <text x="380" y="366" text-anchor="middle" fill="#f9e2af" font-size="13" font-family="ui-sans-serif">Tâche mal faite</text>
-  <text x="380" y="388" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">1 retry, même palier</text>
+  <text x="380" y="366" text-anchor="middle" fill="#f9e2af" font-size="13" font-family="ui-sans-serif">Task done badly</text>
+  <text x="380" y="388" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">1 retry, same tier</text>
 
   <rect x="512" y="340" width="232" height="68" rx="10" fill="#1e3a2f"/>
-  <text x="628" y="366" text-anchor="middle" fill="#a6e3a1" font-size="13" font-family="ui-sans-serif">Encore rouge</text>
-  <text x="628" y="388" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">advise, pas un run xxl</text>
+  <text x="628" y="366" text-anchor="middle" fill="#a6e3a1" font-size="13" font-family="ui-sans-serif">Still red</text>
+  <text x="628" y="388" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">advise, not an xxl run</text>
 
   <rect x="16" y="428" width="728" height="56" rx="10" fill="#45475a"/>
-  <text x="380" y="452" text-anchor="middle" fill="#cdd6f4" font-size="13" font-family="ui-sans-serif">Plafonds : 1 xxl vivant · 1 appel advise par run · la globale ne reçoit que ask, error, blocked</text>
-  <text x="380" y="470" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">large ou xxl pour tout le run : seulement si le parent l'écrit</text>
+  <text x="380" y="452" text-anchor="middle" fill="#cdd6f4" font-size="13" font-family="ui-sans-serif">Caps: 1 live xxl · 1 advise call per run · the global session only receives ask, error, blocked</text>
+  <text x="380" y="470" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">large or xxl for a whole run: only if the parent writes it</text>
 </svg>
 <ol>
-  <li>Deux portes, un moteur. L'entrée B est une session comme les schémas 3, 4 et 5 : tu es le parent. L'entrée A ajoute seulement le routage entre projets.</li>
-  <li>Le parent nomme le patron avant le run : <code>implement</code> (défaut), <code>advise</code>, ou <code>research</code>. Ce sont les schémas du bas. La boucle n'en change pas.</li>
-  <li>Après le retry qualité, le pas suivant par défaut est un appel <code>advise</code> (schéma 2). Un run entier en <code>large</code> ou <code>xxl</code> attend que le parent l'écrive.</li>
-  <li>Un outil qui plante, un crash, un refus : stop. Le patron et le palier restent. Le fait remonte. Rien ne s'achète un modèle plus fort.</li>
-  <li>La globale ne s'éveille que sur une question bloquée, une erreur, un run bloqué. Le « terminé » reste dans la session du projet. Sans globale, ces messages arrivent dans la session où tu es.</li>
+  <li>Two doors, one engine. Entry B is a session like diagrams 3, 4 and 5: you are the parent. Entry A only adds routing between projects.</li>
+  <li>The parent names the pattern before the run: <code>implement</code> (default), <code>advise</code>, or <code>research</code>. These are the diagrams further down. The loop does not change it.</li>
+  <li>After the quality retry, the default next step is an <code>advise</code> call (diagram 2). A whole run at <code>large</code> or <code>xxl</code> waits until the parent writes it.</li>
+  <li>A tool that fails, a crash, a refusal: stop. The pattern and the tier stay. The fact is reported upward. Nothing buys itself a stronger model.</li>
+  <li>The global session wakes only on a blocked question, an error, or a blocked run. "Done" stays in the project session. Without a global session, these messages arrive in the session you are in.</li>
 </ol>
-<p>Déjà en place et conservé : ADR-015 (profondeur 2, pas de maillage) et ADR-024 (le harness classe, il ne monte pas). Le patron nommé, l'advise par défaut, et les deux plafonds ne sont pas encore codés.</p>
+<p>Already in place and kept: ADR-015 (depth 2, no mesh) and ADR-024 (the harness classifies, it does not climb). The named pattern, the default advise, and the two caps are not coded yet.</p>
 
-<h2>1. Anthropic, recherche multi-agents</h2>
-<p><span class="tag mid">recherche</span> Lead fort, workers moins chers. Le lead a des règles d'effort écrites, parce que l'agent juge mal l'effort tout seul. Leurs premiers essais lançaient 50 sous-agents. Un multi-agent coûte environ 15× un chat. Ils disent que le code se parallélise mal, contrairement à une recherche large.</p>
-<svg viewBox="0 0 760 200" role="img" aria-label="Lead Opus qui lance des workers Sonnet, puis un juge">
+<h2>1. Anthropic, multi-agent research</h2>
+<p><span class="tag mid">research</span> Strong lead, cheaper workers. The lead has written effort rules, because the agent judges effort poorly on its own. Their first attempts launched 50 sub-agents. A multi-agent run costs about 15× a chat. They say code parallelizes poorly, unlike a broad search.</p>
+<svg viewBox="0 0 760 200" role="img" aria-label="An Opus lead launching Sonnet workers, then a judge">
   <rect x="20" y="60" width="140" height="64" rx="10" fill="#45475a"/>
   <text x="90" y="88" text-anchor="middle" fill="#cba6f7" font-size="14" font-family="ui-sans-serif">Lead</text>
-  <text x="90" y="108" text-anchor="middle" fill="#cdd6f4" font-size="13" font-family="ui-sans-serif">modèle fort</text>
+  <text x="90" y="108" text-anchor="middle" fill="#cdd6f4" font-size="13" font-family="ui-sans-serif">strong model</text>
   <rect x="230" y="16" width="130" height="48" rx="8" fill="#313244" stroke="#89b4fa"/>
   <text x="295" y="46" text-anchor="middle" fill="#cdd6f4" font-size="13" font-family="ui-sans-serif">worker A</text>
   <rect x="230" y="76" width="130" height="48" rx="8" fill="#313244" stroke="#89b4fa"/>
@@ -127,114 +127,114 @@
   <path d="M160 92 H200 V40 H230" stroke="#89b4fa" stroke-width="2" fill="none"/>
   <path d="M160 92 H200 V160 H230" stroke="#89b4fa" stroke-width="2" fill="none"/>
   <rect x="430" y="60" width="140" height="64" rx="10" fill="#45475a"/>
-  <text x="500" y="88" text-anchor="middle" fill="#f9e2af" font-size="14" font-family="ui-sans-serif">Juge</text>
-  <text x="500" y="108" text-anchor="middle" fill="#cdd6f4" font-size="13" font-family="ui-sans-serif">1 appel, grille</text>
+  <text x="500" y="88" text-anchor="middle" fill="#f9e2af" font-size="14" font-family="ui-sans-serif">Judge</text>
+  <text x="500" y="108" text-anchor="middle" fill="#cdd6f4" font-size="13" font-family="ui-sans-serif">1 call, rubric</text>
   <path d="M360 40 H400 V92 H430" stroke="#f9e2af" stroke-width="2" fill="none"/>
   <path d="M360 100 H430" stroke="#f9e2af" stroke-width="2"/>
   <path d="M360 160 H400 V92 H430" stroke="#f9e2af" stroke-width="2" fill="none"/>
   <rect x="600" y="60" width="140" height="64" rx="10" fill="#1e3a2f"/>
-  <text x="670" y="98" text-anchor="middle" fill="#a6e3a1" font-size="14" font-family="ui-sans-serif">réponse</text>
+  <text x="670" y="98" text-anchor="middle" fill="#a6e3a1" font-size="14" font-family="ui-sans-serif">answer</text>
   <path d="M570 92 H600" stroke="#a6e3a1" stroke-width="2"/>
 </svg>
-<p>Source : <a href="https://www.anthropic.com/research/multi-agent-research-system">How we built our multi-agent research system</a> (juin 2025). Utile pour comparer des architectures. Trop large pour implémenter une feature.</p>
+<p>Source: <a href="https://www.anthropic.com/research/multi-agent-research-system">How we built our multi-agent research system</a> (June 2025). Useful for comparing architectures. Too broad to implement a feature.</p>
 
-<h2>2. Anthropic, agents gérés — l'advisor</h2>
-<p><span class="tag fit">logiciel</span> Le worker garde son modèle. À un moment clé (plan, blocage, relecture), il consulte un modèle plus fort. La consultation est courte. Un budget de session met le run en pause. L'échec d'un agent ne fait pas échouer tout le run.</p>
-<svg viewBox="0 0 760 160" role="img" aria-label="Worker qui consulte un advisor puis continue">
+<h2>2. Anthropic, managed agents — the advisor</h2>
+<p><span class="tag fit">software</span> The worker keeps its model. At a key moment (plan, blocker, review), it consults a stronger model. The consultation is short. A session budget pauses the run. One agent failing does not fail the whole run.</p>
+<svg viewBox="0 0 760 160" role="img" aria-label="A worker consults an advisor, then continues">
   <rect x="20" y="48" width="150" height="64" rx="10" fill="#313244" stroke="#89b4fa"/>
   <text x="95" y="76" text-anchor="middle" fill="#cdd6f4" font-size="14" font-family="ui-sans-serif">Worker</text>
-  <text x="95" y="96" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">même modèle</text>
+  <text x="95" y="96" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">same model</text>
   <rect x="280" y="20" width="160" height="56" rx="10" fill="#45475a"/>
-  <text x="360" y="54" text-anchor="middle" fill="#cba6f7" font-size="14" font-family="ui-sans-serif">Advisor, 1 appel</text>
+  <text x="360" y="54" text-anchor="middle" fill="#cba6f7" font-size="14" font-family="ui-sans-serif">Advisor, 1 call</text>
   <path d="M170 70 C220 70, 230 48, 280 48" stroke="#cba6f7" stroke-width="2" fill="none"/>
   <path d="M280 70 C230 90, 220 100, 170 100" stroke="#a6e3a1" stroke-width="2" fill="none"/>
   <text x="225" y="58" fill="#cba6f7" font-size="12" font-family="ui-sans-serif">question</text>
-  <text x="210" y="118" fill="#a6e3a1" font-size="12" font-family="ui-sans-serif">plan court</text>
+  <text x="210" y="118" fill="#a6e3a1" font-size="12" font-family="ui-sans-serif">short plan</text>
   <rect x="520" y="48" width="200" height="64" rx="10" fill="#1e3a2f"/>
-  <text x="620" y="76" text-anchor="middle" fill="#a6e3a1" font-size="14" font-family="ui-sans-serif">Worker continue</text>
-  <text x="620" y="96" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">toujours le même modèle</text>
+  <text x="620" y="76" text-anchor="middle" fill="#a6e3a1" font-size="14" font-family="ui-sans-serif">Worker continues</text>
+  <text x="620" y="96" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">still the same model</text>
   <path d="M170 80 H520" stroke="#89b4fa" stroke-width="2"/>
 </svg>
-<p>Source : <a href="https://platform.claude.com/docs/en/managed-agents/multiagent-orchestration">Multiagent orchestration</a>. C'est le bon schéma pour une relance de qualité, plus tard. Pas encore dans le harness.</p>
+<p>Source: <a href="https://platform.claude.com/docs/en/managed-agents/multiagent-orchestration">Multiagent orchestration</a>. This is the right pattern for a quality retry, later. Not in the harness yet.</p>
 
 <h2>3. Claude Code, Codex, Cursor</h2>
-<p><span class="tag fit">usage quotidien</span> L'humain choisit le modèle et l'effort. Une commande refusée ou un test rouge ne change pas le modèle. Cursor Auto route parfois tout seul : c'est opaque, et c'est le mode dont les factures se contestent.</p>
-<svg viewBox="0 0 760 120" role="img" aria-label="Humain choisit le modèle, l'échec revient à l'humain">
+<p><span class="tag fit">daily use</span> The human picks the model and the effort. A refused command or a red test does not change the model. Cursor Auto sometimes routes on its own: it is opaque, and it is the mode whose bills get disputed.</p>
+<svg viewBox="0 0 760 120" role="img" aria-label="The human picks the model, the failure goes back to the human">
   <rect x="20" y="30" width="140" height="60" rx="10" fill="#45475a"/>
-  <text x="90" y="66" text-anchor="middle" fill="#cdd6f4" font-size="14" font-family="ui-sans-serif">Humain</text>
+  <text x="90" y="66" text-anchor="middle" fill="#cdd6f4" font-size="14" font-family="ui-sans-serif">Human</text>
   <rect x="230" y="30" width="180" height="60" rx="10" fill="#313244" stroke="#89b4fa"/>
-  <text x="320" y="56" text-anchor="middle" fill="#cdd6f4" font-size="14" font-family="ui-sans-serif">Session, 1 modèle</text>
-  <text x="320" y="76" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">outils, tests</text>
+  <text x="320" y="56" text-anchor="middle" fill="#cdd6f4" font-size="14" font-family="ui-sans-serif">Session, 1 model</text>
+  <text x="320" y="76" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">tools, tests</text>
   <rect x="490" y="30" width="220" height="60" rx="10" fill="#3a3420"/>
-  <text x="600" y="66" text-anchor="middle" fill="#f9e2af" font-size="14" font-family="ui-sans-serif">Échec → même modèle</text>
+  <text x="600" y="66" text-anchor="middle" fill="#f9e2af" font-size="14" font-family="ui-sans-serif">Failure → same model</text>
   <path d="M160 60 H230" stroke="#89b4fa" stroke-width="2"/>
   <path d="M410 60 H490" stroke="#f9e2af" stroke-width="2"/>
 </svg>
 
 <h2>4. Devin, SWE-agent, OpenHands</h2>
-<p><span class="tag fit">code</span> Un agent, un modèle. L'oracle est la suite de tests. Un échec renvoie le log au même modèle. La montée se fait vers l'humain, pas vers un modèle plus gros. Les papiers de cascade (FrugalGPT, RouteLLM) ne montent que si un juge peu cher dit que le petit modèle n'a pas la réponse. Sinon on paie les deux.</p>
-<svg viewBox="0 0 760 140" role="img" aria-label="Boucle test puis même modèle ou humain">
+<p><span class="tag fit">code</span> One agent, one model. The oracle is the test suite. A failure sends the log back to the same model. Escalation goes to the human, not to a bigger model. The cascade papers (FrugalGPT, RouteLLM) only climb when a cheap judge says the small model does not have the answer. Otherwise you pay for both.</p>
+<svg viewBox="0 0 760 140" role="img" aria-label="Test loop, then same model or human">
   <rect x="40" y="40" width="150" height="60" rx="10" fill="#313244" stroke="#89b4fa"/>
   <text x="115" y="76" text-anchor="middle" fill="#cdd6f4" font-size="14" font-family="ui-sans-serif">Agent</text>
   <rect x="280" y="40" width="150" height="60" rx="10" fill="#1e3a2f"/>
   <text x="355" y="76" text-anchor="middle" fill="#a6e3a1" font-size="14" font-family="ui-sans-serif">Tests</text>
   <rect x="530" y="20" width="180" height="44" rx="8" fill="#313244" stroke="#89b4fa"/>
-  <text x="620" y="48" text-anchor="middle" fill="#cdd6f4" font-size="13" font-family="ui-sans-serif">rouge → même modèle</text>
+  <text x="620" y="48" text-anchor="middle" fill="#cdd6f4" font-size="13" font-family="ui-sans-serif">red → same model</text>
   <rect x="530" y="78" width="180" height="44" rx="8" fill="#3a2030"/>
-  <text x="620" y="106" text-anchor="middle" fill="#f38ba8" font-size="13" font-family="ui-sans-serif">bloqué → humain</text>
+  <text x="620" y="106" text-anchor="middle" fill="#f38ba8" font-size="13" font-family="ui-sans-serif">blocked → human</text>
   <path d="M190 70 H280" stroke="#a6e3a1" stroke-width="2"/>
   <path d="M430 60 H530" stroke="#89b4fa" stroke-width="2"/>
   <path d="M430 80 H500 V100 H530" stroke="#f38ba8" stroke-width="2" fill="none"/>
 </svg>
 
-<h2>5. Le harness, avant et maintenant</h2>
-<p><span class="tag no">avant</span> Tout échec (crash, outil, test rouge) lançait l'itération suivante un palier au-dessus. Une session Opus de 200 appels suivait.</p>
-<p><span class="tag fit">ADR-024</span> Le harness classe. Il ne change pas le modèle. Le parent choisit le palier du prochain run.</p>
-<svg viewBox="0 0 760 230" role="img" aria-label="Infra stoppe, qualité relance une fois au même palier">
+<h2>5. The harness, before and now</h2>
+<p><span class="tag no">before</span> Any failure (crash, tool, red test) started the next iteration one tier up. A 200-call Opus session followed.</p>
+<p><span class="tag fit">ADR-024</span> The harness classifies. It does not change the model. The parent picks the tier of the next run.</p>
+<svg viewBox="0 0 760 230" role="img" aria-label="Infra stops, quality retries once at the same tier">
   <rect x="20" y="20" width="200" height="50" rx="8" fill="#313244" stroke="#89b4fa"/>
-  <text x="120" y="50" text-anchor="middle" fill="#cdd6f4" font-size="14" font-family="ui-sans-serif">Run au palier du parent</text>
+  <text x="120" y="50" text-anchor="middle" fill="#cdd6f4" font-size="14" font-family="ui-sans-serif">Run at the parent's tier</text>
   <rect x="40" y="100" width="170" height="44" rx="8" fill="#3a2030"/>
-  <text x="125" y="128" text-anchor="middle" fill="#f38ba8" font-size="13" font-family="ui-sans-serif">infra : stop</text>
+  <text x="125" y="128" text-anchor="middle" fill="#f38ba8" font-size="13" font-family="ui-sans-serif">infra: stop</text>
   <rect x="250" y="100" width="230" height="44" rx="8" fill="#3a3420"/>
-  <text x="365" y="128" text-anchor="middle" fill="#f9e2af" font-size="13" font-family="ui-sans-serif">qualité : 1 retry, même palier</text>
+  <text x="365" y="128" text-anchor="middle" fill="#f9e2af" font-size="13" font-family="ui-sans-serif">quality: 1 retry, same tier</text>
   <rect x="520" y="100" width="210" height="44" rx="8" fill="#1e3a2f"/>
-  <text x="625" y="128" text-anchor="middle" fill="#a6e3a1" font-size="13" font-family="ui-sans-serif">vert : terminé</text>
+  <text x="625" y="128" text-anchor="middle" fill="#a6e3a1" font-size="13" font-family="ui-sans-serif">green: done</text>
   <path d="M80 70 V100" stroke="#f38ba8" stroke-width="2"/>
   <path d="M140 70 H365 V100" stroke="#f9e2af" stroke-width="2" fill="none"/>
   <path d="M200 45 H625 V100" stroke="#a6e3a1" stroke-width="2" fill="none"/>
   <rect x="250" y="168" width="230" height="44" rx="8" fill="#45475a"/>
-  <text x="365" y="196" text-anchor="middle" fill="#cba6f7" font-size="13" font-family="ui-sans-serif">2e échec → le parent choisit</text>
+  <text x="365" y="196" text-anchor="middle" fill="#cba6f7" font-size="13" font-family="ui-sans-serif">2nd failure → the parent picks</text>
   <path d="M365 144 V168" stroke="#cba6f7" stroke-width="2"/>
 </svg>
 
-<h2>6. Carte pour le logiciel</h2>
-<p>Quatre paliers, les mêmes pour Claude, Cursor, Grok, opencode, Codex et Antigravity. La classe de tâche choisit le palier. On n'ajoute pas un palier par sujet.</p>
+<h2>6. A map for software</h2>
+<p>Four tiers, the same for Claude, Cursor, Grok, opencode, Codex and Antigravity. The task class picks the tier. We do not add a tier per topic.</p>
 <table>
-  <thead><tr><th>Tâche</th><th>Palier</th><th>Claude</th><th>Cursor / Grok</th></tr></thead>
+  <thead><tr><th>Task</th><th>Tier</th><th>Claude</th><th>Cursor / Grok</th></tr></thead>
   <tbody>
-    <tr><td>Intégrateur, édition mécanique</td><td>small</td><td>Sonnet, effort low</td><td>Composer</td></tr>
-    <tr><td>Implémentation, relecture, vérificateur</td><td>medium</td><td>Sonnet, effort medium</td><td>Grok 4.7 medium</td></tr>
-    <tr><td>Passe difficile, demandée</td><td>large</td><td>Opus, effort high</td><td>Grok 4.7 high-fast</td></tr>
-    <tr><td>Architecture, désaccord de fond</td><td>xxl</td><td>Fable, effort high</td><td>Grok 4.7 xhigh</td></tr>
-    <tr><td>Comparer des architectures</td><td>1 lead xxl, workers medium</td><td colspan="2">le schéma recherche, rare</td></tr>
+    <tr><td>Integrator, mechanical edit</td><td>small</td><td>Sonnet, effort low</td><td>Composer</td></tr>
+    <tr><td>Implementation, review, verifier</td><td>medium</td><td>Sonnet, effort medium</td><td>Grok 4.7 medium</td></tr>
+    <tr><td>Hard pass, on request</td><td>large</td><td>Opus, effort high</td><td>Grok 4.7 high-fast</td></tr>
+    <tr><td>Architecture, deep disagreement</td><td>xxl</td><td>Fable, effort high</td><td>Grok 4.7 xhigh</td></tr>
+    <tr><td>Compare architectures</td><td>1 xxl lead, medium workers</td><td colspan="2">the research pattern, rare</td></tr>
   </tbody>
 </table>
-<p>Le plafond machine (<code>max_workers = 12</code>) et le plafond d'un seul orch (<code>ORCH_MAX_PARALLEL = 3</code>) sont un autre levier. Ils ne sont pas dans ce changement.</p>
+<p>The machine cap (<code>max_workers = 12</code>) and the single-orch cap (<code>ORCH_MAX_PARALLEL = 3</code>) are another lever. They are not part of this change.</p>
 
-<h2>Côte à côte</h2>
+<h2>Side by side</h2>
 <table>
-  <thead><tr><th>Système</th><th>Qui choisit le modèle</th><th>Si ça échoue</th><th>Pour du code</th></tr></thead>
+  <thead><tr><th>System</th><th>Who picks the model</th><th>If it fails</th><th>For code</th></tr></thead>
   <tbody>
-    <tr><td>Recherche Anthropic</td><td>Le lead</td><td>Nouveau sous-agent, règles d'effort</td><td>Trop large</td></tr>
-    <tr><td>Advisor Anthropic</td><td>Le worker consulte</td><td>Un appel court au modèle fort</td><td>Bon, pas encore câblé</td></tr>
-    <tr><td>Claude Code, Codex, Cursor</td><td>L'humain</td><td>Même modèle</td><td>Bon pour une session</td></tr>
-    <tr><td>Devin, SWE-agent</td><td>Fixé au départ</td><td>Tests, puis humain</td><td>Bon</td></tr>
-    <tr><td>Harness avant ADR-024</td><td>La boucle, toute seule</td><td>Palier au-dessus</td><td>Brûle le forfait</td></tr>
-    <tr><td>Harness ADR-024</td><td>Le parent</td><td>Infra stop, qualité 1 retry</td><td>Déjà codé</td></tr>
-    <tr><td>Schéma préconisé</td><td>Le parent, une fois, avec le patron</td><td>Retry, puis 1 advise. xxl seulement écrit</td><td>Les deux entrées, pas encore codé</td></tr>
+    <tr><td>Anthropic research</td><td>The lead</td><td>New sub-agent, effort rules</td><td>Too broad</td></tr>
+    <tr><td>Anthropic advisor</td><td>The worker consults</td><td>One short call to the strong model</td><td>Good, not wired yet</td></tr>
+    <tr><td>Claude Code, Codex, Cursor</td><td>The human</td><td>Same model</td><td>Good for one session</td></tr>
+    <tr><td>Devin, SWE-agent</td><td>Fixed at the start</td><td>Tests, then human</td><td>Good</td></tr>
+    <tr><td>Harness before ADR-024</td><td>The loop, on its own</td><td>Tier above</td><td>Burns the quota</td></tr>
+    <tr><td>Harness ADR-024</td><td>The parent</td><td>Infra stop, quality 1 retry</td><td>Already coded</td></tr>
+    <tr><td>Recommended design</td><td>The parent, once, with the pattern</td><td>Retry, then 1 advise. xxl only if written</td><td>Both entries, not coded yet</td></tr>
   </tbody>
 </table>
-<p class="lead">Les lignes opencode et Codex de la table de paliers ne sont pas vérifiées sur cette machine. Les slugs Grok medium suivent la famille déjà utilisée (high-fast, xhigh).</p>
+<p class="lead">The opencode and Codex rows of the tier table are not verified on this machine. The Grok medium slugs follow the family already in use (high-fast, xhigh).</p>
 </main>
 </body>
 </html>

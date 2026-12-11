@@ -467,6 +467,11 @@ orch_graph_worker() {
   local node_prefix="worker-${wid}"
   local base_prompt="$prompt" vlog="$wt/.orch/verify.log"
 
+  # The steer file is read only while an implement/fix agent runs. One written
+  # outside that window (verify, grounding, review gate) is dropped here so it
+  # cannot hit a relaunch of the same worker id (ADR-024).
+  rm -f "${ORCH_REPO:-.}/.orch/run/${wid}.steer" 2>/dev/null || true
+
   orch_graph_upsert_node "$node_prefix" worker pending queued "worker $wid" ""
   orch_graph_add_edge "integrator" "$node_prefix" aggregates
 
@@ -518,7 +523,9 @@ orch_graph_worker() {
       return 6
     fi
 
-    if [ "$agent_rc" -eq 7 ]; then
+    # Keyed off the consumed steer text, like rc 6 above: an agent that exits 7
+    # on its own is a crash (infra), not a steer.
+    if [ "$agent_rc" -eq 7 ] && [ -n "${ORCH_STEER_TEXT:-}" ]; then
       if [ "$steer_used" -ge 1 ]; then
         reason="steered twice; parent decides"
         orch_graph_upsert_node "$agent_node" agent "$phase" failed "$reason" "$node_prefix" agent
@@ -539,7 +546,8 @@ orch_graph_worker() {
       else
         printf 'orch loop: steered (iter %s/%s)\n' "$i" "$max" >&2
       fi
-      i=$((i + 1))
+      # A steer is not an iteration: it must not eat the last one (ORCH_MAX_ITER=1
+      # in the review-fix run), and steer_used already caps it at one per run.
       continue
     fi
 

@@ -20,6 +20,10 @@ requests get one question round + GO, then a planner worker (or fast-lane brief)
 before dispatch. Kanban issues go to an `orch-lock-retry.sh` sub-run (it runs
 `orch.sh`). Exit 75 reports `lock held by run <id>`, waits until `.orch/orch.lock`
 is released, then retries that `orch.sh` once; a second 75 reports and stops.
+On Linux the line also names the holder (`holder pid <n>: <command>`), marked
+`(not an orch.sh)` when a leftover process, not a run, keeps the lock. Only the
+run holds the lock: it unlocks on exit, and its `cdamux` calls and background
+loops do not inherit the lock fd (#550).
 The wait is in that background launcher. Never spawn duplicates. A direct
 `orch.sh` that finds the lock held still exits 75 at once. Research and small
 fixes go to interactive workers; results via `cdamux msg`. After dispatch it ends the turn

@@ -23,7 +23,7 @@ orch_cdamux_state_set() {
   local kind="$1" id="$2" json="$3"
   orch_cdamux_available || return 0
   [ -n "$id" ] || return 0
-  cdamux state set "$kind" "$id" "$json" >/dev/null 2>&1 || true
+  cdamux state set "$kind" "$id" "$json" >/dev/null 2>&1 8>&- || true
 }
 
 # cdamux state get KIND ID → stdout. Returns 1 when missing/unavailable.
@@ -31,7 +31,7 @@ orch_cdamux_state_get() {
   local kind="$1" id="$2"
   orch_cdamux_available || return 1
   [ -n "$id" ] || return 1
-  cdamux state get "$kind" "$id" 2>/dev/null
+  cdamux state get "$kind" "$id" 2>/dev/null 8>&-
 }
 
 # Product client name for Agent.client / @cdamux_agent (ADR-011 §1):
@@ -207,7 +207,7 @@ orch_cdamux_publish_links() {
        issue: {number: $issue, url: ($p.url | sub("/pull/[0-9]+$"; "/issues/\($issue)"))},
        links_checked_at: $now}' <<<"$pr_json" 2>/dev/null)" || return 0
   [ -n "$json" ] || return 0
-  cdamux state append agents "$(orch_cdamux_worker_agent_id "$wid")" "$json" >/dev/null 2>&1 || true
+  cdamux state append agents "$(orch_cdamux_worker_agent_id "$wid")" "$json" >/dev/null 2>&1 8>&- || true
 }
 
 # Fail-open `cdamux msg send`. Args: to kind text [from] [ref]
@@ -220,7 +220,9 @@ orch_cdamux_msg_send() {
   [ -n "$from" ] && args+=(--from "$from")
   [ -n "$ref" ] && args+=(--ref "$ref")
   args+=("$text")
-  cdamux "${args[@]}" >/dev/null 2>&1 || true
+  # 8>&-: the repo lock fd must not reach the detached `cdamux msg wake` this may
+  # start; it retries for hours and would hold the lock past the run (#550).
+  cdamux "${args[@]}" >/dev/null 2>&1 8>&- || true
 }
 
 # One parent inbox msg when a worker hits done/blocked/error (ADR-011 §5).
@@ -395,7 +397,8 @@ orch_heartbeat_start() {
   export -f orch_heartbeat_loop orch_heartbeat_secs orch_heartbeat_tick \
     orch_heartbeat_text orch_heartbeat_phase orch_heartbeat_issues \
     orch_cdamux_available orch_cdamux_msg_send
-  bash -c 'orch_heartbeat_loop' &
+  # 8>&-: a SIGKILLed run skips its exit trap; the loop must not keep the repo lock.
+  bash -c 'orch_heartbeat_loop' 8>&- &
   ORCH_HEARTBEAT_PID=$!
 }
 

@@ -199,7 +199,8 @@ orch_progress_dashboard_start() {
   mkdir -p "$dir"
   rm -f "$dir/.dashboard-stop"
   export ORCH_PROGRESS_IDS="${ORCH_PROGRESS_IDS:-}"
-  orch_progress_dashboard_loop &
+  # 8>&-: not the repo lock fd (#550), in case the run dies without its exit trap.
+  orch_progress_dashboard_loop 8>&- &
   ORCH_PROGRESS_PID=$!
   export ORCH_PROGRESS_PID
 }

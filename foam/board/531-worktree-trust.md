@@ -1,6 +1,6 @@
 ---
 title: "fix(kit): worktrees start without mise/direnv/Claude trust prompts"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-11
 github_issue: 531

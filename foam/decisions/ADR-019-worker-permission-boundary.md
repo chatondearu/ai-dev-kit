@@ -1057,6 +1057,52 @@ rebase merge ("This branch can't be rebased"), and `merge-lock.sh` only merges w
 - Prompt rule only: the `git merge [--no-edit] origin/<default>` allow rules and the push
   guard are unchanged.
 
+## Amendment 2026-12-11 (b) — writer-flow parity: gh, foam-board, rm, body file, reads
+
+Workers still stopped short of the flow their prompts ask for
+([[../../prd/PRD-worker-flow-round-2|PRD]] 1a, 2a, 3a,
+[[../../plans/PLAN-worker-flow-parity-permissions|plan]]). Both templates stay identical.
+
+- **gh (1a).** New allow rules `gh issue comment *`, `gh run view *`, `gh auth status`
+  (the guard already judged them). Never `gh *` or `gh api *`. **`gh issue create`** now
+  needs a planner: `cdamux worker spawn --planner` (Claude only; recorded on the agent doc
+  as `planner`, kept by restore) adds `Bash(gh issue create *)` and passes
+  `--issue-create` to the guard; without it the guard refuses the command. orch.sh workers
+  are never planners.
+- **`foam-board.sh`.** Allowed by `<kit>/skills/core/cda-kanban/scripts/foam-board.sh`,
+  by `<claude config dir>/skills/cda-kanban/…` (placeholder `__SKILLS__`) and by
+  `~/.claude/skills/cda-kanban/…`, with or without a leading `bash`. The guard runs it only
+  when the path resolves (links, `~/`) to the kit's script, from the worktree's own repo,
+  as one plain line with exactly `list-ready [--json]`, `path <id>`, `reconcile`,
+  `claim <id>` or `set-status <id> <status>`; `<id>` is `[A-Za-z0-9][A-Za-z0-9._-]*`
+  (no slash: the script takes a file path as an id). `--root`, `--repo`, `--write`, `--pr`
+  stay refused. Rules naming an unknown kit or skills dir are not rendered. orch.sh finds
+  the kit from the physical template path (an installed skill is a link into the kit).
+  Prompts print the full path.
+- **`rm` (3a).** Allow rule `Bash(rm *)`, never alone: the guard refuses every `rm` line
+  except `rm [-f] <file>…` as one plain line from the own repo, each target a file or link
+  (not followed) whose directory resolves inside the worktree, not under `.git`, and
+  unknown to git. No `-r`, `-d`, glob. An `--unguarded` Claude worker has no guard, so its
+  settings drop `Bash(rm *)`.
+- **`--body-file` / `-F` (3a).** Besides a worktree file, a regular file with one hard
+  link whose resolved path is under `/tmp` or `$CDAMUX_HOME`, except `keys/`, `settings/`,
+  `codex/`, `sandbox/`. `$CDAMUX_HOME` reaches the guard as a rendered argument
+  (`--cdamux-home=<dir>`, placeholder `__CDAMUX_HOME__`, dropped when unknown), never from
+  the environment. `--attach` and `--recover` are unchanged.
+- **Read fallback (2a), an exception to point 1.** A denied command that only reads
+  (`cat`, `grep`, `ls`, `head`, `tail`, `wc`, `find`, `sed -n`, `git log|show|diff|status`)
+  is not a blocker: the worker reads with the Read, Grep or Glob tool, or one plain command
+  per call, and lists the denial in its result. Any other denial (write, network, push,
+  `gh`) stays an escalation. Written in `worker.md`, `pr-fix.md`, `reviewer.md`,
+  `verifier.md` and the cdamux preamble.
+- **Kept refusals.** The 2026-12-10 rules are not weakened: spawn branch pinned, no
+  `checkout -B`, no `cherry-pick`, push only to `HEAD:refs/heads/<own>`, gh writes only
+  from a literal line on the own repo with known flags.
+
+Residual risks: a `/tmp` file holding someone else's secret can end in a PR body (resolved
+path and one hard link only limit links into other places). `rm` of an untracked file
+deletes work that git cannot restore. A planner can open issues on its own repo.
+
 ## Alternatives considered
 
 | Alternative | Why rejected |

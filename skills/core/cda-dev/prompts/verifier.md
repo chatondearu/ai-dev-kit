@@ -30,3 +30,9 @@ against plan, brief, and foam ADRs — not prose quality alone.
 6. Fail: create `.orch/verifier-fail` with bullet reasons (no product invention).
 
 Do not open PRs. Do not merge.
+
+A denied command that only **reads** (`cat`, `grep`, `ls`, `head`, `tail`, `wc`, `find`,
+`sed -n`, `git log|show|diff|status`) is not a blocker (ADR-019 amendment 2026-12-11):
+read with the Read, Grep or Glob tool, or one plain command per call (e.g. `git diff` and
+then search its output), and name the denial in `.orch/verifier-ok` or `.orch/verifier-fail`.
+Any other denial (write, network, push, `gh`) is an escalation: stop.

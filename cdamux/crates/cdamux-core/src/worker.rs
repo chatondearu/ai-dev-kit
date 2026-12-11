@@ -1133,7 +1133,11 @@ fn slug_session(name: &str) -> String {
 
 /// Default first-message prefix for `worker spawn` (cdamux msg reporting), with the
 /// parent agent id written in literally: the worker allowlist denies `$(…)` (ADR-019).
+/// The kit's `foam-board.sh` by full path: a bare one is not on a worker's `PATH`.
 pub fn worker_preamble(parent: &str) -> String {
+    let board = kit_root()
+        .map(|k| k.join("skills/core/cda-kanban/scripts/foam-board.sh").to_string_lossy().into_owned())
+        .unwrap_or_else(|| "foam-board.sh".into());
     include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../prompts/worker-preamble.md"
@@ -1141,6 +1145,7 @@ pub fn worker_preamble(parent: &str) -> String {
     .trim()
     .replace("__PARENT__", parent)
     .replace("__CDAMUX__", &cdamux_exe())
+    .replace("__BOARD__", &board)
 }
 
 /// cdamux's own absolute path (what a Codex worker types, ADR-019 amendment 2026-12-08).
@@ -3202,7 +3207,8 @@ console.log('plugin ok');
     #[test]
     fn worker_preamble_report_lines_pass_the_allowlist() {
         let p = worker_preamble("a-orch1");
-        assert!(!p.contains("__PARENT__") && !p.contains("$("), "{p}");
+        assert!(!p.contains("__PARENT__") && !p.contains("__BOARD__") && !p.contains("$("), "{p}");
+        assert!(p.contains("foam-board.sh list-ready") && p.contains("denied command that only **reads**"), "{p}");
         assert!(WORKER_SETTINGS_TEMPLATE.contains("\"Bash(cdamux msg *)\""));
         // Commands are the backticked `cdamux msg send …` cells of the table.
         let lines: Vec<&str> = p

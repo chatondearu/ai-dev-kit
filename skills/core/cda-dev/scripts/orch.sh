@@ -410,7 +410,12 @@ orch_ready_pickup_one() {
     esac
   fi
 
+  # Full physical path: a bare foam-board.sh is not on the worker's PATH.
+  local board
+  board="$(cd "$ORCH_ROOT/../../cda-kanban/scripts" 2>/dev/null && pwd -P)/foam-board.sh"
+  [ -f "$board" ] || board=foam-board.sh
   orch_render_prompt "$ORCH_ROOT/../prompts/worker.md" "$worker_prompt" \
+    "BOARD=$board" \
     "ISSUE=$id" \
     "BRANCH=$branch" \
     "WORKTREE=$path" \
@@ -480,6 +485,8 @@ orch_ready_pickup_one() {
   if [ -z "$pr_num" ]; then
     open_pr_prompt="$path/.orch/open-pr-prompt.md"
     mkdir -p "$path/.orch"
+    local def_branch
+    def_branch="$(orch_base_branch_name)"
     if orch_is_issue_number "$id"; then
       cat >"$open_pr_prompt" <<EOF
 Commit all changes in this worktree, push branch \`${branch}\`, and open a pull request with \`Closes #${id}\` in the body.
@@ -491,6 +498,14 @@ Commit all changes in this worktree, push branch \`${branch}\`, and open a pull 
 Do not create a GitHub issue. Mention the foam/board card in the body. Do not merge. Stay on \`${branch}\`.
 EOF
     fi
+    # The worker guard (ADR-019) accepts these forms only, each typed alone on one line.
+    cat >>"$open_pr_prompt" <<EOF
+Commit with \`git commit -F <file>\` when the message mentions a push.
+Push with exactly: \`git push -u origin HEAD:refs/heads/${branch}\`
+Write the PR body to \`.orch/pr-body.md\` with the Write tool, then open the PR with exactly:
+\`gh pr create --head ${branch} --base ${def_branch} --title "<title>" --body-file .orch/pr-body.md\`
+Never an inline \`--body\`, \`\$(…)\`, heredoc or \`-R\`.
+EOF
     orch_progress_set "$id" agent "open missing PR"
     orch_sandbox_wrap bash -c "$worker_env orch_agent_run \"$path\" \"$open_pr_prompt\"" || true
     if [ "$(orch_pr_state "$branch")" = "MERGED" ]; then

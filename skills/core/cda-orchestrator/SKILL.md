@@ -199,7 +199,7 @@ irreversible step is an ask`. Research only: say "change nothing in the repo"
 and give a report path.
 
 ```bash
-cdamux worker spawn <name> --prompt-file spec.md [--agent X] [--tier small|medium|large] [--here] [--repo <path|project>] [--web]
+cdamux worker spawn <name> --prompt-file spec.md [--agent X] [--tier small|medium|large] [--here] [--repo <path|project>] [--web] [--planner]
 cdamux digest               # status / before a spawn: unread counts, due asks, your workers (live + dormant), ≤ 1 KB
 cdamux worker ls [--all]    # live workers only: session, status, path; --all adds dormant (session gone)
 cdamux worker peek <name> [--lines N]
@@ -215,6 +215,10 @@ maintainer's explicit GO. Restore keeps the choice.
 
 `--web` (Claude workers) allows WebSearch / WebFetch: use it only for research or
 study workers whose spec needs the web (ADR-019 amendment 2026-12-07).
+
+`--planner` (Claude workers) also allows `gh issue create` on the worker's own repo: use
+it only for a planner whose spec is to file issues. Without it the guard refuses issue
+creation (ADR-019 amendment 2026-12-11 (b)). Restore keeps it.
 
 A worker on any client but Claude (cursor, opencode, codex, antigravity) is refused:
 only Claude has an ADR-019 boundary; the default agent is `claude`. On a Claude worker

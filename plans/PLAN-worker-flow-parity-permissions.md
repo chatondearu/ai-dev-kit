@@ -1,6 +1,6 @@
 # PLAN — worker flow parity: gh, foam-board, rm, body-file, read fallback
 
-- **Status**: draft
+- **Status**: in-review
 - **PRD**: [[../prd/PRD-worker-flow-round-2|PRD worker flow round 2]] (1a, 2a, 3a, foam-board)
 - **Card**: [[../foam/board/worker-flow-parity|worker-flow-parity]] (blocked by 534, worker-wip-handoff)
 - **Date**: 2026-12-11
@@ -151,15 +151,15 @@ gh pr create --title x --attach /tmp/file
 
 ## Tasks
 
-- [ ] Guard tests for both tables (red)
-- [ ] `agents.sh`: physical kit root; skills-dir placeholder in both renderers
-- [ ] Guard: `foam-board.sh` forms; `rm` form; `--body-file` roots; `issue create` gate
-- [ ] Templates: new rules in both copies; settings test asserts present and "never added"
-- [ ] `cdamux worker spawn --planner`, recorded and restored
-- [ ] Prompts and preamble: read fallback, full `foam-board.sh` path, no `touch`, pr-fix route
-- [ ] `orch.sh` open-PR prompt; test that it names `--body-file` and the push form
-- [ ] ADR-019 amendment: new rules, read exception to point 1, kept refusals, residuals
-- [ ] Docs listed in scope; `cda-orchestrator` skill mentions `--planner`
+- [x] Guard tests for both tables (red)
+- [x] `agents.sh`: physical kit root; skills-dir placeholder in both renderers
+- [x] Guard: `foam-board.sh` forms; `rm` form; `--body-file` roots; `issue create` gate
+- [x] Templates: new rules in both copies; settings test asserts present and "never added"
+- [x] `cdamux worker spawn --planner`, recorded and restored
+- [x] Prompts and preamble: read fallback, full `foam-board.sh` path, no `touch`, pr-fix route
+- [x] `orch.sh` open-PR prompt; test that it names `--body-file` and the push form
+- [x] ADR-019 amendment: new rules, read exception to point 1, kept refusals, residuals
+- [x] Docs listed in scope; `cda-orchestrator` skill mentions `--planner`
 
 ## Risks & mitigations
 

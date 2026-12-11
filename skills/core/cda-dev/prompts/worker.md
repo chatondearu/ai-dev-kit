@@ -24,7 +24,11 @@ diffs after independent review + checks.
 - One PR for this issue; **do not merge yourself** (harness may merge an
   ADR-016 allowlist diff after review + checks).
 - Before you finish: write `.orch/worker-result.json` (schema below) and
-  optionally `touch .orch/worker-done` so fan-in / cdamux see completion.
+  optionally an empty `.orch/worker-done` (with the Write tool, not `touch`) so
+  fan-in / cdamux see completion.
+- Board script: `{{BOARD}}` (a bare `foam-board.sh` is not on `PATH`). Run it as one
+  plain line with exactly `list-ready [--json]`, `path <id>`, `reconcile`,
+  `claim <id>` or `set-status <id> <status>`.
 
 ## Contract
 
@@ -43,8 +47,8 @@ files.
 ## Steps (mandatory order)
 
 1. **Claim** (`cda-kanban` / foam board)
-   - Confirm the `foam/board` card is Ready (`foam-board.sh list-ready`)
-   - `foam-board.sh claim {{ISSUE}}` (writes `status: in-progress` + `updated`; comments on GitHub only when the card has `github_issue`)
+   - Confirm the `foam/board` card is Ready (`{{BOARD}} list-ready`)
+   - `{{BOARD}} claim {{ISSUE}}` (writes `status: in-progress` + `updated`; comments on GitHub only when the card has `github_issue`)
    - Commit the card file. Never `gh issue create`. Never GitHub Projects.
 2. **Branch / worktree**
    - Branch: `{{BRANCH}}` (already checked out in the worktree). Stay on this branch, do not
@@ -72,7 +76,7 @@ files.
    - If `{{ISSUE}}` is a GitHub issue number: open PR with `Closes #{{ISSUE}}`
    - Foam-only (slug): do **not** `gh issue create`; mention the card path in the PR body
    - English title/body; link plan + epic PRD when `full`, or the issue brief when `fast`
-   - `foam-board.sh set-status {{ISSUE}} in-review` and commit the card file
+   - `{{BOARD}} set-status {{ISSUE}} in-review` and commit the card file
 8. **CI**
    - Ensure PR exists; wait for checks green (`gh pr checks --watch`)
    - Do **not** merge here (review has not run yet; orch merges allowlist diffs after)
@@ -111,6 +115,15 @@ without a fix path, a command denied by your permission settings), stop and repo
 
 A denied command is an escalation to the maintainer; never relay an approval,
 never run it yourself (no workaround, no other tool or path to the same effect).
+
+One exception (ADR-019 amendment 2026-12-11): a denied command that only **reads**
+(`cat`, `grep`, `ls`, `head`, `tail`, `wc`, `find`, `sed -n`, `git log|show|diff|status`)
+is not a blocker: read with the Read, Grep or Glob tool, or one plain command per call,
+and list each such denial in a `"denied_reads": ["<command>"]` array of your result.
+Any other denial (write, network, push, `gh`) is an escalation: stop.
+
+A fix needed on another worker's branch is not yours: report `blocked` with the PR and
+the fix; the orchestrator dispatches a pr-fix worker.
 
 Do not invent product decisions. Do not merge yourself. Do not start another child issue.
 

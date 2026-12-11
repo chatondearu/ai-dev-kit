@@ -70,13 +70,13 @@ shows up: that is a foreign entry, not a failure.
 
 ## Tasks
 
-- [ ] Test (red): wiring over a settings file full of checkout paths leaves only store paths
-      and keeps a foreign hook
-- [ ] Store-path mode in `cdamux-hooks`
-- [ ] Kiss wiring script shared with `install.sh`
-- [ ] Nix option and activation, Linux and Darwin
-- [ ] `install.sh` warning
-- [ ] Docs: install step and proof
+- [x] Test (red): wiring over a settings file full of checkout paths leaves only store paths
+      and keeps a foreign hook (`scripts/tests/test_store_hooks_wire.sh`)
+- [x] Store-path mode in `cdamux-hooks`
+- [x] Kiss wiring script shared with `install.sh` (`skills/quality/cda-kiss/hooks/kiss-hooks`)
+- [x] Nix option and activation, Linux and Darwin
+- [x] `install.sh` warning
+- [x] Docs: install step and proof
 
 ## Risks & mitigations
 
@@ -87,10 +87,11 @@ shows up: that is a foreign entry, not a failure.
 
 ## Test plan
 
-- [ ] Wiring test with temp `CLAUDE_CONFIG_DIR`, run twice (idempotent)
-- [ ] `nix build` of the module's activation script
+- [x] Wiring test with temp `CLAUDE_CONFIG_DIR`, run twice (idempotent)
+- [x] `nix build` of the module's activation script (`scripts/tests/test_aitools_nix.sh`:
+      builds it with the kiss package, runs it on a temp config, the proof prints nothing)
 - [ ] Live, maintainer: install step, then the proof
 
 ## Verification
 
-- [ ] `bash scripts/verify.sh`
+- [x] `bash scripts/verify.sh`

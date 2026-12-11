@@ -67,14 +67,17 @@ Legacy option names `ccmux.*` / `ccmuxd.*` are renamed automatically (see `mkRen
 | Option | Meaning |
 | ------ | ------- |
 | `cdamux.hooks.enable` | default `false`; activation oneshot runs `cdamux-hooks wire` (Claude Code, Cursor, opencode, Codex, Antigravity). Needs `user` |
-| `cdamux.hooks.claudeConfigDir` | `CLAUDE_CONFIG_DIR` for activation (units do not inherit the shell); null = `~/.claude` |
+| `cdamux.hooks.claudeConfigDir` | `CLAUDE_CONFIG_DIR` for activation (units do not inherit the shell); null = `~/.claude`. Also used by `kissHooks` |
+| `kissHooks.enable` | default `false`; the same oneshot then runs `kiss-hooks wire`: kiss `SessionStart` / `SubagentStart` / `UserPromptSubmit` hooks and the `[KISS]` status line in Claude Code settings (a foreign status line is kept). Needs `user` |
 
-Settings point at the stable `~/.local/share/cdamux/hooks` link (refreshed to the
-current package on each run) with the packaged `node`, and any older
-`/cdamux/hooks/` entry (e.g. from `install.sh --cdamux-hooks`) is replaced. darwin
-re-runs it when cdamux changes; NixOS at login (or `systemctl --user restart
-cda-cdamux-hooks`). Agents are never restarted: run `cdamux restart --all`.
-Details: `cdamux/docs/subagents.md`.
+Commands are literal Nix store paths with the packaged `node`; any older
+`/cdamux/hooks/` or `cda-kiss/hooks` entry (e.g. from `install.sh`, or the former
+`~/.local/share/cdamux/hooks` link) is replaced. One unit writes both sets, cdamux
+first. darwin re-runs it when a hooks package changes; NixOS at login (or
+`systemctl --user restart cda-cdamux-hooks`). Agents are never restarted: run
+`cdamux restart --all`. `install.sh` then skips Claude hooks with a warning unless
+`--force`. Install step and proof: `doc/configuration.md`. Details:
+`cdamux/docs/subagents.md`.
 
 ### cdamux nav bind (`cda.aitools.cdamux.navBind`)
 

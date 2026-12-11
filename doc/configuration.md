@@ -349,6 +349,7 @@ Opt-in companion flags (never on by plain install):
 | Flag | Effect |
 | ---- | ------ |
 | `--cdamux-hooks` | Wire cdamux agent status / sub-agent ledger hooks |
+| `--force` | Also rewire Claude hooks that run from the Nix store (see [Claude hooks from the Nix store](#claude-hooks-from-the-nix-store-cdaaitools)) |
 | `--cdamux-nav-bind` | Managed Alt-N → `cdamux nav` fragment under `$CDA_AITOOLS_HOME` + marked `source-file` in `~/.tmux.conf` ([ADR-014](../foam/decisions/ADR-014-cdamux-dedicated-navigator-session.md)) |
 
 `--uninstall` removes both. Nix equivalent for the nav bind:
@@ -374,6 +375,29 @@ tool's hook config (needs `jq`; idempotent):
 
 Claude assembles global instructions from `rules/` into `CLAUDE.md` when Claude
 is enabled; that path is separate from KISS hooks.
+
+### Claude hooks from the Nix store (`cda.aitools`)
+
+On a Nix host the module owns the Claude kit hooks: `cda.aitools.cdamux.hooks.enable`
+and `cda.aitools.kissHooks.enable` write literal store paths (pinned `node` included)
+into `settings.json`, replacing checkout entries and the kiss status line; foreign
+hooks and a foreign status line are kept. `install.sh` then skips Claude hooks with a
+warning; `--force` points them back at the checkout.
+
+Install step (maintainer):
+
+1. In the host flake: `nix flake update <kit input name>`.
+2. Set `cda.aitools.cdamux.hooks.enable = true;` and `cda.aitools.kissHooks.enable = true;`
+   (and `cda.aitools.cdamux.hooks.claudeConfigDir` when `CLAUDE_CONFIG_DIR` is not `~/.claude`).
+3. Rebuild (`nixos-rebuild switch` / `darwin-rebuild switch`).
+4. `systemctl --user restart cda-cdamux-hooks` (Linux), or log in again.
+5. `cdamux restart --all`.
+
+Proof (must print nothing; a hook you added by hand shows up as a foreign entry):
+
+```bash
+jq -r '(.. | .command? // empty)' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" | grep -v /nix/store/
+```
 
 When `CDA_GRAPHIFY=1` and `<repo>/graphify-out/graph.json` exists, the Claude /
 Cursor SessionStart hook injects a pointer to `graphify-out/GRAPH_REPORT.md`

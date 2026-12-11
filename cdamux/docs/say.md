@@ -58,7 +58,7 @@ I/O failure. Callers should time out above 10 s (see the wait above).
 
 ### Turn-end delivery
 
-The status hook (`hooks/status.js`) runs the hidden `cdamux msg drain <agent-id>` after
+The status hook (`cda-hook status`) runs the hidden `cdamux msg drain <agent-id>` after
 it records an orchestrator's `idle` on `Stop` / `stop`, only when its queue file is not
 empty (no process otherwise). The drain checks the reported status is `idle` again and
 does not wait for a quiet pane; while a human types at the session (presence) it pastes

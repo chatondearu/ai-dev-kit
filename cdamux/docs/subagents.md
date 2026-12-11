@@ -7,16 +7,17 @@ one Fleet child row per sub-agent under its session, with the sub-agent transcri
 tail as preview.
 
 This file is the contract for every adapter (#159 Claude Code, #160 the others).
-All adapters share one writer, `cdamux/hooks/ledger.js` (tmux session lookup,
-append, trim).
+The adapters are subcommands of one binary, `cda-hook` (PRD-533: no node; crate
+`cdamux/crates/cda-hook`), and share one writer, its `ledger.rs` (tmux session
+lookup, append, trim).
 
 ## CLI support
 
 | CLI | Adapter | Status |
 | --- | ------- | ------ |
-| Claude Code | `cdamux/hooks/claude-subagent.js` on `SubagentStart` / `SubagentStop` | supported |
-| Cursor | `cdamux/hooks/cursor-subagent.js` on `subagentStart` / `subagentStop` | supported (see notes: payloads from docs, not recorded live) |
-| opencode | `cdamux/hooks/opencode-subagent.js` plugin on `session.created` / `session.idle` / `session.error` / `session.deleted` | supported, no transcript preview (payloads from SDK types, not run live) |
+| Claude Code | `cda-hook subagent claude` on `SubagentStart` / `SubagentStop` | supported |
+| Cursor | `cda-hook subagent cursor` on `subagentStart` / `subagentStop` | supported (see notes: payloads from docs, not recorded live) |
+| opencode | thin plugin `cdamux/hooks/opencode-subagent.js` on `session.created` / `session.idle` / `session.error` / `session.deleted`, spawning `cda-hook subagent opencode` (it hands its state back on stdout) | supported, no transcript preview (payloads from SDK types, not run live) |
 | pi | none | gap: pi has no sub-agents (see notes); revisit if pi or a pi package adds a sub-agent/child-session event |
 | Antigravity (`agy`) | none (status + session id only) | no SubagentStart event; `invoke_subagent` is a tool |
 
@@ -30,30 +31,37 @@ removes them.
 Both installers run one script, `cdamux/hooks/cdamux-hooks wire|unwire [claude]
 [cursor] [opencode] [codex] [antigravity]` (no target: every tool whose config dir exists; needs `jq`).
 Before wiring it strips every entry whose command contains `/cdamux/hooks/`, so
-only one source is wired at a time; kiss and foreign entries are kept.
+only one source is wired at a time (node-era `node …/status.js` entries included);
+kiss and foreign entries are kept. Every wired command is
+`"<hooks dir>/cda-hook" <status|session-start|subagent <cli>>`. From the kit
+checkout, wire links `cdamux/hooks/cda-hook` (gitignored) to the binary it finds:
+`$CDA_HOOK` (absolute), else `cda-hook` on `PATH`, else
+`cdamux/target/{release,debug}/cda-hook`; with none it prints one `skip` line and
+exits 0 (`nix build .#cda-hook`, or `cargo build -p cda-hook` in `cdamux/`).
 
 Nix (opt-in): `cda.aitools.cdamux.hooks.enable = true` (see `aitools/README.md`).
-The cdamux package ships the hooks in `share/cdamux/hooks` with a `node` link and
-`bin/cdamux-hooks`; a launchd / systemd user oneshot runs `cdamux-hooks wire` at
-each rebuild that changes cdamux (darwin) and at login. Claude Code settings get
-literal store paths, `"<store>/node" "<store>/x.js"` (the module owns them;
-`install.sh` skips them unless `--force`). The other tools reference
+The cdamux package ships `share/cdamux/hooks` (a `cda-hook` link to its own
+`bin/cda-hook`, the opencode plugin) and `bin/cdamux-hooks`; a launchd / systemd
+user oneshot runs `cdamux-hooks wire` at each rebuild that changes cdamux (darwin)
+and at login. Claude Code settings get literal store paths,
+`"<store>/share/cdamux/hooks/cda-hook" status` (the module owns them; `install.sh`
+skips them unless `--force`). The other tools reference
 `${XDG_DATA_HOME:-~/.local/share}/cdamux/hooks` (a link to the current store dir,
 refreshed on every wire), so they see no churn per rebuild (Codex asks to trust a
-changed hook). No host `node` needed either way. Running agents keep the old hooks
-until restarted (`cdamux restart --all`).
+changed hook). No `node` anywhere (the opencode plugin runs in opencode's own
+runtime). Running agents keep the old hooks until restarted (`cdamux restart --all`).
 
 ## Agent status (ADR-011 §3)
 
 The same opt-in `--cdamux-hooks` wire also reports agent status into
-`$CDAMUX_HOME/agents/<id>.json` via `cdamux state append` (`status.js` +
-`setAgentStatus` in `ledger.js`). Fleet prefers that field over `@cdamux_state`.
+`$CDAMUX_HOME/agents/<id>.json` via `cdamux state append` (`cda-hook status`,
+`set_agent_state` in its `ledger.rs`). Fleet prefers that field over `@cdamux_state`.
 No-op without `CDAMUX_AGENT_ID` / `@cdamux_id` or without `cdamux` on `PATH`.
 `done` / `error` / `blocked` stick until the next `working` (prompt submit); an `answer` also clears `blocked`.
 
 | CLI | Events → status |
 | --- | --------------- |
-| Claude Code | `UserPromptSubmit` → `working`; `Stop` → `idle`; `SessionStart` → `idle` (via `session-start.js`); `PermissionRequest` and `Notification` with `notification_type: permission_prompt` → `needs_input` (`idle_prompt` writes nothing). `turn` (never sticky, ADR-018): `running` at prompt submit and permission requests, `ended` at a `Stop` that ends the turn and at `SessionStart` from `resume` / `clear` (not `startup`, not `compact`), `exited` at `SessionEnd` (wired by `cdamux-hooks`). `PreToolUse` writes no status: a worker's call leaves one hook log `tool` line for the stuck detector (the wired command skips `node` without `CDAMUX_AGENT_ID`). Only the pane's top-level CLI writes: a nested `claude -p` from a tool call has no effect |
+| Claude Code | `UserPromptSubmit` → `working`; `Stop` → `idle`; `SessionStart` → `idle` (via `cda-hook session-start`); `PermissionRequest` and `Notification` with `notification_type: permission_prompt` → `needs_input` (`idle_prompt` writes nothing). `turn` (never sticky, ADR-018): `running` at prompt submit and permission requests, `ended` at a `Stop` that ends the turn and at `SessionStart` from `resume` / `clear` (not `startup`, not `compact`), `exited` at `SessionEnd` (wired by `cdamux-hooks`). `PreToolUse` writes no status: a worker's call leaves one hook log `tool` line for the stuck detector (the wired command skips `cda-hook` without `CDAMUX_AGENT_ID`). Only the pane's top-level CLI writes: a nested `claude -p` from a tool call has no effect |
 | Cursor | `beforeSubmitPrompt` → `working` + `turn: running`; `preToolUse` / `beforeShellExecution` / `beforeMCPExecution` / `beforeReadFile` → `turn: running` (no output + exit 1, the documented "hook failed, action proceeds" path — never `allow` on the user's behalf; a cdamux worker gets the best-effort push guard's `deny` + exit 2, ADR-019 amendment 2026-12-07 (b); no Trust/Auto-review hook — `needs_input` is still the pane heuristic); `sessionStart` / `sessionEnd` → `idle` (`turn: exited` on `sessionEnd`); `stop` → `idle` + `turn: ended`, or `working` + `turn: running` when it returns a digest `followup_message`; `postToolUse` / `postToolUseFailure` → `working` only from `idle` (queued messages run without `beforeSubmitPrompt`; a worker's `postToolUse` also logs a `tool` line for the stuck detector). **Print-mode (`cursor-agent -p`) may omit `beforeSubmitPrompt`** — pre-exec still marks `running` when tools fire |
 | Codex | `UserPromptSubmit` → `working`; `Stop` → `idle`; `SessionStart` / `SessionEnd` → `idle`; `PermissionRequest` → `needs_input` (`~/.codex/hooks.json`); `PreToolUse` writes no status, a worker's call logs a `tool` line (same shell test as Claude). Codex runs a new or changed hook only after the user trusts it in `/hooks` |
 | Antigravity (`agy`) | `PreInvocation` → `working`; `PostInvocation` / `Stop` → `idle`; `SessionStart` → `idle` + `conversationId` capture (`~/.gemini/config/hooks.json` named hook `cdamux`; CLI does not load `antigravity-cli/settings.json`) |
@@ -61,7 +69,7 @@ No-op without `CDAMUX_AGENT_ID` / `@cdamux_id` or without `cdamux` on `PATH`.
 
 ### Unread inbox hand-over (ADR-011 §4, ADR-018)
 
-When `$CDAMUX_HOME/inbox/<id>.jsonl` has lines past the ack cursor, `status.js` hands
+When `$CDAMUX_HOME/inbox/<id>.jsonl` has lines past the ack cursor, `cda-hook status` hands
 them over. Claude gets the full bodies and they are acked (`cdamux msg read --ack`; a
 failed read hands nothing over and acks nothing):
 
@@ -80,14 +88,14 @@ The same opt-in hooks keep `agent_session_id` current in the restore record
 `${XDG_STATE_HOME:-$HOME/.local/state}/cdamux`)
 ([ADR-009](../../foam/decisions/ADR-009-cdamux-session-restore-registry.md)), so a
 restore resumes the conversation that was live, not the one the session started
-with (`/clear`, `/resume`, a new chat). Writer: `setAgentSessionId` in `ledger.js`.
+with (`/clear`, `/resume`, a new chat). Writer: `set_agent_session_id` in `cda-hook`'s `ledger.rs`.
 
 | CLI | Event | Id field | Status |
 | --- | ----- | -------- | ------ |
-| Claude Code | `SessionStart` (`startup`, `resume`, `clear`, `compact`) → `cdamux/hooks/session-start.js` | `session_id` | supported; payload from the hook docs, not recorded live |
-| Cursor | `sessionStart` → `cdamux/hooks/session-start.js` | `session_id` (docs: "same as `conversation_id`"), else `conversation_id` | docs only: not run live, and the docs do not say whether `cursor-agent` (CLI) fires it |
-| opencode | plugin `session.created` with no `parentID` (main session) → `opencode-subagent.js` | `info.id` | SDK types only, not run live; resuming with `--session` fires no `session.created`, the recorded id is already right |
-| Antigravity (`agy`) | `SessionStart` → `cdamux/hooks/session-start.js` | `conversationId` | prints nothing; payload from the hook docs, not recorded live |
+| Claude Code | `SessionStart` (`startup`, `resume`, `clear`, `compact`) → `cda-hook session-start` | `session_id` | supported; payload from the hook docs, not recorded live |
+| Cursor | `sessionStart` → `cda-hook session-start` | `session_id` (docs: "same as `conversation_id`"), else `conversation_id` | docs only: not run live, and the docs do not say whether `cursor-agent` (CLI) fires it |
+| opencode | plugin `session.created` with no `parentID` (main session) → `cda-hook subagent opencode` | `info.id` | SDK types only, not run live; resuming with `--session` fires no `session.created`, the recorded id is already right |
+| Antigravity (`agy`) | `SessionStart` → `cda-hook session-start` | `conversationId` | prints nothing; payload from the hook docs, not recorded live |
 | pi | none | — | gap: no adapter (as for sub-agents) |
 
 Rules (on top of the adapter rules below):
@@ -103,7 +111,7 @@ Rules (on top of the adapter rules below):
   `claude -p` or a headless orch worker run from a tool call, which inherit
   `TMUX_PANE`) fires its own `SessionStart` and would point restore at a worker.
   Rule: walk the parent chain (`ps -o ppid=,comm= -p <pid>`, at most 8 hops) from the
-  hook's parent (opencode: the plugin's own process) up to the pane's
+  hook's parent (opencode: the plugin spawns `cda-hook` itself, so opencode) up to the pane's
   `#{pane_pid}`; accept only if at most one process on the way is not a shell
   (`sh`, `bash`, `zsh`, `fish`, … — pane, login and `sh -c` hook shells). The
   top-level CLI is that one; a nested CLI also passes the top CLI, so it sees two.
@@ -226,6 +234,12 @@ in the SDK, `packages/sdk/js/src/gen/types.gen.ts`
 - No `transcript`: opencode does not keep a Claude-style JSONL transcript, so the
   row has no preview.
 - shortcut: a child resumed after its `session.idle` is not shown again.
+- The plugin keeps no logic (PRD-533 Q3a): for these five session events, and for
+  `tool.execute.before` when `CDAMUX_AGENT_ID` is set, it spawns
+  `cda-hook subagent opencode` with `{event | tool, args, state}` on stdin and keeps
+  the `state` printed back (main session id, child → parent ids, top-level flag).
+  The binary: `$CDA_HOOK`, else the `cda-hook` link next to the plugin's real file,
+  else `PATH`.
 - Not run live (opencode is not installed on the maintainer's machine); tests
   feed sample events shaped from the SDK types.
 - The existing `kiss.mjs` is linked into the singular `plugin/` dir; the docs name

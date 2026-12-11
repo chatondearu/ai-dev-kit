@@ -15,25 +15,25 @@ Client mechanisms checked against the official docs on 2026-12-07: Codex
 site documents v2). cursor.com docs now redirect to docs.grok.com: the Cursor rows rest
 on the payloads seen live (#445) more than on docs.
 
-## Hooks (`cdamux/hooks/`, wired by `cdamux-hooks wire`)
+## Hooks (`cda-hook`, wired by `cdamux-hooks wire`)
 
 | Feature | claude | cursor | opencode | codex | antigravity |
 | ------- | ------ | ------ | -------- | ----- | ----------- |
-| Session start: id capture (ADR-009) + idle | yes `SessionStart` → `session-start.js` | yes `sessionStart` | yes plugin `session.created` (main session) | yes `SessionStart` (`session_id`) | yes `SessionStart` (`conversationId`) |
+| Session start: id capture (ADR-009) + idle | yes `SessionStart` → `cda-hook session-start` | yes `sessionStart` | yes plugin `session.created` (main session) | yes `SessionStart` (`session_id`) | yes `SessionStart` (`conversationId`) |
 | Prompt submit → working / `turn: running` | yes `UserPromptSubmit` | partial `beforeSubmitPrompt` (print mode may skip it; pre-exec hooks also mark running) | partial plugin `session.status` busy → working, no `turn` | yes `UserPromptSubmit` | yes `PreInvocation` |
 | Turn end → idle / `turn: ended` | yes `Stop` | yes `stop` | partial `session.idle` → idle, no `turn` | yes `Stop` | yes `Stop` (+ `PostInvocation` idle) |
 | Session end → `turn: exited` | yes `SessionEnd` | yes `sessionEnd` | no (`session.deleted` only ends children) | yes `SessionEnd` (client caps its timeout at 3 s) | n/a (no end event) |
 | Permission prompt → `needs_input` | yes `PermissionRequest`, `Notification` permission_prompt | n/a (no permission hook; pane heuristic) | no | yes `PermissionRequest` | no |
 | Pre-tool hook → stuck detector `tool` line (ADR-023 6b) | yes `PreToolUse` | yes `postToolUse` | **yes (this change)** plugin `tool.execute.before` | **yes (this change)** `PreToolUse` | no — see card `agy-stuck-feed` |
-| Sub-agent ledger (`docs/subagents.md`) | yes `SubagentStart/Stop` → `claude-subagent.js` | yes `subagentStart/Stop` → `cursor-subagent.js` | yes child sessions in `opencode-subagent.js` | no (client has `SubagentStart/Stop`) | n/a |
+| Sub-agent ledger (`docs/subagents.md`) | yes `SubagentStart/Stop` → `cda-hook subagent claude` | yes `subagentStart/Stop` → `cda-hook subagent cursor` | yes child sessions: plugin `opencode-subagent.js` → `cda-hook subagent opencode` | no (client has `SubagentStart/Stop`) | n/a |
 
-Code: `cdamux-hooks` `wire_claude` (:61), `wire_cursor` (:84), `wire_antigravity` (:108),
-`wire_codex` (:134), opencode plugin link (`OC_PLUGIN`); event map `status.js` `MAP`
-(:49); tool line `ledger.js` `logToolCall` (shared by `status.js` :108/:113 and
-`opencode-subagent.js`).
+Code: `cdamux-hooks` `wire_claude`, `wire_cursor`, `wire_antigravity`, `wire_codex`,
+opencode plugin link (`OC_PLUGIN`); event map `cdamux/crates/cda-hook/src/status.rs`
+`mapped`; tool line `ledger.rs` `log_tool_call` (shared by `status` and
+`subagent opencode`).
 
 Both Claude and Codex `PreToolUse` run behind a shell test (`[ -z "$CDAMUX_AGENT_ID" ] ||
-…`): no node process per tool call of a session cdamux did not spawn. Codex asks the user
+…`): no hook process per tool call of a session cdamux did not spawn. Codex asks the user
 to trust a new or changed hook in `/hooks` before it runs (hash-bound), so after
 `cdamux-hooks wire codex` the operator approves the hooks once in Codex.
 
@@ -57,7 +57,7 @@ Gaps: card `inbox-handover-non-claude`.
 | ------- | ------ | ------ | -------- | ----- | ----------- |
 | Worker spawn without opt-in (`worker.rs` `worker_boundary_refusal`) | guarded | **refused** | **refused** | **guarded (amendment 2026-12-08)** | **refused** |
 | Allowlist rendered per worker | yes `--permission-mode dontAsk --settings <host>.json` (`worker.rs` `with_worker_permissions`) | no | no | yes: own `CODEX_HOME` (`with_codex_boundary`): `-a never`, `PreToolUse` `cda-hook codex-guard` (Claude allow/deny rules, literal lines, `onFailure: "block"`) + sandbox profile `cdamux_worker` | no |
-| Push guard (own branch only) | yes `PreToolUse` guard in the rendered settings | opt-in only, **best effort, not a boundary**: `status.js` runs `cda-hook push-guard` on shell commands (argv in `settings/<host>.guard.json`), `deny` + exit 2; also denies MCP, secret-dir reads; the worker can disarm it | no | yes: git / gh never leave the sandbox; `cdamux worker push|fetch|pr-create` (`worker_git.rs`) run a hardened git on `worker/<run>/<name>` only | no |
+| Push guard (own branch only) | yes `PreToolUse` guard in the rendered settings | opt-in only, **best effort, not a boundary**: `cda-hook status` judges shell commands with the push guard in-process (arguments in `settings/<host>.guard.json`), `deny` + exit 2; also denies MCP, secret-dir reads; the worker can disarm it | no | yes: git / gh never leave the sandbox; `cdamux worker push|fetch|pr-create` (`worker_git.rs`) run a hardened git on `worker/<run>/<name>` only | no |
 | Writes confined to the worktree | `Edit` rule only (Bash can write anywhere) | no | no (no OS sandbox in opencode; tool-level `edit` / `external_directory` only) | yes: OS sandbox (`:workspace`, own temp dir, own gitdir / objects / branch ref) + apply_patch paths checked by the guard | no |
 | Secret reads denied | `Read` denies (Bash not filtered) | best effort | no | yes: profile `filesystem` `deny` (Seatbelt) + guard word check | no |
 | `--web` | yes adds `WebSearch` / `WebFetch` to `allow` | **refused**; opted-in worker without it: `preToolUse` denies tools named `*web*` (best effort) | **refused** | yes: `web_search = "live"` + sandbox network on (default: disabled, off) | **refused** |
@@ -82,7 +82,7 @@ it as before). `grok` workers are guarded on macOS only (Linux: refused, no rend
 | Writes | Seatbelt (`sandbox_profile.rs`): worktree, own `GROK_HOME`, own temp dir, own git entries; config / hooks / trust / project agent dirs read-only |
 | Secrets | unreadable: the Codex list + `~/.grok`, `~/.cursor`, `~/.claude`, `~/.config/cursor`, cdamux records / keys / other sandboxes, SSH agent socket, keychain; the dedicated `XAI_API_KEY` is readable |
 | `--web` | proxy allows any host name; web search / fetch on (default: Grok domains only, both off) |
-| Status hooks | rendered `home/hooks/cdamux.json` → broker → `status.js` / `session-start.js` (`sessionId`); plain sessions: `cdamux-hooks wire grok` (`$GROK_HOME/hooks/cdamux.json`) |
+| Status hooks | rendered `home/hooks/cdamux.json` → broker → `cda-hook status` / `session-start` (`sessionId`); plain sessions: `cdamux-hooks wire grok` (`$GROK_HOME/hooks/cdamux.json`) |
 | Not verified live | no `grok` on the build host (nix-beam ships 2.0.15) |
 
 ### `opencode` (v2) — cdamux OS sandbox, rendered but refused (ADR-019 amendment 2026-12-08 (d))
@@ -98,7 +98,7 @@ passes. `--unguarded` / `unguarded = true` keep running it bare, as before.
 | Own branch only | as `grok`: no network git; `cdamux worker push|fetch|pr-create` through the broker |
 | Writes / secrets | the `grok` Seatbelt profile; `guard/` (config, plugin) and `home/config` extension dirs read-only; `~/.config/opencode`, `~/.local/{share,state}/opencode`, `~/.cache/opencode` unreadable |
 | `--web` | proxy any host; webfetch / websearch allowed (default: `api.anthropic.com` only) |
-| Status hooks | the plugin maps `session.created` / `session.status` busy / `session.idle` / `permission.asked` to `session-start.js` / `status.js` through the broker |
+| Status hooks | the plugin maps `session.created` / `session.status` busy / `session.idle` / `permission.asked` to `cda-hook session-start` / `status` through the broker |
 | UNVERIFIED | `--version` format, v2 log / cache paths, `permissions` order, `policies` in a config file, plugin shape and throw-rejects, standalone loopback bind, TUI `-m` |
 
 ### `antigravity` (`agy`) — cdamux OS sandbox, rendered but refused (ADR-019 amendment 2026-12-08 (e))
@@ -114,7 +114,7 @@ passes. `--unguarded` / `unguarded = true` keep running it bare.
 | Own branch only | as `grok`: no network git; `cdamux worker push|fetch|pr-create` through the broker |
 | Writes / secrets | the `grok` Seatbelt profile; `~/.gemini/config`, settings, `~/.agents`, the worktree's `.agents` / `.gemini` read-only; the user's `~/.gemini` unreadable |
 | `--web` | proxy any host; `read_url(*)` allowed, hook allows web tools (default: Gemini API + client services hosts only) |
-| Status hooks | named `cdamux` hook → broker → `session-start.js` / `status.js` (SessionStart, Pre/PostInvocation, Stop) |
+| Status hooks | named `cdamux` hook → broker → `cda-hook session-start` / `status` (SessionStart, Pre/PostInvocation, Stop) |
 | UNVERIFIED | `--version` format, `HTTPS_PROXY`, API host, hook failure behaviour, tool arg names, `.agents` / `trustedWorkspaces`, keyring, `HOME` writes, `strict` prompting |
 
 ADR-019 amendment 2026-12-07 (b). The opt-in is on the agent record and the `spawn` item
@@ -134,7 +134,7 @@ chain, and refuse a nested `.git`, a gitlink, a repo config key outside their al
 an origin with several URLs / a pushurl; the sandbox env has no SSH / GPG agent socket and
 cannot read `~/.git-credentials`, `~/.netrc`, `~/.config/git/credentials`; `--here` Codex
 workers cannot commit; the TUI shows its restricted trust screen, where Enter never saves
-trust. `status.js` answers Cursor pre-exec events with no output
+trust. `cda-hook status` answers Cursor pre-exec events with no output
 + exit 1 ("hook failed, action proceeds" in the docs) unless it denies: never `allow`.
 Why Cursor's hook guard is not a boundary: the worker can rewrite its agent record, the
 guard file or `~/.cursor/hooks.json`, and the guard is no allowlist. Why the others have

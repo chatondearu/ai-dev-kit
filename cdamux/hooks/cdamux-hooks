@@ -15,16 +15,16 @@
 #   ${GEMINI_HOME:-~/.gemini}/config/hooks.json (named hook objects, not Cursor's
 #   flat .hooks.sessionStart). CLI does not load antigravity-cli/settings.json.
 #
-# Packaged (a `node` sits next to this script, see cdamux/nix/package.nix): commands
-# are literal store paths, node included; the Nix activation rewires them at every
-# rebuild. ${XDG_DATA_HOME:-~/.local/share}/cdamux/hooks still links to this dir, only
-# for the sandbox broker's `node` fallback (cdamux-core worker.rs node_bin); settings
-# never reference it. Checkout: `sh <kit>/hooks/with-node.sh "<this dir>/x.js"` (Grok's
-# PATH has no node).
+# Packaged (a `node` sits next to this script, see cdamux/nix/package.nix): wire
+# points ${XDG_DATA_HOME:-~/.local/share}/cdamux/hooks at this dir. Claude settings get
+# literal store paths (node included; the Nix activation rewires them at every
+# rebuild); the other tools get that stable path (+ its `node`), so a rebuild does not
+# churn them. Checkout: `sh <kit>/hooks/with-node.sh "<this dir>/x.js"` (Grok's PATH
+# has no node).
 #
 # Before wiring, every entry whose command contains /cdamux/hooks/ is stripped (old
-# checkout, store path or the former stable link: one source at a time). kiss and
-# foreign entries are kept.
+# checkout, store path or stable path: one source at a time). kiss and foreign entries
+# are kept.
 # Needs jq; fail-open (a bad JSON file is warned about and left unchanged).
 set -euo pipefail
 
@@ -63,11 +63,13 @@ link() { # $1=src  $2=target: replace a symlink, back up anything else
   log "link $target -> $src"
 }
 
-# Paths written into the settings: this dir, with its `node` when packaged.
-DIR="$HERE"
-if [ -e "$HERE/node" ]; then NODE="\"$DIR/node\""
-else NODE="sh \"$(cd "$HERE/../.." && pwd)/hooks/with-node.sh\""; fi
+# Paths written into the settings. Packaged: Claude gets literal store paths (the Nix
+# module owns them); the other tools keep the stable link so a rebuild does not churn
+# them (Codex asks to trust every changed hook). Checkout: this dir + with-node.sh.
+if [ -e "$HERE/node" ]; then DIR="$STABLE"; NODE="\"$DIR/node\""; CDIR="$HERE"; CNODE="\"$HERE/node\""
+else DIR="$HERE"; NODE="sh \"$(cd "$HERE/../.." && pwd)/hooks/with-node.sh\""; CDIR="$DIR"; CNODE="$NODE"; fi
 cmd() { printf '%s "%s/%s"' "$NODE" "$DIR" "$1"; }
+ccmd() { printf '%s "%s/%s"' "$CNODE" "$CDIR" "$1"; }
 
 wire_claude() {
   local f="$CLAUDE_HOME/settings.json"
@@ -84,9 +86,9 @@ wire_claude() {
     | .hooks.Notification = (strip("Notification") + [{hooks:[{type:"command", command:$st, timeout:5}]}])
     | .hooks.PermissionRequest = (strip("PermissionRequest") + [{hooks:[{type:"command", command:$st, timeout:5}]}])
     | .hooks.PreToolUse = (strip("PreToolUse") + [{hooks:[{type:"command", command:$pt, timeout:5}]}])
-  ' --arg m "$MATCH" --arg cmd "$(cmd claude-subagent.js)" --arg ss "$(cmd session-start.js)" \
-    --arg st "$(cmd status.js)" \
-    --arg pt "[ -z \"\$CDAMUX_AGENT_ID\" ] || $(cmd status.js)" || return 0
+  ' --arg m "$MATCH" --arg cmd "$(ccmd claude-subagent.js)" --arg ss "$(ccmd session-start.js)" \
+    --arg st "$(ccmd status.js)" \
+    --arg pt "[ -z \"\$CDAMUX_AGENT_ID\" ] || $(ccmd status.js)" || return 0
   # PreToolUse feeds the stuck detector's tool log; the shell test keeps node out of
   # every tool call of sessions cdamux did not spawn.
   log "hook $f (cdamux: subagent + SessionStart + status + SessionEnd + PreToolUse)"
@@ -212,7 +214,7 @@ case "$ACTION" in wire|unwire) ;; *) log "usage: cdamux-hooks wire|unwire [claud
 command -v jq >/dev/null 2>&1 || { log "skip cdamux hooks: jq not found"; exit 0; }
 
 if [ "$ACTION" = wire ]; then
-  [ ! -e "$HERE/node" ] || link "$HERE" "$STABLE"
+  [ "$DIR" = "$HERE" ] || link "$HERE" "$STABLE"
   if target_on claude; then wire_claude; fi
   if target_on cursor; then wire_cursor; fi
   if target_on opencode; then link "$DIR/opencode-subagent.js" "$OC_PLUGIN"; fi

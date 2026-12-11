@@ -35,11 +35,13 @@ only one source is wired at a time; kiss and foreign entries are kept.
 Nix (opt-in): `cda.aitools.cdamux.hooks.enable = true` (see `aitools/README.md`).
 The cdamux package ships the hooks in `share/cdamux/hooks` with a `node` link and
 `bin/cdamux-hooks`; a launchd / systemd user oneshot runs `cdamux-hooks wire` at
-each rebuild that changes cdamux (darwin) and at login. Settings reference only
+each rebuild that changes cdamux (darwin) and at login. Claude Code settings get
+literal store paths, `"<store>/node" "<store>/x.js"` (the module owns them;
+`install.sh` skips them unless `--force`). The other tools reference
 `${XDG_DATA_HOME:-~/.local/share}/cdamux/hooks` (a link to the current store dir,
-refreshed on every wire), as `"<that dir>/node" "<that dir>/x.js"`: no host `node`
-needed and no settings churn per rebuild. Running agents keep the old hooks until
-restarted (`cdamux restart --all`).
+refreshed on every wire), so they see no churn per rebuild (Codex asks to trust a
+changed hook). No host `node` needed either way. Running agents keep the old hooks
+until restarted (`cdamux restart --all`).
 
 ## Agent status (ADR-011 §3)
 

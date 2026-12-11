@@ -7,7 +7,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" CLAUDE_CONFIG_DIR="$tmp/claude" CURSOR_HOME="$tmp/cursor" \
-  XDG_CONFIG_HOME="$tmp/xdg" XDG_DATA_HOME="$tmp/data" CDA_AITOOLS_HOME="$tmp/xdg/cda-aitools"
+  XDG_CONFIG_HOME="$tmp/xdg" XDG_DATA_HOME="$tmp/data" CDA_AITOOLS_HOME="$tmp/xdg/cda-aitools" \
+  CODEX_HOME="$tmp/codex" GROK_HOME="$tmp/grok" GEMINI_HOME="$tmp/gemini" AGENTS_HOME="$tmp/agents"
 mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR" "$CURSOR_HOME"
 S="$CLAUDE_CONFIG_DIR/settings.json"
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -70,5 +71,14 @@ bash "$ROOT/install.sh" --claude --no-cursor --no-opencode --cdamux-hooks --forc
   || { cat "$tmp/out" >&2; fail "install.sh --force"; }
 [ "$(n /nix/store/)" = 0 ] || fail "install.sh --force left store hooks"
 [ "$(n "$ROOT/skills/quality/cda-kiss/hooks/")" = 3 ] || fail "install.sh --force did not wire checkout kiss hooks"
+
+# only the cdamux set from the store: install.sh skips it and still wires the kiss set
+bash "$CPKG/cdamux-hooks" wire claude >/dev/null
+jq '.hooks.SessionStart |= map(select(any(.hooks[]?; (.command? // "") | contains("cda-kiss/hooks")) | not))' "$S" > "$tmp/s" && mv "$tmp/s" "$S"
+bash "$ROOT/install.sh" --claude --no-cursor --no-opencode --cdamux-hooks >"$tmp/out" 2>&1 \
+  || { cat "$tmp/out" >&2; fail "install.sh (cdamux from store)"; }
+[ "$(n "$CPKG/")" = 9 ] || fail "install.sh rewired store-managed cdamux hooks"
+[ "$(n "$ROOT/skills/quality/cda-kiss/hooks/")" = 3 ] || fail "install.sh skipped kiss hooks not managed by Nix"
+[ ! -e "$CODEX_HOME" ] && [ ! -e "$GROK_HOME" ] || fail "test wrote outside its Claude config"
 
 echo "ok: store-path hook wiring"

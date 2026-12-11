@@ -34,8 +34,8 @@
 # ~/.gemini/config/hooks.json (SessionStart + PreInvocation injectSteps).
 # Grok Build: ~/.grok/hooks/cda-kiss.json (matcher groups). Commands go through
 # hooks/with-node.sh. Cursor's flat hooks.json entries are not run by Grok.
-# When the Claude settings already run kit hooks from the Nix store (cda.aitools
-# kissHooks / cdamux.hooks), Claude hooks are skipped with a warning unless --force.
+# When the Claude settings already run kiss or cdamux hooks from the Nix store
+# (cda.aitools kissHooks / cdamux.hooks), that set is skipped with a warning unless --force.
 # --cdamux-hooks (opt-in) also wires the cdamux adapters (sub-agent ledger +
 # session id capture + agent status, cdamux/docs/subagents.md) into each enabled
 # tool: Claude, Cursor, opencode, Codex, Antigravity, Grok. --uninstall removes them.
@@ -167,13 +167,15 @@ wire_claude_hooks() {
   CLAUDE_CONFIG_DIR="$CLAUDE_HOME" bash "$KISS_HOOKS_DIR/kiss-hooks" wire
 }
 
-# True when the Claude kit hooks run from the Nix store (cda.aitools kissHooks /
-# cdamux.hooks): rewiring them from this checkout would undo the module.
+# True when the Claude hooks of one set ($1 = cda-kiss/hooks or /cdamux/hooks/) run
+# from the Nix store (cda.aitools kissHooks / cdamux.hooks): rewiring them from this
+# checkout would undo the module.
 claude_hooks_from_store() {
+  [ "$FORCE" = 0 ] || return 1
   command -v jq >/dev/null 2>&1 || return 1
-  jq -e '[.. | .command? // empty | strings
-    | select(contains("/nix/store/") and (contains("cda-kiss/hooks") or contains("/cdamux/hooks/")))]
-    | length > 0' "$CLAUDE_HOME/settings.json" >/dev/null 2>&1
+  jq -e --arg m "$1" '[.. | .command? // empty | strings | select(contains("/nix/store/") and contains($m))]
+    | length > 0' "$CLAUDE_HOME/settings.json" >/dev/null 2>&1 || return 1
+  log "warn: Claude $1 hooks come from the Nix store (cda.aitools) — skipped; --force rewires them to this checkout"
 }
 
 wire_cursor_hooks() {
@@ -390,18 +392,12 @@ main() {
     fi
   fi
 
-  # Claude hooks owned by the Nix module: leave them, unless --force.
-  local claude_nix=0
-  if [ "$HOOKS" = 1 ] && [ "$UNINSTALL" = 0 ] && [ "$FORCE" = 0 ] && is_enabled claude && claude_hooks_from_store; then
-    claude_nix=1
-    log "warn: Claude hooks in $CLAUDE_HOME/settings.json come from the Nix store (cda.aitools) — skipped; --force rewires them to this checkout"
-  fi
-
   # kiss code-attitude hooks → enabled tools (SessionStart inject + mode toggle)
   if [ "$HOOKS" = 1 ]; then
-    if is_enabled claude && [ "$claude_nix" = 0 ]; then
+    if is_enabled claude; then
       log "# kiss hooks → claude"
-      if [ "$UNINSTALL" = 1 ]; then unwire_hooks "$CLAUDE_HOME/settings.json" "cda-kiss/hooks"; else wire_claude_hooks; fi
+      if [ "$UNINSTALL" = 1 ]; then unwire_hooks "$CLAUDE_HOME/settings.json" "cda-kiss/hooks"
+      elif ! claude_hooks_from_store "cda-kiss/hooks"; then wire_claude_hooks; fi
     fi
     if is_enabled cursor; then
       log "# kiss hooks → cursor"
@@ -433,9 +429,12 @@ main() {
       if [ "$tool" = codex ]; then [ -d "${CODEX_HOME:-$HOME/.codex}" ] || continue
       elif [ "$tool" = grok ]; then [ -d "${GROK_HOME:-$HOME/.grok}" ] || continue
       else is_enabled "$tool" || continue; fi
-      if [ "$tool" = claude ] && [ "$claude_nix" = 1 ]; then continue; fi
       if [ "$UNINSTALL" = 1 ]; then cdamux_hooks unwire "$tool"
-      elif [ "$CDAMUX_HOOKS" = 1 ]; then log "# cdamux hooks → $tool"; cdamux_hooks wire "$tool"; fi
+      elif [ "$CDAMUX_HOOKS" = 1 ]; then
+        log "# cdamux hooks → $tool"
+        if [ "$tool" = claude ] && claude_hooks_from_store "/cdamux/hooks/"; then continue; fi
+        cdamux_hooks wire "$tool"
+      fi
     done
   fi
 

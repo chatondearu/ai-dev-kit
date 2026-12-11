@@ -136,11 +136,12 @@ made autonomy opt-in. The hierarchy has to respect all three.
   strips every `/cdamux/hooks/` entry before wiring (one source at a time) and
   settings reference only the stable `~/.local/share/cdamux/hooks` link.
 - **2026-12-11** ([[../board/kit-single-source|kit-single-source]], PRD worker flow
-  round 2 assumption A5): the packaged `cdamux-hooks` writes literal store paths
-  instead of the stable link (the activation rewires at every rebuild). The same
-  oneshot runs `kiss-hooks wire` when `cda.aitools.kissHooks.enable`; both merge and
-  keep foreign entries. `install.sh` skips Claude hooks that run from the store unless
-  `--force`.
+  round 2 assumption A5): the packaged `cdamux-hooks` writes literal store paths into
+  Claude Code settings instead of the stable link (the activation rewires at every
+  rebuild); other tools keep the stable link (Codex re-asks trust on a changed hook).
+  The same oneshot runs `kiss-hooks wire` when `cda.aitools.kissHooks.enable`; both
+  merge and keep foreign entries. `install.sh` skips each Claude set (kiss, cdamux)
+  that runs from the store unless `--force`.
 
 ## References
 

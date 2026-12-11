@@ -21,6 +21,11 @@ reading.
   `gh pr create` to always pass `--head <own>`.
 - **Method A**: a systematic audit of every recorded denial, not one fix per report.
 
+## Decision (maintainer, 2026-12-11)
+
+- One `gh api` read is in scope: `gh api repos/<this repo>/compare/<base>...<head>`, GET
+  only, with no flag. Every other `gh api` form stays a non-goal.
+
 ## Goals
 
 - [ ] A worker lists, searches and shows repo and GitHub state with no denial.
@@ -30,7 +35,8 @@ reading.
 ## Non-goals
 
 - Other writer commands (see "Out of scope" in the audit).
-- `gh api`, `gh issue create|comment`, `git cherry-pick`, `git worktree add|remove`.
+- `gh api` in every form except the compare read above (R8).
+- `gh issue create|comment`, `git cherry-pick`, `git worktree add|remove`.
 - Making the guard parse shell (ADR-019 amendment 2026-11-24 stands).
 - Porting the guard to Rust (card 534, PR #542).
 
@@ -52,6 +58,7 @@ other projects are replaced by placeholders.
 | R5 | `grep -nE "<regex naming push>" <guard file>` (two denials) | guard: text names a push | same as R4 |
 | R6 | `grep -ohiE ".{0,140}(…).{0,160}" <journal files>` | don't-ask mode, cause not verified | reproduce, then add the rule |
 | R7 | `git -C <path> worktree list --porcelain` | guard: git global option | plain `git worktree list [--porcelain]`; `-C` stays refused |
+| R8 | `gh api repos/<this repo>/compare/<base>...<head>` | no allow rule | new read form: own repo, no flag |
 
 ### Already fixed (keep a regression test)
 
@@ -99,6 +106,8 @@ The guard already accepts these reads, but no allow rule names them: `git status
       each with a closed flag list.
 - [ ] A literal line made only of pure readers is allowed even when its text names a push.
 - [ ] Allow rules for every row above marked "allow" and for the template gaps.
+- [ ] `gh api` compare read (R8): any flag, other endpoint or other repo is refused;
+      `Bash(gh api *)` is never an allow rule.
 - [ ] `gh pr edit <n> --body-file <file>`: one number, one body file of the worktree.
 - [ ] Both worker prompts: `gh pr create --head <own branch>`, and the numbered edit form.
 

@@ -274,6 +274,16 @@ orch_cda_hook() {
   return 1
 }
 
+# `rm *` and the by-path foam-board.sh rules are safe only if the guard narrows them, and
+# cda-hook may be older than the template (kit updated, binary not rebuilt): true when
+# cda-hook $1 refuses `rm -rf x` (same probe as cdamux `fit_to_guard`).
+orch_guard_narrows_rm() {
+  local rc=0
+  "$1" push-guard '' '' '' '' <<<'{"tool_name":"Bash","tool_input":{"command":"rm -rf x"}}' \
+    >/dev/null 2>&1 || rc=$?
+  [ "$rc" = 2 ]
+}
+
 # Render the worker permission template (ADR-019) for worktree $1 (role $2) with the
 # `cda-hook push-guard` hook: push only to its own branch (ORCH_PUSH_BRANCH, e.g. a pr-fix
 # head ref, else the checked-out branch), never to the default one. Prints the settings file
@@ -302,6 +312,11 @@ orch_agent_settings() {
   orch_render_settings "$branch" "$default" "$(cd "$wt" && pwd -P)" "$kit" "$hook" \
     "${claude:+$claude/skills}" "$cdamux_home" \
     <"$ORCH_SETTINGS_TEMPLATE" >"$out" || return 1
+  if ! orch_guard_narrows_rm "$hook"; then
+    printf 'orch: WARNING %s does not refuse rm -rf (older than the kit?): worker gets no rm or foam-board.sh path rules (rebuild: nix build .#cda-hook)\n' "$hook" >&2
+    jq '.permissions.allow |= map(select(. != "Bash(rm *)" and (contains("/foam-board.sh ") | not)))' \
+      "$out" >"$out.tmp" && mv "$out.tmp" "$out" || return 1
+  fi
   # The reviewer writes its verdict in a mktemp dir outside the worktree (orch.sh review
   # gate): allow that one file by glob, so the settings never name the random dir.
   if [ "${2:-}" = reviewer ]; then

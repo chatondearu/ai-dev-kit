@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -441,6 +441,42 @@ fn find_cda_hook(env: Option<std::ffi::OsString>, exe: Option<PathBuf>, path: Op
     sibling.into_iter().chain(on_path).find(usable)
 }
 
+/// Whether `cda_hook` refuses `rm -rf x`, as a guard that narrows `rm` does.
+fn guard_narrows_rm(cda_hook: &str) -> bool {
+    let probe = || -> io::Result<Option<i32>> {
+        let mut child = Command::new(cda_hook)
+            .args(["push-guard", "", "", "", ""])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        // A broken pipe only means the guard did not read the payload: its exit code decides.
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = io::Write::write_all(&mut stdin, br#"{"tool_name":"Bash","tool_input":{"command":"rm -rf x"}}"#);
+        }
+        Ok(child.wait()?.code())
+    };
+    matches!(probe(), Ok(Some(2)))
+}
+
+/// `rm *` and the by-path `foam-board.sh` rules are safe only if the guard narrows them, and
+/// `cda_hook` may be older than the embedded template: they are dropped from the rendered
+/// `settings` unless it refuses `rm -rf x` (same probe as orch.sh `orch_guard_narrows_rm`).
+fn fit_to_guard(settings: String, cda_hook: &str) -> Option<String> {
+    if guard_narrows_rm(cda_hook) {
+        return Some(settings);
+    }
+    eprintln!(
+        "cdamux: WARNING {cda_hook} does not refuse rm -rf (older than cdamux?): worker gets no rm or \
+         foam-board.sh path rules (rebuild: nix build .#cda-hook)"
+    );
+    let mut v: Value = serde_json::from_str(&settings).ok()?;
+    v["permissions"]["allow"]
+        .as_array_mut()?
+        .retain(|r| r.as_str().is_none_or(|r| r != "Bash(rm *)" && !r.contains("/foam-board.sh ")));
+    serde_json::to_string_pretty(&v).ok()
+}
+
 /// Why a worker's permission settings could not be rendered, naming a missing `cda-hook`.
 pub(crate) fn permission_settings_error() -> String {
     let mut msg = String::from("cannot write worker permission settings");
@@ -539,6 +575,7 @@ pub(crate) fn with_worker_permissions_as(
         planner,
     };
     let json = worker_settings_json_with(&branch, &default, &wt.to_string_lossy(), &kit, &cda_hook, web, &extra)?;
+    let json = fit_to_guard(json, &cda_hook)?;
     // An unreadable config or an invalid entry renders nothing (fail closed).
     let prefixes = crate::worker_optin::project_allow(&crate::load_config().ok()?.worker, &wt).ok()?;
     let json = crate::worker_optin::customize_settings(json, &prefixes, unguarded)?;
@@ -755,7 +792,7 @@ fn with_codex_boundary(
     let cda_hook = cda_hook_bin()?.to_string_lossy().into_owned();
     let wt_s = wt.to_string_lossy().into_owned();
     // The allowlist the guard reads: the Claude worker settings of this worktree.
-    let allow = worker_settings_json(&branch, &default, &wt_s, &kit, &cda_hook, false)?;
+    let allow = fit_to_guard(worker_settings_json(&branch, &default, &wt_s, &kit, &cda_hook, false)?, &cda_hook)?;
     let allow_file = dir.join(format!("{host}.json"));
     crate::state::write_atomic(&allow_file, allow.as_bytes()).ok()?;
     let (branch, default) = guard_refs(&branch, &default);
@@ -929,7 +966,8 @@ fn sandbox_base(host: &str, worktree: &Path, web: bool) -> Option<SandboxBase> {
     let kit = kit_root().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     let cda_hook = cda_hook_bin()?;
     let wt_s = wt.to_string_lossy().into_owned();
-    let allow_json = worker_settings_json(&branch, &default, &wt_s, &kit, &cda_hook.to_string_lossy(), false)?;
+    let hook_s = cda_hook.to_string_lossy();
+    let allow_json = fit_to_guard(worker_settings_json(&branch, &default, &wt_s, &kit, &hook_s, false)?, &hook_s)?;
     let allow_file = guard_dir.join("allowlist.json");
     crate::state::write_atomic(&allow_file, allow_json.as_bytes()).ok()?;
     let record = crate::worker_git::worker_git_record(host, &wt);
@@ -1974,6 +2012,34 @@ mod tests {
         let cmd = v["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap();
         assert!(cmd.starts_with(&format!("'{}' push-guard ", hook.display())) && !cmd.contains("node"), "{cmd}");
         assert!(!home.path().join("settings/worker-push-guard.mjs").exists(), "no script copy");
+    }
+
+    #[test]
+    fn a_guard_that_allows_rm_gets_no_rm_rule() {
+        let _g = crate::paths::env_lock();
+        let (home, wt, bin) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::env::set_var("CDAMUX_HOME", home.path());
+        let allow = |host: &str| {
+            with_worker_permissions("claude", "claude", host, wt.path(), false, false, None).unwrap();
+            let file = home.path().join(format!("settings/{host}.json"));
+            let v: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+            v["permissions"]["allow"].as_array().unwrap().clone()
+        };
+        let narrowed = |r: &Value| r.as_str().is_some_and(|r| r == "Bash(rm *)" || r.contains("/foam-board.sh "));
+        use_test_cda_hook();
+        let current = allow("c-new");
+        // A cda-hook older than the template lets everything through.
+        let old = bin.path().join("cda-hook");
+        std::fs::write(&old, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&old, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        std::env::set_var("CDA_HOOK", &old);
+        let stale = allow("c-old");
+        use_test_cda_hook();
+        std::env::remove_var("CDAMUX_HOME");
+        assert!(current.contains(&json!("Bash(rm *)")), "the guard refuses rm -rf: rule kept");
+        assert!(!stale.iter().any(narrowed), "{stale:?}");
+        let kept: Vec<Value> = current.into_iter().filter(|r| !narrowed(r)).collect();
+        assert_eq!(stale, kept, "the other rules stay");
     }
 
     #[test]

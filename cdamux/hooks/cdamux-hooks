@@ -73,13 +73,17 @@ if [ "$PACKAGED" = 1 ]; then DIR="$STABLE"; CDIR="$HERE"; else DIR="$HERE"; CDIR
 cmd() { printf '"%s/cda-hook" %s' "$DIR" "$*"; }
 ccmd() { printf '"%s/cda-hook" %s' "$CDIR" "$*"; }
 
-# Checkout: the binary the `cda-hook` link in this dir points at, or nothing.
+# Checkout: the binary the `cda-hook` link in this dir points at, or nothing. A cda-hook
+# older than the session hooks (#534 only) exits 2 on `status` and would block every
+# Claude prompt: skip it.
 find_cda_hook() {
   local c
   for c in "${CDA_HOOK:-}" "$(command -v cda-hook 2>/dev/null || true)" \
     "$HERE/../target/release/cda-hook" "$HERE/../target/debug/cda-hook"; do
     case "$c" in /*) ;; *) continue;; esac
-    [ -x "$c" ] && [ "$c" != "$HERE/cda-hook" ] && { printf '%s\n' "$c"; return; }
+    [ -x "$c" ] && [ "$c" != "$HERE/cda-hook" ] || continue
+    if CDAMUX_AGENT_ID= "$c" status </dev/null >/dev/null 2>&1; then printf '%s\n' "$c"; return; fi
+    log "skip $c: no cda-hook status (older build)" >&2
   done
   return 0
 }

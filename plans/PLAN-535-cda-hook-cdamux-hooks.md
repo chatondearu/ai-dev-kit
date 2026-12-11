@@ -1,6 +1,6 @@
 # PLAN-535 — refactor(cdamux): port cdamux session hooks to cda-hook
 
-- **Status**: ready
+- **Status**: in-review
 - **PRD**: [[../prd/PRD-533-node-free-kit-hooks|PRD-533]]
 - **GitHub**: [#535](https://github.com/chatondearu/ai-dev-kit/issues/535) (epic #533)
 - **Date**: 2026-12-10
@@ -50,12 +50,13 @@ its file format byte-identical so existing ledgers keep loading.
 
 ## Tasks
 
-- [ ] `session-start`, `subagent claude|cursor` ports + tests
-- [ ] `status` port incl. Cursor guard + tests
-- [ ] `ledger` port + compatibility test on an existing ledger file
-- [ ] opencode thin plugin
-- [ ] `cdamux-hooks wire` + `test-wire.sh`; broker
-- [ ] Package without node; delete JS hooks; docs
+- [x] `session-start`, `subagent claude|cursor` ports + tests
+- [x] `status` port incl. Cursor guard + tests (guard judged in-process, 4 s timeout → deny)
+- [x] `ledger` port (hand-ordered ledger / hook-log lines; `digest_line` checked against
+  `hooks/digest-line.cases.json`; the `test.sh` ledger cases kept)
+- [x] opencode thin plugin
+- [x] `cdamux-hooks wire` + `test-wire.sh` (checkout mode skips an older `cda-hook`); broker
+- [x] Package without node; delete JS hooks; docs
 
 ## Risks & mitigations
 
@@ -67,11 +68,15 @@ its file format byte-identical so existing ledgers keep loading.
 
 ## Test plan
 
-- [ ] Every `test.sh` / `test-wire.sh` case green against `cda-hook`
-- [ ] Wired configs contain no `node` / `.js` (opencode plugin file excepted)
-- [ ] Claude session-start + status fire with node absent (throwaway tmux)
-- [ ] `nix path-info -r .#cdamux` has no nodejs
+- [x] Every `test.sh` / `test-wire.sh` case green against `cda-hook` (a node stub fails
+  the run if called)
+- [x] Wired configs contain no `node` / `.js` (opencode plugin file excepted)
+- [x] Claude session-start + status fire with node absent (throwaway tmux:
+  `delivery_tmux.rs`)
+- [ ] `nix path-info -r .#cdamux` has no nodejs — closure query refused by the worker
+  guard; `nix build .#cdamux` passes and `package.nix` has no `nodejs` input (maintainer
+  to confirm)
 
 ## Verification
 
-- [ ] `cargo test --workspace` (cdamux), `bash scripts/verify.sh`, `nix build .#cdamux`
+- [x] `cargo test --workspace` (cdamux), `bash scripts/verify.sh`, `nix build .#cdamux`

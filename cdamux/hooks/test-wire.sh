@@ -108,6 +108,11 @@ rm "$CK/cda-hook"; cp "$S" "$tmp/s2"
 out="$(env -u CDA_HOOK PATH="$tmp/nohook" "$BASH" "$CK/cdamux-hooks" wire claude)" || fail "wire without cda-hook must exit 0"
 case "$out" in *"cda-hook not found"*) ;; *) fail "wire without cda-hook must say so, got: $out";; esac
 cmp -s "$S" "$tmp/s2" || fail "wire without cda-hook changed the settings"
+# an older cda-hook on PATH (no `status`, exits 2) is skipped, never linked
+printf '#!/bin/sh\nexit 2\n' > "$tmp/nohook/cda-hook"; chmod +x "$tmp/nohook/cda-hook"
+out="$(env -u CDA_HOOK PATH="$tmp/nohook" "$BASH" "$CK/cdamux-hooks" wire claude 2>&1)" || fail "wire with an old cda-hook must exit 0"
+case "$out" in *"older build"*"cda-hook not found"*) ;; *) fail "wire must skip an old cda-hook, got: $out";; esac
+[ ! -e "$CK/cda-hook" ] || fail "wire linked an old cda-hook"
 
 ! bash "$PKG/cdamux-hooks" bogus >/dev/null 2>&1 || fail "unknown action accepted"
 

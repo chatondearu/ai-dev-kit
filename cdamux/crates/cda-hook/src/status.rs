@@ -323,7 +323,23 @@ fn guard_shell(rec: &Value, cmd: &Value, cwd: &Value) -> Option<String> {
     };
     let args: Vec<String> = argv[2..].iter().map(js::string).collect();
     let cwd = if js::truthy(cwd) { js::string(cwd) } else { js::current_dir() };
-    push_guard::verdict(&args, cmd, &cwd)
+    let cmd = cmd.to_string();
+    within(GUARD_TIMEOUT, move || push_guard::verdict(&args, &cmd, &cwd))
+        .unwrap_or_else(|| Some("worker guard failed to run".into()))
+}
+
+/// The JS spawned the guard with a 4 s timeout (Cursor kills the hook at 5 s, which lets
+/// the action through): a slower or panicking guard denies.
+const GUARD_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(4000);
+
+/// `f()` on a thread, `None` when it panics or outlives `limit` (the thread is left behind;
+/// the process exits right after).
+fn within<T: Send + 'static>(limit: std::time::Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    rx.recv_timeout(limit).ok()
 }
 
 pub fn run() -> u8 {
@@ -349,5 +365,18 @@ pub fn run() -> u8 {
         1
     } else {
         0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::within;
+    use std::time::Duration;
+
+    #[test]
+    fn within_gives_none_on_timeout_or_panic() {
+        assert_eq!(within(Duration::from_secs(5), || 7), Some(7));
+        assert_eq!(within(Duration::from_millis(20), || std::thread::sleep(Duration::from_secs(2))), None);
+        assert_eq!(within(Duration::from_secs(5), || -> u8 { panic!("guard bug") }), None);
     }
 }

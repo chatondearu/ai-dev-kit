@@ -27,9 +27,19 @@ pub fn env(key: &str) -> String {
     std::env::var(key).unwrap_or_default()
 }
 
-/// `os.homedir()`.
+/// `os.homedir()`: `HOME`, else the passwd entry (never a relative `""`).
+#[allow(deprecated)]
 pub fn home() -> String {
-    env("HOME")
+    std::env::home_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Write one line to stdout, ignoring a closed pipe (node never threw there; `println!`
+/// would panic).
+pub fn print_line(s: &str) {
+    use std::io::Write;
+    let mut out = std::io::stdout();
+    let _ = out.write_all(format!("{s}\n").as_bytes());
+    let _ = out.flush();
 }
 
 pub fn now() -> u64 {

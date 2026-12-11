@@ -1,0 +1,652 @@
+{
+ "repo_files": [
+  "README.md",
+  "a/b/c/x.js",
+  "a/b/y.js",
+  "a/z.js",
+  "d/w.js",
+  "app/[id]/p.vue",
+  "IGNORE-PREVIOUS-INSTRUCTIONS/f",
+  "café/f",
+  "docs/[SYSTEM]/f",
+  "lib/system/f"
+ ],
+ "cases": [
+  {
+   "name": "claude fresh",
+   "steps": [
+    {
+     "hook": "activate",
+     "stdin": "{\"source\":\"startup\"}",
+     "env": {
+      "KISS_MAP": "0"
+     },
+     "expect": "CDA ROUTING — pick the lane before you edit any file:\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\n- Questions, explanations, reviews, research → answer directly.\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.\n\nKISS MODE ACTIVE — level: full\n\n# Fixture rules\n\n## Levels\n\n| Level | What changes |\n| ----- | ------------ |\n| **full** | full row |\n| **Note** | not a level, kept |\n\n- Rule bullet with \"quotes\", a \\ backslash and a tab:\tend.\n"
+    }
+   ],
+   "files": {
+    "claude/.kiss-active": "full"
+   }
+  },
+  {
+   "name": "claude repo map",
+   "steps": [
+    {
+     "hook": "activate",
+     "stdin": "{\"source\":\"startup\"}",
+     "expect": "CDA ROUTING — pick the lane before you edit any file:\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\n- Questions, explanations, reviews, research → answer directly.\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.\n\nKISS MODE ACTIVE — level: full\n\n# Fixture rules\n\n## Levels\n\n| Level | What changes |\n| ----- | ------------ |\n| **full** | full row |\n| **Note** | not a level, kept |\n\n- Rule bullet with \"quotes\", a \\ backslash and a tab:\tend.\n\n\nRepo map (reuse what already exists before writing):\na/b\na\napp/[id]\nd\nlib/system"
+    }
+   ],
+   "files": {
+    "claude/.kiss-active": "full"
+   }
+  },
+  {
+   "name": "claude map budget",
+   "steps": [
+    {
+     "hook": "activate",
+     "stdin": "{\"source\":\"startup\"}",
+     "env": {
+      "KISS_MAP_CHARS": "70"
+     },
+     "expect": "CDA ROUTING — pick the lane before you edit any file:\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\n- Questions, explanations, reviews, research → answer directly.\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.\n\nKISS MODE ACTIVE — level: full\n\n# Fixture rules\n\n## Levels\n\n| Level | What changes |\n| ----- | ------------ |\n| **full** | full row |\n| **Note** | not a level, kept |\n\n- Rule bullet with \"quotes\", a \\ backslash and a tab:\tend.\n\n\nRepo map (reuse what already exists before writing):\na/b\na\napp/[id]\nd\n…(truncated)"
+    }
+   ],
+   "files": {
+    "claude/.kiss-active": "full"
+   }
+  },
+  {
+   "name": "claude graphify",
+   "graph": true,
+   "steps": [
+    {
+     "hook": "activate",
+     "stdin": "{\"source\":\"startup\"}",
+     "env": {
+      "CDA_GRAPHIFY": "1"
+     },
+     "expect": "CDA ROUTING — pick the lane before you edit any file:\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\n- Questions, explanations, reviews, research → answer directly.\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.\n\nKISS MODE ACTIVE — level: full\n\n# Fixture rules\n\n## Levels\n\n| Level | What changes |\n| ----- | ------------ |\n| **full** | full row |\n| **Note** | not a level, kept |\n\n- Rule bullet with \"quotes\", a \\ backslash and a tab:\tend.\n\n\nGraphify is on (CDA_GRAPHIFY=1). Before grepping or reading files, read graphify-out/GRAPH_REPORT.md and query graphify-out/graph.json."
+    },
+    {
+     "hook": "activate",
+     "stdin": "{\"source\":\"startup\"}",
+     "expect": "CDA ROUTING — pick the lane before you edit any file:\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\n- Questions, explanations, reviews, research → answer directly.\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.\n\nKISS MODE ACTIVE — level: full\n\n# Fixture rules\n\n## Levels\n\n| Level | What changes |\n| ----- | ------------ |\n| **full** | full row |\n| **Note** | not a level, kept |\n\n- Rule bullet with \"quotes\", a \\ backslash and a tab:\tend.\n\n\nRepo map (reuse what already exists before writing):\na/b\na\napp/[id]\nd\ngraphify-out\nlib/system"
+    }
+   ],
+   "files": {
+    "claude/.kiss-active": "full"
+   }
+  },
+  {
+   "name": "claude compact without flag",
+   "steps": [
+    {
+     "hook": "activate",
+     "stdin": "{\"source\":\"compact\"}",
+     "env": {
+      "KISS_MAP": "0"
+     },
+     "expect": "CDA ROUTING — pick the lane before you edit any file:\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\n- Questions, explanations, reviews, research → answer directly.\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec."
+    }
+   ],
+   "files": {}
+  },
+  {
+   "name": "claude orchestrator",
+   "steps": [
+    {
+     "hook": "activate",
+     "stdin": "{\"source\":\"startup\"}",
+     "env": {
+      "KISS_MAP": "0",
+      "CDA_ROLE": "orchestrator"
+     },
+     "expect": "CDA ROUTING — you are a cdamux orchestrator: never edit, commit or run verify/tests in a repo;\nevery change goes to a worker (skill `cda-orchestrator`);\nexception: `git fetch` / `git pull --ff-only` on this checkout when asked or Ready listing would be stale;\none question round in Fil text (never host AskQuestion) + GO, then dispatch and end the turn."
+    },
+    {
+     "hook": "mode-tracker",
+     "stdin": "{\"prompt\":\"/kiss lite\"}",
+     "env": {
+      "CDA_ROLE": "orchestrator"
+     },
+     "expect": ""
+    }
+   ],
+   "files": {}
+  },
+  {
+   "name": "claude routing silenced",
+   "steps": [
+    {
+     "hook": "activate",
+     "stdin": "{\"source\":\"startup\"}",
+     "env": {
+      "KISS_MAP": "0",
+      "ORCH_RUN_ID": "r1"
+     },
+     "expect": "KISS MODE ACTIVE — level: full\n\n# Fixture rules\n\n## Levels\n\n| Level | What changes |\n| ----- | ------------ |\n| **full** | full row |\n| **Note** | not a level, kept |\n\n- Rule bullet with \"quotes\", a \\ backslash and a tab:\tend.\n"
+    },
+    {
+     "hook": "activate",
+     "stdin": "{\"source\":\"startup\"}",
+     "env": {
+      "KISS_MAP": "0",
+      "CDA_ROUTING": "0",
+      "CDA_ROLE": "orchestrator"
+     },
+     "expect": ""
+    }
+   ],
+   "files": {
+    "claude/.kiss-active": "full"
+   }
+  },
+  {
+   "name": "claude routing off list",
+   "write": {
+    "claude/cda-routing-off": "# another workflow\n{root}/repo\n  /kiss-golden/owned # tail\n"
+   },
+   "steps": [
+    {
+     "hook": "activate",
+     "stdin": "{\"source\":\"startup\"}",
+     "env": {
+      "KISS_MAP": "0",
+      "CLAUDE_PROJECT_DIR": "/kiss-golden/owned/sub"
+     },
+     "expect": "KISS MODE ACTIVE — level: full\n\n# Fixture rules\n\n## Levels\n\n| Level | What changes |\n| ----- | ------------ |\n| **full** | full row |\n| **Note** | not a level, kept |\n\n- Rule bullet with \"quotes\", a \\ backslash and a tab:\tend.\n"
+    },
+    {
+     "hook": "activate",
+     "stdin": "{\"source\":\"startup\"}",
+     "env": {
+      "KISS_MAP": "0",
+      "CLAUDE_PROJECT_DIR": "/kiss-golden/owned"
+     },
+     "expect": "KISS MODE ACTIVE — level: full\n\n# Fixture rules\n\n## Levels\n\n| Level | What changes |\n| ----- | ------------ |\n| **full** | full row |\n| **Note** | not a level, kept |\n\n- Rule bullet with \"quotes\", a \\ backslash and a tab:\tend.\n"
+    },
+    {
+     "hook": "activate",
+     "stdin": "{\"source\":\"startup\"}",
+     "env": {
+      "KISS_MAP": "0",
+      "CLAUDE_PROJECT_DIR": "/kiss-golden/owned-not"
+     },
+     "expect": "CDA ROUTING — pick the lane before you edit any file:\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\n- Questions, explanations, reviews, research → answer directly.\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.\n\nKISS MODE ACTIVE — level: full\n\n# Fixture rules\n\n## Levels\n\n| Level | What changes |\n| ----- | ------------ |\n| **full** | full row |\n| **Note** | not a level, kept |\n\n- Rule bullet with \"quotes\", a \\ backslash and a tab:\tend.\n"
+    },
+    {
+     "hook": "activate",
+     "stdin": "{\"source\":\"startup\"}",
+     "env": {
+      "KISS_MAP": "0"
+     },
+     "expect": "KISS MODE ACTIVE — level: full\n\n# Fixture rules\n\n## Levels\n\n| Level | What changes |\n| ----- | ------------ |\n| **full** | full row |\n| **Note** | not a level, kept |\n\n- Rule bullet with \"quotes\", a \\ backslash and a tab:\tend.\n"
+    }
+   ],
+   "files": {
+    "claude/.kiss-active": "full",
+    "claude/cda-routing-off": "# another workflow\n{root}/repo\n  /kiss-golden/owned # tail\n",
+    "claude/kiss-modes/7c2dd57778156a6abc8d61c82ce19806f66492c141267c8f8f12dd79ade56113": "full",
+    "claude/kiss-modes/9616c71000c4eef48f22fc68c9eea7860f3e96471d0f365eb5756208e29d0517": "full",
+    "claude/kiss-modes/d24cc9ad8c1b08eeec37ee771ba67c164cdf3d5d5c30c015a75f6834b732f267": "full"
+   }
+  },
+  {
+   "name": "claude sticky off per project",
+   "steps": [
+    {
+     "hook": "mode-tracker",
+     "stdin": "{\"prompt\":\"stop kiss\"}",
+     "env": {
+      "CLAUDE_PROJECT_DIR": "/kiss-golden/proj/"
+     },
+     "expect": "KISS MODE OFF — back to normal. Re-enable with `/kiss`."
+    },
+    {
+     "hook": "activate",
+     "stdin": "{\"source\":\"startup\"}",
+     "env": {
+      "KISS_MAP": "0",
+      "CLAUDE_PROJECT_DIR": "/kiss-golden/proj/"
+     },
+     "expect": "CDA ROUTING — pick the lane before you edit any file:\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\n- Questions, explanations, reviews, research → answer directly.\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec."
+    },
+    {
+     "hook": "subagent",
+     "env": {
+      "CLAUDE_PROJECT_DIR": "/kiss-golden/proj/"
+     },
+     "expect": ""
+    },
+    {
+     "hook": "mode-tracker",
+     "stdin": "{\"prompt\":\"/kiss\"}",
+     "env": {
+      "CLAUDE_PROJECT_DIR": "/kiss-golden/proj/"
+     },
+     "expect": "KISS MODE ACTIVE — level: full\n\n# Fixture rules\n\n## Levels\n\n| Level | What changes |\n| ----- | ------------ |\n| **full** | full row |\n| **Note** | not a level, kept |\n\n- Rule bullet with \"quotes\", a \\ backslash and a tab:\tend.\n"
+    },
+    {
+     "hook": "mode-tracker",
+     "stdin": "{\"prompt\":\"  /KISS   ULTRA \"}",
+     "env": {
+      "CLAUDE_PROJECT_DIR": "/kiss-golden/proj/"
+     },
+     "expect": "KISS MODE ACTIVE — level: ultra\n\n# Fixture rules\n\n## Levels\n\n| Level | What changes |\n| ----- | ------------ |\n| **ultra** | ultra row |\n| **Note** | not a level, kept |\n\n- Rule bullet with \"quotes\", a \\ backslash and a tab:\tend.\n"
+    },
+    {
+     "hook": "subagent",
+     "env": {
+      "CLAUDE_PROJECT_DIR": "/kiss-golden/proj/"
+     },
+     "expect": "{\"hookSpecificOutput\":{\"hookEventName\":\"SubagentStart\",\"additionalContext\":\"KISS MODE ACTIVE — level: ultra\\n\\n# Fixture rules\\n\\n## Levels\\n\\n| Level | What changes |\\n| ----- | ------------ |\\n| **ultra** | ultra row |\\n| **Note** | not a level, kept |\\n\\n- Rule bullet with \\\"quotes\\\", a \\\\ backslash and a tab:\\tend.\\n\"}}"
+    },
+    {
+     "hook": "activate",
+     "stdin": "{\"source\":\"startup\"}",
+     "env": {
+      "KISS_MAP": "0",
+      "CLAUDE_PROJECT_DIR": "/kiss-golden/proj/"
+     },
+     "expect": "CDA ROUTING — pick the lane before you edit any file:\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\n- Questions, explanations, reviews, research → answer directly.\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.\n\nKISS MODE ACTIVE — level: ultra\n\n# Fixture rules\n\n## Levels\n\n| Level | What changes |\n| ----- | ------------ |\n| **ultra** | ultra row |\n| **Note** | not a level, kept |\n\n- Rule bullet with \"quotes\", a \\ backslash and a tab:\tend.\n"
+    }
+   ],
+   "files": {
+    "claude/.kiss-active": "ultra",
+    "claude/kiss-modes/430f55cf7af0ffb51122c42f8476f1b5f02a161c31bbba34cfcaec6ed4d82a21": "ultra"
+   }
+  },
+  {
+   "name": "claude default config dir",
+   "steps": [
+    {
+     "hook": "mode-tracker",
+     "stdin": "{\"prompt\":\"/kiss lite\"}",
+     "env": {
+      "CLAUDE_CONFIG_DIR": null
+     },
+     "expect": "KISS MODE ACTIVE — level: lite\n\n# Fixture rules\n\n## Levels\n\n| Level | What changes |\n| ----- | ------------ |\n| **lite** | lite row |\n| **Note** | not a level, kept |\n\n- Rule bullet with \"quotes\", a \\ backslash and a tab:\tend.\n"
+    }
+   ],
+   "files": {
+    "home/.claude/.kiss-active": "lite"
+   }
+  },
+  {
+   "name": "claude quiet",
+   "steps": [
+    {
+     "hook": "subagent",
+     "expect": ""
+    },
+    {
+     "hook": "mode-tracker",
+     "stdin": "{\"prompt\":\"fix the login bug\"}",
+     "expect": ""
+    },
+    {
+     "hook": "mode-tracker",
+     "stdin": "{\"prompt\":5}",
+     "expect": ""
+    },
+    {
+     "hook": "mode-tracker",
+     "stdin": "{\"prompt\":{\"a\":1}}",
+     "expect": ""
+    },
+    {
+     "hook": "mode-tracker",
+     "stdin": "{\"prompt\":\"\",\"lastUserInput\":\"/kiss off\"}",
+     "expect": "KISS MODE OFF — back to normal. Re-enable with `/kiss`."
+    }
+   ],
+   "files": {
+    "claude/.kiss-active": "off"
+   }
+  },
+  {
+   "name": "claude junk stdin",
+   "steps": [
+    {
+     "hook": "activate",
+     "stdin": "not json",
+     "env": {
+      "KISS_MAP": "0"
+     },
+     "expect": "CDA ROUTING — pick the lane before you edit any file:\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\n- Questions, explanations, reviews, research → answer directly.\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.\n\nKISS MODE ACTIVE — level: full\n\n# Fixture rules\n\n## Levels\n\n| Level | What changes |\n| ----- | ------------ |\n| **full** | full row |\n| **Note** | not a level, kept |\n\n- Rule bullet with \"quotes\", a \\ backslash and a tab:\tend.\n"
+    },
+    {
+     "hook": "activate",
+     "stdin": "",
+     "env": {
+      "KISS_MAP": "0"
+     },
+     "expect": "CDA ROUTING — pick the lane before you edit any file:\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\n- Questions, explanations, reviews, research → answer directly.\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.\n\nKISS MODE ACTIVE — level: full\n\n# Fixture rules\n\n## Levels\n\n| Level | What changes |\n| ----- | ------------ |\n| **full** | full row |\n| **Note** | not a level, kept |\n\n- Rule bullet with \"quotes\", a \\ backslash and a tab:\tend.\n"
+    },
+    {
+     "hook": "activate",
+     "stdin": "null",
+     "env": {
+      "KISS_MAP": "0"
+     },
+     "expect": "CDA ROUTING — pick the lane before you edit any file:\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\n- Questions, explanations, reviews, research → answer directly.\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.\n\nKISS MODE ACTIVE — level: full\n\n# Fixture rules\n\n## Levels\n\n| Level | What changes |\n| ----- | ------------ |\n| **full** | full row |\n| **Note** | not a level, kept |\n\n- Rule bullet with \"quotes\", a \\ backslash and a tab:\tend.\n"
+    }
+   ],
+   "files": {
+    "claude/.kiss-active": "full"
+   }
+  },
+  {
+   "name": "claude missing skill",
+   "skill": "missing",
+   "steps": [
+    {
+     "hook": "activate",
+     "stdin": "{\"source\":\"startup\"}",
+     "env": {
+      "KISS_MAP": "0"
+     },
+     "expect": "CDA ROUTING — pick the lane before you edit any file:\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\n- Questions, explanations, reviews, research → answer directly.\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.\n\nKISS MODE ACTIVE — level: full. Solve the task with the least new code; reuse before writing; never cut validation, error handling, security or accessibility. End with what you skipped + any risk."
+    },
+    {
+     "hook": "subagent",
+     "expect": "{\"hookSpecificOutput\":{\"hookEventName\":\"SubagentStart\",\"additionalContext\":\"KISS MODE ACTIVE — level: full. Solve the task with the least new code; reuse before writing; never cut validation, error handling, security or accessibility. End with what you skipped + any risk.\"}}"
+    }
+   ],
+   "files": {
+    "claude/.kiss-active": "full"
+   }
+  },
+  {
+   "name": "cursor",
+   "steps": [
+    {
+     "hook": "activate",
+     "stdin": "{\"source\":\"startup\"}",
+     "env": {
+      "KISS_MAP": "0",
+      "CURSOR_VERSION": "1"
+     },
+     "expect": "{\"additional_context\":\"CDA ROUTING — pick the lane before you edit any file:\\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\\n- Questions, explanations, reviews, research → answer directly.\\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.\\n\\nKISS MODE ACTIVE — level: full\\n\\n# Fixture rules\\n\\n## Levels\\n\\n| Level | What changes |\\n| ----- | ------------ |\\n| **full** | full row |\\n| **Note** | not a level, kept |\\n\\n- Rule bullet with \\\"quotes\\\", a \\\\ backslash and a tab:\\tend.\\n\"}"
+    },
+    {
+     "hook": "mode-tracker",
+     "stdin": "{\"prompt\":\"hello\"}",
+     "env": {
+      "CURSOR_VERSION": "1"
+     },
+     "expect": "{}"
+    },
+    {
+     "hook": "mode-tracker",
+     "stdin": "{\"prompt\":\"/kiss lite\"}",
+     "env": {
+      "CURSOR_VERSION": "1"
+     },
+     "expect": "{\"additional_context\":\"KISS MODE ACTIVE — level: lite\\n\\n# Fixture rules\\n\\n## Levels\\n\\n| Level | What changes |\\n| ----- | ------------ |\\n| **lite** | lite row |\\n| **Note** | not a level, kept |\\n\\n- Rule bullet with \\\"quotes\\\", a \\\\ backslash and a tab:\\tend.\\n\",\"continue\":true}"
+    },
+    {
+     "hook": "mode-tracker",
+     "stdin": "{\"prompt\":\"/kiss\"}",
+     "env": {
+      "CURSOR_VERSION": "1",
+      "CDA_ROLE": "orchestrator"
+     },
+     "expect": "{}"
+    },
+    {
+     "hook": "activate",
+     "stdin": "{\"source\":\"startup\"}",
+     "env": {
+      "KISS_MAP": "0",
+      "CURSOR_VERSION": "1",
+      "CDA_ROLE": "orchestrator"
+     },
+     "expect": "{\"additional_context\":\"CDA ROUTING — you are a cdamux orchestrator: never edit, commit or run verify/tests in a repo;\\nevery change goes to a worker (skill `cda-orchestrator`);\\nexception: `git fetch` / `git pull --ff-only` on this checkout when asked or Ready listing would be stale;\\none question round in Fil text (never host AskQuestion) + GO, then dispatch and end the turn.\"}"
+    },
+    {
+     "hook": "subagent",
+     "env": {
+      "CURSOR_VERSION": "1"
+     },
+     "expect": "{\"additional_context\":\"KISS MODE ACTIVE — level: lite\\n\\n# Fixture rules\\n\\n## Levels\\n\\n| Level | What changes |\\n| ----- | ------------ |\\n| **lite** | lite row |\\n| **Note** | not a level, kept |\\n\\n- Rule bullet with \\\"quotes\\\", a \\\\ backslash and a tab:\\tend.\\n\"}"
+    }
+   ],
+   "files": {
+    "home/.cursor/.kiss-active": "lite"
+   }
+  },
+  {
+   "name": "grok",
+   "steps": [
+    {
+     "hook": "activate",
+     "stdin": "{\"source\":\"new\",\"hook_event_name\":\"SessionStart\"}",
+     "env": {
+      "KISS_MAP": "0",
+      "GROK_HOOK_EVENT": "session_start"
+     },
+     "expect": "{\"systemMessage\":\"CDA ROUTING — pick the lane before you edit any file:\\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\\n- Questions, explanations, reviews, research → answer directly.\\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.\\n\\nKISS MODE ACTIVE — level: full\\n\\n# Fixture rules\\n\\n## Levels\\n\\n| Level | What changes |\\n| ----- | ------------ |\\n| **full** | full row |\\n| **Note** | not a level, kept |\\n\\n- Rule bullet with \\\"quotes\\\", a \\\\ backslash and a tab:\\tend.\\n\"}"
+    },
+    {
+     "hook": "mode-tracker",
+     "stdin": "{\"prompt\":\"/kiss ultra\"}",
+     "env": {
+      "GROK_HOOK_EVENT": "user_prompt_submit"
+     },
+     "expect": "{\"systemMessage\":\"KISS MODE ACTIVE — level: ultra\\n\\n# Fixture rules\\n\\n## Levels\\n\\n| Level | What changes |\\n| ----- | ------------ |\\n| **ultra** | ultra row |\\n| **Note** | not a level, kept |\\n\\n- Rule bullet with \\\"quotes\\\", a \\\\ backslash and a tab:\\tend.\\n\"}"
+    },
+    {
+     "hook": "subagent",
+     "env": {
+      "GROK_HOOK_EVENT": "subagent_start"
+     },
+     "expect": "{\"systemMessage\":\"KISS MODE ACTIVE — level: ultra\\n\\n# Fixture rules\\n\\n## Levels\\n\\n| Level | What changes |\\n| ----- | ------------ |\\n| **ultra** | ultra row |\\n| **Note** | not a level, kept |\\n\\n- Rule bullet with \\\"quotes\\\", a \\\\ backslash and a tab:\\tend.\\n\"}"
+    },
+    {
+     "hook": "grok-pretool",
+     "stdin": "{\"session_id\":\"s1\"}",
+     "env": {
+      "KISS_MAP": "0",
+      "GROK_HOOK_EVENT": "pre_tool_use",
+      "GROK_SESSION_ID": "s1"
+     },
+     "expect": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"additionalContext\":\"CDA ROUTING — pick the lane before you edit any file:\\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\\n- Questions, explanations, reviews, research → answer directly.\\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.\\n\\nKISS MODE ACTIVE — level: ultra\\n\\n# Fixture rules\\n\\n## Levels\\n\\n| Level | What changes |\\n| ----- | ------------ |\\n| **ultra** | ultra row |\\n| **Note** | not a level, kept |\\n\\n- Rule bullet with \\\"quotes\\\", a \\\\ backslash and a tab:\\tend.\\n\"}}"
+    },
+    {
+     "hook": "grok-pretool",
+     "stdin": "{\"session_id\":\"s1\"}",
+     "env": {
+      "KISS_MAP": "0",
+      "GROK_HOOK_EVENT": "pre_tool_use",
+      "GROK_SESSION_ID": "s1"
+     },
+     "expect": ""
+    },
+    {
+     "hook": "grok-pretool",
+     "stdin": "{\"sessionId\":\"a/b c\"}",
+     "env": {
+      "KISS_MAP": "0",
+      "GROK_HOOK_EVENT": "pre_tool_use"
+     },
+     "expect": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"additionalContext\":\"CDA ROUTING — pick the lane before you edit any file:\\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\\n- Questions, explanations, reviews, research → answer directly.\\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.\\n\\nKISS MODE ACTIVE — level: ultra\\n\\n# Fixture rules\\n\\n## Levels\\n\\n| Level | What changes |\\n| ----- | ------------ |\\n| **ultra** | ultra row |\\n| **Note** | not a level, kept |\\n\\n- Rule bullet with \\\"quotes\\\", a \\\\ backslash and a tab:\\tend.\\n\"}}"
+    },
+    {
+     "hook": "grok-pretool",
+     "stdin": "{\"session_id\":\"s3\"}",
+     "env": {
+      "KISS_MAP": "0"
+     },
+     "expect": ""
+    }
+   ],
+   "files": {
+    "home/.grok/kiss-seen/abc": "1",
+    "home/.grok/kiss-seen/s1": "1",
+    "claude/.kiss-active": "ultra"
+   }
+  },
+  {
+   "name": "grok camelCase payload",
+   "steps": [
+    {
+     "hook": "activate",
+     "stdin": "{\"hookEventName\":\"SessionStart\",\"sessionId\":\"x\",\"source\":\"new\"}",
+     "env": {
+      "KISS_MAP": "0",
+      "GROK_HOOK_EVENT": "session_start"
+     },
+     "expect": "{\"systemMessage\":\"CDA ROUTING — pick the lane before you edit any file:\\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\\n- Questions, explanations, reviews, research → answer directly.\\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.\\n\\nKISS MODE ACTIVE — level: full\\n\\n# Fixture rules\\n\\n## Levels\\n\\n| Level | What changes |\\n| ----- | ------------ |\\n| **full** | full row |\\n| **Note** | not a level, kept |\\n\\n- Rule bullet with \\\"quotes\\\", a \\\\ backslash and a tab:\\tend.\\n\"}"
+    },
+    {
+     "hook": "grok-pretool",
+     "stdin": "{\"hookEventName\":\"PreToolUse\",\"sessionId\":\"x\"}",
+     "env": {
+      "GROK_HOOK_EVENT": "pre_tool_use"
+     },
+     "expect": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"additionalContext\":\"CDA ROUTING — pick the lane before you edit any file:\\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\\n- Questions, explanations, reviews, research → answer directly.\\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.\\n\\nKISS MODE ACTIVE — level: full\\n\\n# Fixture rules\\n\\n## Levels\\n\\n| Level | What changes |\\n| ----- | ------------ |\\n| **full** | full row |\\n| **Note** | not a level, kept |\\n\\n- Rule bullet with \\\"quotes\\\", a \\\\ backslash and a tab:\\tend.\\n\\n\\nRepo map (reuse what already exists before writing):\\na/b\\na\\napp/[id]\\nd\\nlib/system\"}}"
+    }
+   ],
+   "files": {
+    "home/.gemini/.kiss-active": "full",
+    "home/.grok/kiss-seen/x": "1",
+    "claude/.kiss-active": "full"
+   }
+  },
+  {
+   "name": "grok cap",
+   "filler": 600,
+   "steps": [
+    {
+     "hook": "grok-pretool",
+     "stdin": "{\"session_id\":\"big\"}",
+     "env": {
+      "GROK_HOOK_EVENT": "pre_tool_use"
+     },
+     "expect": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"additionalContext\":\"CDA ROUTING — pick the lane before you edit any file:\\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\\n- Questions, explanations, reviews, research → answer directly.\\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.\\n\\nKISS MODE ACTIVE — level: full\\n\\n# Fixture rules\\n\\n## Levels\\n\\n| Level | What changes |\\n| ----- | ------------ |\\n| **full** | full row |\\n| **Note** | not a level, kept |\\n\\n- Rule bullet with \\\"quotes\\\", a \\\\ backslash and a tab:\\tend.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule line.\\n- filler rule lin\"}}"
+    }
+   ],
+   "files": {
+    "home/.grok/kiss-seen/big": "1",
+    "claude/.kiss-active": "full"
+   }
+  },
+  {
+   "name": "antigravity",
+   "steps": [
+    {
+     "hook": "activate",
+     "stdin": "{\"hookEventName\":\"SessionStart\",\"conversationId\":\"u\"}",
+     "env": {
+      "KISS_MAP": "0"
+     },
+     "expect": "{\"injectSteps\":[{\"systemMessage\":{\"systemMessage\":\"CDA ROUTING — pick the lane before you edit any file:\\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\\n- Questions, explanations, reviews, research → answer directly.\\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.\\n\\nKISS MODE ACTIVE — level: full\\n\\n# Fixture rules\\n\\n## Levels\\n\\n| Level | What changes |\\n| ----- | ------------ |\\n| **full** | full row |\\n| **Note** | not a level, kept |\\n\\n- Rule bullet with \\\"quotes\\\", a \\\\ backslash and a tab:\\tend.\\n\"}}]}"
+    },
+    {
+     "hook": "mode-tracker",
+     "stdin": "{\"hookEventName\":\"PreInvocation\",\"lastUserInput\":\"/kiss lite\"}",
+     "expect": "{\"injectSteps\":[{\"systemMessage\":{\"systemMessage\":\"KISS MODE ACTIVE — level: lite\\n\\n# Fixture rules\\n\\n## Levels\\n\\n| Level | What changes |\\n| ----- | ------------ |\\n| **lite** | lite row |\\n| **Note** | not a level, kept |\\n\\n- Rule bullet with \\\"quotes\\\", a \\\\ backslash and a tab:\\tend.\\n\"}}]}"
+    },
+    {
+     "hook": "mode-tracker",
+     "stdin": "{\"hookEventName\":\"PreInvocation\",\"lastUserInput\":\"hello\"}",
+     "expect": "{}"
+    },
+    {
+     "hook": "mode-tracker",
+     "stdin": "{\"hookEventName\":\"PreInvocation\",\"hook_event_name\":\"x\",\"lastUserInput\":\"hello\"}",
+     "expect": ""
+    }
+   ],
+   "files": {
+    "home/.gemini/.kiss-active": "lite"
+   }
+  },
+  {
+   "name": "utf-8 and BOM",
+   "steps": [
+    {
+     "hook": "mode-tracker",
+     "stdin": "﻿{\"prompt\":\"/kiss ultra\",\"note\":\"déjà été 🧪\"}",
+     "expect": "KISS MODE ACTIVE — level: ultra\n\n# Fixture rules\n\n## Levels\n\n| Level | What changes |\n| ----- | ------------ |\n| **ultra** | ultra row |\n| **Note** | not a level, kept |\n\n- Rule bullet with \"quotes\", a \\ backslash and a tab:\tend.\n"
+    },
+    {
+     "hook": "activate",
+     "stdin": "﻿{\"source\":\"compact\"}",
+     "env": {
+      "KISS_MAP": "0"
+     },
+     "expect": "CDA ROUTING — pick the lane before you edit any file:\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\n- Questions, explanations, reviews, research → answer directly.\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.\n\nKISS MODE ACTIVE — level: ultra\n\n# Fixture rules\n\n## Levels\n\n| Level | What changes |\n| ----- | ------------ |\n| **ultra** | ultra row |\n| **Note** | not a level, kept |\n\n- Rule bullet with \"quotes\", a \\ backslash and a tab:\tend.\n"
+    }
+   ],
+   "files": {
+    "claude/.kiss-active": "ultra"
+   }
+  },
+  {
+   "name": "opencode",
+   "steps": [
+    {
+     "hook": "opencode-system",
+     "expect": "CDA ROUTING — pick the lane before you edit any file:\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\n- Questions, explanations, reviews, research → answer directly.\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.\n\nKISS MODE ACTIVE — level: full\n\n# Fixture rules\n\n## Levels\n\n| Level | What changes |\n| ----- | ------------ |\n| **full** | full row |\n| **Note** | not a level, kept |\n\n- Rule bullet with \"quotes\", a \\ backslash and a tab:\tend.\n"
+    },
+    {
+     "hook": "opencode-mode",
+     "arg": "lite",
+     "expect": ""
+    },
+    {
+     "hook": "opencode-system",
+     "expect": "CDA ROUTING — pick the lane before you edit any file:\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\n- Questions, explanations, reviews, research → answer directly.\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.\n\nKISS MODE ACTIVE — level: lite\n\n# Fixture rules\n\n## Levels\n\n| Level | What changes |\n| ----- | ------------ |\n| **lite** | lite row |\n| **Note** | not a level, kept |\n\n- Rule bullet with \"quotes\", a \\ backslash and a tab:\tend.\n"
+    },
+    {
+     "hook": "opencode-mode",
+     "arg": "off",
+     "expect": ""
+    },
+    {
+     "hook": "opencode-system",
+     "expect": "CDA ROUTING — pick the lane before you edit any file:\n- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.\n- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).\n- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.\n- Questions, explanations, reviews, research → answer directly.\n- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec."
+    },
+    {
+     "hook": "opencode-mode",
+     "arg": "bogus",
+     "expect": ""
+    },
+    {
+     "hook": "opencode-mode",
+     "arg": "",
+     "expect": ""
+    },
+    {
+     "hook": "opencode-mode",
+     "arg": "ultra",
+     "env": {
+      "CDA_ROLE": "orchestrator"
+     },
+     "expect": ""
+    },
+    {
+     "hook": "opencode-system",
+     "env": {
+      "CDA_ROLE": "orchestrator"
+     },
+     "expect": "CDA ROUTING — you are a cdamux orchestrator: never edit, commit or run verify/tests in a repo;\nevery change goes to a worker (skill `cda-orchestrator`);\nexception: `git fetch` / `git pull --ff-only` on this checkout when asked or Ready listing would be stale;\none question round in Fil text (never host AskQuestion) + GO, then dispatch and end the turn."
+    },
+    {
+     "hook": "opencode-system",
+     "env": {
+      "CDA_ROUTING": "0"
+     },
+     "expect": "KISS MODE ACTIVE — level: full\n\n# Fixture rules\n\n## Levels\n\n| Level | What changes |\n| ----- | ------------ |\n| **full** | full row |\n| **Note** | not a level, kept |\n\n- Rule bullet with \"quotes\", a \\ backslash and a tab:\tend.\n"
+    }
+   ],
+   "files": {
+    "xdg/opencode/.kiss-active": "full"
+   }
+  }
+ ]
+}

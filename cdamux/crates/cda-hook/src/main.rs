@@ -7,11 +7,13 @@
 mod agy_hook;
 mod codex_guard;
 mod js;
+mod kiss;
 mod ledger;
 mod proc;
 mod push_guard;
 mod session_start;
 mod sha1;
+mod sha256;
 mod status;
 mod subagent;
 
@@ -20,7 +22,8 @@ use std::process::ExitCode;
 const USAGE: &str = "usage: cda-hook push-guard <own> <default> <worktree> <kit>
        cda-hook codex-guard <own> <default> <worktree> <kit> <settings.json> <cdamux>
        cda-hook agy-hook <web 0|1> <guard argv…>
-       cda-hook status | session-start | subagent <claude|cursor|opencode>";
+       cda-hook status | session-start | subagent <claude|cursor|opencode>
+       cda-hook kiss <activate|subagent|mode-tracker|grok-pretool|opencode-system> [SKILL.md] | kiss opencode-mode [level]";
 
 fn main() -> ExitCode {
     // Lossy: a path that is not UTF-8 matches nothing, which only refuses more.
@@ -33,6 +36,7 @@ fn main() -> ExitCode {
         Some("status") => status::run(),
         Some("session-start") => session_start::run(),
         Some("subagent") => subagent::run(rest),
+        Some("kiss") => kiss::run(rest),
         // Exit 2: an unknown guard must block, never pass.
         _ => {
             eprintln!("{USAGE}");

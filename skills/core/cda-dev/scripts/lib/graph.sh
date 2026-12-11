@@ -665,7 +665,9 @@ orch_graph_worker() {
     i=$((i + 1))
   done
 
-  orch_graph_upsert_node "$node_prefix" worker blocked blocked "max iter exhausted" ""
+  # Only reachable with no iteration left (ORCH_MAX_ITER=1): same reason text as
+  # the quality block above, rc stays 1.
+  orch_graph_upsert_node "$node_prefix" worker blocked blocked "quality: ${fail:-max iter exhausted}; parent decides the next tier" ""
   [ -n "${ORCH_WORKER_ID:-}" ] || printf 'blocked\n' >&2
   return 1
 }

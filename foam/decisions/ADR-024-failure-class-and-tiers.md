@@ -58,6 +58,27 @@ expensive one.
 5. **Same rule for every CLI** the table knows: claude, cursor, grok, opencode,
    codex, antigravity. The class is a harness string. The tier name is what
    crosses CLIs. Flags stay in the table.
+6. **The parent steers a live print-mode run.** This is a new parent→worker
+   control contract. It reverses the earlier rule in `cda-orchestrator` that a
+   print-mode `orch.sh` worker reads no messages.
+   - **Channel:** a non-empty file `<repo>/.orch/run/<worker-id>.steer`
+     (`<worker-id>` is the issue number, `task-<id>` for a graph-plan task, and
+     `worker` for every pr-fix run, so pr-fix runs of one repo share a file).
+     The parent writes a temp file and `mv`s it into place.
+   - **Effect:** while an implement or fix agent runs, the loop reads the file,
+     removes it, kills that attempt, appends the text to the prompt as
+     `## Correction`, and reruns at the **same** tier. Loop rc 7 marks the kill.
+   - **Limit:** one steer per run and per loop. A second one stops with
+     `steered twice; parent decides`, rc 4. A steer does not use an iteration.
+   - **Lifetime:** `orch_graph_worker` deletes a stale file for its worker id
+     at start. A file written during verify, grounding, or review stays on disk
+     until the next fix attempt in the same loop consumes it, or the next loop
+     start drops it.
+   - **Not infra:** a kill caused by a steer is not an agent crash. rc 7 counts
+     only when the loop consumed steer text; an agent that exits 7 on its own is
+     `infra` (point 2).
+   - **Trust:** `$ORCH_REPO/.orch` was already writable by workers, so the file
+     adds no new reach.
 
 ## Alternatives considered
 

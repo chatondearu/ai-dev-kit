@@ -948,4 +948,15 @@ done
 unset GIT_CONFIG_SYSTEM GIT_CONFIG_GLOBAL GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
 rm -rf "$E"
 
+# orch_tier_escalate is for parent scripts (ADR-024): one step up, bounded by ORCH_TIER_MAX.
+assert_eq "$(orch_tier_rank xxl)" "3" "tier rank: xxl is the top"
+rc=0; orch_tier_rank huge >/dev/null || rc=$?
+assert_eq "$rc" "1" "tier rank: unknown tier fails"
+r="$(export PATH="$P2" ORCH_AGENT=claude ORCH_TIER=medium ORCH_TIER_MAX=xxl
+  orch_tier_escalate worker && echo "$ORCH_TIER")"
+assert_eq "$r" "large" "tier escalate: medium -> large"
+rc=0; (export PATH="$P2" ORCH_AGENT=claude ORCH_TIER=large ORCH_TIER_MAX=large
+  orch_tier_escalate worker) || rc=$?
+assert_eq "$rc" "1" "tier escalate: stops at ORCH_TIER_MAX"
+
 summary

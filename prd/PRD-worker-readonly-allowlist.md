@@ -25,12 +25,18 @@ reading.
 
 - One `gh api` read is in scope: `gh api repos/<this repo>/compare/<base>...<head>`, GET
   only, with no flag. Every other `gh api` form stays a non-goal.
+- **"docker b"**: `docker ps|logs|inspect` are not allowed globally; a project opts them
+  in with `[worker.projects."<path>"] allow`. `docker cp` is opt-in too, from a container
+  into the worker's worktree only.
 
 ## Goals
 
 - [ ] A worker lists, searches and shows repo and GitHub state with no denial.
 - [ ] A worker updates a PR body by number.
-- [ ] Nothing newly allowed writes a file, moves a ref or runs another program.
+- [ ] Nothing newly allowed writes a file, moves a ref or runs another program. One
+      exception, off by default: an opted-in `docker cp` creates files in the worktree.
+- [ ] The per-project opt-in works the same for `cdamux worker spawn` and `orch.sh`
+      workers.
 
 ## Non-goals
 
@@ -39,6 +45,9 @@ reading.
 - `gh issue create|comment`, `git cherry-pick`, `git worktree add|remove`.
 - Making the guard parse shell (ADR-019 amendment 2026-11-24 stands).
 - Porting the guard to Rust (card 534, PR #542).
+- A global `docker` allow rule; `docker exec|run|rm|compose` or a copy into a container,
+  even opted in.
+- The per-project opt-in for non-Claude clients.
 
 ## Audit
 
@@ -92,6 +101,17 @@ other projects are replaced by placeholders.
 `rm <file of the worktree>`, `git switch -` and `git branch -D` (left out on purpose), a
 report written under another checkout's `.orch/`.
 
+### Docker (opt-in per project only, decision "docker b")
+
+| # | Command | Change |
+| - | ------- | ------ |
+| D1 | `docker ps`, `docker logs`, `docker inspect` | none: the existing opt-in is the route, documented |
+| D2 | `docker cp <container>:<path> <new path in the worktree>` | opt-in, plus a guard rule for the direction and the destination |
+| D3 | copy into a container, destination outside the worktree, any `cp` flag (`-a` included), every other `docker` subcommand | refused by the guard |
+
+`orch.sh` workers (ready-pickup, pr-fix) do not read `[worker.projects]` today (checked
+2026-12-11): they must.
+
 ### Gaps found by comparing the guard with the template
 
 The guard already accepts these reads, but no allow rule names them: `git status`,
@@ -110,6 +130,10 @@ The guard already accepts these reads, but no allow rule names them: `git status
       `Bash(gh api *)` is never an allow rule.
 - [ ] `gh pr edit <n> --body-file <file>`: one number, one body file of the worktree.
 - [ ] Both worker prompts: `gh pr create --head <own branch>`, and the numbered edit form.
+- [ ] No `docker` rule in the templates; the opt-in route for `ps|logs|inspect` is
+      documented.
+- [ ] Guard rule for `docker` (D2, D3): holds whatever prefix is opted in.
+- [ ] `orch.sh` worker and pr-fix workers honour `[worker.projects] allow`.
 
 ### Non-functional
 
@@ -134,6 +158,12 @@ The guard already accepts these reads, but no allow rule names them: `git status
 With a number, a worker can rewrite the body of **any** PR of its own repo. ADR-019
 already says "own PR only" is not a real boundary for `gh pr edit` (a checkout of another
 PR changes the target).
+
+A project that opts in `docker` commands gives its workers the Docker socket, which is
+**root-equivalent**: the guard narrows the command line, it is not a sandbox. `docker
+inspect` prints a container's environment, **secrets included**, and `docker logs` and
+`docker cp` can bring more into the worker's context or worktree. ADR-019 gets an
+amendment at implementation.
 
 ## Related project memory
 

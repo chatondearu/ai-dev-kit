@@ -9,7 +9,8 @@
 
 Allow the read-only commands the audit found denied, plus `gh pr edit <n> --body-file`
 and `gh api …/compare/…` on the own repo, and tell workers to pass `--head` to
-`gh pr create`.
+`gh pr create`. Bound an opted-in `docker cp` to container → worktree, and make `orch.sh`
+workers honour the per-project opt-in.
 
 ## Constraints (from ADRs)
 
@@ -42,12 +43,15 @@ PR #541 (card 530) also edits `cdamux/prompts/worker-preamble.md`: rebase on it.
 Guard read forms (git, recursive grep, nix), template allow rules, numbered `gh pr edit`,
 the per-project flake ref opt-in (cdamux config), both worker prompts, ADR-019 amendment,
 `doc/configuration.md`, `cdamux/docs/client-parity.md`,
-`cdamux/config/cdamux.example.toml`.
+`cdamux/config/cdamux.example.toml`, the `docker` guard rule, and the per-project `allow`
+opt-in for `orch.sh` worker and pr-fix workers.
 
 ### Out of scope
 
 Every "keep refused" and "out of scope" row of the PRD, and every `gh api` form but the
-compare read (Q4).
+compare read (Q4). Any `docker` rule in the templates. The opt-in for Codex and other
+non-Claude clients, and for `orch.sh` reviewer, verifier and integrator. `flake_refs` in
+`orch.sh`.
 
 ## Technical approach
 
@@ -120,6 +124,38 @@ compare read (Q4).
   (`gh_api_write`; existing GET fixtures stay green) and stay denied because no allow rule
   matches them. The allow rule's `*` also matches spaces, so the guard check is what bounds
   it. (Matching rule and rule text are the planner's proposal.)
+- **Docker reads: opt-in only, no new code.** `docker ps`, `docker logs`, `docker inspect`
+  go through `[worker.projects."<main checkout>"] allow` (`worker_optin.rs`;
+  `doc/configuration.md`, "Per-project command opt-in"). Document that route with the
+  example of the card.
+- **`docker cp` guard (`docker_reason`).** `docker cp` is opted in the same way. The rule
+  applies to every line with a `docker` command name, and runs **before** `reason`'s
+  `precise.is_some() || opted` early return, so an opt-in cannot skip it:
+  - `docker ps|logs|inspect …`: no new check (today's opt-in rules).
+  - `docker cp <src> <dest>`: one plain line, exactly two arguments, no flag. `-a` /
+    `--archive` is refused (it keeps the container's uid/gid, which reading a file never
+    needs), as are `-L` and `-q`.
+  - `<src>` is `<container>:<path>`, `<container>` matching `[A-Za-z0-9][A-Za-z0-9_.-]*`.
+  - `<dest>` holds no `:` (Docker would read a container), is not `-` (a tar on stdout),
+    has no `..` and no trailing slash. Both words use the literal character list of
+    `rm_reason`, plus `:` in `<src>`: no glob, no `~`.
+  - `<dest>` does not exist yet, not even as a dangling symlink. Its parent exists and
+    resolves (symlinks followed) inside the worktree's own repo, with no `.git` or
+    `.claude` component. cwd is in that repo too. A new destination means a copy never
+    merges into a tree that already holds symlinks.
+  - Every other `docker` line is refused: `exec`, `run`, `rm`, `compose`, `container …`,
+    global options (`-H`, `--context`), compound lines. This holds even when the user opts
+    in `docker` alone.
+
+  (Everything beyond "container → worktree only" is the planner's proposal.)
+- **Opt-in in `orch.sh`.** Checked 2026-12-11: `orch_agent_settings` (`lib/agents.sh`)
+  renders `worker-settings.json` and never reads the user config, so ready-pickup and
+  pr-fix workers get no prefix. Keep one TOML parser: a cdamux subcommand prints the
+  validated prefixes of a repo (`worker_optin::project_allow`), and `orch_agent_settings`
+  adds the two allow rules and the `--allow=` guard argument per prefix, for roles `worker`
+  and `pr-fix`. An invalid entry stops the worker; without a `cdamux` that has the
+  subcommand, warn and add nothing. The prefixes are resolved from the worktree, never from
+  a repo file. (Planner's proposal.)
 
 ## New allow rules (both templates)
 
@@ -153,7 +189,7 @@ Bash(nix flake show *)
 
 Never added: `Bash(git *)`, `Bash(git branch *)`, `Bash(git worktree *)`, `Bash(gh *)`,
 `Bash(gh api *)`, `Bash(gh pr edit *)`, `Bash(nix *)`, `Bash(nix flake *)`,
-`Bash(nix eval *)`.
+`Bash(nix eval *)`, and any `Bash(docker …)` rule.
 
 ## Test cases
 
@@ -279,6 +315,69 @@ grep -rn x /home
 grep -rn x ..
 ```
 
+### Docker
+
+Temp repo with a directory `out/`, a file `old.txt`, a symlink `away -> /tmp` and a
+symlink `dangling -> /tmp/none`. `<wt>` is its absolute path.
+
+Allowed, with `--allow=docker cp`, `--allow=docker ps`, `--allow=docker logs`,
+`--allow=docker inspect`:
+
+```text
+docker cp web:/app/log.txt out/log.txt
+docker cp web:/var/log/app out/app-logs
+docker cp 3f2a9c1b:/etc/app.conf app.conf
+docker cp web:/app/log.txt <wt>/out/log2.txt
+docker ps
+docker ps -a
+docker logs --tail 100 web
+docker inspect web
+```
+
+Refused, with `--allow=docker` (the widest opt-in):
+
+```text
+docker cp out/log.txt web:/app/log.txt
+docker cp /etc/passwd web:/tmp/x
+docker cp web:/a db:/b
+docker cp - web:/app
+docker cp web:/app/log.txt -
+docker cp web:/app/log.txt /tmp/x
+docker cp web:/app/log.txt ../x
+docker cp web:/app/log.txt ~/x
+docker cp web:/app/log.txt away/x
+docker cp web:/app/log.txt away
+docker cp web:/app/log.txt dangling
+docker cp web:/app/log.txt old.txt
+docker cp web:/app/log.txt out
+docker cp web:/app/log.txt .git/x
+docker cp web:/app/log.txt .claude/x
+docker cp web:/app/*.log out/x
+docker cp -a web:/app/log.txt out/x
+docker cp --archive web:/app/log.txt out/x
+docker cp -L web:/app/log.txt out/x
+docker cp --follow-link web:/app/log.txt out/x
+docker cp -q web:/app/log.txt out/x
+docker cp web:/app/log.txt out/x extra
+docker cp "web:/app/log.txt" out/x
+docker cp web:/app/log.txt out/x > f
+docker cp web:/app/log.txt out/x && ls
+docker exec web sh
+docker run alpine
+docker rm web
+docker compose up
+docker container cp web:/app/log.txt out/x
+docker -H tcp://example.com:2375 cp web:/app/log.txt out/x
+docker --context other ps
+```
+
+`docker cp web:/app/log.txt out/x` run with cwd outside the worktree is refused too.
+
+`orch.sh` (settings rendering, temp `HOME` and `XDG_CONFIG_HOME`): a listed project's
+worker and pr-fix settings hold `Bash(docker ps)`, `Bash(docker ps *)` and
+`--allow=docker ps`; an unlisted project and the reviewer role do not; an invalid entry
+renders nothing.
+
 ## Tasks
 
 - [ ] Post the coordination comment on #534 (orchestrator or maintainer)
@@ -305,11 +404,20 @@ grep -rn x ..
       listed, unlisted, listed + rev, and a longer name sharing the prefix (refused);
       example config
 - [ ] `nix eval --apply` (case 5): closed list in `nix_reason`, `NIX_FORM` text, tests
+- [ ] Docker guard tests: the allowed and refused tables above (red)
+- [ ] Guard: `docker_reason`, before the opted-in early return; module doc comment
+- [ ] `orch.sh` opt-in: cdamux subcommand, `orch_agent_settings` for `worker` and
+      `pr-fix`, tests in `test_agents.sh`
+- [ ] Docker docs: opt-in example and risk in `doc/configuration.md` (drop "not
+      `orch.sh`"), the opt-in row of `client-parity.md`, example config
 - [ ] Prompts: `cdamux/prompts/worker-preamble.md` and
       `skills/core/cda-dev/prompts/worker.md`: `gh pr create --head <your spawn branch>
       --title "…" --body-file <file>`, and `gh pr edit <n> --body-file <file>`
 - [ ] ADR-019 amendment: audit result, read forms, pure-reader order (amends 2026-12-01),
-      `ls-remote` (amends 2026-12-10), numbered `pr edit` and its residual risk
+      `ls-remote` (amends 2026-12-10), numbered `pr edit` and its residual risk, the
+      `docker` guard rule and its risks (socket = root-equivalent, `inspect` prints
+      secrets), the opt-in in `orch.sh` (amends 2026-12-10 "Claude workers of `cdamux
+      worker spawn` only")
 - [ ] Docs listed in scope
 
 ## Risks & mitigations
@@ -325,6 +433,11 @@ grep -rn x ..
 | `nix eval --apply` evaluates arbitrary code or reaches the network | Closed list of two builtins; `--impure` and `--expr` refused |
 | A remote flake ref fetches untrusted source | Refused unless the user lists it for that project |
 | `nix flake metadata\|show` rewrites `flake.lock`, or evaluation builds (IFD) | Both disabling flags are required |
+| The Docker socket is root-equivalent | No global rule; per-project opt-in; the guard accepts only `ps`, `logs`, `inspect` and the one `cp` form |
+| `docker inspect` prints container env, secrets included | Accepted when the user opts in; stated in docs and ADR |
+| `docker cp` writes outside the worktree | New destination only, parent resolved inside the worktree, no flag |
+| A copied directory holds symlinks to host paths, or files a tool later runs | Residual: the guard runs before the copy and does not see the content. Extraction escapes rely on Docker's own checks (not verified) |
+| `--unguarded` drops the guard, so an opted-in `docker cp` goes both ways | Residual, per spawn, maintainer only |
 
 ## Decisions (maintainer, 2026-12-11, PR #562)
 
@@ -337,6 +450,9 @@ grep -rn x ..
 - **Q4 — `gh api` ("ok gh api", given after PR #562):** only
   `gh api repos/<this repo>/compare/<base>...<head>`, GET. No method, field or input flag,
   no other endpoint, no other repo.
+- **"docker b":** `docker ps|logs|inspect` only through the per-project opt-in, no global
+  rule. `docker cp` also opt-in, container → worktree only, enforced by `cda-hook`.
+  `docker exec|run|rm|compose` stay refused.
 
 ## Test plan
 
@@ -345,6 +461,7 @@ Seams: the guard's exit code for a command line in a temp repo, and the rendered
 - [ ] Allowed and refused tables
 - [ ] All existing guard cases still pass, except the two flipped `pr edit` expectations
 - [ ] Settings templates identical, new rules present, broad rules absent
+- [ ] Docker tables, and the `orch.sh` opt-in rendering
 - [ ] Live check (maintainer or orchestrator): a fresh worker runs the allowed table with
       no denial, `gh pr edit` excluded unless a scratch PR exists
 

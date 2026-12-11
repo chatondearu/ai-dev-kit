@@ -1,12 +1,26 @@
 #!/usr/bin/env bash
-# cdamux sub-agent adapters (Claude, Cursor, opencode): sample payloads -> ledger lines. A stub `tmux` on
-# PATH answers the session name, so no tmux server is touched.
+# cdamux session hooks (`cda-hook status|session-start|subagent`, PRD-533): sample payloads ->
+# ledger lines, restore records, agent state. A stub `tmux` on PATH answers the session name,
+# so no tmux server is touched. A `node` stub on PATH fails the run if any hook calls node;
+# the opencode plugin cases (opencode's own JS runtime) run on the host node, skipped without.
 set -euo pipefail
 cd "$(dirname "$0")"
-H="$PWD/claude-subagent.js"
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+# The hook binary: CDA_HOOK (verify.sh builds it), else a workspace build.
+CH="${CDA_HOOK:-}"
+if [ -z "$CH" ]; then
+  (cd .. && cargo build -q -p cda-hook) || fail "cannot build cda-hook"
+  # A relative CARGO_TARGET_DIR is relative to cdamux/, where cargo ran.
+  CH="$(cd .. && cd "${CARGO_TARGET_DIR:-target}" && pwd -P)/debug/cda-hook"
+fi
+export CDA_HOOK="$CH"   # the opencode plugin spawns it
+NODE="$(command -v node || true)"
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
+printf '#!/bin/sh\necho "$*" >> "%s/node-called"\nexit 127\n' "$tmp" > "$tmp/bin/node"
+chmod +x "$tmp/bin/node"
 # tmux stub: `#{pane_pid} #S` -> "$PANE_PID fleet/demo", anything else -> the session name.
 printf '#!/bin/sh\ncase "$*" in *pane_pid*) echo "$PANE_PID fleet/demo";; *) echo "fleet/demo";; esac\n' > "$tmp/bin/tmux"
 # ps stub (`ps -o ppid=,comm= -p PID`): a fake ancestry from $CHAIN. The first (real) pid
@@ -29,8 +43,12 @@ unset CDAMUX_HOME CDAMUX_AGENT_ID
 export PATH="$tmp/bin:$PATH" HOME="$tmp/home" XDG_STATE_HOME="$tmp/state" TMUX="/tmp/fake,1,0" TMUX_PANE="%1"
 L="$tmp/state/cdamux/agents/fleet_demo.jsonl"   # `/` in the session name -> `_`
 
-fail() { echo "FAIL: $*" >&2; exit 1; }
-hook() { printf '%s' "$1" | node "$H" || fail "hook exited non-zero"; }
+hook() { printf '%s' "$1" | "$CH" subagent claude || fail "hook exited non-zero"; }
+# The opencode plugin under the host node: oc '<module body>' (CdamuxSubagent in scope).
+oc() {
+  "$NODE" --input-type=module -e "const { CdamuxSubagent } = await import(process.argv[1]); $1" "$PWD/opencode-subagent.js" \
+    || fail "opencode plugin threw"
+}
 
 hook '{"session_id":"s1","transcript_path":"/p/s1.jsonl","hook_event_name":"SubagentStart","agent_id":"agent-abc","agent_type":"Explore"}'
 hook '{"session_id":"s1","transcript_path":"/p/s1.jsonl","hook_event_name":"SubagentStop","agent_id":"abc","agent_type":"Explore","agent_transcript_path":"~/x/agent-abc.jsonl","last_assistant_message":"done"}'
@@ -43,7 +61,7 @@ jq -e --arg t "$HOME/x/agent-abc.jsonl" 'select(.event=="stop") | .id=="abc" and
 hook '{"hook_event_name":"SubagentStop","agent_id":"x","agent_type":""}'
 hook '{"hook_event_name":"Stop","agent_id":"x","agent_type":"Explore"}'
 hook 'not json'
-printf '%s' '{"hook_event_name":"SubagentStart","agent_id":"y","agent_type":"Explore"}' | env -u TMUX node "$H"
+printf '%s' '{"hook_event_name":"SubagentStart","agent_id":"y","agent_type":"Explore"}' | env -u TMUX "$CH" subagent claude
 [ "$(wc -l < "$L" | tr -d ' ')" = 2 ] || fail "skipped payloads wrote a line"
 
 # trimming keeps the last 500 lines
@@ -53,8 +71,7 @@ hook '{"session_id":"s1","hook_event_name":"SubagentStart","agent_id":"last","ag
 [ "$(tail -n 1 "$L" | jq -r .id)" = last ] || fail "trim lost the newest line"
 
 # Cursor: payloads shaped from https://cursor.com/docs/hooks (not recorded live).
-C="$PWD/cursor-subagent.js"
-cursor() { printf '%s' "$1" | node "$C" || fail "cursor hook exited non-zero"; }
+cursor() { printf '%s' "$1" | "$CH" subagent cursor || fail "cursor hook exited non-zero"; }
 rm -f "$L"
 out="$(cursor '{"hook_event_name":"subagentStart","transcript_path":"/c/agent-transcripts/p1/p1.jsonl","subagent_id":"u-1","subagent_type":"explore","parent_conversation_id":"p1","task":"x"}')"
 [ "$out" = '{"permission":"allow"}' ] || fail "cursor start must answer allow, got: $out"
@@ -69,8 +86,8 @@ out="$(cursor 'not json')"; [ "$out" = '{"permission":"allow"}' ] || fail "curso
 
 # opencode: events shaped from the SDK types (Session.parentID); not recorded live.
 rm -f "$L"
-node --input-type=module -e '
-const { CdamuxSubagent } = await import(process.argv[1]);
+if [ -n "$NODE" ]; then
+oc '
 const { event } = await CdamuxSubagent();
 const info = (id, parentID) => ({ id, parentID, title: "Explore (@explore subagent)" });
 await event({ event: { type: "session.created", properties: { info: info("ses_main") } } });
@@ -82,21 +99,30 @@ await event({ event: { type: "session.idle", properties: { sessionID: "ses_c1" }
 await event({ event: { type: "session.error", properties: { sessionID: "ses_c2" } } });
 await event({ event: { type: "bogus" } });
 await event({});
-' "$PWD/opencode-subagent.js" || fail "opencode plugin threw"
+'
 [ "$(wc -l < "$L" | tr -d ' ')" = 4 ] || fail "opencode: expected 2 start + 2 stop lines"
 jq -e 'select(.event=="start" and .id=="ses_c1") | .cli=="opencode" and .parent_id=="ses_main" and .name=="Explore (@explore subagent)"' "$L" >/dev/null || fail "opencode start line wrong"
 jq -e 'select(.event=="stop" and .id=="ses_c2") | .status=="error"' "$L" >/dev/null || fail "opencode error stop wrong"
 jq -e 'select(.event=="stop" and .id=="ses_c1") | .status==null' "$L" >/dev/null || fail "opencode idle stop wrong"
+fi
+# The same events straight into `cda-hook subagent opencode`: the state rides stdout.
+rm -f "$L"
+st="$(printf '%s' '{"event":{"type":"session.created","properties":{"info":{"id":"ses_main"}}}}' | "$CH" subagent opencode)"
+st="$(jq -c --argjson s "$st" -n '{event:{type:"session.created",properties:{info:{id:"ses_c1",parentID:"ses_main"}}},state:$s}' | "$CH" subagent opencode)"
+echo "$st" | jq -e '.main=="ses_main" and .children.ses_c1=="ses_main"' >/dev/null || fail "opencode state not handed back: $st"
+st="$(jq -c --argjson s "$st" -n '{event:{type:"session.idle",properties:{sessionID:"ses_c1"}},state:$s}' | "$CH" subagent opencode)"
+echo "$st" | jq -e '.children == {}' >/dev/null || fail "opencode stop must drop the child: $st"
+[ "$(wc -l < "$L" | tr -d ' ')" = 2 ] || fail "opencode binary: expected 1 start + 1 stop line"
+[ "$(printf 'not json' | "$CH" subagent opencode | jq -c .children)" = '{}' ] || fail "opencode bad payload must hand back an empty state"
 
 # Session id capture (restore registry, ADR-009): SessionStart -> agent_session_id.
 # Claude payload shaped from the hook docs (SessionStart: session_id, source); Cursor from
 # https://cursor.com/docs/hooks (sessionStart: session_id = conversation_id). Not recorded live.
-S="$PWD/session-start.js"
 R="$tmp/state/cdamux/sessions/fleet_demo.json"
 mkdir -p "$(dirname "$R")"
 seed() { printf '{"name":"fleet/demo","cwd":"/src/app","agent":"%s","agent_session_id":null,"parent":"fleet","role":"agent","layout":"single","created_ts":100,"updated_ts":100,"extra":1}\n' "$1" > "$R"; }
 kept() { jq -e '.name=="fleet/demo" and .cwd=="/src/app" and .parent=="fleet" and .role=="agent" and .layout=="single" and .created_ts==100 and .extra==1' "$R" >/dev/null || fail "$1: other keys not kept"; }
-start() { printf '%s' "$1" | node "$S" || fail "session-start exited non-zero"; }
+start() { printf '%s' "$1" | "$CH" session-start || fail "session-start exited non-zero"; }
 # top-level: hook <- sh -c <- claude <- fish (login) <- fish (pane): one non-shell on the way
 export CHAIN="sh claude fish -fish" PANE_PID=90000004
 
@@ -119,7 +145,7 @@ ls "$(dirname "$R")" | grep -q tmp && fail "tmp file left behind"
 before="$(cat "$R")"
 start '{"session_id":"x","hook_event_name":"SubagentStart"}' >/dev/null
 start 'not json' >/dev/null
-printf '%s' '{"session_id":"x","hook_event_name":"SessionStart"}' | env -u TMUX node "$S" || fail "outside tmux exit"
+printf '%s' '{"session_id":"x","hook_event_name":"SessionStart"}' | env -u TMUX "$CH" session-start || fail "outside tmux exit"
 start '{"hook_event_name":"SessionStart"}' >/dev/null
 [ "$(cat "$R")" = "$before" ] || fail "skipped payloads changed the record"
 printf '{ broken' > "$R"
@@ -150,37 +176,27 @@ kept cursor
 out="$(start 'not json')"; [ -z "$out" ] || fail "bad JSON printed output"
 
 # opencode: the main session (no parentID) sets the id; a child session does not.
-# In-process plugin: the walk starts at opencode itself (opencode <- fish pane).
+# The plugin spawns cda-hook itself: the walk starts at opencode (opencode <- fish pane).
+if [ -n "$NODE" ]; then
 seed opencode
-CHAIN="opencode fish" PANE_PID=90000002 PS_LOG="$tmp/ps.log" node --input-type=module -e '
-const { CdamuxSubagent } = await import(process.argv[1]);
+CHAIN="opencode fish" PANE_PID=90000002 PS_LOG="$tmp/ps.log" oc '
+(await import("node:fs")).writeFileSync(process.env.PS_LOG + ".pid", String(process.pid));
 const { event } = await CdamuxSubagent();
 await event({ event: { type: "session.created", properties: { info: { id: "ses_main", title: "x" } } } });
 await event({ event: { type: "session.created", properties: { info: { id: "ses_c1", parentID: "ses_main" } } } });
-' "$PWD/opencode-subagent.js" || fail "opencode plugin threw"
+'
 jq -e '.agent_session_id=="ses_main"' "$R" >/dev/null || fail "opencode main id not stored"
-head -n 1 "$tmp/ps.log" | awk '$1 != $2 { exit 1 }' || fail "opencode walk must start at its own pid"
+[ "$(head -n 1 "$tmp/ps.log" | cut -d' ' -f1)" = "$(cat "$tmp/ps.log.pid")" ] || fail "opencode walk must start at opencode's pid"
 kept opencode
-CHAIN="opencode zsh opencode fish" PANE_PID=90000004 node --input-type=module -e '
-const { CdamuxSubagent } = await import(process.argv[1]);
+CHAIN="opencode zsh opencode fish" PANE_PID=90000004 oc '
 const { event } = await CdamuxSubagent();
 await event({ event: { type: "session.created", properties: { info: { id: "ses_nested" } } } });
-' "$PWD/opencode-subagent.js" || fail "opencode plugin threw"
+'
 jq -e '.agent_session_id=="ses_main"' "$R" >/dev/null || fail "nested opencode overwrote the id"
+fi
 
 # Status hooks (ADR-011 §3): stub `cdamux` logs argv and merges status into the agent file.
-ST="$PWD/status.js"
 AF="$tmp/state/cdamux/agents/a-hook1.json"
-cat > "$tmp/bin/merge-status.js" <<'JS'
-const fs = require('fs');
-const f = process.argv[2];
-const p = JSON.parse(process.argv[3]);
-let o = {};
-try { o = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { /* create */ }
-Object.assign(o, p);
-fs.mkdirSync(require('path').dirname(f), { recursive: true });
-fs.writeFileSync(f, JSON.stringify(o));
-JS
 cat > "$tmp/bin/cdamux" <<CD
 #!/bin/sh
 # The detached state tick lands whenever it likes: keep it out of the asserted log.
@@ -197,7 +213,8 @@ fi
 [ "\$1 \$2" = "msg due" ] && { echo "\$STUB_DUE"; exit 0; }
 [ "\$1 \$2 \$3" = "state append agents" ] || exit 0
 f="\$XDG_STATE_HOME/cdamux/agents/\$4.json"
-node "$tmp/bin/merge-status.js" "\$f" "\$5"
+mkdir -p "\$(dirname "\$f")"
+{ jq -c --argjson p "\$5" '. + \$p' "\$f" 2>/dev/null || printf '%s\n' "\$5"; } > "\$f.stub" && mv "\$f.stub" "\$f"
 CD
 chmod +x "$tmp/bin/cdamux"
 export CDAMUX_AGENT_ID=a-hook1 CDAMUX_LOG="$tmp/cdamux.log"
@@ -205,11 +222,11 @@ export CDAMUX_AGENT_ID=a-hook1 CDAMUX_LOG="$tmp/cdamux.log"
 # 500 ms timeout measures the stub, not the scan.
 "$tmp/bin/cdamux" warm
 printf '{"id":"a-hook1","status":"done"}\n' > "$AF"
-run_status() { printf '%s' "$1" | node "$ST" || fail "status hook exited non-zero"; }
+run_status() { printf '%s' "$1" | "$CH" status || fail "status hook exited non-zero"; }
 # Cursor pre-exec events: "<exit code> <stdout>". `1 ` is "no opinion" (never `allow`).
 verdict() {
   local rc=0 out
-  out="$(printf '%s' "$1" | node "$ST" 2>/dev/null)" || rc=$?
+  out="$(printf '%s' "$1" | "$CH" status 2>/dev/null)" || rc=$?
   printf '%s %s' "$rc" "$out"
 }
 : > "$CDAMUX_LOG"
@@ -271,8 +288,8 @@ out="$(run_status '{"hook_event_name":"sessionEnd"}')"
 : > "$CDAMUX_LOG"
 ( unset CDAMUX_AGENT_ID TMUX; run_status '{"hook_event_name":"UserPromptSubmit"}' >/dev/null )
 [ ! -s "$CDAMUX_LOG" ] || fail "status wrote without agent id"
-# No cdamux on PATH → fail-open exit 0 (keep host node; drop the stub bin dir)
-PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" run_status '{"hook_event_name":"UserPromptSubmit"}' >/dev/null || fail "missing cdamux must still exit 0"
+# No cdamux on PATH → fail-open exit 0 (drop the stub bin dir)
+PATH="/usr/bin:/bin" run_status '{"hook_event_name":"UserPromptSubmit"}' >/dev/null || fail "missing cdamux must still exit 0"
 
 # Inbox hand-over (ADR-018): a Claude turn end with unread messages blocks the stop with
 # the full bodies as the reason and acks them; the turn goes on (no idle, no turn end).
@@ -440,13 +457,6 @@ out="$(verdict '{"hook_event_name":"preToolUse"}')"
 # gets no opinion. An `unguarded` worker is judged too (the opt-in only allows the spawn).
 GD="$tmp/state/cdamux/settings"
 mkdir -p "$GD"
-# The guard binary (PRD-533): CDA_HOOK (verify.sh builds it), else a workspace build.
-CH="${CDA_HOOK:-}"
-if [ -z "$CH" ]; then
-  (cd .. && cargo build -q -p cda-hook) || fail "cannot build cda-hook"
-  # A relative CARGO_TARGET_DIR is relative to cdamux/, where cargo ran.
-  CH="$(cd .. && cd "${CARGO_TARGET_DIR:-target}" && pwd -P)/debug/cda-hook"
-fi
 jq -n --arg h "$CH" --arg w "$tmp" \
   '{argv:[$h, "push-guard", "worker/r1/w", "main", $w, ""]}' > "$GD/c-w1.guard.json"
 shell() { printf '{"hook_event_name":"beforeShellExecution","command":"%s","cwd":"%s"}' "$1" "$tmp"; }
@@ -640,13 +650,8 @@ seed_lines ask:m-1 ask:m-2 ask:m-3 ask:m-4 ask:m-5 ask:m-6
 ctx="$(prompt '[bob] go' | jq -r '.hookSpecificOutput.additionalContext')"
 [ "$ctx" = 'inbox: 6 unread — 6 ask (m-1 m-2 m-3 m-4 m-5 …), 0 error, 0 done, 0 report' ] || fail "digest id cap, got: $ctx"
 case "$ctx" in *body-*|*$'\n'*) fail "digest must be one line without bodies: $ctx";; esac
-# Same cases as the Rust counts line (digest.rs counts_line_matches_the_hook_format).
-node -e '
-const { digestLine } = require("./ledger.js");
-for (const c of require("./digest-line.cases.json")) {
-  const got = digestLine(c.msgs.map(([id, kind]) => ({ id, kind })));
-  if (got !== c.line) { console.error(`got: ${got}\nwant: ${c.line}`); process.exit(1); }
-}' || fail "digestLine drifted from hooks/digest-line.cases.json"
+# The digest-line.cases.json parity with cdamux-core digest.rs is a cda-hook unit test
+# (ledger.rs digest_line_matches_the_shared_cases).
 # Empty inbox: a human prompt injects nothing.
 : > "$INBOX/a-hook1.jsonl"; printf '0\n' > "$INBOX/a-hook1.cursor"
 [ -z "$(prompt 'hello')" ] || fail "empty inbox must inject nothing on a human prompt"
@@ -735,40 +740,36 @@ grep -q 'msg drain' "$CDAMUX_LOG" && fail "worker Stop must not drain"
 rm -f "$SAYQ"
 
 # opencode status: `session.status` busy on the main session writes working; a child's busy does not.
+if [ -n "$NODE" ]; then
 printf '{"id":"a-hook1","status":"idle"}\n' > "$AF"
 : > "$CDAMUX_LOG"
-node --input-type=module -e '
-const { CdamuxSubagent } = await import(process.argv[1]);
+oc '
 const { event } = await CdamuxSubagent();
 await event({ event: { type: "session.created", properties: { info: { id: "ses_main" } } } });
 await event({ event: { type: "session.created", properties: { info: { id: "ses_c1", parentID: "ses_main" } } } });
 await event({ event: { type: "session.status", properties: { sessionID: "ses_c1", status: { type: "busy" } } } });
-' "$PWD/opencode-subagent.js" || fail "opencode plugin threw"
+'
 [ "$(jq -r .status "$AF")" = idle ] || fail "opencode child busy changed the main status"
-node --input-type=module -e '
-const { CdamuxSubagent } = await import(process.argv[1]);
+oc '
 const { event } = await CdamuxSubagent();
 await event({ event: { type: "session.created", properties: { info: { id: "ses_main" } } } });
 await event({ event: { type: "session.status", properties: { sessionID: "ses_main", status: { type: "busy" } } } });
-' "$PWD/opencode-subagent.js" || fail "opencode plugin threw"
+'
 [ "$(jq -r .status "$AF")" = working ] || fail "opencode busy not written as working"
-node --input-type=module -e '
-const { CdamuxSubagent } = await import(process.argv[1]);
-const { event } = await CdamuxSubagent();
-await event({ event: { type: "session.created", properties: { info: { id: "ses_main" } } } });
-await event({ event: { type: "session.idle", properties: { sessionID: "ses_main" } } });
-' "$PWD/opencode-subagent.js" || fail "opencode plugin threw"
-[ "$(jq -r .status "$AF")" = idle ] || fail "opencode idle not written after busy"
-# opencode orchestrator: the main session going idle drains the say queue (like a Stop).
-printf '{"id":"a-hook1","status":"working","role":"orchestrator"}\n' > "$AF"; : > "$CDAMUX_LOG"
-printf '{"id":"m-s2","ts":1,"from":"alice","text":"hi"}\n' > "$SAYQ"
-oc_idle='
-const { CdamuxSubagent } = await import(process.argv[1]);
+oc '
 const { event } = await CdamuxSubagent();
 await event({ event: { type: "session.created", properties: { info: { id: "ses_main" } } } });
 await event({ event: { type: "session.idle", properties: { sessionID: "ses_main" } } });
 '
-node --input-type=module -e "$oc_idle" "$PWD/opencode-subagent.js" || fail "opencode plugin threw"
+[ "$(jq -r .status "$AF")" = idle ] || fail "opencode idle not written after busy"
+# opencode orchestrator: the main session going idle drains the say queue (like a Stop).
+printf '{"id":"a-hook1","status":"working","role":"orchestrator"}\n' > "$AF"; : > "$CDAMUX_LOG"
+printf '{"id":"m-s2","ts":1,"from":"alice","text":"hi"}\n' > "$SAYQ"
+oc '
+const { event } = await CdamuxSubagent();
+await event({ event: { type: "session.created", properties: { info: { id: "ses_main" } } } });
+await event({ event: { type: "session.idle", properties: { sessionID: "ses_main" } } });
+'
 grep -q 'msg drain a-hook1' "$CDAMUX_LOG" || fail "opencode idle did not drain the say queue"
 rm -f "$SAYQ"
 # opencode stuck detector feed: `tool.execute.before` of a worker logs one tool line per call;
@@ -776,45 +777,35 @@ rm -f "$SAYQ"
 printf '{"id":"a-hook1","client":"opencode","role":"worker","status":"working"}\n' > "$AF"
 n0="$(tools)"
 oc_tools='
-const { CdamuxSubagent } = await import(process.argv[1]);
 const hooks = await CdamuxSubagent();
 const before = hooks["tool.execute.before"];
 await before({ tool: "bash", sessionID: "ses_main", callID: "c1" }, { args: { command: "gh pr checks 9 secret-arg" } });
 await before({ tool: "bash", sessionID: "ses_main", callID: "c2" }, { args: { command: "gh pr checks 9 secret-arg" } });
 await before({ tool: "read", sessionID: "ses_main", callID: "c3" }, { args: { filePath: "/x" } });
 '
-CHAIN="opencode fish" PANE_PID=90000002 node --input-type=module -e "$oc_tools" "$PWD/opencode-subagent.js" || fail "opencode plugin threw"
+CHAIN="opencode fish" PANE_PID=90000002 oc "$oc_tools"
 [ "$(tools)" = $((n0 + 3)) ] || fail "opencode worker tool calls must log one tool line each: $(cat "$HL")"
 [ "$(jq -r 'select(.decision=="tool") | .sig' "$HL" | tail -3 | uniq | wc -l | tr -d ' ')" = 2 ] \
   || fail "opencode: identical calls must share a sig"
 grep -q 'secret-arg' "$HL" && fail "hook log must never hold opencode tool args"
-CHAIN="opencode zsh opencode fish" PANE_PID=90000004 node --input-type=module -e "$oc_tools" "$PWD/opencode-subagent.js" || fail "opencode plugin threw"
-( unset CDAMUX_AGENT_ID; CHAIN="opencode fish" PANE_PID=90000002 node --input-type=module -e "$oc_tools" "$PWD/opencode-subagent.js" ) || fail "opencode plugin threw"
+CHAIN="opencode zsh opencode fish" PANE_PID=90000004 oc "$oc_tools"
+( unset CDAMUX_AGENT_ID; CHAIN="opencode fish" PANE_PID=90000002 oc "$oc_tools" )
 [ "$(tools)" = $((n0 + 3)) ] || fail "nested opencode or no agent id must not log tool calls"
+fi
 
 # A 1s events-reply timeout must retry once (no transcript) and still exit 0.
-# The first reply sleeps; node kills it. Today, with the retry removed, only one call is logged.
+# The first reply sleeps; the hook kills it. Without the retry only one call is logged.
 printf '{"id":"a-hook1","status":"idle","role":"orchestrator"}\n' > "$AF"
 : > "$CDAMUX_LOG"
-cat > "$tmp/bin/cdamux" <<CD
-#!/usr/bin/env node
-const fs = require('fs');
-const log = process.env.CDAMUX_LOG;
-const dir = process.env.REPLY_DIR;
-fs.appendFileSync(log, process.argv.slice(2).join(' ') + '\n');
-if (process.argv[2] !== 'events' || process.argv[3] !== 'reply') process.exit(0);
-const nfile = dir + '/n';
-let n = 0;
-try { n = Number(fs.readFileSync(nfile, 'utf8')); } catch (e) { /* first */ }
-n += 1;
-fs.writeFileSync(nfile, String(n));
-const chunks = [];
-process.stdin.on('data', (c) => chunks.push(c));
-process.stdin.on('end', () => {
-  fs.writeFileSync(dir + '/stdin-' + n, Buffer.concat(chunks));
-  if (n === 1) setTimeout(() => process.exit(0), 5000);
-  else process.exit(0);
-});
+cat > "$tmp/bin/cdamux" <<'CD'
+#!/bin/sh
+echo "$*" >> "$CDAMUX_LOG"
+[ "$1 $2" = "events reply" ] || exit 0
+n=$(( $(cat "$REPLY_DIR/n" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "$REPLY_DIR/n"
+cat > "$REPLY_DIR/stdin-$n"
+[ "$n" = 1 ] && exec sleep 5
+exit 0
 CD
 chmod +x "$tmp/bin/cdamux"
 export REPLY_DIR="$tmp/reply-slow"
@@ -827,4 +818,5 @@ jq -e '.transcript_path == "/slow.jsonl" and .generation_id == "g-slow"' "$REPLY
 jq -e '.generation_id == "g-slow" and (has("transcript_path") | not)' "$REPLY_DIR/stdin-2" >/dev/null \
   || fail "timeout retry must drop transcript_path, got: $(cat "$REPLY_DIR/stdin-2")"
 
-echo "ok: cdamux sub-agent + session id + status adapters"
+[ ! -e "$tmp/node-called" ] || fail "a hook called node: $(cat "$tmp/node-called")"
+echo "ok: cdamux sub-agent + session id + status adapters (cda-hook$([ -n "$NODE" ] || echo ', opencode plugin skipped: no node'))"

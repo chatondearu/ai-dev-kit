@@ -1,65 +1,36 @@
-// cdamux — opencode plugin: appends start/stop lines for child sessions (sessions
-// with a parentID, i.e. the `task` tool's sub-agents) to the sub-agent ledger of
-// the tmux session opencode runs in (schema: cdamux/docs/subagents.md), and stores
-// the main session id (no parentID) as agent_session_id in its restore record
-// (ADR-009), and reports the main session's working / idle / error status (ADR-011 §3).
-// The main session going idle also pastes the next queued `cdamux say` prompt (docs/say.md),
-// and every tool call of a worker feeds the stuck detector (`tool.execute.before`, ADR-023 6b).
-// ESM, as opencode loads plugins. Fail-open: errors are swallowed; local only.
-// Enable: install.sh --cdamux-hooks links it into ~/.config/opencode/plugins/.
-import { createRequire } from 'node:module';
+// cdamux — opencode plugin, thin (PRD-533 Q3a): hands each session event and each tool call
+// of a cdamux session to `cda-hook subagent opencode`, which writes the sub-agent ledger
+// (cdamux/docs/subagents.md), the main session id (ADR-009), the status (ADR-011 §3), the
+// `cdamux say` drain (docs/say.md) and the stuck-detector tool log (ADR-023 6b). This file
+// only keeps the state that binary hands back between calls. ESM, as opencode loads plugins.
+// Fail-open: errors are swallowed; local only.
+// Enable: install.sh --cdamux-hooks (cdamux-hooks wire) links it into ~/.config/opencode/plugins/.
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// opencode loads this through a symlink: resolve the real path to find ledger.js.
-const realPath = fs.realpathSync(fileURLToPath(import.meta.url));
-const { append, drainSay, isTopLevelHook, logToolCall, setAgentSessionId, setAgentStatus } =
-  createRequire(realPath)(path.join(path.dirname(realPath), 'ledger.js'));
+// CDA_HOOK, else the `cda-hook` link next to the real file (cdamux-hooks wire / the Nix
+// package put it there), else PATH.
+const dir = path.dirname(fs.realpathSync(fileURLToPath(import.meta.url)));
+const CDA_HOOK = process.env.CDA_HOOK || (fs.existsSync(path.join(dir, 'cda-hook')) ? path.join(dir, 'cda-hook') : 'cda-hook');
+// opencode emits every streamed part as an event: spawn only for these.
+const EVENTS = new Set(['session.created', 'session.status', 'session.idle', 'session.error', 'session.deleted']);
 
 export const CdamuxSubagent = async () => {
-  const children = new Map(); // child session id -> parent session id
-  let mainId = null;
-  let topLevel = null; // a nested `opencode run` (tool call) must not log the parent's tool calls
-  const isTop = () => (topLevel ??= isTopLevelHook(process.env, process.pid));
-  const add = (info) => {
-    if (info && info.id && !info.parentID) {
-      mainId = info.id;
-      setAgentSessionId(process.env, info.id, process.pid); // in-process: start at opencode itself
-      setAgentStatus(process.env, 'idle');
-      return;
-    }
-    if (!info || !info.parentID || children.has(info.id)) return;
-    children.set(info.id, info.parentID);
-    append(process.env, { cli: 'opencode', event: 'start', id: info.id, parent_id: info.parentID, name: info.title || undefined });
-  };
-  const stop = (id, status) => {
-    if (id && id === mainId) {
-      setAgentStatus(process.env, status === 'error' ? 'error' : 'idle');
-      if (status !== 'error') drainSay(process.env);
-      return;
-    }
-    if (!children.has(id)) return;
-    append(process.env, { cli: 'opencode', event: 'stop', id, parent_id: children.get(id), status });
-    children.delete(id);
+  let state = {};
+  const call = (payload) => {
+    try {
+      const r = spawnSync(CDA_HOOK, ['subagent', 'opencode'], { input: JSON.stringify({ ...payload, state }), encoding: 'utf8', timeout: 5000 });
+      if (r.status === 0 && r.stdout.trim()) state = JSON.parse(r.stdout);
+    } catch (e) { /* fail-open */ }
   };
   return {
-    event: async ({ event }) => {
-      try {
-        const p = event.properties || {};
-        // shortcut: a child resumed after going idle is not shown again; revisit if opencode reuses child sessions.
-        if (event.type === 'session.created') add(p.info);
-        // A reported `idle` beats the pane heuristic, so busy must be reported too (stickiness: ledger.js).
-        else if (event.type === 'session.status' && p.status && p.status.type === 'busy' && p.sessionID === mainId) setAgentStatus(process.env, 'working');
-        else if (event.type === 'session.idle') stop(p.sessionID);
-        else if (event.type === 'session.error') stop(p.sessionID, 'error');
-        else if (event.type === 'session.deleted') stop(p.info && p.info.id);
-      } catch (e) { /* fail-open */ }
+    event: async ({ event } = {}) => {
+      if (event && EVENTS.has(event.type)) call({ event });
     },
     'tool.execute.before': async (input, output) => {
-      try {
-        if (process.env.CDAMUX_AGENT_ID && isTop()) logToolCall(process.env, input && input.tool, output && output.args);
-      } catch (e) { /* fail-open */ }
+      if (process.env.CDAMUX_AGENT_ID) call({ tool: input && input.tool, args: output && output.args });
     },
   };
 };

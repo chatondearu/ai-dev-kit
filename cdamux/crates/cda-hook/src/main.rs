@@ -1,18 +1,26 @@
 //! `cda-hook`: the kit hooks and worker guards as one standalone binary (PRD-533).
 //!
 //! Callers name it by absolute path and, for guards, append `|| exit 2`: a missing or
-//! crashing binary blocks the call (ADR-019, fail closed).
+//! crashing binary blocks the call (ADR-019, fail closed). The cdamux session hooks
+//! (`status`, `session-start`, `subagent`) are fail-open: wired by `cdamux-hooks wire`.
 
 mod agy_hook;
 mod codex_guard;
 mod js;
+mod ledger;
+mod proc;
 mod push_guard;
+mod session_start;
+mod sha1;
+mod status;
+mod subagent;
 
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: cda-hook push-guard <own> <default> <worktree> <kit>
        cda-hook codex-guard <own> <default> <worktree> <kit> <settings.json> <cdamux>
-       cda-hook agy-hook <web 0|1> <guard argv…>";
+       cda-hook agy-hook <web 0|1> <guard argv…>
+       cda-hook status | session-start | subagent <claude|cursor|opencode>";
 
 fn main() -> ExitCode {
     // Lossy: a path that is not UTF-8 matches nothing, which only refuses more.
@@ -22,6 +30,9 @@ fn main() -> ExitCode {
         Some("push-guard") => push_guard::run(rest),
         Some("codex-guard") => codex_guard::run(rest),
         Some("agy-hook") => agy_hook::run(rest),
+        Some("status") => status::run(),
+        Some("session-start") => session_start::run(),
+        Some("subagent") => subagent::run(rest),
         // Exit 2: an unknown guard must block, never pass.
         _ => {
             eprintln!("{USAGE}");

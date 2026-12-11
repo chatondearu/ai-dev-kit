@@ -167,7 +167,9 @@ Exit **75** (per-repo lock held): another run already holds `.orch/orch.lock`.
 The launcher parses `lock held by run <id>` (the line `orch.sh` prints on
 stderr), sends that text to the parent as `kind=report`, and waits until the
 flock is released. Then it runs the same `orch.sh` once. A second 75 reports
-and stops. This turn does not retry and does not `sleep`. Never spawn workers
+and stops. On Linux the line names the holder pid and command; `(not an
+orch.sh)` means a leftover process keeps the lock: escalate it, do not kill it.
+This turn does not retry and does not `sleep`. Never spawn workers
 for those issues as a fallback: two workers on one issue race each other's PRs.
 
 One message per worker (`done` / `blocked` / `error`) and one at run end reach

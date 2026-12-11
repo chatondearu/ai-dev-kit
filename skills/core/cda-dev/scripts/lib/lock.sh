@@ -3,13 +3,44 @@
 # Source-only library (no main). Run lock shared by orch.sh modes (ADR-002).
 
 ORCH_LOCK_DIR=""
+# Shell pid that took the flock on fd 8 (empty = none). Subshells inherit the variable,
+# so the release compares it with BASHPID: only the owning shell unlocks.
+_ORCH_LOCK_FLOCK_PID=""
 
-# Release the mkdir lock this process holds (no-op for flock or when not held).
+# Release the lock this process holds (no-op when not held). flock mode unlocks
+# explicitly: a child that inherited fd 8 (a detached `cdamux msg wake`, #550) would
+# otherwise keep the lock until it exits.
 _orch_release_lock() {
+  if [ -n "${_ORCH_LOCK_FLOCK_PID:-}" ] && [ "$_ORCH_LOCK_FLOCK_PID" = "${BASHPID:-$$}" ]; then
+    flock -u 8 2>/dev/null || true
+    exec 8>&-
+    _ORCH_LOCK_FLOCK_PID=""
+  fi
   [ -n "${ORCH_LOCK_DIR:-}" ] || return 0
   rm -f "$ORCH_LOCK_DIR/pid" "$ORCH_LOCK_DIR/run" 2>/dev/null || true
   rmdir "$ORCH_LOCK_DIR" 2>/dev/null || true
   ORCH_LOCK_DIR=""
+}
+
+# " holder pid N: <command>" for a process that has lock file $1 open (Linux /proc),
+# marked "(not an orch.sh)" when no holder is one: a leftover child of a finished run
+# keeps the lock (#550). Prints nothing without /proc or when no holder is visible.
+_orch_lock_holder() {
+  local target pids pid cmd pick="" pick_cmd="" note=" (not an orch.sh)"
+  [ -d /proc/self/fd ] || return 0
+  target="$(readlink -f "$1" 2>/dev/null)" || return 0
+  # shortcut: -lname reads glob characters in the path as a pattern; repo paths rarely have any.
+  pids="$(find /proc/[0-9]*/fd -maxdepth 1 -lname "$target" 2>/dev/null | cut -d/ -f3 | sort -un || true)"
+  for pid in $pids; do
+    cmd="$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null || true)"
+    [ -n "$cmd" ] || continue
+    [ -n "$pick" ] || { pick="$pid"; pick_cmd="$cmd"; }
+    case "$cmd" in
+      *orch.sh*) pick="$pid"; pick_cmd="$cmd"; note=""; break ;;
+    esac
+  done
+  [ -n "$pick" ] || return 0
+  printf ' holder pid %s%s: %.160s' "$pick" "$note" "${pick_cmd% }"
 }
 
 # Serialize ready-pickup / pr-fix against orch-auto and concurrent orch (ADR-002).
@@ -22,9 +53,13 @@ orch_acquire_lock() {
   if command -v flock >/dev/null 2>&1; then
     exec 8>"$lock"
     if ! flock -n 8; then
-      printf 'orch: lock held by run %s (%s)\n' "$(cat "$lock.run" 2>/dev/null || echo unknown)" "$lock" >&2
+      # Close our copy first so the holder scan does not find this shell.
+      exec 8>&-
+      printf 'orch: lock held by run %s (%s)%s\n' "$(cat "$lock.run" 2>/dev/null || echo unknown)" "$lock" \
+        "$(_orch_lock_holder "$lock")" >&2
       exit 75
     fi
+    _ORCH_LOCK_FLOCK_PID="${BASHPID:-$$}"
     printf '%s\n' "${ORCH_RUN_ID:-unknown}" >"$lock.run"
     return 0
   fi
@@ -104,7 +139,8 @@ orch_merge_lock_acquire() {
 
 orch_merge_lock_release() {
   case "$_ORCH_MERGE_LOCK_MODE" in
-    flock) exec 9>&- ;;
+    # Unlock before close: a child holding a copy of fd 9 would keep the lock (#550).
+    flock) flock -u 9 2>/dev/null || true; exec 9>&- ;;
     perl)
       kill "$_ORCH_MERGE_LOCK_PID" 2>/dev/null || true
       wait "$_ORCH_MERGE_LOCK_PID" 2>/dev/null || true

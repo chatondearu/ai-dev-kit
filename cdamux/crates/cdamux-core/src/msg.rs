@@ -699,26 +699,85 @@ fn spawn_waker(agent_id: &str) {
 /// Start the current executable with `args` as a detached background process (wakers,
 /// the `say` drain retry); a no-op unless [`enable_background_waker`] was called.
 pub(crate) fn spawn_background(args: &[&str]) {
-    use std::os::unix::process::CommandExt;
     if !BACKGROUND_WAKER.load(Ordering::Relaxed) {
         return;
     }
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
-    // Own process group, no stdio: it outlives the caller (a hook, a tool call).
-    let child = std::process::Command::new(exe)
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .process_group(0)
-        .spawn();
+    let child = background_command(exe, args).spawn();
     // Reap it in a long-lived caller (TUI); a short CLI exits first, init reaps it then.
     if let Ok(mut child) = child {
         std::thread::spawn(move || {
             let _ = child.wait();
         });
+    }
+}
+
+/// Command for a detached helper: own process group, no stdio, and no inherited fd from
+/// 3 up. A caller's open fd (e.g. the `orch.sh` repo lock on fd 8, #550) would otherwise
+/// stay open for the helper's whole life and keep a flock held long after the caller exits.
+fn background_command(
+    program: impl AsRef<std::ffi::OsStr>,
+    args: &[&str],
+) -> std::process::Command {
+    use std::os::unix::process::CommandExt;
+    // Bound computed before fork: pre_exec must stay async-signal-safe.
+    let max_fd = open_fd_limit();
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .process_group(0);
+    // SAFETY: the closure only calls close_range/fcntl, both async-signal-safe.
+    unsafe {
+        cmd.pre_exec(move || {
+            mark_fds_cloexec_from_3(max_fd);
+            Ok(())
+        });
+    }
+    cmd
+}
+
+/// Highest fd number to scan when `close_range` is unavailable (soft RLIMIT_NOFILE, capped).
+fn open_fd_limit() -> libc::c_int {
+    // SAFETY: sysconf has no preconditions.
+    let n = unsafe { libc::sysconf(libc::_SC_OPEN_MAX) };
+    if n <= 0 {
+        1024
+    } else {
+        n.min(65_536) as libc::c_int
+    }
+}
+
+/// Set close-on-exec on fds 3.. in the forked child. Mark rather than close, so the
+/// exec error pipe of `Command` keeps working.
+fn mark_fds_cloexec_from_3(max_fd: libc::c_int) {
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: raw syscall with plain integer arguments.
+        let rc = unsafe {
+            libc::syscall(
+                libc::SYS_close_range,
+                3 as libc::c_uint,
+                libc::c_uint::MAX,
+                libc::CLOSE_RANGE_CLOEXEC as libc::c_uint,
+            )
+        };
+        if rc == 0 {
+            return;
+        }
+    }
+    // Kernel before 5.11, or not Linux (macOS): one fcntl per fd.
+    for fd in 3..max_fd {
+        // SAFETY: fcntl on a closed fd only fails with EBADF.
+        unsafe {
+            let flags = libc::fcntl(fd, libc::F_GETFD);
+            if flags >= 0 && flags & libc::FD_CLOEXEC == 0 {
+                libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC);
+            }
+        }
     }
 }
 
@@ -1024,6 +1083,31 @@ mod tests {
         std::env::set_var("CDAMUX_HOME", dir.path());
         f(dir.path());
         std::env::remove_var("CDAMUX_HOME");
+    }
+
+    // #550: a background helper must not keep a flock its caller held on an inherited fd.
+    #[test]
+    fn background_child_does_not_keep_inherited_flock() {
+        use std::os::fd::AsRawFd;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("orch.lock");
+        let held = std::fs::File::create(&path).unwrap();
+        let fd = held.as_raw_fd();
+        // SAFETY: plain flock/fcntl on an fd this test owns.
+        unsafe {
+            assert_eq!(libc::flock(fd, libc::LOCK_EX | libc::LOCK_NB), 0);
+            // Like a shell `exec 8>lock`: the fd is inherited across exec.
+            let flags = libc::fcntl(fd, libc::F_GETFD);
+            libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC);
+        }
+        let mut child = background_command("sleep", &["30"]).spawn().unwrap();
+        drop(held);
+        let probe = std::fs::File::open(&path).unwrap();
+        // SAFETY: as above.
+        let rc = unsafe { libc::flock(probe.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(rc, 0, "the background child still holds the caller's flock");
     }
 
     #[test]

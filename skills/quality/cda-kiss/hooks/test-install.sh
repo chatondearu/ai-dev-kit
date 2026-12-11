@@ -227,11 +227,22 @@ q build "$tmp/cargo"
 for f in claude/settings.json cursor/hooks.json home/.grok/hooks/cda-kiss.json home/.gemini/config/hooks.json; do
   [ "$(kiss_n "$tmp/q-build/$f")" -gt 0 ] || fail "build: $f not wired"
 done
-# none: exit 0, exactly one warning, nothing wired.
+# none: exit 0, exactly one warning, no kiss entry left — node-era ones (their files are
+# gone) are stripped, foreign ones kept.
+N="$tmp/q-none" OLDK='node "/kit/skills/quality/cda-kiss/hooks/activate.js"'
+mkdir -p "$N/claude" "$N/cursor" "$N/home/.grok/hooks" "$N/home/.gemini/config"
+jq -n --arg o "sh \"/kit/hooks/with-node.sh\" \"/kit/skills/quality/cda-kiss/hooks/activate.js\"" \
+  '{hooks:{SessionStart:[{hooks:[{type:"command",command:$o}]},{hooks:[{type:"command",command:"echo mine"}]}]}}' \
+  > "$N/claude/settings.json"
+cp "$N/claude/settings.json" "$N/home/.grok/hooks/cda-kiss.json"
+jq -n --arg o "$OLDK" '{version:1,hooks:{sessionStart:[{command:$o},{command:"echo mine"}]}}' > "$N/cursor/hooks.json"
+jq -n --arg o "$OLDK" '{kiss:{SessionStart:[{type:"command",command:$o}]},mine:{SessionStart:[{type:"command",command:"echo mine"}]}}' \
+  > "$N/home/.gemini/config/hooks.json"
 q none "$tmp/old"
-[ "$(grep -c '^warn:' "$tmp/q-none/out")" = 1 ] || { cat "$tmp/q-none/out" >&2; fail "none: not exactly one warning"; }
+[ "$(grep -c '^warn:' "$N/out")" = 1 ] || { cat "$N/out" >&2; fail "none: not exactly one warning"; }
 for f in claude/settings.json cursor/hooks.json home/.grok/hooks/cda-kiss.json home/.gemini/config/hooks.json; do
-  [ ! -f "$tmp/q-none/$f" ] || [ "$(kiss_n "$tmp/q-none/$f")" = 0 ] || fail "none: $f has kiss hooks"
+  jq -e '[.. | .command? // empty | strings] as $c | ($c | index("echo mine")) and ([$c[] | select(contains("cda-kiss/"))] == [])' \
+    "$N/$f" >/dev/null || fail "none: $f still has kiss entries or lost a foreign one"
 done
 [ ! -e "$tmp/q-none/xdg/opencode/plugin/kiss.mjs" ] || fail "none: opencode plugin linked"
 

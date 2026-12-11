@@ -1120,8 +1120,17 @@ mod tests {
         let mut child = cmd.spawn().unwrap();
         drop(held);
         let probe = std::fs::File::open(&path).unwrap();
-        // SAFETY: as above.
-        let rc = unsafe { libc::flock(probe.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+        // A child forked by a test on another thread holds a copy of `held` until its own
+        // exec closes it: poll briefly. The leak this guards against lasts the 30 s sleep.
+        let mut rc = -1;
+        for _ in 0..100 {
+            // SAFETY: as above.
+            rc = unsafe { libc::flock(probe.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+            if rc == 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         let _ = child.kill();
         let _ = child.wait();
         assert_eq!(rc, 0, "the background child still holds the caller's flock");

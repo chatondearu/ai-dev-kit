@@ -112,7 +112,10 @@ changes:
 - **2a**: the queue is durable. Undrained jobs survive the run; the next lock
   holder drains them first and requeues claims of dead runs. The run re-checks
   the queue after release and the launcher re-checks the lock after enqueue;
-  either side that sees work and a free lock starts a drain run.
+  either side that sees work and a free lock starts a drain run. A held lock
+  does not prove a live run (children of a killed run inherit it), so the drain
+  waiter retries for a bounded time, then sends the requester `kind=error`; the
+  job stays queued.
 - The wait + one retry stays only as the fallback when enqueue fails.
 
 Unchanged: one run per repo ([[ADR-002-orch-auto-and-fast-lane|ADR-002]]), no

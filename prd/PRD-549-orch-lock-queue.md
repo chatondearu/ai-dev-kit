@@ -49,6 +49,7 @@ whole time.
 - [ ] Queued numeric issues pass the `Blocked by:` frontier check
 - [ ] Owner decision **1a**: a job's `done` / `blocked` / `error` go to the job's requester
 - [ ] Owner decision **2a**: the queue is durable; the run re-checks it after releasing the lock, the launcher re-checks the lock after enqueue; whichever sees work + free lock starts a drain run
+- [ ] A lock still held by children of a dead run is retried for a bounded time; on expiry the requester gets an `error` and the job stays queued
 - [ ] Enqueue impossible → today's exit-75 wait + one retry (#462)
 
 ### Non-functional

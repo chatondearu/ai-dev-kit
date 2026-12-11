@@ -1,6 +1,6 @@
 # ADR-013 — Mise alongside Nix for daily Node/Rust toolchain
 
-- **Status**: accepted (amended 2026-12-10)
+- **Status**: accepted (amended 2026-12-11)
 - **Date**: 2026-11-13
 - **Tags**: #architecture #tooling
 - **GitHub**: [#287](https://github.com/chatondearu/ai-dev-kit/issues/287)
@@ -100,6 +100,21 @@ what a worker does when a tool is missing. Owner GO 2026-12-10
 `cdamux worker spawn` preflight and the opt-in `cda.aitools` trust config carry
 rule 6 (#531). Rule 5 is implemented by epic #533 (`cda-hook`). Rules 1–2
 refine Decision §3; nothing above is superseded.
+
+## Amendment 2026-12-11 — Playwright browser libraries come from Nix
+
+**Context.** Browsers downloaded by Playwright fail on NixOS for lack of system
+libraries. They are not Mise tools.
+
+**Decision.** Projects keep their own Playwright version and downloads; the
+system libraries come from the opt-in NixOS module `nixosModules.browserQA`
+(`nix-ld`). Never enabled by `install.sh` ([[ADR-001-host-tools-vs-kit|ADR-001]]).
+The maintainer chose this over nixpkgs `playwright-driver.browsers` and over
+pinning `PLAYWRIGHT_BROWSERS_PATH`.
+
+**Consequences.** The library list follows Playwright's Ubuntu 24.04 builds and
+may need an update when Playwright is upgraded; the flake check
+`browser-qa` verifies the sonames it lists.
 
 ## References
 

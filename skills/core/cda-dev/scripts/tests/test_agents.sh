@@ -289,6 +289,14 @@ sf="$(ORCH_REPO="$G" CDAMUX_HOME=/c/home CLAUDE_CONFIG_DIR=/cfg orch_agent_setti
 assert_eq "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$sf" | grep -c "'--cdamux-home=/c/home' ||")" "1" "guard gets the cdamux home"
 assert_eq "$(jq -r --arg r "Bash($KIT/skills/core/cda-kanban/scripts/foam-board.sh claim *)" '.permissions.allow | index($r) != null' "$sf")" "true" "foam-board.sh allowed by kit path"
 assert_eq "$(jq -r '.permissions.allow | index("Bash(/cfg/skills/cda-kanban/scripts/foam-board.sh set-status *)") != null' "$sf")" "true" "foam-board.sh allowed by skills dir path"
+assert_eq "$(jq -r '.permissions.allow | index("Bash(rm *)") != null' "$sf")" "true" "guard refuses rm -rf: rm rule kept"
+# A cda-hook older than the template lets everything through: no rule may rely on it.
+printf '#!/bin/sh\nexit 0\n' >"$G/old-cda-hook"
+chmod +x "$G/old-cda-hook"
+sf="$(ORCH_REPO="$G" CDA_HOOK="$G/old-cda-hook" orch_agent_settings "$G" 2>"$G/old.err")"
+assert_eq "$(jq '[.permissions.allow[] | select(. == "Bash(rm *)" or contains("/foam-board.sh "))] | length' "$sf")" "0" "guard allows rm -rf: no rm or foam-board path rule"
+assert_eq "$(jq -r '.permissions.allow | index("Bash(git push *)") != null' "$sf")" "true" "guard allows rm -rf: the other rules stay"
+assert_contains "$(cat "$G/old.err")" "does not refuse rm -rf" "the dropped rules are said on stderr"
 # An installed kit (skill linked into it): the kit root is the checkout, not the home dir.
 L="$(mktemp -d)"
 mkdir -p "$L/home/.claude/skills"

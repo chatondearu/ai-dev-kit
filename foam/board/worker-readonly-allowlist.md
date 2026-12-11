@@ -69,6 +69,17 @@ git grep -n -i "ADR-019 amendment\|^## Amendment\|nix flake" -- foam/decisions/A
 - **Q3 — `nix flake metadata|show`:** only with the flags that disable lock file updates
   and import-from-derivation; any other form is refused.
 
+## Decision (maintainer, 2026-12-11): `gh api` compare
+
+"ok gh api". Workers are denied `gh api repos/<owner>/<repo>/compare/<a>...<b>` although it
+only reads.
+
+- **Q4:** allow `gh api repos/<this repo>/compare/<base>...<head>`, GET only. Still refused:
+  any `-X` / `--method`, `-f` / `-F` / `--field` / `--raw-field`, `--input`, other
+  endpoints, other repos. `Bash(gh api *)` is never rendered as an allow rule.
+
+This supersedes the PRD non-goal on `gh api` for this one form only.
+
 ## Acceptance
 
 - [ ] Every command classified "allow" in the PRD runs; every "keep refused" case is
@@ -83,4 +94,6 @@ git grep -n -i "ADR-019 amendment\|^## Amendment\|nix flake" -- foam/decisions/A
 - [ ] `nix eval .#<attr> --apply builtins.length|builtins.attrNames` runs; any other
       `--apply` value, `--impure` and `--expr` are refused
 - [ ] The three denied `git grep` lines above run
+- [ ] `gh api repos/<this repo>/compare/<base>...<head>` runs; with any flag, on another
+      endpoint or on another repo it is refused, and `Bash(gh api *)` is in no template
 - [ ] ADR-019 amendment and docs updated; `bash scripts/verify.sh` green

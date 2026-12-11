@@ -22,8 +22,10 @@ make_repo() {
 BIN="$TMP/bin"
 mkdir -p "$BIN"
 BASH_BIN="$(command -v bash)"
+# Each prints $FAKE_<TOOL>, or $FAKE_DENY when run in $FAKE_DENY_DIR.
 for c in mise direnv; do
-  printf '#!%s\nprintf "%%s\\n" "$FAKE_%s"\n' "$BASH_BIN" "${c^^}" >"$BIN/$c"
+  printf '#!%s\nif [ "$PWD" = "${FAKE_DENY_DIR:-}" ]; then printf "%%s\\n" "$FAKE_DENY"; else printf "%%s\\n" "$FAKE_%s"; fi\n' \
+    "$BASH_BIN" "${c^^}" >"$BIN/$c"
 done
 # cdamux stand-in: records the call, fails like an old binary unless FAKE_CDAMUX=ok.
 printf '#!%s\necho "$*" >>"%s/cdamux.calls"\n[ "${FAKE_CDAMUX:-}" = ok ] || { echo "error: unrecognized subcommand" >&2; exit 2; }\n' \
@@ -48,8 +50,7 @@ assert_eq "$rc" 0 "not a linked worktree: skipped"
 make_repo tools mise.toml .envrc
 R="$TMP/tools" W="$TMP/tools/.orch/worktrees/w"
 export FAKE_DIRENV="Found RC allowed 0"
-FAKE_MISE="$R: trusted
-$W: untrusted" preflight "$R" "$W" codex
+FAKE_MISE="$R: trusted" FAKE_DENY="$W: untrusted" FAKE_DENY_DIR="$W" preflight "$R" "$W" codex
 assert_eq "$rc" 1 "untrusted mise.toml refused"
 assert_contains "$err" "$W/mise.toml is not trusted by mise: add \"$R\" to trusted_config_paths" "mise line names file and config"
 assert_eq "$(printf '%s\n' "$err" | wc -l | tr -d ' ')" 1 "one line"
@@ -62,7 +63,9 @@ assert_eq "$rc" 0 "trusted mise.toml and allowed .envrc"
 # direnv
 FAKE_DIRENV="Found RC allowed 1" preflight "$R" "$W" codex
 assert_eq "$rc" 1 "blocked .envrc refused"
-assert_contains "$err" "$W/.envrc is not allowed by direnv: add \"$R\" to prefix under [whitelist]" "direnv line names file and config"
+assert_contains "$err" "$R/.envrc is not allowed by direnv: add \"$R/\" to prefix under [whitelist]" "direnv line names file and config"
+FAKE_DENY="Found RC allowed 1" FAKE_DENY_DIR="$R" preflight "$R" "$W" codex
+assert_eq "$rc" 1 "trusted worktree of an untrusted source refused"
 FAKE_DIRENV="Found RC allowed true" preflight "$R" "$W" codex
 assert_eq "$rc" 0 "older direnv status format"
 

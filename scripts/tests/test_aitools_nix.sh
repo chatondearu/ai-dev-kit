@@ -354,9 +354,9 @@ nix eval --impure --expr "
     assert !(off ? \"mise/conf.d/cda-trusted.toml\");
     assert !(off ? \"direnv/direnv.toml\");
     assert (toml on \"mise/conf.d/cda-trusted.toml\").settings.trusted_config_paths == want;
-    assert (toml on \"direnv/direnv.toml\").whitelist.prefix == want;
+    assert (toml on \"direnv/direnv.toml\").whitelist.prefix == map (r: r + \"/\") want;
     assert (toml default \"direnv/direnv.toml\").whitelist.prefix
-      == [ \"/own/dev\" \"~/.local/state/cdamux/worktrees\" ];
+      == [ \"/own/dev/\" \"~/.local/state/cdamux/worktrees/\" ];
     \"ok\"
 "
 

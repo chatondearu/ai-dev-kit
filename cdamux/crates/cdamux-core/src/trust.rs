@@ -37,34 +37,40 @@ pub fn check(source: &Path, worktree: &Path, env: &TrustEnv) -> Result<(), Strin
     let (source, worktree) = (real(source)?, real(worktree)?);
     let roots: Vec<PathBuf> = env.worktree_roots.iter().filter_map(|r| r.canonicalize().ok()).collect();
     let both_have = |f: &str| source.join(f).is_file() && worktree.join(f).is_file();
-    // The dirs a mise / direnv prefix list must name to cover this worktree.
-    let prefixes = || {
-        let mut list = format!("\"{}\"", source.display());
+    // The dirs a mise / direnv prefix list must name to cover this worktree. direnv
+    // matches a prefix as a string, so its entries end with `/` (`slash`).
+    let prefixes = |slash: &str| {
+        let mut list = format!("\"{}{slash}\"", source.display());
         if !worktree.starts_with(&source) {
             let root = roots.iter().find(|r| worktree.starts_with(r)).map(PathBuf::as_path);
             let dir = root.or_else(|| worktree.parent()).unwrap_or(&worktree);
-            list.push_str(&format!(", \"{}\"", dir.display()));
+            list.push_str(&format!(", \"{}{slash}\"", dir.display()));
         }
         list
     };
+    // The source must pass too: a prefix list may trust a whole worktrees dir, and a
+    // worktree inherits trust, it does not get its own.
+    let checkouts = [&source, &worktree];
     if both_have("mise.toml") {
-        if let Some(out) = tool_output("mise", &["trust", "--show"], &worktree, env.path.as_deref()) {
-            if !out.is_some_and(|o| mise_trusted(&o)) {
+        for dir in checkouts {
+            let out = tool_output("mise", &["trust", "--show"], dir, env.path.as_deref());
+            if out.is_some_and(|o| !o.is_some_and(|o| mise_trusted(&o))) {
                 return Err(format!(
                     "trust: {}/mise.toml is not trusted by mise: add {} to trusted_config_paths under [settings] in ~/.config/mise/conf.d/cda-trusted.toml (or enable cda.aitools.trust)",
-                    worktree.display(),
-                    prefixes()
+                    dir.display(),
+                    prefixes("")
                 ));
             }
         }
     }
     if both_have(".envrc") {
-        if let Some(out) = tool_output("direnv", &["status"], &worktree, env.path.as_deref()) {
-            if !out.is_some_and(|o| direnv_allowed(&o)) {
+        for dir in checkouts {
+            let out = tool_output("direnv", &["status"], dir, env.path.as_deref());
+            if out.is_some_and(|o| !o.is_some_and(|o| direnv_allowed(&o))) {
                 return Err(format!(
                     "trust: {}/.envrc is not allowed by direnv: add {} to prefix under [whitelist] in ~/.config/direnv/direnv.toml (or enable cda.aitools.trust)",
-                    worktree.display(),
-                    prefixes()
+                    dir.display(),
+                    prefixes("/")
                 ));
             }
         }
@@ -151,7 +157,9 @@ fn claude_trust(config: &Path, source: &Path, worktree: &Path, roots: &[PathBuf]
         .map(|s| s.join(".orch/worktrees"))
         .chain(roots.iter().cloned())
         .any(|r| worktree != r && worktree.starts_with(&r));
-    if !under_root || common.is_none() || git_common_dir(worktree) != common {
+    // Its top directory, not some folder inside a checkout.
+    let is_top = crate::worktree::git_toplevel(worktree).and_then(|t| t.canonicalize().ok()).as_deref() == Some(worktree);
+    if !under_root || !is_top || common.is_none() || git_common_dir(worktree) != common {
         return Err(format!(
             "trust: {} is not a worktree of {} under a worktree root, so it inherits no Claude trust: {}",
             worktree.display(),
@@ -289,8 +297,11 @@ mod tests {
         let stranger = f.repo.join(".orch/worktrees/stranger");
         fs::create_dir(&stranger).unwrap();
         git(&stranger, &["init", "-q"]);
+        // A folder inside a worktree is not a worktree.
+        let sub = f.wt.join("sub");
+        fs::create_dir(&sub).unwrap();
         let before = trust(&f.config, &f.repo).to_string();
-        for target in [&outside, &stranger] {
+        for target in [&outside, &stranger, &sub] {
             let why = check(&f.repo, target, &env).unwrap_err();
             assert!(why.contains("inherits no Claude trust"), "{why}");
         }
@@ -334,9 +345,19 @@ mod tests {
         ] {
             assert_eq!(check(&f.repo, &f.wt, &fake_tool(&f.root, tool, good)), Ok(()), "{tool} {good}");
             let why = check(&f.repo, &f.wt, &fake_tool(&f.root, tool, bad)).unwrap_err();
-            assert!(why.contains(file) && why.contains(&format!("\"{}\"", f.repo.display())), "{why}");
+            let slash = if tool == "direnv" { "/" } else { "" };
+            assert!(why.contains(file) && why.contains(&format!("\"{}{slash}\"", f.repo.display())), "{why}");
             assert!(!why.contains('\n'), "{why}");
         }
+        // A trusted worktree of an untrusted source is refused: nothing to inherit.
+        let env = fake_tool(&f.root, "mise", "");
+        let script = format!(
+            "#!/bin/sh\nif [ \"$PWD\" = '{}' ]; then echo 'x: untrusted'; else echo 'x: trusted'; fi\n",
+            f.repo.display()
+        );
+        fs::write(f.root.join("bin-mise/mise"), script).unwrap();
+        let why = check(&f.repo, &f.wt, &env).unwrap_err();
+        assert!(why.contains(&format!("trust: {}/mise.toml", f.repo.display())), "{why}");
         assert_eq!(check(&f.repo, &f.wt, &TrustEnv::default()), Ok(()), "tools absent: not checked");
     }
 }

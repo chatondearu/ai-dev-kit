@@ -266,35 +266,46 @@ orch_agent_run() {
 # folder trust is copied from the repo by `cdamux worker trust`. Writes nothing itself.
 # $2 not a linked git worktree: nothing to check. A refusal is one line on stderr.
 orch_trust_preflight() {
-  local src="$1" wt="$2" cli="$3" gd common prefixes cfg out=""
+  local src="$1" wt="$2" cli="$3" gd common prefixes slashed cfg d out=""
   gd="$(git -C "$wt" rev-parse --path-format=absolute --git-dir 2>/dev/null)" || return 0
   common="$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 0
   [ "$gd" != "$common" ] || return 0
   src="$(cd "${src:-${common%/.git}}" && pwd -P)" && wt="$(cd "$wt" && pwd -P)" || return 1
   [ "$wt" != "$src" ] || return 0
-  prefixes="\"$src\""
-  case "$wt" in "$src"/*) ;; *) prefixes="$prefixes, \"${wt%/*}\"" ;; esac
+  # direnv matches a prefix as a string, so its entries end with `/`.
+  prefixes="\"$src\"" slashed="\"$src/\""
+  case "$wt" in
+    "$src"/*) ;;
+    *) prefixes="$prefixes, \"${wt%/*}\"" slashed="$slashed, \"${wt%/*}/\"" ;;
+  esac
+  # The source must pass too: a prefix list may trust a whole worktrees dir, and a
+  # worktree inherits trust, it does not get its own.
   if [ -f "$src/mise.toml" ] && [ -f "$wt/mise.toml" ] && command -v mise >/dev/null 2>&1; then
-    # Fail closed: some config reported trusted and none untrusted.
-    if ! out="$(cd "$wt" && mise trust --show 2>/dev/null)" ||
-      ! grep -q ': trusted[[:space:]]*$' <<<"$out" || grep -q ': untrusted[[:space:]]*$' <<<"$out"; then
-      printf 'trust: %s/mise.toml is not trusted by mise: add %s to trusted_config_paths under [settings] in ~/.config/mise/conf.d/cda-trusted.toml (or enable cda.aitools.trust)\n' \
-        "$wt" "$prefixes" >&2
-      return 1
-    fi
+    for d in "$src" "$wt"; do
+      # Fail closed: some config reported trusted and none untrusted.
+      if ! out="$(cd "$d" && mise trust --show 2>/dev/null)" ||
+        ! grep -q ': trusted[[:space:]]*$' <<<"$out" || grep -q ': untrusted[[:space:]]*$' <<<"$out"; then
+        printf 'trust: %s/mise.toml is not trusted by mise: add %s to trusted_config_paths under [settings] in ~/.config/mise/conf.d/cda-trusted.toml (or enable cda.aitools.trust)\n' \
+          "$d" "$prefixes" >&2
+        return 1
+      fi
+    done
   fi
   if [ -f "$src/.envrc" ] && [ -f "$wt/.envrc" ] && command -v direnv >/dev/null 2>&1; then
-    if ! out="$(cd "$wt" && direnv status 2>/dev/null)" ||
-      ! grep -qE '^[[:space:]]*Found RC allowed (0|true)[[:space:]]*$' <<<"$out"; then
-      printf 'trust: %s/.envrc is not allowed by direnv: add %s to prefix under [whitelist] in ~/.config/direnv/direnv.toml (or enable cda.aitools.trust)\n' \
-        "$wt" "$prefixes" >&2
-      return 1
-    fi
+    for d in "$src" "$wt"; do
+      if ! out="$(cd "$d" && direnv status 2>/dev/null)" ||
+        ! grep -qE '^[[:space:]]*Found RC allowed (0|true)[[:space:]]*$' <<<"$out"; then
+        printf 'trust: %s/.envrc is not allowed by direnv: add %s to prefix under [whitelist] in ~/.config/direnv/direnv.toml (or enable cda.aitools.trust)\n' \
+          "$d" "$slashed" >&2
+        return 1
+      fi
+    done
   fi
   [ "$cli" = claude ] || return 0
   cfg="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
   _orch_claude_trusted "$cfg" "$wt" && return 0
-  if ! _orch_claude_trusted "$cfg" "$src"; then
+  # $src may itself be a worktree: the main checkout's trust counts too.
+  if ! _orch_claude_trusted "$cfg" "$src" && ! _orch_claude_trusted "$cfg" "${common%/.git}"; then
     printf 'trust: %s is not a trusted Claude folder: set projects."%s".hasTrustDialogAccepted = true in %s (or run claude there once and accept)\n' \
       "$src" "$src" "$cfg" >&2
     return 1

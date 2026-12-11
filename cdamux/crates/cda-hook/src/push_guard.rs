@@ -634,15 +634,15 @@ impl Guard {
         let arg = |i: usize| args.get(i).cloned().unwrap_or_default();
         let worktree = arg(2);
         let root = Some(&worktree).filter(|w| !w.is_empty()).and_then(|w| js::realpath(w)).unwrap_or_default();
-        let opt_ins = args
+        let extra = args.get(4..).unwrap_or_default();
+        let opt_ins = extra
             .iter()
-            .skip(4)
             .filter_map(|a| a.strip_prefix("--allow="))
             .filter(|p| !p.is_empty())
             .map(str::to_string)
             .collect();
-        let cdamux_home = args.iter().skip(4).find_map(|a| a.strip_prefix("--cdamux-home=")).unwrap_or("").to_string();
-        let issue_create = args.iter().skip(4).any(|a| a == "--issue-create");
+        let cdamux_home = extra.iter().find_map(|a| a.strip_prefix("--cdamux-home=")).unwrap_or("").to_string();
+        let issue_create = extra.iter().any(|a| a == "--issue-create");
         Guard { own: arg(0), default: arg(1), worktree, kit: arg(3), root, opt_ins, cdamux_home, issue_create }
     }
 

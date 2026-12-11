@@ -136,7 +136,7 @@ agent loop, review fix, missing PR, red CI, no worker status) as `error`.
 ## Ready-pickup flow (ADR-006)
 
 1. Worktree + branch `feat/<id>-issue-<id>`; render `prompts/worker.md`.
-2. **Worker loop** (`orch_loop_worker`, max `ORCH_MAX_ITER`): agent → verify.
+2. **Worker loop** (`orch_loop_worker`, ceiling `ORCH_MAX_ITER`, one same-tier quality retry per ADR-024): agent → verify.
    A failed verify re-prompts the agent with the **last 40 lines** of the verify
    output (`## Previous verify output (failed)`), never the same prompt blind.
    The grounding verifier (`prompts/verifier.md`) runs after a green verify.
@@ -191,7 +191,7 @@ bash scripts/orch-cleanup.sh --repo DIR --apply
 | Variable | Default | Meaning |
 | -------- | ------- | ------- |
 | `ORCH_MAX_PARALLEL` | `3` | Max concurrent workers |
-| `ORCH_MAX_ITER` | `10` | Max verify/fix iterations per worker |
+| `ORCH_MAX_ITER` | `10` | Ceiling on verify/fix attempts per worker; the loop allows one quality retry (ADR-024) |
 | `ORCH_PROGRESS` | `auto` | TTY live board when stderr is a TTY; `0` / `--no-progress` = plain logs |
 | `ORCH_FRONTIER` | `auto` | Frontier gating on blocking edges; `0` = dispatch every requested issue regardless of blockers |
 | `ORCH_ALLOW_NO_CHECKS` | `0` | If `1`, empty `gh pr checks` counts as green. Else empty → fail-fast `none`. Also: `orch: allow-no-checks` in `AGENTS.md`. |

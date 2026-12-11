@@ -43,11 +43,11 @@ binaries (`all_compile = false` in `mise.toml`).
 | `ORCH_AGENT_<ROLE>` | unset | Per-role CLI, beats `ORCH_AGENT`: `ORCH_AGENT_WORKER`, `ORCH_AGENT_REVIEWER`, `ORCH_AGENT_VERIFIER`, `ORCH_AGENT_INTEGRATOR`, `ORCH_AGENT_PR_FIX` |
 | `ORCH_TIER_<ROLE>` | `medium` (`small` for `integrator`) | Per-role tier (`small`, `medium`, `large`, `xxl`): `ORCH_TIER_WORKER`, `ORCH_TIER_REVIEWER`, `ORCH_TIER_VERIFIER`, `ORCH_TIER_INTEGRATOR`, `ORCH_TIER_PR_FIX`. A tier maps to model/effort flags per CLI in [`config/tiers.tsv`](../skills/core/cda-dev/config/tiers.tsv). An agent command that already passes `--model` / `-m` is `pinned` and gets no tier flags. The reviewer default is `medium` ([ADR-024](../foam/decisions/ADR-024-failure-class-and-tiers.md)) |
 | `ORCH_TIER` | unset | Tier chosen by the parent for this run. Beats `ORCH_TIER_<ROLE>`. A graph-plan task `tier` sets it as the start tier. The worker loop does not change it ([ADR-024](../foam/decisions/ADR-024-failure-class-and-tiers.md)) |
-| `ORCH_TIER_MAX` | `large` | Highest tier `orch_tier_escalate` will export (`small`, `medium`, `large`, `xxl`; anything else → `orch.sh` exits 2). The worker loop does not call it. A parent script may. `xxl` stays opt-in |
+| `ORCH_TIER_MAX` | `large` | Highest tier `orch_tier_escalate` will export (`small`, `medium`, `large`, `xxl`; anything else → `orch.sh` exits 2). It is a ceiling for a parent script only: the worker loop never calls `orch_tier_escalate` and never raises the tier on its own ([ADR-024](../foam/decisions/ADR-024-failure-class-and-tiers.md)). It does not limit `ORCH_TIER`, `ORCH_TIER_<ROLE>` or `worker spawn --tier`. `xxl` stays opt-in |
 | `ORCH_TIERS_FILE` | kit `config/tiers.tsv` | Replaces the whole tier table (`cli<TAB>tier<TAB>flags`, `#` comments; `cursor` rows serve `agent`, `cursor-agent` and `grok`). Missing / unreadable file → `orch.sh` exits 2. A CLI with no row runs without flags and warns once per run |
 | `ORCH_ROLE` | `worker` | Internal: role of the current agent call, set by the harness at each call site (`pr-fix` loop runs with `ORCH_ROLE=pr-fix`) |
 | `ORCH_MAX_PARALLEL` | `3` (`1` for orch-auto default) | Parallel ready-pickup workers |
-| `ORCH_MAX_ITER` | `10` | Verify-loop retries per worker |
+| `ORCH_MAX_ITER` | `10` | Ceiling on implement/fix attempts per worker. The loop stops after one same-tier quality retry (two attempts) and at once on an infra failure, so values above `2` change nothing and `1` disables the retry. A steer continuation does not use an attempt ([ADR-024](../foam/decisions/ADR-024-failure-class-and-tiers.md)) |
 | `ORCH_SILENT_GRAPH_SECS` | `900` | While `graph implement` or `graph fix` runs, no new bytes in the worker log (`.orch/run/<worker>.log`) or the tmux pane for this many seconds sends one parent `kind=report`, marks the issue `blocked`, and does not start another fix hop ([ADR-020](../foam/decisions/ADR-020-orch-run-liveness.md)). Growth resets the clock. Verify and CI are not watched. Not the [ADR-011](../foam/decisions/ADR-011-cdamux-unified-state-model.md) reminder for a worker that is already `blocked` |
 | `ORCH_HEARTBEAT_SECS` | `300` | Print-mode `orch.sh` with `CDAMUX_AGENT_ID` set sends one parent `kind=report` this often: `phase`, `age`, and `issues` ([ADR-020](../foam/decisions/ADR-020-orch-run-liveness.md)). The first tick waits one interval. No parent id sends nothing |
 | `ORCH_PROGRESS` | `auto` | Set `0` to disable TTY dashboard |
@@ -125,7 +125,7 @@ to a Claude worker as a patch under `$CDAMUX_HOME/wip/`, leaves the checkout unt
 prints the `git -C <path> stash push -u` line that cleans it. `cdamux msg escalated
 <ask-id>` (the asked orchestrator, or you) stops the 15-min blocked alert for an ask
 already passed on to the maintainer.
-`worker spawn` / `orch new` take `--tier small|medium|large` (the tier table above) or
+`worker spawn` / `orch new` take `--tier small|medium|large|xxl` (the tier table above) or
 `--model <id>`; `cdamux restart <orchestrator> --fresh` starts a new conversation for the
 same orchestrator (`cdamux/docs/restore.md`). A message wakes its recipient by kind:
 `ask` / `error` / `answer` / `relay` at once, `done` after

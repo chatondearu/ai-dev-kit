@@ -102,13 +102,16 @@ lazy worker is caught by nobody before the operator opens the PR.
   Task / host IDE sub-agents. Writer self-review is still not the gate.
   Unproven findings are dropped. Levels, the verdict line, the one-fix loop,
   fail-closed verify, the sentinel verdict file, and reviewer tier `large`
-  for orch.sh are unchanged.
+  for orch.sh are unchanged (reviewer tier amended 2026-12-11, see
+  [[ADR-024-failure-class-and-tiers|ADR-024]] §4).
 - **2026-11-23** (orchestration audit M12/M14): the verdict is read only from
   a sentinel file (`approved` | `changes_requested`) in a `mktemp -d` dir
   outside the worktree and `.orch/`, next to the rendered reviewer prompt; the
   dir path reaches the harness through the environment (never argv), is hidden
   from the agent's own environment and removed after the review. stdout no
   longer counts, and code under review cannot write a verdict at a known path. The reviewer runs at tier `large` by default and
-  never inherits the worker's escalated `ORCH_TIER`. `pr-fix` runs the same
+  never inherits the worker's escalated `ORCH_TIER` (superseded by
+  [[ADR-024-failure-class-and-tiers|ADR-024]] §4: default `medium`, a parent-set
+  `ORCH_TIER` is kept). `pr-fix` runs the same
   gate (one fix iteration, one re-review). Harness test stubs write
   the `Verdict file:` path from the prompt instead of printing `REVIEW: approved`.

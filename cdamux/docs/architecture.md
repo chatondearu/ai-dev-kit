@@ -342,7 +342,7 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   part of the patch. The spawn prints the file count and the line that cleans the
   checkout, `git -C <path> stash push -u -m cdamux-wip-<name>`; run it once the worker
   has applied the patch. Patch files are not garbage-collected.
-  `--tier small|medium|large` appends the client's flags from the kit tier table
+  `--tier small|medium|large|xxl` appends the client's flags from the kit tier table
   (`skills/core/cda-dev/config/tiers.tsv`, embedded as `cdamux/config/tiers.tsv`;
   `ORCH_TIERS_FILE` replaces it, as for orch.sh); `--model <id>` is the escape hatch
   (`--model <id>`, `-m <id>` for opencode / codex; plain ids only). The two exclude each

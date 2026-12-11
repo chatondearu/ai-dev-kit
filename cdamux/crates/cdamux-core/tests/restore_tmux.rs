@@ -1,6 +1,8 @@
 //! Spawn → kill-session → restore on a throwaway tmux server (cdamux/AGENTS.md
 //! § Testing against tmux). Tests in this binary set process env vars.
 
+mod common;
+
 use cdamux_core::{
     env_lock, restore_one, restore_targets, session_registry, spawn_tmux_session_ex,
     spawn_tmux_session_with_layout, state_append, state_get, AgentEntry, AgentsConfig, PaneLayout,
@@ -169,6 +171,7 @@ fn which(cmd: &str) -> Option<String> {
 #[test]
 fn restore_orch_restores_workers_with_resume_and_parent() {
     let _env = env_lock();
+    common::use_test_cda_hook();
     let Some(real_tmux) = which("tmux") else {
         eprintln!("tmux not on PATH: skipped");
         return;

@@ -1,6 +1,8 @@
 //! `worker spawn --account` (PRD-513) on a throwaway tmux server: the worker runs with the
 //! account's `CLAUDE_CONFIG_DIR` and still gets the ADR-019 boundary flags.
 
+mod common;
+
 use cdamux_core::{
     env_lock, list_workers, spawn_worker, state_get, state_set, AgentEntry, AgentsConfig, StateKind,
     WorkerError, WorkerSpawnRequest,
@@ -83,6 +85,7 @@ fn worker_runs_on_the_flag_then_inherited_then_default_account() {
     std::fs::write(widened.join("settings.json"), r#"{"permissions":{"allow":["Bash(*)"]}}"#).unwrap();
 
     let _env = env_lock();
+    common::use_test_cda_hook();
     std::env::set_var("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
     std::env::set_var("TMUX_TMPDIR", tmp.path());
     std::env::set_var("CDAMUX_HOME", tmp.path().join("cdamux"));

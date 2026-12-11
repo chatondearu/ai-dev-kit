@@ -1,6 +1,8 @@
 //! W4 lifecycle on a throwaway tmux server: CDAMUX_HOME reaches every spawned pane,
 //! workers of a dead orchestrator free the cap, `worker kill [--subtree]` is permanent.
 
+mod common;
+
 use cdamux_core::{
     env_lock, kill_worker, list_orchestrators, read_events, restore_targets, session_registry,
     spawn_orchestrator, spawn_worker, state_get, state_set, AgentEntry, AgentsConfig, OrchError,
@@ -82,6 +84,7 @@ fn home_propagation_cap_and_permanent_kill() {
     git(&repo, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"]);
 
     let _env = env_lock();
+    common::use_test_cda_hook();
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());

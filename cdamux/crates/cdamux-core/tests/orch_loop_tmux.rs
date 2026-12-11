@@ -2,6 +2,8 @@
 //! `orch new` → `worker spawn` with a spec → worker `ask` → orchestrator `answer` →
 //! worker `done` → orchestrator digest. One assertion per hop, each with a named message.
 
+mod common;
+
 use cdamux_core::{
     env_lock, format_unread_digest, inbox_badges, msg_send, read_messages, spawn_orchestrator,
     spawn_worker, state_append, state_get, AgentEntry, AgentsConfig, OrchNewRequest, StateKind,
@@ -100,6 +102,7 @@ fn orchestrator_loop_spawn_ask_answer_done() {
     git(repo_s, &["commit", "-m", "init"]);
 
     let _env = env_lock();
+    common::use_test_cda_hook();
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());

@@ -1,5 +1,7 @@
 //! `cdamux orch new` on a throwaway tmux server + temp CDAMUX_HOME.
 
+mod common;
+
 use cdamux_core::{
     env_lock, orch_boot_prompt, orch_boot_prompt_global, spawn_orchestrator, state_get,
     AgentsConfig, AgentEntry, OrchNewRequest, StateKind, ORCH_SCOPE_GLOBAL,
@@ -284,6 +286,7 @@ fn orch_new_child_under_global_then_worker_msg() {
         .success());
 
     let _env = env_lock();
+    common::use_test_cda_hook();
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());

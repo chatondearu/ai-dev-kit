@@ -867,6 +867,11 @@ assert_eq "$(git -C "$E/remote.git" rev-parse main)" "$before" "the default bran
 for c in 'gh pr create --title feat --body-file x.patch' 'gh pr edit --body-file x.patch' 'gh issue list --state open'; do
   rc=0; permitted "$c" || rc=$?; assert_eq "$rc" "0" "permitted: $c"
 done
+# Another worker's branch stays out of reach: no allow rule covers these (dontAsk refuses).
+for c in 'git checkout -B worker/other/branch' 'git cherry-pick worker/other/branch'; do
+  rc=0; matches allow "$c" || rc=$?; assert_eq "$rc" "1" "still refused, no allow rule: $c"
+done
+assert_eq "$(jq '[.permissions.allow[] | select(. == "Bash(gh *)" or . == "Bash(gh api *)")] | length' <<<"$r")" "0" "no blanket gh or gh api rule"
 for c in 'git push' 'git push origin' 'git push origin main' 'git push origin scratch' \
   'git push -u origin HEAD:refs/heads/main' 'git push -u origin HEAD:refs/heads/scratch' \
   'git push --force origin feat/a' 'git push -f origin feat/a' 'git push origin +feat/a' \

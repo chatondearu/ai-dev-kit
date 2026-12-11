@@ -116,8 +116,8 @@ bash "$CDA_DEV/scripts/orch-lock-retry.sh" --mode ready-pickup --repo <path> --i
 ```
 
 Several issues of one repo → one `orch-lock-retry.sh --repo` call (background).
-On exit 75 that launcher reports `lock held by run <id>`, waits until the flock
-is released, and runs the same `orch.sh` once. This turn does not start another
+On exit 75 that launcher queues the job for the run holding the lock, prints
+`queued for run <id>` and exits 0 (below). This turn does not start another
 `orch.sh` and does not sleep. Never spawn workers on 75 (below). Respect
 `[orchestrator].max_workers`: on the cap error, run `cdamux worker reap`, retry
 once, then wait or report — no retry loop.
@@ -129,7 +129,7 @@ Report per project (repo → workers → PRs); refs, not pasted transcripts.
 
 | Work | How |
 | ---- | --- |
-| Board card or issue with a plan or agent brief | **Always** an `orch-lock-retry.sh` sub-run (below), every issue of the repo in one call. Never a hand-built chain of interactive writer / reviewer / fix workers. Exit 75 → the launcher waits, retries once, never spawn |
+| Board card or issue with a plan or agent brief | **Always** an `orch-lock-retry.sh` sub-run (below), every issue of the repo in one call. Never a hand-built chain of interactive writer / reviewer / fix workers. Exit 75 → the launcher queues the job for the holding run, never spawn |
 | A PR that needs a fix | `orch-lock-retry.sh --mode pr-fix --pr <N>` |
 | Feature or fix in chat, no issue yet | One question round + GO here → **planner worker** (or fast-lane brief for small work, ADR-002) → then dispatch |
 | Research, spike, trivial fix, live operation | `cdamux worker spawn` with a spec (below) |
@@ -164,10 +164,20 @@ Its heartbeat is a `report` every 300 s. A cdamux with the wake policy
 one wakes you: put `ORCH_HEARTBEAT_SECS=1800` in front of the launch line.
 
 Exit **75** (per-repo lock held): another run already holds `.orch/orch.lock`.
-The launcher parses `lock held by run <id>` (the line `orch.sh` prints on
-stderr), sends that text to the parent as `kind=report`, and waits until the
-flock is released. Then it runs the same `orch.sh` once. A second 75 reports
-and stops. On Linux the line names the holder pid and command; `(not an
+The launcher writes the job to `.orch/queue/`, prints `queued for run <id>`,
+sends you one `kind=report` (`queued job <job> for run <id>`) and exits 0
+(ADR-020 amendment 2026-12-11). The holding run drains the job into its pool;
+that job's `done` / `blocked` / `error` lines come to **you**, not to the
+holder's parent, then one `report` `job <job> finished in run <id>`. An issue
+or PR already owned by a run gets one `report` `#N not queued: already in run
+<id>`: its outcome goes to whoever dispatched it first. A queued issue held by
+an open `Blocked by:` gets one `error`. If the holder dies, a detached waiter
+runs `orch.sh --mode drain` once the lock is free; with no live holder and no
+live worker for `ORCH_QUEUE_WAIT_SECS` (default 4 h) you get one `error` and the
+job stays queued. Only when the job cannot be queued (`--sandbox`,
+`--graph-plan`, unwritable queue) does the launcher fall back to: report `lock
+held by run <id>`, wait for the release, run `orch.sh` once; a second 75 reports
+and stops. On Linux that line names the holder pid and command; `(not an
 orch.sh)` means a leftover process keeps the lock: escalate it, do not kill it.
 This turn does not retry and does not `sleep`. Never spawn workers
 for those issues as a fallback: two workers on one issue race each other's PRs.

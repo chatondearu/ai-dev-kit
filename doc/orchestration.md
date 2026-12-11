@@ -18,13 +18,16 @@ Host readiness (checks only, never installs):
 follows skill `cda-orchestrator`: it never edits or verifies itself. Chat
 requests get one question round + GO, then a planner worker (or fast-lane brief)
 before dispatch. Kanban issues go to an `orch-lock-retry.sh` sub-run (it runs
-`orch.sh`). Exit 75 reports `lock held by run <id>`, waits until `.orch/orch.lock`
-is released, then retries that `orch.sh` once; a second 75 reports and stops.
+`orch.sh`). On exit 75 the launcher queues the job for the run that holds
+`.orch/orch.lock` (see [Lock queue](#lock-queue-exit-75)), prints
+`queued for run <id>` and exits 0. Only when the job cannot be queued does it
+fall back to: report `lock held by run <id>`, wait until the lock is released,
+retry that `orch.sh` once; a second 75 reports and stops.
 On Linux the line also names the holder (`holder pid <n>: <command>`), marked
 `(not an orch.sh)` when a leftover process, not a run, keeps the lock. Only the
 run holds the lock: it unlocks on exit, and its `cdamux` calls and background
 loops do not inherit the lock fd (#550).
-The wait is in that background launcher. Never spawn duplicates. A direct
+Never spawn duplicates. A direct
 `orch.sh` that finds the lock held still exits 75 at once. Research and small
 fixes go to interactive workers; results via `cdamux msg`. After dispatch it ends the turn
 and waits for a nudge. The boot prompt is delivered via
@@ -199,6 +202,47 @@ none, and `pending` clears them for a new run.
 
 Empty `gh pr checks` without `ORCH_ALLOW_NO_CHECKS=1` / `orch: allow-no-checks`
 exits immediately with status `none` (does not wait for CI that will never start).
+
+### Lock queue (exit 75)
+
+One run per repo holds `.orch/orch.lock` (ADR-002). `orch-lock-retry.sh` hands a
+job to that run instead of waiting (ADR-020 amendment 2026-12-11, PLAN-549):
+
+```bash
+bash orch-lock-retry.sh --repo <repo> --mode ready-pickup --issue 12 --issue 15
+# lock held → "queued for run <id> (job <job>)", exit 0
+```
+
+- **Job file**: `.orch/queue/<job>.json` (mode, issues or PR, requester =
+  `$CDAMUX_AGENT_ID`, an allowlisted env: `ORCH_AGENT`, `ORCH_MAX_ITER`,
+  `ORCH_FORCE_CLEAN`, `ORCH_SILENT_GRAPH_SECS`, `ORCH_HEARTBEAT_SECS`,
+  `ORCH_CI_TIMEOUT`, `ORCH_TIER`, `ORCH_TIER_MAX`). `--agent`, `--max-iter` and
+  `--force-clean` map to that env; `--max-parallel`, `--fail-fast`,
+  `--no-progress` and `--no-graph` follow the holder. `--sandbox` and
+  `--graph-plan` are not queueable: those take the wait + one retry fallback, as
+  does an unwritable queue. Invalid files move to `.orch/queue/bad/`.
+- **Drain**: the holder (ready-pickup, pr-fix, or `orch.sh --mode drain`) claims
+  jobs into `.orch/queue/claimed/<run_id>/` at start, between pool slots and
+  until the queue is empty, within `--max-parallel`. pr-fix runs its own PR in
+  the pool, so jobs drain while it waits on CI. Queued ids never join the
+  holder's own issues: its `--fail-fast`, integrator, summary and exit code see
+  only its own work.
+- **Messages**: a queued worker's `done` / `blocked` / `error` go to the job's
+  requester, then one `report` `job <job> finished in run <id>`. An issue or PR
+  another run already owns gets one `report` `#N not queued: already in run
+  <id>`; a held `Blocked by:` issue gets one `error`.
+- **Durable**: jobs survive the run. Each holder requeues claims of other runs
+  whose workers are gone (`<job>.json.<id>.pid`), never one with a live worker.
+  The launcher starts a detached waiter after every enqueue
+  (`.orch/queue/log/<job>.log`), and a run starts one for each job left when it
+  releases the lock. The waiter runs `orch.sh --mode drain` once the lock is free
+  and no holder (`.orch/queue/holder.pid`) or job worker is alive, retrying on 75.
+  After `ORCH_QUEUE_WAIT_SECS` (default 14400) with no live holder and no live
+  worker, the requester gets one `error` and the job stays queued.
+- `orch.sh --mode drain` has no own work and no parent: no heartbeat, no
+  run-end line, run JSON `parent: null`; it always ends `ok`.
+- Tuning: `ORCH_QUEUE_POLL_SECS` (holder poll, default 1),
+  `ORCH_QUEUE_WAIT_POLL` (waiter poll, default 2).
 
 ## AFK poller (`orch-auto`)
 

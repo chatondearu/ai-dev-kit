@@ -240,7 +240,7 @@ orch_queue_take() {
       owner="$(awk -v i="$id" '$1 == i { print $2; exit }' <<<"$owned")"
       if [ -n "$owner" ]; then
         printf 'orch: queue: #%s not queued: already in run %s\n' "$id" "$owner" >&2
-        orch_cdamux_msg_send "$req" report "#$id not queued: already in run $owner" "$req"
+        orch_cdamux_msg_send "$req" report "#$id not queued: already in run $owner" "$req" </dev/null
         : >"$claimed.$id.done"
         continue
       fi
@@ -257,7 +257,7 @@ orch_queue_take() {
         while read -r h_id h_by; do
           [ -n "$h_id" ] || continue
           printf 'orch: queue: holding #%s (blocked by open #%s)\n' "$h_id" "$h_by" >&2
-          orch_cdamux_msg_send "$req" error "#$h_id held: blocked by open #$h_by" "$req"
+          orch_cdamux_msg_send "$req" error "#$h_id held: blocked by open #$h_by" "$req" </dev/null
           : >"$claimed.$h_id.done"
           for id in "${!keep[@]}"; do
             [ "${keep[$id]}" != "$h_id" ] || unset 'keep[id]'

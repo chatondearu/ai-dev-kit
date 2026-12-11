@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Launcher seam (ADR-020 §4): on exit 75, report the holding run and do not
-# start the retry until the flock can be taken; a second 75 does not start a third.
+# Launcher seam (ADR-020 §4), #462 fallback: when the job cannot be queued
+# (PLAN-549; here the queue dir is unwritable), on exit 75 report the holding run and
+# do not start the retry until the flock can be taken; a second 75 does not start a
+# third. The queue path itself: test_lock_queue.sh.
 set -euo pipefail
 TROOT="$(cd "$(dirname "$0")" && pwd)"
 SCRIPTS="$(cd "$TROOT/.." && pwd)"
@@ -58,7 +60,8 @@ bash "$SCRIPTS/orch-lock-retry.sh" --repo "$REPO" --mode ready-pickup --issue 1 
 assert_eq "$(cat "$COUNT")" "1" "a clean orch.sh runs once"
 assert_eq "$(test -e "$INBOX" && echo yes || echo no)" "no" "no parent report on success"
 
-echo "# held flock: report the run id, do not start the retry"
+echo "# held flock, unwritable queue: report the run id, do not start the retry"
+: >"$REPO/.orch/queue" # a file: mkdir of the queue dir fails, enqueue fails
 echo 75 >"$CODE"
 echo 0 >"$COUNT"
 # A different id on disk: the report must come from orch's stderr line.

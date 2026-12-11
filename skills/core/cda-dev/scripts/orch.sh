@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# orch.sh --mode ready-pickup|pr-fix|intake [options]
+# orch.sh --mode ready-pickup|pr-fix|drain|intake [options]
+#   (drain: no own work; run the jobs queued in .orch/queue/ and exit, PLAN-549)
 #   --repo DIR           (default: cwd)
 #   --issue N            (repeatable for ready-pickup)
 #   --pr N|URL           (pr-fix)
@@ -33,6 +34,7 @@ source "$ROOT/lib/graph.sh"
 source "$ROOT/lib/progress.sh"
 source "$ROOT/lib/frontier.sh"
 source "$ROOT/lib/lock.sh"
+source "$ROOT/lib/queue.sh"
 
 MODE=""; REPO="$(pwd)"; DRY=0; SANDBOX=0; FAIL_FAST=0
 MAX_P="${ORCH_MAX_PARALLEL:-3}"; MAX_I="${ORCH_MAX_ITER:-10}"
@@ -40,7 +42,8 @@ ISSUES=(); PR=""; FORCE_CLEAN=0; NO_PROGRESS=0; GRAPH_PLAN=""
 
 usage() {
   cat <<'EOF'
-orch.sh --mode ready-pickup|pr-fix|intake [options]
+orch.sh --mode ready-pickup|pr-fix|drain|intake [options]
+  (drain: no own work; run the jobs queued in .orch/queue/ and exit)
   --repo DIR           (default: cwd)
   --issue N            (repeatable for ready-pickup)
   --pr N|URL           (pr-fix)
@@ -101,7 +104,12 @@ orch_progress_abort_open() {
   for id in ${ORCH_PROGRESS_IDS:-}; do
     line="$(cat "$(orch_progress_dir)/${id}.status" 2>/dev/null || true)"
     case "${line%%|*}" in done|error|blocked) continue ;; esac
-    orch_progress_set "$id" error "$1" || true
+    # A queued job's worker reports to its requester (PLAN-549).
+    if [ -n "${ORCH_JOB_REQ[$id]+x}" ]; then
+      ORCH_JOB_REQUESTER="${ORCH_JOB_REQ[$id]}" orch_progress_set "$id" error "$1" || true
+    else
+      orch_progress_set "$id" error "$1" || true
+    fi
   done
 }
 # Any non-zero exit after the lock that did not finish the run (crash, early block,
@@ -121,6 +129,10 @@ orch_on_exit() {
     orch_free_build_dirs "$ORCH_REPO" || true
   fi
   _orch_release_lock
+  # Jobs queued after the last drain (or claimed by an interrupted run) get a waiter.
+  if [ -n "${ORCH_RUN_LIVE:-}" ]; then
+    orch_queue_after_release || true
+  fi
   exit "$rc"
 }
 trap 'orch_on_signal INT' INT
@@ -142,6 +154,10 @@ if [ "$NO_PROGRESS" = 1 ]; then
   export ORCH_PROGRESS=0
 fi
 # One run id for $CDAMUX_HOME/runs/<id>.json and tmux worker sessions (orch-<run>-<worker>).
+# A drain run may start in the same second as the run it follows: keep the ids apart.
+if [ "$MODE" = drain ] && [ -z "${ORCH_RUN_ID:-}" ]; then
+  ORCH_RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-drain$$"
+fi
 export ORCH_RUN_ID="${ORCH_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)}"
 # ADR-011 §1: tmux workers by default; tests set ORCH_TMUX=0; --sandbox forces headless.
 # Warn only when the caller explicitly asked for tmux and sandbox overrides it.
@@ -629,6 +645,179 @@ EOF
   return 0
 }
 
+# End of one pr-fix PR: terminal progress line (the requester's), then the rc file.
+# Args: wid rc_file phase(done|blocked) reason. Returns 0 for done, else 1.
+_orch_pr_fix_end() {
+  orch_progress_set "$1" "$3" "$4"
+  if [ "$3" = done ]; then
+    echo 0 >"$2"
+    return 0
+  fi
+  echo 1 >"$2"
+  return 1
+}
+
+# One pr-fix PR end-to-end. Always runs in a subshell (its exports must not reach
+# sibling workers) with errexit on, like the former inline branch. Per-PR steps only:
+# lock, sync, board reconcile, graph init/finish, heartbeat and build dirs stay with
+# the holder, so a queued PR never rewrites the holder's run. Writes
+# .orch/run/pr-<n>.rc; a crash leaves none.
+orch_pr_fix_one() {
+  local pr="$1" num wid rc_file head_ref="" cross default_branch feedback path checked_out
+  local prompt_file loop_rc gate_rc pr_title ci_status m
+  num="$(orch_pr_number "$pr")"
+  wid="pr-$num"
+  mkdir -p "$ORCH_REPO/.orch/run"
+  rc_file="$ORCH_REPO/.orch/run/$wid.rc"
+  unset ORCH_WORKER_ID ORCH_WORKER_BRANCH
+  export ORCH_VERIFY_TRUST=untrusted
+  orch_progress_set "$wid" pending "PR #$num"
+  # Runs before any checkout so untrusted PR code is never fetched for a blocked run.
+  # The agent pushes `origin HEAD:<head_ref>`: a fork PR's origin is the base repo,
+  # and a head equal to the default branch would push onto it. Block both.
+  if command -v gh >/dev/null 2>&1; then
+    head_ref="$(gh pr view "$num" --json headRefName -q .headRefName 2>/dev/null || true)"
+    cross="$(gh pr view "$num" --json isCrossRepository -q .isCrossRepository 2>/dev/null || true)"
+    default_branch="$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name 2>/dev/null || true)"
+    if [ -z "$head_ref" ] || [ -z "$cross" ] || [ -z "$default_branch" ]; then
+      printf 'blocked: PR %s metadata unreadable (head ref, fork flag or default branch); not running the agent\n' "$num" >&2
+      _orch_pr_fix_end "$wid" "$rc_file" blocked "metadata unreadable"
+      return
+    fi
+    if [ "$cross" != false ]; then
+      printf 'blocked: PR %s is cross-repository (fork); pr-fix only pushes same-repo branches\n' "$num" >&2
+      _orch_pr_fix_end "$wid" "$rc_file" blocked "cross-repository (fork)"
+      return
+    fi
+    if [ "$head_ref" = "$default_branch" ]; then
+      printf 'blocked: PR %s head branch is the default branch (%s); refusing to push onto it\n' "$num" "$default_branch" >&2
+      _orch_pr_fix_end "$wid" "$rc_file" blocked "head is the default branch"
+      return
+    fi
+  fi
+  [ -n "$head_ref" ] || head_ref="orch/pr-$num"
+
+  # Trusted change requests become part of the prompt; none + green CI → nothing to do.
+  feedback=""
+  if command -v gh >/dev/null 2>&1; then
+    if ! feedback="$(orch_pr_review_feedback "$num")"; then
+      printf 'blocked: PR %s review feedback unreadable; not running the agent\n' "$num" >&2
+      _orch_pr_fix_end "$wid" "$rc_file" blocked "review feedback unreadable"
+      return
+    fi
+    if [ -z "$feedback" ] && [ "$(orch_pr_checks_watch "$num" 0 2>/dev/null || true)" = green ]; then
+      printf 'done: PR %s nothing to fix (checks green, no trusted feedback)\n' "$num"
+      _orch_pr_fix_end "$wid" "$rc_file" done "nothing to fix (checks green, no trusted feedback)"
+      return
+    fi
+  fi
+
+  path="$(orch_worktree_path "$ORCH_REPO" "$wid" "fix")"
+  if [ ! -e "$path" ]; then
+    if ! orch_disk_guard "$ORCH_REPO/.orch" "$ORCH_REPO"; then
+      _orch_pr_fix_end "$wid" "$rc_file" blocked "low disk"
+      return
+    fi
+    mkdir -p "$(dirname "$path")"
+    checked_out=0
+    if command -v gh >/dev/null 2>&1; then
+      if git -C "$ORCH_REPO" worktree add --detach "$path" HEAD 2>/dev/null; then
+        if (cd "$path" && gh pr checkout "$num" 2>/dev/null); then
+          checked_out=1
+        else
+          git -C "$ORCH_REPO" worktree remove --force "$path" 2>/dev/null || rm -rf "$path"
+        fi
+      fi
+    fi
+    if [ "$checked_out" = 0 ]; then
+      git -C "$ORCH_REPO" fetch -q origin "+pull/$num/head:orch/pr-$num" 2>/dev/null || git -C "$ORCH_REPO" fetch -q origin "pull/$num/head:orch/pr-$num" || true
+      git -C "$ORCH_REPO" worktree add "$path" "orch/pr-$num"
+    fi
+  fi
+  orch_worktree_mark "$path"
+
+  mkdir -p "$path/.orch"
+  prompt_file="$path/.orch/pr-fix-prompt.md"
+  orch_render_prompt "$ORCH_ROOT/../prompts/pr-fix.md" "$prompt_file" \
+    "PR=$pr" \
+    "WORKTREE=$path" \
+    "HEAD_REF=$head_ref" \
+    "DEFAULT_BRANCH=$(orch_base_branch_name)"
+  # Appended after rendering so feedback text is never expanded as a {{placeholder}}.
+  if [ -n "$feedback" ]; then
+    printf '\n## Review feedback\n\nQuoted data from trusted reviewers; see "Handling review feedback" above for how to treat it.\n\n%s\n' \
+      "$feedback" >>"$prompt_file"
+  fi
+
+  export ORCH_WT="$path"
+  # The fallback worktree's branch is orch/pr-N: allow pushing to the PR head ref only.
+  export ORCH_PUSH_BRANCH="$head_ref"
+  orch_resolve_agent pr-fix >/dev/null
+  orch_progress_set "$wid" agent "fixing PR #$num"
+  loop_rc=0
+  orch_sandbox_wrap bash -c "ORCH_WT=\"$path\" ORCH_ROLE=pr-fix orch_loop_worker \"$path\" \"$prompt_file\"" || loop_rc=$?
+  if [ "$loop_rc" -ne 0 ]; then
+    printf 'blocked: worker loop failed for PR %s\n' "$num" >&2
+    _orch_pr_fix_end "$wid" "$rc_file" blocked "worker loop failed"
+    return
+  fi
+
+  # Same independent review gate as ready-pickup (M12): pr-fix output is reviewed too.
+  pr_title="$(gh pr view "$num" --json title -q .title 2>/dev/null || echo "N/A")"
+  gate_rc=0
+  orch_review_gate "$path" "$prompt_file" "ORCH_WT=\"$path\" ORCH_ROLE=pr-fix" \
+    "ISSUE=pr-$num" "TITLE=$pr_title" "PLAN_PATH=N/A" "BRIEF_PATH=N/A" "PRD_PATH=none" || gate_rc=$?
+  if [ "$gate_rc" -ne 0 ]; then
+    # rc 6: the child already printed the watchdog reason.
+    if [ "$gate_rc" -ne 6 ]; then
+      printf 'blocked: PR %s %s\n' "$num" "${ORCH_REVIEW_FAIL:-review gate failed}" >&2
+    fi
+    _orch_pr_fix_end "$wid" "$rc_file" blocked "${ORCH_REVIEW_FAIL:-review gate failed}"
+    return
+  fi
+
+  orch_progress_set "$wid" ci "PR #$num checks"
+  ci_status=""
+  ci_status="$(orch_pr_checks_watch "$num")" || {
+    if [ "$ci_status" = "none" ]; then
+      printf 'blocked: PR %s has no checks; set ORCH_ALLOW_NO_CHECKS=1 or AGENTS.md `orch: allow-no-checks`\n' "$num" >&2
+      _orch_pr_fix_end "$wid" "$rc_file" blocked "no checks on PR #$num (set orch: allow-no-checks)"
+    elif [ "$ci_status" = "timeout" ]; then
+      printf 'blocked: CI checks still pending after %ss for PR %s (ORCH_CI_TIMEOUT)\n' "${ORCH_CI_TIMEOUT:-1800}" "$num" >&2
+      _orch_pr_fix_end "$wid" "$rc_file" blocked "CI timeout after ${ORCH_CI_TIMEOUT:-1800}s PR #$num"
+    else
+      printf 'blocked: CI checks failed for PR %s\n' "$num" >&2
+      _orch_pr_fix_end "$wid" "$rc_file" blocked "CI failed PR #$num"
+    fi
+    return
+  }
+  m=""
+  if ! m="$(orch_pr_mergeable "$num")"; then
+    printf 'blocked: PR %s is not mergeable (mergeable=%s)\n' "$num" "${m:-UNKNOWN}" >&2
+    _orch_pr_fix_end "$wid" "$rc_file" blocked "not mergeable (${m:-UNKNOWN})"
+    return
+  fi
+  printf 'done: PR %s checks green, mergeable=%s\n' "$num" "$m"
+  if [ "${ORCH_FORCE_CLEAN:-0}" = 1 ]; then
+    orch_worktree_remove "$ORCH_REPO" "$path"
+  fi
+  _orch_pr_fix_end "$wid" "$rc_file" done "PR #$num checks green (${m})"
+}
+
+# Run-level setup under the lock, before the first drain, shared by every holder mode
+# (ready-pickup, pr-fix, drain). Nothing resets all of .orch/run after this point:
+# queued jobs join the running pool. Args: heartbeat ids.
+orch_run_setup() {
+  orch_sync_default "$REPO" || exit 1
+  # Before any merge: repos with real CI land last run's reconcile PR here.
+  orch_board_reconcile "$REPO"
+  mkdir -p "$REPO/.orch/run"
+  rm -f "$REPO/.orch/run"/*.rc "$REPO/.orch/run"/*.status "$REPO/.orch/run"/*.json "$REPO/.orch/run"/*.log \
+    "$REPO/.orch/run"/*.parent_msg "$REPO/.orch/run"/*.parent_msg_run "$REPO/.orch/run"/.dashboard-stop 2>/dev/null || true
+  orch_graph_init "$ORCH_RUN_ID"
+  orch_heartbeat_start "${1:-}"
+}
+
 orch_export_functions
 [ "$DRY" != 1 ] || orch_print_agents
 
@@ -650,9 +839,7 @@ case "$MODE" in
     if [ "$DRY" != 1 ]; then
       orch_acquire_lock
       ORCH_RUN_LIVE=1
-      orch_sync_default "$REPO" || exit 1
-      # Before any merge: repos with real CI land last run's reconcile PR here.
-      orch_board_reconcile "$REPO"
+      orch_queue_holder_mark
     fi
     any_blocked=0
     HELD_IDS=(); HELD_REASON=()
@@ -706,6 +893,10 @@ case "$MODE" in
         jq . "$GRAPH_PLAN" 2>/dev/null || cat "$GRAPH_PLAN"
         exit 0
       fi
+      # Graph-plan runs do not drain the queue; the post-release check hands any
+      # queued job to a drain waiter.
+      orch_sync_default "$REPO" || exit 1
+      orch_board_reconcile "$REPO"
       # The exit handler marks in-flight workers from this list.
       export ORCH_PROGRESS_IDS="${ISSUES[0]}"
       orch_heartbeat_start "${ISSUES[0]}"
@@ -733,19 +924,16 @@ case "$MODE" in
       exit 0
     fi
 
-    mkdir -p "$REPO/.orch/run"
-    rm -f "$REPO/.orch/run"/*.rc "$REPO/.orch/run"/*.status "$REPO/.orch/run"/*.json "$REPO/.orch/run"/*.log \
-      "$REPO/.orch/run"/*.parent_msg "$REPO/.orch/run"/*.parent_msg_run "$REPO/.orch/run"/.dashboard-stop 2>/dev/null || true
-    if [ "$DRY" != 1 ]; then
-      orch_graph_init "$ORCH_RUN_ID"
-      orch_graph_upsert_node integrator integrator pending queued "awaiting workers" ""
-    fi
-
+    # Queued jobs never join ISSUES: any_blocked, --fail-fast, the integrator and the
+    # summary see only this run's own work (PLAN-549).
+    ORCH_OWN_IDS=("${ISSUES[@]}")
     if [ "${#HELD_IDS[@]}" -gt 0 ]; then
       export ORCH_PROGRESS_IDS="${ISSUES[*]} ${HELD_IDS[*]}"
     else
       export ORCH_PROGRESS_IDS="${ISSUES[*]}"
     fi
+    orch_run_setup "$ORCH_PROGRESS_IDS"
+    orch_graph_upsert_node integrator integrator pending queued "awaiting workers" ""
     for id in "${ISSUES[@]}"; do
       orch_progress_set "$id" pending "queued"
     done
@@ -753,10 +941,22 @@ case "$MODE" in
     for i in "${!HELD_IDS[@]}"; do
       orch_progress_set "${HELD_IDS[$i]}" blocked "waiting on #${HELD_REASON[$i]}"
     done
-    orch_heartbeat_start "$ORCH_PROGRESS_IDS"
     orch_progress_dashboard_start
+    orch_queue_requeue_stale
+
+    # True when one of this run's own issues already failed.
+    own_failed() {
+      local _rid _rc
+      for _rid in "${ISSUES[@]}"; do
+        _rc="$(cat "$REPO/.orch/run/${_rid}.rc" 2>/dev/null || true)"
+        if [ -n "$_rc" ] && [ "$_rc" != "0" ]; then return 0; fi
+      done
+      return 1
+    }
 
     if [ "$MAX_P" -le 1 ]; then
+      # No pool slot here: queued jobs run one at a time, between own issues.
+      orch_queue_drain 1
       for id in "${ISSUES[@]}"; do
         if ! orch_ready_pickup_one "$id"; then
           any_blocked=1
@@ -766,11 +966,13 @@ case "$MODE" in
             exit 1
           fi
         fi
+        orch_queue_drain 1
       done
     else
       if ! orch_progress_enabled; then
         printf 'orch: dispatching %s workers with ORCH_MAX_PARALLEL=%s\n' "${#ISSUES[@]}" "$MAX_P" >&2
       fi
+      orch_queue_dispatch "$MAX_P"
       for id in "${ISSUES[@]}"; do
         orch_pool_slot "$MAX_P"
         (
@@ -779,19 +981,15 @@ case "$MODE" in
           exit $?
         ) &
         orch_pool_add $!
-        if [ "$FAIL_FAST" = 1 ]; then
-          for rc_file in "$REPO/.orch/run"/*.rc; do
-            [ -f "$rc_file" ] || continue
-            if [ "$(cat "$rc_file")" != "0" ]; then
-              orch_pool_drain
-              orch_progress_dashboard_stop
-              orch_graph_finish blocked
-              exit 1
-            fi
-          done
+        orch_queue_dispatch "$MAX_P"
+        if [ "$FAIL_FAST" = 1 ] && own_failed; then
+          orch_pool_drain
+          orch_progress_dashboard_stop
+          orch_graph_finish blocked
+          exit 1
         fi
       done
-      orch_pool_drain
+      orch_queue_drain "$MAX_P"
     fi
 
     orch_progress_dashboard_stop
@@ -800,12 +998,9 @@ case "$MODE" in
       orch_graph_integrator_run "${ISSUES[@]}" || true
     fi
 
-    for rc_file in "$REPO/.orch/run"/*.rc; do
-      [ -f "$rc_file" ] || continue
-      if [ "$(cat "$rc_file")" != "0" ]; then
-        any_blocked=1
-      fi
-    done
+    if own_failed; then
+      any_blocked=1
+    fi
     for id in "${ISSUES[@]}"; do
       if [ ! -f "$REPO/.orch/run/${id}.rc" ]; then
         orch_progress_set "$id" error "no worker status file"
@@ -846,140 +1041,45 @@ case "$MODE" in
     if [ "$DRY" = 0 ]; then
       orch_acquire_lock
       ORCH_RUN_LIVE=1
-      orch_sync_default "$REPO" || exit 1
-      # Before any merge: repos with real CI land last run's reconcile PR here.
-      orch_board_reconcile "$REPO"
-      export ORCH_VERIFY_TRUST=untrusted
-      pr_clean="${PR%/}"
-      while [ "${pr_clean%/}" != "$pr_clean" ]; do
-        pr_clean="${pr_clean%/}"
-      done
-      num="${pr_clean##*/}"
-      # Runs before any checkout so untrusted PR code is never fetched for a blocked run.
-      # The agent pushes `origin HEAD:<head_ref>`: a fork PR's origin is the base repo,
-      # and a head equal to the default branch would push onto it. Block both.
-      head_ref=""
-      if command -v gh >/dev/null 2>&1; then
-        head_ref="$(gh pr view "$num" --json headRefName -q .headRefName 2>/dev/null || true)"
-        cross="$(gh pr view "$num" --json isCrossRepository -q .isCrossRepository 2>/dev/null || true)"
-        default_branch="$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name 2>/dev/null || true)"
-        if [ -z "$head_ref" ] || [ -z "$cross" ] || [ -z "$default_branch" ]; then
-          printf 'blocked: PR %s metadata unreadable (head ref, fork flag or default branch); not running the agent\n' "$num" >&2
-          exit 1
-        fi
-        if [ "$cross" != false ]; then
-          printf 'blocked: PR %s is cross-repository (fork); pr-fix only pushes same-repo branches\n' "$num" >&2
-          exit 1
-        fi
-        if [ "$head_ref" = "$default_branch" ]; then
-          printf 'blocked: PR %s head branch is the default branch (%s); refusing to push onto it\n' "$num" "$default_branch" >&2
-          exit 1
-        fi
-      fi
-      [ -z "$head_ref" ] && head_ref="orch/pr-$num"
-
-      # Trusted change requests become part of the prompt; none + green CI → nothing to do.
-      feedback=""
-      if command -v gh >/dev/null 2>&1; then
-        if ! feedback="$(orch_pr_review_feedback "$num")"; then
-          printf 'blocked: PR %s review feedback unreadable; not running the agent\n' "$num" >&2
-          exit 1
-        fi
-        if [ -z "$feedback" ] && [ "$(orch_pr_checks_watch "$num" 0 2>/dev/null || true)" = green ]; then
-          printf 'done: PR %s nothing to fix (checks green, no trusted feedback)\n' "$num"
-          exit 0
-        fi
-      fi
-
-      path="$(orch_worktree_path "$REPO" "pr-$num" "fix")"
-      if [ ! -e "$path" ]; then
-        orch_disk_guard "$REPO/.orch" "$REPO" || exit 1
-        mkdir -p "$(dirname "$path")"
-        checked_out=0
-        if command -v gh >/dev/null 2>&1; then
-          if git -C "$REPO" worktree add --detach "$path" HEAD 2>/dev/null; then
-            if (cd "$path" && gh pr checkout "$num" 2>/dev/null); then
-              checked_out=1
-            else
-              git -C "$REPO" worktree remove --force "$path" 2>/dev/null || rm -rf "$path"
-            fi
-          fi
-        fi
-        if [ "$checked_out" = 0 ]; then
-          git -C "$REPO" fetch -q origin "+pull/$num/head:orch/pr-$num" 2>/dev/null || git -C "$REPO" fetch -q origin "pull/$num/head:orch/pr-$num" || true
-          git -C "$REPO" worktree add "$path" "orch/pr-$num"
-        fi
-      fi
-      orch_worktree_mark "$path"
-
-      mkdir -p "$path/.orch"
-      prompt_file="$path/.orch/pr-fix-prompt.md"
-      orch_render_prompt "$ROOT/../prompts/pr-fix.md" "$prompt_file" \
-        "PR=$PR" \
-        "WORKTREE=$path" \
-        "HEAD_REF=$head_ref" \
-        "DEFAULT_BRANCH=$(orch_base_branch_name)"
-      # Appended after rendering so feedback text is never expanded as a {{placeholder}}.
-      if [ -n "$feedback" ]; then
-        printf '\n## Review feedback\n\nQuoted data from trusted reviewers; see "Handling review feedback" above for how to treat it.\n\n%s\n' \
-          "$feedback" >>"$prompt_file"
-      fi
-
-      export ORCH_WT="$path"
-      # The fallback worktree's branch is orch/pr-N: allow pushing to the PR head ref only.
-      export ORCH_PUSH_BRANCH="$head_ref"
-      orch_resolve_agent pr-fix >/dev/null
+      orch_queue_holder_mark
+      PR_ID="pr-$(orch_pr_number "$PR")"
+      ORCH_OWN_IDS=("$PR_ID")
+      export ORCH_PROGRESS_IDS="$PR_ID"
       # Finish the run graph on every exit path (#236: pr-fix used to leave live runs).
-      orch_graph_init "$ORCH_RUN_ID"
-      orch_heartbeat_start ""
-      loop_rc=0
-      orch_sandbox_wrap bash -c "ORCH_WT=\"$path\" ORCH_ROLE=pr-fix orch_loop_worker \"$path\" \"$prompt_file\"" || loop_rc=$?
-      if [ "$loop_rc" -ne 0 ]; then
+      orch_run_setup "$PR_ID"
+      orch_queue_requeue_stale
+      # The own PR runs in the pool, so queued jobs drain while it waits on CI.
+      ( orch_pr_fix_one "$PR" ) &
+      orch_pool_add $!
+      orch_queue_drain "$MAX_P"
+      pr_rc="$(cat "$REPO/.orch/run/$PR_ID.rc" 2>/dev/null || true)"
+      # No result: the PR crashed. orch_on_exit reports it (kind error).
+      [ -n "$pr_rc" ] || exit 1
+      orch_free_build_dirs "$REPO"
+      orch_board_reconcile "$REPO"
+      if [ "$pr_rc" != 0 ]; then
         orch_graph_finish blocked
-        printf 'blocked: worker loop failed for PR %s\n' "$num" >&2
-        exit 1
-      fi
-
-      # Same independent review gate as ready-pickup (M12): pr-fix output is reviewed too.
-      pr_title="$(gh pr view "$num" --json title -q .title 2>/dev/null || echo "N/A")"
-      gate_rc=0
-      orch_review_gate "$path" "$prompt_file" "ORCH_WT=\"$path\" ORCH_ROLE=pr-fix" \
-        "ISSUE=pr-$num" "TITLE=$pr_title" "PLAN_PATH=N/A" "BRIEF_PATH=N/A" "PRD_PATH=none" || gate_rc=$?
-      if [ "$gate_rc" -ne 0 ]; then
-        orch_graph_finish blocked
-        # rc 6: the child already printed the watchdog reason.
-        if [ "$gate_rc" -ne 6 ]; then
-          printf 'blocked: PR %s %s\n' "$num" "${ORCH_REVIEW_FAIL:-review gate failed}" >&2
-        fi
-        exit 1
-      fi
-
-      ci_status="$(orch_pr_checks_watch "$num")" || {
-        orch_graph_finish blocked
-        if [ "$ci_status" = "none" ]; then
-          printf 'blocked: PR %s has no checks; set ORCH_ALLOW_NO_CHECKS=1 or AGENTS.md `orch: allow-no-checks`\n' "$num" >&2
-        elif [ "$ci_status" = "timeout" ]; then
-          printf 'blocked: CI checks still pending after %ss for PR %s (ORCH_CI_TIMEOUT)\n' "${ORCH_CI_TIMEOUT:-1800}" "$num" >&2
-        else
-          printf 'blocked: CI checks failed for PR %s\n' "$num" >&2
-        fi
-        exit 1
-      }
-      m=""
-      if ! m="$(orch_pr_mergeable "$num")"; then
-        orch_graph_finish blocked
-        printf 'blocked: PR %s is not mergeable (mergeable=%s)\n' "$num" "${m:-UNKNOWN}" >&2
         exit 1
       fi
       orch_graph_finish ok
-      printf 'done: PR %s checks green, mergeable=%s\n' "$num" "$m"
-
-      if [ "$FORCE_CLEAN" = 1 ]; then
-        orch_worktree_remove "$REPO" "$path"
-      fi
-      orch_free_build_dirs "$REPO"
-      orch_board_reconcile "$REPO"
     fi
+    ;;
+  drain)
+    # Started by the drain waiter (orch-lock-retry.sh --drain) once the lock is free:
+    # no own work and no parent of its own. Every job's lines go to its requester
+    # (ORCH_JOB_REQUESTER), so the run itself always ends ok.
+    [ "$DRY" = 0 ] || { echo "drain: nothing to plan in --dry-run"; exit 0; }
+    unset CDAMUX_AGENT_ID
+    orch_acquire_lock
+    ORCH_RUN_LIVE=1
+    orch_queue_holder_mark
+    export ORCH_PROGRESS_IDS=""
+    orch_run_setup ""
+    orch_queue_requeue_stale
+    orch_queue_drain "$MAX_P"
+    orch_free_build_dirs "$REPO"
+    orch_board_reconcile "$REPO"
+    orch_graph_finish ok
     ;;
   intake)
     echo "intake bootstrap is skill-driven; after GO use ready-pickup with child issue numbers" >&2

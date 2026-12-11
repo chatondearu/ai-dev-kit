@@ -151,7 +151,8 @@ orch_cdamux_publish_worker() {
     client="$(orch_cdamux_agent_name "$ORCH_AGENT_CLI")"
   fi
   status="$(orch_cdamux_status_from_phase "$phase")"
-  parent="${CDAMUX_AGENT_ID:-}"
+  # A queued job's worker belongs to its requester (PLAN-549); set but empty = none.
+  parent="${ORCH_JOB_REQUESTER-${CDAMUX_AGENT_ID:-}}"
   run="${ORCH_RUN_ID:-}"
   # Worktree path: `cdamux worker clean` only touches worktrees the registry knows (Q13).
   if declare -F orch_worktree_path >/dev/null 2>&1; then
@@ -230,10 +231,12 @@ orch_cdamux_msg_send() {
 # in a new run must notify again). Slice 3: blocked→kind=error (not ask); phase
 # stays in text. Marker written after send (failed send may drop that attempt).
 # Held frontier items (board-only "waiting on #…") were never dispatched — skip.
+# A queued job's lines go to its requester (ORCH_JOB_REQUESTER, decision 1a), never to
+# the holder's parent; CDAMUX_AGENT_ID is not overridden, it stamps the run JSON.
 orch_cdamux_parent_msg_worker() {
   local wid="$1" phase="$2" msg="${3:-}"
   local parent kind from ref marker wt dir
-  parent="${CDAMUX_AGENT_ID:-}"
+  parent="${ORCH_JOB_REQUESTER-${CDAMUX_AGENT_ID:-}}"
   [ -n "$parent" ] || return 0
   orch_cdamux_available || return 0
   [ -n "$wid" ] && [ -n "${ORCH_RUN_ID:-}" ] || return 0

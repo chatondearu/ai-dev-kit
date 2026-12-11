@@ -27,6 +27,6 @@ cargo test -p cdamux-cli
 # Repo pins tools in mise.toml
 mise run verify
 
-# Last resort (no mise.toml)
+# Last resort (no mise.toml, or Mise cannot provide the tool)
 nix develop -c bash scripts/verify.sh
 ```

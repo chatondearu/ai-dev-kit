@@ -8,6 +8,8 @@ description:
 
 # Code Reviewer
 
+If `CDAMUX_AGENT_ID` is unset, no orchestrator launched this session: the person in this chat is the parent, reply here, and send no `cdamux msg`. If it is set, that orchestrator is the parent: send `done`, `blocked`, and `error` there.
+
 This skill guides the agent in conducting professional and thorough code reviews for both local development and remote Pull Requests.
 
 When `CDA_GRAPHIFY=1` and `graphify-out/graph.json` exists, read `graphify-out/GRAPH_REPORT.md` (or query the graph) before grepping or reading files.
@@ -21,11 +23,8 @@ When `CDA_GRAPHIFY=1` and `graphify-out/graph.json` exists, read `graphify-out/G
 ### 2. Preparation
 
 #### For Remote PRs:
-1.  **Checkout**: Use the GitHub CLI to checkout the PR.
-    ```bash
-    gh pr checkout <PR_NUMBER>
-    ```
-    If its branch is already checked out in another worktree (a worker's), review there or from `gh pr diff <PR_NUMBER>` instead; do not check it out.
+1.  **Read the diff** with `gh pr diff <PR_NUMBER>`. An orchestrator session, and any session that must keep its current branch, stops there.
+    A worker whose worktree was created for this PR may `gh pr checkout <PR_NUMBER>` in that worktree. If the branch is already checked out elsewhere, review from the diff or that worktree.
 2.  **Preflight**: Execute the project's standard verification suite to catch automated failures early. **Detect the command** rather than assuming one — look for the conventional entrypoint in this order and run the first that applies:
     *   A `Makefile` target such as `make check` / `make test` / `make lint`.
     *   An npm/pnpm/yarn script (`package.json` → `preflight`, `check`, `test`, `lint`).

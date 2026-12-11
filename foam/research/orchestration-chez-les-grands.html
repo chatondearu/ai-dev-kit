@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session globale — comment font les plus grands</title>
+<style>
+  :root {
+    --bg: #1e1e2e; --surface: #313244; --text: #cdd6f4; --muted: #a6adc8;
+    --blue: #89b4fa; --green: #a6e3a1; --yellow: #f9e2af; --red: #f38ba8;
+    --peach: #fab387; --mauve: #cba6f7; --teal: #94e2d5; --line: #45475a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.45 ui-sans-serif, system-ui, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 28px 20px 80px; }
+  h1 { font-size: 1.7rem; margin: 0 0 8px; }
+  h2 { font-size: 1.2rem; margin: 36px 0 10px; }
+  p, li { color: var(--text); }
+  .lead { color: var(--muted); margin-top: 0; }
+  .card { background: var(--surface); border-radius: 12px; padding: 16px 16px 8px;
+    margin: 14px 0; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .04em;
+    text-transform: uppercase; padding: 2px 8px; border-radius: 99px; margin-right: 6px; }
+  .fit { background: #1e3a2f; color: var(--green); }
+  .mid { background: #3a3420; color: var(--yellow); }
+  .no { background: #3a2030; color: var(--red); }
+  svg { width: 100%; height: auto; display: block; margin: 8px 0 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  code { font-family: ui-monospace, monospace; font-size: .9em; color: var(--teal); }
+  a { color: var(--blue); }
+</style>
+</head>
+<body>
+<main>
+<h1>Session globale : ce que font les plus grands</h1>
+<p class="lead">Pour du logiciel, comparé à leur système de recherche. Décembre 2026. Le schéma qu'on vise est sur <a href="agent-orchestration-systems.html#schema-preconise">la page précédente</a>.</p>
+
+<div class="card">
+<p><span class="tag fit">réponse courte</span> <code>implement</code>, <code>advise</code> et <code>research</code> sont des skills : un fichier d'instructions, chargé quand on en a besoin. Ce ne sont pas trois programmes. La session qui tourne reste un agent (l'orchestrateur, ou un worker). On ne code un worker à part que si le contexte doit sortir de la session, ou si le travail est parallèle.</p>
+</div>
+
+<h2 id="deux-couches">Deux couches, pas deux systèmes</h2>
+<p>Tout ce qui suit sur cette page décrit <strong>une session pour un sujet</strong>. Plusieurs sujets en parallèle, chez eux, c'est une liste de sessions. C'est toi qui changes de sujet. Notre entrée A met un agent à la place de cette liste. L'entrée B est exactement leur modèle.</p>
+<svg viewBox="0 0 760 250" role="img" aria-label="Au-dessus, la liste des sujets. En dessous, une session par sujet, et c'est cette session que décrivent les grands.">
+  <rect x="16" y="8" width="728" height="78" rx="12" fill="#45475a"/>
+  <text x="380" y="32" text-anchor="middle" fill="#cba6f7" font-size="14" font-family="ui-sans-serif">Couche du dessus · plusieurs sujets</text>
+  <text x="380" y="54" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">Chez eux : toi, devant une liste de sessions</text>
+  <text x="380" y="72" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">Chez nous, entrée A : une session globale, medium, qui ne code pas</text>
+
+  <rect x="16" y="124" width="230" height="110" rx="10" fill="#313244" stroke="#89b4fa"/>
+  <text x="131" y="150" text-anchor="middle" fill="#89b4fa" font-size="13" font-family="ui-sans-serif">Sujet A</text>
+  <text x="131" y="174" text-anchor="middle" fill="#cdd6f4" font-size="13" font-family="ui-sans-serif">1 session</text>
+  <text x="131" y="196" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">skills, parfois</text>
+  <text x="131" y="214" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">1 ou 2 workers</text>
+
+  <rect x="264" y="124" width="232" height="110" rx="10" fill="#313244" stroke="#89b4fa"/>
+  <text x="380" y="150" text-anchor="middle" fill="#89b4fa" font-size="13" font-family="ui-sans-serif">Sujet B</text>
+  <text x="380" y="174" text-anchor="middle" fill="#cdd6f4" font-size="13" font-family="ui-sans-serif">1 session</text>
+  <text x="380" y="196" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">c'est ça que décrivent</text>
+  <text x="380" y="214" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">les schémas plus bas</text>
+
+  <rect x="514" y="124" width="230" height="110" rx="10" fill="#313244" stroke="#89b4fa"/>
+  <text x="629" y="150" text-anchor="middle" fill="#89b4fa" font-size="13" font-family="ui-sans-serif">Sujet C</text>
+  <text x="629" y="174" text-anchor="middle" fill="#cdd6f4" font-size="13" font-family="ui-sans-serif">1 session</text>
+  <text x="629" y="196" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">elle ne sait pas</text>
+  <text x="629" y="214" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">que A et B existent</text>
+
+  <path d="M131 86 V124" stroke="#cba6f7" stroke-width="2"/>
+  <path d="M380 86 V124" stroke="#cba6f7" stroke-width="2"/>
+  <path d="M629 86 V124" stroke="#cba6f7" stroke-width="2"/>
+</svg>
+<table>
+  <thead><tr><th>Où</th><th>Une session</th><th>Plusieurs sujets</th></tr></thead>
+  <tbody>
+    <tr><td>Anthropic, coder</td><td>Un chat, des skills. Un sous-agent si le contexte gonfle.</td><td>Plusieurs chats. Toi, tu passes de l'un à l'autre. Une équipe d'agents existe le temps d'une mission, puis elle s'arrête.</td></tr>
+    <tr><td>Anthropic, recherche</td><td>Un lead pour une question, des workers, puis c'est fini.</td><td>La question est le sujet. Pas ta semaine de projets.</td></tr>
+    <tr><td>OpenAI Codex</td><td>Une tâche, un environnement, des tests.</td><td>Une liste de tâches dans le produit. Toi, tu choisis la suivante.</td></tr>
+    <tr><td>Devin</td><td>Un writer. Un relecteur à côté.</td><td>Un manager pour un gros sujet (plusieurs PR), le temps de ce sujet.</td></tr>
+    <tr><td>Antigravity, Jules</td><td>Le chat ouvert, ou une VM par tâche.</td><td>D'autres chats, d'autres VM. Pas un agent qui les tient tous.</td></tr>
+    <tr><td>Nous, entrée B</td><td>Toi dans la session du projet.</td><td>Tu changes de session toi-même.</td></tr>
+    <tr><td>Nous, entrée A</td><td>Chaque projet a quand même sa session.</td><td>La globale durable choisit le projet et le skill. C'est l'étage qu'ils n'automatisent pas.</td></tr>
+  </tbody>
+</table>
+<p>Les deux existent ensemble. La globale ne remplace pas la session du sujet. Elle décide laquelle est en cours. Les schémas d'Anthropic, d'OpenAI, de Devin et d'Antigravity décrivent l'intérieur d'une case du bas.</p>
+
+<h2>Skill, session, worker</h2>
+<svg viewBox="0 0 760 168" role="img" aria-label="Un skill chargé dans une session, un worker seulement si le contexte doit sortir">
+  <rect x="16" y="36" width="200" height="96" rx="12" fill="#1e3a2f"/>
+  <text x="116" y="72" text-anchor="middle" fill="#a6e3a1" font-size="15" font-family="ui-sans-serif">Skill</text>
+  <text x="116" y="94" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">SKILL.md</text>
+  <text x="116" y="112" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">chargé à la demande</text>
+  <rect x="280" y="36" width="200" height="96" rx="12" fill="#45475a"/>
+  <text x="380" y="72" text-anchor="middle" fill="#cba6f7" font-size="15" font-family="ui-sans-serif">Session</text>
+  <text x="380" y="94" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">un agent, un contexte</text>
+  <text x="380" y="112" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">globale ou projet</text>
+  <rect x="544" y="36" width="200" height="96" rx="12" fill="#313244" stroke="#f9e2af"/>
+  <text x="644" y="72" text-anchor="middle" fill="#f9e2af" font-size="15" font-family="ui-sans-serif">Worker</text>
+  <text x="644" y="94" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">autre session</text>
+  <text x="644" y="112" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">seulement si besoin</text>
+  <path d="M216 84 H280" stroke="#a6e3a1" stroke-width="2"/>
+  <path d="M480 84 H544" stroke="#f9e2af" stroke-width="2"/>
+</svg>
+<p>Claude Code et Cursor : un skill est un <code>SKILL.md</code>. On l'invoque, ou l'agent le charge seul. Un sous-agent est une session séparée, avec son propre contexte, parfois un autre modèle. Un skill peut demander à tourner dans cette session séparée. OpenAI dit la même chose autrement : un « agent » du SDK est des instructions + des outils + un modèle, pas un binaire. On n'en ajoute un que si les instructions, les outils ou la politique changent.</p>
+
+<h2>1. Anthropic, fin 2026</h2>
+<p><span class="tag fit">logiciel</span> Une boucle, des skills. Leur équipe Applied AI a mesuré que replier routeur, planner et spécialistes dans la session principale bat souvent le zoo de sous-agents, en qualité et en latence.</p>
+<p><span class="tag mid">recherche</span> Le multi-agent reste, là où le travail est large et parallèle. Ce n'est pas le défaut pour coder.</p>
+<svg viewBox="0 0 760 150" role="img" aria-label="Une boucle avec skills pour le code, des sous-agents pour la recherche large">
+  <rect x="16" y="28" width="340" height="100" rx="12" fill="#1e3a2f"/>
+  <text x="186" y="58" text-anchor="middle" fill="#a6e3a1" font-size="14" font-family="ui-sans-serif">Code · une session</text>
+  <text x="186" y="82" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">skills chargés au fur et à mesure</text>
+  <text x="186" y="102" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">le contexte des étapes reste</text>
+  <rect x="404" y="28" width="340" height="100" rx="12" fill="#3a3420"/>
+  <text x="574" y="58" text-anchor="middle" fill="#f9e2af" font-size="14" font-family="ui-sans-serif">Recherche · sous-agents</text>
+  <text x="574" y="82" text-anchor="middle" fill="#cdd6f4" font-size="12" font-family="ui-sans-serif">contextes neufs, jetés ensuite</text>
+  <text x="574" y="102" text-anchor="middle" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">seulement si c'est parallèle</text>
+</svg>
+<p>Ils sortent un sous-agent dans trois cas : le contexte de la session gonfle, des tâches indépendantes peuvent tourner ensemble, ou les instructions se contredisent. Faire un sous-agent par type de problème copie l'organigramme, et ça se voit. Source : <a href="https://claude.com/resources/articles/building-agents-when-to-fold-subagents-into-your-main-agent-loop">When to fold subagents into your main agent loop</a> (octobre 2026), <a href="https://claude.com/resources/articles/skills-explained">Skills explained</a> (mars 2026).</p>
+
+<h2>2. OpenAI</h2>
+<p><span class="tag fit">une session d'abord</span> Deux façons d'appeler un spécialiste. Le manager garde la main, ou il cède la conversation.</p>
+<svg viewBox="0 0 760 150" role="img" aria-label="Agent comme outil, ou passation de la conversation">
+  <rect x="16" y="40" width="160" height="70" rx="10" fill="#45475a"/>
+  <text x="96" y="80" text-anchor="middle" fill="#cdd6f4" font-size="14" font-family="ui-sans-serif">Manager</text>
+  <rect x="250" y="16" width="220" height="56" rx="10" fill="#1e3a2f"/>
+  <text x="360" y="48" text-anchor="middle" fill="#a6e3a1" font-size="13" font-family="ui-sans-serif">comme outil · il garde la main</text>
+  <rect x="250" y="84" width="220" height="56" rx="10" fill="#3a3420"/>
+  <text x="360" y="116" text-anchor="middle" fill="#f9e2af" font-size="13" font-family="ui-sans-serif">handoff · l'autre répond</text>
+  <path d="M176 62 H250" stroke="#a6e3a1" stroke-width="2"/>
+  <path d="M176 88 H250" stroke="#f9e2af" stroke-width="2"/>
+  <text x="560" y="48" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">c'est advise</text>
+  <text x="560" y="116" fill="#a6adc8" font-size="12" font-family="ui-sans-serif">rare chez nous</text>
+</svg>
+<p>Codex, pour une tâche de code, est une session dans un environnement, avec des tests. Pas un graphe de spécialistes. Source : <a href="https://developers.openai.com/api/docs/guides/agents/orchestration">Orchestration and handoffs</a>.</p>
+
+<h2>3. Cognition (Devin)</h2>
+<p><span class="tag fit">un seul qui écrit</span> Ce qui marche : d'autres agents apportent de l'intelligence, un seul écrit. Un relecteur à contexte vierge trouve des bugs que l'auteur ne voit pas. Un « ami plus fort » attrape ce que le modèle du quotidien rate. Un manager découpe un gros sujet et coordonne. L'essaim où tout le monde écrit et négocie ne prend pas.</p>
+<svg viewBox="0 0 760 140" role="img" aria-label="Un writer, un relecteur et un advisor autour, un manager au-dessus">
+  <rect x="250" y="8" width="260" height="40" rx="8" fill="#45475a"/>
+  <text x="380" y="33" text-anchor="middle" fill="#cba6f7" font-size="13" font-family="ui-sans-serif">Manager · gros sujet seulement</text>
+  <rect x="270" y="68" width="220" height="56" rx="10" fill="#313244" stroke="#89b4fa"/>
+  <text x="380" y="100" text-anchor="middle" fill="#cdd6f4" font-size="14" font-family="ui-sans-serif">1 writer</text>
+  <rect x="16" y="68" width="200" height="56" rx="10" fill="#3a3420"/>
+  <text x="116" y="100" text-anchor="middle" fill="#f9e2af" font-size="13" font-family="ui-sans-serif">relecteur, contexte vierge</text>
+  <rect x="544" y="68" width="200" height="56" rx="10" fill="#1e3a2f"/>
+  <text x="644" y="100" text-anchor="middle" fill="#a6e3a1" font-size="13" font-family="ui-sans-serif">ami fort, 1 appel</text>
+  <path d="M380 48 V68" stroke="#cba6f7" stroke-width="2"/>
+  <path d="M216 96 H270" stroke="#f9e2af" stroke-width="2"/>
+  <path d="M490 96 H544" stroke="#a6e3a1" stroke-width="2"/>
+</svg>
+<p>Source : <a href="https://cognition.com/blog/multi-agents-working">Multi-Agents: What's Actually Working</a> (avril 2026). Leur workflow dynamique est un script Python qui lance des sessions. L'orchestration large est du code, pas un quatrième skill.</p>
+
+<h2>4. Google Antigravity, et Jules</h2>
+<p>Antigravity met quatre boutons, pas quatre produits. Jules cache les étapes dans la VM : plan, exécution, critique, tests. L'humain ne choisit pas l'orchestration.</p>
+<table>
+  <thead><tr><th>Bouton</th><th>Quand</th><th>Chez nous</th></tr></thead>
+  <tbody>
+    <tr><td>Orchestrator</td><td>Deux modèles dans le même chat : un qui planifie, un qui exécute</td><td><code>advise</code> dans la session, pas une nouvelle session</td></tr>
+    <tr><td><code>/boost</code></td><td>Un bug profond, des passes qui se critiquent</td><td><code>implement</code> coincé, puis 1 advise</td></tr>
+    <tr><td><code>/swarm</code></td><td>Le travail se coupe en morceaux qui doivent se rejoindre</td><td>le graphe, un seul qui écrit à la fin</td></tr>
+    <tr><td><code>/run-workflow</code></td><td>La même checklist, beaucoup de fois, scriptée</td><td>le harness, déjà du code</td></tr>
+  </tbody>
+</table>
+<p>Sources : <a href="https://antigravity.google/docs/learn/choosing-an-agent-pattern/">Choosing an agent pattern</a>, <a href="https://docs.devin.ai/work-with-devin/dynamic-workflows">Devin Dynamic Workflows</a>.</p>
+
+<h2>Leurs noms, nos trois skills</h2>
+<table>
+  <thead><tr><th></th><th>Implement</th><th>Advise</th><th>Research</th></tr></thead>
+  <tbody>
+    <tr><td>Anthropic</td><td>La boucle + un skill</td><td>Un appel, la session garde le fil</td><td>Lead + sous-agents</td></tr>
+    <tr><td>OpenAI</td><td>Une session Codex</td><td>Agent comme outil</td><td>Handoff vers un spécialiste</td></tr>
+    <tr><td>Cognition</td><td>Le writer</td><td>L'ami fort, ou le relecteur</td><td>Le manager, gros sujet</td></tr>
+    <tr><td>Antigravity</td><td>Orchestrator / boost</td><td>Le modèle planificateur, même chat</td><td>Swarm, rare</td></tr>
+    <tr><td>Cursor, Claude Code</td><td>Skill dans la session</td><td>Skill, ou sous-agent court</td><td>Sous-agents en parallèle</td></tr>
+  </tbody>
+</table>
+
+<h2>D'autres actions ? Presque toutes restent dedans</h2>
+<p>Les grands en ont d'autres. Une seule mérite un nom de plus. Les autres sont déjà un rôle du graphe, ou la session globale elle-même.</p>
+<table>
+  <thead><tr><th>Action vue ailleurs</th><th>Où elle va</th></tr></thead>
+  <tbody>
+    <tr><td>Router, trier, choisir le projet</td><td>La session globale. Pas un skill de plus.</td></tr>
+    <tr><td>Planifier</td><td>Le début d'<code>implement</code>, ou le contenu d'<code>advise</code>.</td></tr>
+    <tr><td>Relire</td><td>Rôle du graphe. Contexte vierge, comme Devin Review. Pas un patron.</td></tr>
+    <tr><td>Vérifier, lancer les tests</td><td>Le harness. L'oracle n'est pas un skill que le modèle invente.</td></tr>
+    <tr><td>Explorer le code, lire seulement</td><td>Le seul ajout utile. Skill <code>explore</code>, session courte, aucun droit d'écrire. Cursor le fait déjà pour ne pas noyer le chat.</td></tr>
+    <tr><td>Débugger un truc profond</td><td><code>implement</code>, puis <code>advise</code> si le retry est encore rouge. Le <code>/boost</code> d'Antigravity.</td></tr>
+    <tr><td>Essaim, workflow scripté</td><td>Déjà le graphe et <code>orch.sh</code>. Du code, pas un skill.</td></tr>
+    <tr><td>Demander à l'humain</td><td>L'état bloqué. Pas une action que l'agent lance pour changer de modèle.</td></tr>
+  </tbody>
+</table>
+
+<div class="card">
+<p><span class="tag fit">ce que ça confirme</span> Les points 1 à 5 collent à la tendance : une session qui route, trois skills, un worker seulement quand le contexte ou le parallèle l'exige, un seul qui écrit. L'écart avec « un sous-agent par métier » est volontaire. Anthropic dit que ce zoo perd, souvent.</p>
+<p><code>explore</code> peut devenir le quatrième skill, plus tard. Il ne change pas le schéma. Il évite qu'<code>implement</code> lise tout le repo dans la session principale.</p>
+</div>
+<p class="lead">Pages lues pour cette comparaison : Anthropic (octobre 2026, mars 2026, décembre 2024, juin 2025), OpenAI orchestration, Cognition avril 2026, docs Antigravity et Devin, changelog Cursor 2.4, docs Claude Code skills et subagents. Pas une mesure sur tes runs.</p>
+</main>
+</body>
+</html>

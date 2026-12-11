@@ -10,6 +10,8 @@ description: >-
 
 # Dev orchestrator
 
+If `CDAMUX_AGENT_ID` is unset, no orchestrator launched this session: the person in this chat is the parent, reply here, and send no `cdamux msg`. If it is set, that orchestrator is the parent: send `done`, `blocked`, and `error` there.
+
 ## Role
 
 **Glue master** — orchestrates foam, Kanban, worktrees, workers, verify, and CI.
@@ -71,6 +73,9 @@ Epic table: [templates/epic-breakdown.md](templates/epic-breakdown.md).
    Never force-push to main/master.
 5. Harness uses portable bash / `git` / `gh` only — no proprietary IDE APIs.
 6. Do **not** invent product decisions to unblock; surface **BLOCKED**.
+7. A failure keeps the tier ([ADR-024](../../../foam/decisions/ADR-024-failure-class-and-tiers.md)).
+   Infra stops. A product failure retries once at the same tier, then the run
+   is **BLOCKED**. The parent names the next tier.
 
 Intake-only: no issues, PRD, plans, branches, or code before user **GO** on the
 epic breakdown. English for GitHub / foam artifacts; match user language in chat.
@@ -95,7 +100,8 @@ Resolve context (repo, foam, board, agent CLI)
 Verify oracle (order): project commands from `AGENTS.md` (host/Mise first;
 `nix develop` last resort per **nix-develop-shell**) → systematic review
 (critical/important fixed or BLOCKED) → remote CI green.
-Graph motion budget: `ORCH_MAX_ITER=10` per worker (separate implement/verify nodes, not one fat loop).
+Graph motion budget: one same-tier quality retry, then **BLOCKED** for the parent
+(ADR-024). `ORCH_MAX_ITER` (default 10) bounds the loop. It does not raise the model.
 `ORCH_GRAPH=0` disables graph file; `ORCH_GRAPH_VERIFY=1` enables foam-grounded verifier agent.
 
 ### Optional design loop (`CDA_DESIGN_LOOP`)
@@ -113,6 +119,8 @@ UI path heuristic: `*.vue`, `*.tsx`, `*.jsx`, `*.css`, `*.scss`, or paths under 
 
 Prefer `scripts/orch.sh` when a supported agent CLI is on `PATH` (Cursor agent,
 `claude`, `opencode`, `codex`, or `ORCH_AGENT` / `--agent` override).
+A cdamux orchestrator (`CDA_ROLE=orchestrator`) starts it in the background and
+ends the turn. That pane does not watch the run.
 
 Workers inherit the CLI of this session (ADR-010). Set nothing unless the user asks
 for another CLI; then translate the request into env on the `orch.sh` command line:
@@ -169,7 +177,8 @@ exit non-zero — do not continue unsandboxed.
 
 If the harness is missing, unusable, or no agent CLI is available, follow
 `cda-graph` § Cursor session fallback for the full procedure (worktrees,
-workers, verify, CI watch, graph nodes). Hard rules still apply: same prompts
+workers, verify, CI watch, graph nodes). A cdamux orchestrator does not run
+that fallback in its pane. Hard rules still apply: same prompts
 and ledger template; master never edits product source; no merge except
 ADR-016 allowlist after the review gate; no invented product decisions.
 

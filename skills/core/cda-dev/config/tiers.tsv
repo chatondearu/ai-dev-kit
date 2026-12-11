@@ -1,25 +1,33 @@
-# Model/effort tiers per agent CLI (ADR-010). Columns: cli<TAB>tier<TAB>flags.
-# `cursor` rows serve `agent`, `cursor-agent` and, in orch.sh, a `grok` binary (argv0
-# detection); cdamux's own `grok` product id uses the `grok` rows. Replace the whole table
-# with ORCH_TIERS_FILE. A command that already passes --model / -m skips this table.
+# Model/effort tiers per agent CLI (ADR-010, amended by ADR-024). Columns: cli<TAB>tier<TAB>flags.
+# small < medium < large < xxl. The worker loop never climbs (ADR-024): the parent
+# sets ORCH_TIER. xxl is opt-in. `cursor` rows serve `agent`, `cursor-agent` and, in
+# orch.sh, a `grok` binary (argv0 detection); cdamux's own `grok` product id uses the
+# `grok` rows. Replace the whole table with ORCH_TIERS_FILE. A command that already
+# passes --model / -m skips this table.
 claude	small	--model sonnet --effort low
-claude	medium	--model sonnet --effort high
+claude	medium	--model sonnet --effort medium
 claude	large	--model opus --effort high
+claude	xxl	--model fable --effort high
 cursor	small	--model composer-2.5
-cursor	medium	--model grok-4.7-high-fast
-cursor	large	--model grok-4.7-xhigh
+cursor	medium	--model grok-4.7-medium
+cursor	large	--model grok-4.7-high-fast
+cursor	xxl	--model grok-4.7-xhigh
 grok	small	--model composer-2.5
-grok	medium	--model grok-4.7-high-fast
-grok	large	--model grok-4.7-xhigh
+grok	medium	--model grok-4.7-medium
+grok	large	--model grok-4.7-high-fast
+grok	xxl	--model grok-4.7-xhigh
 # unverified: opencode `run -m provider/model --variant <effort>` not run on the maintainer host.
 opencode	small	-m anthropic/claude-sonnet-5-5 --variant low
-opencode	medium	-m anthropic/claude-sonnet-5-5 --variant high
-opencode	large	-m anthropic/claude-opus-5-5 --variant high
+opencode	medium	-m anthropic/claude-sonnet-5-5 --variant medium
+opencode	large	-m anthropic/claude-sonnet-5-5 --variant high
+opencode	xxl	-m anthropic/claude-opus-5-5 --variant high
 # unverified: codex `exec -m <model> -c model_reasoning_effort=<level>` not run on the maintainer host.
 codex	small	-m gpt-6-luna -c model_reasoning_effort=medium
-codex	medium	-m gpt-6.1-sol -c model_reasoning_effort=high
-codex	large	-m gpt-6-astra -c model_reasoning_effort=high
+codex	medium	-m gpt-6.1-sol -c model_reasoning_effort=medium
+codex	large	-m gpt-6.1-sol -c model_reasoning_effort=high
+codex	xxl	-m gpt-6-astra -c model_reasoning_effort=high
 # unverified: `agy models` not run (no auth in CI). Model slugs omitted; effort is documented (low…max).
 antigravity	small	--effort low
 antigravity	medium	--effort medium
 antigravity	large	--effort high
+antigravity	xxl	--effort max

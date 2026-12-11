@@ -342,17 +342,20 @@ orch_graph_stop_agent() {
 
 # Run the agent for an implement or fix phase. Poll beside it: log or pane
 # growth resets the silence clock. On expiry, one report and return 6.
-# Other phases run the agent with no watchdog. The agent's own exit code
-# passes through when it finishes inside the bound.
+# A non-empty $ORCH_REPO/.orch/run/<worker-id>.steer stops this attempt and
+# returns 7 (the process kill must not look like a crash). Other phases run
+# the agent with no watchdog. The agent's own exit code passes through when
+# it finishes inside the bound.
 orch_graph_watch_agent() {
   local wt="$1" prompt="$2" phase="$3" iter="$4" max="$5"
   local wid="${ORCH_WORKER_ID:-worker}"
-  local bound log rcfile pid start now elapsed bound_ms poll
+  local bound log rcfile pid start now elapsed bound_ms poll steer
   local agent_rc=0 base_log=0 base_pane=0 log_b=0 pane_b=0
 
-  # Cleared unless this call expires. Callers must not treat exit 6 as silence:
-  # that code is also a possible agent status.
+  # Cleared unless this call expires or consumes a steer. Callers must not
+  # treat exit 6 as silence: that code is also a possible agent status.
   ORCH_SILENT_REASON=""
+  ORCH_STEER_TEXT=""
 
   case "$phase" in
     implement|fix) ;;
@@ -412,6 +415,19 @@ orch_graph_watch_agent() {
     fi
     base_log=$log_b
     base_pane=$pane_b
+    # Parent correction while print mode is still inside the CLI. One file,
+    # consumed here. Return 7 before the exit code is read: the kill would
+    # otherwise be "agent exited" (infra).
+    steer="${ORCH_REPO:-.}/.orch/run/${wid}.steer"
+    if [ -s "$steer" ]; then
+      ORCH_STEER_TEXT="$(cat "$steer" 2>/dev/null || true)"
+      rm -f "$steer"
+      if [ -n "$ORCH_STEER_TEXT" ]; then
+        orch_graph_stop_agent "$pid" "$wid"
+        rm -f "$rcfile"
+        return 7
+      fi
+    fi
     now="$(orch_epoch_ms)"
     elapsed=$((now - start))
     if [ "$elapsed" -ge "$bound_ms" ]; then
@@ -431,13 +447,23 @@ orch_graph_watch_agent() {
   return "$agent_rc"
 }
 
+# infra or quality for a loop failure string. Agent crashes are infra: a missing
+# tool, a refused permission, or a CLI that exited is not a reason to change model.
+# Product verify and grounding failures are quality. ADR-024.
+orch_loop_failure_kind() {
+  case "$1" in
+    "agent exited "*) printf 'infra\n' ;;
+    *) printf 'quality\n' ;;
+  esac
+}
+
 # The worker loop (orch_loop_worker delegates here): implement/fix nodes + verify +
 # grounding verifier. Graph writes are no-ops when ORCH_GRAPH=0 (--no-graph).
 orch_graph_worker() {
   local wt="$1" prompt="$2"
   local max="${ORCH_MAX_ITER:-10}" i=1
   local agent_rc verify_rc vcmd wid="${ORCH_WORKER_ID:-worker}"
-  local role="${ORCH_ROLE:-worker}" fail esc_rc reason vclass
+  local role="${ORCH_ROLE:-worker}" fail reason vclass quality_retries=0 steer_used=0 kind
   local node_prefix="worker-${wid}"
   local base_prompt="$prompt" vlog="$wt/.orch/verify.log"
 
@@ -478,6 +504,7 @@ orch_graph_worker() {
     # pr-fix runs this same loop with ORCH_ROLE=pr-fix (orch.sh).
     # Silence during implement/fix is blocked (ADR-020), not an agent failure.
     # The reason is set only on expiry, so an agent that exits 6 is a normal failure.
+    # rc 7 is a steer file: one same-tier continuation. A kill is not infra.
     ORCH_ROLE="$role" orch_graph_watch_agent "$wt" "$prompt" "$phase" "$i" "$max" || agent_rc=$?
     if [ -n "${ORCH_SILENT_REASON:-}" ]; then
       fail="$ORCH_SILENT_REASON"
@@ -489,6 +516,31 @@ orch_graph_worker() {
         printf 'blocked: %s\n' "$fail" >&2
       fi
       return 6
+    fi
+
+    if [ "$agent_rc" -eq 7 ]; then
+      if [ "$steer_used" -ge 1 ]; then
+        reason="steered twice; parent decides"
+        orch_graph_upsert_node "$agent_node" agent "$phase" failed "$reason" "$node_prefix" agent
+        orch_graph_upsert_node "$node_prefix" worker blocked blocked "$reason" ""
+        if type orch_progress_set >/dev/null 2>&1 && [ -n "${ORCH_WORKER_ID:-}" ]; then
+          orch_progress_set "$ORCH_WORKER_ID" blocked "$reason"
+        else
+          printf 'blocked: %s\n' "$reason" >&2
+        fi
+        return 4
+      fi
+      steer_used=$((steer_used + 1))
+      # Same file the next iteration feeds the CLI. Not a quality retry.
+      printf '\n\n## Correction\n%s\n' "$ORCH_STEER_TEXT" >>"$prompt"
+      orch_graph_upsert_node "$agent_node" agent "$phase" retry "steered" "$node_prefix" agent
+      if type orch_progress_set >/dev/null 2>&1 && [ -n "${ORCH_WORKER_ID:-}" ]; then
+        orch_progress_set "$ORCH_WORKER_ID" agent "steered, same tier (${i}/${max})"
+      else
+        printf 'orch loop: steered (iter %s/%s)\n' "$i" "$max" >&2
+      fi
+      i=$((i + 1))
+      continue
     fi
 
     orch_graph_upsert_node "$agent_node" agent "$phase" done "agent exit $agent_rc" "$node_prefix" agent
@@ -583,23 +635,25 @@ orch_graph_worker() {
         esac
       fi
     fi
-    # Red verify or failed verifier: the next iteration runs one tier up, bounded by
-    # ORCH_TIER_MAX (ADR-010). Pinned roles never escalate. Nothing to raise on the last
-    # iteration: max iter exhausted is the reason then.
-    if [ "$i" -lt "$max" ]; then
-      esc_rc=0
-      orch_tier_escalate "$role" || esc_rc=$?
-      if [ "$esc_rc" -eq 1 ]; then
-        reason="tier ceiling $(orch_tier_for_role "$role") reached: $fail"
-        orch_graph_upsert_node "$node_prefix" worker blocked blocked "$reason" ""
-        if type orch_progress_set >/dev/null 2>&1 && [ -n "${ORCH_WORKER_ID:-}" ]; then
-          orch_progress_set "$ORCH_WORKER_ID" blocked "$reason"
-        else
-          printf 'blocked: %s\n' "$reason" >&2
-        fi
-        return 4
+    # ADR-024: never raise the tier here. An agent crash is infra and stops.
+    # A product verify or grounding failure (host-lab already returned) gets one
+    # same-tier retry, then stops so the parent can pick the next tier.
+    kind="$(orch_loop_failure_kind "$fail")"
+    if [ "$kind" = infra ] || [ "$quality_retries" -ge 1 ]; then
+      if [ "$kind" = infra ]; then
+        reason="infra: $fail"
+      else
+        reason="quality: $fail; parent decides the next tier"
       fi
+      orch_graph_upsert_node "$node_prefix" worker blocked blocked "$reason" ""
+      if type orch_progress_set >/dev/null 2>&1 && [ -n "${ORCH_WORKER_ID:-}" ]; then
+        orch_progress_set "$ORCH_WORKER_ID" blocked "$reason"
+      else
+        printf 'blocked: %s\n' "$reason" >&2
+      fi
+      return 4
     fi
+    quality_retries=$((quality_retries + 1))
     i=$((i + 1))
   done
 
@@ -790,12 +844,12 @@ orch_graph_plan_validate_disjoint() {
   return 0
 }
 
-# Exit 1 if a task `tier` is not small|medium|large.
+# Exit 1 if a task `tier` is not small|medium|large|xxl.
 orch_graph_plan_validate_tiers() {
   local bad
-  bad="$(jq -r '.tasks[] | select(has("tier") and (.tier | IN("small","medium","large") | not)) | "\(.id // "?"): \(.tier)"' "$1")"
+  bad="$(jq -r '.tasks[] | select(has("tier") and (.tier | IN("small","medium","large","xxl") | not)) | "\(.id // "?"): \(.tier)"' "$1")"
   [ -z "$bad" ] && return 0
-  printf 'graph-plan: tier must be small, medium or large (task %s)\n' "$(paste -sd, - <<<"$bad")" >&2
+  printf 'graph-plan: tier must be small, medium, large or xxl (task %s)\n' "$(paste -sd, - <<<"$bad")" >&2
   return 1
 }
 

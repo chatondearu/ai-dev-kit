@@ -77,19 +77,20 @@ prints one `agent[<role>]: <cli> (<source>)` line per role, source being
 ORCH_AGENT_VERIFIER=codex bash "$SKILL/scripts/orch.sh" --mode ready-pickup --issue 12 --dry-run
 ```
 
-Each role also runs at a **tier** (`small`, `medium`, `large`; `integrator`
+Each role also runs at a **tier** (`small`, `medium`, `large`, `xxl`; `integrator`
 defaults to `small`, the others to `medium`), turned into CLI flags by
 [`config/tiers.tsv`](../skills/core/cda-dev/config/tiers.tsv) — e.g. `claude` at
-`medium` runs `claude -p --model sonnet --effort high`. `ORCH_TIER_<ROLE>` and
+`medium` runs `claude -p --model sonnet --effort medium`, `large` is
+`opus --effort high`, and `xxl` is `fable --effort high`. `ORCH_TIER_<ROLE>` and
 `ORCH_TIERS_FILE` change it ([configuration](configuration.md)); an agent command that
 already passes `--model` / `-m` is `pinned`. `--dry-run` adds a
 `tier[<role>]: <tier> <flags>` line per role.
 
-**Escalation**: in the worker and `pr-fix` loops each failed iteration (red verify or failed
-grounding verifier) re-runs one tier up (`small` → `medium` → `large`), bounded by
-`ORCH_TIER_MAX` (default `large`). A failure at the ceiling ends the worker `blocked`
-with `tier ceiling <tier> reached: <failure>`; a pinned command only stops at
-`ORCH_MAX_ITER`. A `graph implement` or `graph fix` phase with no new worker-log or
+**Failures** ([ADR-024](../foam/decisions/ADR-024-failure-class-and-tiers.md)): the loop
+does not raise the tier. An agent crash stops at once (`infra: …`, rc 4). A red
+verify or a failed grounding check retries once at the same tier, then stops
+(`quality: …; parent decides the next tier`, rc 4). The parent sets `ORCH_TIER`
+on the next run, including `xxl`. A `graph implement` or `graph fix` phase with no new worker-log or
 pane bytes for `ORCH_SILENT_GRAPH_SECS` (default 900) is `blocked` with one parent
 `kind=report` and does not start another fix hop. Worker Agents and graph nodes
 under `$CDAMUX_HOME` show the tier of the latest run.

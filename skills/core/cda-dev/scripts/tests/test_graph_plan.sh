@@ -38,7 +38,7 @@ assert_contains "$out" "a: src/a/ (tier large)" "validator accepts a task tier"
 printf '{"issue":7,"tasks":[{"id":"a","paths":["src/a/"],"prompt":"x","tier":"huge"}]}\n' >"$PLAN"
 rc=0; out="$(bash "$VAL" "$PLAN" 2>&1)" || rc=$?
 assert_eq "$rc" "1" "validator rejects an unknown tier"
-assert_contains "$out" "tier must be small, medium or large (task a: huge)" "unknown tier message"
+assert_contains "$out" "tier must be small, medium, large or xxl (task a: huge)" "unknown tier message"
 rm -f "$PLAN"
 
 summary

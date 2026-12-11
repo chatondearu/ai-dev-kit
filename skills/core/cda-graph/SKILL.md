@@ -10,13 +10,15 @@ description: >-
 
 # CDA graph orchestration
 
+If `CDAMUX_AGENT_ID` is unset, no orchestrator launched this session: the person in this chat is the parent, reply here, and send no `cdamux msg`. If it is set, that orchestrator is the parent: send `done`, `blocked`, and `error` there.
+
 Operator reference: [doc/graph-orchestration.md](../../../doc/graph-orchestration.md).
 
 ## Mental model (OpenClaw-aligned)
 
 | Layer | Role |
 | ----- | ---- |
-| **Motion** | Short bounded nodes: implement → verify → (optional) fix |
+| **Motion** | Short bounded nodes: implement → verify → (optional) fix, same tier |
 | **Structure** | DAG: issues `Blocked by:`, plan tasks, foam ADRs |
 | **Fan-out** | One worker per disjoint scope (issue or `--graph-plan` task) |
 | **Fan-in** | Integrator reads structured JSON, writes `integrator-report.md` |
@@ -91,8 +93,8 @@ bash "$SKILL/scripts/orch.sh" --no-graph --mode ready-pickup --issue 12
 | `ORCH_GRAPH_PLAN_PARALLEL=auto` | Parallel graph-plan tasks if paths disjoint |
 | `ORCH_GRAPH_PLAN_PARALLEL=parallel` | Parallel; fail if paths overlap |
 | `ORCH_GRAPH_PLAN_MAX_PARALLEL` | Cap parallel plan tasks (default `ORCH_MAX_PARALLEL`) |
-| `--graph-plan FILE` | Intra-issue task fan-out; a task may set `tier` (`small\|medium\|large`) as its start tier |
-| `ORCH_TIER_MAX` | Escalation ceiling (default `large`); a failed iteration re-runs one tier up |
+| `--graph-plan FILE` | Intra-issue task fan-out; a task may set `tier` (`small\|medium\|large\|xxl`) as its start tier |
+| `ORCH_TIER` | Parent-chosen tier for this run. Infra stops. Quality retries once at this tier, then the run is blocked. The loop does not climb ([ADR-024](../../../foam/decisions/ADR-024-failure-class-and-tiers.md)) |
 
 ## JSON schemas
 
@@ -104,7 +106,8 @@ bash "$SKILL/scripts/orch.sh" --no-graph --mode ready-pickup --issue 12
 
 ## Cursor session fallback
 
-Without `orch.sh` (or when no agent CLI is available), run the **same pipeline**
+A cdamux orchestrator does not run this fallback. It dispatches `orch.sh` in the background and ends the turn.
+Without `orch.sh` (or when no agent CLI is available), a human session runs the **same pipeline**
 as `cda-dev` via host Task/subagents or manual steps: provision worktrees,
 dispatch workers, verify, systematic review, open/update PRs, and CI watch.
 Use `cda-dev` prompts, ledger template, and hard rules — master never edits

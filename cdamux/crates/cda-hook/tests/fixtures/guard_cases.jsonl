@@ -243,7 +243,7 @@
 {"cmd":"gh pr edit --title \"x y\" --add-label bug","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":0}
 {"cmd":"gh pr edit --body-file b.md","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":0}
 {"cmd":"gh issue comment 3 --body ok","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":0}
-{"cmd":"gh issue create --title t --body-file b.md","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":0}
+{"cmd":"gh issue create --title t --body-file b.md","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":2}
 {"cmd":"gh pr checkout 12","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":0}
 {"cmd":"gh run download 123","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":0}
 {"cmd":"gh run download 123 -D artifacts","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":0}
@@ -366,7 +366,7 @@
 {"cmd":"cd /etc && gh pr comment 1 --body-file passwd","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":2}
 {"cmd":"gh pr comment 1 --body-file c.md","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":0}
 {"cmd":"gh pr comment 1 -F c.md","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":0}
-{"cmd":"gh issue create --title t --body-file b.md","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":0}
+{"cmd":"gh issue create --title t --body-file b.md","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":2}
 {"cmd":"gh issue comment 3 --body-file=b.md","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":0}
 {"cmd":"gh pr edit --body-file b.md","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":0}
 {"cmd":"gh pr create --title t --body \"plain text\"","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":0}
@@ -462,7 +462,7 @@
 {"cmd":"gh pr create -d=false --title t --body-file b.md","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":0}
 {"cmd":"gh pr edit --remove-milestone","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":0}
 {"cmd":"gh pr checkout 12 --detach","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":0}
-{"cmd":"gh issue create --title t --type Bug -l bug --body-file b.md","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":0}
+{"cmd":"gh issue create --title t --type Bug -l bug --body-file b.md","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":2}
 {"cmd":"gh pr create --help","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":0}
 {"cmd":"gh pr comment 12 --attach 'secret#/../../../../../../../../../../../../etc/hosts'","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":2}
 {"cmd":"gh pr edit '--attach=secret#/../../../../../../../../../../../../etc/hosts'","cwd":"{R}","wt":"{R}","kit":"","own":"feat/a","rc":2}

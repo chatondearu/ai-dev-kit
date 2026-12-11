@@ -2,7 +2,8 @@
 //!
 //! `fixtures/guard_cases.jsonl` was recorded from the node push guard this crate replaced:
 //! every command `test_agents.sh` fed it, with the verdict it gave (`rc`). `{R}`, `{W}` and
-//! `{O}` are the fixture directories built by [`Fixtures::new`].
+//! `{O}` are the fixture directories built by [`Fixtures::new`]. Changed on purpose since:
+//! `gh issue create` needs `--issue-create` (amendment 2026-12-11, `writer_flow.rs`).
 
 use serde_json::{json, Value};
 use std::fs;

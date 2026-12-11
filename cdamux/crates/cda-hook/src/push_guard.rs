@@ -1,5 +1,13 @@
 //! Worker push guard (ADR-019): Claude Code PreToolUse hook on Bash, wired by the rendered
-//! worker `--settings` file as `cda-hook push-guard <own> <default> <worktree> <kit>`.
+//! worker `--settings` file as
+//! `cda-hook push-guard <own> <default> <worktree> <kit> [--cdamux-home=<dir>]
+//! [--issue-create] [--allow=<prefix>]…`.
+//!
+//! Writer-flow forms (amendment 2026-12-11), each one plain line from the worktree's own
+//! repo: `rm [-f] <untracked file of the worktree>…` ([`Guard::rm_reason`]; every other `rm`
+//! line is refused) and the kit's `foam-board.sh` in its listed forms
+//! ([`Guard::board_reason`]). `--body-file` may also name a scratch file
+//! ([`Guard::scratch_file`]); `gh issue create` needs `--issue-create` (planner workers).
 //!
 //! `git apply` runs only as a plain line inside the worktree's own repo
 //! ([`Guard::apply_reason`]). Extra `--allow=<prefix>` arguments (cdamux
@@ -38,7 +46,55 @@
 //! the real guard.
 
 use crate::js;
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
 use std::process::{Command, Stdio};
+
+const BOARD_SCRIPT: &str = "skills/core/cda-kanban/scripts/foam-board.sh";
+const BOARD_STATUS: [&str; 5] = ["backlog", "ready", "in-progress", "in-review", "done"];
+const BOARD_FORM: &str = "run the kit's foam-board.sh as one plain line: list-ready [--json] | path <id> | \
+reconcile | claim <id> | set-status <id> <status>, <id> with no slash";
+const RM_FORM: &str = "rm runs only as one plain line: rm [-f] <untracked file of the worktree>… (no -r, -d or glob)";
+/// Subdirectories of the cdamux home that hold keys or an agent's login.
+const CDAMUX_PRIVATE: [&str; 4] = ["keys", "settings", "codex", "sandbox"];
+
+/// `[A-Za-z0-9][A-Za-z0-9._-]*`. No slash: foam-board.sh takes a path as an id and would
+/// rewrite that file.
+fn is_card_id(s: &str) -> bool {
+    s.starts_with(|c: char| c.is_ascii_alphanumeric()) && s.chars().all(|c| js::is_word(c) || ".-".contains(c))
+}
+
+/// `foam-board.sh` by absolute path or `~/`. A relative path is a script of the worktree.
+fn is_board_path(s: &str) -> bool {
+    s.ends_with("/foam-board.sh") && (s.starts_with('/') || s.starts_with("~/"))
+}
+
+/// The command name of each segment of `flat` and the word after it, past keywords,
+/// assignments and leading redirections.
+fn command_words(flat: &str) -> Vec<(String, String)> {
+    // `2>&1` and `>|f` are one redirection, not two segments.
+    let flat = flat.replace(">&", ">").replace("<&", "<").replace(">|", ">");
+    js::split_runs(&flat, |c| ";&|(){}\n".contains(c))
+        .into_iter()
+        .filter_map(|seg| {
+            let mut w = seg.split(js::is_space).filter(|w| !w.is_empty());
+            while let Some(x) = w.next() {
+                if KEYWORDS.contains(&x) || is_assignment(x) {
+                    continue;
+                }
+                if x.find(['<', '>']).is_some_and(|i| x[..i].bytes().all(|b| b.is_ascii_digit())) {
+                    // A bare `>` or `2>>` takes the next word as its target.
+                    if x.ends_with(['<', '>']) {
+                        w.next();
+                    }
+                    continue;
+                }
+                return Some((x.to_string(), w.next().unwrap_or("").to_string()));
+            }
+            None
+        })
+        .collect()
+}
 
 /// Any of these makes a line more than one plain command.
 fn has_meta(s: &str) -> bool {
@@ -290,30 +346,30 @@ const GH_ALLOW: [&str; 22] = [
 ];
 const GH_FREE: [&str; 4] = ["search", "help", "version", "--version"];
 
-const COMMENT_FLAGS: &str = "attach:a b:body:v F:body-file:f e:editor:b w:web:b";
+const COMMENT_FLAGS: &str = "attach:a b:body:v F:body-file:s e:editor:b w:web:b";
 
 /// Writes: only from a literal fast-path line, on the worktree's own repo (no -R/--repo),
 /// with known flags only and files of the worktree (no exfiltration through --body-file /
 /// --attach). Flags per write, from gh 2.104 help, `[<short>:]<long>:<kind>`: v takes a
-/// value, f a file it posts, a an --attach `<file>[#alt]`, b a boolean. Any other flag is
-/// refused (fail closed: --worktree, --parent, --blocked-by, --delete-last, pr create
+/// value, f a file it posts, s a --body-file (a worktree or scratch file), a an --attach
+/// `<file>[#alt]`, b a boolean. Any other flag is refused (fail closed: --worktree, --parent, --blocked-by, --delete-last, pr create
 /// --template …).
 fn gh_write_flags(command: &str) -> Option<&'static str> {
     Some(match command {
         "pr create" => {
-            "a:assignee:v attach:a B:base:v b:body:v F:body-file:f d:draft:b dry-run:b \
+            "a:assignee:v attach:a B:base:v b:body:v F:body-file:s d:draft:b dry-run:b \
              e:editor:b f:fill:b fill-first:b fill-verbose:b H:head:v l:label:v m:milestone:v \
              no-maintainer-edit:b p:project:v recover:f r:reviewer:v t:title:v w:web:b"
         }
         "pr comment" | "issue comment" => COMMENT_FLAGS,
         "pr edit" => {
             "add-assignee:v add-label:v add-project:v add-reviewer:v attach:a B:base:v \
-             b:body:v F:body-file:f m:milestone:v remove-assignee:v remove-label:v remove-milestone:b \
+             b:body:v F:body-file:s m:milestone:v remove-assignee:v remove-label:v remove-milestone:b \
              remove-project:v remove-reviewer:v t:title:v"
         }
         "pr checkout" => "b:branch:v detach:b recurse-submodules:b",
         "issue create" => {
-            "a:assignee:v attach:a b:body:v F:body-file:f e:editor:b l:label:v \
+            "a:assignee:v attach:a b:body:v F:body-file:s e:editor:b l:label:v \
              m:milestone:v p:project:v recover:f T:template:v t:title:v type:v w:web:b"
         }
         _ => return None,
@@ -337,6 +393,7 @@ fn flag_table(spec: &str) -> Vec<(String, char)> {
 struct WriteArgs<'a> {
     targets: Vec<&'a str>,
     files: Vec<&'a str>,
+    bodies: Vec<&'a str>,
     attach: Vec<&'a str>,
 }
 
@@ -396,6 +453,9 @@ fn gh_write_args<'a>(rest: &[&'a str], table: &[(String, char)]) -> Result<Write
             }
             if kind == 'f' {
                 out.files.push(v);
+            }
+            if kind == 's' {
+                out.bodies.push(v);
             }
         }
     }
@@ -560,11 +620,16 @@ pub struct Guard {
     root: String,
     /// Command prefixes the user opted this project into; cdamux validates them.
     opt_ins: Vec<String>,
+    /// `$CDAMUX_HOME` as the renderer saw it; empty when unknown.
+    cdamux_home: String,
+    /// A planner worker (`cdamux worker spawn --planner`): may run `gh issue create`.
+    issue_create: bool,
 }
 
 impl Guard {
-    /// From `<own> <default> <worktree> <kit> [--allow=<prefix>]…`; a missing one is empty.
-    /// Other extra arguments (the Codex guard has its own) are ignored.
+    /// From `<own> <default> <worktree> <kit> [--cdamux-home=<dir>] [--issue-create]
+    /// [--allow=<prefix>]…`; a missing one is empty. Other extra arguments (the Codex guard
+    /// has its own) are ignored.
     pub fn new(args: &[String]) -> Self {
         let arg = |i: usize| args.get(i).cloned().unwrap_or_default();
         let worktree = arg(2);
@@ -576,7 +641,128 @@ impl Guard {
             .filter(|p| !p.is_empty())
             .map(str::to_string)
             .collect();
-        Guard { own: arg(0), default: arg(1), worktree, kit: arg(3), root, opt_ins }
+        let cdamux_home = args.iter().skip(4).find_map(|a| a.strip_prefix("--cdamux-home=")).unwrap_or("").to_string();
+        let issue_create = args.iter().skip(4).any(|a| a == "--issue-create");
+        Guard { own: arg(0), default: arg(1), worktree, kit: arg(3), root, opt_ins, cdamux_home, issue_create }
+    }
+
+    /// `foam-board.sh` by absolute path, `~/` or bare name: one plain line, with or without a
+    /// leading `bash`, in a listed form ([`BOARD_FORM`]), naming the kit's own script (links
+    /// resolved), from the worktree's own repo. The read-only [`KIT_FORMS`] behind `bash`
+    /// stay as they were.
+    fn board_reason(&self, t: &str, cwd: &str) -> Option<String> {
+        let words = js::split_runs(t, |c| c == ' ');
+        let (shell, w) = match words.split_first() {
+            Some((&("bash" | "sh"), rest)) => (true, rest),
+            _ => (false, &words[..]),
+        };
+        let Some((&script, args)) = w.split_first() else { return Some(BOARD_FORM.into()) };
+        let bare = !shell && script == "foam-board.sh";
+        if has_meta(t) || !(bare || is_board_path(script)) {
+            return Some(BOARD_FORM.into());
+        }
+        if shell && self.kit_form(w) {
+            return None;
+        }
+        let listed = match args {
+            ["list-ready"] | ["list-ready", "--json"] | ["reconcile"] => true,
+            ["path" | "claim", id] => is_card_id(id),
+            ["set-status", id, status] => is_card_id(id) && BOARD_STATUS.contains(status),
+            _ => false,
+        };
+        if !listed || words.first() == Some(&"sh") {
+            return Some(BOARD_FORM.into());
+        }
+        if !bare && !self.is_kit_board(script) {
+            return Some(format!("{script} is not the kit's foam-board.sh"));
+        }
+        (!self.own_repo(cwd)).then(|| "foam-board.sh runs only from inside the worktree's own repo".into())
+    }
+
+    /// Whether `script` (a leading `~/` is `$HOME`) resolves to the kit's board script.
+    fn is_kit_board(&self, script: &str) -> bool {
+        if self.kit.is_empty() || script.split('/').any(|s| s == "..") {
+            return false;
+        }
+        let path = match script.strip_prefix("~/") {
+            Some(rest) => format!("{}/{rest}", std::env::var("HOME").unwrap_or_default()),
+            None => script.to_string(),
+        };
+        let real = std::fs::canonicalize(path).ok();
+        real.is_some() && real == std::fs::canonicalize(format!("{}/{BOARD_SCRIPT}", self.kit)).ok()
+    }
+
+    /// `rm [-f] <file>…` as one plain line from the worktree's own repo, every target
+    /// accepted by [`Guard::rm_target_reason`].
+    fn rm_reason(&self, t: &str, cwd: &str) -> Option<String> {
+        let w: Vec<&str> = t.split(' ').filter(|w| !w.is_empty()).collect();
+        let Some((&"rm", rest)) = w.split_first() else { return Some(RM_FORM.into()) };
+        let files = match rest {
+            ["-f", files @ ..] => files,
+            files => files,
+        };
+        // A character list: no glob, `~` or other expansion of any shell (zsh `=cmd`).
+        let literal = |f: &&str| !f.starts_with(['-', '=']) && f.chars().all(|c| js::is_word(c) || "./@+,:%=-".contains(c));
+        if files.is_empty() || !files.iter().all(literal) {
+            return Some(RM_FORM.into());
+        }
+        if !self.own_repo(cwd) {
+            return Some("rm runs only from inside the worktree's own repo".into());
+        }
+        files.iter().find_map(|f| self.rm_target_reason(f, cwd))
+    }
+
+    /// Why `rm` may not remove `p`: it must be a file or a link (not followed) whose
+    /// directory resolves inside the worktree's own repo, not under `.git`, and unknown to
+    /// git (any letter case: macOS file names ignore it).
+    fn rm_target_reason(&self, p: &str, cwd: &str) -> Option<String> {
+        let no = |why: &str| Some(format!("rm {p}: {why}"));
+        if p.ends_with('/') || p.split('/').any(|s| s == "..") {
+            return no("name the file itself, with no .. or trailing slash");
+        }
+        let full = Path::new(cwd).join(p);
+        if !std::fs::symlink_metadata(&full).is_ok_and(|m| m.is_file() || m.file_type().is_symlink()) {
+            return no("not a file");
+        }
+        let (Some(parent), Some(name)) = (full.parent(), full.file_name().and_then(|n| n.to_str())) else {
+            return no("not a file");
+        };
+        let Ok(parent) = parent.canonicalize() else { return no("not a file") };
+        let Ok(inside) = parent.strip_prefix(&self.root) else { return no("outside the worktree") };
+        if self.root.is_empty() || inside.join(name).components().any(|c| c.as_os_str().eq_ignore_ascii_case(".git")) {
+            return no("under .git");
+        }
+        let dir = parent.to_string_lossy();
+        if !self.own_repo(&dir) {
+            return no("in another repository");
+        }
+        // Exit 1: git knows no such path. Anything else (0, or an error) refuses.
+        let spec = format!(":(icase){name}");
+        if git_run(&dir, &["ls-files", "--error-unmatch", "--", &spec]).0 != 1 {
+            return no("tracked by git (use git rm)");
+        }
+        None
+    }
+
+    /// A `--body-file` outside the worktree: a regular file with one hard link whose real
+    /// path is under /tmp or the cdamux home, outside [`CDAMUX_PRIVATE`]. No `..`.
+    fn scratch_file(&self, p: &str, cwd: &str) -> bool {
+        if p.starts_with('-') || p.split('/').any(|s| s == "..") {
+            return false;
+        }
+        let Ok(real) = Path::new(cwd).join(p).canonicalize() else { return false };
+        if !std::fs::metadata(&real).is_ok_and(|m| m.is_file() && m.nlink() == 1) {
+            return false;
+        }
+        let home = Some(&self.cdamux_home).filter(|h| !h.is_empty()).and_then(|h| std::fs::canonicalize(h).ok());
+        // The cdamux home first: it may itself lie under /tmp.
+        match home.as_ref().and_then(|h| real.strip_prefix(h).ok()) {
+            Some(inside) => inside
+                .components()
+                .next()
+                .is_some_and(|c| !CDAMUX_PRIVATE.iter().any(|d| c.as_os_str().eq_ignore_ascii_case(d))),
+            None => Path::new("/tmp").canonicalize().is_ok_and(|tmp| real.starts_with(tmp)),
+        }
     }
 
     /// `git apply` writes whatever files the patch names under cwd, even outside a
@@ -663,6 +849,16 @@ impl Guard {
         }
         if precise.is_some() || opted {
             return None;
+        }
+        let names = command_words(&flat);
+        if names.iter().any(|(c, next)| {
+            c == "foam-board.sh" || is_board_path(c) || ((c == "bash" || c == "sh") && is_board_path(next))
+        }) {
+            return self.board_reason(t, cwd);
+        }
+        // The template allows `rm *`: every other form is refused here.
+        if names.iter().any(|(c, _)| c.rsplit('/').next() == Some("rm")) {
+            return self.rm_reason(t, cwd);
         }
         if git && (t.contains(['$', '`', '*', '?', '[']) || js::has_word(&flat, "xargs") || js::has_word(&flat, "eval")) {
             return Some("git with $, backticks, globs, xargs or eval cannot be checked".into());
@@ -971,6 +1167,9 @@ impl Guard {
                 GH_FREE.join(" | ")
             ));
         }
+        if command == "issue create" && !self.issue_create {
+            return Some("gh issue create is only for a planner worker (cdamux worker spawn --planner)".into());
+        }
         if sub == "download" {
             return self.download_reason(rest, cwd, precise);
         }
@@ -1006,7 +1205,8 @@ impl Guard {
                 let full = if p.starts_with('/') { p.to_string() } else { format!("{cwd}/{p}") };
                 std::fs::metadata(full).is_ok()
             };
-            let posted = write.files.iter().chain(write.attach.iter().filter(exists));
+            let bodies = write.bodies.iter().filter(|p| !self.scratch_file(p, cwd));
+            let posted = write.files.iter().chain(bodies).chain(write.attach.iter().filter(exists));
             for p in posted {
                 if let Some(why) = self.path_reason(p, cwd, true) {
                     return Some(format!("gh {command} posts only files of the worktree: {why}"));

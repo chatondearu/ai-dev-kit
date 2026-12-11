@@ -721,12 +721,19 @@ fn background_command(
     program: impl AsRef<std::ffi::OsStr>,
     args: &[&str],
 ) -> std::process::Command {
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(args);
+    detach_background(&mut cmd);
+    cmd
+}
+
+/// Apply the [`background_command`] setup to `cmd` (its pre_exec hook runs after any
+/// hook added before this call).
+fn detach_background(cmd: &mut std::process::Command) {
     use std::os::unix::process::CommandExt;
     // Bound computed before fork: pre_exec must stay async-signal-safe.
     let max_fd = open_fd_limit();
-    let mut cmd = std::process::Command::new(program);
-    cmd.args(args)
-        .stdin(std::process::Stdio::null())
+    cmd.stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .process_group(0);
@@ -737,7 +744,6 @@ fn background_command(
             Ok(())
         });
     }
-    cmd
 }
 
 /// Highest fd number to scan when `close_range` is unavailable (soft RLIMIT_NOFILE, capped).
@@ -1089,18 +1095,29 @@ mod tests {
     #[test]
     fn background_child_does_not_keep_inherited_flock() {
         use std::os::fd::AsRawFd;
+        use std::os::unix::process::CommandExt;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("orch.lock");
         let held = std::fs::File::create(&path).unwrap();
         let fd = held.as_raw_fd();
-        // SAFETY: plain flock/fcntl on an fd this test owns.
+        // SAFETY: plain flock on an fd this test owns.
+        assert_eq!(unsafe { libc::flock(fd, libc::LOCK_EX | libc::LOCK_NB) }, 0);
+        let mut cmd = std::process::Command::new("sleep");
+        cmd.arg("30");
+        // Like a shell `exec 8>lock`, but only in this child: dup2 leaves fd 8 inheritable
+        // across exec. Clearing close-on-exec in the test process would leak the fd into
+        // children of tests running on other threads.
+        // SAFETY: dup2 is async-signal-safe.
         unsafe {
-            assert_eq!(libc::flock(fd, libc::LOCK_EX | libc::LOCK_NB), 0);
-            // Like a shell `exec 8>lock`: the fd is inherited across exec.
-            let flags = libc::fcntl(fd, libc::F_GETFD);
-            libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC);
+            cmd.pre_exec(move || {
+                if libc::dup2(fd, 8) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
         }
-        let mut child = background_command("sleep", &["30"]).spawn().unwrap();
+        detach_background(&mut cmd);
+        let mut child = cmd.spawn().unwrap();
         drop(held);
         let probe = std::fs::File::open(&path).unwrap();
         // SAFETY: as above.

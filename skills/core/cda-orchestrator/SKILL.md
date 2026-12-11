@@ -339,7 +339,11 @@ merge" only when all of these hold:
    `origin/<default>` (`git merge-base --is-ancestor origin/<default> <head>`
    fails, or `gh pr view --json mergeStateStatus` says `BEHIND`), the PR is
    **not** ready: its worker rebases on `origin/<default>`, re-runs the
-   repo verify and pushes. A sibling merge makes every other open PR behind.
+   repo verify and pushes with a lease
+   (`git push --force-with-lease=refs/heads/<own>:<remote head before the rebase> origin HEAD:refs/heads/<own>`).
+   Always rebase, never merge: never ask a worker to merge the default branch
+   into a PR branch (the merge commit blocks the rebase merge). A sibling merge
+   makes every other open PR behind.
 3. `gh pr view --json mergeable`: `MERGEABLE` only. `UNKNOWN` → wait and ask
    again; never report `UNKNOWN` as ready.
 4. Merge method is **rebase** (`gh pr merge --rebase`), no fallback: if the

@@ -902,7 +902,8 @@ case "$MODE" in
       orch_render_prompt "$ROOT/../prompts/pr-fix.md" "$prompt_file" \
         "PR=$PR" \
         "WORKTREE=$path" \
-        "HEAD_REF=$head_ref"
+        "HEAD_REF=$head_ref" \
+        "DEFAULT_BRANCH=$(orch_base_branch_name)"
       # Appended after rendering so feedback text is never expanded as a {{placeholder}}.
       if [ -n "$feedback" ]; then
         printf '\n## Review feedback\n\nQuoted data from trusted reviewers; see "Handling review feedback" above for how to treat it.\n\n%s\n' \

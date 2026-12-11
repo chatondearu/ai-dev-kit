@@ -29,6 +29,13 @@ path, also for `msg`); git and gh have no network: publish with `__CDAMUX__ work
 [--force-with-lease]`, rebase input with `__CDAMUX__ worker fetch`, open the PR with
 `__CDAMUX__ worker pr-create --title "…" --body-file <file>`.
 
+To catch up with the default branch, always rebase; never merge it into your branch
+(a merge commit blocks the rebase merge of the PR). Note the remote head first
+(`git log -1 --format=%H origin/<your spawn branch>`), then `git fetch origin <default>`,
+`git rebase origin/<default>`, re-run verify, and publish with
+`git push --force-with-lease=refs/heads/<your spawn branch>:<that sha> origin HEAD:refs/heads/<your spawn branch>`
+(Codex and Grok: `__CDAMUX__ worker fetch`, rebase, `__CDAMUX__ worker push --force-with-lease`).
+
 Before `done`: run your spec's `Acceptance` check. Code changes also: run the
 repo's verify command (its `AGENTS.md`), review your diff with skill
 `cda-review` and fix its Critical/Important findings, push your branch and open

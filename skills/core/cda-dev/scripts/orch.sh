@@ -439,7 +439,9 @@ orch_ready_pickup_one() {
       fi
     else
       orch_progress_set "$id" blocked "fast-lane needs a brief"
-      printf 'blocked: issue %s has no PLAN, no trusted agent brief comment, no ready foam card with ## Acceptance\n' "$id" >&2
+      if ! orch_progress_enabled; then
+        printf 'blocked: issue %s has no PLAN, no trusted agent brief comment, no ready foam card with ## Acceptance\n' "$id" >&2
+      fi
       echo 1 >"$rc_file"
       return 1
     fi

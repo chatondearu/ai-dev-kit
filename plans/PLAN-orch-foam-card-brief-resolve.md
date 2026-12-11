@@ -1,6 +1,6 @@
 # PLAN — orch.sh takes a foam card as the brief
 
-- **Status**: draft
+- **Status**: in-review
 - **PRD**: [[../prd/PRD-worker-flow-round-2|PRD worker flow round 2]] (6a-orch)
 - **Card**: [[../foam/board/orch-foam-card-brief|orch-foam-card-brief]] (blocked by worker-flow-parity: same `orch.sh`)
 - **Date**: 2026-12-11
@@ -18,7 +18,7 @@ optional.
 | ADR | Constraint |
 | --- | ---------- |
 | ADR-016 | The card is the source of truth; no `gh issue create` |
-| [[../foam/decisions/ADR-002-orch-auto-and-fast-lane\|ADR-002]] | Fast lane: the brief is the contract |
+| [[../foam/decisions/ADR-002-orch-auto-and-fast-lane\|ADR-002]] | Fast lane: the brief is the contract (amended 2026-12-11: the card is the second brief source) |
 | [[../foam/decisions/ADR-006-review-gate-fail-closed-verify\|ADR-006]] | Fail closed: only trusted text becomes the contract |
 
 ## Scope

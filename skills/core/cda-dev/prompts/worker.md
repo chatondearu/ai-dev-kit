@@ -8,7 +8,7 @@ diffs after independent review + checks.
 ## Context (filled by master / harness)
 
 - Child issue: `#{{ISSUE}}` — {{TITLE}}
-- Lane: `{{LANE}}` (`full` = plan/PRD; `fast` = triage agent brief only)
+- Lane: `{{LANE}}` (`full` = plan/PRD; `fast` = triage agent brief or foam card only)
 - Plan: `{{PLAN_PATH}}`
 - Agent brief: `{{BRIEF_PATH}}`
 - Epic PRD: `{{PRD_PATH}}` (parent `#{{EPIC}}`)

@@ -358,11 +358,16 @@ pub fn build_map(cwd: &str) -> String {
         Ran::Exit(Some(0), out) if out.len() <= 64 * 1024 * 1024 => out,
         _ => return String::new(),
     };
+    // `seen` holds rejected dirs too: each dir is judged once, however many files it has.
+    let mut seen = std::collections::HashSet::new();
     let mut dirs: Vec<String> = Vec::new();
     for f in files.split('\n').filter(|f| f.contains('/')) {
         let parts: Vec<&str> = f.split('/').collect();
         let d = parts[..parts.len() - 1].iter().take(2).copied().collect::<Vec<_>>().join("/");
-        if d.len() <= MAX_DIR_CHARS && safe_path(&d) && !instruction_like(&d) && !upper_tag(&d) && !dirs.contains(&d) {
+        if !seen.insert(d.clone()) {
+            continue;
+        }
+        if d.len() <= MAX_DIR_CHARS && safe_path(&d) && !instruction_like(&d) && !upper_tag(&d) {
             dirs.push(d);
         }
     }

@@ -173,7 +173,9 @@ resolve_kiss_hook() {
   local c
   for c in "${CDA_HOOK:-}" "$(command -v cda-hook 2>/dev/null || true)"; do
     case "$c" in /*) ;; *) continue;; esac
-    [ "$c" != "$KISS_BIN" ] || continue
+    # The link itself (state bin on PATH, under any spelling) would point at itself.
+    [ "$(cd "$(dirname "$c")" 2>/dev/null && pwd -P)/$(basename "$c")" != \
+      "$(cd "$KIT_STATE/bin" 2>/dev/null && pwd -P)/cda-hook" ] || continue
     if kiss_hook_ok "$c"; then
       mkdir -p "$KIT_STATE/bin"; ln -sfn "$c" "$KISS_BIN"; log "link $KISS_BIN -> $c"
       KISS_READY=1; return 0
@@ -201,8 +203,10 @@ _kiss_jq_inplace() { # $1=file  $2=jq-program  (rest: --arg pairs already in pro
 }
 
 # Claude kiss hooks + status line: shared with the Nix kissHooks activation.
+# No cda-hook: also strip older kiss entries (node-era ones name deleted files and would
+# fail on every prompt), so "not wired" means no kiss entry at all.
 wire_claude_hooks() {
-  resolve_kiss_hook || return 0
+  resolve_kiss_hook || { unwire_hooks "$CLAUDE_HOME/settings.json"; return 0; }
   if [ "$DRY" = 1 ]; then log "DRY  wire kiss hooks → $CLAUDE_HOME/settings.json"; return 0; fi
   CDA_HOOK="$KISS_BIN" CLAUDE_CONFIG_DIR="$CLAUDE_HOME" bash "$KISS_HOOKS_DIR/kiss-hooks" wire
 }
@@ -221,7 +225,7 @@ claude_hooks_from_store() {
 wire_cursor_hooks() {
   local f="$CURSOR_HOME/hooks.json"
   command -v jq >/dev/null 2>&1 || { log "skip kiss hooks (cursor): jq not found"; return 0; }
-  resolve_kiss_hook || return 0
+  resolve_kiss_hook || { unwire_hooks "$f"; return 0; }
   if [ "$DRY" = 1 ]; then log "DRY  wire kiss hooks → $f"; return 0; fi
   mkdir -p "$CURSOR_HOME"; [ -f "$f" ] || printf '{"version":1,"hooks":{}}\n' > "$f"
   _kiss_jq_inplace "$f" '
@@ -237,7 +241,7 @@ wire_cursor_hooks() {
 wire_grok_hooks() {
   local f="$GROK_HOME/hooks/cda-kiss.json"
   command -v jq >/dev/null 2>&1 || { log "skip kiss hooks (grok): jq not found"; return 0; }
-  resolve_kiss_hook || return 0
+  resolve_kiss_hook || { unwire_hooks "$f"; return 0; }
   if [ "$DRY" = 1 ]; then log "DRY  wire kiss hooks → $f"; return 0; fi
   mkdir -p "$(dirname "$f")"; [ -f "$f" ] || printf '{"hooks":{}}\n' > "$f"
   # No matcher: Grok's SessionStart source is "new" or "load", never Claude's names.
@@ -256,7 +260,7 @@ wire_grok_hooks() {
 wire_antigravity_hooks() {
   local f="$GEMINI_HOME/config/hooks.json"
   command -v jq >/dev/null 2>&1 || { log "skip kiss hooks (antigravity): jq not found"; return 0; }
-  resolve_kiss_hook || return 0
+  resolve_kiss_hook || { unwire_hooks "$f"; return 0; }
   if [ "$DRY" = 1 ]; then log "DRY  wire kiss hooks → $f"; return 0; fi
   mkdir -p "$(dirname "$f")"; [ -f "$f" ] || printf '{}\n' > "$f"
   _kiss_jq_inplace "$f" '

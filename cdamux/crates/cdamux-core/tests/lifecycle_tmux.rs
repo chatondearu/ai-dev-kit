@@ -119,6 +119,7 @@ fn home_propagation_cap_and_permanent_kill() {
             launch: None,
             web: false,
             unguarded: false,
+            planner: false,
             account: None,
             from_wip: false,
         })

@@ -89,6 +89,8 @@ pub(crate) fn customize_settings(settings: String, prefixes: &[String], unguarde
     let allow = v["permissions"]["allow"].as_array_mut()?;
     allow.extend(prefixes.iter().flat_map(|p| [json!(format!("Bash({p})")), json!(format!("Bash({p} *)"))]));
     if unguarded {
+        // `rm *` is safe only with the guard narrowing it to untracked worktree files.
+        allow.retain(|r| r != "Bash(rm *)");
         v.as_object_mut()?.remove("hooks");
     } else {
         // Validated prefixes hold no quote.
@@ -155,6 +157,11 @@ mod tests {
         let before: Value = serde_json::from_str(&base).unwrap();
         let free: Value = serde_json::from_str(&customize_settings(base, &[], true).unwrap()).unwrap();
         assert!(free.get("hooks").is_none(), "{free}");
-        assert_eq!(free["permissions"], before["permissions"], "allow and deny rules stay");
+        assert_eq!(free["permissions"]["deny"], before["permissions"]["deny"], "deny rules stay");
+        let rm = json!("Bash(rm *)");
+        assert!(before["permissions"]["allow"].as_array().unwrap().contains(&rm));
+        let mut kept = before["permissions"]["allow"].as_array().unwrap().clone();
+        kept.retain(|r| *r != rm);
+        assert_eq!(free["permissions"]["allow"], json!(kept), "allow rules stay, but rm * (guarded only)");
     }
 }

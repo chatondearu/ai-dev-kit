@@ -178,6 +178,7 @@ fn spawn_ls_peek_and_msg_by_name() {
         launch: None,
         web: false,
         unguarded: false,
+        planner: false,
         account: None,
         from_wip: false,
     })
@@ -452,6 +453,7 @@ fn spawn_repo_from_non_git_caller_cwd() {
         launch: None,
         web: false,
         unguarded: false,
+        planner: false,
         account: None,
         from_wip: false,
     })

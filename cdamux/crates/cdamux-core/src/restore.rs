@@ -310,7 +310,8 @@ fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<St
             crate::worker_optin::project_allow(&cfg.worker, &rec.cwd).map_err(RestoreError::Boundary)?;
         }
     }
-    crate::worker::with_worker_permissions(&cmd, &rec.agent, &rec.name, &rec.cwd, web, unguarded, account.as_ref())
+    let boundary = (web, unguarded, flag("planner"));
+    crate::worker::with_worker_permissions_as(&cmd, &rec.agent, &rec.name, &rec.cwd, boundary, account.as_ref())
         .map(with_account)
         .ok_or_else(|| RestoreError::Settings(crate::worker::permission_settings_error()))
 }
@@ -906,6 +907,29 @@ mod tests {
         std::env::remove_var("CDAMUX_HOME");
         assert!(on.contains("\"WebFetch\"") && on.contains("\"WebSearch\""), "{on}");
         assert!(!off.contains("\"WebFetch\""), "{off}");
+    }
+
+    #[test]
+    fn respawned_worker_keeps_planner_from_its_record() {
+        let _g = env_lock();
+        let home = tempfile::tempdir().unwrap();
+        let wt = tempfile::tempdir().unwrap();
+        std::env::set_var("CDAMUX_HOME", home.path());
+        crate::worker::use_test_cda_hook();
+        let settings = |id: &str, planner: bool| {
+            let doc = serde_json::json!({"id": id, "role": "worker", "planner": planner, "branch": ""});
+            state_set(StateKind::Agents, id, &doc).unwrap();
+            let mut r = rec(&format!("c-{id}"), "claude", Some("u1"), None);
+            (r.cdamux_id, r.role, r.cwd) = (Some(id.into()), "worker".into(), wt.path().into());
+            guarded(&r, "claude --resume u1".into(), &agents()).unwrap();
+            std::fs::read_to_string(home.path().join(format!("settings/c-{id}.json"))).unwrap()
+        };
+        let (on, off) = (settings("a-plan1", true), settings("a-plan0", false));
+        std::env::remove_var("CDAMUX_HOME");
+        assert!(on.contains("Bash(gh issue create *)") && on.contains("--issue-create"), "{on}");
+        assert!(!off.contains("gh issue create") && !off.contains("--issue-create"), "{off}");
+        let home_arg = format!("--cdamux-home={}", home.path().display());
+        assert!(on.contains(&home_arg), "the guard gets the cdamux home: {on}");
     }
 
     #[test]

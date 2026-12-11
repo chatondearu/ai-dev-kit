@@ -408,6 +408,11 @@ enum WorkerCommands {
         /// with `--here`.
         #[arg(long)]
         from_wip: bool,
+        /// Planner worker (Claude only): may also run `gh issue create` on its own repo
+        /// (literal line, known flags, worktree or scratch body file; ADR-019 amendment
+        /// 2026-12-11). Recorded on the agent, kept by restore.
+        #[arg(long)]
+        planner: bool,
         #[command(flatten)]
         launch: LaunchArgs,
     },
@@ -944,6 +949,7 @@ fn main() -> ExitCode {
                 unguarded,
                 account,
                 from_wip,
+                planner,
                 launch,
             } => cmd_worker_spawn(
                 &name,
@@ -951,7 +957,7 @@ fn main() -> ExitCode {
                 prompt_file.as_deref(),
                 here,
                 repo.as_deref(),
-                (web, unguarded, from_wip),
+                (web, unguarded, from_wip, planner),
                 account.as_deref(),
                 launch.launch(),
             ),
@@ -1212,7 +1218,7 @@ fn cmd_worker_spawn(
     prompt_file: Option<&std::path::Path>,
     here: bool,
     repo: Option<&str>,
-    (web, unguarded, from_wip): (bool, bool, bool),
+    (web, unguarded, from_wip, planner): (bool, bool, bool, bool),
     account: Option<&str>,
     launch: Option<cdamux_core::Launch<'_>>,
 ) -> ExitCode {
@@ -1253,6 +1259,7 @@ fn cmd_worker_spawn(
         launch,
         web,
         unguarded,
+        planner,
         account,
         from_wip,
     };

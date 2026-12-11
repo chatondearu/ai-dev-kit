@@ -365,6 +365,7 @@ fn orch_new_child_under_global_then_worker_msg() {
         launch: None,
         web: false,
         unguarded: false,
+        planner: false,
         account: None,
         from_wip: false,
     })

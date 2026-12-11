@@ -280,23 +280,27 @@ orch_cda_hook() {
 # path; fails without ORCH_REPO (the file never goes inside the worktree), jq, cda-hook or
 # the template.
 orch_agent_settings() {
-  local wt="$1" out dir branch="" default="" tdir kit="" hook
+  local wt="$1" out dir branch="" default="" tdir kit="" hook cdamux_home=""
   [ -n "${ORCH_REPO:-}" ] || return 1
   command -v jq >/dev/null 2>&1 && [ -f "$ORCH_SETTINGS_TEMPLATE" ] || return 1
   hook="$(orch_cda_hook)" || return 1
   dir="$ORCH_REPO/.orch/run"
   out="$dir/settings-$(command -p basename "$wt").json"
-  tdir="$(dirname "$ORCH_SETTINGS_TEMPLATE")"
   mkdir -p "$dir" || return 1
   if git -C "$wt" rev-parse --git-dir >/dev/null 2>&1; then
     branch="${ORCH_PUSH_BRANCH:-$(git -C "$wt" branch --show-current 2>/dev/null || true)}"
     default="$(orch_default_branch "$wt")" || default=""
   fi
   # Kit root (templates live in <kit>/skills/core/cda-dev/templates): the guard lets its
-  # read-only scripts run.
+  # scripts run. Physical path first: an installed skill is a link into the kit, and
+  # `cd ..` on the logical path ends up in the home directory.
+  tdir="$(cd "$(dirname "$ORCH_SETTINGS_TEMPLATE")" && pwd -P)" || return 1
   [ -f "$tdir/../../cda-kanban/scripts/foam-board.sh" ] && kit="$(cd "$tdir/../../../.." && pwd -P)"
+  ! declare -F orch_cdamux_home >/dev/null || cdamux_home="$(orch_cdamux_home)"
   # Absolute cda-hook: the hook fails closed (`|| exit 2`), and a worker PATH may lack it.
+  local claude="${CLAUDE_CONFIG_DIR:-${HOME:+$HOME/.claude}}"
   orch_render_settings "$branch" "$default" "$(cd "$wt" && pwd -P)" "$kit" "$hook" \
+    "${claude:+$claude/skills}" "$cdamux_home" \
     <"$ORCH_SETTINGS_TEMPLATE" >"$out" || return 1
   # The reviewer writes its verdict in a mktemp dir outside the worktree (orch.sh review
   # gate): allow that one file by glob, so the settings never name the random dir.
@@ -310,23 +314,30 @@ orch_agent_settings() {
 }
 
 # Template on stdin → settings on stdout for branch $1, default branch $2, worktree $3,
-# kit root $4 and the cda-hook binary $5 (same rule as cdamux `worker_settings_json`). A
-# branch or default branch outside [A-Za-z0-9._/@+-] counts as unknown; no push is allowed
-# when either is unknown or they are equal. The guard gets the worktree and kit root
-# (empty: no kit script runs). A path with a quote, paren or `*` is refused.
+# kit root $4, the cda-hook binary $5, the Claude config skills dir $6 and $CDAMUX_HOME $7
+# (same rule as cdamux `worker_settings_json_with`). A branch or default branch outside
+# [A-Za-z0-9._/@+-] counts as unknown; no push is allowed when either is unknown or they
+# are equal. The guard gets the worktree and kit root (empty: no kit script runs) and the
+# cdamux home (empty: no argument). Rules naming an unknown kit or skills dir are dropped.
+# A path with a quote, paren or `*` is refused.
 orch_render_settings() {
-  local b="$1" d="$2" k="${4:-}" h="${5:-}" ref='^[A-Za-z0-9._/@+-]+$'
-  case "$3$k$h" in *[\'\"\(\)\*]*) return 1;; esac
+  local b="$1" d="$2" k="${4:-}" h="${5:-}" s="${6:-}" c="${7:-}" ref='^[A-Za-z0-9._/@+-]+$'
+  case "$3$k$h$s$c" in *[\'\"\(\)\*]*) return 1;; esac
   [ -n "$3" ] && [ -n "$h" ] || return 1
   [[ "$b" =~ $ref ]] || b=""
   [[ "$d" =~ $ref ]] || d=""
   { [ -n "$d" ] && [ "$b" != "$d" ]; } || b=""
-  jq --arg b "$b" --arg d "$d" --arg w "$3" --arg k "$k" --arg h "$h" '
-    (if $d == "" then .permissions |= map_values(map(select(contains("__DEFAULT__") | not))) else . end)
+  jq --arg b "$b" --arg d "$d" --arg w "$3" --arg k "$k" --arg h "$h" --arg s "$s" --arg c "$c" '
+    def drop($p): .permissions |= map_values(map(select(contains($p) | not)));
+    (if $d == "" then drop("__DEFAULT__") else . end)
+    | (if $k == "" then drop("__KIT__") else . end)
+    | (if $s == "" then drop("__SKILLS__") else . end)
     | (if $b == "" then .permissions.allow |= map(select(startswith("Bash(git push") | not)) else . end)
+    | (if $c == "" then walk(if type == "string" then sub(" '"'"'--cdamux-home=__CDAMUX_HOME__'"'"'"; "") else . end) else . end)
     | walk(if type == "string"
            then gsub("__BRANCH__"; $b) | gsub("__DEFAULT__"; $d) | gsub("__WORKTREE__"; $w)
-             | gsub("__KIT__"; $k) | gsub("__CDA_HOOK__"; $h)
+             | gsub("__KIT__"; $k) | gsub("__SKILLS__"; $s) | gsub("__CDAMUX_HOME__"; $c)
+             | gsub("__CDA_HOOK__"; $h)
            else . end)'
 }
 

@@ -122,6 +122,9 @@ pub struct SpawnExtra<'a> {
     /// Worker spawned without the ADR-019 boundary (opt-in): stored as `unguarded: true`,
     /// so restore keeps the opt-in and the spawn item of the events journal shows it.
     pub unguarded: bool,
+    /// Worker spawned with `--planner` (may run `gh issue create`): stored as
+    /// `planner: true` so restore keeps it (ADR-019 amendment 2026-12-11).
+    pub planner: bool,
     /// Claude account label (PRD-513): stored as `account` so restore and the child
     /// workers of this agent keep it.
     pub account: Option<&'a str>,
@@ -383,7 +386,7 @@ fn write_agent_state(
     if let Some(b) = extra.branch {
         value.as_object_mut().map(|m| m.insert("branch".into(), serde_json::Value::String(b.into())));
     }
-    for (key, on) in [("web", extra.web), ("unguarded", extra.unguarded)] {
+    for (key, on) in [("web", extra.web), ("unguarded", extra.unguarded), ("planner", extra.planner)] {
         if on {
             value.as_object_mut().map(|m| m.insert(key.into(), serde_json::Value::Bool(true)));
         }

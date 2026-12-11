@@ -35,6 +35,10 @@
       "Bash(gh issue view *)",
       "Bash(gh issue list *)",
       "Bash(gh repo view *)",
+      "Bash(gh issue comment *)",
+      "Bash(gh run view *)",
+      "Bash(gh auth status)",
+      "Bash(rm *)",
       "Bash(cdamux msg *)",
       "Bash(cdamux state get *)",
       "Bash(jq *)",
@@ -45,6 +49,24 @@
       "Bash(foam-board.sh reconcile)",
       "Bash(foam-board.sh claim *)",
       "Bash(foam-board.sh set-status *)",
+      "Bash(__KIT__/skills/core/cda-kanban/scripts/foam-board.sh list-ready)",
+      "Bash(__KIT__/skills/core/cda-kanban/scripts/foam-board.sh list-ready --json)",
+      "Bash(__KIT__/skills/core/cda-kanban/scripts/foam-board.sh path *)",
+      "Bash(__KIT__/skills/core/cda-kanban/scripts/foam-board.sh reconcile)",
+      "Bash(__KIT__/skills/core/cda-kanban/scripts/foam-board.sh claim *)",
+      "Bash(__KIT__/skills/core/cda-kanban/scripts/foam-board.sh set-status *)",
+      "Bash(__SKILLS__/cda-kanban/scripts/foam-board.sh list-ready)",
+      "Bash(__SKILLS__/cda-kanban/scripts/foam-board.sh list-ready --json)",
+      "Bash(__SKILLS__/cda-kanban/scripts/foam-board.sh path *)",
+      "Bash(__SKILLS__/cda-kanban/scripts/foam-board.sh reconcile)",
+      "Bash(__SKILLS__/cda-kanban/scripts/foam-board.sh claim *)",
+      "Bash(__SKILLS__/cda-kanban/scripts/foam-board.sh set-status *)",
+      "Bash(~/.claude/skills/cda-kanban/scripts/foam-board.sh list-ready)",
+      "Bash(~/.claude/skills/cda-kanban/scripts/foam-board.sh list-ready --json)",
+      "Bash(~/.claude/skills/cda-kanban/scripts/foam-board.sh path *)",
+      "Bash(~/.claude/skills/cda-kanban/scripts/foam-board.sh reconcile)",
+      "Bash(~/.claude/skills/cda-kanban/scripts/foam-board.sh claim *)",
+      "Bash(~/.claude/skills/cda-kanban/scripts/foam-board.sh set-status *)",
       "Bash(bash *)",
       "Bash(sh *)",
       "Bash(source *)",
@@ -161,7 +183,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "'__CDA_HOOK__' push-guard '__BRANCH__' '__DEFAULT__' '__WORKTREE__' '__KIT__' || exit 2"
+            "command": "'__CDA_HOOK__' push-guard '__BRANCH__' '__DEFAULT__' '__WORKTREE__' '__KIT__' '--cdamux-home=__CDAMUX_HOME__' || exit 2"
           }
         ]
       }

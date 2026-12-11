@@ -130,7 +130,7 @@ calling a PR stuck or unmerged, read `gh pr view <n> --json state,mergedAt,merge
 (`mergeable: UNKNOWN` on a `MERGED` PR is normal).
 
 In cdamux state (ADR-011 §3), `orch.sh` reports a wait (held by a dependency, no verify
-command, tier ceiling, no CI checks, not mergeable) as `blocked` and a failure (worktree,
+command, infra or quality block (ADR-024), no CI checks, not mergeable) as `blocked` and a failure (worktree,
 agent loop, review fix, missing PR, red CI, no worker status) as `error`.
 
 ## Ready-pickup flow (ADR-006)

@@ -1220,15 +1220,28 @@ impl Guard {
     }
 }
 
+fn message(why: &str) -> String {
+    format!(
+        "worker push guard: {why} (ADR-019). A denied command is an escalation \
+         to the maintainer through the orchestrator; never work around it."
+    )
+}
+
+/// The guard's message when `args` refuse `cmd` run from `cwd`; the Cursor guard of `cda-hook
+/// status` calls it in-process.
+pub fn verdict(args: &[String], cmd: &str, cwd: &str) -> Option<String> {
+    Guard::new(args).reason(cmd, cwd).map(|why| message(&why))
+}
+
 /// The hook: payload on stdin, exit 2 and the reason on stderr to block the call.
 pub fn run(args: &[String]) -> u8 {
     let raw = js::read_stdin();
     if js::trim(&raw).is_empty() {
         return 0; // no hook payload: nothing to judge
     }
-    let why = match js::parse(&raw) {
+    let refused = match js::parse(&raw) {
         // A payload that cannot be read cannot be judged: refused.
-        None => Some("unreadable hook payload".to_string()),
+        None => Some(message("unreadable hook payload")),
         Some(input) => {
             let cmd = match input["tool_name"].as_str() {
                 Some("Bash") => js::string(&input["tool_input"]["command"]),
@@ -1237,17 +1250,14 @@ pub fn run(args: &[String]) -> u8 {
             if cmd.is_empty() {
                 None
             } else {
-                Guard::new(args).reason(&cmd, &js::cwd_of(&input))
+                verdict(args, &cmd, &js::cwd_of(&input))
             }
         }
     };
-    match why {
+    match refused {
         None => 0,
-        Some(why) => {
-            eprintln!(
-                "worker push guard: {why} (ADR-019). A denied command is an escalation \
-                 to the maintainer through the orchestrator; never work around it."
-            );
+        Some(msg) => {
+            eprintln!("{msg}");
             2
         }
     }

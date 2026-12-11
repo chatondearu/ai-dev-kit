@@ -4,11 +4,14 @@
   lib,
   pkgs,
   cdamuxPkg,
+  kissHooksPkg,
   graphifyPkg,
   moshiHookFor,
   ...
 }:
-{
+let
+  cdamuxHooksOn = config.cda.aitools.cdamux.hooks.enable && cdamuxPkg != null;
+in {
   config = lib.mkMerge [
     (lib.mkIf (config.cda.aitools.enable && config.cda.aitools.mosh.enable) {
       programs.mosh.enable = true;
@@ -45,19 +48,20 @@
     ))
     (lib.mkIf (
       config.cda.aitools.enable
-      && config.cda.aitools.cdamux.hooks.enable
+      && (cdamuxHooksOn || config.cda.aitools.kissHooks.enable)
       && config.cda.aitools.user != null
       && config.cda.aitools.systemdUser.enable
-      && cdamuxPkg != null
     ) {
       systemd.user.services.cda-cdamux-hooks = {
-        description = "Wire cdamux agent hooks (idempotent)";
+        description = "Wire cdamux / kiss agent hooks (idempotent)";
         wantedBy = ["default.target"];
         serviceConfig = {
           Type = "oneshot";
           RemainAfterExit = true;
           ExecStart = import ./cdamux-hooks-activation.nix {
-            inherit pkgs lib cdamuxPkg;
+            inherit pkgs lib;
+            cdamuxPkg = if cdamuxHooksOn then cdamuxPkg else null;
+            kissHooksPkg = if config.cda.aitools.kissHooks.enable then kissHooksPkg else null;
             a = config.cda.aitools;
           };
           Environment = lib.optional (config.cda.aitools.cdamux.home != null)

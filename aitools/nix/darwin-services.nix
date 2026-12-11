@@ -4,11 +4,14 @@
   lib,
   pkgs,
   cdamuxPkg,
+  kissHooksPkg,
   graphifyPkg,
   moshiHookFor,
   ...
 }:
-{
+let
+  cdamuxHooksOn = config.cda.aitools.cdamux.hooks.enable && cdamuxPkg != null;
+in {
   config = lib.mkMerge [
     (lib.mkIf (
       config.cda.aitools.enable
@@ -35,15 +38,16 @@
     ))
     (lib.mkIf (
       config.cda.aitools.enable
-      && config.cda.aitools.cdamux.hooks.enable
+      && (cdamuxHooksOn || config.cda.aitools.kissHooks.enable)
       && config.cda.aitools.user != null
-      && cdamuxPkg != null
     ) {
-      # Reloaded (so re-run) whenever the cdamux store path changes, and at login.
+      # Reloaded (so re-run) whenever a hooks store path changes, and at login.
       launchd.user.agents.cda-cdamux-hooks = {
         serviceConfig = {
           ProgramArguments = ["${import ./cdamux-hooks-activation.nix {
-            inherit pkgs lib cdamuxPkg;
+            inherit pkgs lib;
+            cdamuxPkg = if cdamuxHooksOn then cdamuxPkg else null;
+            kissHooksPkg = if config.cda.aitools.kissHooks.enable then kissHooksPkg else null;
             a = config.cda.aitools;
           }}"];
           RunAtLoad = true;

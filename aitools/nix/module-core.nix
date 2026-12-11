@@ -69,6 +69,13 @@ in {
         {
           assertion =
             !config.cda.aitools.enable
+            || !config.cda.aitools.kissHooks.enable
+            || config.cda.aitools.user != null;
+          message = "cda.aitools.kissHooks.enable needs cda.aitools.user.";
+        }
+        {
+          assertion =
+            !config.cda.aitools.enable
             || !config.cda.aitools.deploy.enable
             || config.cda.aitools.user != null;
           message = "cda.aitools.user required when deploy.enable.";

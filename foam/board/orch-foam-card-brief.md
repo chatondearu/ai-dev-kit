@@ -1,6 +1,6 @@
 ---
 title: "fix(orch): a foam card is the brief when there is no GitHub issue"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-11
 blocked_by: [worker-flow-parity]

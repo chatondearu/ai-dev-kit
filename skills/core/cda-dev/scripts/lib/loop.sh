@@ -94,8 +94,7 @@ orch_review_run() {
     || { printf 'orch review: no review dir (ORCH_REVIEW_DIR); failing closed\n' >&2; return 1; }
   vfile="$dir/verdict"
   rm -f "$vfile" 2>/dev/null || true
-  local review_tier="${ORCH_TIER:-}"
-  ORCH_REVIEW_DIR= ORCH_TIER="$review_tier" ORCH_ROLE=reviewer orch_agent_run "$wt" "$dir/prompt.md" 2>&1 | tee "$rlog" >&2
+  ORCH_REVIEW_DIR= ORCH_ROLE=reviewer orch_agent_run "$wt" "$dir/prompt.md" 2>&1 | tee "$rlog" >&2
   rc="${PIPESTATUS[0]}"
   if [ "$rc" -ne 0 ]; then
     printf 'orch review: reviewer exited %s; treating as changes_requested\n' "$rc" >&2

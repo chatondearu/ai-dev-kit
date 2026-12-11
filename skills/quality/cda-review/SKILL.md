@@ -8,7 +8,7 @@ description:
 
 # Code Reviewer
 
-If `CDAMUX_AGENT_ID` is unset, no orchestrator launched this session: the person in this chat is the parent, reply here, and send no `cdamux msg`. If it is set, that orchestrator is the parent: send `done`, `blocked`, and `error` there.
+If `CDAMUX_AGENT_ID` is unset, no orchestrator launched this session: the person in this chat is the parent, reply here, and send no `cdamux msg`. If it is set, that orchestrator is the parent: send `done` there, or `error` when blocked.
 
 This skill guides the agent in conducting professional and thorough code reviews for both local development and remote Pull Requests.
 

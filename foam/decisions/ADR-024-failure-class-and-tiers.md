@@ -81,3 +81,5 @@ expensive one.
 - [[ADR-010-worker-cli-inheritance-and-tiers|ADR-010]], [[ADR-020-orch-run-liveness|ADR-020]]
 - `skills/core/cda-dev/config/tiers.tsv`
 - `skills/core/cda-dev/scripts/lib/graph.sh` (`orch_loop_failure_kind`)
+- Research pages: `foam/research/agent-orchestration-systems.html`,
+  `foam/research/orchestration-big-players.html`

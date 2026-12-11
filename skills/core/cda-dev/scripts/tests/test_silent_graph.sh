@@ -75,11 +75,14 @@ set +e
 exit6_out="$(orch_loop_worker "$exit6_wt" "$PROMPT" 2>&1)"
 exit6_rc=$?
 set -e
-assert_eq "$exit6_rc" "1" "agent exit 6 is not a silence block"
-assert_contains "$exit6_out" "retry after agent fail" "agent exit 6 stays on the retry path"
+assert_eq "$exit6_rc" "4" "agent exit 6 is an infra block, not a silence block (ADR-024)"
+assert_contains "$exit6_out" "infra: agent exited 6" "agent exit 6 is classified infra"
 if [[ "$exit6_out" == *"silent graph"* ]]; then saw_silent=yes; else saw_silent=no; fi
 assert_eq "$saw_silent" "no" "agent exit 6 does not send a silence reason"
-assert_eq "$(wc -l <"$inbox" | tr -d ' ')" "0" "agent exit 6 sends no parent report"
+# The infra block reports once to the parent; it must not read as a silence report.
+if [[ "$(cat "$inbox")" == *"silent graph"* ]]; then saw_silent=yes; else saw_silent=no; fi
+assert_eq "$saw_silent" "no" "agent exit 6 sends no silence report"
+: >"$inbox"
 
 # Silent implement: no fix hop.
 cat >"$FAKE/sleep-agent" <<'EOF'
@@ -193,11 +196,12 @@ set +e
 ver_out="$(orch_loop_worker "$ver_wt" "$PROMPT" 2>&1)"
 ver_rc=$?
 set -e
-assert_eq "$ver_rc" "1" "quiet verify still exhausts the fix budget"
+assert_eq "$ver_rc" "4" "quiet verify still spends its one same-tier retry, then blocks (ADR-024)"
 assert_contains "$ver_out" "graph fix" "quiet verify schedules a fix hop"
 if [[ "$ver_out" == *"silent graph"* ]]; then saw_silent=yes; else saw_silent=no; fi
 assert_eq "$saw_silent" "no" "verify phase is not watched"
-assert_eq "$(wc -l <"$inbox" | tr -d ' ')" "0" "quiet verify sends no silence report"
+if [[ "$(cat "$inbox")" == *"silent graph"* ]]; then saw_silent=yes; else saw_silent=no; fi
+assert_eq "$saw_silent" "no" "quiet verify sends no silence report"
 
 # History shrinks while the log gains a few bytes. A summed counter would fall
 # and the short bound would fire on a live agent.

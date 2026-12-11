@@ -95,6 +95,15 @@ pane bytes for `ORCH_SILENT_GRAPH_SECS` (default 900) is `blocked` with one pare
 `kind=report` and does not start another fix hop. Worker Agents and graph nodes
 under `$CDAMUX_HOME` show the tier of the latest run.
 
+**Steering a live run:** the parent writes the correction text to
+`<repo>/.orch/run/<worker-id>.steer` (`<worker-id>` is the issue number; a pr-fix
+run has no worker id, so its file is `.orch/run/worker.steer`). While an
+implement or fix agent runs, the loop consumes the file, stops that attempt, appends
+the text to the prompt as a `## Correction` block and reruns at the same tier. A
+steer does not use an iteration and is allowed once per run; a second one blocks
+(`steered twice; parent decides`, rc 4). A file written while verify, the grounding
+check or the review gate runs is dropped when the next loop for that worker id starts.
+
 Print-mode `orch.sh` with `CDAMUX_AGENT_ID` set sends the parent one more
 `kind=report` every `ORCH_HEARTBEAT_SECS` (default 300). The line names three
 fields: `phase` (latest worker progress phase, including `blocked`), `age`

@@ -44,6 +44,7 @@ Autonomy stops at a **mergeable, CI-green PR**. No auto-merge.
 | --------- | ---- | -------- |
 | `plans/PLAN-<id>-*.md` exists | `full` | Plan (+ epic PRD when present) |
 | No plan; `OWNER`/`MEMBER`/`COLLABORATOR` comment contains `## Agent Brief` | `fast` | Agent brief only |
+| No plan, no trusted comment; foam card is `ready` and has `## Acceptance` | `fast` | The card (read from the worker worktree cut at `ORCH_BASE`; the only source for a slug id, which never calls `gh`) |
 | No plan and no brief | — | Worker blocked |
 
 Bugs / bounded scope may go Ready with brief alone. Fuzzy enhancements still

@@ -58,6 +58,14 @@ Two gaps remain:
   their own PR when the diff is only the meta allowlist (`foam/board/**`,
   `prd/`, `plans/`, `foam/decisions/`, other non-status foam). Fast-lane vs
   full-lane and the poller itself are unchanged.
+- **Amended 2026-12-11 (decision 1, second brief source)**: the fast-lane contract is
+  the triage agent brief **or** the foam card. Order: trusted `## Agent Brief` comment
+  first (numeric ids only), then the card when its status is `ready` and it has a
+  `## Acceptance` section. A slug id never calls `gh`. Trust rule (fail closed,
+  [[ADR-006-review-gate-fail-closed-verify|ADR-006]]): the card is read from the worker
+  worktree cut at `ORCH_BASE` (`origin/<default>`) before the worker runs, so only merged
+  text becomes the contract. No brief, no plan and no such card → block. See
+  [[../../plans/PLAN-orch-foam-card-brief-resolve|PLAN orch-foam-card-brief-resolve]].
 
 ## References
 

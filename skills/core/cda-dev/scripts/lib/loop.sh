@@ -29,7 +29,8 @@ orch_resolve_context() {
   local root="$1" issue="$2" body="" parent="" n adr
   if [ $# -ge 3 ]; then
     body="$3"
-  elif command -v gh >/dev/null 2>&1; then
+  elif command -v gh >/dev/null 2>&1 && [[ "$issue" =~ ^[0-9]+$ ]]; then
+    # A foam-only slug has no GitHub issue to fetch (ADR-016).
     body="$(gh issue view "$issue" --json body -q .body 2>/dev/null || true)"
   fi
   ORCH_PRD_PATH="" ORCH_EPIC="none" ORCH_CONSTRAINTS=""

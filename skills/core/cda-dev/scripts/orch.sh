@@ -227,6 +227,24 @@ orch_fetch_agent_brief() {
   return 0
 }
 
+# Use the foam card of issue $2 as the brief: copy it to $3 and set ORCH_CARD_TITLE.
+# $1 is the worker worktree, which holds the fetched default branch, so only merged card
+# text becomes the contract (ADR-006). A card is a brief when its status is `ready` and
+# it has a `## Acceptance` section. Returns 0 if so.
+orch_foam_card_brief() {
+  local wt="$1" id="$2" dest="$3" board card status
+  board="$(cd "$ORCH_ROOT/../../cda-kanban/scripts" 2>/dev/null && pwd -P)/foam-board.sh"
+  [ -f "$board" ] || return 1
+  card="$(bash "$board" path "$id" --root "$wt" 2>/dev/null)" || return 1
+  [ -f "$card" ] || return 1
+  status="$(awk -F': *' '/^---[[:space:]]*$/ { if (++c == 2) exit; next } c == 1 && $1 == "status" { print $2; exit }' "$card" | tr -d '"\r ')"
+  [ "$status" = "ready" ] || return 1
+  grep -Eq '^## Acceptance[[:space:]]*$' "$card" || return 1
+  ORCH_CARD_TITLE="$(awk '/^---[[:space:]]*$/ { if (++c == 2) exit; next } c == 1 && /^title:/ { sub(/^title:[[:space:]]*/, ""); gsub(/^"|"[[:space:]]*$/, ""); print; exit }' "$card")"
+  mkdir -p "$(dirname "$dest")"
+  cp "$card" "$dest"
+}
+
 # Marker opening the pr-fix summary comment (prompts/pr-fix.md); excluded from feedback so
 # the worker's own comment, posted after the head commit, is not re-read as a request.
 ORCH_PR_FIX_MARKER='<!-- orch:pr-fix-summary -->'
@@ -375,7 +393,8 @@ orch_ready_pickup_one() {
 
   title="N/A"
   local body=""
-  if command -v gh >/dev/null 2>&1; then
+  # A foam-only slug has no GitHub issue (ADR-016): no gh issue call for it.
+  if orch_is_issue_number "$id" && command -v gh >/dev/null 2>&1; then
     title="$(gh issue view "$id" --json title -q .title 2>/dev/null || echo "N/A")"
     body="$(gh issue view "$id" --json body -q .body 2>/dev/null || true)"
     # Escape hatch (ADR-006): `orch: allow-no-verify` in the body keeps verify=true
@@ -411,11 +430,16 @@ orch_ready_pickup_one() {
   if [ "$plan_path" = "N/A" ]; then
     lane="fast"
     brief_file="$path/.orch/brief.md"
-    if ! orch_fetch_agent_brief "$id" "$brief_file"; then
-      orch_progress_set "$id" blocked "fast-lane needs agent brief"
-      if ! orch_progress_enabled; then
-        printf 'blocked: issue %s has no PLAN and no agent brief\n' "$id" >&2
+    # Trusted GitHub brief first (numeric ids only), then the foam card.
+    ORCH_CARD_TITLE=""
+    if { orch_is_issue_number "$id" && orch_fetch_agent_brief "$id" "$brief_file"; } \
+      || orch_foam_card_brief "$path" "$id" "$brief_file"; then
+      if [ "$title" = "N/A" ] && [ -n "$ORCH_CARD_TITLE" ]; then
+        title="$ORCH_CARD_TITLE"
       fi
+    else
+      orch_progress_set "$id" blocked "fast-lane needs a brief"
+      printf 'blocked: issue %s has no PLAN, no trusted agent brief comment, no ready foam card with ## Acceptance\n' "$id" >&2
       echo 1 >"$rc_file"
       return 1
     fi

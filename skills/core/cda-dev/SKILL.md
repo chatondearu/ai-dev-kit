@@ -34,11 +34,14 @@ Details: [conventions.md](conventions.md). Design:
 | Mode | Trigger | Human GO | Bootstrap | Exit |
 | ---- | ------- | -------- | --------- | ---- |
 | `intake` | Feature/fix request in chat, one or more subjects | Yes (breakdown) | Epic issue (2+ children) + approved PRD + N≥1 Ready children + plans | PRs CI-green |
-| `ready-pickup` | Ready `foam/board` cards | No | Plan **or** triage agent brief (fast-lane) | PRs CI-green |
+| `ready-pickup` | Ready `foam/board` cards | No | Plan **or** agent brief / card with `## Acceptance` (fast-lane) | PRs CI-green |
 | `pr-fix` | PR URL/number | No | None | Same PR CI-green, trusted review feedback addressed (none + green → no agent) |
 
 **Lanes (ready-pickup):** if `plans/PLAN-<id>-*` exists → `full` (plan/PRD).
-Else → `fast` (triage agent brief required). See foam ADR-002.
+Else → `fast`; the brief is, in order, the trusted `## Agent Brief` comment (numeric
+ids only), then the `foam/board` card itself when it is `ready` and has a `## Acceptance`
+section (read from the worker worktree, so only merged text counts; a slug never calls
+`gh issue`). Otherwise `blocked`. See foam ADR-002.
 
 Intake Q&A: [prompts/intake.md](prompts/intake.md) — questioning policy is
 `cda-grill`: **one** frontier round (every question whose answer changes the

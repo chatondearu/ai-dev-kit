@@ -1,6 +1,6 @@
 ---
 title: "fix(orch): repo lock fd leaks into long-lived cdamux msg wake and outlives the run"
-status: in-review
+status: done
 priority: P1
 updated: 2026-12-11
 github_issue: 550

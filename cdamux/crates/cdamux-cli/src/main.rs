@@ -320,7 +320,7 @@ enum BoardCommands {
 /// The flags are kept on the agent record: `restore` / `restart` reuse them.
 #[derive(clap::Args)]
 struct LaunchArgs {
-    /// Model/effort tier of the kit tier table (`small`|`medium`|`large`, or a tier of
+    /// Model/effort tier of the kit tier table (`small`|`medium`|`large`|`xxl`, or a tier of
     /// `ORCH_TIERS_FILE`) for the client. Default: the configured command as is.
     #[arg(long, conflicts_with = "model")]
     tier: Option<String>,

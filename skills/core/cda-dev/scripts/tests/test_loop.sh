@@ -74,9 +74,10 @@ rc2=$?
 set -e
 rm -rf "$TMP2"
 
-assert_eq "$rc2" "1" "loop fails when max iter exhausted"
-assert_contains "$out2" "blocked" "logs blocked when exhausted"
-assert_contains "$out2" "orch loop iter 2/2" "reaches max iteration"
+assert_eq "$rc2" "4" "second quality failure blocks for the parent"
+assert_contains "$out2" "quality: verify failed" "quality block names the failure"
+assert_contains "$out2" "parent decides the next tier" "quality block asks the parent"
+assert_contains "$out2" "orch loop iter 2/2" "one same-tier retry"
 
 # Test 2b: retry prompt carries the failed verify output (ADR-006)
 TMP2B="$(mktemp -d)"
@@ -175,7 +176,11 @@ rm -rf "$TMP2F"
 assert_eq "$rc_nov" "1" "missing verifier prompt -> loop fails"
 assert_contains "$out_nov" "verifier prompt missing" "logs the missing verifier prompt"
 
-# Test 2g: a failed iteration re-runs one tier up (ADR-010); a failure at ORCH_TIER_MAX ends blocked
+# Test 2g: a quality failure retries once at the same tier, then blocks (ADR-024).
+# The loop never climbs to a stronger model.
+assert_eq "$(orch_loop_failure_kind "agent exited 1")" "infra" "agent crash is infra"
+assert_eq "$(orch_loop_failure_kind "verify failed")" "quality" "red verify is quality"
+assert_eq "$(orch_loop_failure_kind "grounding verifier failed")" "quality" "grounding miss is quality"
 TMP2G="$(mktemp -d)"
 printf '{"scripts":{"test":"npm test"}}\n' >"$TMP2G/package.json"
 cat >"$FAKE/npm" <<EOF
@@ -191,39 +196,32 @@ set +e
 out_esc="$(ORCH_AGENT=claude ORCH_MAX_ITER=5 orch_loop_worker "$TMP2G" "$PROMPT" 2>&1)"
 rc_esc=$?
 set -e
-assert_eq "$rc_esc" "4" "failure at the tier ceiling -> rc 4"
-assert_eq "$(wc -l <"$TMP2G/calls.txt" | tr -d ' ')" "2" "medium then large, then blocked (not 5 iterations)"
-assert_contains "$(sed -n 1p "$TMP2G/calls.txt")" "--model sonnet --effort high" "iteration 1 runs at medium"
-assert_contains "$(sed -n 2p "$TMP2G/calls.txt")" "--model opus" "iteration 2 runs at large"
-assert_contains "$out_esc" "blocked: tier ceiling large reached: verify failed" "ceiling reason names tier and failure"
+assert_eq "$rc_esc" "4" "second quality failure -> rc 4"
+assert_eq "$(wc -l <"$TMP2G/calls.txt" | tr -d ' ')" "2" "two iterations, then blocked (not 5)"
+assert_contains "$(sed -n 1p "$TMP2G/calls.txt")" "--model sonnet --effort medium" "iteration 1 runs at medium"
+assert_contains "$(sed -n 2p "$TMP2G/calls.txt")" "--model sonnet --effort medium" "iteration 2 stays at medium"
+assert_eq "$(grep -c -- '--model opus' "$TMP2G/calls.txt" || true)" "0" "a red verify does not climb to opus"
+assert_contains "$out_esc" "quality: verify failed; parent decides the next tier" "block names quality and the parent"
 
-rm -f "$TMP2G/calls.txt"
-set +e
-out_esc="$(ORCH_AGENT=claude ORCH_MAX_ITER=5 ORCH_TIER_MAX=medium orch_loop_worker "$TMP2G" "$PROMPT" 2>&1)"
-rc_esc=$?
-set -e
-assert_eq "$rc_esc" "4" "ORCH_TIER_MAX=medium -> blocked after one failure"
-assert_eq "$(wc -l <"$TMP2G/calls.txt" | tr -d ' ')" "1" "ORCH_TIER_MAX=medium runs one iteration"
-assert_contains "$out_esc" "tier ceiling medium reached" "ceiling reason at medium"
-
-# A start tier (graph-plan task) is the first tier tried.
+# A start tier (graph-plan task) is kept for the retry. It does not climb.
 rm -f "$TMP2G/calls.txt"
 out_esc="$(ORCH_AGENT=claude ORCH_MAX_ITER=5 ORCH_TIER=small orch_loop_worker "$TMP2G" "$PROMPT" 2>&1 || true)"
-assert_eq "$(wc -l <"$TMP2G/calls.txt" | tr -d ' ')" "3" "small, medium, large"
+assert_eq "$(wc -l <"$TMP2G/calls.txt" | tr -d ' ')" "2" "start tier, one retry, stop"
 assert_contains "$(sed -n 1p "$TMP2G/calls.txt")" "--effort low" "start tier small"
+assert_contains "$(sed -n 2p "$TMP2G/calls.txt")" "--effort low" "retry stays small"
 
-# Pinned command: no escalation, ORCH_MAX_ITER only.
+# Pinned command: same rule, one quality retry, no model climb.
 rm -f "$TMP2G/calls.txt"
 set +e
 out_esc="$(ORCH_AGENT="claude --model haiku" ORCH_MAX_ITER=3 orch_loop_worker "$TMP2G" "$PROMPT" 2>&1)"
 rc_esc=$?
 set -e
-assert_eq "$rc_esc" "1" "pinned role ends on max iter, not on a tier ceiling"
-assert_eq "$(wc -l <"$TMP2G/calls.txt" | tr -d ' ')" "3" "pinned role runs every iteration"
-assert_eq "$(grep -c -- '--model opus' "$TMP2G/calls.txt" || true)" "0" "pinned role never escalates"
+assert_eq "$rc_esc" "4" "pinned role blocks on the second quality failure"
+assert_eq "$(wc -l <"$TMP2G/calls.txt" | tr -d ' ')" "2" "pinned role retries once"
+assert_eq "$(grep -c -- '--model opus' "$TMP2G/calls.txt" || true)" "0" "pinned role never climbs"
 rm -rf "$TMP2G"
 
-# Test 2h: after the worker escalated, the grounding verifier keeps its own tier (ADR-010)
+# Test 2h: a red verify retries the worker at the same tier; the verifier keeps its own (ADR-024).
 TMP2H="$(mktemp -d)"
 printf '{"scripts":{"test":"npm test"}}\n' >"$TMP2H/package.json"
 mkdir -p "$TMP2H/prompts"
@@ -249,9 +247,10 @@ ORCH_GRAPH_VERIFY=1 ORCH_PROMPTS_DIR="$TMP2H/prompts" ORCH_REPO="$TMP2H" ORCH_AG
 rc_ver=$?
 set -e
 assert_eq "$rc_ver" "0" "loop passes once verify turns green"
-assert_contains "$(sed -n 2p "$TMP2H/calls.txt")" "--model opus" "worker escalated to large"
+assert_contains "$(sed -n 2p "$TMP2H/calls.txt")" "--model sonnet --effort medium" "worker retry stays at medium"
+assert_eq "$(grep -c -- '--model opus' "$TMP2H/calls.txt" || true)" "0" "retry does not climb to opus"
 assert_eq "$(sed -n 3p "$TMP2H/calls.txt" | cut -d" " -f1)" "verifier" "third call is the verifier"
-assert_contains "$(sed -n 3p "$TMP2H/calls.txt")" "--model sonnet --effort high" "verifier stays at medium"
+assert_contains "$(sed -n 3p "$TMP2H/calls.txt")" "--model sonnet --effort medium" "verifier stays at medium"
 rm -rf "$TMP2H"
 
 # Test 3: Prompt substitution helper
@@ -282,9 +281,8 @@ rc_fail=$?
 set -e
 rm -rf "$TMP_EMPTY"
 
-assert_eq "$rc_fail" "1" "loop fails when verify is true and agent fails"
-assert_contains "$out_fail" "blocked" "logs blocked when agent fails on true verify"
-assert_contains "$out_fail" "agent exited 1" "logs the agent failure"
+assert_eq "$rc_fail" "4" "agent crash is an infra block"
+assert_contains "$out_fail" "infra: agent exited 1" "infra block names the crash"
 
 # Test 5: When verify is fallback 'true' and agent succeeds (exit 0) -> loop succeeds
 TMP_EMPTY2="$(mktemp -d)"
@@ -331,14 +329,82 @@ out_crash="$(ORCH_VERIFY='touch verify-ran' ORCH_AGENT="$FAKE/claude-fail" ORCH_
   orch_loop_worker "$TMP_CRASH" "$PROMPT" 2>&1)"
 rc_crash=$?
 set -e
-assert_eq "$rc_crash" "1" "agent exit != 0 is a failure, not a pass (M11)"
-assert_contains "$out_crash" "agent exited 1" "crash reason logged"
+assert_eq "$rc_crash" "4" "agent exit != 0 is an infra block, not a pass (M11)"
+assert_contains "$out_crash" "infra: agent exited 1" "crash reason logged"
 if [ -e "$TMP_CRASH/verify-ran" ]; then
   FAILS=$((FAILS + 1)); echo "FAIL verify must not run after an agent crash" >&2
 else
   PASSES=$((PASSES + 1))
 fi
 rm -rf "$TMP_CRASH"
+
+# Test 7b: a steer file stops the print-mode attempt, continues once at the
+# same tier, and a second steer blocks. The kill must not look like infra.
+TMP_STEER="$(mktemp -d)"
+STEER_PROMPT="$(mktemp)"
+printf 'fix\n' >"$STEER_PROMPT"
+cat >"$FAKE/claude" <<EOF
+#!$STUB_BASH
+p="\$(cat)"
+printf '%s\n' "\$*" >>"$TMP_STEER/calls.txt"
+printf '%s\n' "\$p" >>"$TMP_STEER/prompts.txt"
+case "\$p" in
+  *"## Correction"*) exit 0 ;;
+esac
+mkdir -p "$TMP_STEER/.orch/run"
+printf 'rename the helper\n' >"$TMP_STEER/.orch/run/77.steer"
+sleep 5
+exit 0
+EOF
+chmod +x "$FAKE/claude"
+set +e
+out_steer="$(ORCH_WORKER_ID=77 ORCH_REPO="$TMP_STEER" ORCH_VERIFY='exit 0' ORCH_AGENT=claude \
+  ORCH_MAX_ITER=3 orch_loop_worker "$TMP_STEER" "$STEER_PROMPT" 2>&1)"
+rc_steer=$?
+set -e
+assert_eq "$rc_steer" "0" "one steer then verify passes"
+assert_contains "$out_steer" "orch loop: steered" "steer is logged"
+assert_contains "$(cat "$STEER_PROMPT")" "## Correction" "prompt file gains the correction"
+assert_contains "$(cat "$STEER_PROMPT")" "rename the helper" "prompt file gains the steer text"
+assert_contains "$(cat "$TMP_STEER/prompts.txt")" "## Correction" "second attempt reads the correction"
+assert_contains "$(sed -n 1p "$TMP_STEER/calls.txt")" "--model sonnet --effort medium" "steer attempt stays medium"
+assert_contains "$(sed -n 2p "$TMP_STEER/calls.txt")" "--model sonnet --effort medium" "continuation stays medium"
+assert_eq "$(grep -c -- '--model opus' "$TMP_STEER/calls.txt" || true)" "0" "a steer does not climb"
+if [ -e "$TMP_STEER/.orch/run/77.steer" ]; then
+  FAILS=$((FAILS + 1)); echo "FAIL steer file must be consumed" >&2
+else
+  PASSES=$((PASSES + 1))
+fi
+if [[ "$out_steer" == *"infra:"* ]]; then
+  FAILS=$((FAILS + 1)); echo "FAIL a steer must not be classified as infra" >&2
+else
+  PASSES=$((PASSES + 1))
+fi
+
+# Second steer in the same run blocks. Tier stays.
+cat >"$FAKE/claude" <<EOF
+#!$STUB_BASH
+printf '%s\n' "\$*" >>"$TMP_STEER/calls2.txt"
+mkdir -p "$TMP_STEER/.orch/run"
+printf 'stop\n' >"$TMP_STEER/.orch/run/78.steer"
+sleep 5
+exit 0
+EOF
+STEER_PROMPT2="$(mktemp)"
+printf 'fix\n' >"$STEER_PROMPT2"
+set +e
+out_steer2="$(ORCH_WORKER_ID=78 ORCH_REPO="$TMP_STEER" ORCH_VERIFY='exit 0' ORCH_AGENT=claude \
+  ORCH_MAX_ITER=3 orch_loop_worker "$TMP_STEER" "$STEER_PROMPT2" 2>&1)"
+rc_steer2=$?
+set -e
+assert_eq "$rc_steer2" "4" "second steer blocks for the parent"
+assert_contains "$out_steer2" "steered twice; parent decides" "second steer names the parent"
+assert_contains "$(sed -n 1p "$TMP_STEER/calls2.txt")" "--model sonnet --effort medium" "first steer stays medium"
+assert_contains "$(sed -n 2p "$TMP_STEER/calls2.txt")" "--model sonnet --effort medium" "second steer stays medium"
+assert_eq "$(grep -c -- '--model opus' "$TMP_STEER/calls2.txt" || true)" "0" "two steers do not climb"
+assert_eq "$(wc -l <"$TMP_STEER/calls2.txt" | tr -d ' ')" "2" "no third attempt after the second steer"
+rm -rf "$TMP_STEER"
+rm -f "$STEER_PROMPT" "$STEER_PROMPT2"
 
 # Test 8 (M14): the review verdict comes only from .orch/review-verdict, never stdout,
 # and the reviewer never inherits the worker's escalated tier.
@@ -372,7 +438,7 @@ ORCH_REVIEW_DIR= ORCH_AGENT="$FAKE/reviewer" STUB_VERDICT=approved orch_review_r
 rc_novf=$?
 set -e
 assert_eq "$rc_novf" "1" "no review dir fails closed"
-assert_contains "$(cat "$TMP_REV/r.log")" "tier= dir= REVIEW" "reviewer runs with ORCH_TIER cleared and no review dir in its env"
+assert_contains "$(cat "$TMP_REV/r.log")" "tier=large dir= REVIEW" "reviewer keeps the parent tier and hides the review dir"
 rm -rf "$TMP_REV"
 
 summary

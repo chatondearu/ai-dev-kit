@@ -63,7 +63,8 @@ command is already pinned. Interactive `cdamux worker spawn` uses
 `[agents.cursor] command` and then the Cursor CLI picker; it does not read
 `tiers.tsv` today. This decision does not add `cdamux worker spawn --model`.
 
-Cursor rows (ids from `cursor-agent --list-models`): small `composer-2.5`, medium
+Cursor rows (ids from `cursor-agent --list-models`, superseded by
+[[ADR-024-failure-class-and-tiers|ADR-024]]): small `composer-2.5`, medium
 `grok-4.7-high-fast`, large `grok-4.7-xhigh`. No Claude Opus, Fable, or Sonnet on
 those rows. A `--model` that lives only on the cdamux command freezes interactive
 spawns and does not change the flags `orch.sh` takes from the TSV.
@@ -81,7 +82,8 @@ command, so a rebase-and-push cost the same as a review.
   (`cdamux/config/tiers.tsv`, kept identical by `test_agents.sh`); `ORCH_TIERS_FILE`
   replaces it, as for orch.sh. No row for that client and tier, or an unreadable table,
   refuses the spawn before any side effect.
-- **`--model <id>`** is the escape hatch for a model outside the table (Fable): it
+- **`--model <id>`** is the escape hatch for a model outside the table. Claude
+  Fable is the `xxl` row since 2026-12-11. The flag
   becomes `--model <id>` (`-m <id>` for opencode and codex). Plain ids only (it is typed
   into a shell). `--tier` and `--model` exclude each other. The orchestrator skill uses
   it only on the maintainer's explicit GO.
@@ -105,16 +107,9 @@ command, so a rebase-and-push cost the same as a review.
 
 ### Escalation (#209)
 
-12. **One tier up per failure**: in the worker / pr-fix loop (`orch_graph_worker`) a red
-    verify or a failed grounding verifier makes the next iteration run one tier up
-    (`orch_tier_escalate` exports `ORCH_TIER`), bounded by `ORCH_TIER_MAX` (default
-    `large`, validated by `orch.sh`). A failure at the ceiling ends the worker `blocked`
-    (`tier ceiling <tier> reached: <failure>`, loop rc 4) even with iterations left; on the
-    last iteration `max iter exhausted` stays the reason. Pinned commands, CLIs with no
-    table row and tiers outside `small|medium|large` never escalate. The review gate keeps
-    its one fix iteration. Only the worker / pr-fix calls use the escalated or task tier:
-    the grounding verifier runs with `ORCH_TIER` cleared, so it keeps its own role tier.
-13. **Task tier**: a graph-plan task may set `tier`; its worker starts there.
+Superseded 2026-12-11 by [[ADR-024-failure-class-and-tiers|ADR-024]]. The loop no
+longer raises the tier on a failure. Point 13 still holds: a graph-plan task may
+set `tier`, and that is where its worker starts.
 
 ## Alternatives considered
 

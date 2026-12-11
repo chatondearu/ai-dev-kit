@@ -55,9 +55,9 @@ orch_parent_agent() {
 _ORCH_KIT_TIERS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/config/tiers.tsv"
 export _ORCH_KIT_TIERS
 
-# Tier of role $1: ORCH_TIER (current tier, raised on failure by orch_tier_escalate) >
-# ORCH_TIER_<ROLE> > default (reviewer large, integrator small, other roles medium).
-# ADR-010; reviewer large per M14 (the gate must not be weaker than the writer).
+# Tier of role $1: ORCH_TIER (set by the parent, ADR-024) >
+# ORCH_TIER_<ROLE> > default (integrator small, every other role medium).
+# The reviewer matches the parent tier when ORCH_TIER is set, else medium.
 orch_tier_for_role() {
   local role="${1:-worker}" var
   var="ORCH_TIER_${role^^}"
@@ -66,8 +66,6 @@ orch_tier_for_role() {
     printf '%s\n' "$ORCH_TIER"
   elif [ -n "${!var:-}" ]; then
     printf '%s\n' "${!var}"
-  elif [ "$role" = reviewer ]; then
-    echo large
   elif [ "$role" = integrator ]; then
     echo small
   else
@@ -75,17 +73,23 @@ orch_tier_for_role() {
   fi
 }
 
-# Position of tier $1 in small < medium < large; fails for any other value.
+# Position of tier $1 in small < medium < large < xxl; fails for any other value.
 orch_tier_rank() {
-  case "$1" in small) echo 0 ;; medium) echo 1 ;; large) echo 2 ;; *) return 1 ;; esac
+  case "$1" in
+    small) echo 0 ;;
+    medium) echo 1 ;;
+    large) echo 2 ;;
+    xxl) echo 3 ;;
+    *) return 1 ;;
+  esac
 }
 
-# After a failure of role $1: raise it one tier by exporting ORCH_TIER, bounded by
-# ORCH_TIER_MAX (default large). Returns 0 raised, 1 already at the ceiling, 2 tiers
-# do not apply (pinned command, CLI with no table row, tier outside small|medium|large).
-# Call it in the shell that runs the loop, never in a `$(...)`. ADR-010.
+# Raise role $1 one tier by exporting ORCH_TIER, bounded by ORCH_TIER_MAX
+# (default large). Returns 0 raised, 1 already at the ceiling, 2 tiers do not
+# apply. The worker loop does not call this (ADR-024): a parent script may.
+# Call it in the shell that runs the next spawn, never in a `$(...)`.
 orch_tier_escalate() {
-  local role="$1" r t cur rank max_rank tiers=(small medium large)
+  local role="$1" r t cur rank max_rank tiers=(small medium large xxl)
   r="$(orch_resolve_agent "$role")" || return 2
   t="$(orch_agent_tier "${r%%$'\t'*}" "$role")" || return 2
   [ -n "${t#*$'\t'}" ] || return 2

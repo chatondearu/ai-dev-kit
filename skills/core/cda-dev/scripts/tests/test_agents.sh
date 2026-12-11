@@ -137,7 +137,7 @@ assert_eq "$r" "grok${TAB}parent" "ps ancestry -> grok"
 out_role="$(PATH="$P2" ORCH_AGENT=claude ORCH_AGENT_REVIEWER="$FAKE/custom-stub" ORCH_ROLE=reviewer orch_agent_run "$FAKE" "$PROMPT")"
 assert_contains "$out_role" "custom-stub-marker" "orch_agent_run honors ORCH_ROLE"
 out_codex="$(PATH="$P2" ORCH_AGENT=codex orch_agent_run "$FAKE" "$PROMPT")"
-assert_contains "$out_codex" "codex-ok exec --sandbox workspace-write -m gpt-6.1-sol -c model_reasoning_effort=high -" "codex exec flags + medium tier"
+assert_contains "$out_codex" "codex-ok exec --sandbox workspace-write -m gpt-6.1-sol -c model_reasoning_effort=medium -" "codex exec flags + medium tier"
 assert_contains "$out_codex" "hi" "codex reads the prompt on stdin"
 
 # ADR-019 amendment 2026-12-07: without ORCH_UNGUARDED=1 only claude runs (fail closed),
@@ -166,22 +166,23 @@ export ORCH_RUN_ID=t1 ORCH_REPO="$FAKE2"
 S="$FAKE2/.orch/run/settings-$(basename "$FAKE").json"
 assert_eq "$(orch_tier_for_role worker)" "medium" "default tier: medium"
 assert_eq "$(orch_tier_for_role integrator)" "small" "integrator default: small"
-assert_eq "$(orch_tier_for_role reviewer)" "large" "reviewer default: large (M14)"
+assert_eq "$(orch_tier_for_role reviewer)" "medium" "reviewer default: medium (ADR-024)"
 assert_eq "$(ORCH_TIER_PR_FIX=large orch_tier_for_role pr-fix)" "large" "ORCH_TIER_PR_FIX"
 assert_eq "$(ORCH_TIER=large ORCH_TIER_WORKER=small orch_tier_for_role worker)" "large" "ORCH_TIER (current) beats role tier"
-assert_eq "$(orch_tier_flags agent large)" "--model grok-4.7-xhigh" "agent uses cursor rows"
-assert_eq "$(orch_tier_flags grok medium)" "--model grok-4.7-high-fast" "grok uses cursor rows"
+assert_eq "$(orch_tier_flags agent large)" "--model grok-4.7-high-fast" "agent large uses cursor rows"
+assert_eq "$(orch_tier_flags agent xxl)" "--model grok-4.7-xhigh" "agent xxl is the old large"
+assert_eq "$(orch_tier_flags grok medium)" "--model grok-4.7-medium" "grok medium is below high-fast"
 assert_eq "$(orch_cdamux_agent_name grok)" "cursor" "grok product name is cursor"
 out_t="$(PATH="$P2" ORCH_AGENT=claude orch_agent_run "$FAKE" "$PROMPT")"
-assert_contains "$out_t" "claude-ok -p --permission-mode dontAsk --settings $S --model sonnet --effort high" "claude medium flags"
+assert_contains "$out_t" "claude-ok -p --permission-mode dontAsk --settings $S --model sonnet --effort medium" "claude medium flags"
 out_t="$(PATH="$P2" ORCH_AGENT=claude ORCH_ROLE=integrator orch_agent_run "$FAKE" "$PROMPT")"
 assert_contains "$out_t" "--model sonnet --effort low" "integrator runs small"
 out_t="$(PATH="$P2" ORCH_AGENT=claude ORCH_TIER_REVIEWER=large ORCH_ROLE=reviewer orch_agent_run "$FAKE" "$PROMPT")"
 assert_contains "$out_t" "--model opus --effort high" "ORCH_TIER_REVIEWER=large"
 out_t="$(PATH="$P2" ORCH_AGENT=cursor-agent orch_agent_run "$FAKE" "$PROMPT" </dev/null)"
-assert_contains "$out_t" "cursor-agent-ok -p --trust --model grok-4.7-high-fast hi" "cursor --trust then medium flags before prompt"
+assert_contains "$out_t" "cursor-agent-ok -p --trust --model grok-4.7-medium hi" "cursor --trust then medium flags before prompt"
 out_t="$(PATH="$P2" ORCH_AGENT=grok orch_agent_run "$FAKE" "$PROMPT" </dev/null)"
-assert_contains "$out_t" "grok-ok -p --trust --model grok-4.7-high-fast hi" "grok --trust then medium flags before prompt"
+assert_contains "$out_t" "grok-ok -p --trust --model grok-4.7-medium hi" "grok --trust then medium flags before prompt"
 out_t="$(PATH="$P2" ORCH_AGENT=agy orch_agent_run "$FAKE" "$PROMPT")"
 assert_contains "$out_t" "agy-ok -p hi --effort medium" "agy -p prompt then --effort, no invented model"
 
@@ -205,7 +206,7 @@ assert_eq "$(orch_agent_tier "$FAKE/custom-stub" worker 2>/dev/null)" "medium${T
 unset ORCH_RUN_ID
 
 out_dry="$(PATH="$P2" ORCH_AGENT=claude ORCH_AGENT_INTEGRATOR="claude --model haiku" orch_print_agents)"
-assert_contains "$out_dry" "tier[worker]: medium --model sonnet --effort high" "dry-run tier line"
+assert_contains "$out_dry" "tier[worker]: medium --model sonnet --effort medium" "dry-run tier line"
 assert_contains "$out_dry" "tier[integrator]: pinned" "dry-run pinned line"
 
 # Per-worker json gets cli/model/effort/tier of the worker's agent.
@@ -214,7 +215,7 @@ if command -v jq >/dev/null 2>&1; then
   export ORCH_PROGRESS=0 ORCH_REPO="$FAKE2"
   PATH="$P2" ORCH_AGENT=claude ORCH_WORKER_ID=5 orch_agent_run "$FAKE" "$PROMPT" >/dev/null
   assert_eq "$(jq -c '[.id, .cli, .model, .effort, .tier]' "$FAKE2/.orch/run/5.json")" \
-    '["5","claude","sonnet","high","medium"]' "worker json records the worker tier"
+    '["5","claude","sonnet","medium","medium"]' "worker json records the worker tier"
 fi
 
 # The agent runs as the worker's CDAMUX agent, never as orch (its CDAMUX_AGENT_ID).

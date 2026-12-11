@@ -173,8 +173,12 @@ This turn does not retry and does not `sleep`. Never spawn workers
 for those issues as a fallback: two workers on one issue race each other's PRs.
 
 One message per worker (`done` / `blocked` / `error`) and one at run end reach
-your inbox. Print-mode workers read no messages: a mid-run correction is a
-`pr-fix` afterwards.
+your inbox. An `orch.sh` worker is print mode and does not read that inbox.
+While it runs, write one correction to `<repo>/.orch/run/<worker-id>.steer`
+(the issue number, or `task-<id>` while a graph-plan task is the live worker —
+same stem as its `.log`). It stops that attempt, appends the text, and continues
+once at the same tier. A second steer, or a correction after the run has ended,
+is `pr-fix`.
 
 One worker per disjoint scope. Never start a second worker on the same scope:
 `peek` the first one.
@@ -199,7 +203,7 @@ irreversible step is an ask`. Research only: say "change nothing in the repo"
 and give a report path.
 
 ```bash
-cdamux worker spawn <name> --prompt-file spec.md [--agent X] [--tier small|medium|large] [--here] [--repo <path|project>] [--web] [--planner]
+cdamux worker spawn <name> --prompt-file spec.md [--agent X] [--tier small|medium|large|xxl] [--here] [--repo <path|project>] [--web] [--planner]
 cdamux digest               # status / before a spawn: unread counts, due asks, your workers (live + dormant), ≤ 1 KB
 cdamux worker ls [--all]    # live workers only: session, status, path; --all adds dormant (session gone)
 cdamux worker peek <name> [--lines N]
@@ -209,9 +213,11 @@ cdamux worker reap          # kill your finished workers (Killing workers)
 
 `--tier` picks the model from `cda-dev/config/tiers.tsv` for the worker's
 client: `small` for mechanical work (rebase and push, board sync, closing
-issues), `medium` for a writer, `large` for a reviewer, research or a live
-operation. No flag = the configured default. `--model <id>` only on the
-maintainer's explicit GO. Restore keeps the choice.
+issues), `medium` for a writer, a reviewer, research or a live operation.
+`large` (Claude: Opus, effort high) and `xxl` (Claude: Fable, effort high)
+only when the maintainer names that tier. No flag = the configured default.
+`--model <id>` only on the maintainer's explicit GO. Restore keeps the choice.
+A worker whose agent process is gone respawns at the same tier. A blocked worker stays stopped. The maintainer names `large` or `xxl` for another run.
 
 `--web` (Claude workers) allows WebSearch / WebFetch: use it only for research or
 study workers whose spec needs the web (ADR-019 amendment 2026-12-07).
@@ -233,7 +239,7 @@ worker how to report, verify, self-review and open a PR.
 
 ## Relay (maintainer → worker)
 
-Spawned workers only: `orch.sh` workers run in print mode and read no messages.
+Spawned workers: `cdamux msg send --kind relay` (table below). An `orch.sh` worker does not read that inbox. While it runs, write one correction to `<repo>/.orch/run/<worker-id>.steer` (issue number, or `task-<id>` for the live graph-plan task). It continues once at the same tier. A second correction, or one after the run ended, is `pr-fix`.
 
 | Case | Action |
 | ---- | ------ |
@@ -311,7 +317,7 @@ handed over; everything else waits for the wake.
 | PR merged or closed | Same turn: `cdamux worker reap` (writer, reviewers, fix workers of that PR) |
 | `done` from a worker with no PR | Read the first 30 lines of its report, then kill it in the same turn |
 | Follow-up on merged work | New worker, five-line spec citing the report or runbook; or `pr-fix` |
-| `error: agent process gone` | Kill and respawn fresh; `cdamux restore <name>` only if it holds unpushed commits |
+| `error: agent process gone` | Kill and respawn fresh at the same tier; `cdamux restore <name>` only if it holds unpushed commits |
 | Cap error | `cdamux worker reap`, retry once |
 
 ## Stuck workers
@@ -380,7 +386,7 @@ failure is an `error`, never `done`. Otherwise list it ready to merge.
 1. `gh pr checks <url>`: pending → wait (`gh pr checks <url> --watch`, in the
    background); red → relay the failure to the worker once; no checks
    configured → say so.
-2. Review gate: `cdamux worker spawn <name>-review --tier large --repo <same repo> --prompt-file`
+2. Review gate: `cdamux worker spawn <name>-review --tier medium --repo <same repo> --prompt-file`
    whose spec says follow `cda-review` on `gh pr diff` or the **existing** writer
    worktree (never `gh pr checkout`). Reviewer `done` carries Approved / Request
    Changes + findings. **Two review rounds at most**: the first review, then one

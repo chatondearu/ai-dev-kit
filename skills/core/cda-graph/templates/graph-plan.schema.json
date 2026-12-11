@@ -19,7 +19,7 @@
             "items": { "type": "string" }
           },
           "prompt": { "type": "string" },
-          "tier": { "enum": ["small", "medium", "large"] }
+          "tier": { "enum": ["small", "medium", "large", "xxl"] }
         }
       }
     }

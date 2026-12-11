@@ -1,0 +1,83 @@
+# ADR-024 — Failure class decides the next tier; the parent chooses
+
+- **Status**: accepted
+- **Date**: 2026-12-11
+- **Tags**: #architecture #tooling #autonomy #cost
+- **Amends**: [[ADR-010-worker-cli-inheritance-and-tiers|ADR-010]] § Escalation (#209) and the 2026-11-25 cursor model ids
+
+## Context
+
+On 2026-12-11 a Max 5x window (50 000 credits, 13:20–18:20 Paris) was empty at
+15:49. The worker loop raised the model after a failure (`orch_tier_escalate`
+exported `ORCH_TIER`). One issue then spent about 210 calls on Opus. An agent
+crash, a missing tool, and a red test took the same path. That spends the plan
+on the wrong signal.
+
+[[ADR-020-orch-run-liveness|ADR-020]] already stops a host-lab verify failure
+from entering a fix hop. Product failures and agent crashes still climbed.
+
+The owner asked for two changes: classify the failure and let the parent choose
+the next tier, and add a fourth tier so the daily tier is not already the
+expensive one.
+
+## Decision
+
+1. **The loop does not raise the tier.** `orch_graph_worker` no longer calls
+   `orch_tier_escalate`. A parent sets `ORCH_TIER` (or `ORCH_TIER_<ROLE>`) for
+   the next run. `orch_tier_escalate` stays available for a parent script.
+2. **Two classes.**
+   - `infra` — the agent process exited non-zero and did not leave
+     `.orch/agent-ok`. Stop at once. Reason `infra: agent exited <rc>`, loop
+     rc 4. Do not retry on a stronger model.
+   - `quality` — verify failed as a product failure, or the grounding verifier
+     failed. One retry at the **same** tier, with the existing retry prompt.
+     A second miss stops. Reason `quality: <fail>; parent decides the next tier`,
+     loop rc 4.
+   Host-lab verify classes stay on the ADR-020 path (rc 5) and never reach this.
+3. **Four tiers**, low to high: `small`, `medium`, `large`, `xxl`.
+   `ORCH_TIER_MAX` accepts `xxl`. The loop does not climb toward it.
+
+   | Tier | Claude | Cursor / Grok | When |
+   | --- | --- | --- | --- |
+   | small | sonnet, effort low | composer-2.5 | integrator, mechanical |
+   | medium | sonnet, effort medium | grok-4.7-medium | default writer, reviewer, verifier |
+   | large | opus, effort high | grok-4.7-high-fast | parent asks for a harder pass |
+   | xxl | fable, effort high | grok-4.7-xhigh | parent asks, explicitly |
+
+   Amended 2026-12-11, same day: Claude `large` is Opus at effort high, because
+   effort does not change the Opus credit rate and Max (3.5×) is not used.
+   Claude `xxl` is the `fable` alias at effort high (resolves to the current
+   Fable, 5.2 on this account). Other CLI rows are unchanged.
+
+   opencode, codex, and antigravity shift the same way in `tiers.tsv`
+   (opencode and codex rows stay unverified). Antigravity `xxl` is effort `max`.
+   The cdamux copy of the table stays identical.
+4. **Reviewer default is medium**, the same as the writer. A parent-set
+   `ORCH_TIER` is kept for the review, so a run launched at `large` or `xxl`
+   is reviewed at that tier. This replaces the old reviewer default of `large`.
+5. **Same rule for every CLI** the table knows: claude, cursor, grok, opencode,
+   codex, antigravity. The class is a harness string. The tier name is what
+   crosses CLIs. Flags stay in the table.
+
+## Alternatives considered
+
+| Alternative | Why rejected |
+| --- | --- |
+| `ORCH_TIER_MAX=medium` as the fix | Deletes the quality retry the parent may still want. Does not classify. |
+| Keep climbing, but only on quality | A full Opus session is still the retry. The parent was not in the decision. |
+| Many tiers named by task (research, implement, reflect) | One row per CLI per name. Task class can select `small`/`medium`/`large`/`xxl` later without new columns. |
+
+## Consequences
+
+- A red test no longer opens an Opus session by itself.
+- An infra failure no longer spends a second iteration.
+- `xxl` costs a credit premium only when a parent sets it.
+- Interactive `cdamux worker spawn --tier` accepts `xxl` because it reads the table.
+- The advisor pattern (a short call to a stronger model, worker stays put) is
+  not this change. The parent can still launch the next run at a higher tier.
+
+## References
+
+- [[ADR-010-worker-cli-inheritance-and-tiers|ADR-010]], [[ADR-020-orch-run-liveness|ADR-020]]
+- `skills/core/cda-dev/config/tiers.tsv`
+- `skills/core/cda-dev/scripts/lib/graph.sh` (`orch_loop_failure_kind`)

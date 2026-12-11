@@ -81,8 +81,9 @@ orch_export_functions() {
 orch_loop_worker() { orch_graph_worker "$@"; }
 
 # Independent review gate (ADR-006): run an already rendered reviewer.md prompt in a
-# fresh agent call at the reviewer tier (default large, never the worker's escalated
-# tier), log to RLOG. Prompt and verdict live in ORCH_REVIEW_DIR (prompt.md, verdict:
+# fresh agent call. A parent-set ORCH_TIER is kept (the review matches that tier);
+# otherwise the reviewer role default applies (medium, ADR-024). Log to RLOG.
+# Prompt and verdict live in ORCH_REVIEW_DIR (prompt.md, verdict:
 # a mktemp dir outside the worktree, passed through the environment and hidden from
 # the agent's own environment). The verdict (`approved` | `changes_requested`) is read
 # only from that file, never from stdout, where the reviewed diff itself can print a
@@ -93,7 +94,8 @@ orch_review_run() {
     || { printf 'orch review: no review dir (ORCH_REVIEW_DIR); failing closed\n' >&2; return 1; }
   vfile="$dir/verdict"
   rm -f "$vfile" 2>/dev/null || true
-  ORCH_REVIEW_DIR= ORCH_TIER= ORCH_ROLE=reviewer orch_agent_run "$wt" "$dir/prompt.md" 2>&1 | tee "$rlog" >&2
+  local review_tier="${ORCH_TIER:-}"
+  ORCH_REVIEW_DIR= ORCH_TIER="$review_tier" ORCH_ROLE=reviewer orch_agent_run "$wt" "$dir/prompt.md" 2>&1 | tee "$rlog" >&2
   rc="${PIPESTATUS[0]}"
   if [ "$rc" -ne 0 ]; then
     printf 'orch review: reviewer exited %s; treating as changes_requested\n' "$rc" >&2

@@ -119,12 +119,16 @@ Do not invent product decisions. Do not merge yourself. Do not start another chi
 - If this child shares paths with another open PR, treat that as a **stack**: base
   on the dependency branch (or wait until it merges), do not race the same files
   from a stale `{{DEFAULT_BRANCH}}`.
-- Before opening the PR, `git fetch origin {{DEFAULT_BRANCH}}` and rebase onto the
-  current base (nothing pushed yet). Once the branch is pushed, publish a rebase with
-  `git push --force-with-lease origin HEAD:refs/heads/<your branch>` (plain `--force` /
-  `-f` / `+ref` are denied, ADR-019); or, if `gh pr view` reports `CONFLICTING` /
-  `DIRTY`, merge the updated base (`git merge --no-edit origin/{{DEFAULT_BRANCH}}`),
-  resolve, and push normally.
+- **Always rebase, never merge** to catch up with `{{DEFAULT_BRANCH}}`: no `git merge
+  {{DEFAULT_BRANCH}}` / `origin/{{DEFAULT_BRANCH}}` into your branch, even when `gh pr
+  view` reports `CONFLICTING` / `DIRTY`. PRs are merged with rebase, which GitHub refuses
+  on a branch holding such a merge commit.
+- Before opening the PR, `git fetch origin {{DEFAULT_BRANCH}}` and
+  `git rebase origin/{{DEFAULT_BRANCH}}` (resolve conflicts in the rebase), then re-run
+  verify. Once the branch is pushed, note its remote head before rebasing
+  (`git log -1 --format=%H origin/{{BRANCH}}`) and publish with
+  `git push --force-with-lease=refs/heads/{{BRANCH}}:<that sha> origin HEAD:refs/heads/{{BRANCH}}`
+  (plain `--force` / `-f` / `+ref` are denied, ADR-019).
 - The push guard (ADR-019) accepts exactly one push form, typed alone with no `&&`, pipe,
   redirect or quotes: `git push [-u] [--force-with-lease[=refs/heads/<branch>[:<40-hex
   sha>]]] origin HEAD:refs/heads/<branch>` (`<branch>` = the branch you were spawned on; a

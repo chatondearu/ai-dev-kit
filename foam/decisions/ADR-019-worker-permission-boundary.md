@@ -79,8 +79,9 @@ review of #433 the owner chose `dontAsk` over `acceptEdits` (2026-11-23).
      orch.sh refuses to start Claude when the settings cannot be rendered (no jq, node or
      template), rather than run on user scope alone.
    - Once a branch is pushed the worker publishes a rebase with `--force-with-lease` on
-     its own branch, or merges the updated base (amendment 2026-11-24); orch.sh's own
-     rebase step (Q4) is not an agent command.
+     its own branch (amendment 2026-11-24). It catches up with the default branch by
+     rebase only, never by merging it (amendment 2026-12-11); orch.sh's own rebase step
+     (Q4) is not an agent command.
 4. **Delivery mechanism: `--settings <file>`**, not `.claude/settings.local.json` in the
    worktree. In a git worktree Claude Code reads and writes the local settings file at
    the main checkout's root, and a hand-written file would be an untracked file a
@@ -1012,6 +1013,22 @@ again" writes a settings file shared by the repo's workers, so one approval wide
 ones. `git switch -c` / `checkout -b` let a worker leave its spawn branch; a commit made
 there is published only through `HEAD:refs/heads/<own>`, `<own>` staying the spawn branch
 across restores.
+
+## Amendment 2026-12-11 — rebase only to catch up
+
+Maintainer rule: **always rebase, never merge**, when a PR branch catches up with the
+default branch. It replaces "or merges the updated base" in point 3. On fluffmind PR #250 a
+pr-fix commit (`2d94219`, "merge main into feat/244-issue-244") made GitHub refuse the
+rebase merge ("This branch can't be rebased"), and `merge-lock.sh` only merges with
+`--rebase`.
+
+- `git fetch origin <default>`, `git rebase origin/<default>`, re-run the repo verify,
+  then `git push --force-with-lease=refs/heads/<own>:<remote head before the rebase>
+  origin HEAD:refs/heads/<own>` (Codex / Grok: `cdamux worker push --force-with-lease`).
+- Written in the worker preamble, `cda-dev/prompts/worker.md` and `pr-fix.md`, and
+  `cda-orchestrator`.
+- Prompt rule only: the `git merge [--no-edit] origin/<default>` allow rules and the push
+  guard are unchanged.
 
 ## Alternatives considered
 

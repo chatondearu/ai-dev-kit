@@ -20,6 +20,17 @@ Use `{{WORKTREE}}` as cwd for all commands (branch already checked out).
 4. Re-run verify + checks
 5. Stop when green or BLOCKED (need human)
 
+## Branch behind or conflicting
+**Always rebase, never merge** `{{DEFAULT_BRANCH}}` into the PR branch (no `git merge
+origin/{{DEFAULT_BRANCH}}`): PRs are merged with rebase, which GitHub refuses on a branch
+holding such a merge commit.
+1. `git fetch origin {{DEFAULT_BRANCH}} {{HEAD_REF}}`
+2. Note the remote head: `git log -1 --format=%H origin/{{HEAD_REF}}`. If
+   `git merge-base --is-ancestor origin/{{HEAD_REF}} HEAD` fails, someone else pushed:
+   stop BLOCKED.
+3. `git rebase origin/{{DEFAULT_BRANCH}}` (resolve conflicts in the rebase), re-run verify.
+4. `git push --force-with-lease=refs/heads/{{HEAD_REF}}:<that sha> origin HEAD:refs/heads/{{HEAD_REF}}`
+
 ## Handling review feedback
 When the prompt ends with a `## Review feedback` section, orch already fetched it and kept
 only OWNER/MEMBER/COLLABORATOR text. Do not fetch PR comments or reviews yourself.

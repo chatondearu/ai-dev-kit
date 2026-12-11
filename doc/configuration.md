@@ -76,7 +76,7 @@ binaries (`all_compile = false` in `mise.toml`).
 | `CDA_GRAPHIFY` | unset | `1` when `cda.aitools.graphify.enable` → kit skills and the kiss SessionStart hook prefer `graphify-out/` before grep/file reads ([ADR-008](../foam/decisions/ADR-008-graphify-code-graph.md); never set by `install.sh`) |
 | `KISS_MAP` | on | `0` → skip SessionStart orientation (repo map / graphify pointer) |
 | `CDA_ROUTING` | on | `0` → skip the SessionStart lane-routing block (feature/fix → `cda-dev`); also silent when `ORCH_RUN_ID` is set, or when the project dir is under a path prefix listed in `$CLAUDE_CONFIG_DIR/cda-routing-off` (one per line, `#` comments; for directories another workflow routes) |
-| `CDA_ROLE` | unset | `orchestrator` → SessionStart injects the orchestrator routing block (`ORCH_ROUTING` in `cda-kiss` hooks) instead of the default lane text; set by cdamux on orchestrator panes ([PRD-356](../prd/PRD-356-orchestrator-actually-orchestrates.md)) |
+| `CDA_ROLE` | unset | `orchestrator` → SessionStart injects the orchestrator routing block (`ORCH_ROUTING` in `cdamux/crates/cda-hook/src/kiss.rs`) instead of the default lane text; set by cdamux on orchestrator panes ([PRD-356](../prd/PRD-356-orchestrator-actually-orchestrates.md)) |
 | `CDA_FOAM_HOME` | unset | Shared foam home (`cda.aitools.foamHome`); `cda-floorplan` writes `$CDA_FOAM_HOME/projects/<repo>/floorplan/` when the project has no `foam/` |
 | `FLOORPLAN_ENGINE` / `FLOORPLAN_AGENT` | auto | Override Ask / build agent for `cda-floorplan` (`agent`, `cursor-agent`, `grok`, `claude`, `opencode`, `codex`) |
 | `CDA_AITOOLS_HOME` | `~/.config/cda-aitools` | Companion config root (`cda.aitools.configRoot` or env) |
@@ -374,14 +374,24 @@ of `rules/*.md` into **Cursor Settings → Rules for AI** yourself (see also
 
 ### KISS hooks (`--hooks`, default on)
 
-When hooks are enabled, `skills/quality/cda-kiss/hooks/` is merged into each
-tool's hook config (needs `jq`; idempotent):
+When hooks are enabled, the kiss hooks are merged into each tool's hook config
+(needs `jq`; idempotent). Every hook runs `cda-hook kiss <hook> <kit>/skills/quality/cda-kiss/SKILL.md`
+(no node; the rules are read from that `SKILL.md` at run time):
 
 | Tool | Hook file | Events |
 | ---- | --------- | ------ |
 | Cursor | `$CURSOR_HOME/hooks.json` | `sessionStart`, `beforeSubmitPrompt` |
 | Claude Code | `$CLAUDE_CONFIG_DIR/settings.json` | `SessionStart`, `SubagentStart`, `UserPromptSubmit` |
-| opencode | `$XDG_CONFIG_HOME/opencode/plugin/kiss.mjs` | plugin (not JSON hooks) |
+| opencode | `$XDG_CONFIG_HOME/opencode/plugin/kiss.mjs` | thin plugin spawning `cda-hook kiss opencode-*` |
+| Antigravity | `$GEMINI_HOME/config/hooks.json` | named hook `kiss`: `SessionStart`, `PreInvocation` |
+| Grok Build | `$GROK_HOME/hooks/cda-kiss.json` | `SessionStart`, `SubagentStart`, `UserPromptSubmit`, `PreToolUse` |
+
+The commands name `${XDG_STATE_HOME:-~/.local/state}/cda/bin/cda-hook`, a link `install.sh`
+points at the first `cda-hook` that has `kiss`: `$CDA_HOOK`, then the one on `PATH`, else a
+`cargo build --release -p cda-hook` it runs into `${XDG_STATE_HOME:-~/.local/state}/cda/target`
+(re-run at each install, incremental), else an earlier such build. With none of them,
+`install.sh` prints one `warn:` line, wires no kiss hook and still exits 0. Get a binary
+with `nix build .#cda-hook` (then put it on `PATH`) or install `cargo`, and re-run.
 
 Claude assembles global instructions from `rules/` into `CLAUDE.md` when Claude
 is enabled; that path is separate from KISS hooks.
@@ -389,8 +399,8 @@ is enabled; that path is separate from KISS hooks.
 ### Claude hooks from the Nix store (`cda.aitools`)
 
 On a Nix host the module owns the Claude kit hooks: `cda.aitools.cdamux.hooks.enable`
-and `cda.aitools.kissHooks.enable` write literal store paths (cdamux: `cda-hook`; kiss: pinned
-`node`) into `settings.json`, replacing checkout entries and the kiss status line; foreign
+and `cda.aitools.kissHooks.enable` write literal store paths (both run the packaged
+`cda-hook`, no node) into `settings.json`, replacing checkout entries and the kiss status line; foreign
 hooks and a foreign status line are kept. Other tools keep the stable
 `~/.local/share/cdamux/hooks` link. `install.sh` then skips each store-managed Claude
 set (kiss, cdamux) with a warning; `--force` points them back at the checkout.

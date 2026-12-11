@@ -1,54 +1,38 @@
-// kiss — OpenCode plugin. Injects the KISS ruleset into every chat's system
-// prompt at the active level and toggles level on /kiss. Reuses the shared
-// builder in ../hooks/lib.js so every host reads one source of truth (SKILL.md).
-// Adapted from ponytail (https://github.com/DietrichGebert/ponytail, MIT).
+// kiss — OpenCode plugin, thin (PRD-533 Q3a). Injects the KISS ruleset into every chat's
+// system prompt at the active level and toggles the level on /kiss, both through
+// `cda-hook kiss opencode-system|opencode-mode` (the text comes from ../SKILL.md, one
+// source of truth). Adapted from ponytail (https://github.com/DietrichGebert/ponytail, MIT).
+// Fail-open: no cda-hook, no text.
 //
 // Enable in opencode.json:  { "plugins": ["./kiss.mjs"] }  (or drop it in
 // ~/.config/opencode/plugin/). install.sh links it there for you.
 
-import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// Resolve the REAL path first: opencode loads this via a symlink from its plugin
-// dir, and `..` must resolve against the repo, not the symlink location.
-const realPath = fs.realpathSync(fileURLToPath(import.meta.url));
-const require = createRequire(realPath);
-const { getInstructions, buildRouting, normalizeMode, DEFAULT_MODE } =
-  require(path.join(path.dirname(realPath), '..', 'hooks', 'lib.js'));
+// Resolve the REAL path first: opencode loads this via a symlink from its plugin dir, and
+// `..` must resolve against the kit, not the symlink location.
+const SKILL = path.join(path.dirname(fs.realpathSync(fileURLToPath(import.meta.url))), '..', 'SKILL.md');
+// The cda-hook install.sh resolved (or built), else CDA_HOOK, else PATH.
+const KIT_BIN = path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'cda', 'bin', 'cda-hook');
+const CDA_HOOK = fs.existsSync(KIT_BIN) ? KIT_BIN : (process.env.CDA_HOOK || 'cda-hook');
 
-// OpenCode keeps its own mode flag beside its config (the node hooks' flag lives
-// under the Claude/Cursor dirs, not here).
-const statePath = path.join(
-  process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'),
-  'opencode', '.kiss-active',
-);
-
-function readMode() {
-  try { return normalizeMode(fs.readFileSync(statePath, 'utf8')) || DEFAULT_MODE; }
-  catch (e) { return DEFAULT_MODE; }
-}
-function writeMode(mode) {
-  fs.mkdirSync(path.dirname(statePath), { recursive: true });
-  fs.writeFileSync(statePath, mode);
-}
-// Bare /kiss turns it on (or keeps the level); /kiss <level|off> sets it.
-function persistMode(args) {
-  if (process.env.CDA_ROLE === 'orchestrator') return; // orchestrator never owns the flag
-  const wanted = String(args == null ? '' : args).trim().toLowerCase();
-  if (!wanted && readMode() !== 'off') return;
-  const mode = wanted ? normalizeMode(wanted) : DEFAULT_MODE;
-  if (mode) writeMode(mode);
+function kiss(args) {
+  try {
+    const r = spawnSync(CDA_HOOK, ['kiss', ...args], { encoding: 'utf8', timeout: 5000 });
+    return r.status === 0 ? r.stdout : '';
+  } catch (e) {
+    return '';
+  }
 }
 
 // Routing stays on when the KISS level is off. Orchestrator: routing only.
-function systemText() {
-  const mode = readMode();
-  const kiss = mode === 'off' || process.env.CDA_ROLE === 'orchestrator' ? '' : getInstructions(mode);
-  return [buildRouting(), kiss].filter(Boolean).join('\n\n');
-}
+const systemText = () => kiss(['opencode-system', SKILL]);
+// Bare /kiss turns it on (or keeps the level); /kiss <level|off> sets it.
+const persistMode = (args) => { kiss(['opencode-mode', String(args == null ? '' : args)]); };
 
 function addRuleset(event) {
   const text = systemText();

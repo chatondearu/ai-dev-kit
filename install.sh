@@ -32,8 +32,11 @@
 # sessionStart + beforeSubmitPrompt. Claude Code: SessionStart, SubagentStart,
 # UserPromptSubmit. opencode: kiss.mjs plugin. Antigravity: named hook `kiss` in
 # ~/.gemini/config/hooks.json (SessionStart + PreInvocation injectSteps).
-# Grok Build: ~/.grok/hooks/cda-kiss.json (matcher groups). Commands go through
-# hooks/with-node.sh. Cursor's flat hooks.json entries are not run by Grok.
+# Grok Build: ~/.grok/hooks/cda-kiss.json (matcher groups). Cursor's flat hooks.json
+# entries are not run by Grok. Every kiss hook runs `cda-hook kiss …` (no node, PRD-533)
+# through ${XDG_STATE_HOME:-~/.local/state}/cda/bin/cda-hook, a link to $CDA_HOOK or the
+# `cda-hook` on PATH, else to a `cargo build --release -p cda-hook` made there; with
+# neither, one warning and the kiss hooks stay unwired.
 # When the Claude settings already run kiss or cdamux hooks from the Nix store
 # (cda.aitools kissHooks / cdamux.hooks), that set is skipped with a warning unless --force.
 # --cdamux-hooks (opt-in) also wires the cdamux adapters (sub-agent ledger +
@@ -149,10 +152,46 @@ skill_dir_for() {
 # clobber; idempotent; needs jq). Claude: settings.json SessionStart/Subagent/
 # UserPromptSubmit. Cursor: hooks.json sessionStart/beforeSubmitPrompt.
 KISS_HOOKS_DIR="$REPO_DIR/skills/quality/cda-kiss/hooks"
-NODE_WRAP="$REPO_DIR/hooks/with-node.sh"
-# `node` is often missing on Grok's hook PATH. Claude settings are loaded by Grok
-# too, so those commands use the same wrapper and dedupe with the grok file.
-kiss_node() { printf 'sh "%s" "%s"' "$NODE_WRAP" "$1"; }
+KISS_SKILL="$REPO_DIR/skills/quality/cda-kiss/SKILL.md"
+KISS_MATCH="cda-kiss/"  # old node entries, checkout and store commands all contain it
+KIT_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/cda"
+KISS_BIN="$KIT_STATE/bin/cda-hook"
+KISS_READY=""  # "" = not resolved yet, 1 = $KISS_BIN runs `cda-hook kiss`, 0 = none
+# Same text as kiss-hooks writes into the Claude settings: Grok loads those too, and
+# identical commands dedupe with the grok file.
+kiss_cmd() { printf '"%s" kiss %s "%s"' "$KISS_BIN" "$1" "$KISS_SKILL"; }
+
+# A cda-hook older than the kiss port (#536) exits 2 on `kiss`.
+kiss_hook_ok() { [ -x "$1" ] && "$1" kiss subagent </dev/null >/dev/null 2>&1; }
+
+# Point $KISS_BIN at a cda-hook with `kiss`, once per run: $CDA_HOOK, PATH, else a release
+# build into the kit state dir (ADR-001: the kit's own binary), else an earlier build.
+resolve_kiss_hook() {
+  [ -z "$KISS_READY" ] || return "$((1 - KISS_READY))"
+  KISS_READY=0
+  if [ "$DRY" = 1 ]; then log "DRY  resolve cda-hook → $KISS_BIN"; KISS_READY=1; return 0; fi
+  local c
+  for c in "${CDA_HOOK:-}" "$(command -v cda-hook 2>/dev/null || true)"; do
+    case "$c" in /*) ;; *) continue;; esac
+    [ "$c" != "$KISS_BIN" ] || continue
+    if kiss_hook_ok "$c"; then
+      mkdir -p "$KIT_STATE/bin"; ln -sfn "$c" "$KISS_BIN"; log "link $KISS_BIN -> $c"
+      KISS_READY=1; return 0
+    fi
+    log "skip $c: no cda-hook kiss (older build)"
+  done
+  if command -v cargo >/dev/null 2>&1; then
+    log "build cda-hook → $KIT_STATE/target (cargo build --release -p cda-hook)"
+    if cargo build -q --release -p cda-hook --manifest-path "$REPO_DIR/cdamux/Cargo.toml" \
+        --target-dir "$KIT_STATE/target" && kiss_hook_ok "$KIT_STATE/target/release/cda-hook"; then
+      mkdir -p "$KIT_STATE/bin"; ln -sfn "$KIT_STATE/target/release/cda-hook" "$KISS_BIN"
+      KISS_READY=1; return 0
+    fi
+  fi
+  if kiss_hook_ok "$KISS_BIN"; then KISS_READY=1; return 0; fi  # an earlier build
+  log "warn: cda-hook not found (PATH, CDA_HOOK, cargo) — kiss hooks not wired; nix build .#cda-hook or install cargo, then re-run"
+  return 1
+}
 
 _kiss_jq_inplace() { # $1=file  $2=jq-program  (rest: --arg pairs already in program via env)
   local file="$1" prog="$2"; shift 2
@@ -163,8 +202,9 @@ _kiss_jq_inplace() { # $1=file  $2=jq-program  (rest: --arg pairs already in pro
 
 # Claude kiss hooks + status line: shared with the Nix kissHooks activation.
 wire_claude_hooks() {
+  resolve_kiss_hook || return 0
   if [ "$DRY" = 1 ]; then log "DRY  wire kiss hooks → $CLAUDE_HOME/settings.json"; return 0; fi
-  CLAUDE_CONFIG_DIR="$CLAUDE_HOME" bash "$KISS_HOOKS_DIR/kiss-hooks" wire
+  CDA_HOOK="$KISS_BIN" CLAUDE_CONFIG_DIR="$CLAUDE_HOME" bash "$KISS_HOOKS_DIR/kiss-hooks" wire
 }
 
 # True when the Claude hooks of one set ($1 = cda-kiss/hooks or /cdamux/hooks/) run
@@ -179,8 +219,9 @@ claude_hooks_from_store() {
 }
 
 wire_cursor_hooks() {
-  local f="$CURSOR_HOME/hooks.json" dir="$KISS_HOOKS_DIR"
+  local f="$CURSOR_HOME/hooks.json"
   command -v jq >/dev/null 2>&1 || { log "skip kiss hooks (cursor): jq not found"; return 0; }
+  resolve_kiss_hook || return 0
   if [ "$DRY" = 1 ]; then log "DRY  wire kiss hooks → $f"; return 0; fi
   mkdir -p "$CURSOR_HOME"; [ -f "$f" ] || printf '{"version":1,"hooks":{}}\n' > "$f"
   _kiss_jq_inplace "$f" '
@@ -188,14 +229,15 @@ wire_cursor_hooks() {
     .version //= 1 | .hooks //= {}
     | .hooks.sessionStart       = (strip("sessionStart")       + [{command:$act, timeout:5}])
     | .hooks.beforeSubmitPrompt = (strip("beforeSubmitPrompt") + [{command:$trk, timeout:5}])
-  ' --arg dir "$dir" --arg act "node \"$dir/activate.js\"" --arg trk "node \"$dir/mode-tracker.js\"" \
+  ' --arg dir "$KISS_MATCH" --arg act "$(kiss_cmd activate)" --arg trk "$(kiss_cmd mode-tracker)" \
     || return 0
   log "hook $f (kiss: sessionStart/beforeSubmitPrompt)"
 }
 
 wire_grok_hooks() {
-  local f="$GROK_HOME/hooks/cda-kiss.json" dir="$KISS_HOOKS_DIR"
+  local f="$GROK_HOME/hooks/cda-kiss.json"
   command -v jq >/dev/null 2>&1 || { log "skip kiss hooks (grok): jq not found"; return 0; }
+  resolve_kiss_hook || return 0
   if [ "$DRY" = 1 ]; then log "DRY  wire kiss hooks → $f"; return 0; fi
   mkdir -p "$(dirname "$f")"; [ -f "$f" ] || printf '{"hooks":{}}\n' > "$f"
   # No matcher: Grok's SessionStart source is "new" or "load", never Claude's names.
@@ -206,14 +248,15 @@ wire_grok_hooks() {
     | .hooks.SubagentStart    = (strip("SubagentStart")    + [{hooks:[{type:"command", command:$sub, timeout:5}]}])
     | .hooks.UserPromptSubmit = (strip("UserPromptSubmit") + [{hooks:[{type:"command", command:$trk, timeout:5}]}])
     | .hooks.PreToolUse       = (strip("PreToolUse")       + [{hooks:[{type:"command", command:$pre, timeout:5}]}])
-  ' --arg dir "cda-kiss/hooks" --arg act "$(kiss_node "$dir/activate.js")" --arg sub "$(kiss_node "$dir/subagent.js")" --arg trk "$(kiss_node "$dir/mode-tracker.js")" --arg pre "$(kiss_node "$dir/grok-pretool.js")" \
+  ' --arg dir "$KISS_MATCH" --arg act "$(kiss_cmd activate)" --arg sub "$(kiss_cmd subagent)" --arg trk "$(kiss_cmd mode-tracker)" --arg pre "$(kiss_cmd grok-pretool)" \
     || return 0
   log "hook $f (kiss: SessionStart/SubagentStart/UserPromptSubmit/PreToolUse)"
 }
 
 wire_antigravity_hooks() {
-  local f="$GEMINI_HOME/config/hooks.json" dir="$KISS_HOOKS_DIR"
+  local f="$GEMINI_HOME/config/hooks.json"
   command -v jq >/dev/null 2>&1 || { log "skip kiss hooks (antigravity): jq not found"; return 0; }
+  resolve_kiss_hook || return 0
   if [ "$DRY" = 1 ]; then log "DRY  wire kiss hooks → $f"; return 0; fi
   mkdir -p "$(dirname "$f")"; [ -f "$f" ] || printf '{}\n' > "$f"
   _kiss_jq_inplace "$f" '
@@ -223,7 +266,7 @@ wire_antigravity_hooks() {
         SessionStart: [{type:"command", command:$act, timeout:5}],
         PreInvocation: [{type:"command", command:$trk, timeout:5}]
       }
-  ' --arg dir "$dir" --arg act "node \"$dir/activate.js\"" --arg trk "node \"$dir/mode-tracker.js\"" \
+  ' --arg dir "$KISS_MATCH" --arg act "$(kiss_cmd activate)" --arg trk "$(kiss_cmd mode-tracker)" \
     || return 0
   log "hook $f (kiss named hook: SessionStart/PreInvocation injectSteps)"
 }
@@ -301,11 +344,11 @@ cdamux_nav_bind() { # wire|unwire
   ensure_nav_bind_source "$TMUX_CONF" "$NAV_BIND_FRAG"
 }
 
-unwire_hooks() { # strip one hook dir's entries (default: kiss) from a tool's hook file, drop now-empty events
-  local f="$1" dir="${2:-$KISS_HOOKS_DIR}"
+unwire_hooks() { # strip the kiss entries from a tool's hook file, drop now-empty events
+  local f="$1" dir="$KISS_MATCH"
   command -v jq >/dev/null 2>&1 || return 0
   [ -f "$f" ] || return 0
-  if [ "$DRY" = 1 ]; then log "DRY  unwire $(basename "$(dirname "$dir")") hooks ← $f"; return 0; fi
+  if [ "$DRY" = 1 ]; then log "DRY  unwire kiss hooks ← $f"; return 0; fi
   if jq -e 'has("hooks")' "$f" >/dev/null 2>&1; then
     _kiss_jq_inplace "$f" '
       .hooks //= {}
@@ -319,7 +362,7 @@ unwire_hooks() { # strip one hook dir's entries (default: kiss) from a tool's ho
       to_entries | map(select(.value | tojson | contains($dir) | not)) | from_entries
     ' --arg dir "$dir" || return 0
   fi
-  log "unhook $f ($(basename "$(dirname "$dir")") removed)"
+  log "unhook $f (kiss removed)"
 }
 
 is_enabled() {
@@ -396,8 +439,8 @@ main() {
   if [ "$HOOKS" = 1 ]; then
     if is_enabled claude; then
       log "# kiss hooks → claude"
-      if [ "$UNINSTALL" = 1 ]; then unwire_hooks "$CLAUDE_HOME/settings.json" "cda-kiss/hooks"
-      elif ! claude_hooks_from_store "cda-kiss/hooks"; then wire_claude_hooks; fi
+      if [ "$UNINSTALL" = 1 ]; then unwire_hooks "$CLAUDE_HOME/settings.json"
+      elif ! claude_hooks_from_store "$KISS_MATCH"; then wire_claude_hooks; fi
     fi
     if is_enabled cursor; then
       log "# kiss hooks → cursor"
@@ -407,7 +450,7 @@ main() {
       log "# kiss plugin → opencode"
       local mjs="$REPO_DIR/skills/quality/cda-kiss/opencode/kiss.mjs"
       if [ "$UNINSTALL" = 1 ]; then unlink_one "$mjs" "$XDG/opencode/plugin/kiss.mjs"
-      else link_one "$mjs" "$XDG/opencode/plugin/kiss.mjs"; fi
+      elif resolve_kiss_hook; then link_one "$mjs" "$XDG/opencode/plugin/kiss.mjs"; fi
     fi
     if is_enabled antigravity; then
       log "# kiss hooks → antigravity"
@@ -416,7 +459,7 @@ main() {
     fi
     if is_enabled grok; then
       log "# kiss hooks → grok"
-      if [ "$UNINSTALL" = 1 ]; then unwire_hooks "$GROK_HOME/hooks/cda-kiss.json" "cda-kiss/hooks"
+      if [ "$UNINSTALL" = 1 ]; then unwire_hooks "$GROK_HOME/hooks/cda-kiss.json"
       else wire_grok_hooks; fi
     fi
   fi

@@ -17,7 +17,7 @@ must follow this sequence:
    breakdown, GO. A single child issue is fine. Do not start coding from chat,
    except a trivial fix (typo, one file and about 20 lines, no product decision):
    branch → commit → PR. Lane routing source:
-   `skills/quality/cda-kiss/hooks/lib.js` (`ROUTING` / `ORCH_ROUTING`).
+   `cdamux/crates/cda-hook/src/kiss.rs` (`ROUTING` / `ORCH_ROUTING`).
 3. For non-trivial scope, before coding a Kanban issue, `prd/PRD-<n>-*.md` and
    `plans/PLAN-<n>-*.md` exist (create the missing ones). A fast-lane Ready
    issue may use its triage agent brief instead (`cda-dev`, `cda-triage`).

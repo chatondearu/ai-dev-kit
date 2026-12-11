@@ -4,14 +4,26 @@ set -euo pipefail
 cd "$(dirname "$0")/../../../.."   # repo root
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-export HOME="$tmp/home" CLAUDE_CONFIG_DIR="$tmp/claude" CURSOR_HOME="$tmp/cursor" XDG_CONFIG_HOME="$tmp/xdg"
+export HOME="$tmp/home" CLAUDE_CONFIG_DIR="$tmp/claude" CURSOR_HOME="$tmp/cursor" XDG_CONFIG_HOME="$tmp/xdg" \
+  XDG_STATE_HOME="$tmp/state"
 # Isolate from host companion root (direnv often sets CDA_AITOOLS_HOME).
 unset CDA_AITOOLS_HOME
 export CDA_AITOOLS_HOME="$tmp/xdg/cda-aitools"
 mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR" "$CURSOR_HOME"
-S="$CLAUDE_CONFIG_DIR/settings.json" C="$CURSOR_HOME/hooks.json" K="$PWD/skills/quality/cda-kiss/hooks"
+# K: in every kiss hook command (`"<cda-hook>" kiss <hook> "<kit>/…/SKILL.md"`).
+S="$CLAUDE_CONFIG_DIR/settings.json" C="$CURSOR_HOME/hooks.json" K="$PWD/skills/quality/cda-kiss/SKILL.md"
+KB="$XDG_STATE_HOME/cda/bin/cda-hook"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
+# The binary: CDA_HOOK (verify.sh builds it), else a workspace build.
+if [ -z "${CDA_HOOK:-}" ]; then
+  (cd cdamux && cargo build -q -p cda-hook) || fail "cannot build cda-hook"
+  CDA_HOOK="$(cd cdamux && cd "${CARGO_TARGET_DIR:-target}" && pwd -P)/debug/cda-hook"
+fi
+export CDA_HOOK
+# A `node` that leaves a mark: neither install.sh nor the hooks may run it.
+mkdir -p "$tmp/nodeshim"; printf '#!/bin/sh\ntouch "%s/node-ran"\nexit 1\n' "$tmp" > "$tmp/nodeshim/node"
+chmod +x "$tmp/nodeshim/node"; export PATH="$tmp/nodeshim:$PATH"
 SH=bash; [ -x /bin/bash ] && SH=/bin/bash  # stock bash (3.2 on macOS) must work
 inst() { "$SH" ./install.sh --claude --cursor --no-opencode "$@" >"$tmp/out" 2>&1 || { cat "$tmp/out" >&2; fail "install.sh $*"; }; }
 count() { jq --arg k "$K" "[$2 | select(contains(\$k))] | length" "$1"; }
@@ -30,7 +42,18 @@ jq -e '[.hooks.sessionStart[].command] | index("echo mine")' "$C" >/dev/null || 
 jq -e '.hooks.Stop[0].hooks[0].prompt == "keep"' "$S" >/dev/null || fail "prompt-type hook lost"
 [ "$(count "$S" "$claude_cmds")" = 3 ] || fail "claude kiss hooks not exactly once"
 [ "$(count "$C" "$cursor_cmds")" = 2 ] || fail "cursor kiss hooks not exactly once"
-jq -e --arg k "$K" '.statusLine.command | contains($k)' "$S" >/dev/null || fail "kiss statusLine not set"
+jq -e '.statusLine.command | contains("cda-kiss/hooks/kiss-statusline.sh")' "$S" >/dev/null || fail "kiss statusLine not set"
+[ "$(readlink "$KB")" = "$CDA_HOOK" ] || fail "kit cda-hook link not at CDA_HOOK"
+jq -e --arg b "\"$KB\" kiss activate \"$K\"" '[.hooks.SessionStart[].hooks[].command] | index($b)' "$S" >/dev/null \
+  || fail "claude kiss SessionStart is not the kit cda-hook"
+jq -e --arg b "\"$KB\" kiss mode-tracker \"$K\"" '[.hooks.beforeSubmitPrompt[].command] | index($b)' "$C" >/dev/null \
+  || fail "cursor kiss beforeSubmitPrompt is not the kit cda-hook"
+# A wired hook runs with no node at all on PATH.
+act="$(jq -r --arg k "$K" '[.hooks.SessionStart[].hooks[].command | select(contains($k))][0]' "$S")"
+# (role / run vars from a calling orchestrator would silence it)
+out="$(echo '{"source":"startup"}' | env -u CDA_ROLE -u ORCH_RUN_ID -u CDA_ROUTING -u CLAUDE_PROJECT_DIR \
+  -u GROK_HOOK_EVENT -u CURSOR_VERSION KISS_MAP=0 PATH=/nonexistent "$BASH" -c "$act")"
+case "$out" in *"KISS MODE ACTIVE"*) ;; *) fail "wired kiss hook does not run without PATH: $act → $out";; esac
 [ "$(readlink "$CLAUDE_CONFIG_DIR/CLAUDE.md")" = "$PWD/claude/CLAUDE.md" ] || fail "CLAUDE.md not linked into CLAUDE_CONFIG_DIR"
 [ ! -e "$HOME/.claude/CLAUDE.md" ] || fail "CLAUDE.md linked into \$HOME/.claude"
 
@@ -135,24 +158,24 @@ jq -e '.kiss == null and .cdamux == null and .reminder.PreInvocation[0].command 
   || fail "antigravity uninstall wrong"
 
 # Grok: matcher groups under ~/.grok/hooks. Claude's copy (Grok also loads it)
-# matches new|load and uses the same with-node command.
+# matches new|load and uses the very same command, so the two dedupe.
 printf '{}\n' > "$S"
 "$SH" ./install.sh --grok --claude --no-cursor --no-opencode --no-agents --no-antigravity >"$tmp/out" 2>&1 \
   || { cat "$tmp/out" >&2; fail "install.sh --grok"; }
 GK="$HOME/.grok/hooks/cda-kiss.json"
 [ -f "$GK" ] || fail "grok kiss hook file missing"
-jq -e --arg k "$K" '.hooks.SessionStart[0].hooks[0].command | contains($k) and contains("with-node.sh")' "$GK" >/dev/null \
+jq -e --arg b "\"$KB\" kiss activate \"$K\"" '.hooks.SessionStart[0].hooks[0].command == $b' "$GK" >/dev/null \
   || fail "grok kiss SessionStart missing"
 jq -e '.hooks.SessionStart[0].matcher == null' "$GK" >/dev/null \
   || fail "grok SessionStart must not use Claude's matcher"
 jq -e --arg k "$K" '.hooks.UserPromptSubmit[0].hooks[0].command | contains($k)' "$GK" >/dev/null \
   || fail "grok kiss UserPromptSubmit missing"
-jq -e '.hooks.PreToolUse[0].hooks[0].command | contains("grok-pretool.js") and contains("with-node.sh")' "$GK" >/dev/null \
+jq -e --arg b "\"$KB\" kiss grok-pretool \"$K\"" '.hooks.PreToolUse[0].hooks[0].command == $b' "$GK" >/dev/null \
   || fail "grok kiss PreToolUse missing"
 jq -e '.hooks.SessionStart[-1].matcher == "startup|resume|clear|compact|new|load"' "$S" >/dev/null \
   || fail "claude SessionStart matcher missing new|load"
-jq -e --arg k "$K" '.hooks.SessionStart[-1].hooks[0].command | contains("with-node.sh") and contains($k)' "$S" >/dev/null \
-  || fail "claude kiss command is not with-node"
+[ "$(jq -r '.hooks.SessionStart[-1].hooks[0].command' "$S")" = "$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$GK")" ] \
+  || fail "claude and grok kiss SessionStart commands differ (no dedupe)"
 "$SH" ./install.sh --grok --no-cursor --no-claude --no-opencode --no-agents --no-antigravity --cdamux-hooks >"$tmp/out" 2>&1 \
   || { cat "$tmp/out" >&2; fail "install.sh --grok --cdamux-hooks"; }
 GC="$HOME/.grok/hooks/cdamux.json"
@@ -163,5 +186,57 @@ jq -e '.hooks.SessionStart and .hooks.PreToolUse and .hooks.PermissionRequest ==
 jq -e '.hooks.SessionStart == null and .hooks.UserPromptSubmit == null' "$GK" >/dev/null \
   || fail "grok kiss hooks left after uninstall"
 [ ! -e "$GC" ] || fail "grok cdamux hooks left after uninstall"
+
+# Where cda-hook comes from (PLAN-536 Q2a): PATH, else a cargo build into the kit state dir,
+# else one warning and no kiss hook. A sandbox PATH holds only the tools install.sh needs.
+BOX="$tmp/box"; mkdir -p "$BOX"
+for t in bash dirname basename readlink mkdir rm mv ln date find sort sed awk mktemp cat chmod tr grep cmp; do
+  p="$(command -v "$t")" || fail "no $t"; ln -s "$p" "$BOX/$t"
+done
+ln -s "$(command -v jq)" "$BOX/jq"; BASH_BIN="$(command -v bash)"
+q() { # q <name> <extra PATH dir>: fresh config, install every kiss target, no CDA_HOOK
+  local d="$tmp/q-$1"
+  mkdir -p "$d/home" "$d/claude" "$d/cursor" "$d/xdg/opencode" "$d/home/.grok" "$d/home/.gemini"
+  env -u CDA_HOOK HOME="$d/home" CLAUDE_CONFIG_DIR="$d/claude" CURSOR_HOME="$d/cursor" XDG_CONFIG_HOME="$d/xdg" \
+    XDG_STATE_HOME="$d/state" CDA_AITOOLS_HOME="$d/aitools" PATH="$2:$tmp/nodeshim:$BOX" \
+    "$BASH_BIN" ./install.sh --claude --cursor --opencode --antigravity --grok >"$d/out" 2>&1 \
+    || { cat "$d/out" >&2; fail "install.sh ($1)"; }
+}
+kiss_n() { jq --arg k "$K" '[.. | .command? // empty | strings | select(contains($k))] | length' "$1"; }
+# PATH: an older cda-hook (no `kiss`) is skipped, the next good one is linked.
+mkdir -p "$tmp/old" "$tmp/onpath"
+printf '#!/bin/sh\nexit 2\n' > "$tmp/old/cda-hook"; chmod +x "$tmp/old/cda-hook"
+ln -s "$CDA_HOOK" "$tmp/onpath/cda-hook"
+q path "$tmp/old"
+grep -q "skip $tmp/old/cda-hook" "$tmp/q-path/out" || fail "older cda-hook not skipped"
+q path "$tmp/onpath"
+[ "$(readlink "$tmp/q-path/state/cda/bin/cda-hook")" = "$tmp/onpath/cda-hook" ] || fail "PATH cda-hook not linked"
+[ "$(kiss_n "$tmp/q-path/claude/settings.json")" = 3 ] || fail "PATH: claude kiss hooks not wired"
+[ -L "$tmp/q-path/xdg/opencode/plugin/kiss.mjs" ] || fail "PATH: opencode plugin not linked"
+# build: no cda-hook on PATH; a stand-in cargo "builds" it where install.sh asks.
+mkdir -p "$tmp/cargo"
+cat > "$tmp/cargo/cargo" <<EOF
+#!$BASH_BIN
+while [ \$# -gt 0 ]; do [ "\$1" = --target-dir ] && t="\$2"; shift; done
+mkdir -p "\$t/release" && ln -sf "$CDA_HOOK" "\$t/release/cda-hook"
+EOF
+chmod +x "$tmp/cargo/cargo"
+q build "$tmp/cargo"
+[ "$(readlink "$tmp/q-build/state/cda/bin/cda-hook")" = "$tmp/q-build/state/cda/target/release/cda-hook" ] \
+  || fail "built cda-hook not linked"
+for f in claude/settings.json cursor/hooks.json home/.grok/hooks/cda-kiss.json home/.gemini/config/hooks.json; do
+  [ "$(kiss_n "$tmp/q-build/$f")" -gt 0 ] || fail "build: $f not wired"
+done
+# none: exit 0, exactly one warning, nothing wired.
+q none "$tmp/old"
+[ "$(grep -c '^warn:' "$tmp/q-none/out")" = 1 ] || { cat "$tmp/q-none/out" >&2; fail "none: not exactly one warning"; }
+for f in claude/settings.json cursor/hooks.json home/.grok/hooks/cda-kiss.json home/.gemini/config/hooks.json; do
+  [ ! -f "$tmp/q-none/$f" ] || [ "$(kiss_n "$tmp/q-none/$f")" = 0 ] || fail "none: $f has kiss hooks"
+done
+[ ! -e "$tmp/q-none/xdg/opencode/plugin/kiss.mjs" ] || fail "none: opencode plugin linked"
+
+# No config written by any run names node or the old wrapper; nothing ran node.
+! grep -rl -e '"node' -e 'node "' -e 'with-node' "$tmp" --include='*.json' >/dev/null || fail "a config still names node"
+[ ! -e "$tmp/node-ran" ] || fail "node ran"
 
 echo "ok: install.sh hook wiring"

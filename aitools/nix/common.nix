@@ -108,7 +108,7 @@
   kissHooks = {
     enable = lib.mkEnableOption ''
       kiss hooks (SessionStart / SubagentStart / UserPromptSubmit) and the [KISS] status line
-      in Claude Code settings, run from the Nix store (pinned node included). The same
+      in Claude Code settings, run from the Nix store (`cda-hook kiss`, no node). The same
       activation oneshot as cdamux.hooks runs `kiss-hooks wire` at every rebuild/login and
       replaces any older kiss entry, e.g. from `install.sh`; a foreign status line is kept.
       Uses cdamux.hooks.claudeConfigDir. Needs `user`'';

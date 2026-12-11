@@ -70,7 +70,8 @@ Legacy option names `ccmux.*` / `ccmuxd.*` are renamed automatically (see `mkRen
 | `cdamux.hooks.claudeConfigDir` | `CLAUDE_CONFIG_DIR` for activation (units do not inherit the shell); null = `~/.claude`. Also used by `kissHooks` |
 | `kissHooks.enable` | default `false`; the same oneshot then runs `kiss-hooks wire`: kiss `SessionStart` / `SubagentStart` / `UserPromptSubmit` hooks and the `[KISS]` status line in Claude Code settings (a foreign status line is kept). Needs `user` |
 
-Claude Code commands are literal Nix store paths with the packaged `node`; any older
+Claude Code commands are literal Nix store paths (cdamux: the packaged `cda-hook`, no
+node; kiss: the packaged `node`); any older
 `/cdamux/hooks/` or `cda-kiss/hooks` entry (e.g. from `install.sh`) is replaced. The
 other tools keep the stable `~/.local/share/cdamux/hooks` link (no churn per rebuild).
 One unit writes both sets, cdamux first; kiss only when the Claude config dir exists.

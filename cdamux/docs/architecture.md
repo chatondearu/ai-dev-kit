@@ -719,5 +719,5 @@ Operator curl examples: [tailnet-api.md](tailnet-api.md).
 | Topic | Options | Default proposal |
 | ----- | ------- | ------------------ |
 | tmux socket | User default vs `-L cdamux` | User default v0 (see existing `c-*` sessions) |
-| Status source | Reported vs heuristics | **`$CDAMUX_HOME/agents/<id>.json`** wins; transitional **`@cdamux_state`** next; else pane heuristics. Pane `needs_input` still overrides reported `idle`/`working` (Cursor). Quiet reported `working` past `daemon.working_warn_seconds` → `working ⚠` (display only). Live host + shell/`mise` pane → `error` + parent inbox (not ignored). Rust `may_overwrite` stickiness deferred to slice 2/3 (hooks use `ledger.js`) |
+| Status source | Reported vs heuristics | **`$CDAMUX_HOME/agents/<id>.json`** wins; transitional **`@cdamux_state`** next; else pane heuristics. Pane `needs_input` still overrides reported `idle`/`working` (Cursor). Quiet reported `working` past `daemon.working_warn_seconds` → `working ⚠` (display only). Live host + shell/`mise` pane → `error` + parent inbox (not ignored). Rust `may_overwrite` stickiness deferred to slice 2/3 (hooks use `cda-hook` `ledger.rs`) |
 | TUI stack | ratatui vs skim in `--pick` | skim-style minimal v0, ratatui dashboard v0.1 |

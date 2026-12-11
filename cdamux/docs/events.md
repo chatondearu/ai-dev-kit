@@ -97,7 +97,7 @@ Example:
 
 ## Client coverage for `reply`
 
-The status hook (`hooks/status.js`) calls `cdamux events reply <agent-id>` with the
+The status hook (`cda-hook status`) calls `cdamux events reply <agent-id>` with the
 hook payload on stdin at turn end, only for agents whose role is `orchestrator`.
 cdamux reads `transcript_path` (last 512 KiB), finds the last user line holding text,
 and keeps the assistant text after it. The transcript can lag the `Stop` hook: when
@@ -136,8 +136,8 @@ decisions; for humans and `jq`, not for clients.
 | `answer` | `answered` / `relay_failed` (`id, ask, worker`) | `cdamux msg answer` |
 | `msg` | `woken` / `scheduled` / `turn-end` / `inbox` (`id, kind, from`; `agent` = recipient); `refused` (`kind, from, why`): nothing appended — the line repeats the sender's newest unread one (same kind, text and ref), or the sender already holds `[orchestrator].sender_max_unread` unread lines (default 20) in that inbox — never for an `ask` / `error` or a line to the sender's own inbox (ADR-023 guard 6a); `msg send` prints `refused` and exits 2 | `cdamux msg send` |
 | `reply` | `reply` / `tool_only` / `duplicate` / `unwritten` (`turn_id`) | `cdamux events reply` (turn end) |
-| `hook` | `stop_handover` (`ids`), `stop_block_cap` / `handover_ack_failed` / `handover_held` (`unread`, `turn_kind?`; held = only `done` / `report` lines not due yet, wake policy, or no `ask` / `error` after an orchestrator's `human` / `say` turn, ADR-023), `prompt_handover` (`event, ids`), `digest` (`event`, `turn_kind?`), `followup_digest`, `reply_retried_without_transcript`, `reply_failed` (`exit, timeout?`), `drain_failed` (`timeout`) | `hooks/status.js` / `ledger.js` |
-| `hook` | `tool` (`tool, sig`): one per tool call of a worker (Claude and Codex `PreToolUse`, Cursor `postToolUse`, opencode `tool.execute.before`; none yet for Antigravity, see `client-parity.md`); `sig` is 12 hex of a SHA-1 of the tool name and input, never the input. The stuck detector reads these (ADR-023 guard 6b) | `hooks/ledger.js` `logToolCall` (from `status.js`, `opencode-subagent.js`) |
+| `hook` | `stop_handover` (`ids`), `stop_block_cap` / `handover_ack_failed` / `handover_held` (`unread`, `turn_kind?`; held = only `done` / `report` lines not due yet, wake policy, or no `ask` / `error` after an orchestrator's `human` / `say` turn, ADR-023), `prompt_handover` (`event, ids`), `digest` (`event`, `turn_kind?`), `followup_digest`, `reply_retried_without_transcript`, `reply_failed` (`exit, timeout?`), `drain_failed` (`timeout`) | `cda-hook` `status.rs` / `ledger.rs` |
+| `hook` | `tool` (`tool, sig`): one per tool call of a worker (Claude and Codex `PreToolUse`, Cursor `postToolUse`, opencode `tool.execute.before`; none yet for Antigravity, see `client-parity.md`); `sig` is 12 hex of a SHA-1 of the tool name and input, never the input. The stuck detector reads these (ADR-023 guard 6b) | `cda-hook` `ledger.rs` `log_tool_call` (from `status`, `subagent opencode`) |
 
 ```bash
 jq -c 'select(.agent=="a-xxxxx")' "$CDAMUX_HOME/logs/hooks.log" | tail

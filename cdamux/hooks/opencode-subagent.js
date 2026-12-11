@@ -27,7 +27,11 @@ export const CdamuxSubagent = async () => {
   };
   return {
     event: async ({ event } = {}) => {
-      if (event && EVENTS.has(event.type)) call({ event });
+      if (!event || !EVENTS.has(event.type)) return;
+      // Keep the main id even if the call below times out (session id + status can be slow).
+      const info = event.type === 'session.created' && event.properties && event.properties.info;
+      if (info && info.id && !info.parentID) state = { ...state, main: info.id };
+      call({ event });
     },
     'tool.execute.before': async (input, output) => {
       if (process.env.CDAMUX_AGENT_ID) call({ tool: input && input.tool, args: output && output.args });

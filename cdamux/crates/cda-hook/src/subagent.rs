@@ -71,7 +71,7 @@ fn cursor(input: Option<&Value>) {
     if let Some(input) = input {
         cursor_line(input, &name);
     }
-    println!("{}", if name == "subagentStop" { "{}" } else { r#"{"permission":"allow"}"# });
+    ledger::print_line(if name == "subagentStop" { "{}" } else { r#"{"permission":"allow"}"# });
 }
 
 fn cursor_line(input: &Value, name: &str) {
@@ -205,7 +205,7 @@ pub fn run(args: &[String]) -> u8 {
         Some("cursor") => cursor(input.as_ref()),
         Some("opencode") => {
             let state = opencode(input.as_ref().unwrap_or(&Value::Null));
-            println!("{state}");
+            ledger::print_line(&state.to_string());
         }
         _ => eprintln!("usage: cda-hook subagent <claude|cursor|opencode>"),
     }

@@ -41,7 +41,7 @@ pub fn run() -> u8 {
     }
     // Claude adds SessionStart stdout to the context: print nothing there. Cursor expects JSON.
     if name == "sessionStart" {
-        println!("{{}}");
+        ledger::print_line("{}");
     }
     0
 }

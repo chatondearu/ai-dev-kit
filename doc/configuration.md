@@ -43,8 +43,8 @@ worktree, and refuse with one line naming what to add
 
 | Check | When | Passes when |
 | ----- | ---- | ----------- |
-| mise | repo and worktree have `mise.toml`, `mise` on PATH | `mise trust --show` reports a trusted config and no untrusted one |
-| direnv | repo and worktree have `.envrc`, `direnv` on PATH | `direnv status` reports the found `.envrc` as allowed |
+| mise | repo and worktree have `mise.toml`, `mise` on PATH | in both, `mise trust --show` reports a trusted config and no untrusted one |
+| direnv | repo and worktree have `.envrc`, `direnv` on PATH | in both, `direnv status` reports the found `.envrc` as allowed |
 | Claude folder | Claude agents | the worktree, or its source repo, has `hasTrustDialogAccepted: true` |
 
 The check never grants mise or direnv trust. Claude folder trust is **copied** from
@@ -90,8 +90,11 @@ trusted_config_paths = ["/path/to/projects", "~/.local/state/cdamux/worktrees"]
 ```toml
 # ~/.config/direnv/direnv.toml
 [whitelist]
-prefix = ["/path/to/projects", "~/.local/state/cdamux/worktrees"]
+prefix = ["/path/to/projects/", "~/.local/state/cdamux/worktrees/"]
 ```
+
+Keep the trailing `/`: direnv matches a prefix as a string, so `/path/to/projects`
+would also allow `/path/to/projects-other`.
 
 ## Environment variables
 

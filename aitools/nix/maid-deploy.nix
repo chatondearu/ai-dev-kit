@@ -75,10 +75,11 @@ in {
         [settings]
         trusted_config_paths = ${builtins.toJSON trustRoots}
       '';
+      # direnv matches a prefix as a string: without the `/`, /x/dev also allows /x/dev-other.
       "direnv/direnv.toml".text = ''
         # Managed by cda.aitools.trust (ai-dev-kit)
         [whitelist]
-        prefix = ${builtins.toJSON trustRoots}
+        prefix = ${builtins.toJSON (map (r: lib.removeSuffix "/" r + "/") trustRoots)}
       '';
     };
 }

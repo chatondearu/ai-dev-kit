@@ -1859,7 +1859,9 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
             worktree_roots: trust_roots,
             path: std::env::var_os("PATH"),
         };
-        if let Err(why) = crate::trust::check(repo, &spawn_path, &env) {
+        // `--here` may start in a subdirectory: trust belongs to the checkout.
+        let checkout = if req.here { repo } else { spawn_path.as_path() };
+        if let Err(why) = crate::trust::check(repo, checkout, &env) {
             if let Some((repo, dest, branch, _)) = &new_worktree {
                 crate::worktree::remove_new_worktree(repo, dest, branch);
             }

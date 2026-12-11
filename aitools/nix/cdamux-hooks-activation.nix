@@ -1,14 +1,18 @@
-# Shared cdamux hooks activation oneshot for darwin + NixOS services.
+# Shared agent hooks activation oneshot for darwin + NixOS services: cdamux hooks
+# (cdamuxPkg) then kiss hooks (kissHooksPkg), in order, so the two writers of the Claude
+# settings never race. Pass null to skip one. Both write literal store paths.
 {
   pkgs,
   lib,
   cdamuxPkg,
+  kissHooksPkg ? null,
   a,
 }:
 pkgs.writeShellScript "cda-cdamux-hooks-activate" ''
   set -euo pipefail
   ${lib.optionalString (a.cdamux.hooks.claudeConfigDir != null) "export CLAUDE_CONFIG_DIR=${lib.escapeShellArg a.cdamux.hooks.claudeConfigDir}"}
   ${lib.optionalString ((a.cdamux.home or null) != null) "export CDAMUX_HOME=${lib.escapeShellArg a.cdamux.home}"}
-  ${cdamuxPkg}/bin/cdamux-hooks wire
-  echo "cdamux hooks wired; running agents keep the old ones until: cdamux restart --all"
+  ${lib.optionalString (cdamuxPkg != null) "${cdamuxPkg}/bin/cdamux-hooks wire"}
+  ${lib.optionalString (kissHooksPkg != null) "${kissHooksPkg}/bin/kiss-hooks wire"}
+  echo "agent hooks wired; running agents keep the old ones until: cdamux restart --all"
 ''

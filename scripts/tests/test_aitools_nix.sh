@@ -156,21 +156,28 @@ nix eval --impure --expr "
       };
       config._module.args.pkgs = pkgs;
     };
-    evalPlatform = { isDarwin, hooks }:
+    evalPlatform = { isDarwin, hooks, kiss ? false }:
       let
         mod = if isDarwin then flake.darwinModules.cdaAitools else flake.nixosModules.cdaAitools;
         cfg = (lib.evalModules {
           modules = [ stub mod {
-            cda.aitools = { enable = true; user = \"tester\"; installMethod = \"none\"; }
+            cda.aitools = { enable = true; user = \"tester\"; installMethod = \"none\"; kissHooks.enable = kiss; }
               // lib.optionalAttrs hooks { cdamux.hooks = { enable = true; claudeConfigDir = \"/cfg/claude\"; }; };
           } ];
         }).config;
         units = if isDarwin then cfg.launchd.user.agents else cfg.systemd.user.services;
+        unit = units.cda-cdamux-hooks;
+        # NixOS ExecStart is the script derivation (stub keeps it): read .text, no build.
+        text = unit.serviceConfig.ExecStart.text;
+        linuxOn = !isDarwin && (hooks || kiss);
       in
         assert builtins.filter (a: !(a.assertion)) cfg.assertions == [];
-        assert (units ? cda-cdamux-hooks) == hooks;
+        assert (units ? cda-cdamux-hooks) == (hooks || kiss);
         # nix-darwin types ProgramArguments as listOf str (the stub does not).
-        assert !hooks || !isDarwin || builtins.all builtins.isString units.cda-cdamux-hooks.serviceConfig.ProgramArguments;
+        assert !(hooks || kiss) || !isDarwin || builtins.all builtins.isString unit.serviceConfig.ProgramArguments;
+        # One unit, both writers in order: cdamux, then kiss.
+        assert !linuxOn || lib.hasInfix \"cdamux-hooks wire\" text == hooks;
+        assert !linuxOn || lib.hasInfix \"kiss-hooks wire\" text == kiss;
         \"ok\";
     # Units do not inherit the login shell: activation must carry CLAUDE_CONFIG_DIR.
     script = import $ROOT/aitools/nix/cdamux-hooks-activation.nix {
@@ -185,8 +192,33 @@ nix eval --impure --expr "
     assert evalPlatform { isDarwin = false; hooks = true; } == \"ok\";
     assert evalPlatform { isDarwin = true; hooks = false; } == \"ok\";
     assert evalPlatform { isDarwin = true; hooks = true; } == \"ok\";
+    assert evalPlatform { isDarwin = false; hooks = false; kiss = true; } == \"ok\";
+    assert evalPlatform { isDarwin = false; hooks = true; kiss = true; } == \"ok\";
+    assert evalPlatform { isDarwin = true; hooks = false; kiss = true; } == \"ok\";
+    assert evalPlatform { isDarwin = true; hooks = true; kiss = true; } == \"ok\";
     \"ok\"
 "
+
+echo "== kissHooks activation script: build, run on a temp config, proof prints nothing =="
+# The plan's proof (PLAN-kit-single-source) on checkout-path settings. Never the live config.
+KH="$(mktemp -d "${TMPDIR:-/tmp}/cda-test-kiss-hooks.XXXXXX")"
+printf '{"statusLine":{"type":"command","command":"bash /kit/skills/quality/cda-kiss/hooks/kiss-statusline.sh"},"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"node /kit/skills/quality/cda-kiss/hooks/activate.js"}]}]}}\n' >"$KH/settings.json"
+KH_SCRIPT="$(nix build --no-link --print-out-paths --impure --expr "
+  let
+    flake = builtins.getFlake \"git+file://$ROOT\";
+    pkgs = import flake.inputs.nixpkgs { system = builtins.currentSystem; };
+  in import $ROOT/aitools/nix/cdamux-hooks-activation.nix {
+    inherit pkgs;
+    lib = pkgs.lib;
+    cdamuxPkg = null;
+    kissHooksPkg = flake.packages.\${builtins.currentSystem}.kiss-hooks;
+    a.cdamux.hooks.claudeConfigDir = \"$KH\";
+  }
+")"
+HOME="$KH" bash "$KH_SCRIPT" >/dev/null
+test -z "$(jq -r '(.. | .command? // empty)' "$KH/settings.json" | grep -v /nix/store/)"
+test "$(jq '[.. | .command? // empty | strings | select(contains("cda-kiss/hooks"))] | length' "$KH/settings.json")" = 4
+rm -rf "$KH"
 
 echo "== cdamux navBind schema + maid template =="
 nix eval --impure --expr "

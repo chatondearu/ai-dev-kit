@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# kiss-hooks — wire the kiss hooks + status line into Claude Code settings. One merge
+# logic for `install.sh` (kit checkout) and the Nix `cda.aitools.kissHooks` activation.
+#
+# Usage: kiss-hooks wire        (settings: ${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json)
+#
+# Packaged (a `node` sits next to this script, see aitools/nix/kiss-hooks-package.nix):
+# commands are literal store paths, node included. Checkout:
+# `sh <kit>/hooks/with-node.sh "<this dir>/x.js"` (Grok also loads Claude settings and
+# its hook PATH often has no node).
+#
+# Before wiring, every entry whose command contains cda-kiss/hooks is stripped, whatever
+# its root (old checkout or older store path). Foreign entries are kept. The status line
+# is set when absent or when it is a kiss one; a foreign status line is kept.
+# Needs jq; fail-open (a bad JSON file is warned about and left unchanged).
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MATCH="cda-kiss/hooks"
+CLAUDE_HOME="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+
+log() { printf '%s\n' "$*"; }
+
+jq_inplace() { # $1=file  $2=jq-program  (rest: jq args)
+  local file="$1" prog="$2"; shift 2
+  local tmp="$file.kiss.tmp"
+  if jq "$@" "$prog" "$file" > "$tmp" 2>/dev/null; then mv "$tmp" "$file"
+  else rm -f "$tmp"; log "warn: $file is not valid JSON — left unchanged, hooks not (un)wired"; return 1; fi
+}
+
+if [ -e "$HERE/node" ]; then
+  cmd() { printf '"%s/node" "%s/%s"' "$HERE" "$HERE" "$1"; }
+  SL="\"$HERE/kiss-statusline.sh\""
+else
+  WRAP="$(cd "$HERE/../../../.." && pwd)/hooks/with-node.sh"
+  cmd() { printf 'sh "%s" "%s/%s"' "$WRAP" "$HERE" "$1"; }
+  SL="bash \"$HERE/kiss-statusline.sh\""
+fi
+
+wire_claude() {
+  local f="$CLAUDE_HOME/settings.json"
+  mkdir -p "$CLAUDE_HOME"; [ -f "$f" ] || printf '{}\n' > "$f"
+  jq_inplace "$f" '
+    def strip(ev): (.hooks[ev] // []) | map(select(any(.hooks[]?; (.command? // "") | contains($m)) | not));
+    .hooks //= {}
+    | .hooks.SessionStart     = (strip("SessionStart")     + [{matcher:"startup|resume|clear|compact|new|load", hooks:[{type:"command", command:$act, timeout:5}]}])
+    | .hooks.SubagentStart    = (strip("SubagentStart")    + [{hooks:[{type:"command", command:$sub, timeout:5}]}])
+    | .hooks.UserPromptSubmit = (strip("UserPromptSubmit") + [{hooks:[{type:"command", command:$trk, timeout:5}]}])
+  ' --arg m "$MATCH" --arg act "$(cmd activate.js)" --arg sub "$(cmd subagent.js)" --arg trk "$(cmd mode-tracker.js)" \
+    || return 0
+  log "hook $f (kiss: SessionStart/SubagentStart/UserPromptSubmit)"
+  if jq -e --arg m "$MATCH" '.statusLine == null or ((.statusLine.command? // "") | contains($m))' "$f" >/dev/null 2>&1; then
+    jq_inplace "$f" '.statusLine = {type:"command", command:$sl}' --arg sl "$SL" || return 0
+    log "statusline $f (kiss badge set)"
+  else
+    log "note: existing statusLine kept — add [KISS] badge by hand if you want it"
+  fi
+}
+
+case "${1:-}" in wire) ;; *) log "usage: kiss-hooks wire"; exit 2;; esac
+command -v jq >/dev/null 2>&1 || { log "skip kiss hooks (claude): jq not found"; exit 0; }
+wire_claude

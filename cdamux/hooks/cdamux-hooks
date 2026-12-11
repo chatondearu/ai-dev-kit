@@ -15,13 +15,13 @@
 #   ${GEMINI_HOME:-~/.gemini}/config/hooks.json (named hook objects, not Cursor's
 #   flat .hooks.sessionStart). CLI does not load antigravity-cli/settings.json.
 #
-# Packaged (a `node` sits next to this script, see cdamux/nix/package.nix): wire
-# points ${XDG_DATA_HOME:-~/.local/share}/cdamux/hooks at this dir and writes only
-# that stable path (+ its `node`) into the settings, so a rebuild does not churn
-# them. Checkout: `sh <kit>/hooks/with-node.sh "<this dir>/x.js"` (Grok's PATH has no node).
+# Packaged (a `node` sits next to this script, see cdamux/nix/package.nix): commands
+# are literal store paths, node included; the Nix activation rewires them at every
+# rebuild. Checkout: `sh <kit>/hooks/with-node.sh "<this dir>/x.js"` (Grok's PATH has no node).
 #
 # Before wiring, every entry whose command contains /cdamux/hooks/ is stripped (old
-# checkout or stable path: one source at a time). kiss and foreign entries are kept.
+# checkout, store path or the former ~/.local/share/cdamux/hooks link: one source at a
+# time). kiss and foreign entries are kept.
 # Needs jq; fail-open (a bad JSON file is warned about and left unchanged).
 set -euo pipefail
 
@@ -34,7 +34,6 @@ CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 GEMINI_HOME="${GEMINI_HOME:-$HOME/.gemini}"
 GROK_HOME="${GROK_HOME:-$HOME/.grok}"
 GROK_HOOKS="$GROK_HOME/hooks/cdamux.json"
-STABLE="${XDG_DATA_HOME:-$HOME/.local/share}/cdamux/hooks"
 OC_PLUGIN="$XDG/opencode/plugins/cdamux-subagent.js"
 AGY_HOOKS="$GEMINI_HOME/config/hooks.json"
 
@@ -60,10 +59,10 @@ link() { # $1=src  $2=target: replace a symlink, back up anything else
   log "link $target -> $src"
 }
 
-# Paths written into the settings: the stable link when packaged, else this dir.
-KIT_ROOT="$(cd "$HERE/../.." && pwd)"
-NODE_WRAP="$KIT_ROOT/hooks/with-node.sh"
-if [ -e "$HERE/node" ]; then DIR="$STABLE"; NODE="\"$DIR/node\""; else DIR="$HERE"; NODE="sh \"$NODE_WRAP\""; fi
+# Paths written into the settings: this dir, with its `node` when packaged.
+DIR="$HERE"
+if [ -e "$HERE/node" ]; then NODE="\"$DIR/node\""
+else NODE="sh \"$(cd "$HERE/../.." && pwd)/hooks/with-node.sh\""; fi
 cmd() { printf '%s "%s/%s"' "$NODE" "$DIR" "$1"; }
 
 wire_claude() {
@@ -209,7 +208,6 @@ case "$ACTION" in wire|unwire) ;; *) log "usage: cdamux-hooks wire|unwire [claud
 command -v jq >/dev/null 2>&1 || { log "skip cdamux hooks: jq not found"; exit 0; }
 
 if [ "$ACTION" = wire ]; then
-  [ "$DIR" = "$HERE" ] || link "$HERE" "$STABLE"
   if target_on claude; then wire_claude; fi
   if target_on cursor; then wire_cursor; fi
   if target_on opencode; then link "$DIR/opencode-subagent.js" "$OC_PLUGIN"; fi

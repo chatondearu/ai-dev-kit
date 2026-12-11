@@ -34,6 +34,8 @@
 # ~/.gemini/config/hooks.json (SessionStart + PreInvocation injectSteps).
 # Grok Build: ~/.grok/hooks/cda-kiss.json (matcher groups). Commands go through
 # hooks/with-node.sh. Cursor's flat hooks.json entries are not run by Grok.
+# When the Claude settings already run kit hooks from the Nix store (cda.aitools
+# kissHooks / cdamux.hooks), Claude hooks are skipped with a warning unless --force.
 # --cdamux-hooks (opt-in) also wires the cdamux adapters (sub-agent ledger +
 # session id capture + agent status, cdamux/docs/subagents.md) into each enabled
 # tool: Claude, Cursor, opencode, Codex, Antigravity, Grok. --uninstall removes them.
@@ -159,28 +161,19 @@ _kiss_jq_inplace() { # $1=file  $2=jq-program  (rest: --arg pairs already in pro
   else rm -f "$tmp"; log "warn: $file is not valid JSON — left unchanged, hooks not (un)wired"; return 1; fi
 }
 
+# Claude kiss hooks + status line: shared with the Nix kissHooks activation.
 wire_claude_hooks() {
-  local f="$CLAUDE_HOME/settings.json" dir="$KISS_HOOKS_DIR"
-  command -v jq >/dev/null 2>&1 || { log "skip kiss hooks (claude): jq not found"; return 0; }
-  if [ "$DRY" = 1 ]; then log "DRY  wire kiss hooks → $f"; return 0; fi
-  mkdir -p "$CLAUDE_HOME"; [ -f "$f" ] || printf '{}\n' > "$f"
-  _kiss_jq_inplace "$f" '
-    def strip(ev): (.hooks[ev] // []) | map(select(any(.hooks[]?; (.command? // "") | contains($dir)) | not));
-    .hooks //= {}
-    | .hooks.SessionStart     = (strip("SessionStart")     + [{matcher:"startup|resume|clear|compact|new|load", hooks:[{type:"command", command:$act, timeout:5}]}])
-    | .hooks.SubagentStart    = (strip("SubagentStart")    + [{hooks:[{type:"command", command:$sub, timeout:5}]}])
-    | .hooks.UserPromptSubmit = (strip("UserPromptSubmit") + [{hooks:[{type:"command", command:$trk, timeout:5}]}])
-  ' --arg dir "cda-kiss/hooks" --arg act "$(kiss_node "$dir/activate.js")" --arg sub "$(kiss_node "$dir/subagent.js")" --arg trk "$(kiss_node "$dir/mode-tracker.js")" \
-    || return 0
-  log "hook $f (kiss: SessionStart/SubagentStart/UserPromptSubmit)"
-  # statusLine badge — set ONLY when the user has none (never clobber theirs).
-  local sl="bash \"$dir/kiss-statusline.sh\""
-  if jq -e '.statusLine == null' "$f" >/dev/null 2>&1; then
-    _kiss_jq_inplace "$f" '.statusLine = {type:"command", command:$sl}' --arg sl "$sl" || return 0
-    log "statusline $f (kiss badge set)"
-  elif ! jq -e --arg d "$dir" '(.statusLine.command? // "") | contains($d)' "$f" >/dev/null 2>&1; then
-    log "note: existing statusLine kept — add [KISS] badge by hand if you want it"
-  fi
+  if [ "$DRY" = 1 ]; then log "DRY  wire kiss hooks → $CLAUDE_HOME/settings.json"; return 0; fi
+  CLAUDE_CONFIG_DIR="$CLAUDE_HOME" bash "$KISS_HOOKS_DIR/kiss-hooks" wire
+}
+
+# True when the Claude kit hooks run from the Nix store (cda.aitools kissHooks /
+# cdamux.hooks): rewiring them from this checkout would undo the module.
+claude_hooks_from_store() {
+  command -v jq >/dev/null 2>&1 || return 1
+  jq -e '[.. | .command? // empty | strings
+    | select(contains("/nix/store/") and (contains("cda-kiss/hooks") or contains("/cdamux/hooks/")))]
+    | length > 0' "$CLAUDE_HOME/settings.json" >/dev/null 2>&1
 }
 
 wire_cursor_hooks() {
@@ -397,9 +390,16 @@ main() {
     fi
   fi
 
+  # Claude hooks owned by the Nix module: leave them, unless --force.
+  local claude_nix=0
+  if [ "$HOOKS" = 1 ] && [ "$UNINSTALL" = 0 ] && [ "$FORCE" = 0 ] && is_enabled claude && claude_hooks_from_store; then
+    claude_nix=1
+    log "warn: Claude hooks in $CLAUDE_HOME/settings.json come from the Nix store (cda.aitools) — skipped; --force rewires them to this checkout"
+  fi
+
   # kiss code-attitude hooks → enabled tools (SessionStart inject + mode toggle)
   if [ "$HOOKS" = 1 ]; then
-    if is_enabled claude; then
+    if is_enabled claude && [ "$claude_nix" = 0 ]; then
       log "# kiss hooks → claude"
       if [ "$UNINSTALL" = 1 ]; then unwire_hooks "$CLAUDE_HOME/settings.json" "cda-kiss/hooks"; else wire_claude_hooks; fi
     fi
@@ -433,6 +433,7 @@ main() {
       if [ "$tool" = codex ]; then [ -d "${CODEX_HOME:-$HOME/.codex}" ] || continue
       elif [ "$tool" = grok ]; then [ -d "${GROK_HOME:-$HOME/.grok}" ] || continue
       else is_enabled "$tool" || continue; fi
+      if [ "$tool" = claude ] && [ "$claude_nix" = 1 ]; then continue; fi
       if [ "$UNINSTALL" = 1 ]; then cdamux_hooks unwire "$tool"
       elif [ "$CDAMUX_HOOKS" = 1 ]; then log "# cdamux hooks → $tool"; cdamux_hooks wire "$tool"; fi
     done

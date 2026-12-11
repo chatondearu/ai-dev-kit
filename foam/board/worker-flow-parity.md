@@ -1,6 +1,6 @@
 ---
 title: "fix(orch): workers finish the writer flow (gh, foam-board, rm, body-file, read fallback)"
-status: ready
+status: in-progress
 priority: P0
 updated: 2026-12-11
 blocked_by: [534, worker-wip-handoff]

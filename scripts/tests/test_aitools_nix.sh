@@ -323,6 +323,9 @@ nix eval --impure --expr "
     \"ok\"
 "
 
+echo "== browserQA module on/off (eval only; 'nix flake check' builds it) =="
+nix eval --raw "git+file://$ROOT#checks.x86_64-linux.browser-qa.drvPath" >/dev/null
+
 echo "== graphify package parses =="
 nix-instantiate --parse "$ROOT/aitools/nix/graphify-package.nix" >/dev/null
 nix-instantiate --parse "$ROOT/aitools/nix/graphify-activation.nix" >/dev/null

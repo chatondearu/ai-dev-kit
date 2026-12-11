@@ -84,6 +84,48 @@ Run `./scripts/assemble-claude-md.sh` before Nix eval if you changed `rules/`.
 The Nix path links skills only: the always-on `cda-kiss` hooks (Claude
 `settings.json` / Cursor `hooks.json`) need one `./install.sh` run.
 
+### Playwright browsers on NixOS (opt-in)
+
+The browsers Playwright downloads need system libraries NixOS does not expose.
+This standalone module provides them through `nix-ld` (it does not need
+`nixosModules.default`):
+
+```nix
+imports = [ inputs.ai-dev-kit.nixosModules.browserQA ];
+aiDevKit.browserQA.enable = true;
+# aiDevKit.browserQA.browsers = [ "chromium" ]; # default: chromium, firefox, webkit
+```
+
+Your own `programs.nix-ld.libraries` still merge. The module also sets
+`PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-<arch>` (otherwise Playwright
+downloads Ubuntu 20.04 builds) and `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1`
+(its check runs `ldd`, which does not see `nix-ld` libraries). With `webkit`,
+the first switch compiles libvpx 1.14. Log out and back in after the switch.
+
+Then, in a project (Node from Mise):
+
+```bash
+# --force replaces builds downloaded before the platform override
+pnpm exec playwright install --force chromium firefox webkit
+pnpm exec playwright test
+```
+
+```ts
+// playwright.config.ts
+import { defineConfig, devices } from '@playwright/test'
+
+export default defineConfig({
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
+    { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+  ],
+})
+```
+
+Playwright cannot drive a stock Firefox or Zen: it needs its own patched build.
+Zen stays the browser for human review (skill `cda-browser`).
+
 ## Included skills
 
 Full index: [`skills/README.md`](skills/README.md).

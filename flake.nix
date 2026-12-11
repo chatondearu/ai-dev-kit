@@ -78,6 +78,13 @@
         };
       };
 
+      # Standalone: hosts that only import cdaAitools can opt in without nix-maid.
+      nixosModules.browserQA = ./nix/browser-qa.nix;
+      checks.x86_64-linux.browser-qa = import ./nix/browser-qa-check.nix {
+        inherit nixpkgs;
+        system = "x86_64-linux";
+      };
+
       nixosModules.cdaAitools = import ./aitools/nix/nixos.nix;
       darwinModules.cdaAitools = import ./aitools/nix/darwin.nix;
 

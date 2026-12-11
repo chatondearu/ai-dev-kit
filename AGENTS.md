@@ -100,7 +100,7 @@ see `cdamux/AGENTS.md` and `cdamux/docs/research.md`. Nix package: `nix build .#
 projects: `cdamux orch new --global`, dispatch with `cdamux worker spawn --repo <path|project>`,
 nest a project orchestrator with `orch new --child --path …`; live workers capped by
 `[orchestrator].max_workers` (ADR-015). Token workflow (2026-12-07): `worker spawn --tier
-small|medium|large` (ADR-010), `worker reap` for finished workers (ADR-011), a new
+small|medium|large|xxl` (ADR-010, ADR-024), `worker reap` for finished workers (ADR-011), a new
 conversation for the same orchestrator with `cdamux restart <session> --fresh` — never
 kill + `orch new --global` (ADR-009); `done` wakes are coalesced and `report` never wakes
 alone (ADR-018).

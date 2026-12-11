@@ -101,7 +101,7 @@ Verify oracle (order): project commands from `AGENTS.md` (host/Mise first;
 `nix develop` last resort per **nix-develop-shell**) → systematic review
 (critical/important fixed or BLOCKED) → remote CI green.
 Graph motion budget: one same-tier quality retry, then **BLOCKED** for the parent
-(ADR-024). `ORCH_MAX_ITER` (default 10) bounds the loop. It does not raise the model.
+(ADR-024). `ORCH_MAX_ITER` (default 10) is only a ceiling: the loop stops after one quality retry anyway. It does not raise the model.
 `ORCH_GRAPH=0` disables graph file; `ORCH_GRAPH_VERIFY=1` enables foam-grounded verifier agent.
 
 ### Optional design loop (`CDA_DESIGN_LOOP`)

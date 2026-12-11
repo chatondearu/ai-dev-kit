@@ -936,7 +936,7 @@ orch_graph_plan_run_task() {
   local plan_file="$1" path="$2" issue="$3" i="$4" parallel="${5:-0}"
   local tid body paths prompt_file rc_task base baseline bad tier task_rc=0
   tid="$(jq -r ".tasks[$i].id" "$plan_file")"
-  # Optional start tier of the task; the loop may still escalate from it (ORCH_TIER_MAX).
+  # Optional tier of the task; the loop never raises it (ADR-024).
   tier="$(jq -r ".tasks[$i].tier // empty" "$plan_file")"
   body="$(jq -r ".tasks[$i].prompt" "$plan_file")"
   paths="$(jq -r ".tasks[$i].paths | join(\", \")" "$plan_file")"

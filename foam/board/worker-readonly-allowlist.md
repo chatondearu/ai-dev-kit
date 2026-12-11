@@ -10,7 +10,8 @@ blocked_by: [534, worker-flow-parity]
 
 A default worker reads the repo and GitHub state with no denial, edits a PR body by
 number, and its prompts tell `gh pr create` to pass `--head <own>`, without letting any
-new command write or run another program.
+new command write or run another program. One opt-in exception writes: `docker cp` from a
+container into the worktree (decision "docker b" below).
 
 Plan: [[../../plans/PLAN-worker-readonly-allowlist|PLAN]] · PRD: [[../../prd/PRD-worker-readonly-allowlist|PRD]]
 
@@ -80,6 +81,36 @@ only reads.
 
 Every other `gh api` form stays a PRD non-goal.
 
+## Decision (maintainer, 2026-12-11): "docker b"
+
+- `docker ps`, `docker logs`, `docker inspect`: **not** in the global allowlist. The
+  intended route is the existing per-project opt-in, with no new code:
+
+  ```toml
+  [worker.projects."~/dev/my-app"]
+  allow = ["docker ps", "docker logs", "docker inspect", "docker cp"]
+  ```
+
+  Each is one plain line, so a quoted or braced `--format` stays refused.
+- `docker cp`: per-project opt-in too, **container → worktree only**
+  (`docker cp <container>:<path> <dest in the worker's worktree>`). A prefix cannot
+  enforce a direction, so `cda-hook` gets a guard rule.
+- Still refused: host or worktree → container, a destination outside the worktree (symlinks
+  resolved), `docker exec|run|rm|compose …`.
+- Planner decisions, details in the plan: no `docker cp` flag at all (`-a` / `--archive`
+  included); the destination must not exist yet and is never under `.git` or `.claude`;
+  every other `docker` subcommand is refused even if `docker` alone is opted in.
+
+**Risk:** access to the Docker socket is root-equivalent, and `docker inspect` prints a
+container's environment, secrets included. Opting in is the user's call, per project. An
+ADR-019 amendment records it at implementation.
+
+**`orch.sh` check (read-only, 2026-12-11):** `orch.sh` workers (ready-pickup, pr-fix) do
+**not** honour `[worker.projects]`. `orch_agent_settings`
+(`skills/core/cda-dev/scripts/lib/agents.sh`) renders the template and never reads the user
+config; `doc/configuration.md` and `cdamux/docs/client-parity.md` say the same. Added to
+this card's scope.
+
 ## Acceptance
 
 - [ ] Every command classified "allow" in the PRD runs; every "keep refused" case is
@@ -96,4 +127,14 @@ Every other `gh api` form stays a PRD non-goal.
 - [ ] The three denied `git grep` lines above run
 - [ ] `gh api repos/<this repo>/compare/<base>...<head>` runs; with any flag, on another
       endpoint or on another repo it is refused, and `Bash(gh api *)` is in no template
-- [ ] ADR-019 amendment and docs updated; `bash scripts/verify.sh` green
+- [ ] No `docker` rule is in either template; `docker ps|logs|inspect` run in a project
+      that opts them in
+- [ ] With `docker cp` opted in, `docker cp <container>:<path> <new path in the worktree>`
+      runs
+- [ ] Refused, one test each, even with `docker` opted in: copy to a container, destination
+      outside the worktree or through a symlink, existing destination, any flag,
+      `docker exec|run|rm|compose`
+- [ ] `orch.sh` worker and pr-fix Claude workers get the project's `allow` prefixes, as
+      `cdamux worker spawn` workers do
+- [ ] ADR-019 amendment (Docker socket and `inspect` risks included) and docs updated;
+      `bash scripts/verify.sh` green

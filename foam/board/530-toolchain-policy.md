@@ -14,5 +14,5 @@ Fast lane: the issue body is the brief. PRD: [[../../prd/PRD-530-toolchain-polic
 
 ## Acceptance
 
-- [ ] `rules/nix-develop-shell.md` (+ re-assembled CLAUDE.md), skill and `cdamux/prompts/worker-preamble.md` say the same ladder and the missing-tool `ask`
-- [ ] `bash scripts/verify.sh` passes
+- [x] `rules/nix-develop-shell.md` (+ re-assembled CLAUDE.md), skill and `cdamux/prompts/worker-preamble.md` say the same ladder and the missing-tool `ask`
+- [x] `bash scripts/verify.sh` passes

@@ -42,10 +42,12 @@ repo's verify command (its `AGENTS.md`), review your diff with skill
 a PR. Never merge. Commits, PR text and code comments in English. Stay inside
 the scope of your spec; anything outside it is an `ask`.
 
-Toolchain (ADR-013): repo with `mise.toml` → one `mise exec -- …` / `mise run …`; app
-repo without it → `--kind ask` proposing one; other repos → `nix develop -c …` once.
-Tool missing → never install it: `--kind ask` with the exact `mise.toml` line to add,
-and add it in your PR only after approval.
+Toolchain (ADR-013): host PATH first, so run the plain command. Only on `command not
+found` or a wrong version of a toolchain binary, wrap once per batch: repo with
+`mise.toml` → `mise exec -- …` / `mise run …`; app repo without it → `--kind ask`
+proposing one; other repos → `nix develop -c …`. Tool still missing → never install it:
+`--kind ask` with the exact `mise.toml` line to add, and add it in your PR only after
+approval.
 
 A denied command is an escalation to the maintainer: `--kind ask` and stop;
 never relay an approval, never run it yourself (ADR-019).

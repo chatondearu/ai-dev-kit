@@ -79,6 +79,11 @@ fn worker_runs_on_the_flag_then_inherited_then_default_account() {
     let (work, perso) = (tmp.path().join("acct-work"), tmp.path().join("acct-perso dir"));
     std::fs::create_dir(&work).unwrap();
     std::fs::create_dir(&perso).unwrap();
+    common::trust_claude(&work, &repo);
+    common::trust_claude(&perso, &repo);
+    // An account whose config does not trust the repo.
+    let untrusted = tmp.path().join("acct-untrusted");
+    std::fs::create_dir(&untrusted).unwrap();
     // A permissive settings.json is refused: it would reopen the worker allowlist.
     let widened = tmp.path().join("acct-widened");
     std::fs::create_dir(&widened).unwrap();
@@ -108,7 +113,7 @@ fn worker_runs_on_the_flag_then_inherited_then_default_account() {
     let agents = AgentsConfig {
         claude: Some(AgentEntry {
             command: "claude".into(),
-            accounts: [("work", &work), ("perso", &perso), ("widened", &widened)]
+            accounts: [("work", &work), ("perso", &perso), ("widened", &widened), ("untrusted", &untrusted)]
                 .into_iter()
                 .map(|(l, d)| (l.to_string(), d.display().to_string()))
                 .collect(),
@@ -165,7 +170,12 @@ fn worker_runs_on_the_flag_then_inherited_then_default_account() {
     // Refused before anything is spawned: no worktree, no tmux session, no new worker.
     orch(None);
     let before = list_workers("a-orch1").unwrap().len();
-    for (name, label, why) in [("w-bad", "nope", "unknown account"), ("w-wide", "widened", "ADR-019")] {
+    for (name, label, why) in [
+        ("w-bad", "nope", "unknown account"),
+        ("w-wide", "widened", "ADR-019"),
+        // Refused by the trust preflight (#531), after the worktree was added: removed again.
+        ("w-untrusted", "untrusted", "not a trusted Claude folder"),
+    ] {
         match spawn(name, Some(label)) {
             Err(WorkerError::Other(msg)) => assert!(msg.contains(why), "{label}: {msg}"),
             other => panic!("{label}: expected a refusal, got {other:?}"),

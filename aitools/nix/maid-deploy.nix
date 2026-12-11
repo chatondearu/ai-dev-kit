@@ -7,6 +7,8 @@
   tmuxClipboard,
   tmuxPersist,
   navBind ? {enable = false;},
+  # Directories mise and direnv trust (cda.aitools.trust); empty: neither file is written.
+  trustRoots ? [],
 }:
 let
   configToml =
@@ -61,6 +63,22 @@ in {
     ${tmuxHomeExtra}
   '';
 
-  file.xdg_config."cda-aitools/tmux.conf".source = tmuxConfSource;
-  file.xdg_config."cdamux/config.toml".source = configToml;
+  file.xdg_config =
+    {
+      "cda-aitools/tmux.conf".source = tmuxConfSource;
+      "cdamux/config.toml".source = configToml;
+    }
+    // lib.optionalAttrs (trustRoots != []) {
+      # A JSON array of strings is a valid TOML array.
+      "mise/conf.d/cda-trusted.toml".text = ''
+        # Managed by cda.aitools.trust (ai-dev-kit)
+        [settings]
+        trusted_config_paths = ${builtins.toJSON trustRoots}
+      '';
+      "direnv/direnv.toml".text = ''
+        # Managed by cda.aitools.trust (ai-dev-kit)
+        [whitelist]
+        prefix = ${builtins.toJSON trustRoots}
+      '';
+    };
 }

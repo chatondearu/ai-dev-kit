@@ -35,6 +35,64 @@ Verify ladder (same as `AGENTS.md`; **default: no `nix develop`**):
 you wrap or activate. On NixOS, enable **nix-ld** so Mise can use prebuilt Node
 binaries (`all_compile = false` in `mise.toml`).
 
+## Worktree trust
+
+`orch.sh` and `cdamux worker spawn` check trust before they start an agent in a
+worktree, and refuse with one line naming what to add
+([ADR-013](../foam/decisions/ADR-013-mise-alongside-nix-devshell.md) rule 6).
+
+| Check | When | Passes when |
+| ----- | ---- | ----------- |
+| mise | repo and worktree have `mise.toml`, `mise` on PATH | `mise trust --show` reports a trusted config and no untrusted one |
+| direnv | repo and worktree have `.envrc`, `direnv` on PATH | `direnv status` reports the found `.envrc` as allowed |
+| Claude folder | Claude agents | the worktree, or its source repo, has `hasTrustDialogAccepted: true` |
+
+The check never grants mise or direnv trust. Claude folder trust is **copied** from
+the source repo's entry to its new worktree in the active Claude config
+(`$CLAUDE_CONFIG_DIR/.claude.json`, else `~/.claude.json`; the account's config dir
+with `--account`). Only a git worktree of that repo under `<repo>/.orch/worktrees`,
+`[worktrees].root` or `$CDAMUX_HOME/worktrees` gets it. The entry must name the repo
+itself: trust on a parent directory is not read. `orch.sh` writes nothing itself: it
+runs `cdamux worker trust --repo <repo> <worktree>`, and refuses when no `cdamux`
+with that command is on PATH. `cdamux worker spawn --here` applies the same checks
+to the checkout itself.
+
+Trust the repo once: run `claude` in it and accept the dialog. `orch.sh --sandbox`
+runs skip these checks (the sandbox sees neither the repo's `.git` nor your home).
+
+### mise and direnv: `cda.aitools.trust`
+
+Opt-in, off by default, needs `deploy.enable`:
+
+```nix
+cda.aitools.trust = {
+  enable = true;
+  extraRoots = ["/path/to/other-projects"]; # besides cdamux.projectsRoot
+};
+```
+
+It writes the two files below, listing `cdamux.projectsRoot`, `extraRoots` and
+`$CDAMUX_HOME/worktrees` (from `cdamux.home`, else
+`~/.local/state/cdamux/worktrees`). **Everything under those paths is trusted**, so
+list only directories whose repos you own. Both files are managed whole: move any
+existing content into your Nix config first. If your system sets `DIRENV_CONFIG`
+(NixOS `programs.direnv` does), direnv does not read `~/.config/direnv`: set
+`programs.direnv.settings.whitelist.prefix` yourself instead.
+
+Without Nix, the same by hand:
+
+```toml
+# ~/.config/mise/conf.d/cda-trusted.toml
+[settings]
+trusted_config_paths = ["/path/to/projects", "~/.local/state/cdamux/worktrees"]
+```
+
+```toml
+# ~/.config/direnv/direnv.toml
+[whitelist]
+prefix = ["/path/to/projects", "~/.local/state/cdamux/worktrees"]
+```
+
 ## Environment variables
 
 | Variable | Default | Meaning |

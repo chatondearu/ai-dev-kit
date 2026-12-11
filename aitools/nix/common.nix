@@ -105,6 +105,25 @@
     };
   };
 
+  trust = {
+    enable = lib.mkEnableOption ''
+      mise and direnv trust for your project roots, so agents start in worktrees with no
+      trust prompt (#531): writes ~/.config/mise/conf.d/cda-trusted.toml
+      (trusted_config_paths) and ~/.config/direnv/direnv.toml (whitelist.prefix) listing
+      cdamux.projectsRoot, extraRoots and the cdamux worktrees dir. Everything under those
+      paths is trusted. Needs deploy.enable'';
+
+    extraRoots = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [];
+      description = ''
+        Other directories you own to trust, besides cdamux.projectsRoot (e.g. a
+        `[worktrees].root` outside it).
+      '';
+      example = ["/path/to/other-projects"];
+    };
+  };
+
   kissHooks = {
     enable = lib.mkEnableOption ''
       kiss hooks (SessionStart / SubagentStart / UserPromptSubmit) and the [KISS] status line

@@ -1775,6 +1775,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         .worktree_root
         .map(Path::to_path_buf)
         .or_else(|| cdamux_state_dir("worktrees"));
+    let trust_roots: Vec<PathBuf> = worktree_root.iter().cloned().collect();
     let target_repo = git_toplevel(&base_cwd);
     // A bad `[worker.projects]` entry is refused here, with its reason.
     if let (true, Some(repo)) = (client == "claude", target_repo.as_deref()) {
@@ -1848,6 +1849,23 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         let _ = crate::worktree_clean::mark_managed(&dest);
         (dest.clone(), Some((repo, dest, branch, spawn_base)))
     };
+
+    // Before any tmux work: a trust prompt would leave a dead pane (#531).
+    if let Some(repo) = target_repo.as_deref() {
+        let env = crate::trust::TrustEnv {
+            claude_config: (client == "claude")
+                .then(|| crate::trust::claude_config_file(account.as_ref().map(|a| a.dir.as_path())))
+                .flatten(),
+            worktree_roots: trust_roots,
+            path: std::env::var_os("PATH"),
+        };
+        if let Err(why) = crate::trust::check(repo, &spawn_path, &env) {
+            if let Some((repo, dest, branch, _)) = &new_worktree {
+                crate::worktree::remove_new_worktree(repo, dest, branch);
+            }
+            return Err(WorkerError::Other(why));
+        }
+    }
 
     let session_base = if req.here {
         session_name_for_path(&spawn_path)

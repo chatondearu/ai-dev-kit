@@ -305,6 +305,61 @@ nix eval --impure --expr "
     \"ok\"
 "
 
+echo "== trust: off by default; on, only projectsRoot + extraRoots + worktrees =="
+nix eval --impure --expr "
+  let
+    flake = builtins.getFlake \"git+file://$ROOT\";
+    lib = flake.inputs.nixpkgs.lib;
+    pkgs = import flake.inputs.nixpkgs { system = builtins.currentSystem; };
+    any = lib.mkOption { type = lib.types.attrsOf lib.types.unspecified; default = {}; };
+    stub = {
+      options = {
+        assertions = lib.mkOption { type = lib.types.listOf lib.types.unspecified; default = []; };
+        environment.systemPackages = lib.mkOption { type = lib.types.listOf lib.types.package; default = []; };
+        environment.variables = any;
+        environment.sessionVariables = any;
+        environment.etc = any;
+        users.users = any;
+        systemd.user.services = any;
+        systemd.tmpfiles.rules = lib.mkOption { type = lib.types.listOf lib.types.str; default = []; };
+        programs.mosh.enable = lib.mkOption { type = lib.types.bool; default = false; };
+        launchd.user.agents = any;
+      };
+      config._module.args.pkgs = pkgs;
+    };
+    files = trust: home:
+      let
+        cfg = (lib.evalModules {
+          modules = [ stub flake.nixosModules.cdaAitools {
+            cda.aitools = {
+              enable = true;
+              user = \"tester\";
+              installMethod = \"none\";
+              deploy.enable = true;
+              cdamux.projectsRoot = \"/own/dev\";
+              cdamux.home = home;
+              inherit trust;
+            };
+          } ];
+        }).config;
+      in
+        assert builtins.filter (a: !(a.assertion)) cfg.assertions == [];
+        cfg.users.users.tester.maid.file.xdg_config;
+    toml = f: name: builtins.fromTOML f.\${name}.text;
+    off = files {} null;
+    on = files { enable = true; extraRoots = [ \"/own/other\" ]; } \"/own/cdamux\";
+    default = files { enable = true; } null;
+    want = [ \"/own/dev\" \"/own/other\" \"/own/cdamux/worktrees\" ];
+  in
+    assert !(off ? \"mise/conf.d/cda-trusted.toml\");
+    assert !(off ? \"direnv/direnv.toml\");
+    assert (toml on \"mise/conf.d/cda-trusted.toml\").settings.trusted_config_paths == want;
+    assert (toml on \"direnv/direnv.toml\").whitelist.prefix == want;
+    assert (toml default \"direnv/direnv.toml\").whitelist.prefix
+      == [ \"/own/dev\" \"~/.local/state/cdamux/worktrees\" ];
+    \"ok\"
+"
+
 echo "== coolify module on/off =="
 nix eval --impure --expr "
   let

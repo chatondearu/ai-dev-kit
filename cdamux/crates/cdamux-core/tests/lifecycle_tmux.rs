@@ -91,6 +91,8 @@ fn home_propagation_cap_and_permanent_kill() {
     let home = tmp.path().join("state home");
     std::env::set_var("CDAMUX_HOME", &home);
     std::env::remove_var("TMUX");
+    std::env::set_var("CLAUDE_CONFIG_DIR", tmp.path().join("claude"));
+    common::trust_claude(&tmp.path().join("claude"), &repo);
 
     let agents = AgentsConfig {
         default: "claude".into(),

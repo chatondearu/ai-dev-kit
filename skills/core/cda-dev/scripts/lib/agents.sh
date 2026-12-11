@@ -248,6 +248,8 @@ orch_agent_run() {
       "$ORCH_SETTINGS_TEMPLATE" >&2
     return 1
   fi
+  # Before any agent starts: a trust prompt would leave a dead pane (#531).
+  orch_trust_preflight "${ORCH_REPO:-}" "$wt" "$ORCH_AGENT_CLI" || return 1
   aid=""
   if [ -n "${ORCH_WORKER_ID:-}" ] && declare -F orch_cdamux_worker_agent_id >/dev/null; then
     aid="$(orch_cdamux_worker_agent_id "$ORCH_WORKER_ID")"
@@ -257,6 +259,62 @@ orch_agent_run() {
     return
   fi
   _orch_agent_exec_as "$wt" "$prompt_file" "$aid"
+}
+
+# Trust preflight (ADR-013 rule 6, #531), same rules as cdamux `trust::check`: before agent
+# CLI $3 starts in worktree $2 of repo $1, mise and direnv must already trust it; claude
+# folder trust is copied from the repo by `cdamux worker trust`. Writes nothing itself.
+# $2 not a linked git worktree: nothing to check. A refusal is one line on stderr.
+orch_trust_preflight() {
+  local src="$1" wt="$2" cli="$3" gd common prefixes cfg out=""
+  gd="$(git -C "$wt" rev-parse --path-format=absolute --git-dir 2>/dev/null)" || return 0
+  common="$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 0
+  [ "$gd" != "$common" ] || return 0
+  src="$(cd "${src:-${common%/.git}}" && pwd -P)" && wt="$(cd "$wt" && pwd -P)" || return 1
+  [ "$wt" != "$src" ] || return 0
+  prefixes="\"$src\""
+  case "$wt" in "$src"/*) ;; *) prefixes="$prefixes, \"${wt%/*}\"" ;; esac
+  if [ -f "$src/mise.toml" ] && [ -f "$wt/mise.toml" ] && command -v mise >/dev/null 2>&1; then
+    # Fail closed: some config reported trusted and none untrusted.
+    if ! out="$(cd "$wt" && mise trust --show 2>/dev/null)" ||
+      ! grep -q ': trusted[[:space:]]*$' <<<"$out" || grep -q ': untrusted[[:space:]]*$' <<<"$out"; then
+      printf 'trust: %s/mise.toml is not trusted by mise: add %s to trusted_config_paths under [settings] in ~/.config/mise/conf.d/cda-trusted.toml (or enable cda.aitools.trust)\n' \
+        "$wt" "$prefixes" >&2
+      return 1
+    fi
+  fi
+  if [ -f "$src/.envrc" ] && [ -f "$wt/.envrc" ] && command -v direnv >/dev/null 2>&1; then
+    if ! out="$(cd "$wt" && direnv status 2>/dev/null)" ||
+      ! grep -qE '^[[:space:]]*Found RC allowed (0|true)[[:space:]]*$' <<<"$out"; then
+      printf 'trust: %s/.envrc is not allowed by direnv: add %s to prefix under [whitelist] in ~/.config/direnv/direnv.toml (or enable cda.aitools.trust)\n' \
+        "$wt" "$prefixes" >&2
+      return 1
+    fi
+  fi
+  [ "$cli" = claude ] || return 0
+  cfg="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
+  _orch_claude_trusted "$cfg" "$wt" && return 0
+  if ! _orch_claude_trusted "$cfg" "$src"; then
+    printf 'trust: %s is not a trusted Claude folder: set projects."%s".hasTrustDialogAccepted = true in %s (or run claude there once and accept)\n' \
+      "$src" "$src" "$cfg" >&2
+    return 1
+  fi
+  # Only cdamux writes the Claude config.
+  out=""
+  if command -v cdamux >/dev/null 2>&1; then
+    out="$(cdamux worker trust --repo "$src" "$wt" 2>&1)" && return 0
+  fi
+  case "$out" in
+    trust:*) printf '%s\n' "$out" >&2 ;;
+    *) printf 'trust: %s is not a trusted Claude folder and no cdamux can copy the trust of %s: set projects."%s".hasTrustDialogAccepted = true in %s\n' \
+      "$wt" "$src" "$wt" "$cfg" >&2 ;;
+  esac
+  return 1
+}
+
+# True when Claude config $1 marks folder $2 as trusted.
+_orch_claude_trusted() {
+  [ -f "$1" ] && jq -e --arg p "$2" '.projects[$p].hasTrustDialogAccepted == true' "$1" >/dev/null 2>&1
 }
 
 # Exported like _ORCH_KIT_TIERS: agents run in `bash -c` / sandboxed / tmux-replayed shells.

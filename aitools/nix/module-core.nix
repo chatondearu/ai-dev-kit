@@ -90,6 +90,13 @@ in {
         {
           assertion =
             !config.cda.aitools.enable
+            || !config.cda.aitools.trust.enable
+            || config.cda.aitools.deploy.enable;
+          message = "cda.aitools.trust.enable requires deploy.enable.";
+        }
+        {
+          assertion =
+            !config.cda.aitools.enable
             || !config.cda.aitools.tmux.persist.enable
             || config.cda.aitools.deploy.enable;
           message = "cda.aitools.tmux.persist requires deploy.enable.";
@@ -187,6 +194,18 @@ in {
           tmuxClipboard = config.cda.aitools.tmux.clipboard;
           tmuxPersist = config.cda.aitools.tmux.persist;
           navBind = config.cda.aitools.cdamux.navBind;
+          # Worktrees under a project root (`.orch/worktrees`) are covered by its prefix.
+          trustRoots = lib.optionals a.trust.enable (
+            [a.cdamux.projectsRoot]
+            ++ a.trust.extraRoots
+            ++ [
+              (
+                if a.cdamux.home != null
+                then "${a.cdamux.home}/worktrees"
+                else "~/.local/state/cdamux/worktrees"
+              )
+            ]
+          );
         };
     })
   ];

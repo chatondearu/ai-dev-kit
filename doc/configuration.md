@@ -381,8 +381,9 @@ is enabled; that path is separate from KISS hooks.
 On a Nix host the module owns the Claude kit hooks: `cda.aitools.cdamux.hooks.enable`
 and `cda.aitools.kissHooks.enable` write literal store paths (pinned `node` included)
 into `settings.json`, replacing checkout entries and the kiss status line; foreign
-hooks and a foreign status line are kept. `install.sh` then skips Claude hooks with a
-warning; `--force` points them back at the checkout.
+hooks and a foreign status line are kept. Other tools keep the stable
+`~/.local/share/cdamux/hooks` link. `install.sh` then skips each store-managed Claude
+set (kiss, cdamux) with a warning; `--force` points them back at the checkout.
 
 Install step (maintainer):
 

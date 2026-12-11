@@ -11,6 +11,7 @@ export HOME="$tmp/home" CLAUDE_CONFIG_DIR="$tmp/claude" CURSOR_HOME="$tmp/cursor
 mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR" "$CURSOR_HOME" "$XDG_CONFIG_HOME/opencode" "$CODEX_HOME" "$GROK_HOME"
 S="$CLAUDE_CONFIG_DIR/settings.json" C="$CURSOR_HOME/hooks.json"
 OCL="$XDG_CONFIG_HOME/opencode/plugins/cdamux-subagent.js"
+STABLE="$XDG_DATA_HOME/cdamux/hooks"
 
 # fake store dir: the package layout (hooks + script + node link)
 PKG="$tmp/store/share/cdamux/hooks"
@@ -34,23 +35,23 @@ mkdir -p "$(dirname "$OCL")"; ln -s "/old/kit/cdamux/hooks/opencode-subagent.js"
 wire wire; cp "$S" "$tmp/s1"; cp "$C" "$tmp/c1"
 wire wire
 cmp -s "$S" "$tmp/s1" && cmp -s "$C" "$tmp/c1" || fail "second wire is not a no-op"
-# the link stays for the sandbox broker's node fallback; settings never use it
-[ "$(readlink "$XDG_DATA_HOME/cdamux/hooks")" = "$PKG" ] || fail "node fallback link not pointing at the package dir"
-[ "$(n "$S" "$XDG_DATA_HOME/" "$claude_cmds")" = 0 ] || fail "settings reference the stable link"
-[ "$(readlink "$OCL")" = "$PKG/opencode-subagent.js" ] || fail "opencode plugin not relinked to the store path"
+# Claude: literal store paths (the Nix module owns them); other tools: the stable link
+[ "$(readlink "$STABLE")" = "$PKG" ] || fail "stable link not pointing at the package dir"
+[ "$(n "$S" "$STABLE/" "$claude_cmds")" = 0 ] || fail "claude settings reference the stable link"
+[ "$(readlink "$OCL")" = "$STABLE/opencode-subagent.js" ] || fail "opencode plugin not relinked to the stable path"
 
 [ "$(n "$S" /old/kit/ "$claude_cmds")" = 0 ] && [ "$(n "$C" /old/kit/ "$cursor_cmds")" = 0 ] || fail "old checkout entries kept"
 [ "$(n "$S" "$PKG/" "$claude_cmds")" = 9 ] || fail "claude: expected 9 cdamux entries on the store path (incl. SessionEnd, PreToolUse)"
 # PreToolUse runs before every tool call of every session: no node without an agent id.
 pt="$(jq -r '.hooks.PreToolUse[-1].hooks[0].command' "$S")"
 printf '{}' | env -u CDAMUX_AGENT_ID PATH=/nonexistent /bin/sh -c "$pt" || fail "PreToolUse must exit 0 without node outside cdamux"
-[ "$(n "$C" "$PKG/" "$cursor_cmds")" = 12 ] || fail "cursor: expected 12 cdamux entries on the store path"
+[ "$(n "$C" "$STABLE/" "$cursor_cmds")" = 12 ] || fail "cursor: expected 12 cdamux entries on the stable path"
 CX="$CODEX_HOME/hooks.json"
-[ "$(n "$CX" "$PKG/" "$claude_cmds")" = 6 ] || fail "codex: expected 6 cdamux entries on the store path (incl. PreToolUse)"
+[ "$(n "$CX" "$STABLE/" "$claude_cmds")" = 6 ] || fail "codex: expected 6 cdamux entries on the stable path (incl. PreToolUse)"
 cpt="$(jq -r '.hooks.PreToolUse[-1].hooks[0].command' "$CX")"
 printf '{}' | env -u CDAMUX_AGENT_ID PATH=/nonexistent /bin/sh -c "$cpt" || fail "codex PreToolUse must exit 0 without node outside cdamux"
 GX="$GROK_HOME/hooks/cdamux.json"
-[ "$(n "$GX" "$PKG/" "$claude_cmds")" = 6 ] || fail "grok: expected 6 cdamux entries in hooks/cdamux.json"
+[ "$(n "$GX" "$STABLE/" "$claude_cmds")" = 6 ] || fail "grok: expected 6 cdamux entries in hooks/cdamux.json"
 gpt="$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$GX")"
 printf '{}' | env -u CDAMUX_AGENT_ID PATH=/nonexistent /bin/sh -c "$gpt" || fail "grok PreToolUse must exit 0 without node outside cdamux"
 [ "$(n "$S" cda-kiss "$claude_cmds")" = 1 ] && [ "$(n "$C" cda-kiss "$cursor_cmds")" = 1 ] || fail "kiss entry changed"
@@ -92,7 +93,7 @@ cp "$AGY" "$tmp/agy1"
 wire wire antigravity
 cmp -s "$AGY" "$tmp/agy1" || fail "antigravity second wire is not a no-op"
 jq -e '.reminder.PreInvocation[0].command == "echo mine"' "$AGY" >/dev/null || fail "foreign named hook lost"
-[ "$(n "$AGY" "$PKG/" '[.cdamux[][].command]')" = 4 ] || fail "antigravity: expected 4 cdamux commands"
+[ "$(n "$AGY" "$STABLE/" '[.cdamux[][].command]')" = 4 ] || fail "antigravity: expected 4 cdamux commands"
 jq -e '.cdamux.SessionStart and .cdamux.PreInvocation and .cdamux.PostInvocation and .cdamux.Stop' "$AGY" >/dev/null \
   || fail "antigravity missing named events"
 wire unwire antigravity

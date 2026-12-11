@@ -32,7 +32,7 @@ if [ -e "$HERE/node" ]; then
   cmd() { printf '"%s/node" "%s/%s"' "$HERE" "$HERE" "$1"; }
   SL="\"$HERE/kiss-statusline.sh\""
 else
-  WRAP="$(cd "$HERE/../../../.." && pwd)/hooks/with-node.sh"
+  WRAP="$(cd -P "$HERE/../../../.." && pwd)/hooks/with-node.sh"  # -P: run via a linked skill dir
   cmd() { printf 'sh "%s" "%s/%s"' "$WRAP" "$HERE" "$1"; }
   SL="bash \"$HERE/kiss-statusline.sh\""
 fi

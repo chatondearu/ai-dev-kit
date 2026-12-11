@@ -387,7 +387,7 @@ pub(crate) fn spawn_branch_refusal(client: &str, pinned: Option<&str>, worktree:
 }
 
 /// Best effort, not a boundary (the worker can rewrite these files): write
-/// `$CDAMUX_HOME/settings/<host>.guard.json`, the argv `status.js` runs on each shell command
+/// `$CDAMUX_HOME/settings/<host>.guard.json`, the argv `cda-hook status` judges each shell command
 /// of the Cursor worker in tmux session `host` (`<cda-hook> push-guard` + own branch, default
 /// branch, worktree, kit root, as the Claude hook).
 fn write_cursor_guard(host: &str, worktree: &Path) -> Option<()> {
@@ -486,23 +486,6 @@ pub(crate) fn permission_settings_error() -> String {
     msg
 }
 
-/// `node` for the cdamux status hooks the sandbox broker runs (not the guards): first on
-/// `PATH`, else the one packaged with the cdamux hooks
-/// (`${XDG_DATA_HOME:-~/.local/share}/cdamux/hooks/node`), else plain `node`.
-fn node_bin() -> PathBuf {
-    let on_path = std::env::var_os("PATH")
-        .into_iter()
-        .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
-        .map(|d| d.join("node"));
-    let data = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")));
-    on_path
-        .chain(data.map(|d| d.join("cdamux/hooks/node")))
-        .find(|p| p.is_file())
-        .unwrap_or_else(|| PathBuf::from("node"))
-}
-
 /// Whether a worker on `client` runs without its guard: `flag` is the per-spawn
 /// `--unguarded` (or its record), `configured` is `[agents.<id>] unguarded`. Claude lifts
 /// its push guard only for the flag, never for a config line that would unguard every
@@ -520,7 +503,7 @@ pub(crate) fn effective_unguarded(client: &str, flag: bool, configured: bool) ->
 /// hook and uses `--permission-mode default`, so an unlisted command prompts in the pane.
 /// Any other client without a boundary runs only when `unguarded`: Cursor with the
 /// best-effort guard arguments for
-/// `status.js` ([`write_cursor_guard`]) and `--trust` so a new worktree does not prompt
+/// `cda-hook status` ([`write_cursor_guard`]) and `--trust` so a new worktree does not prompt
 /// "Trust this workspace" (`--trust` is not `--force`; ADR-019), the others as they are.
 /// `None` when the files cannot be written or the client is refused: the caller refuses
 /// to spawn (check [`worker_boundary_refusal`] first for the reason). `web` only changes
@@ -991,10 +974,6 @@ fn sandbox_base(host: &str, worktree: &Path, web: bool) -> Option<SandboxBase> {
         .into();
     let entries = record.as_ref().map(codex_git_entries).unwrap_or_default();
     let pick = |mode: &str| entries.iter().filter(|(_, m)| *m == mode).map(|(p, _)| PathBuf::from(p)).collect::<Vec<_>>();
-    let hooks_dir = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?
-        .join("cdamux/hooks");
     // `$HOME` and `$CDAMUX_HOME` are unreadable in the sandbox: name what it reads there.
     let mut extra: Vec<PathBuf> = record.iter().flat_map(|r| [r.gitdir.clone(), r.common.clone()]).collect();
     // The guard hooks run in the sandbox: the cda-hook binary must be readable there.
@@ -1020,9 +999,7 @@ fn sandbox_base(host: &str, worktree: &Path, web: bool) -> Option<SandboxBase> {
         read_only: Vec::new(),
         git_write: pick("write"),
         git_read_only: pick("read"),
-        // The broker's status hooks still run on node until #535.
-        node: node_bin(),
-        hooks_dir,
+        cda_hook,
         cdamux: PathBuf::from(&cdamux),
     };
     Some(SandboxBase { dir, home, guard_dir, guard_argv, allow_json, run })
@@ -2138,7 +2115,7 @@ mod tests {
         // Cursor without the opt-in: refused, no file written.
         let refused = with_worker_permissions("cursor-agent", "cursor", "c-r", wt.path(), false, false, None);
         let no_file = home.path().join("settings/c-r.guard.json").exists();
-        // Opt-in: --trust + the best-effort guard arguments status.js runs the push guard with.
+        // Opt-in: --trust + the best-effort guard arguments `cda-hook status` runs the push guard with.
         let opted = with_worker_permissions("cursor-agent", "cursor", "c-g", wt.path(), false, true, None);
         let guard = std::fs::read_to_string(home.path().join("settings/c-g.guard.json"));
         let resume = with_worker_permissions("cursor-agent --resume=c1", "agent", "c-x", wt.path(), false, true, None);
@@ -2183,7 +2160,7 @@ mod tests {
         );
         std::fs::write(codex_user.path().join("auth.json"), "{}").unwrap();
         std::fs::create_dir_all(user.path().join(".cargo")).unwrap();
-        let ours = r#"[ -z "$CDAMUX_AGENT_ID" ] || node "/s/cdamux/hooks/status.js""#;
+        let ours = r#"[ -z "$CDAMUX_AGENT_ID" ] || "/s/cdamux/hooks/cda-hook" status"#;
         let user_hooks = json!({"hooks": {
             "PreToolUse": [{"hooks": [{"type": "command", "command": ours}]}],
             "Stop": [{"hooks": [{"type": "command", "command": "echo foreign"}]}],
@@ -2609,8 +2586,14 @@ r user_tmp cat {user_tmp}
         assert!(spec.env.iter().any(|(k, v)| k == "OPENCODE_DISABLE_PROJECT_CONFIG" && v == "1"), "{:?}", spec.env);
         assert!(!spec.env.iter().any(|(k, _)| k == "ANTHROPIC_API_KEY"), "the key is read at run time, never in the spec");
 
-        // The guard plugin, run by node outside the sandbox (logic only); it spawns cda-hook.
-        let node = node_bin();
+        // The guard plugin, run by the host node outside the sandbox (logic only; OpenCode
+        // runs it in its own runtime); it spawns cda-hook.
+        let node = std::env::var_os("PATH")
+            .into_iter()
+            .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+            .map(|d| d.join("node"))
+            .find(|p| p.is_file())
+            .unwrap_or_default();
         if !node.is_file() || use_test_cda_hook().ends_with("cda-hook-test-stub") {
             eprintln!("skip plugin check: no node or no built cda-hook");
             return;
@@ -2677,7 +2660,7 @@ await m.default.setup({ tool: { hook: (name, f) => { hook = [name, f]; } }, even
 assert.equal(hook[0], 'execute.before');
 await assert.rejects(hook[1]({ tool: 'shell', input: { command: 'git push origin HEAD:main' }, cwd: wt }), /cdamux worker guard/);
 await hook[1]({ tool: 'shell', input: { command: 'git status' }, cwd: wt });
-assert.deepEqual(m.statusCall({ type: 'session.idle', properties: { sessionID: 's1' } }, 's1')[1], { hook_event_name: 'Stop', session_id: 's1' });
+assert.deepEqual(m.statusCall({ type: 'session.idle', properties: { sessionID: 's1' } }, 's1'), ['status', { hook_event_name: 'Stop', session_id: 's1' }]);
 assert.equal(m.statusCall({ type: 'session.idle', properties: { sessionID: 'child' } }, 's1'), null);
 assert.equal(m.statusCall({ type: 'session.created', properties: { info: { id: 'c', parentID: 's1' } } }, 's1'), null);
 console.log('plugin ok');

@@ -2,7 +2,7 @@
 //! hand-over decision (`say` pasted or queued, inbox delivery, turn-end reply, Stop
 //! hand-over), so a prompt or reply that never showed up leaves a trace. Ids, kinds and
 //! counts only, never message text. 0600, bounded, fail-open. Format: `docs/events.md`.
-//! `hooks/ledger.js` writes the same lines.
+//! `cda-hook` (`crates/cda-hook/src/ledger.rs` `hook_log`) writes the same lines.
 
 use crate::paths::{cdamux_state_dir, create_private_dir, private_file_options};
 use serde_json::{json, Value};

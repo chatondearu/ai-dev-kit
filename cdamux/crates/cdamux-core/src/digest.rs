@@ -12,14 +12,14 @@ use std::time::UNIX_EPOCH;
 /// Output cap of `cdamux digest` (ADR-023 F10).
 pub const DIGEST_MAX_BYTES: usize = 1024;
 
-/// Ask ids named on the counts line, as the hooks' `digestLine` (`DIGEST_MAX_IDS`).
+/// Ask ids named on the counts line, as the hooks' `digest_line` (`DIGEST_MAX_IDS`).
 const DIGEST_MAX_IDS: usize = 5;
 
 /// Ask text shown on a due-ask line.
 const ASK_PREVIEW_CHARS: usize = 60;
 
 /// `inbox: <n> unread — <k> ask (<ids>), <k> error, <k> done, <k> report`: the line the
-/// `UserPromptSubmit` hook injects on a human prompt (`hooks/ledger.js` `digestLine`,
+/// `UserPromptSubmit` hook injects on a human prompt (`cda-hook` `ledger.rs` `digest_line`,
 /// ADR-023 rule 2); both are tested against `hooks/digest-line.cases.json`.
 fn inbox_counts_line(unread: &[Message]) -> String {
     let of = |kind: &str| unread.iter().filter(|m| m.kind == kind).count();
@@ -318,7 +318,7 @@ mod tests {
         assert_eq!(cap_lines(&["a".into(), "b".into()], 100), "a\nb");
     }
 
-    /// The same cases `hooks/test.sh` runs through `ledger.js` `digestLine`: the counts
+    /// The same cases `cda-hook` runs through `ledger.rs` `digest_line`: the counts
     /// line here and the hook's line cannot drift apart.
     #[test]
     fn counts_line_matches_the_hook_format() {

@@ -6,7 +6,7 @@
 //! `blocked`. A quiet `working` pane past the warn threshold
 //! is shown as `working ⚠` without rewriting state.
 //!
-//! `may_overwrite` is used by JS hooks (`ledger.js`); Rust `state append`/`set`
+//! The hooks (`cda-hook` `ledger.rs` `sticky_ok`) apply the same rule; Rust `state append`/`set`
 //! stickiness is deferred to slice 2/3.
 
 use crate::session::SessionState;

@@ -40,8 +40,8 @@ pub struct SandboxRun {
     pub git_write: Vec<PathBuf>,
     /// Git files the sandbox may not write (they redirect git's config).
     pub git_read_only: Vec<PathBuf>,
-    pub node: PathBuf,
-    pub hooks_dir: PathBuf,
+    /// The `cda-hook` the broker runs the session hooks as (`cda-hook status|session-start`).
+    pub cda_hook: PathBuf,
     pub cdamux: PathBuf,
     /// Readable exceptions inside the unreadable `$HOME` / `$CDAMUX_HOME`: toolchain dirs,
     /// the worktree and its git dirs, the cda-hook and cdamux installs, the kit.
@@ -242,8 +242,7 @@ pub fn sandbox_run(host: &str, agent_id: &str, argv: &[String]) -> Result<i32, S
             agent_id: agent_id.into(),
             cdamux: run.cdamux.clone(),
             worktree: run.worktree.clone(),
-            hooks_dir: run.hooks_dir.clone(),
-            node: run.node.clone(),
+            cda_hook: run.cda_hook.clone(),
             ref_dirs: vec![run.worktree.clone(), dir.join("tmp")],
             refs_dir: dir.join("refs"),
         },
@@ -339,20 +338,20 @@ pub fn grok_config(allow: &[String], deny: &[String], web: bool) -> Option<Strin
 }
 
 /// Grok's `hooks/cdamux.json`: the guard on every shell call (`failClosed`), then the cdamux
-/// status hooks through the broker (`<cdamux> worker broker-hook <script>`).
+/// status hooks through the broker (`<cdamux> worker broker-hook <status|session-start>`).
 pub fn grok_hooks(guard_cmd: &str, cdamux: &str) -> String {
     let q = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
-    let hook = |script: &str, timeout: u32| {
-        serde_json::json!({ "hooks": [{ "type": "command", "command": format!("{} worker broker-hook {script}", q(cdamux)), "timeout": timeout }] })
+    let hook = |name: &str, timeout: u32| {
+        serde_json::json!({ "hooks": [{ "type": "command", "command": format!("{} worker broker-hook {name}", q(cdamux)), "timeout": timeout }] })
     };
     let guard = serde_json::json!({ "matcher": "Bash", "hooks": [{ "type": "command", "command": guard_cmd, "timeout": 30, "failClosed": true }] });
     serde_json::to_string_pretty(&serde_json::json!({ "hooks": {
-        "PreToolUse": [guard, hook("status.js", 5)],
-        "SessionStart": [hook("session-start.js", 5)],
-        "UserPromptSubmit": [hook("status.js", 5)],
-        "Stop": [hook("status.js", 5)],
-        "SessionEnd": [hook("status.js", 2)],
-        "Notification": [hook("status.js", 5)],
+        "PreToolUse": [guard, hook("status", 5)],
+        "SessionStart": [hook("session-start", 5)],
+        "UserPromptSubmit": [hook("status", 5)],
+        "Stop": [hook("status", 5)],
+        "SessionEnd": [hook("status", 2)],
+        "Notification": [hook("status", 5)],
     }}))
     .unwrap_or_default()
 }
@@ -533,17 +532,17 @@ pub fn agy_settings(allow: &[String], deny: &[String], web: bool) -> String {
 
 /// `~/.gemini/config/hooks.json` of the worker: a named `cdamux` hook with the guard on every
 /// tool call (`PreToolUse`, `hook_cmd`: `cda-hook agy-hook …`) and the cdamux status hooks
-/// through the broker (`<cdamux> worker broker-hook <script>`), as `cdamux-hooks wire
-/// antigravity` does for plain sessions.
+/// through the broker (`<cdamux> worker broker-hook <status|session-start>`), as
+/// `cdamux-hooks wire antigravity` does for plain sessions.
 pub fn agy_hooks(hook_cmd: &str, cdamux: &str) -> String {
     let q = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
-    let hook = |script: &str| serde_json::json!([{ "type": "command", "command": format!("{} worker broker-hook {script}", q(cdamux)), "timeout": 5 }]);
+    let hook = |name: &str| serde_json::json!([{ "type": "command", "command": format!("{} worker broker-hook {name}", q(cdamux)), "timeout": 5 }]);
     serde_json::to_string_pretty(&serde_json::json!({ "cdamux": {
         "PreToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": hook_cmd, "timeout": 30 }] }],
-        "SessionStart": hook("session-start.js"),
-        "PreInvocation": hook("status.js"),
-        "PostInvocation": hook("status.js"),
-        "Stop": hook("status.js"),
+        "SessionStart": hook("session-start"),
+        "PreInvocation": hook("status"),
+        "PostInvocation": hook("status"),
+        "Stop": hook("status"),
     }}))
     .unwrap_or_default()
 }
@@ -659,9 +658,10 @@ mod tests {
         assert!(allow.contains(&"Bash(cargo *)") && !allow.iter().any(|r| r.starts_with("WebFetch")), "{allow:?}");
         let web: toml::Table = grok_config(&[], &[], true).unwrap().parse().unwrap();
         assert_eq!(web["disable_web_search"].as_bool(), Some(false));
-        let h: serde_json::Value = serde_json::from_str(&grok_hooks("'node' 'g.mjs' || exit 2", "/opt/cdamux")).unwrap();
+        let h: serde_json::Value = serde_json::from_str(&grok_hooks("'/h/cda-hook' codex-guard || exit 2", "/opt/cdamux")).unwrap();
         assert_eq!(h["hooks"]["PreToolUse"][0]["hooks"][0]["failClosed"], true);
-        assert_eq!(h["hooks"]["Stop"][0]["hooks"][0]["command"], "'/opt/cdamux' worker broker-hook status.js");
+        assert_eq!(h["hooks"]["Stop"][0]["hooks"][0]["command"], "'/opt/cdamux' worker broker-hook status");
+        assert_eq!(h["hooks"]["SessionStart"][0]["hooks"][0]["command"], "'/opt/cdamux' worker broker-hook session-start");
     }
 
     #[test]
@@ -687,9 +687,9 @@ mod tests {
         assert_eq!(list("deny"), ["command(sudo)", "mcp(*)", "read_url(*)"]);
         let web: serde_json::Value = serde_json::from_str(&agy_settings(&[], &[], true)).unwrap();
         assert!(web["permissions"]["allow"].as_array().unwrap().contains(&"read_url(*)".into()));
-        let h: serde_json::Value = serde_json::from_str(&agy_hooks("'node' 'h.mjs' 0", "/opt/cdamux")).unwrap();
+        let h: serde_json::Value = serde_json::from_str(&agy_hooks("'/h/cda-hook' agy-hook 0", "/opt/cdamux")).unwrap();
         assert_eq!(h["cdamux"]["PreToolUse"][0]["matcher"], ".*", "every tool call");
-        assert_eq!(h["cdamux"]["Stop"][0]["command"], "'/opt/cdamux' worker broker-hook status.js");
+        assert_eq!(h["cdamux"]["Stop"][0]["command"], "'/opt/cdamux' worker broker-hook status");
         let ro = agy_read_only(Path::new("/s/home"), Path::new("/w"));
         for p in ["/s/home/.gemini/config", "/s/home/.gemini/antigravity-cli/settings.json", "/w/.agents", "/w/.gemini"] {
             assert!(ro.contains(&PathBuf::from(p)), "{p}");

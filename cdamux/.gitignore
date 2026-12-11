@@ -1,1 +1,3 @@
 /target/
+# Link `cdamux-hooks wire` writes in checkout mode (the hooks call it by this path).
+/hooks/cda-hook

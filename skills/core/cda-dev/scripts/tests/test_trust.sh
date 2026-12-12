@@ -32,6 +32,7 @@ printf '#!%s\necho "$*" >>"%s/cdamux.calls"\n[ "${FAKE_CDAMUX:-}" = ok ] || { ec
   "$BASH_BIN" "$TMP" >"$BIN/cdamux"
 chmod +x "$BIN"/*
 export PATH="$BIN:$PATH" FAKE_MISE="" FAKE_DIRENV="" FAKE_CDAMUX=""
+unset DIRENV_CONFIG
 
 preflight() {
   rc=0
@@ -64,6 +65,9 @@ assert_eq "$rc" 0 "trusted mise.toml and allowed .envrc"
 FAKE_DIRENV="Found RC allowed 1" preflight "$R" "$W" codex
 assert_eq "$rc" 1 "blocked .envrc refused"
 assert_contains "$err" "$R/.envrc is not allowed by direnv: add \"$R/\" to prefix under [whitelist]" "direnv line names file and config"
+assert_contains "$err" "in ${XDG_CONFIG_HOME:-$HOME/.config}/direnv/direnv.toml" "default direnv config path"
+DIRENV_CONFIG=/etc/direnv FAKE_DIRENV="Found RC allowed 1" preflight "$R" "$W" codex
+assert_contains "$err" "in /etc/direnv/direnv.toml" "DIRENV_CONFIG names the effective file"
 FAKE_DENY="Found RC allowed 1" FAKE_DENY_DIR="$R" preflight "$R" "$W" codex
 assert_eq "$rc" 1 "trusted worktree of an untrusted source refused"
 FAKE_DIRENV="Found RC allowed true" preflight "$R" "$W" codex

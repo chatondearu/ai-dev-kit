@@ -22,29 +22,31 @@ the wiring per agent, and measure tokens on fluffmind with rtk off then on.
 
 ### In scope
 
-- `aitools/nix/rtk-package.nix` (pinned; model: `coolify-cli-package.nix`, or
-  `buildRustPackage` from a tag; or nixpkgs if current: PRD open question 4).
-- `packages.rtk` flake output; `cda.aitools.rtk.enable` (+ `installMethod` like coolify).
+- `aitools/nix/rtk-package.nix`: pinned `buildRustPackage` from an rtk-ai release tag,
+  OSS edition (Apache-2.0 only, no pipeline engine; proposed decision) — or nixpkgs if it
+  ships that package (decided, PR #592). Not the unrelated `rtk` crate of crates.io.
+- `packages.rtk` flake output; `cda.aitools.rtk.enable` (+ `installMethod` like coolify);
+  rtk `config.toml` with `[display] pro_hint = false`; data dir under `$CDAMUX_HOME/rtk/`.
 - Per-agent wiring table in `aitools/README.md` and `cdamux/docs/client-parity.md`.
 - Baseline method and results.
 
 ### Out of scope
 
-- Guard changes (card `rtk-guard-adr`).
-- `install.sh` changes.
+- Guard changes and the Claude rewrite (card `rtk-guard-adr`).
+- `install.sh` changes; `rtk init` (decided: not used by the kit); pipelines, `rtk-proxy`.
 
 ## Technical approach
 
-**Wiring per agent** (rows to verify against the pinned rtk):
+**Wiring per agent** (rtk hook support from its README, 2026-12-12):
 
-| Client | Interactive | Worker |
-| ------ | ----------- | ------ |
-| claude | rtk hook via the cdamux-hooks activation, or `cda-hook` rewrite (PRD Q5) | `cda-hook` rewrite only (amendment) |
-| codex | unknown: rtk hook support to check | `codex-guard` maps `rtk` lines; binary outside sandbox-writable dirs; rtk writes off or in worker temp dir |
-| grok | unknown | as codex (cdamux OS sandbox) |
-| cursor | unknown | refused worker client (ADR-019 (b)); no change |
-| opencode | unknown | refused worker client; no change |
-| antigravity | unknown | refused worker client; no change |
+| Client | rtk's own support | Interactive (kit) | Worker |
+| ------ | ----------------- | ----------------- | ------ |
+| claude | hook (`rtk init -g`) | `cda-hook` rewrite, no `rtk init` (decided) | `cda-hook` rewrite only (amendment) |
+| codex | hook (`rtk init --codex`) | not wired by the kit (user may run `rtk init --codex`; to decide at implementation) | `codex-guard` maps `rtk` lines; rendered `CODEX_HOME` keeps no user hook; binary outside sandbox-writable dirs; writes under `$CDAMUX_HOME/rtk/` |
+| grok | not listed | not wired | as codex (cdamux OS sandbox) |
+| cursor | hook (`--agent cursor`) | not wired by the kit | refused worker client (ADR-019 (b)); no change |
+| opencode | plugin (1.18.29+, `--opencode`) | not wired by the kit | refused worker client; no change |
+| antigravity | rules file only | not wired | refused worker client; no change |
 
 **Baseline method** (fluffmind):
 
@@ -54,7 +56,7 @@ the wiring per agent, and measure tokens on fluffmind with rtk off then on.
 3. Sum `usage` (input, cache read, cache creation, output tokens) from each session
    transcript JSONL; also record tool-result bytes and `rtk gain` output.
 4. Record per task: tokens off / on, delta, task success (same result?).
-5. Results: `foam/research/rtk-baseline-<date>.md` (PRD open question 6).
+5. Results: `foam/research/rtk-baseline-<date>.md` (decided).
 
 ## Tasks
 
@@ -73,7 +75,8 @@ the wiring per agent, and measure tokens on fluffmind with rtk off then on.
 
 ## Test plan
 
-- [ ] `nix build .#rtk` and `rtk --version`
+- [ ] `nix build .#rtk`, `rtk --version` and `rtk gain` (right binary); `rtk pipeline`
+      absent (OSS edition)
 - [ ] Module eval with `rtk.enable = true` on NixOS and darwin configs (eval only)
 - [ ] `install.sh` dry run lists no rtk step
 

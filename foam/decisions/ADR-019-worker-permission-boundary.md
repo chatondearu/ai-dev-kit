@@ -1114,50 +1114,68 @@ deletes work that git cannot restore. A planner can open issues on its own repo.
 
 > **Status: proposed (draft, 2026-12-12). Not in force.** Nothing below changes the
 > boundary until the maintainer accepts it (card [[../board/rtk-guard-adr|rtk-guard-adr]],
-> [[../../prd/PRD-rtk|PRD rtk]]). The rtk facts are unverified: the planning worker could
-> not read rtk's README (`gh api` denied); the card's first task checks them against the
-> pinned release and corrects this draft.
+> [[../../prd/PRD-rtk|PRD rtk]]). The maintainer's PR #592 decisions are folded in. rtk facts
+> come from its README (read 2026-12-12, see the PRD); the full subcommand and flag table
+> comes from the pinned release (the card's first task), and entries marked *(to check)*
+> are not in the README.
 
 Maintainer decision Q4b (2026-12-12): rtk (a CLI proxy that runs a command and compresses
-its output, with an agent hook that rewrites commands into their `rtk` form) is used
-everywhere, workers included, and this amendment comes before any trial. Today a line
-starting with `rtk` matches no allow rule and is denied; nothing is open.
+its output, with agent hooks that rewrite commands into their `rtk` form, e.g. `rtk init -g`
+for Claude Code: `git status` → `rtk git status`) is used everywhere, workers included, and
+this amendment comes before any trial. Today a line starting with `rtk` matches no allow
+rule and is denied; nothing is open.
 
-- **One authority on workers.** A worker's settings carry no rtk hook. `cda-hook` stays
-  the only `PreToolUse` hook: it judges the command as typed and, only when it allows it
-  and rtk has a form for it, answers with the rewritten `rtk …` command
+- **Edition** (proposed decision, maintainer 2026-12-12): the kit packages the **OSS
+  edition only** (`rtk-oss-<target>`, Apache-2.0: hooks + filters). Not the default
+  edition's pipeline engine (BUSL-1.1; "a pipeline can rewrite commands and send content
+  to the models it declares", installed by `rtk pipeline add github:user/repo`), not
+  `rtk-proxy`. rtk's `config.toml` sets `[display] pro_hint = false`.
+- **One authority, `cda-hook` rewrites** (decided, PR #592). Worker settings carry no rtk
+  hook, and interactive Claude sessions use the same path (no `rtk init`). `cda-hook` stays
+  the only `PreToolUse` hook that rewrites: it judges the command as typed and, only when it
+  allows it and rtk has a form for it, answers with the rewritten `rtk …` command
   (`updatedInput`). The guard never judges one text while another runs. Reason: matching
   hooks run in parallel and whether other hooks or the permission rules see the original
-  or the rewritten input is not established. Interactive sessions may keep rtk's own hook
-  (open question in the PRD).
+  or the rewritten input is not established.
 - **An `rtk` line typed by the worker** is judged by the argv it runs, from a closed table
   in `cda-hook` (`push_guard.rs`, shared with `codex_guard.rs`):
-  - `rtk <tool> <args>` for a tool rtk wraps (`git`, `gh`, `cargo`, `ls`, `grep`, `find`,
-    …) → `<tool> <args>`;
-  - `rtk read <file>` → the reader `cat <file>`;
-  - `rtk <wrapper> <cmd …>` (`test`, `err`, `summary`, `proxy`, …) → `<cmd …>`;
-  - rtk's own read-only report (`gain`) → allowed as is;
-  - `rtk init`, config writes, any subcommand or rtk flag not in the table → refused.
+  - `rtk <tool> <args>` for a tool rtk filters (`git` per the README; others such as
+    `gh`, `cargo`, `ls`, `grep`, `find` *(to check)*) → `<tool> <args>`;
+  - `rtk bypass <cmd …>` (runs one command unfiltered) and wrappers that take any command
+    (`test`, `err`, `summary`, `proxy`, `read <file>` *(to check)*) → `<cmd …>` (or the
+    reader `cat <file>`);
+  - rtk's local reports `gain [--graph|--history|--daily|--all --format json]`,
+    `discover`, `session` → allowed as is (read the local tracking only);
+  - `rtk init`, `rtk pipeline …`, config writes, any subcommand or rtk flag not in the
+    table → refused.
   The mapped argv then meets every existing rule: push whitelist, `gh` allowlist, literal
   fast path, wrapper and runner refusals, `--allow=` prefixes. One `rtk` prefix at most;
   `rtk rtk …` and an `rtk` word anywhere but the first word of a simple command are
   refused.
-- **Pushes stay plain git** (proposed): any `rtk` line that mentions a push is refused,
-  and the guard never rewrites a push line. The 2026-11-24 whitelist form is unchanged.
+- **Pushes stay plain git** (decided, PR #592): any `rtk` line that mentions a push
+  (`rtk git push …`, `rtk bypass git push …`) is always refused, and the guard never
+  rewrites a push line. The 2026-11-24 whitelist form is unchanged.
 - **Template rule** `Bash(rtk *)` (both templates identical, point 3), rendered only when
   the installed guard refuses `rtk git push origin main` (the "guard older than the
   template" probe of amendment 2026-12-11 (b)); else dropped with a warning.
-- **Sandboxed clients** (Codex, Grok): the rtk binary must lie outside every
-  sandbox-writable dir (like `cdamux`, `exe_outside`). rtk's own writes outside the
-  worktree (tracking database, full-output files) are off or sent to the worker's temp dir.
+- **rtk's own writes** (decided, PR #592): its local tracking (every command is counted on
+  the machine) and tee files go under `$CDAMUX_HOME/rtk/` (the env or config key comes
+  from the pinned release). Sandboxed clients (Codex, Grok): the rtk binary lies outside
+  every sandbox-writable dir (like `cdamux`, `exe_outside`), and the profile grants that
+  dir only what rtk needs.
+- **Right binary**: another crate named `rtk` exists on crates.io; the package builds from
+  the rtk-ai release tag, and `rtk gain` must work.
 - **Tests**: every `guard_cases.jsonl` case that has an rtk form gives the same verdict
   with the prefix; each refused rtk form above has its own case; the rendered settings hold
   one `PreToolUse` hook.
 
 Residual risks (to confirm at acceptance): rtk is one more program between the verdict and
 the run; a rewrite bug in rtk could run something other than the judged command (pinned
-version, equivalence tests). rtk's compressed output can hide a line an agent needed; that
-is a quality risk, not a boundary one.
+version, equivalence tests). `rtk bypass` and the wrappers reopen any command, so their
+inner argv must always be judged. The local tracking records every command line under
+`$CDAMUX_HOME/rtk/` (workers' commands may hold paths or names; same trust as the events
+journal). rtk's compressed output can hide a line an agent needed; that is a quality risk,
+not a boundary one.
 
 ## Alternatives considered
 

@@ -1,6 +1,6 @@
 # PRD — rtk: compressed command output for every agent, workers included
 
-- **Status**: draft (maintainer intake decisions 2026-12-12; open questions below)
+- **Status**: draft (maintainer decisions 2026-12-12: intake round and review of PR #592)
 - **GitHub**: none (foam-only cards, ADR-016)
 - **Date**: 2026-12-12
 - **Tags**: #product #tokens #security #aitools #cdamux
@@ -9,8 +9,8 @@
 
 Agents spend a large share of their context on raw command output (`git status`, test
 runs, `ls`, `grep`, build logs). [rtk](https://github.com/rtk-ai/rtk) is a Rust CLI proxy
-that runs the command and prints a compressed form of its output, and ships an agent hook
-that rewrites commands to go through it. The maintainer wants it everywhere, workers
+that runs the command and prints a compressed form of its output, and ships agent hooks
+that rewrite commands to go through it. The maintainer wants it everywhere, workers
 included. But a worker's every Bash line is judged by `cda-hook` (ADR-019): today a line
 starting with `rtk` matches no allow rule and is denied, and an agent hook that rewrites
 commands sits next to the guard in the same `PreToolUse` slot. Adopting rtk without a
@@ -25,36 +25,62 @@ guard design would either block workers or open a bypass.
 - **Q5b** — the maintainer verified rtk's licence.
 - **Q6a** — the token baseline is measured on fluffmind.
 
-## What is known about rtk (and what is not)
+## Decisions (maintainer, review of PR #592, 2026-12-12)
 
-The planning worker could not read rtk's README: `gh api repos/rtk-ai/rtk/readme` was
-denied (network). Everything below is **unverified** and must be checked against the
-release that gets pinned (card `rtk-guard-adr`, first task):
+1. **Hook order**: no rtk hook on workers. `cda-hook` judges the typed command and
+   rewrites it to the rtk form only after allowing it.
+2. **`rtk git push`** (any rtk line that mentions a push) is always refused. Pushes stay
+   plain git, in the 2026-11-24 whitelist form.
+3. **rtk's own writes** (tracking, tee) are redirected under `$CDAMUX_HOME/rtk/`.
+4. **Package**: a pinned `buildRustPackage` from an rtk-ai release tag, or nixpkgs if it
+   ships the right package.
+5. **Interactive Claude** uses the same `cda-hook` rewrite. No `rtk init`.
+6. **Baseline record**: `foam/research/rtk-baseline-<date>.md`.
 
-- subcommands that wrap a known tool (`rtk git …`, `rtk ls`, `rtk grep`, `rtk find`,
-  `rtk read <file>`), wrappers that take any command (`rtk test <cmd>`, `rtk err <cmd>`,
-  `rtk summary <cmd>`, `rtk proxy <cmd>`), and its own commands (`rtk init`, `rtk gain`,
-  config);
-- `rtk init` installs a Claude Code `PreToolUse` hook that rewrites Bash commands to their
-  `rtk` form (`updatedInput`), and may edit `CLAUDE.md`;
-- a local tracking database and a "tee" of full output on failure, both written under the
-  user's data dir (outside any worktree);
-- which other agents (Cursor, opencode, codex, antigravity) it hooks into.
+**Proposed decision (maintainer, 2026-12-12; to confirm when the ADR-019 amendment is
+accepted):** package the **OSS edition only** (Apache-2.0: hooks + filters; no pipeline
+engine, no `rtk-proxy`), because a pipeline "can rewrite commands and send content to the
+models it declares". Ship rtk's `config.toml` with `[display] pro_hint = false`.
+
+## What rtk is (README, read 2026-12-12)
+
+Source: `github.com/rtk-ai/rtk` README, read through `gh api` by the orchestrator
+(handoff 2026-12-12); repo licence Apache-2.0. The subcommand and flag table the guard
+needs still comes from the pinned release (card `rtk-guard-adr`, first task).
+
+- **Agent wiring**: `rtk init -g` installs a Claude Code hook that rewrites
+  `git status` → `rtk git status`. Hooks also exist for Copilot, Cursor
+  (`--agent cursor`), Gemini, Codex (`--codex`), OpenCode 1.18.29+ (`--opencode`, plugin).
+  Windsurf, Cline, Antigravity and Kimi get a rules file only. `--dry-run` exists.
+- **Editions** (same binary name `rtk`, cannot coexist):
+  - `rtk-<target>`: Apache-2.0 + BUSL-1.1 (hooks, filters and the pipeline engine);
+  - `rtk-oss-<target>`: Apache-2.0 only (hooks + filters, no engine); install with
+    `RTK_EDITION=oss`;
+  - `rtk-proxy`: BUSL-1.1 daemon on provider-API traffic, separate, never bundled.
+- **Pipelines** (engine only): "a pipeline can rewrite commands and send content to the
+  models it declares"; installed with `rtk pipeline add github:user/repo`.
+- **Other commands**: `rtk bypass <cmd>` runs one command unfiltered; `rtk gain [--graph |
+  --history | --daily | --all --format json]`, `rtk discover`, `rtk session`: local
+  savings tracking (every command is counted on the machine).
+- **Config**: rtk `config.toml`, `[display] pro_hint = false` hides the RTK Pro hint
+  (RTK Pro is a paid company control layer, not needed).
+- **Name clash**: another crate named `rtk` exists on crates.io; `rtk gain` working
+  confirms the right binary.
 
 ## Goals
 
 - [ ] Interactive sessions and workers run common commands through rtk.
 - [ ] A worker cannot run, through rtk, anything it could not run without it (same
       allow/deny result for `rtk <x>` and `<x>`, push rules included).
-- [ ] rtk is installed opt-in through `cda.aitools.rtk` (ADR-001, ADR-003), never by
-      `install.sh`.
+- [ ] rtk (OSS edition) is installed opt-in through `cda.aitools.rtk` (ADR-001, ADR-003),
+      never by `install.sh`.
 - [ ] Token savings are measured on fluffmind with a stated method, before and after.
 
 ## Non-goals
 
 - Packaging rtk outside Nix, or installing it from `install.sh` (ADR-001).
-- Letting rtk change worker settings or agent config at run time (`rtk init` in a
-  worker).
+- The pipeline engine, `rtk pipeline …`, `rtk-proxy`, RTK Pro.
+- `rtk init` anywhere the kit wires rtk (Claude goes through `cda-hook`).
 - Guarded rtk for clients that have no worker boundary yet (Cursor, opencode,
   antigravity stay refused or best-effort as in ADR-019).
 
@@ -62,10 +88,10 @@ release that gets pinned (card `rtk-guard-adr`, first task):
 
 | Persona | Scenario |
 | ------- | -------- |
-| Maintainer, interactive Claude | `git status` is rewritten to `rtk git status`; output shorter; nothing else changes |
-| Claude worker (cdamux / orch.sh) | Types `cargo test`; the guard judges `cargo test`, then the command runs as `rtk …`; `rtk git push origin main` is refused exactly like `git push origin main` |
-| Codex / Grok worker (sandboxed) | rtk runs inside the sandbox; its writes outside the worktree are off or redirected |
-| Maintainer reading results | Opens the baseline record and sees tokens per task with and without rtk |
+| Maintainer, interactive Claude | Types `git status`; `cda-hook` rewrites it to `rtk git status`; output shorter; nothing else changes |
+| Claude worker (cdamux / orch.sh) | Types `cargo test`; the guard judges `cargo test`, then it runs as `rtk …`; `rtk git push …` is refused |
+| Codex / Grok worker (sandboxed) | rtk runs inside the sandbox; its tracking and tee files go under `$CDAMUX_HOME/rtk/` |
+| Maintainer reading results | Opens `foam/research/rtk-baseline-<date>.md`: tokens per task with and without rtk |
 
 ## Requirements
 
@@ -73,23 +99,26 @@ release that gets pinned (card `rtk-guard-adr`, first task):
 
 **Guard and ADR** (card [[../foam/board/rtk-guard-adr|rtk-guard-adr]])
 
-- [ ] ADR-019 amendment drafted (proposed) and accepted by the maintainer before code:
+- [ ] ADR-019 amendment accepted by the maintainer before code:
       [[../foam/decisions/ADR-019-worker-permission-boundary|ADR-019]] § "Amendment
       (proposed) — rtk-wrapped commands".
 - [ ] `cda-hook push-guard` and `codex-guard` map an `rtk` line to the argv it runs and
-      judge that argv with the existing rules; an unknown rtk subcommand or flag is
+      judge that argv with the existing rules; `rtk bypass <cmd>` judged as `<cmd>`;
+      `rtk init`, `rtk pipeline …`, config writes, an unknown subcommand or flag are
       refused (closed table, fail closed).
-- [ ] One `PreToolUse` authority on workers: the rewrite never happens after the guard's
-      verdict on a different text.
+- [ ] `cda-hook` is the only rewriter, on workers and in interactive Claude sessions: it
+      rewrites to the rtk form only after allowing, never a push line.
 - [ ] Equivalence tests: every case of `tests/fixtures/guard_cases.jsonl` gives the same
       verdict with an `rtk` prefix (where rtk has a form for it).
 
 **Package and wiring** (card [[../foam/board/rtk-package|rtk-package]])
 
-- [ ] `cda.aitools.rtk.enable` (default `false`) installs a pinned rtk.
+- [ ] `cda.aitools.rtk.enable` (default `false`) installs a pinned rtk, OSS edition
+      (proposed decision above), with `pro_hint = false`.
+- [ ] rtk's writes go under `$CDAMUX_HOME/rtk/` (env or config, from the pinned release).
 - [ ] Per-agent wiring table (claude, cursor, opencode, codex, antigravity, grok): wired,
       not wired, or unsupported, with the reason.
-- [ ] Token baseline before / after on fluffmind, method and results recorded.
+- [ ] Token baseline before / after on fluffmind in `foam/research/rtk-baseline-<date>.md`.
 
 ### Non-functional
 
@@ -107,27 +136,13 @@ release that gets pinned (card `rtk-guard-adr`, first task):
 - Code: `cdamux/crates/cda-hook/src/push_guard.rs`, `codex_guard.rs`,
   `tests/fixtures/guard_cases.jsonl`, `cdamux/config/worker-settings.json`,
   `skills/core/cda-dev/templates/worker-settings.json`, `aitools/nix/coolify-cli-package.nix`
-  (pinned-release model)
+  (pinned-package model)
 - Docs: `cdamux/docs/client-parity.md`
 
 ## Open questions
 
-1. **Hook order.** Claude Code runs matching `PreToolUse` hooks in parallel; whether the
-   permission rules and other hooks see the original or the rewritten command is not
-   known. Proposed: on workers, no rtk hook at all; `cda-hook` judges the typed command and
-   itself returns the rtk form (`updatedInput`) only when allowed. Accept?
-2. **Push through rtk.** Refuse every `rtk git push` (proposed: pushes stay plain git, the
-   whitelist form is unchanged), or accept `rtk git push` in the exact whitelisted form?
-3. **rtk's own writes.** Tracking DB and tee files land outside the worktree: disable them
-   for workers (config / env, if rtk has it), redirect them to the worker temp dir, or
-   accept them for Claude workers (Bash already writes anywhere) and only fix the
-   sandboxed clients?
-4. **Source of the package.** nixpkgs (if present and recent) vs. an in-kit derivation
-   (pinned release binary like `coolify-cli-package.nix`, or `buildRustPackage` from a
-   tag)?
-5. **Interactive sessions.** Wire rtk's own hook (`rtk init`) for interactive Claude, or
-   use the same `cda-hook` rewrite there for one code path?
-6. **Where the baseline lives**: `foam/research/rtk-baseline-<date>.md` (proposed)?
+1. **OSS edition only** (proposed decision above): confirm when accepting the ADR-019
+   amendment.
 
 ## Success metrics
 

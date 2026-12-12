@@ -1,6 +1,6 @@
 # PRD — `cda-onboard`: audit and enable a project for the kit
 
-- **Status**: draft (maintainer intake decisions 2026-12-12; open questions below)
+- **Status**: draft (maintainer decisions 2026-12-12: intake round and review of PR #592)
 - **GitHub**: none (foam-only cards, ADR-016)
 - **Date**: 2026-12-12
 - **Tags**: #product #kit #cdamux #onboarding
@@ -45,6 +45,18 @@ project its setup is stale after the kit or cdamux moves on.
   installed kit or cdamux is newer: rerun `cda-onboard audit`.
 - **Q6a — trial project**: fluffmind.
 
+## Decisions (maintainer, review of PR #592, 2026-12-12)
+
+- **Nix-managed host**: the audit prints a patch (the exact content to change) and a
+  ready-to-paste prompt for the host-config agent. No new `cda.aitools` option in this
+  scope.
+- **Validation from cdamux**: a `cdamux config check` subcommand runs `validate_entry`
+  (and the config load) on proposed entries; no bash copy of the rules.
+- **`.cda/onboard.json` is committed** (shared by clones and worktrees).
+- **No state file**: session start prints one line suggesting `cda-onboard audit`.
+- **Kit rev**: the Nix store path of the installed kit; "differs" is enough (no ordering).
+- **Location**: `skills/core/cda-onboard/`.
+
 ## Goals
 
 - [ ] One command tells a maintainer, for the current project, what is missing or stale
@@ -61,6 +73,8 @@ project its setup is stale after the kit or cdamux moves on.
   `scripts/doctor.sh`: the audit calls or points at them.
 - Editing a Nix-managed config or a host NixOS / nix-darwin config.
 - Making `orch.sh` workers honour `[worker.projects]` (card `worker-readonly-allowlist`).
+- A `cda.aitools` option for extra roots or `[worker.projects]` (Nix hosts get a patch and
+  a prompt).
 - Claude's built-in `/doctor`.
 
 ## Users & scenarios
@@ -92,12 +106,13 @@ project its setup is stale after the kit or cdamux moves on.
       cdamux, modules), each item `ok | missing | stale | unsupported` with its fix.
 - [ ] cdamux: the project's main checkout is under a `[[projects.roots]]` entry, else
       propose one; `[worker.projects."<main checkout>"] allow` entries proposed from the
-      repo's tooling (package manager scripts and binaries, e.g. Playwright), each passing
-      `validate_entry` rules.
+      repo's tooling (package manager scripts and binaries, e.g. Playwright), each accepted
+      by `cdamux config check` (new subcommand running `validate_entry`).
 - [ ] Config write path per Q2a (diff first; append only, existing text and comments
       kept; never when `CDAMUX_AGENT_ID` is set).
-- [ ] Writes `.cda/onboard.json`: `{ "schema": 1, "kit_rev", "cdamux_version",
-      "modules": [], "audited_at": "YYYY-MM-DD" }`.
+- [ ] Writes `.cda/onboard.json` (committed): `{ "schema": 1, "kit_rev",
+      "cdamux_version", "modules": [], "audited_at": "YYYY-MM-DD" }`; `kit_rev` is the Nix
+      store path of the installed kit.
 - [ ] Per-client table: which agent files the skill reads or writes for Claude, Cursor,
       opencode, codex, antigravity; a client without a row is reported `unsupported`.
 
@@ -113,6 +128,8 @@ project its setup is stale after the kit or cdamux moves on.
 - [ ] At session start, when `.cda/onboard.json` exists and its `kit_rev` or
       `cdamux_version` differs from the installed ones, `cda-hook kiss` adds one line:
       `cda-onboard: kit or cdamux changed since <date>; run cda-onboard audit`.
+- [ ] In a git repo with no `.cda/onboard.json`, one line instead:
+      `cda-onboard: project not onboarded; run cda-onboard audit`.
 
 ### Non-functional
 
@@ -155,19 +172,8 @@ Evidence: cdamux worker `c-pw-check4` had to hand `! pnpm build` to the human
    allowlist (ADR-019 point 3). Why `c-pw-check4` was denied `pnpm build` is not known
    (another form? a subdirectory? the guard?). Should the audit still propose entries the
    template covers, or should the denied line be investigated first?
-2. **Nix-managed host has no slot.** `maid-deploy.nix` renders `config.toml` from a static
-   template with only `@PROJECTS_ROOT@`: there is no `cda.aitools` option for extra roots
-   or `[worker.projects]`. Add one (e.g. `cdamux.workerProjects`), or the host prompt
-   writes a full override?
-3. **Validation.** Mirror `validate_entry` in bash, or expose it from cdamux (e.g. a
-   `cdamux config check` subcommand) so there is one source of truth?
-4. **`.cda/onboard.json` in git?** Committed (shared by clones and worktrees, so workers
-   see it) or ignored (per machine; kit rev is a host fact)?
-5. **No state file.** Should session start say anything in a repo that was never
-   onboarded, or stay silent (proposed: silent)?
-6. **Kit rev source.** `install.sh` links a checkout (git HEAD), Nix ships a store path:
-   which value is `kit_rev`, and is "differs" enough (proposed) or must it be "newer"?
-7. **Skill location**: `skills/core/cda-onboard/` (proposed) or `skills/tools/`?
+
+Questions 2–7 of the first draft are decided (section above).
 
 ## Success metrics
 

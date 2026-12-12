@@ -72,6 +72,10 @@ fn restart_all_skips_busy_and_restarts_current_session_last() {
     .unwrap();
 
     let cwd = tmp.path();
+    // Split panes inherit this process's cwd, not `cwd`: left inside the repo, their shell's
+    // mise hook finds `mise.toml`, untrusted under the isolated HOME, and its prompt eats
+    // the typed command. Moving out trusts nothing (only one test in this binary).
+    std::env::set_current_dir(cwd).unwrap();
     for (name, layout) in [("a-cur", PaneLayout::Horizontal), ("b-busy", PaneLayout::Single), ("c-idle", PaneLayout::Single)] {
         spawn_tmux_session_with_layout(name, cwd, "sleep 600 #", layout, false, Some("claude"), None).expect("spawn");
     }

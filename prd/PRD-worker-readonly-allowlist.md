@@ -178,7 +178,7 @@ amendment at implementation.
 A worker can read the status, log and diff statistics of every sibling worktree of its
 repo, other workers' unpushed work included, and `tmux ls` shows the operator's other
 sessions. Reads only; `status` and `diff` need `--no-optional-locks` so they do not touch
-a sibling's index (open question below).
+a sibling's index (Q5b, decided).
 
 ## Related project memory
 
@@ -191,12 +191,11 @@ a sibling's index (open question below).
 
 ## Open questions
 
-None blocking the earlier scope. For R9-R12 (planner recommendation first):
+None. Decided by the maintainer on 2026-12-12 (PR #583):
 
-- **Q5b:** require `git --no-optional-locks -C …` for `status` and `diff` (they refresh
-  the sibling's index and can race its worker), or tolerate the plain `git -C <path>
-  status`? Recommended: require.
-- **Q6b:** keep `tmux ls` although it lists other projects' sessions? Recommended: keep.
+- **Q5b:** `status` and `diff` on a sibling require `git --no-optional-locks -C …` (they
+  refresh the sibling's index and can race its worker); the plain form is refused.
+- **Q6b:** `tmux ls` is kept although it lists other projects' sessions.
 
 ## Success metrics
 

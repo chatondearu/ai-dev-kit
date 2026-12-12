@@ -127,10 +127,13 @@ compare, nix Q1-Q3) are untouched.
   guard judges every later command against the wrong cwd.
 - **Q6 — extra reads:** `tmux ls`, `cdamux worker ls`, `git branch --merged`,
   `git for-each-ref`, each in a closed form (details and arguments in the plan).
+- **Q5b — decided yes (2026-12-12, PR #583):** `status` and `diff` on a sibling require
+  `git --no-optional-locks -C …`; the plain form is refused.
+- **Q6b — decided yes (2026-12-12, PR #583):** `tmux ls` stays allowed (bare form).
 - **Planner proposals, to confirm:** (a) the same-repo check is "the realpath is an entry
   of the worker's own `git worktree list --porcelain`" (equivalent to equal common dir,
-  and git never runs inside an unverified directory); (b) `status` and `diff` need
-  `git --no-optional-locks -C …` because they refresh the sibling's index; (c)
+  and git never runs inside an unverified directory); (b) `--no-optional-locks` is needed because
+  `status` and `diff` refresh the sibling's index; (c)
   `diff` needs `--no-ext-diff --no-textconv`, `log` takes no patch flag; (d) `tmux ls` bare
   only (`-F` runs `#(cmd)`); (e) `for-each-ref --format` accepted with a closed character
   set, `--shell|--perl|--python|--tcl` refused. Arguments in the plan.

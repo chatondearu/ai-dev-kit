@@ -203,7 +203,8 @@ non-Claude clients, and for `orch.sh` reviewer, verifier and integrator. `flake_
     (lock file, stat refresh) and can race with the sibling worker's own git: this would be
     a write into another worker's tree. `--no-optional-locks` (a git global option, hence
     accepted only here and only as the first option) avoids it. Required for `status` and
-    `diff`; not for the others. Open question Q5b: require it, or tolerate the plain form.
+    `diff`; not for the others. **Decided (Q5b, maintainer 2026-12-12): required**; the plain
+    form is refused.
   - **`-C` stays refused** for every other subcommand or flag, a second `-C`, `-c`,
     `--git-dir`, `--work-tree`, `--exec-path`, and any line with `push`. The deny rule
     `Bash(git -C * push*)` stays. A text rule never stands alone: the allow rules below
@@ -216,7 +217,7 @@ non-Claude clients, and for `orch.sh` reviewer, verifier and integrator. `flake_
 - **Other reads of the same audit.**
   - `tmux ls` and `tmux list-sessions`, **bare only**. `-F` / `-f` evaluate formats, and a
     tmux format runs commands (`#(cmd)`); `-t`, `-L`, `-S` reach another server. The
-    output lists the operator's session names, including other projects (Q6b). Tests never
+    output lists the operator's session names, including other projects (kept: Q6b, maintainer 2026-12-12). Tests never
     call tmux (argv only); real runs follow `cdamux/AGENTS.md` ("Testing against tmux").
   - `cdamux worker ls`, plus `--json` if the subcommand has it: **verify the exact name and
     flags at implementation** (`cdamux worker --help` was denied to the planner). Added to
@@ -419,9 +420,8 @@ in a separate case.
 Allowed (cwd in `main`):
 
 ```text
-git -C <sib> status
-git -C <sib> status --porcelain
-git -C <sib> status -sb
+git --no-optional-locks -C <sib> status
+git --no-optional-locks -C <sib> status --porcelain
 git --no-optional-locks -C <sib> status -sb
 git -C <sib> log --oneline -n 5
 git -C <sib> log -5 main
@@ -431,7 +431,7 @@ git --no-optional-locks -C <sib> diff --stat --no-ext-diff --no-textconv main
 git --no-optional-locks -C <sib> diff --name-only --no-ext-diff --no-textconv main...HEAD
 git -C <sib> branch --show-current
 git -C <sib> worktree list --porcelain
-git -C <main> status
+git --no-optional-locks -C <main> status
 git branch -r --merged origin/main
 git branch --merged main
 git branch --no-merged main
@@ -497,8 +497,16 @@ cdamux worker spawn --repo x
 cdamux worker reap x
 ```
 
-The `--no-optional-locks` variants follow the maintainer's answer to Q5b: if the plain
-`git -C <sib> status` / `diff` form is tolerated, move those two lines to "Allowed".
+Q5b is decided: `status` and `diff` need `--no-optional-locks`, so the plain forms are
+refused too, one test each:
+
+```text
+git -C <sib> status
+git -C <sib> status --porcelain
+git -C <sib> diff --name-only --no-ext-diff --no-textconv main
+git -C <main> status
+```
+
 With `extensions.worktreeConfig` set in the repo, or `config.worktree` in `<sib>`'s git
 dir, every `git -C <sib> …` line is refused. A path listed by `git worktree list` whose
 directory is gone (`prunable`) is refused (not a file system tree).
@@ -638,7 +646,7 @@ renders nothing.
 | A copied directory holds symlinks to host paths, or files a tool later runs | Residual: the guard runs before the copy and does not see the content. Extraction escapes rely on Docker's own checks (not verified) |
 | `git -C` reaches a repo whose config runs a program | Path must be an entry of the worker's own `git worktree list`; per-worktree config refused; shared config is the worker's own |
 | `git log` / `diff` of the target run an external diff, textconv or pager | No patch flag in `log`; `diff` requires `--no-ext-diff --no-textconv`; stdout is not a tty |
-| `status` / `diff` of a sibling rewrite its index and race its worker | `--no-optional-locks` required (Q5b) |
+| `status` / `diff` of a sibling rewrite its index and race its worker | `--no-optional-locks` required (Q5b, decided) |
 | `git -C` text rule is wider than the table | The guard refuses every `git -C` line outside the table; `Bash(git -C *)` never added |
 | A sibling's content or messages inject instructions into the auditing worker | Residual: output is data; same as `git log` of any branch |
 | `tmux ls` shows the operator's other sessions | Bare form only (`-F` runs commands); names accepted (Q6b) |
@@ -667,9 +675,9 @@ renders nothing.
   refused (compound line).
 - **Q6:** `tmux ls`, `cdamux worker ls`, `git branch --merged`, `git for-each-ref` in closed
   forms.
-- **Open for the maintainer:** Q5b require `--no-optional-locks` for `status` / `diff`
-  (planner recommends yes) or tolerate the plain form; Q6b keep `tmux ls` although it lists
-  other projects' sessions (planner recommends yes).
+- **Q5b (decided yes, 2026-12-12):** `--no-optional-locks` is required for `status` and
+  `diff`. **Q6b (decided yes, 2026-12-12):** `tmux ls` is kept although it lists other
+  projects' sessions.
 
 ## Test plan
 

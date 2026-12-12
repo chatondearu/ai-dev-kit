@@ -363,7 +363,7 @@ out_steer="$(ORCH_WORKER_ID=77 ORCH_REPO="$TMP_STEER" ORCH_VERIFY='exit 0' ORCH_
 rc_steer=$?
 set -e
 assert_eq "$rc_steer" "0" "one steer then verify passes"
-assert_contains "$out_steer" "steered, same tier" "steer is logged"
+assert_contains "$out_steer" "orch loop: steered" "steer is logged"
 assert_contains "$(cat "$STEER_PROMPT")" "## Correction" "prompt file gains the correction"
 assert_contains "$(cat "$STEER_PROMPT")" "rename the helper" "prompt file gains the steer text"
 assert_contains "$(cat "$TMP_STEER/prompts.txt")" "## Correction" "second attempt reads the correction"

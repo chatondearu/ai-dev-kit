@@ -1,5 +1,6 @@
 ---
 name: cda-kiss-audit
+disable-model-invocation: true
 description: >
   Whole-repo quality audit, ranked: bugs, security holes, what breaks under real
   load, risky code with no test, slow paths, and what to delete / merge / split.

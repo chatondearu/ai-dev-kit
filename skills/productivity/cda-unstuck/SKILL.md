@@ -1,5 +1,6 @@
 ---
 name: cda-unstuck
+disable-model-invocation: true
 description: A 10-minute weekly reset — empty the mental backlog and triage it, name the ONE thing for the week, give each stuck item a tiny first step, glance at last week's wins, and run an honest autopilot check. Forward-looking, built from evidence where it exists. Use when the user says "weekly reset", "plan my week", "I feel scattered", "get me unstuck for the week", or at the start/end of a week.
 ---
 
@@ -7,7 +8,7 @@ description: A 10-minute weekly reset — empty the mental backlog and triage it
 
 Willpower resets every week; systems don't. A short ritual that does the executive-function work most weeks skip — a reset to run, not a system to maintain.
 
-> Adapted from `cda-unstuck` in [mohitagw15856/pm-claude-skills](https://github.com/mohitagw15856/pm-claude-skills) (MIT). Looks forward; for the evidence-backed look back use `cda-standing`.
+> Adapted from `cda-unstuck` in [mohitagw15856/pm-claude-skills](https://github.com/mohitagw15856/pm-claude-skills) (MIT). Looks forward; for the evidence-backed look back use `/cda-standing`.
 
 ## 1. Empty the backlog
 
@@ -20,7 +21,7 @@ Pre-fill the pile from what exists, then let the user add to it: open PRs (`gh s
 
 ## 3. Calibrate
 
-- **Wins last week** — 2–3 concrete ones (merged PRs, shipped projects). If the user wants numbers, run `cda-standing`; don't invent them here.
+- **Wins last week** — 2–3 concrete ones (merged PRs, shipped projects). If the user wants numbers, tell them to type `/cda-standing`; don't invent them here.
 - **Autopilot check** — one honest, gentle nudge: where they're coasting, over-relying on a tool or habit (including the AI), or avoiding something.
 
 ## Reply

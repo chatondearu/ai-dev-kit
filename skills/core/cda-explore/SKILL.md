@@ -1,5 +1,6 @@
 ---
 name: cda-explore
+disable-model-invocation: true
 description: Chart a large, foggy chunk of work as a map of decision tickets on GitHub, then resolve them one at a time until the way to a PRD is clear. Use when an idea is too big or too uncertain for one session, when unknowns must be settled before a PRD can be written, or when the user asks to scope/de-risk/explore a direction before planning.
 ---
 

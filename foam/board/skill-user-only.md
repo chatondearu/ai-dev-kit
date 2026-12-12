@@ -1,6 +1,6 @@
 ---
 title: "chore(skills): mark deliberate-only skills user-invocable only"
-status: ready
+status: in-review
 priority: P2
 updated: 2026-12-13
 ---

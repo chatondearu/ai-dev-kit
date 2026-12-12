@@ -23,7 +23,7 @@ Foam `foam/board/` stays the only board. Do not add a status column.
    have.
    Done when each miss in the spec has a cite, or the words "not in this repo".
 
-3. Write an English report at the path the spec names. Follow `cda-kiss-audit`:
+3. Write an English report at the path the spec names. Use the audit shape:
    what the system does, the load you assumed, then findings in Must / Should /
    Nice, at most 20, each with What / Problem / Fix / If we skip. Add the
    life-cycle diagrams the spec asks for (global → project orch → worker, worker

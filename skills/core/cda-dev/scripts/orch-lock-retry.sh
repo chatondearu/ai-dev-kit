@@ -166,8 +166,12 @@ drain_main() {
   poll="${ORCH_QUEUE_WAIT_POLL:-2}"
   start="$(date +%s)"
   while f="$(orch_queue_find "$job")"; do
-    if orch_queue_job_live "$f" || orch_queue_holder_alive; then
+    # $f may have been claimed since the find above: re-resolve before judging liveness.
+    if orch_queue_job_live "$f" || orch_queue_holder_alive \
+      || { f="$(orch_queue_find "$job")" && orch_queue_job_live "$f"; }; then
       start="$(date +%s)"
+    elif ! f="$(orch_queue_find "$job")"; then
+      break
     elif lock_is_free "$lock"; then
       run_once --mode drain --repo "$ORCH_REPO"
       orch_queue_find "$job" >/dev/null || break

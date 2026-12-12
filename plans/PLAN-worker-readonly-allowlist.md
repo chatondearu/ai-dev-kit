@@ -157,6 +157,82 @@ non-Claude clients, and for `orch.sh` reviewer, verifier and integrator. `flake_
   subcommand, warn and add nothing. The prefixes are resolved from the worktree, never from
   a repo file. (Planner's proposal.)
 
+- **Sibling-worktree reads (Q5, request 2026-12-12).** New `Guard::sibling_reason`, run
+  before `segment_reason` (which refuses `git -C`). A line with `git` followed by `-C` or
+  `--no-optional-locks` is accepted only if it is **one literal fast-path command** (no
+  `cd`, no `&&`, no pipe) of this shape, otherwise refused with a message naming the form:
+
+  ```text
+  git [--no-optional-locks] -C <abs path> <sub> [flags]
+  ```
+
+  - **Path.** Absolute, `rm_reason`'s literal character list, no `..`, no trailing slash.
+    Its realpath must equal an entry of `git worktree list --porcelain` run by the guard
+    from the worker's own cwd (own repo, checked by `own_repo`). That list is derived from
+    the repo's common dir, so it is the "same `git rev-parse --git-common-dir`" test, and
+    git never runs inside a directory not yet verified (a foreign directory's `.git` could
+    carry its own config). `prunable` entries and the worker's own tree are accepted; a
+    path outside the list (`/tmp`, another repo, a bare `.git`) is refused. (Planner
+    proposal; the equal-common-dir wording of the request is kept as the semantics.)
+  - **Per-worktree config.** Refused when the common config sets `extensions.worktreeConfig`
+    or the target's git dir holds `config.worktree`: that file could set `core.fsmonitor`,
+    `core.pager` or `diff.external` for the sibling only, which would let one worker make
+    another worker's `git status` run a program. The shared `.git/config` is the file the
+    worker's own git already reads, so it adds no surface.
+  - **Subcommands, closed flag lists** (an unlisted or abbreviated flag is refused):
+
+    | Sub | Accepted |
+    | --- | -------- |
+    | `status` | `--porcelain`, `-s`, `-sb`, `--short`, `--branch`; no path |
+    | `log` | `--oneline`, `--no-merges`, `--decorate`, `--stat`, `--name-only`, `-n <N>`, `-<N>`, `<rev>`; no `-p`, `--patch`, `-G`, `-S`, `--output`, `--ext-diff`, `--textconv`, no pathspec |
+    | `rev-parse` | `--show-toplevel`, `--git-dir`, `--git-common-dir`, `--abbrev-ref`, `--short`, `<rev>` |
+    | `diff` | `--stat` or `--name-only`, plus **both** `--no-ext-diff --no-textconv`, `--cached`, `<rev>`, `<rev>..<rev>`, `<rev>...<rev>` |
+    | `branch` | `--show-current` only |
+    | `worktree` | `list`, `list --porcelain` |
+
+    `<rev>` is `[A-Za-z0-9._/~^@-]+`, not starting with `-`.
+  - **Config and pager risks of the target (the request's question).** `log` without a patch
+    flag runs no external diff and no textconv, so none is required there; if a patch flag
+    is ever added, the same two flags become mandatory. `diff` is the only form that
+    could reach them; whether `--stat` applies textconv is **not verified**, so both flags
+    are required (cheap, and they make the question moot). `core.pager` is not started: a
+    worker's stdout is not a tty. The config check of `push_state_reason` is **not** reused:
+    it reads only push keys, and the target shares the worker's own config file, so there
+    is nothing to add beyond the per-worktree check above.
+  - **Index refresh.** `status` and `diff` opportunistically rewrite the target's index
+    (lock file, stat refresh) and can race with the sibling worker's own git: this would be
+    a write into another worker's tree. `--no-optional-locks` (a git global option, hence
+    accepted only here and only as the first option) avoids it. Required for `status` and
+    `diff`; not for the others. Open question Q5b: require it, or tolerate the plain form.
+  - **`-C` stays refused** for every other subcommand or flag, a second `-C`, `-c`,
+    `--git-dir`, `--work-tree`, `--exec-path`, and any line with `push`. The deny rule
+    `Bash(git -C * push*)` stays. A text rule never stands alone: the allow rules below
+    are matched by prefix, so the guard refuses every `git -C` line outside the table.
+  - **`cd <path> && …` stays refused**, and its message says why: it is a compound line,
+    and `cd` changes the cwd for every later command, so the guard's own-repo and
+    inside-the-worktree checks (`rm`, `git apply`, `nix`, gh writes, `docker cp`) would
+    judge another tree. Modelling cwd changes is shell parsing (ADR-019 amendment
+    2026-11-24). The literal `git -C` form replaces the need.
+- **Other reads of the same audit.**
+  - `tmux ls` and `tmux list-sessions`, **bare only**. `-F` / `-f` evaluate formats, and a
+    tmux format runs commands (`#(cmd)`); `-t`, `-L`, `-S` reach another server. The
+    output lists the operator's session names, including other projects (Q6b). Tests never
+    call tmux (argv only); real runs follow `cdamux/AGENTS.md` ("Testing against tmux").
+  - `cdamux worker ls`, plus `--json` if the subcommand has it: **verify the exact name and
+    flags at implementation** (`cdamux worker --help` was denied to the planner). Added to
+    the `cdamux` fast-path arm of `literal_safe` next to `msg` and `state get`.
+  - `git branch --merged|--no-merged [<rev>]`, with `-r -a -v -vv` and patterns: both flags
+    force list mode in git, so no branch can be created; they join the closed `git branch`
+    read form of this plan (`--list` stays required without them).
+  - `git for-each-ref`, closed form: patterns, `--count=<N>`, `--sort=<key>`,
+    `--merged|--no-merged|--contains|--no-contains|--points-at <rev>`, `--format=<f>`.
+    **Decision, argued:** `--format` is accepted when its value uses only
+    `[A-Za-z0-9%():.,/_ -]`. `%(…)` atoms are data accessors (`%(contents)` prints a message,
+    `%(describe)` is computed by git itself); none starts a program, and the value is a
+    quoted literal word, so the shell expands nothing. `--shell`, `--perl`, `--python` and
+    `--tcl` are refused: they only change quoting, a worker never needs them, and they are
+    the forms meant to be fed to an interpreter. Any other flag is refused.
+
 ## New allow rules (both templates)
 
 ```text
@@ -183,13 +259,32 @@ Bash(gh pr edit * --body-file *)
 Bash(gh api repos/*/compare/*)
 Bash(nix flake metadata *)
 Bash(nix flake show *)
+Bash(git -C /* status*)
+Bash(git -C /* log *)
+Bash(git -C /* rev-parse *)
+Bash(git -C /* diff *)
+Bash(git -C /* branch --show-current)
+Bash(git -C /* worktree list*)
+Bash(git --no-optional-locks -C /* status*)
+Bash(git --no-optional-locks -C /* diff *)
+Bash(git branch --merged*)
+Bash(git branch --no-merged*)
+Bash(git branch -r --merged*)
+Bash(git branch -a --merged*)
+Bash(git for-each-ref *)
+Bash(tmux ls)
+Bash(tmux list-sessions)
+Bash(cdamux worker ls)
+Bash(cdamux worker ls --json)
 ```
 
+The `git -C` and `for-each-ref` rules are prefix text rules and only the guard bounds them.
 `nix eval --apply` needs no new rule: `Bash(nix eval .#*)` is already there.
 
 Never added: `Bash(git *)`, `Bash(git branch *)`, `Bash(git worktree *)`, `Bash(gh *)`,
 `Bash(gh api *)`, `Bash(gh pr edit *)`, `Bash(nix *)`, `Bash(nix flake *)`,
-`Bash(nix eval *)`, and any `Bash(docker …)` rule.
+`Bash(nix eval *)`, `Bash(git -C *)`, `Bash(tmux *)`, `Bash(cdamux worker *)` and any
+`Bash(docker …)` rule.
 
 ## Test cases
 
@@ -315,6 +410,99 @@ grep -rn x /home
 grep -rn x ..
 ```
 
+### Sibling worktrees and extra reads
+
+Temp repo `main` with a linked worktree `<sib>` (`git worktree add`), a second unrelated
+repo `<other>`, a linked worktree of `<other>`, and `<sib>` also given a `config.worktree`
+in a separate case.
+
+Allowed (cwd in `main`):
+
+```text
+git -C <sib> status
+git -C <sib> status --porcelain
+git -C <sib> status -sb
+git --no-optional-locks -C <sib> status -sb
+git -C <sib> log --oneline -n 5
+git -C <sib> log -5 main
+git -C <sib> rev-parse --abbrev-ref HEAD
+git -C <sib> rev-parse --git-common-dir
+git --no-optional-locks -C <sib> diff --stat --no-ext-diff --no-textconv main
+git --no-optional-locks -C <sib> diff --name-only --no-ext-diff --no-textconv main...HEAD
+git -C <sib> branch --show-current
+git -C <sib> worktree list --porcelain
+git -C <main> status
+git branch -r --merged origin/main
+git branch --merged main
+git branch --no-merged main
+git for-each-ref refs/heads
+git for-each-ref --count=5 --sort=-committerdate refs/heads
+git for-each-ref --format='%(refname:short) %(objectname:short)' refs/heads
+git for-each-ref --merged main refs/heads
+tmux ls
+tmux list-sessions
+cdamux worker ls
+```
+
+Still refused:
+
+```text
+git -C /tmp status
+git -C <other> status
+git -C <other-worktree> status
+git -C <sib>/.. status
+git -C relative/path status
+git -C <sib> -C <main> status
+git -C <sib> -c core.pager=sh status
+git -C <sib> --git-dir=/x status
+git -C <sib> status --ignored
+git -C <sib> status -- file
+git -C <sib> log -p
+git -C <sib> log --output=/tmp/x
+git -C <sib> log -S x
+git -C <sib> diff --stat
+git -C <sib> diff --stat --no-ext-diff
+git -C <sib> diff -p --no-ext-diff --no-textconv
+git -C <sib> diff --ext-diff --stat
+git -C <sib> branch -D x
+git -C <sib> branch new
+git -C <sib> checkout x
+git -C <sib> commit -m x
+git -C <sib> config core.pager sh
+git -C <sib> push origin HEAD:refs/heads/x
+git -C <sib> fetch
+git -C <sib> worktree remove x
+git -C <sib> status > out.txt
+git -C <sib> status && git push -f
+git -C $X status
+git -C <sib> status | cat
+cd <sib> && git status
+cd <sib> ; git log
+git branch --merged -D x
+git branch --merged main new
+git for-each-ref --shell refs/heads
+git for-each-ref --perl refs/heads
+git for-each-ref --python refs/heads
+git for-each-ref --tcl refs/heads
+git for-each-ref --format='%(refname);id' refs/heads
+git for-each-ref --format='$(id)' refs/heads
+git for-each-ref --stdin
+tmux ls -F '#(id)'
+tmux ls -f '#(id)'
+tmux ls -L x
+tmux ls -S /tmp/s
+tmux kill-server
+tmux list-sessions -F x
+cdamux worker spawn --repo x
+cdamux worker reap x
+```
+
+The `--no-optional-locks` variants follow the maintainer's answer to Q5b: if the plain
+`git -C <sib> status` / `diff` form is tolerated, move those two lines to "Allowed".
+With `extensions.worktreeConfig` set in the repo, or `config.worktree` in `<sib>`'s git
+dir, every `git -C <sib> …` line is refused. A path listed by `git worktree list` whose
+directory is gone (`prunable`) is refused (not a file system tree).
+
 ### Docker
 
 Temp repo with a directory `out/`, a file `old.txt`, a symlink `away -> /tmp` and a
@@ -404,6 +592,17 @@ renders nothing.
       listed, unlisted, listed + rev, and a longer name sharing the prefix (refused);
       example config
 - [ ] `nix eval --apply` (case 5): closed list in `nix_reason`, `NIX_FORM` text, tests
+- [ ] Sibling reads: tests of the "Sibling worktrees and extra reads" tables (red), temp
+      repo with linked worktrees
+- [ ] Guard: `sibling_reason` (path from `git worktree list --porcelain`, per-worktree
+      config check, closed sub forms, `--no-optional-locks`), message for `cd <path> &&`;
+      the six `git -C` and `--no-optional-locks` allow rules in both templates
+- [ ] Guard: `git branch --merged|--no-merged`, `git for-each-ref` closed form (format
+      charset, `--shell|--perl|--python|--tcl` refused), `tmux ls|list-sessions` bare,
+      `cdamux worker ls` (check its real flags first); rules in both templates
+- [ ] Check on the installed git: `--stat` with a textconv driver (decides whether the two
+      `diff` flags stay mandatory); `status` / `diff` with `--no-optional-locks` leave the
+      sibling's index untouched
 - [ ] Docker guard tests: the allowed and refused tables above (red)
 - [ ] Guard: `docker_reason`, before the opted-in early return; module doc comment
 - [ ] `orch.sh` opt-in: cdamux subcommand, `orch_agent_settings` for `worker` and
@@ -437,6 +636,13 @@ renders nothing.
 | `docker inspect` prints container env, secrets included | Accepted when the user opts in; stated in docs and ADR |
 | `docker cp` writes outside the worktree | New destination only, parent resolved inside the worktree, no flag |
 | A copied directory holds symlinks to host paths, or files a tool later runs | Residual: the guard runs before the copy and does not see the content. Extraction escapes rely on Docker's own checks (not verified) |
+| `git -C` reaches a repo whose config runs a program | Path must be an entry of the worker's own `git worktree list`; per-worktree config refused; shared config is the worker's own |
+| `git log` / `diff` of the target run an external diff, textconv or pager | No patch flag in `log`; `diff` requires `--no-ext-diff --no-textconv`; stdout is not a tty |
+| `status` / `diff` of a sibling rewrite its index and race its worker | `--no-optional-locks` required (Q5b) |
+| `git -C` text rule is wider than the table | The guard refuses every `git -C` line outside the table; `Bash(git -C *)` never added |
+| A sibling's content or messages inject instructions into the auditing worker | Residual: output is data; same as `git log` of any branch |
+| `tmux ls` shows the operator's other sessions | Bare form only (`-F` runs commands); names accepted (Q6b) |
+| `for-each-ref --format` smuggles a program | Atoms only read; closed charset; `--shell|--perl|--python|--tcl` refused |
 | `--unguarded` drops the guard, so an opted-in `docker cp` goes both ways | Residual, per spawn, maintainer only |
 
 ## Decisions (maintainer, 2026-12-11, PR #562)
@@ -453,6 +659,17 @@ renders nothing.
 - **"docker b":** `docker ps|logs|inspect` only through the per-project opt-in, no global
   rule. `docker cp` also opt-in, container → worktree only, enforced by `cda-hook`.
   `docker exec|run|rm|compose` stay refused.
+
+## Request (maintainer, 2026-12-12): sibling-worktree reads
+
+- **Q5:** literal `git -C <abs path> <sub>` for the read subcommands of the table above,
+  path = a worktree of the same repo; everything else with `-C` refused; `cd <path> && …`
+  refused (compound line).
+- **Q6:** `tmux ls`, `cdamux worker ls`, `git branch --merged`, `git for-each-ref` in closed
+  forms.
+- **Open for the maintainer:** Q5b require `--no-optional-locks` for `status` / `diff`
+  (planner recommends yes) or tolerate the plain form; Q6b keep `tmux ls` although it lists
+  other projects' sessions (planner recommends yes).
 
 ## Test plan
 

@@ -2,7 +2,7 @@
 title: "fix(cdamux): workers run read-only commands unattended (allowlist audit)"
 status: ready
 priority: P1
-updated: 2026-12-11
+updated: 2026-12-12
 blocked_by: [534, worker-flow-parity]
 ---
 
@@ -111,8 +111,38 @@ ADR-019 amendment records it at implementation.
 config; `doc/configuration.md` and `cdamux/docs/client-parity.md` say the same. Added to
 this card's scope.
 
+## Maintainer request (2026-12-12): sibling-worktree reads
+
+Relayed by the global orchestrator. A neomind worker could not audit the sibling worktrees
+of its repo: the guard refused `git -C <path> …` (git global option) and `cd <path> && …`
+(compound line). Same audit also denied `tmux ls`, `cdamux worker ls`,
+`git branch --merged` and `git for-each-ref`. Earlier decisions (docker b, `gh api`
+compare, nix Q1-Q3) are untouched.
+
+- **Q5 — `git -C <abs path> <sub>`:** allowed for the read subcommands only: `status`
+  (`--porcelain|-s|-sb`), `log`, `rev-parse`, `diff --stat` / `diff --name-only`,
+  `branch --show-current`, `worktree list`. The path must be a worktree of the **same
+  repo** (same `git rev-parse --git-common-dir` as the worker's). Any other subcommand or
+  flag with `-C` stays refused. `cd <path> && …` stays refused: a compound line, and the
+  guard judges every later command against the wrong cwd.
+- **Q6 — extra reads:** `tmux ls`, `cdamux worker ls`, `git branch --merged`,
+  `git for-each-ref`, each in a closed form (details and arguments in the plan).
+- **Planner proposals, to confirm:** (a) the same-repo check is "the realpath is an entry
+  of the worker's own `git worktree list --porcelain`" (equivalent to equal common dir,
+  and git never runs inside an unverified directory); (b) `status` and `diff` need
+  `git --no-optional-locks -C …` because they refresh the sibling's index; (c)
+  `diff` needs `--no-ext-diff --no-textconv`, `log` takes no patch flag; (d) `tmux ls` bare
+  only (`-F` runs `#(cmd)`); (e) `for-each-ref --format` accepted with a closed character
+  set, `--shell|--perl|--python|--tcl` refused. Arguments in the plan.
+
 ## Acceptance
 
+- [ ] `git -C <sibling worktree> status|log|rev-parse|diff --stat|diff --name-only|branch
+      --show-current|worktree list` run in the listed forms; `-C` on a path that is not a
+      worktree of the same repo, on any other subcommand or flag, or with `push`, is refused,
+      one test each; `cd <path> && …` is still refused
+- [ ] `tmux ls`, `cdamux worker ls`, `git branch --merged|--no-merged` and
+      `git for-each-ref` run in their closed forms; every other form of each is refused
 - [ ] Every command classified "allow" in the PRD runs; every "keep refused" case is
       still refused, one test each
 - [ ] `gh pr edit <n> --body-file <file>` runs; any other flag with a number is refused

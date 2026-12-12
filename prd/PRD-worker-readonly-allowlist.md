@@ -66,8 +66,16 @@ other projects are replaced by placeholders.
 | R4 | `cat cdamux/config/worker-push-guard.mjs` | guard: text names a push | readers are judged by argv |
 | R5 | `grep -nE "<regex naming push>" <guard file>` (two denials) | guard: text names a push | same as R4 |
 | R6 | `grep -ohiE ".{0,140}(…).{0,160}" <journal files>` | don't-ask mode, cause not verified | reproduce, then add the rule |
-| R7 | `git -C <path> worktree list --porcelain` | guard: git global option | plain `git worktree list [--porcelain]`; `-C` stays refused |
+| R7 | `git -C <path> worktree list --porcelain` | guard: git global option | plain `git worktree list [--porcelain]`; `-C` on a sibling worktree: see R9 |
 | R8 | `gh api repos/<this repo>/compare/<base>...<head>` | no allow rule | new read form: own repo, no flag |
+| R9 | `git -C <sibling worktree> status\|log\|rev-parse\|diff --stat\|diff --name-only\|branch --show-current\|worktree list` | guard: git global option | new read form, same-repo worktree only (amends K2) |
+| R10 | `tmux ls` | no allow rule | bare form only |
+| R11 | `cdamux worker ls` | no allow rule | read-only; exact flags verified at implementation |
+| R12 | `git branch --merged`, `git for-each-ref` | no allow rule / not a read form | closed forms, no `--shell\|--perl\|--python\|--tcl` |
+
+R9-R12: maintainer request of 2026-12-12 (a worker could not audit sibling worktrees).
+`cd <path> && …` stays refused: a compound line whose later commands the guard would judge
+against the wrong cwd.
 
 ### Already fixed (keep a regression test)
 
@@ -88,7 +96,7 @@ other projects are replaced by placeholders.
 | # | Command | Why |
 | - | ------- | --- |
 | K1 | `env` | prints secrets, runs any command |
-| K2 | `git -C <path> status` and other git global options | reaches any repo, whose config can run programs |
+| K2 | `git -C <path> status` and other git global options | reaches any repo, whose config can run programs. **Amended 2026-12-12 (R9):** `-C` is allowed on a worktree of the same repo, read subcommands only; any other path, subcommand or flag stays refused |
 | K3 | `git worktree add --detach` (reviewer verify) | writes a checkout outside the worktree and runs checkout hooks; a reviewer verifies in the writer's worktree. A dedicated rule is a separate card if it recurs |
 | K4 | `git diff --output=<file>` | writes any file |
 | K5 | `pnpm exec <tool>` | runs any package; the per-project opt-in exists |
@@ -125,6 +133,8 @@ The guard already accepts these reads, but no allow rule names them: `git status
 - [ ] Read forms for `git grep`, `git branch`, `git ls-remote` and `git worktree list`,
       each with a closed flag list.
 - [ ] A literal line made only of pure readers is allowed even when its text names a push.
+- [ ] Sibling-worktree reads (R9) and the extra reads R10-R12, each with a closed form;
+      `cd <path> && …` still refused.
 - [ ] Allow rules for every row above marked "allow" and for the template gaps.
 - [ ] `gh api` compare read (R8): any flag, other endpoint or other repo is refused;
       `Bash(gh api *)` is never an allow rule.
@@ -165,6 +175,11 @@ inspect` prints a container's environment, **secrets included**, and `docker log
 `docker cp` can bring more into the worker's context or worktree. ADR-019 gets an
 amendment at implementation.
 
+A worker can read the status, log and diff statistics of every sibling worktree of its
+repo, other workers' unpushed work included, and `tmux ls` shows the operator's other
+sessions. Reads only; `status` and `diff` need `--no-optional-locks` so they do not touch
+a sibling's index (open question below).
+
 ## Related project memory
 
 - ADRs: [[../foam/decisions/ADR-019-worker-permission-boundary|ADR-019]] (amendments
@@ -176,7 +191,12 @@ amendment at implementation.
 
 ## Open questions
 
-None blocking.
+None blocking the earlier scope. For R9-R12 (planner recommendation first):
+
+- **Q5b:** require `git --no-optional-locks -C …` for `status` and `diff` (they refresh
+  the sibling's index and can race its worker), or tolerate the plain `git -C <path>
+  status`? Recommended: require.
+- **Q6b:** keep `tmux ls` although it lists other projects' sessions? Recommended: keep.
 
 ## Success metrics
 

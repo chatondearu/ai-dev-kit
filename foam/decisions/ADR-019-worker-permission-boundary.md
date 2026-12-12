@@ -1110,6 +1110,55 @@ Residual risks: a `/tmp` file holding someone else's secret can end in a PR body
 path and one hard link only limit links into other places). `rm` of an untracked file
 deletes work that git cannot restore. A planner can open issues on its own repo.
 
+## Amendment (proposed) — rtk-wrapped commands
+
+> **Status: proposed (draft, 2026-12-12). Not in force.** Nothing below changes the
+> boundary until the maintainer accepts it (card [[../board/rtk-guard-adr|rtk-guard-adr]],
+> [[../../prd/PRD-rtk|PRD rtk]]). The rtk facts are unverified: the planning worker could
+> not read rtk's README (`gh api` denied); the card's first task checks them against the
+> pinned release and corrects this draft.
+
+Maintainer decision Q4b (2026-12-12): rtk (a CLI proxy that runs a command and compresses
+its output, with an agent hook that rewrites commands into their `rtk` form) is used
+everywhere, workers included, and this amendment comes before any trial. Today a line
+starting with `rtk` matches no allow rule and is denied; nothing is open.
+
+- **One authority on workers.** A worker's settings carry no rtk hook. `cda-hook` stays
+  the only `PreToolUse` hook: it judges the command as typed and, only when it allows it
+  and rtk has a form for it, answers with the rewritten `rtk …` command
+  (`updatedInput`). The guard never judges one text while another runs. Reason: matching
+  hooks run in parallel and whether other hooks or the permission rules see the original
+  or the rewritten input is not established. Interactive sessions may keep rtk's own hook
+  (open question in the PRD).
+- **An `rtk` line typed by the worker** is judged by the argv it runs, from a closed table
+  in `cda-hook` (`push_guard.rs`, shared with `codex_guard.rs`):
+  - `rtk <tool> <args>` for a tool rtk wraps (`git`, `gh`, `cargo`, `ls`, `grep`, `find`,
+    …) → `<tool> <args>`;
+  - `rtk read <file>` → the reader `cat <file>`;
+  - `rtk <wrapper> <cmd …>` (`test`, `err`, `summary`, `proxy`, …) → `<cmd …>`;
+  - rtk's own read-only report (`gain`) → allowed as is;
+  - `rtk init`, config writes, any subcommand or rtk flag not in the table → refused.
+  The mapped argv then meets every existing rule: push whitelist, `gh` allowlist, literal
+  fast path, wrapper and runner refusals, `--allow=` prefixes. One `rtk` prefix at most;
+  `rtk rtk …` and an `rtk` word anywhere but the first word of a simple command are
+  refused.
+- **Pushes stay plain git** (proposed): any `rtk` line that mentions a push is refused,
+  and the guard never rewrites a push line. The 2026-11-24 whitelist form is unchanged.
+- **Template rule** `Bash(rtk *)` (both templates identical, point 3), rendered only when
+  the installed guard refuses `rtk git push origin main` (the "guard older than the
+  template" probe of amendment 2026-12-11 (b)); else dropped with a warning.
+- **Sandboxed clients** (Codex, Grok): the rtk binary must lie outside every
+  sandbox-writable dir (like `cdamux`, `exe_outside`). rtk's own writes outside the
+  worktree (tracking database, full-output files) are off or sent to the worker's temp dir.
+- **Tests**: every `guard_cases.jsonl` case that has an rtk form gives the same verdict
+  with the prefix; each refused rtk form above has its own case; the rendered settings hold
+  one `PreToolUse` hook.
+
+Residual risks (to confirm at acceptance): rtk is one more program between the verdict and
+the run; a rewrite bug in rtk could run something other than the judged command (pinned
+version, equivalence tests). rtk's compressed output can hide a line an agent needed; that
+is a quality risk, not a boundary one.
+
 ## Alternatives considered
 
 | Alternative | Why rejected |

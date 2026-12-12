@@ -15,8 +15,12 @@ PRD: [[../../prd/PRD-rtk|PRD rtk]] · Plan: [[../../plans/PLAN-rtk-package|PLAN]
 
 ## Decisions (maintainer, PR #592, 2026-12-12)
 
-- Pinned `buildRustPackage` from an rtk-ai release tag (or nixpkgs if it ships the right
-  package; a crate named `rtk` on crates.io is another project).
+- Pinned `buildRustPackage` from the rtk-ai release tag **v1.3.0** (2026-11-30, latest
+  stable; `dev-1.4.0-rc.*` not used), or nixpkgs if it ships the right package (a crate
+  named `rtk` on crates.io is another project). To check: the source build is the full
+  edition (release assets: `rtk-<target>.tar.gz` full, `rtk-oss-<target>.tar.gz`).
+- Telemetry stays disabled: no `rtk init`, `[telemetry] enabled = false`,
+  `RTK_TELEMETRY_DISABLED=1`, no `RTK_TELEMETRY_URL` at build time.
 - rtk writes under `$CDAMUX_HOME/rtk/`. Baseline in `foam/research/rtk-baseline-<date>.md`.
 - "rtk a": full edition (Apache-2.0 + BUSL-1.1) with a pipeline allowlist per role:
   community pipelines forbidden; built-in "write less" on everywhere; built-in "compress
@@ -39,7 +43,10 @@ PRD: [[../../prd/PRD-rtk|PRD rtk]] · Plan: [[../../plans/PLAN-rtk-package|PLAN]
       unsupported, with the reason
 - [ ] Workers: rtk reached only through the accepted ADR-019 amendment (no extra hook in
       worker settings)
-- [ ] rtk tracking and tee files land under `$CDAMUX_HOME/rtk/` (workers and interactive);
+- [ ] Every rendered config sets `[telemetry] enabled = false`, and the module and worker
+      environments set `RTK_TELEMETRY_DISABLED=1` (test)
+- [ ] rtk tracking database (`RTK_DB_PATH`), recall database (`[retriever] database_path`)
+      and tee files land under `$CDAMUX_HOME/rtk/` (workers and interactive);
       sandboxed workers (Codex, Grok): rtk binary outside every sandbox-writable dir (test)
 - [ ] Baseline: same task set on the same fluffmind commit, rtk off then on; method and
       numbers in `foam/research/rtk-baseline-<date>.md`

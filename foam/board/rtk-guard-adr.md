@@ -12,30 +12,35 @@ guard maps `rtk <cmd …>` to the argv it runs and judges that, and the rtk rewr
 happens behind the guard's back.
 
 PRD: [[../../prd/PRD-rtk|PRD rtk]] · Plan: [[../../plans/PLAN-rtk-guard-adr|PLAN]] ·
-ADR draft: [[../decisions/ADR-019-worker-permission-boundary|ADR-019]] § "Amendment
-(proposed) — rtk-wrapped commands"
+ADR: [[../decisions/ADR-019-worker-permission-boundary|ADR-019]] § "Amendment
+2026-12-12 — rtk-wrapped commands"
 
 ## Gate
 
-The amendment is **proposed**. No code and no trial before the maintainer accepts it
-(Q4b, 2026-12-12). PR #592 decisions are in it: `cda-hook` is the only rewriter (workers and
+**Satisfied: the amendment was accepted by the maintainer on 2026-12-12** (Q4b: no code
+and no trial before that). It holds: `cda-hook` is the only rewriter (workers and
 interactive Claude, no `rtk init`), `rtk git push` always refused, rtk writes under
 `$CDAMUX_HOME/rtk/`; "rtk a": full edition with a per-role pipeline allowlist (no
 community pipelines; "write less" everywhere; "compress reads" off for workers; "cheaper
-model" and `rtk-proxy` off), `pro_hint = false`. First task: list the pinned release's
-subcommands, flags and built-in pipeline names (README facts are in the PRD; entries
-marked *(to check)* in the draft are not) and correct the draft.
+model" and `rtk-proxy` off), `pro_hint = false`; rtk pinned to **v1.3.0**, telemetry off.
+The subcommand and flag table is in the ADR (from upstream docs). First task: check it on
+the v1.3.0 binary and settle the ADR's "To verify on v1.3.0" list (pipeline names and
+listing, config env or flag, full edition from source, project filter files).
 
 ## Acceptance
 
-- [ ] ADR-019 amendment accepted (status line changed by the maintainer)
+- [x] ADR-019 amendment accepted (maintainer, 2026-12-12)
+- [ ] ADR "To verify on v1.3.0" list settled before guard code relies on it
+- [ ] Telemetry off: `rtk telemetry` refused; rewritten commands and worker environments
+      set `RTK_TELEMETRY_DISABLED=1` (test)
 - [ ] Closed rtk table in `cda-hook` (`push_guard.rs`, shared with `codex_guard.rs`):
       known subcommand → wrapped argv; unknown subcommand or flag → refused (test each)
 - [ ] Every `guard_cases.jsonl` case that has an rtk form gives the same verdict with the
       `rtk` prefix (table test)
 - [ ] Any rtk line that mentions a push (`rtk git push …`, `rtk bypass git push …`) is
       refused, one test per push spelling of the 2026-11-24 amendment
-- [ ] `rtk bypass <cmd>` judged as `<cmd>` (test)
+- [ ] `rtk bypass <cmd>` and `rtk proxy <cmd>` judged as `<cmd>` (test)
+- [ ] `--shell`, `rtk run`, `rtk gain --reset` refused (test each)
 - [ ] `rtk init`, every pipeline-management form (`rtk pipeline add github:…`, install,
       enable…), `rtk-proxy`, `rtk` config writes and any rtk command that edits agent
       config are refused, one test each

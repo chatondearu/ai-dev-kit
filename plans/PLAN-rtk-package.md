@@ -22,7 +22,9 @@ the wiring per agent, and measure tokens on fluffmind with rtk off then on.
 
 ### In scope
 
-- `aitools/nix/rtk-package.nix`: pinned `buildRustPackage` from an rtk-ai release tag,
+- Telemetry off: `[telemetry] enabled = false`, `RTK_TELEMETRY_DISABLED=1`, no
+  `RTK_TELEMETRY_URL` at build time; no `rtk init` (tested).
+- `aitools/nix/rtk-package.nix`: pinned `buildRustPackage` from the rtk-ai tag v1.3.0,
   full edition (Apache-2.0 + BUSL-1.1, with the pipeline engine; decision "rtk a") — or
   nixpkgs if it ships that package (decided, PR #592). Not the unrelated `rtk` crate of
   crates.io.

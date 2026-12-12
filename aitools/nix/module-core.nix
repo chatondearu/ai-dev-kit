@@ -1,6 +1,7 @@
 # Shared cda.aitools: options, packages, maid deploy, assertions.
 {
   config,
+  options,
   lib,
   pkgs,
   templates,
@@ -31,6 +32,20 @@ let
     && a.coolify.installMethod != "none"
     && (a.coolify.installMethod == "nix" || a.coolify.installMethod == "auto")
     && coolifyPkg != null;
+  # Worktrees under a project root (`.orch/worktrees`) are covered by its prefix.
+  trustRoots = lib.optionals a.trust.enable (
+    [a.cdamux.projectsRoot]
+    ++ a.trust.extraRoots
+    ++ [
+      (
+        if a.cdamux.home != null
+        then "${a.cdamux.home}/worktrees"
+        else "~/.local/state/cdamux/worktrees"
+      )
+    ]
+  );
+  # direnv matches a prefix as a string: without the `/`, /x/dev also allows /x/dev-other.
+  direnvPrefixes = map (r: lib.removeSuffix "/" r + "/") trustRoots;
 in {
   options.cda.aitools = optionsSchema;
 
@@ -194,19 +209,20 @@ in {
           tmuxClipboard = config.cda.aitools.tmux.clipboard;
           tmuxPersist = config.cda.aitools.tmux.persist;
           navBind = config.cda.aitools.cdamux.navBind;
-          # Worktrees under a project root (`.orch/worktrees`) are covered by its prefix.
-          trustRoots = lib.optionals a.trust.enable (
-            [a.cdamux.projectsRoot]
-            ++ a.trust.extraRoots
-            ++ [
-              (
-                if a.cdamux.home != null
-                then "${a.cdamux.home}/worktrees"
-                else "~/.local/state/cdamux/worktrees"
-              )
-            ]
-          );
+          inherit trustRoots;
         };
+    })
+    # NixOS programs.direnv sets DIRENV_CONFIG=/etc/direnv, so direnv ignores the user
+    # ~/.config/direnv/direnv.toml written above (#580): feed the system file too.
+    # Hosts without that option (nix-darwin) skip it.
+    (lib.optionalAttrs (options ? programs.direnv) {
+      programs.direnv.settings.whitelist.prefix = lib.mkIf (
+        a.enable
+        && a.deploy.enable
+        && a.user != null
+        && a.trust.enable
+        && config.programs.direnv.enable
+      ) direnvPrefixes;
     })
   ];
 }

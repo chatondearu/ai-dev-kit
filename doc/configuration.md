@@ -75,9 +75,13 @@ It writes the two files below, listing `cdamux.projectsRoot`, `extraRoots` and
 `$CDAMUX_HOME/worktrees` (from `cdamux.home`, else
 `~/.local/state/cdamux/worktrees`). **Everything under those paths is trusted**, so
 list only directories whose repos you own. Both files are managed whole: move any
-existing content into your Nix config first. If your system sets `DIRENV_CONFIG`
-(NixOS `programs.direnv` does), direnv does not read `~/.config/direnv`: set
-`programs.direnv.settings.whitelist.prefix` yourself instead.
+existing content into your Nix config first. NixOS `programs.direnv` sets
+`DIRENV_CONFIG=/etc/direnv`, so direnv ignores `~/.config/direnv`: when
+`programs.direnv.enable` is true, the module also appends the same prefixes to
+`programs.direnv.settings.whitelist.prefix` (a list, so it merges with your own
+entries). Hosts without that option (nix-darwin) only get the user file. The
+preflight refusal names the effective file (`$DIRENV_CONFIG/direnv.toml`, else
+`~/.config/direnv/direnv.toml`).
 
 Without Nix, the same by hand:
 

@@ -295,8 +295,9 @@ orch_trust_preflight() {
     for d in "$src" "$wt"; do
       if ! out="$(cd "$d" && direnv status 2>/dev/null)" ||
         ! grep -qE '^[[:space:]]*Found RC allowed (0|true)[[:space:]]*$' <<<"$out"; then
-        printf 'trust: %s/.envrc is not allowed by direnv: add %s to prefix under [whitelist] in ~/.config/direnv/direnv.toml (or enable cda.aitools.trust)\n' \
-          "$d" "$slashed" >&2
+        # direnv reads $DIRENV_CONFIG/direnv.toml (NixOS: /etc/direnv), not ~/.config, when set.
+        printf 'trust: %s/.envrc is not allowed by direnv: add %s to prefix under [whitelist] in %s/direnv.toml (or enable cda.aitools.trust)\n' \
+          "$d" "$slashed" "${DIRENV_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/direnv}" >&2
         return 1
       fi
     done

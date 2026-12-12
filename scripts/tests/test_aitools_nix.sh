@@ -360,6 +360,53 @@ nix eval --impure --expr "
     \"ok\"
 "
 
+echo "== trust: NixOS programs.direnv gets the whitelist too (#580) =="
+nix eval --impure --expr "
+  let
+    flake = builtins.getFlake \"git+file://$ROOT\";
+    lib = flake.inputs.nixpkgs.lib;
+    pkgs = import flake.inputs.nixpkgs { system = builtins.currentSystem; };
+    any = lib.mkOption { type = lib.types.attrsOf lib.types.unspecified; default = {}; };
+    stub = {
+      options = {
+        assertions = lib.mkOption { type = lib.types.listOf lib.types.unspecified; default = []; };
+        environment.systemPackages = lib.mkOption { type = lib.types.listOf lib.types.package; default = []; };
+        environment.variables = any;
+        environment.sessionVariables = any;
+        environment.etc = any;
+        users.users = any;
+        systemd.user.services = any;
+        systemd.tmpfiles.rules = lib.mkOption { type = lib.types.listOf lib.types.str; default = []; };
+        programs.mosh.enable = lib.mkOption { type = lib.types.bool; default = false; };
+        programs.direnv.enable = lib.mkOption { type = lib.types.bool; default = false; };
+        programs.direnv.settings = lib.mkOption { type = (pkgs.formats.toml {}).type; default = {}; };
+        launchd.user.agents = any;
+      };
+      config._module.args.pkgs = pkgs;
+    };
+    prefix = direnv: trust:
+      lib.sort (x: y: x < y) (lib.evalModules {
+        modules = [ stub flake.nixosModules.cdaAitools {
+          programs.direnv.enable = direnv;
+          programs.direnv.settings.whitelist.prefix = [ \"/mine/\" ];
+          cda.aitools = {
+            enable = true;
+            user = \"tester\";
+            installMethod = \"none\";
+            deploy.enable = true;
+            cdamux.projectsRoot = \"/own/dev\";
+            cdamux.home = \"/own/cdamux\";
+            inherit trust;
+          };
+        } ];
+      }).config.programs.direnv.settings.whitelist.prefix;
+  in
+    assert prefix true { enable = true; } == [ \"/mine/\" \"/own/cdamux/worktrees/\" \"/own/dev/\" ];
+    assert prefix false { enable = true; } == [ \"/mine/\" ];
+    assert prefix true {} == [ \"/mine/\" ];
+    \"ok\"
+"
+
 echo "== coolify module on/off =="
 nix eval --impure --expr "
   let

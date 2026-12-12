@@ -23,17 +23,25 @@ the wiring per agent, and measure tokens on fluffmind with rtk off then on.
 ### In scope
 
 - `aitools/nix/rtk-package.nix`: pinned `buildRustPackage` from an rtk-ai release tag,
-  OSS edition (Apache-2.0 only, no pipeline engine; proposed decision) — or nixpkgs if it
-  ships that package (decided, PR #592). Not the unrelated `rtk` crate of crates.io.
+  full edition (Apache-2.0 + BUSL-1.1, with the pipeline engine; decision "rtk a") — or
+  nixpkgs if it ships that package (decided, PR #592). Not the unrelated `rtk` crate of
+  crates.io.
 - `packages.rtk` flake output; `cda.aitools.rtk.enable` (+ `installMethod` like coolify);
-  rtk `config.toml` with `[display] pro_hint = false`; data dir under `$CDAMUX_HOME/rtk/`.
+  data dir under `$CDAMUX_HOME/rtk/`.
+- Rendered rtk configs (the pipeline allowlist, `[display] pro_hint = false`):
+  - interactive / orchestrator: written by the module; built-ins "write less" +
+    "compress reads";
+  - worker: written by `cdamux worker spawn` / `restore` (`worker.rs`) and orch.sh
+    (`agents.sh`) under `$CDAMUX_HOME/rtk/<session>/` (0600); built-in "write less" only;
+  - never a community pipeline, "cheaper model" or `rtk-proxy`.
 - Per-agent wiring table in `aitools/README.md` and `cdamux/docs/client-parity.md`.
 - Baseline method and results.
 
 ### Out of scope
 
 - Guard changes and the Claude rewrite (card `rtk-guard-adr`).
-- `install.sh` changes; `rtk init` (decided: not used by the kit); pipelines, `rtk-proxy`.
+- `install.sh` changes; `rtk init` (decided: not used by the kit); community pipelines,
+  "cheaper model", `rtk-proxy` (off; revisit after the baseline).
 
 ## Technical approach
 
@@ -75,8 +83,12 @@ the wiring per agent, and measure tokens on fluffmind with rtk off then on.
 
 ## Test plan
 
-- [ ] `nix build .#rtk`, `rtk --version` and `rtk gain` (right binary); `rtk pipeline`
-      absent (OSS edition)
+- [ ] `nix build .#rtk`, `rtk --version` and `rtk gain` (right binary)
+- [ ] Rendered configs per role: worker = "write less" only; interactive / orchestrator =
+      "write less" + "compress reads"; none names a community pipeline, "cheaper model" or
+      `rtk-proxy`; all set `pro_hint = false`; worker file mode 0600
+- [ ] With a rendered worker config, rtk's active pipeline list matches the allowlist
+      (live check once on the pinned release)
 - [ ] Module eval with `rtk.enable = true` on NixOS and darwin configs (eval only)
 - [ ] `install.sh` dry run lists no rtk step
 

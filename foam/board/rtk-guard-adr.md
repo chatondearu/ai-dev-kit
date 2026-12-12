@@ -20,9 +20,11 @@ ADR draft: [[../decisions/ADR-019-worker-permission-boundary|ADR-019]] § "Amend
 The amendment is **proposed**. No code and no trial before the maintainer accepts it
 (Q4b, 2026-12-12). PR #592 decisions are in it: `cda-hook` is the only rewriter (workers and
 interactive Claude, no `rtk init`), `rtk git push` always refused, rtk writes under
-`$CDAMUX_HOME/rtk/`; proposed: OSS edition only. First task: list the pinned OSS
-release's subcommands and flags (README facts are in the PRD; entries marked *(to check)*
-in the draft are not) and correct the draft.
+`$CDAMUX_HOME/rtk/`; "rtk a": full edition with a per-role pipeline allowlist (no
+community pipelines; "write less" everywhere; "compress reads" off for workers; "cheaper
+model" and `rtk-proxy` off), `pro_hint = false`. First task: list the pinned release's
+subcommands, flags and built-in pipeline names (README facts are in the PRD; entries
+marked *(to check)* in the draft are not) and correct the draft.
 
 ## Acceptance
 
@@ -34,8 +36,12 @@ in the draft are not) and correct the draft.
 - [ ] Any rtk line that mentions a push (`rtk git push …`, `rtk bypass git push …`) is
       refused, one test per push spelling of the 2026-11-24 amendment
 - [ ] `rtk bypass <cmd>` judged as `<cmd>` (test)
-- [ ] `rtk init`, `rtk pipeline …`, `rtk` config writes and any rtk command that edits
-      agent config are refused for workers
+- [ ] `rtk init`, every pipeline-management form (`rtk pipeline add github:…`, install,
+      enable…), `rtk-proxy`, `rtk` config writes and any rtk command that edits agent
+      config are refused, one test each
+- [ ] Rewrite gate: no rewrite when the active rtk config differs from the rendered one or
+      rtk lists a pipeline outside the role's allowlist (test each); the typed command
+      then runs unchanged with one warning
 - [ ] Hook order: `cda-hook` rewrites to the rtk form only after allowing, never a push
       line; on a worker no command runs in a form the guard did not judge (test of the
       rendered settings: one `PreToolUse` authority, no rtk hook)

@@ -81,14 +81,20 @@ and `.cda/onboard.json`. `enable` and the session-start signal are separate card
 
 ## Tasks
 
-- [ ] Write `SKILL.md` (modes, boundary table, Q2a rules, worker rule) and `clients.md`
-- [ ] `audit.sh`: scanners 1–4, report grouped and ranked (missing before stale)
-- [ ] `cdamux config check` subcommand + test
-- [ ] Allow-entry generator using `cdamux config check`
-- [ ] Q2a write path with the three branches
-- [ ] `.cda/onboard.json` writer
-- [ ] Tests (below); `skills/README.md` entry
-- [ ] Run the audit on fluffmind; paste the report in the PR
+- [x] Write `SKILL.md` (modes, boundary table, Q2a rules, worker rule) and `clients.md`
+- [x] `audit.sh`: scanners 1–4, report grouped and ranked (missing before stale)
+- [x] `cdamux config check` subcommand + test
+- [x] Allow-entry generator using `cdamux config check`
+- [x] Q2a write path with the three branches
+- [x] `.cda/onboard.json` writer
+- [x] Tests (below); `skills/README.md` entry
+- [ ] Run the audit on fluffmind; paste the report in the PR (run read-only with the
+  installed cdamux, which has no `config check` yet: rerun after the kit update to see the
+  proposals)
+
+Implementation notes: the diff is applied with `--apply` (the agent asks first); when the
+project's `[worker.projects]` table already exists, appending would not parse, so the block
+is printed for a manual merge.
 
 ## Risks & mitigations
 

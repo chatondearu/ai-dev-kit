@@ -79,6 +79,52 @@ pub fn project_allow(cfg: &WorkerConfig, path: &Path) -> Result<Vec<String>, Str
         .collect()
 }
 
+/// What `cdamux config check` reports.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ConfigCheck {
+    /// `[[projects.roots]]` path holding `project`'s main checkout.
+    pub root: Option<PathBuf>,
+    /// Entries that pass [`validate_entry`], normalized.
+    pub ok: Vec<String>,
+    /// Refusal text of the others.
+    pub refused: Vec<String>,
+}
+
+/// Validate `extra` entries, plus the config's own: those of `project` when given, all of
+/// them when neither is given.
+pub fn check_config(cfg: &crate::Config, project: Option<&Path>, extra: &[String]) -> ConfigCheck {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let canonical = |p: &str| crate::account::expand_tilde(p, home.clone()).canonicalize().ok();
+    let main = project.and_then(|p| main_checkout(p).or_else(|| p.canonicalize().ok()));
+    let configured = cfg
+        .worker
+        .projects
+        .iter()
+        .filter(|(key, _)| match project {
+            Some(_) => main.is_some() && canonical(key) == main,
+            None => extra.is_empty(),
+        })
+        .flat_map(|(_, p)| p.allow.iter());
+    let mut out = ConfigCheck {
+        // Roots are not `~` expanded, like project discovery.
+        root: main.as_ref().and_then(|m| {
+            cfg.projects
+                .roots
+                .iter()
+                .find(|r| r.path.canonicalize().is_ok_and(|p| m.starts_with(p)))
+                .map(|r| r.path.clone())
+        }),
+        ..Default::default()
+    };
+    for entry in configured.chain(extra) {
+        match validate_entry(entry) {
+            Ok(e) => out.ok.push(e),
+            Err(why) => out.refused.push(why),
+        }
+    }
+    out
+}
+
 /// Rendered Claude worker settings with the opted-in `prefixes` (two allow rules each, and
 /// passed to the guard) and, when `unguarded`, without the guard hook. Unchanged otherwise.
 pub(crate) fn customize_settings(settings: String, prefixes: &[String], unguarded: bool) -> Option<String> {
@@ -121,6 +167,28 @@ mod tests {
         ] {
             assert!(validate_entry(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn config_check_scopes_entries_and_finds_the_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        let mut cfg = crate::Config::default();
+        cfg.projects.roots = vec![crate::ProjectRoot { path: dir.path().into(), label: String::new() }];
+        cfg.worker.projects = [
+            (repo.display().to_string(), WorkerProject { allow: vec!["pnpm  build".into()] }),
+            ("/elsewhere".into(), WorkerProject { allow: vec!["pnpm".into()] }),
+        ]
+        .into();
+
+        let all = check_config(&cfg, None, &[]);
+        assert_eq!((all.ok.as_slice(), all.refused.len(), all.root), (&["pnpm build".to_string()][..], 1, None));
+        let one = check_config(&cfg, Some(&repo), &[]);
+        assert_eq!((one.refused.len(), one.root.as_deref()), (0, Some(dir.path())));
+        assert_eq!(one.ok, ["pnpm build"]);
+        let given = check_config(&cfg, None, &["pnpm exec".into(), "pnpm exec playwright".into()]);
+        assert_eq!((given.ok.as_slice(), given.refused.len()), (&["pnpm exec playwright".to_string()][..], 1));
     }
 
     #[test]

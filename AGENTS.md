@@ -45,6 +45,7 @@ Cursor rule (if present): `.cursor/rules/product-memory.mdc`.
 | When | Skill |
 | ---- | ----- |
 | Bootstrap / update this file | `cda-agents` |
+| Audit a project's setup (roots, worker opt-in, gaps) | `cda-onboard` |
 | ADRs, foam graph, import kanban | `cda-foam` |
 | PRD from Kanban issue | `cda-prd` |
 | Implementation plan from PRD | `cda-plan` |

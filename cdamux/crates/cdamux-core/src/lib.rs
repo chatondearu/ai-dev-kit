@@ -46,6 +46,7 @@ mod worktree_clean;
 mod worker;
 pub mod worker_git;
 mod worker_optin;
+pub use worker_optin::{check_config, ConfigCheck};
 pub mod sandbox_proxy;
 pub mod sandbox_profile;
 pub mod sandbox_broker;

@@ -22,7 +22,7 @@ Session tools and configs are opt-in via **Nix** (`cda.aitools`).
 | `nix/` | `nixosModules.cdaAitools` + `darwinModules.cdaAitools` |
 
 Build cdamux / graphify / Coolify CLI from the kit: `nix build .#cdamux`,
-`nix build .#graphify`, `nix build .#coolify-cli`.
+`nix build .#graphify`, `nix build .#coolify-cli`, `nix build .#rtk`.
 
 ## Host Nix (thin overlay)
 
@@ -140,11 +140,28 @@ coolify context verify
 `coolify-cli-package.nix` (`version` + four asset hashes via
 `nix store prefetch-file`).
 
+### rtk (`cda.aitools.rtk`)
+
+`rtk.enable` (default `false`) puts the pinned [rtk](https://github.com/rtk-ai/rtk)
+v1.3.0 on PATH and sets `RTK_TELEMETRY_DISABLED=1`. Binary only: no agent hook, no
+rendered config, no `rtk init`; `install.sh` never installs it. Guarded wiring is card
+`rtk-guard-adr`.
+
+It is the full edition, built from source, and links the BUSL-1.1 engine (free for
+production use, no resale as a service). nixpkgs counts that as unfree, so the host
+must allow it:
+
+```nix
+nixpkgs.config.allowUnfreePredicate = pkg: lib.getName pkg == "rtk";
+```
+
+A host that already sets `allowUnfreePredicate` adds `"rtk"` to it.
+
 ## Parity
 
 | Feature | NixOS | nix-darwin | Manual |
 | ------- | ----- | ---------- | ------ |
-| Packages (tmux, cdamux, graphify, coolify) | yes | yes | `cdamux-align-mac.sh` / `uv tool install graphifyy` / upstream install script |
+| Packages (tmux, cdamux, graphify, coolify, rtk) | yes | yes | `cdamux-align-mac.sh` / `uv tool install graphifyy` / upstream install script |
 | Deploy configs (maid) | `deploy.enable` | `deploy.enable` | copy `templates/cdamux` |
 | cdamuxd | systemd | launchd | `cdamuxd` in background; only useful with `[daemon] listen_tailnet = true`, otherwise the unit exits immediately |
 | mosh server | `mosh.enable` | — | brew / apt |
@@ -190,5 +207,6 @@ aitools/
     ├── maid-deploy.nix
     ├── moshi-hook-package.nix
     ├── graphify-package.nix
-    └── coolify-cli-package.nix
+    ├── coolify-cli-package.nix
+    └── rtk-package.nix
 ```

@@ -2,7 +2,7 @@
 
 - **Status**: draft
 - **PRD**: [[../prd/PRD-rtk|PRD rtk]]
-- **Card**: [[../foam/board/rtk-package|rtk-package]] (blocked by rtk-guard-adr)
+- **Card**: [[../foam/board/rtk-package|rtk-package]] (not blocked; `rtk-guard-adr` waits for it)
 - **Date**: 2026-12-12
 
 ## Summary

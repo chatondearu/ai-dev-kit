@@ -165,7 +165,8 @@ in {
         ++ lib.optionals graphifyUv [pkgs.uv]
         # auto with a working nix package still ships uv so activation can fall back.
         ++ lib.optionals (a.graphify.enable && a.graphify.installMethod == "auto" && graphifyPkg != null) [pkgs.uv]
-        ++ lib.optionals coolifyNix [coolifyPkg];
+        ++ lib.optionals coolifyNix [coolifyPkg]
+        ++ lib.optionals a.rtk.enable [(pkgs.callPackage ./rtk-package.nix {})];
 
       environment.variables = lib.mkMerge [
         (lib.mkIf (a.configRoot != null) {
@@ -176,6 +177,9 @@ in {
         })
         (lib.mkIf (a.cdamux.home != null) {
           CDAMUX_HOME = a.cdamux.home;
+        })
+        (lib.mkIf a.rtk.enable {
+          RTK_TELEMETRY_DISABLED = "1";
         })
         (lib.mkIf a.graphify.enable {
           CDA_GRAPHIFY = "1";

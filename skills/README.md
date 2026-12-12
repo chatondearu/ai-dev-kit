@@ -29,3 +29,8 @@ Archived skills live under repo-root [`archive/`](../archive/) (not linked by `i
 
 Add a new skill under the best-fitting category. Re-run `./install.sh` after
 adding a `SKILL.md` — no installer edits required.
+
+**User-only skills.** `disable-model-invocation: true` keeps a skill out of the
+model's listing on Claude Code: only you start it, with `/<name>`. Set on
+`cda-floorplan`, `cda-kiss-audit`, `cda-standards`, `cda-explore`,
+`cda-standing`, `cda-unstuck` and `cda-orch-improve`.

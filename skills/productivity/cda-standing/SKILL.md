@@ -1,5 +1,6 @@
 ---
 name: cda-standing
+disable-model-invocation: true
 description: Where do I actually stand? Evidence-backed weekly progress across every project — shipped work, invisible work, and the window compared with the user's OWN trailing 28 days, every number tied to an instrument and a window. Use when the user asks "how am I doing", "am I making progress", "was this week worth it", feels behind, or compares themselves with others. Never invents a benchmark; says Unknown when it can't measure.
 ---
 

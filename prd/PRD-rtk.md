@@ -80,11 +80,23 @@ entry, and `pro_hint = false`); guard refuses each pipeline-management form; rew
 off when the config differs or an extra pipeline is listed; Claude worker settings hold no
 rtk hook.
 
-## What rtk is (README, read 2026-12-12)
+## What rtk is (upstream docs, read 2026-12-12)
 
-Source: `github.com/rtk-ai/rtk` README, read through `gh api` by the orchestrator
-(handoff 2026-12-12); repo licence Apache-2.0. The subcommand and flag table the guard
-needs still comes from the pinned release (card `rtk-guard-adr`, first task).
+Source: `github.com/rtk-ai/rtk` README, `docs/usage/{AUDIT_GUIDE,FEATURES,TRACKING}.md`
+and `docs/TELEMETRY.md`, read through `gh api` by the orchestrator; repo licence
+Apache-2.0. Not checked against a binary. The guard's subcommand table is in ADR-019
+§ "Amendment 2026-12-12".
+
+- **Pinned release**: v1.3.0 (2026-11-30), latest stable; `dev-1.4.0-rc.*` are
+  pre-releases, not used. Linux assets: `rtk-<target>.tar.gz`, `rtk-oss-<target>.tar.gz`.
+- **Telemetry**: off by default, opt-in only (`rtk init` consent or `rtk telemetry
+  enable`); when on, a daily HTTPS POST to RTK AI Labs. `RTK_TELEMETRY_DISABLED=1` blocks
+  it. **Kit decision: stays disabled** (no `rtk init`, pinned off by config and env,
+  tested).
+- **Local data**: tracking database `~/.local/share/rtk/history.db` (`FEATURES.md` says
+  `tracking.db`), 90 days, `RTK_DB_PATH` or `[tracking] database_path`; recall database
+  `recall.db` with raw output, 30 days, `[retriever] mode = "sqlite" | "tee" |
+  "disabled"`. Both go under `$CDAMUX_HOME/rtk/`.
 
 - **Agent wiring**: `rtk init -g` installs a Claude Code hook that rewrites
   `git status` → `rtk git status`. Hooks also exist for Copilot, Cursor
@@ -139,9 +151,10 @@ needs still comes from the pinned release (card `rtk-guard-adr`, first task).
 
 **Guard and ADR** (card [[../foam/board/rtk-guard-adr|rtk-guard-adr]])
 
-- [ ] ADR-019 amendment accepted by the maintainer before code:
+- [x] ADR-019 amendment accepted by the maintainer before code (2026-12-12):
       [[../foam/decisions/ADR-019-worker-permission-boundary|ADR-019]] § "Amendment
-      (proposed) — rtk-wrapped commands".
+      2026-12-12 — rtk-wrapped commands".
+- [ ] Telemetry disabled by config and env, and `rtk telemetry` refused (tested).
 - [ ] `cda-hook push-guard` and `codex-guard` map an `rtk` line to the argv it runs and
       judge that argv with the existing rules; `rtk bypass <cmd>` judged as `<cmd>`;
       `rtk init`, pipeline management (`rtk pipeline add …`), `rtk-proxy`, config writes,
@@ -184,9 +197,9 @@ needs still comes from the pinned release (card `rtk-guard-adr`, first task).
 
 ## Open questions
 
-None from the maintainer rounds. To settle from the pinned release at implementation: the
-built-in pipelines' exact names, and the env / flag that points rtk at a config and data
-dir.
+Two for the maintainer and a list to check on v1.3.0 (built-in pipeline names, config env
+or flag, full edition from source, project filter files): see ADR-019 § "Amendment
+2026-12-12". Data paths are documented (`RTK_DB_PATH`, `[retriever] database_path`).
 
 ## Success metrics
 

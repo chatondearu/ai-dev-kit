@@ -3,13 +3,13 @@
 - **Status**: draft
 - **PRD**: [[../prd/PRD-rtk|PRD rtk]]
 - **Card**: [[../foam/board/rtk-guard-adr|rtk-guard-adr]]
-- **ADR**: [[../foam/decisions/ADR-019-worker-permission-boundary|ADR-019]] § "Amendment (proposed) — rtk-wrapped commands"
+- **ADR**: [[../foam/decisions/ADR-019-worker-permission-boundary|ADR-019]] § "Amendment 2026-12-12 — rtk-wrapped commands" (accepted)
 - **Date**: 2026-12-12
 
 ## Summary
 
-Complete rtk's subcommand table from the pinned release (full edition, "rtk a"), get the ADR-019 amendment
-accepted, then teach `cda-hook` to judge `rtk <cmd …>` by the argv it runs and to be the
+The ADR-019 amendment is accepted (2026-12-12). Check its subcommand table on rtk v1.3.0
+(full edition, "rtk a"), then teach `cda-hook` to judge `rtk <cmd …>` by the argv it runs and to be the
 only rewriter to rtk (workers and interactive Claude; no `rtk init`, PR #592). Equivalence
 tests prove no verdict changes with the prefix.
 
@@ -28,10 +28,8 @@ tests prove no verdict changes with the prefix.
 
 ### In scope
 
-- The pinned release's subcommand and flag list and built-in pipeline names (README facts
-  in the PRD already cover hooks, editions, `bypass`, `gain`, `discover`, `session`,
-  `pipeline`, config); record it in the ADR draft and drop its *(to check)* marks.
-- Maintainer acceptance of the amendment (status line).
+- The ADR's "To verify on v1.3.0" list; the subcommand and flag table is already in the
+  ADR (from upstream docs).
 - `cda-hook`: rtk table, mapping, refusals (pipeline management, `rtk-proxy`),
   `updatedInput` rewrite after allow, behind the rewrite gate (rendered config + pipeline
   allowlist per role).
@@ -47,14 +45,10 @@ tests prove no verdict changes with the prefix.
 
 ## Technical approach
 
-1. **Complete the table** (blocking): pin the release; list every subcommand and
-   global flag; classify each as *filters tool X*, *runs any command* (`bypass`, …),
-   *own read-only* (`gain`, `discover`, `session`), *own write* (`init`, config,
-   `pipeline`). Check which commands rtk's own hook rewrites, and whether a "rewrite
-   only" query exists (to reuse its mapping instead of re-implementing it), the env or
-   flag that points rtk at a config and data dir, the built-in pipeline names, and the
-   command that lists active pipelines.
-2. **Accept the amendment**: update the draft; maintainer flips the status.
+1. **Check the table** (blocking): on v1.3.0, compare `--help` with the ADR table; find
+   the env or flag that points rtk at a config, the built-in pipeline names and the command
+   that lists active pipelines. A contradiction goes back to the maintainer.
+2. **Reuse rtk's mapping**: `rtk rewrite "<line>"`, stdout on exit 0 / 3 only.
 3. **Guard** (`push_guard.rs`):
    - early step after push detection: if argv[0] (basename) is `rtk`, map via the table
      to the inner argv; unknown → refuse with "rtk subcommand not allowed for workers";
@@ -78,8 +72,9 @@ tests prove no verdict changes with the prefix.
 
 ## Tasks
 
-- [ ] Subcommand table recorded; ADR draft corrected
-- [ ] Maintainer accepts the amendment
+- [x] Subcommand table recorded in the ADR (upstream docs)
+- [x] Maintainer accepts the amendment (2026-12-12)
+- [ ] "To verify on v1.3.0" list settled
 - [ ] Rewrite gate (config identity + pipeline list)
 - [ ] rtk table + mapping in `cda-hook`
 - [ ] Rewrite output (workers + interactive Claude)

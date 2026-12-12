@@ -1110,14 +1110,14 @@ Residual risks: a `/tmp` file holding someone else's secret can end in a PR body
 path and one hard link only limit links into other places). `rm` of an untracked file
 deletes work that git cannot restore. A planner can open issues on its own repo.
 
-## Amendment (proposed) — rtk-wrapped commands
+## Amendment 2026-12-12 — rtk-wrapped commands
 
-> **Status: proposed (draft, 2026-12-12). Not in force.** Nothing below changes the
-> boundary until the maintainer accepts it (card [[../board/rtk-guard-adr|rtk-guard-adr]],
-> [[../../prd/PRD-rtk|PRD rtk]]). The maintainer's PR #592 decisions are folded in. rtk facts
-> come from its README (read 2026-12-12, see the PRD); the full subcommand and flag table
-> comes from the pinned release (the card's first task), and entries marked *(to check)*
-> are not in the README.
+> **Status: accepted (maintainer, 2026-12-12).** The guard code is card
+> [[../board/rtk-guard-adr|rtk-guard-adr]] ([[../../prd/PRD-rtk|PRD rtk]]); until it ships,
+> an `rtk` line stays denied. The maintainer's PR #592 decisions are folded in. rtk facts
+> come from its README and from `docs/usage/{AUDIT_GUIDE,FEATURES,TRACKING}.md` and
+> `docs/TELEMETRY.md` (read 2026-12-12). Those docs were not checked against a binary;
+> what they do not cover is listed under "To verify on v1.3.0" below.
 
 Maintainer decision Q4b (2026-12-12): rtk (a CLI proxy that runs a command and compresses
 its output, with agent hooks that rewrite commands into their `rtk` form, e.g. `rtk init -g`
@@ -1125,6 +1125,16 @@ for Claude Code: `git status` → `rtk git status`) is used everywhere, workers 
 this amendment comes before any trial. Today a line starting with `rtk` matches no allow
 rule and is denied; nothing is open.
 
+- **Pinned release**: **v1.3.0** (2026-11-30), the latest stable. `dev-1.4.0-rc.*` are
+  pre-releases and are not used. Linux release assets: `rtk-<target>.tar.gz` (full) and
+  `rtk-oss-<target>.tar.gz`.
+- **Telemetry stays disabled** (decided). Upstream it is off by default and opt-in only
+  (`rtk init` consent or `rtk telemetry enable`); once enabled it sends a daily HTTPS POST
+  to RTK AI Labs. The kit never runs `rtk init`, every rendered config sets
+  `[telemetry] enabled = false`, the rewritten command and worker environments set
+  `RTK_TELEMETRY_DISABLED=1` (blocks it whatever the consent), and the guard refuses
+  `rtk telemetry`. Tested. A source build without `RTK_TELEMETRY_URL` compiles the
+  telemetry out, so the package does not set it.
 - **Edition and pipeline allowlist** (decided, "rtk a", maintainer 2026-12-12; replaces
   the "OSS edition only" proposal): the kit packages the **full edition** (`rtk-<target>`,
   Apache-2.0 + BUSL-1.1; BUSL grants free production use, only resale as a service is
@@ -1158,31 +1168,52 @@ rule and is denied; nothing is open.
   hooks run in parallel and whether other hooks or the permission rules see the original
   or the rewritten input is not established.
 - **An `rtk` line typed by the worker** is judged by the argv it runs, from a closed table
-  in `cda-hook` (`push_guard.rs`, shared with `codex_guard.rs`):
-  - `rtk <tool> <args>` for a tool rtk filters (`git` per the README; others such as
-    `gh`, `cargo`, `ls`, `grep`, `find` *(to check)*) → `<tool> <args>`;
-  - `rtk bypass <cmd …>` (runs one command unfiltered) and wrappers that take any command
-    (`test`, `err`, `summary`, `proxy`, `read <file>` *(to check)*) → `<cmd …>` (or the
-    reader `cat <file>`);
-  - rtk's local reports `gain [--graph|--history|--daily|--all --format json]`,
-    `discover`, `session` → allowed as is (read the local tracking only);
-  - `rtk init`, pipeline management, `rtk-proxy`, config writes, any subcommand or rtk
-    flag not in the table → refused.
+  in `cda-hook` (`push_guard.rs`, shared with `codex_guard.rs`). The table must be closed:
+  rtk runs any subcommand it does not know as a raw command.
+
+  | rtk form | Judged as / verdict |
+  | -------- | ------------------- |
+  | `git`, `gh`, `cargo`, `go`, `pytest`, `mypy`, `ruff`, `jest`, `vitest`, `playwright`, `tsc`, `prettier`, `next`, `golangci-lint`, `pnpm`, `npm`, `npx`, `pip`, `prisma`, `docker`, `kubectl`, `aws`, `psql`, `gt`, `curl`, `wget`, `ls`, `tree`, `wc`, `grep`, `rg`, `find`, `ast-grep`, `diff` | `<tool> <args>` |
+  | `bypass <cmd …>`, `proxy <cmd …>`, `test <cmd …>`, `err <cmd …>`, `summary <cmd …>` (run any command) | `<cmd …>` |
+  | `read <file>`, `smart <file>`, `json <file>`, `log <file>`, `deps [path]` (file readers) | `cat <file>` |
+  | `gain`, `discover`, `session` (local reports) | allowed; `gain --reset` / `--yes` refused (deletes the tracking data) |
+  | `--shell` (on `test`, `err`, `summary`), `run` | refused (a whole shell script as one argument) |
+  | `init`, `config`, `telemetry`, `pipeline`, `rtk-proxy`, `hook`, `learn` (`--write-rules` writes agent rules), `smart --force-download` / `--model` | refused |
+  | `env`, `lint`, `format`, `recall`, `rewrite`, `verify`, `hook-audit`, `cc-economics`, any other subcommand or flag | refused (not in the table) |
+
+  Global flags: only `-v` / `-vv` / `-vvv` / `--verbose` and `--skip-env`. Per-subcommand
+  flags that differ from the tool's own (`rtk grep --max-len|--max|--context-only`,
+  `rtk read --level|--max-lines|--head-lines|--tail-lines|--line-numbers`) are listed in
+  the table one by one. Where rtk's syntax is not the tool's (`rtk find "*.rs" .`,
+  `rtk kubectl pods`, `rtk pnpm typecheck`), the form is refused unless the table maps it
+  exactly.
   The mapped argv then meets every existing rule: push whitelist, `gh` allowlist, literal
   fast path, wrapper and runner refusals, `--allow=` prefixes. One `rtk` prefix at most;
   `rtk rtk …` and an `rtk` word anywhere but the first word of a simple command are
   refused.
+- **`rtk rewrite "<line>"`** is rtk's rewrite-only query, the one `cda-hook` can use:
+  exit `0` or `3` prints the rewritten command (the code reflects Claude Code permission
+  rules, never the guard's verdict), `1` means no rewrite, `2` a deny or a pipeline rule.
+  `cda-hook` uses stdout on `0` / `3` only; otherwise the typed command runs unchanged.
+  `[hooks] wrap_fish_scripts` stays `false` (its default).
 - **Pushes stay plain git** (decided, PR #592): any `rtk` line that mentions a push
   (`rtk git push …`, `rtk bypass git push …`) is always refused, and the guard never
   rewrites a push line. The 2026-11-24 whitelist form is unchanged.
 - **Template rule** `Bash(rtk *)` (both templates identical, point 3), rendered only when
   the installed guard refuses `rtk git push origin main` (the "guard older than the
   template" probe of amendment 2026-12-11 (b)); else dropped with a warning.
-- **rtk's own writes** (decided, PR #592): its local tracking (every command is counted on
-  the machine) and tee files go under `$CDAMUX_HOME/rtk/` (the env or config key comes
-  from the pinned release). Sandboxed clients (Codex, Grok): the rtk binary lies outside
-  every sandbox-writable dir (like `cdamux`, `exe_outside`), and the profile grants that
-  dir only what rtk needs.
+- **rtk's own writes** (decided, PR #592) go under `$CDAMUX_HOME/rtk/`. There are two
+  stores:
+  - tracking (every command line, its project path and sizes; SQLite, 90 days): default
+    `~/.local/share/rtk/history.db` (`FEATURES.md` says `tracking.db`; the docs disagree).
+    Redirected with `RTK_DB_PATH` (highest priority) or `[tracking] database_path`;
+    `[tracking] enabled` and `history_days` also exist;
+  - recall (raw output of failed or truncated commands; gzip in SQLite, 30 days): default
+    `~/.local/share/rtk/recall.db`. `[retriever] mode = "sqlite" | "tee" | "disabled"`,
+    redirected with `[retriever] database_path`, or `RTK_TEE_DIR` in `tee` mode.
+
+  Sandboxed clients (Codex, Grok): the rtk binary lies outside every sandbox-writable dir
+  (like `cdamux`, `exe_outside`), and the profile grants that dir only what rtk needs.
 - **Right binary**: another crate named `rtk` exists on crates.io; the package builds from
   the rtk-ai release tag, and `rtk gain` must work.
 - **Tests**: every `guard_cases.jsonl` case that has an rtk form gives the same verdict
@@ -1191,7 +1222,26 @@ rule and is denied; nothing is open.
   `pro_hint = false`; each pipeline-management form is refused; the rewrite gate is off
   when the config differs or an extra pipeline is listed.
 
-Residual risks (to confirm at acceptance): rtk is one more program between the verdict and
+**To verify on v1.3.0** (the docs above do not say; card `rtk-guard-adr`, first task). If a
+fact contradicts this amendment, it comes back to the maintainer:
+
+- the built-in pipelines' exact names, how a config enables one and how to list the active
+  ones (the rewrite gate and the per-role allowlist depend on it);
+- an env var or flag that points rtk at another config file (only
+  `~/.config/rtk/config.toml` is documented; per-worker configs depend on it);
+- that a source build of the tag produces the full edition;
+- whether project-local filter files can change what rtk prints.
+
+**Open for the maintainer** (not decided here; the closed table applies meanwhile):
+
+- rtk's own rewrite turns `cat` / `head` / `tail` into `rtk read`, whose default level
+  drops comments, and `rtk git show` windows large blobs: the same risk as "compress
+  reads", off for workers. Proposed: `cda-hook` rewrites none of them for workers.
+- rtk hints `rtk recall <hash>` under truncated output, which the table refuses. Proposed:
+  allow it with a per-session recall database, or set `[retriever] mode = "disabled"`.
+
+Residual risks (accepted with the amendment): `rtk discover` reads Claude Code history,
+with `--all` across projects; rtk is one more program between the verdict and
 the run; a rewrite bug in rtk could run something other than the judged command (pinned
 version, equivalence tests). `rtk bypass` and the wrappers reopen any command, so their
 inner argv must always be judged. The local tracking records every command line under

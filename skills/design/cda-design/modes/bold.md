@@ -1,17 +1,9 @@
----
-name: cda-design-bold
-description: >-
-  Create distinctive, production-grade frontend interfaces with high design
-  quality. Prefer for bold creative UI when no brand DESIGN.md applies. For
-  anti-slop landings/portfolios use cda-design-taste; for brand match use
-  cda-design-md; for a11y/UX audit use cda-design-audit.
-license: Apache License Version 2.0, January 2004
----
+<!-- License: Apache License Version 2.0, January 2004 -->
 
 This skill guides creation of distinctive, production-grade frontend interfaces that avoid generic "AI slop" aesthetics. Implement real working code with exceptional attention to aesthetic details and creative choices.
 
-**Related kit skills:** `cda-design-taste` (direction + anti-slop),
-`cda-design-md` (brand templates), `cda-design-audit` (post-build audit).
+**Related modes:** [taste.md](taste.md) (direction + anti-slop),
+[brand.md](brand.md) (brand templates), [audit.md](audit.md) (post-build audit).
 
 The user provides frontend requirements: a component, page, application, or interface to build. They may include context about the purpose, audience, or technical constraints.
 

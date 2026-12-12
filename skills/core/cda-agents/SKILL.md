@@ -43,7 +43,7 @@ bash "$SKILL/scripts/setup-agents.sh" --dry-run --type auto
 | `--type` | Overlay |
 | -------- | ------- |
 | `auto` | Detect from `package.json`, `nuxt.config.*`, `pyproject.toml`, `flake.nix`, … |
-| `web` | Vue/Nuxt, cda-design-bold |
+| `web` | Vue/Nuxt, cda-design |
 | `api` | Backend contracts, cda-docs |
 | `infra` | Nix, direnv, deployment ADRs |
 | `fullstack` | Combines web + api + infra hints |

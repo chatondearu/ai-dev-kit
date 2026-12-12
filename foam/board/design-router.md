@@ -1,6 +1,6 @@
 ---
 title: "refactor(skills): merge design skills into a cda-design router"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-13
 ---

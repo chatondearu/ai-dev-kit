@@ -84,9 +84,9 @@ tool. For a local skill-oriented alternative, Taste Skill upstream also ships
 
 - https://github.com/VoltAgent/awesome-design-md  
 
-This kit vendors a **small curated subset** under skill `cda-design-md`. Browse
+This kit vendors a **small curated subset** under skill `cda-design` (brand mode). Browse
 upstream when you need additional brand `DESIGN.md` files, then copy them into
-`skills/design/cda-design-md/brands/` and update `THIRD_PARTY.md`.
+`skills/design/cda-design/brands/` and update `THIRD_PARTY.md`.
 
 ## Vercel Web Interface Guidelines (canonical page)
 

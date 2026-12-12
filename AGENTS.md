@@ -56,10 +56,7 @@ Cursor rule (if present): `.cursor/rules/product-memory.mdc`.
 | Foam / PRD / plan layout verify | `cda-doc-hygiene` |
 | Commits | `cda-commit` |
 | Code review | `cda-review` |
-| Bold creative UI | `cda-design-bold` |
-| Anti-slop landings / redesigns | `cda-design-taste` |
-| Brand DESIGN.md templates | `cda-design-md` |
-| UI a11y / UX audit | `cda-design-audit` |
+| UI design: bold, anti-slop, brand DESIGN.md, a11y/UX audit | `cda-design` |
 | Visual design pass (screenshot loop) | `cda-design-loop` |
 | User-facing `doc/` | `cda-docs` |
 | Library docs | `cda-context7` |

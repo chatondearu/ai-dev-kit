@@ -2,7 +2,7 @@
 
 > Taste stub — replace or extend as the product language firms up.
 > Do **not** paste a curated brand pack unless this project already uses that brand
-> or you explicitly choose one via `cda-design-md`.
+> or you explicitly choose one via `cda-design` (brand mode).
 
 ## Direction
 
@@ -27,4 +27,4 @@
 
 ## Review
 
-After UI changes, run **`cda-design-loop`** (visual) then **`cda-design-audit`** (checklist).
+After UI changes, run **`cda-design-loop`** (visual) then **`cda-design`** audit mode (checklist).

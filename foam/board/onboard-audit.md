@@ -1,6 +1,6 @@
 ---
 title: "feat(skills): cda-onboard audit — report project gaps, propose worker opt-in"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-12
 ---

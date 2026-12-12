@@ -228,21 +228,30 @@ orch_fetch_agent_brief() {
 }
 
 # Use the foam card of issue $2 as the brief: copy it to $3 and set ORCH_CARD_TITLE.
-# $1 is the worker worktree, which holds the fetched default branch, so only merged card
-# text becomes the contract (ADR-006). A card is a brief when its status is `ready` and
-# it has a `## Acceptance` section. Returns 0 if so.
+# The text is read from the base ref (ORCH_BASE), not from worktree $1: a reused worktree or
+# branch already ran `claim` (in-progress) or may carry an edited card, so only merged text
+# becomes the contract (ADR-006). A card is a brief when its status is `ready` and it has
+# a `## Acceptance` section. Returns 0 if so.
 orch_foam_card_brief() {
-  local wt="$1" id="$2" dest="$3" board card status
+  local wt="$1" id="$2" dest="$3" board card rel tmp status
   board="$(cd "$ORCH_ROOT/../../cda-kanban/scripts" 2>/dev/null && pwd -P)/foam-board.sh"
   [ -f "$board" ] || return 1
   card="$(bash "$board" path "$id" --root "$wt" 2>/dev/null)" || return 1
-  [ -f "$card" ] || return 1
-  status="$(awk -F': *' '/^---[[:space:]]*$/ { if (++c == 2) exit; next } c == 1 && $1 == "status" { print $2; exit }' "$card" | tr -d '"\r ')"
-  [ "$status" = "ready" ] || return 1
-  grep -Eq '^## Acceptance[[:space:]]*$' "$card" || return 1
-  ORCH_CARD_TITLE="$(awk '/^---[[:space:]]*$/ { if (++c == 2) exit; next } c == 1 && /^title:/ { sub(/^title:[[:space:]]*/, ""); gsub(/^"|"[[:space:]]*$/, ""); print; exit }' "$card")"
+  rel="${card#"$wt"/}"
+  [ "$rel" != "$card" ] || return 1
   mkdir -p "$(dirname "$dest")"
-  cp "$card" "$dest"
+  tmp="$dest.tmp"
+  if ! git -C "$wt" show "${ORCH_BASE:-HEAD}:$rel" >"$tmp" 2>/dev/null; then
+    rm -f "$tmp"
+    return 1
+  fi
+  status="$(awk -F': *' '/^---[[:space:]]*$/ { if (++c == 2) exit; next } c == 1 && $1 == "status" { print $2; exit }' "$tmp" | tr -d '"\r ')"
+  if [ "$status" != "ready" ] || ! grep -Eq '^## Acceptance[[:space:]]*$' "$tmp"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  ORCH_CARD_TITLE="$(awk '/^---[[:space:]]*$/ { if (++c == 2) exit; next } c == 1 && /^title:/ { sub(/^title:[[:space:]]*/, ""); gsub(/^"|"[[:space:]]*$/, ""); print; exit }' "$tmp")"
+  mv "$tmp" "$dest"
 }
 
 # Marker opening the pr-fix summary comment (prompts/pr-fix.md); excluded from feedback so

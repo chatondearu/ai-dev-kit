@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Under orch.sh the env carries exported orch_* functions (BASH_FUNC_*). An
+# inherited orch_progress_set changes what the loop logs, so drop them all before
+# sourcing the libs this test needs.
+while read -r _ _ _fn; do
+  case "$_fn" in orch_*|_orch_*) unset -f "$_fn" ;; esac
+done < <(declare -F)
+unset _fn
 TROOT="$(cd "$(dirname "$0")" && pwd)"
 source "$TROOT/helpers.sh"
 source "$TROOT/../lib/agents.sh"

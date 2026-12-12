@@ -8,10 +8,10 @@
 
 ## Summary
 
-Verify rtk's real behaviour, finish and get the ADR-019 amendment accepted, then teach
-`cda-hook` to judge `rtk <cmd …>` by the argv it runs and to be the only `PreToolUse`
-authority that rewrites commands to rtk on workers. Equivalence tests prove no verdict
-changes with the prefix.
+Complete rtk's subcommand table from the pinned OSS release, get the ADR-019 amendment
+accepted, then teach `cda-hook` to judge `rtk <cmd …>` by the argv it runs and to be the
+only rewriter to rtk (workers and interactive Claude; no `rtk init`, PR #592). Equivalence
+tests prove no verdict changes with the prefix.
 
 ## Constraints (from ADRs)
 
@@ -28,45 +28,52 @@ changes with the prefix.
 
 ### In scope
 
-- Reading the pinned rtk release: README, hook script / `rtk init` output, subcommand and
-  flag list, data-dir writes. Record findings in the ADR draft (correct it).
-- Maintainer acceptance of the amendment (status line).
-- `cda-hook`: rtk table, mapping, refusals, optional `updatedInput` rewrite.
+- The pinned OSS release's subcommand and flag list (README facts in the PRD already
+  cover hooks, editions, `bypass`, `gain`, `discover`, `session`, `pipeline`, config);
+  record it in the ADR draft and drop its *(to check)* marks.
+- Maintainer acceptance of the amendment (status line), confirming "OSS edition only".
+- `cda-hook`: rtk table, mapping, refusals, `updatedInput` rewrite after allow.
 - Both templates: `Bash(rtk *)` with the probe; no rtk hook in worker settings.
+- Interactive Claude: the same rewrite through the existing `cda-hook` wiring (decided).
 - Tests.
 
 ### Out of scope
 
-- Packaging and per-agent wiring ([[../foam/board/rtk-package|rtk-package]]).
-- Interactive-session wiring.
+- Packaging and per-agent wiring of other clients ([[../foam/board/rtk-package|rtk-package]]).
+- `rtk init`, pipelines, `rtk-proxy`.
 
 ## Technical approach
 
-1. **Verify rtk** (blocking): pin a release; list every subcommand and global flag;
-   classify each as *wraps tool X*, *wraps any command*, *own read-only*, *own write*.
-   Check how its Claude hook rewrites (`updatedInput`? which commands?) and whether a
-   "rewrite only" query exists (to reuse its mapping instead of re-implementing it).
-2. **Accept the amendment**: update the draft with the facts; maintainer flips the status.
+1. **Complete the table** (blocking): pin the OSS release; list every subcommand and
+   global flag; classify each as *filters tool X*, *runs any command* (`bypass`, …),
+   *own read-only* (`gain`, `discover`, `session`), *own write* (`init`, config,
+   `pipeline`). Check which commands rtk's own hook rewrites, and whether a "rewrite
+   only" query exists (to reuse its mapping instead of re-implementing it), and the env or
+   config key that moves its data dir.
+2. **Accept the amendment**: update the draft; maintainer flips the status and confirms
+   OSS only.
 3. **Guard** (`push_guard.rs`):
    - early step after push detection: if argv[0] (basename) is `rtk`, map via the table
      to the inner argv; unknown → refuse with "rtk subcommand not allowed for workers";
    - re-enter the normal judgement with the inner argv and the original line's literal
      status (an rtk line is literal only if the whole line is);
-   - any text that mentions a push and starts with `rtk` → refuse (proposed decision);
+   - any text that mentions a push and starts with `rtk` → refuse (decided);
    - `codex_guard.rs` uses the same function.
-4. **Rewrite** (if Q1 of the PRD is accepted): on allow, when the typed command has an rtk
-   form, print the Claude `hookSpecificOutput` with `permissionDecision: "allow"` and
-   `updatedInput.command = "rtk …"`; never for push lines; never when rtk is not found at
-   an absolute path outside sandbox-writable dirs.
+4. **Rewrite** (decided): on allow, when the typed command has an rtk form, print the
+   Claude `hookSpecificOutput` with `permissionDecision: "allow"` and
+   `updatedInput.command = "rtk …"`, with rtk's data dir under `$CDAMUX_HOME/rtk/`; never
+   for push lines; never when rtk is not found at an absolute path outside
+   sandbox-writable dirs (then the typed command runs unchanged). Interactive Claude gets
+   the rewrite through the `cda-hook` wiring it already has.
 5. **Templates**: add `Bash(rtk *)`; renderers (`worker.rs`, `agents.sh`) drop it unless
    the guard exits 2 on `rtk git push origin main`.
 
 ## Tasks
 
-- [ ] rtk facts recorded; ADR draft corrected
-- [ ] Maintainer accepts the amendment
+- [ ] Subcommand table recorded; ADR draft corrected
+- [ ] Maintainer accepts the amendment (OSS only confirmed)
 - [ ] rtk table + mapping in `cda-hook`
-- [ ] Rewrite output (if accepted)
+- [ ] Rewrite output (workers + interactive Claude)
 - [ ] Template rule + probe in both renderers
 - [ ] Tests; `client-parity.md` row
 
@@ -83,8 +90,13 @@ changes with the prefix.
 
 - [ ] Table test: every `guard_cases.jsonl` case with an rtk form, same verdict with the prefix
 - [ ] Push spellings of amendment 2026-11-24 with `rtk` → refused
-- [ ] `rtk init`, `rtk rtk git status`, unknown subcommand, unknown flag → refused
-- [ ] `rtk test cargo test` allowed; `rtk test bash -c x`, `rtk proxy gh pr merge 1` refused
+- [ ] `rtk init`, `rtk pipeline add x`, `rtk rtk git status`, unknown subcommand, unknown
+      flag → refused
+- [ ] `rtk bypass cargo test` allowed; `rtk bypass bash -c x`, `rtk bypass gh pr merge 1`,
+      `rtk bypass git push origin HEAD:refs/heads/<own>` refused
+- [ ] `rtk gain`, `rtk discover`, `rtk session` allowed
+- [ ] Rewrite: allowed `git status` → `updatedInput` `rtk git status`; a push line → no
+      rewrite (and its usual verdict)
 - [ ] Rendered settings: exactly one `PreToolUse` hook
 - [ ] Probe: an old guard binary (no rtk table) → `Bash(rtk *)` dropped
 

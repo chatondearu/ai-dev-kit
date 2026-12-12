@@ -30,7 +30,10 @@ and `.cda/onboard.json`. `enable` and the session-start signal are separate card
 - `skills/core/cda-onboard/clients.md`: per-client table (Claude, Cursor, opencode, codex,
   antigravity): skills dir, rules file, settings / MCP file the skill may read or write.
   Source: `cdamux/docs/client-parity.md` § Kit.
-- Tests under `scripts/tests/` (kit verify picks them up).
+- `cdamux config check [--allow <entry>…] [--project <path>]` (cdamux-cli): loads the
+  config, runs `worker_optin.rs` `validate_entry` on each entry, exit 0 / non-zero with
+  the refusal text. The only validator the skill uses (no bash copy).
+- Tests under `scripts/tests/` (kit verify picks them up) and a CLI test for `config check`.
 - `skills/README.md` entry; `install.sh` links it like every skill (no new flag).
 
 ### Out of scope
@@ -38,7 +41,7 @@ and `.cda/onboard.json`. `enable` and the session-start signal are separate card
 - `enable <module>` recipes ([[../foam/board/onboard-enable|onboard-enable]]).
 - Session-start line ([[../foam/board/onboard-rerun-signal|onboard-rerun-signal]]).
 - `orch.sh` honouring `[worker.projects]` ([[../foam/board/worker-readonly-allowlist|worker-readonly-allowlist]]).
-- A new `cda.aitools` option for worker projects (PRD open question 2).
+- A new `cda.aitools` option for worker projects (decided: Nix hosts get a patch + prompt).
 
 ## Technical approach
 
@@ -58,26 +61,30 @@ and `.cda/onboard.json`. `enable` and the session-start signal are separate card
    - allow entries: from `package.json` scripts and dev dependencies (pnpm / npm / yarn
      → `<pm> install`, `<pm> build`, `<pm> run <script>` for test / e2e scripts,
      `<pm> exec <bin>` for known binaries such as `playwright`), `Cargo.toml`, `justfile`,
-     `Makefile`; each candidate checked against the `validate_entry` rules (mirror in bash
-     or a cdamux subcommand: PRD open question 3); entries already present are skipped;
+     `Makefile`; each candidate checked with `cdamux config check --allow <entry>`
+     (`cdamux` missing → report, propose nothing); entries already present are skipped;
    - mention that `orch.sh` workers ignore these entries for now.
 5. **Write path (Q2a)**, in this order:
    1. `CDAMUX_AGENT_ID` set → print proposals, write nothing.
    2. Config or a parent dir resolves into `/nix/store`, or a nix-maid / home-manager
-      marker → print the TOML block and a ready-to-paste prompt ("In the host config that
-      deploys `cdamux/config.toml`, add …; rebuild; run `cda-onboard audit` again").
+      marker → print the patch (exact TOML to add) and a ready-to-paste prompt ("In the
+      host config that deploys `cdamux/config.toml`, add …; rebuild; run
+      `cda-onboard audit` again").
    3. Else show a unified diff, ask, then **append** the blocks (never rewrite the file:
       comments and order kept, see card `cdamux-config-preserve-comments`); re-read the
-      file and check it parses (e.g. `cdamux doctor` or a `toml` load).
-6. **State file**: `.cda/onboard.json` (`schema: 1`, `kit_rev`, `cdamux_version` from
-   `cdamux --version`, `modules`, `audited_at`). Kit rev: `git -C <kit> rev-parse HEAD`
-   for a checkout install, else the store path hash (PRD open question 6).
+      file and check it with `cdamux config check`.
+6. **State file**: `.cda/onboard.json`, committed (`schema: 1`, `kit_rev`,
+   `cdamux_version` from `cdamux --version`, `modules`, `audited_at`). `kit_rev` = the Nix
+   store path of the installed kit (resolved link of the skill dir); a non-store install
+   (plain `install.sh` checkout) writes its resolved checkout path + `git rev-parse HEAD`
+   (planner default, flag it in the PR).
 
 ## Tasks
 
 - [ ] Write `SKILL.md` (modes, boundary table, Q2a rules, worker rule) and `clients.md`
 - [ ] `audit.sh`: scanners 1–4, report grouped and ranked (missing before stale)
-- [ ] Allow-entry generator + `validate_entry` check
+- [ ] `cdamux config check` subcommand + test
+- [ ] Allow-entry generator using `cdamux config check`
 - [ ] Q2a write path with the three branches
 - [ ] `.cda/onboard.json` writer
 - [ ] Tests (below); `skills/README.md` entry
@@ -87,18 +94,17 @@ and `.cda/onboard.json`. `enable` and the session-start signal are separate card
 
 | Risk | Mitigation |
 | ---- | ---------- |
-| Proposed entry opens a command runner (`pnpm exec` alone) | `validate_entry` rules + test list of refused entries copied from `worker_optin.rs` tests |
+| Proposed entry opens a command runner (`pnpm exec` alone) | `cdamux config check` runs `validate_entry` itself; test with the refused list of `worker_optin.rs` tests |
 | Writing the config clobbers user comments | Append only; idempotence test; never rewrite existing lines |
 | A worker writes its own permissions | `CDAMUX_AGENT_ID` branch first, test |
 | Nix detection misses a manager | Unknown symlink target outside the home → treat as managed (print, don't write) |
-| Bash mirror of `validate_entry` drifts | Shared fixture list, or a cdamux subcommand (open question 3) |
 
 ## Test plan
 
 - [ ] Temp `XDG_CONFIG_HOME` + temp git repo with a `package.json` like fluffmind's →
       proposals contain the four PRD entries; appended once; second run no diff
 - [ ] Config symlinked into a fake `/nix/store`-like target (path check on the resolved
-      prefix) → no write, block + prompt printed
+      prefix) → no write, patch + prompt printed
 - [ ] `CDAMUX_AGENT_ID=x` → no write
 - [ ] Refused entries (`pnpm`, `pnpm exec`, `npx`, `bash`, `env`) never proposed
 - [ ] `.cda/onboard.json` schema fields present

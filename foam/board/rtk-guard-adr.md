@@ -18,8 +18,11 @@ ADR draft: [[../decisions/ADR-019-worker-permission-boundary|ADR-019]] § "Amend
 ## Gate
 
 The amendment is **proposed**. No code and no trial before the maintainer accepts it
-(Q4b, 2026-12-12). First task: read the pinned rtk release (README, hook, subcommands)
-and correct the draft; the planner could not read it (`gh api` denied).
+(Q4b, 2026-12-12). PR #592 decisions are in it: `cda-hook` is the only rewriter (workers and
+interactive Claude, no `rtk init`), `rtk git push` always refused, rtk writes under
+`$CDAMUX_HOME/rtk/`; proposed: OSS edition only. First task: list the pinned OSS
+release's subcommands and flags (README facts are in the PRD; entries marked *(to check)*
+in the draft are not) and correct the draft.
 
 ## Acceptance
 
@@ -28,12 +31,15 @@ and correct the draft; the planner could not read it (`gh api` denied).
       known subcommand → wrapped argv; unknown subcommand or flag → refused (test each)
 - [ ] Every `guard_cases.jsonl` case that has an rtk form gives the same verdict with the
       `rtk` prefix (table test)
-- [ ] `rtk git push …` handled as the amendment decides (refused, or the exact whitelist
-      form only), one test per push spelling of the 2026-11-24 amendment
-- [ ] `rtk init`, `rtk` config writes and any rtk command that edits agent config are
-      refused for workers
-- [ ] Hook order: on a worker, no command runs in a form the guard did not judge (test of
-      the rendered settings: one `PreToolUse` authority)
+- [ ] Any rtk line that mentions a push (`rtk git push …`, `rtk bypass git push …`) is
+      refused, one test per push spelling of the 2026-11-24 amendment
+- [ ] `rtk bypass <cmd>` judged as `<cmd>` (test)
+- [ ] `rtk init`, `rtk pipeline …`, `rtk` config writes and any rtk command that edits
+      agent config are refused for workers
+- [ ] Hook order: `cda-hook` rewrites to the rtk form only after allowing, never a push
+      line; on a worker no command runs in a form the guard did not judge (test of the
+      rendered settings: one `PreToolUse` authority, no rtk hook)
+- [ ] Interactive Claude: the same `cda-hook` rewrite, wired without `rtk init`
 - [ ] Template rule `Bash(rtk *)` rendered only when the guard refuses `rtk git push origin
       main` (same probe as `Bash(rm *)`, amendment 2026-12-11 (b))
 - [ ] `bash scripts/verify.sh` green

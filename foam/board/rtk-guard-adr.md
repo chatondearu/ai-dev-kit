@@ -3,6 +3,7 @@ title: "feat(cda-hook): judge rtk-wrapped commands like the wrapped command (ADR
 status: ready
 priority: P1
 updated: 2026-12-12
+blocked_by: [rtk-package]
 ---
 
 ## Goal

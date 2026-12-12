@@ -29,6 +29,11 @@
         kiss-hooks = pkgs.callPackage ./aitools/nix/kiss-hooks-package.nix {};
         graphify = pkgs.callPackage ./aitools/nix/graphify-package.nix {};
         coolify-cli = pkgs.callPackage ./aitools/nix/coolify-cli-package.nix {};
+        # The full edition is partly BUSL-1.1 (unfree for nixpkgs): allow this one only.
+        rtk = (import nixpkgs {
+          inherit (pkgs.stdenv.hostPlatform) system;
+          config.allowUnfreePredicate = p: nixpkgs.lib.getName p == "rtk";
+        }).callPackage ./aitools/nix/rtk-package.nix {};
       });
 
       devShells = forAllSystems (pkgs: {

@@ -244,6 +244,13 @@
     };
   };
 
+  rtk = {
+    enable = lib.mkEnableOption ''
+      rtk (flake package rtk, pinned source build, full edition: Apache-2.0 + BUSL-1.1)
+      on PATH with telemetry off. Binary only: no hook, no config, no `rtk init`.
+      Needs "rtk" allowed as an unfree package in the host nixpkgs config'';
+  };
+
   systemdUser = {
     enable = lib.mkOption {
       type = lib.types.bool;

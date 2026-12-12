@@ -1,9 +1,8 @@
 ---
 title: "feat(aitools): opt-in cda.aitools.rtk, per-agent wiring, token baseline on fluffmind"
-status: ready
+status: in-progress
 priority: P1
 updated: 2026-12-12
-blocked_by: [rtk-guard-adr]
 ---
 
 ## Goal
@@ -12,6 +11,9 @@ rtk is installed opt-in through Nix (`cda.aitools.rtk`, ADR-003), wired into eac
 that supports it, and its token savings are measured on fluffmind before and after.
 
 PRD: [[../../prd/PRD-rtk|PRD rtk]] · Plan: [[../../plans/PLAN-rtk-package|PLAN]]
+
+Decoupled from `rtk-guard-adr` (maintainer, 2026-12-12): packaging adds no hook, `rtk init`,
+`Bash(rtk *)` rule or rewrite; those stay in `rtk-guard-adr`, which now waits for this card.
 
 ## Decisions (maintainer, PR #592, 2026-12-12)
 

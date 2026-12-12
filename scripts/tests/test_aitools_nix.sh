@@ -457,6 +457,50 @@ nix eval --impure --expr "
     \"ok\"
 "
 
+echo "== rtk module on/off (nixos + darwin; eval only) =="
+nix eval --impure --expr "
+  let
+    flake = builtins.getFlake \"git+file://$ROOT\";
+    lib = flake.inputs.nixpkgs.lib;
+    pkgs = import flake.inputs.nixpkgs {
+      system = builtins.currentSystem;
+      config.allowUnfreePredicate = p: lib.getName p == \"rtk\";
+    };
+    any = lib.mkOption { type = lib.types.attrsOf lib.types.unspecified; default = {}; };
+    stub = {
+      options = {
+        assertions = lib.mkOption { type = lib.types.listOf lib.types.unspecified; default = []; };
+        environment.systemPackages = lib.mkOption { type = lib.types.listOf lib.types.package; default = []; };
+        environment.variables = any;
+        environment.sessionVariables = any;
+        environment.etc = any;
+        users.users = any;
+        systemd.user.services = any;
+        systemd.tmpfiles.rules = lib.mkOption { type = lib.types.listOf lib.types.str; default = []; };
+        programs.mosh.enable = lib.mkOption { type = lib.types.bool; default = false; };
+        launchd.user.agents = any;
+      };
+      config._module.args.pkgs = pkgs;
+    };
+    check = mod: rtk:
+      let
+        cfg = (lib.evalModules {
+          modules = [ stub mod { cda.aitools = { enable = true; user = \"tester\"; installMethod = \"none\"; inherit rtk; }; } ];
+        }).config;
+        found = builtins.filter (p: (p.pname or \"\") == \"rtk\") cfg.environment.systemPackages;
+        on = rtk.enable or false;
+      in
+        assert builtins.length found == (if on then 1 else 0);
+        assert !on || (builtins.head found).drvPath != \"\";
+        assert (cfg.environment.variables.RTK_TELEMETRY_DISABLED or null) == (if on then \"1\" else null);
+        \"ok\";
+    mods = [ flake.nixosModules.cdaAitools flake.darwinModules.cdaAitools ];
+  in
+    assert builtins.all (m: check m {} == \"ok\" && check m { enable = true; } == \"ok\") mods;
+    assert flake.packages.\${builtins.currentSystem}.rtk.drvPath != \"\";
+    \"ok\"
+"
+
 echo "== browserQA module on/off (eval only; 'nix flake check' builds it) =="
 nix eval --raw "git+file://$ROOT#checks.x86_64-linux.browser-qa.drvPath" >/dev/null
 

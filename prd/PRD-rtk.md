@@ -94,9 +94,11 @@ Apache-2.0. Not checked against a binary. The guard's subcommand table is in ADR
   it. **Kit decision: stays disabled** (no `rtk init`, pinned off by config and env,
   tested).
 - **Local data**: tracking database `~/.local/share/rtk/history.db` (`FEATURES.md` says
-  `tracking.db`), 90 days, `RTK_DB_PATH` or `[tracking] database_path`; recall database
-  `recall.db` with raw output, 30 days, `[retriever] mode = "sqlite" | "tee" |
-  "disabled"`. Both go under `$CDAMUX_HOME/rtk/`.
+  `tracking.db`), 90 days, `RTK_DB_PATH` or `[tracking] database_path`, under
+  `$CDAMUX_HOME/rtk/`. Recall (raw output storage) is **disabled**: `[retriever]
+  mode = "disabled"` in every rendered config (maintainer, 2026-12-12).
+- **Workers**: `cat`, `head`, `tail` and `git show` are never rewritten to rtk
+  (maintainer, 2026-12-12).
 
 - **Agent wiring**: `rtk init -g` installs a Claude Code hook that rewrites
   `git status` → `rtk git status`. Hooks also exist for Copilot, Cursor
@@ -197,9 +199,8 @@ Apache-2.0. Not checked against a binary. The guard's subcommand table is in ADR
 
 ## Open questions
 
-Two for the maintainer and a list to check on v1.3.0 (built-in pipeline names, config env
-or flag, full edition from source, project filter files): see ADR-019 § "Amendment
-2026-12-12". Data paths are documented (`RTK_DB_PATH`, `[retriever] database_path`).
+None for the maintainer. To check on v1.3.0 (built-in pipeline names, config env or flag,
+full edition from source, project filter files): see ADR-019 § "Amendment 2026-12-12".
 
 ## Success metrics
 

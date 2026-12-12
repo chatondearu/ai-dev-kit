@@ -45,8 +45,10 @@ PRD: [[../../prd/PRD-rtk|PRD rtk]] · Plan: [[../../plans/PLAN-rtk-package|PLAN]
       worker settings)
 - [ ] Every rendered config sets `[telemetry] enabled = false`, and the module and worker
       environments set `RTK_TELEMETRY_DISABLED=1` (test)
-- [ ] rtk tracking database (`RTK_DB_PATH`), recall database (`[retriever] database_path`)
-      and tee files land under `$CDAMUX_HOME/rtk/` (workers and interactive);
+- [ ] Every rendered config sets `[retriever] mode = "disabled"` (no raw output stored)
+      (test)
+- [ ] rtk tracking database (`RTK_DB_PATH`) lands under `$CDAMUX_HOME/rtk/` (workers and
+      interactive);
       sandboxed workers (Codex, Grok): rtk binary outside every sandbox-writable dir (test)
 - [ ] Baseline: same task set on the same fluffmind commit, rtk off then on; method and
       numbers in `foam/research/rtk-baseline-<date>.md`

@@ -36,7 +36,7 @@ Skills: **cda-foam**, **cda-prd**, **cda-plan**,
 | `foam/decisions/` | Architecture Decision Records |
 | `prd/` | Product requirements |
 | `plans/` | Implementation checklists |
-| GitHub Project | Kanban execution status |
+| `foam/board/` | Kanban execution status (ADR-016) |
 
 Sync feature lists: `cda-foam/scripts/import-kanban.sh`.
 

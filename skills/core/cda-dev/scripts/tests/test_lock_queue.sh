@@ -275,6 +275,22 @@ rm -f "$L/.orch/queue/holder.pid"
 sleep 2.5
 assert_eq "$(kinds a-l4 'still queued')" "" "claimed with a live worker: no error"
 rm -rf "$L/.orch/queue/claimed"
+
+echo "# waiter: a second tick between two clock reads, live holder → no error"
+# Fake clock that advances one second on every read.
+mkdir -p "$TMP/clock"
+cat >"$TMP/clock/date" <<EOF
+#!/usr/bin/env bash
+[ "\$*" = +%s ] || exec "$(command -v date)" "\$@"
+n=\$(( \$(cat "$TMP/clock/n" 2>/dev/null || echo 0) + 1 ))
+echo "\$n" | tee "$TMP/clock/n"
+EOF
+chmod +x "$TMP/clock/date"
+echo "$HOLDER" >"$L/.orch/queue/holder.pid"
+PATH="$TMP/clock:$PATH" ORCH_QUEUE_WAIT_SECS=1 launch a-l6 --repo "$L" --mode ready-pickup --issue 6
+wait_for '[ "$(cat "$TMP/clock/n" 2>/dev/null || echo 0)" -ge 6 ]' 20 || fail "waiter did not read the clock"
+assert_eq "$(kinds a-l6 'still queued')" "" "clock tick with a live holder: no error"
+rm -f "$L"/.orch/queue/*.json "$L/.orch/queue/holder.pid"
 release_lock
 
 echo "# mkdir lock (no flock on PATH): enqueue, wait, drain once"

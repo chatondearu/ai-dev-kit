@@ -170,6 +170,9 @@ drain_main() {
     if orch_queue_job_live "$f" || orch_queue_holder_alive \
       || { f="$(orch_queue_find "$job")" && orch_queue_job_live "$f"; }; then
       start="$(date +%s)"
+      # Skip the expiry check: the clock may tick between two reads.
+      sleep "$poll"
+      continue
     elif ! f="$(orch_queue_find "$job")"; then
       break
     elif lock_is_free "$lock"; then

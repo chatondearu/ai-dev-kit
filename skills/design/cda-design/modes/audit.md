@@ -1,12 +1,3 @@
----
-name: cda-design-audit
-description: Review UI code for Web Interface Guidelines compliance. Use when asked to "review my UI", "check accessibility", "audit design", "review UX", or "check my site against best practices".
-metadata:
-  author: vercel
-  version: "1.0.0"
-  argument-hint: <file-or-pattern>
----
-
 <!-- Vendored from vercel-labs/agent-skills — see THIRD_PARTY.md -->
 
 # Web Interface Guidelines

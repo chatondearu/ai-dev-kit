@@ -12,7 +12,7 @@ description: >-
 
 ## Inputs (resolve in order)
 
-1. **Brief:** Read `DESIGN.md`, else `docs/DESIGN.md`. If absent → seed a **taste stub** (or ask once for vibe), not a brand pack. Copy from [templates/DESIGN.stub.md](templates/DESIGN.stub.md) or run the project seed script when available. Use **`cda-design-md`** only when a brand is already evidenced on the project (existing brief names Linear/Notion/Cal/Raycast/Cursor/Resend, a copied brand file, or repo already ships that language) or the user explicitly asks for a curated brand.
+1. **Brief:** Read `DESIGN.md`, else `docs/DESIGN.md`. If absent → seed a **taste stub** (or ask once for vibe), not a brand pack. Copy from [templates/DESIGN.stub.md](templates/DESIGN.stub.md) or run the project seed script when available. Use **`cda-design`** (brand mode) only when a brand is already evidenced on the project (existing brief names Linear/Notion/Cal/Raycast/Cursor/Resend, a copied brand file, or repo already ships that language) or the user explicitly asks for a curated brand.
 2. **Base URL:** `DEV_URL` env, else ask once, else probe common defaults (`http://127.0.0.1:3000`, `http://127.0.0.1:5173`) with a single HTTP check. If the probe fails, run the project's documented dev start command once (`AGENTS.md`, `package.json` — e.g. `pnpm dev`, `npm run dev`), wait briefly, re-probe; only then **FAIL_SERVER**.
 3. **Routes:** user args, else UI routes touched in the diff, else `/`.
 4. **Eyes backend:** first available among:
@@ -23,7 +23,7 @@ description: >-
 
 ## Brand rule
 
-Curated brand templates are **not** the default for greenfield work. Apply `cda-design-md` only when evidenced, named in an existing brief, or the user requests a brand. Otherwise use the taste stub at `templates/DESIGN.stub.md` (via seed or manual copy).
+Curated brand templates are **not** the default for greenfield work. Apply `cda-design` brand mode only when evidenced, named in an existing brief, or the user requests a brand. Otherwise use the taste stub at `templates/DESIGN.stub.md` (via seed or manual copy).
 
 ## Loop protocol (cap 3)
 
@@ -63,8 +63,8 @@ Full Must / Should / Anti-slop checklist and severity rules: [reference.md](refe
 
 | Skill | Role relative to loop |
 | ----- | --------------------- |
-| `cda-design-md` | Seed / refresh `DESIGN.md` before loop |
-| `cda-design-taste` | Direction when no brand template |
-| `cda-design-bold` | Creative build without brand; loop still needs a short brief |
-| `cda-design-audit` | Checklist pass inside or after loop (Vercel Web Interface Guidelines) |
+| `cda-design` (brand mode) | Seed / refresh `DESIGN.md` before loop |
+| `cda-design` (taste mode) | Direction when no brand template |
+| `cda-design` (bold mode) | Creative build without brand; loop still needs a short brief |
+| `cda-design` (audit mode) | Checklist pass inside or after loop (Vercel Web Interface Guidelines) |
 | `cda-prototype` | **Before** commit-to-one-design; not inside the loop |

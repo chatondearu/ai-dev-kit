@@ -2,7 +2,7 @@
 # seed-design.sh — drop DESIGN.md (+ optional tokens/shot) into a target repo.
 set -euo pipefail
 SKILL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BRANDS_DIR="$SKILL_DIR/../cda-design-md/brands"
+BRANDS_DIR="$SKILL_DIR/../cda-design/brands"
 
 KNOWN_BRANDS=(linear notion cal raycast cursor resend)
 

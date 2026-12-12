@@ -62,6 +62,11 @@ struct Cli {
 enum Commands {
     /// Health check for tmux and config.
     Doctor,
+    /// Inspect the user config (`$CDAMUX_CONFIG`, else XDG `cdamux/config.toml`).
+    Config {
+        #[command(subcommand)]
+        command: ConfigCommands,
+    },
     /// List tmux sessions (read directly from tmux). `--json`: `{"v":1,"group_by","groups"}`.
     List {
         #[arg(long)]
@@ -297,6 +302,22 @@ enum Commands {
         /// Accept any tmux session, not only those `cdamux list` shows.
         #[arg(long)]
         any: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum ConfigCommands {
+    /// Load the config and validate `[worker.projects]` allow entries. Writes nothing.
+    #[command(after_help = "Without flags: every entry of the config. --allow: only those given. --project: that \
+project's entries (plus --allow), and `root\\t<path>` when a [[projects.roots]] entry holds it.\n\
+Stdout: `ok\\t<entry>` per accepted entry. Exit 1: an entry is refused. Exit 2: the config does not load.")]
+    Check {
+        /// Candidate `[worker.projects]` allow entry (repeatable).
+        #[arg(long = "allow", value_name = "ENTRY", allow_hyphen_values = true)]
+        allow: Vec<String>,
+        /// Project directory (any checkout or worktree of the repo).
+        #[arg(long)]
+        project: Option<PathBuf>,
     },
 }
 
@@ -794,6 +815,9 @@ fn main() -> ExitCode {
         None if std::env::var_os("TMUX").is_none() => enter_home_session(),
         None => tui::run_dashboard(),
         Some(Commands::Doctor) => cmd_doctor(),
+        Some(Commands::Config { command: ConfigCommands::Check { allow, project } }) => {
+            cmd_config_check(&allow, project.as_deref())
+        }
         Some(Commands::List { json, group_by }) => cmd_list(json, group_by.into()),
         Some(Commands::Projects) => cmd_projects(),
         Some(Commands::Board { command }) => cmd_board(command),
@@ -2256,6 +2280,27 @@ fn cmd_doctor() -> ExitCode {
         return ExitCode::from(1);
     }
     ExitCode::SUCCESS
+}
+
+fn cmd_config_check(allow: &[String], project: Option<&Path>) -> ExitCode {
+    let cfg = match load_config() {
+        Ok(cfg) => cfg,
+        Err(e) => {
+            eprintln!("config check: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let report = cdamux_core::check_config(&cfg, project, allow);
+    if let Some(root) = &report.root {
+        println!("root\t{}", root.display());
+    }
+    for entry in &report.ok {
+        println!("ok\t{entry}");
+    }
+    for why in &report.refused {
+        eprintln!("{why}");
+    }
+    ExitCode::from(u8::from(!report.refused.is_empty()))
 }
 
 /// Agent section lines of `cdamux doctor`.

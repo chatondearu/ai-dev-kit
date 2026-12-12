@@ -8,10 +8,13 @@ cd "$ROOT"
 # A relative CARGO_TARGET_DIR is relative to cdamux/, where cargo ran.
 CDA_HOOK="$(cd cdamux && mkdir -p "${CARGO_TARGET_DIR:-target}" && cd "${CARGO_TARGET_DIR:-target}" && pwd -P)/debug/cda-hook"
 export CDA_HOOK
+(cd cdamux && cargo build -q -p cdamux-cli)
+export CDAMUX_BIN="${CDA_HOOK%/cda-hook}/cdamux"
 
 for t in skills/core/cda-dev/scripts/tests/test_*.sh \
   skills/core/cda-dev/scripts/tests/smoke_orch_dry.sh \
   scripts/tests/test_doctor.sh \
+  scripts/tests/test_onboard_audit.sh \
   scripts/tests/test_aitools_nix.sh \
   skills/core/cda-kanban/scripts/tests/test_closest_status.sh \
   skills/core/cda-kanban/scripts/tests/test_gh_board.sh \

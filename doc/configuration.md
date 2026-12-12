@@ -370,6 +370,18 @@ a shell metacharacter or `*`, or is a bare shell, interpreter or runner (`bash`,
 runs other commands (`dotenvx run -- …`) lets the worker run anything through it. Read at
 spawn and restore; `cdamux worker spawn` workers only (not `orch.sh`, not Codex).
 
+`cdamux config check [--allow <entry>]… [--project <path>]` applies the same rules without
+writing anything: every entry of the config, or only the given ones, or one project's (plus
+`root<TAB>path` when a `[[projects.roots]]` entry holds its main checkout). Accepted entries
+print as `ok<TAB>entry`. Exit 1: an entry is refused; exit 2: the config does not load.
+
+The skill `cda-onboard` (`audit`) proposes the root and the entries from the project's own
+tooling and reports other gaps. `--apply` appends to this file, never rewriting a line; it
+writes nothing when `CDAMUX_AGENT_ID` is set or the file is Nix-managed (it prints the TOML
+and a host-config prompt). It also writes `<project>/.cda/onboard.json` (commit it):
+`schema`, `kit_rev` (Nix store path of the kit; a checkout install records
+`<path>@<commit>`), `cdamux_version`, `modules`, `audited_at`.
+
 Claude accounts (PRD-513): `[agents.claude.accounts]` maps a label to a Claude config dir
 and `default_account` names the default (see `cdamux/config/cdamux.example.toml`).
 `cdamux worker spawn --account <label>` (and `cdamux spawn --account <label>`) runs that

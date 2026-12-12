@@ -8,7 +8,7 @@
 
 ## Summary
 
-Complete rtk's subcommand table from the pinned OSS release, get the ADR-019 amendment
+Complete rtk's subcommand table from the pinned release (full edition, "rtk a"), get the ADR-019 amendment
 accepted, then teach `cda-hook` to judge `rtk <cmd …>` by the argv it runs and to be the
 only rewriter to rtk (workers and interactive Claude; no `rtk init`, PR #592). Equivalence
 tests prove no verdict changes with the prefix.
@@ -28,30 +28,33 @@ tests prove no verdict changes with the prefix.
 
 ### In scope
 
-- The pinned OSS release's subcommand and flag list (README facts in the PRD already
-  cover hooks, editions, `bypass`, `gain`, `discover`, `session`, `pipeline`, config);
-  record it in the ADR draft and drop its *(to check)* marks.
-- Maintainer acceptance of the amendment (status line), confirming "OSS edition only".
-- `cda-hook`: rtk table, mapping, refusals, `updatedInput` rewrite after allow.
+- The pinned release's subcommand and flag list and built-in pipeline names (README facts
+  in the PRD already cover hooks, editions, `bypass`, `gain`, `discover`, `session`,
+  `pipeline`, config); record it in the ADR draft and drop its *(to check)* marks.
+- Maintainer acceptance of the amendment (status line).
+- `cda-hook`: rtk table, mapping, refusals (pipeline management, `rtk-proxy`),
+  `updatedInput` rewrite after allow, behind the rewrite gate (rendered config + pipeline
+  allowlist per role).
 - Both templates: `Bash(rtk *)` with the probe; no rtk hook in worker settings.
 - Interactive Claude: the same rewrite through the existing `cda-hook` wiring (decided).
 - Tests.
 
 ### Out of scope
 
-- Packaging and per-agent wiring of other clients ([[../foam/board/rtk-package|rtk-package]]).
-- `rtk init`, pipelines, `rtk-proxy`.
+- Packaging, rendering the rtk configs, per-agent wiring of other clients
+  ([[../foam/board/rtk-package|rtk-package]]).
+- `rtk init`; community pipelines, "cheaper model", `rtk-proxy` (off by decision).
 
 ## Technical approach
 
-1. **Complete the table** (blocking): pin the OSS release; list every subcommand and
+1. **Complete the table** (blocking): pin the release; list every subcommand and
    global flag; classify each as *filters tool X*, *runs any command* (`bypass`, …),
    *own read-only* (`gain`, `discover`, `session`), *own write* (`init`, config,
    `pipeline`). Check which commands rtk's own hook rewrites, and whether a "rewrite
-   only" query exists (to reuse its mapping instead of re-implementing it), and the env or
-   config key that moves its data dir.
-2. **Accept the amendment**: update the draft; maintainer flips the status and confirms
-   OSS only.
+   only" query exists (to reuse its mapping instead of re-implementing it), the env or
+   flag that points rtk at a config and data dir, the built-in pipeline names, and the
+   command that lists active pipelines.
+2. **Accept the amendment**: update the draft; maintainer flips the status.
 3. **Guard** (`push_guard.rs`):
    - early step after push detection: if argv[0] (basename) is `rtk`, map via the table
      to the inner argv; unknown → refuse with "rtk subcommand not allowed for workers";
@@ -65,13 +68,19 @@ tests prove no verdict changes with the prefix.
    for push lines; never when rtk is not found at an absolute path outside
    sandbox-writable dirs (then the typed command runs unchanged). Interactive Claude gets
    the rewrite through the `cda-hook` wiring it already has.
+   **Rewrite gate** ("rtk a"): rewrite only when the active rtk config is byte-identical
+   to the one rendered for the role (worker: `$CDAMUX_HOME/rtk/<session>/`; interactive /
+   orchestrator: the Nix-rendered one) and rtk lists no pipeline outside the role's
+   allowlist; else no rewrite, one warning line. Pipeline-management forms and
+   `rtk-proxy` are refused by the table in step 3.
 5. **Templates**: add `Bash(rtk *)`; renderers (`worker.rs`, `agents.sh`) drop it unless
    the guard exits 2 on `rtk git push origin main`.
 
 ## Tasks
 
 - [ ] Subcommand table recorded; ADR draft corrected
-- [ ] Maintainer accepts the amendment (OSS only confirmed)
+- [ ] Maintainer accepts the amendment
+- [ ] Rewrite gate (config identity + pipeline list)
 - [ ] rtk table + mapping in `cda-hook`
 - [ ] Rewrite output (workers + interactive Claude)
 - [ ] Template rule + probe in both renderers
@@ -90,8 +99,11 @@ tests prove no verdict changes with the prefix.
 
 - [ ] Table test: every `guard_cases.jsonl` case with an rtk form, same verdict with the prefix
 - [ ] Push spellings of amendment 2026-11-24 with `rtk` → refused
-- [ ] `rtk init`, `rtk pipeline add x`, `rtk rtk git status`, unknown subcommand, unknown
-      flag → refused
+- [ ] `rtk init`, `rtk pipeline add github:u/r`, every other pipeline-management form,
+      `rtk-proxy`, `rtk rtk git status`, unknown subcommand, unknown flag → refused
+- [ ] Rewrite gate: config differs from the rendered one → no rewrite; rtk lists a
+      community pipeline or "compress reads" on a worker → no rewrite; matching config →
+      rewrite
 - [ ] `rtk bypass cargo test` allowed; `rtk bypass bash -c x`, `rtk bypass gh pr merge 1`,
       `rtk bypass git push origin HEAD:refs/heads/<own>` refused
 - [ ] `rtk gain`, `rtk discover`, `rtk session` allowed

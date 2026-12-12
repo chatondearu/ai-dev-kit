@@ -37,10 +37,48 @@ guard design would either block workers or open a bypass.
 5. **Interactive Claude** uses the same `cda-hook` rewrite. No `rtk init`.
 6. **Baseline record**: `foam/research/rtk-baseline-<date>.md`.
 
-**Proposed decision (maintainer, 2026-12-12; to confirm when the ADR-019 amendment is
-accepted):** package the **OSS edition only** (Apache-2.0: hooks + filters; no pipeline
-engine, no `rtk-proxy`), because a pipeline "can rewrite commands and send content to the
-models it declares". Ship rtk's `config.toml` with `[display] pro_hint = false`.
+## Decision "rtk a" (maintainer, 2026-12-12) — full edition, pipeline allowlist
+
+Replaces the earlier "OSS edition only" proposal.
+
+- **Edition**: the **full rtk edition** (`rtk-<target>`: Apache-2.0 + BUSL-1.1, with the
+  pipeline engine). BUSL-1.1 grants free production use; only resale as a service is
+  excluded.
+- **Pipeline allowlist** (a pipeline "can rewrite commands and send content to the models
+  it declares", so each one is opted in by name):
+
+  | Pipeline | Interactive sessions | Orchestrators | Workers |
+  | -------- | -------------------- | ------------- | ------- |
+  | Community / shared (`rtk pipeline add github:…`) | forbidden | forbidden | forbidden |
+  | Built-in "make the agent write less" | on | on | on |
+  | Built-in "compress everything the agent reads" | on | on | **off** (a compressed read can hide the exact line a code-editing worker must change; every worker can edit code) |
+  | Built-in "big file reads to a cheaper model" | off | off | off |
+  | `rtk-proxy` (provider-API daemon) | off | off | off |
+
+  The last two stay off for now (content goes to another provider, needs an API key);
+  revisit after the fluffmind baseline.
+- **`[display] pro_hint = false`** in every rtk config the kit renders.
+
+**Enforcement** (details in the ADR draft and the plans):
+
+1. **Config, rendered by the kit, not by rtk.** The Nix module writes the interactive /
+   orchestrator rtk config; cdamux and orch.sh render one per worker under
+   `$CDAMUX_HOME/rtk/<session>/` (0600) and point rtk at it (env or flag from the pinned
+   release). Each lists the allowed built-in pipelines by name and nothing else.
+2. **Guard.** `cda-hook` refuses every pipeline-management command typed by an agent
+   (`rtk pipeline add|install|enable|…`, any form that changes the pipeline set) and
+   `rtk-proxy`.
+3. **Rewrite gate.** `cda-hook` rewrites a command to rtk only when the active rtk config
+   is byte-identical to the rendered one and rtk lists no pipeline outside the allowlist;
+   otherwise the typed command runs unchanged (no rtk), with one warning line. A worker
+   that edits its rtk config loses rtk, never gains a pipeline.
+4. **Sandboxed workers** (Codex, Grok): the rtk config dir is read-only in the profile.
+
+**Tests**: rendered configs per role (worker: "write less" only; interactive /
+orchestrator: "write less" + "compress reads"; never a community, "cheaper model" or proxy
+entry, and `pro_hint = false`); guard refuses each pipeline-management form; rewrite gate
+off when the config differs or an extra pipeline is listed; Claude worker settings hold no
+rtk hook.
 
 ## What rtk is (README, read 2026-12-12)
 
@@ -72,14 +110,16 @@ needs still comes from the pinned release (card `rtk-guard-adr`, first task).
 - [ ] Interactive sessions and workers run common commands through rtk.
 - [ ] A worker cannot run, through rtk, anything it could not run without it (same
       allow/deny result for `rtk <x>` and `<x>`, push rules included).
-- [ ] rtk (OSS edition) is installed opt-in through `cda.aitools.rtk` (ADR-001, ADR-003),
-      never by `install.sh`.
+- [ ] rtk (full edition, pipeline allowlist) is installed opt-in through `cda.aitools.rtk`
+      (ADR-001, ADR-003), never by `install.sh`.
+- [ ] Only allowlisted built-in pipelines ever run, per role.
 - [ ] Token savings are measured on fluffmind with a stated method, before and after.
 
 ## Non-goals
 
 - Packaging rtk outside Nix, or installing it from `install.sh` (ADR-001).
-- The pipeline engine, `rtk pipeline …`, `rtk-proxy`, RTK Pro.
+- Community / shared pipelines; the "cheaper model" pipeline and `rtk-proxy` (for now);
+  RTK Pro.
 - `rtk init` anywhere the kit wires rtk (Claude goes through `cda-hook`).
 - Guarded rtk for clients that have no worker boundary yet (Cursor, opencode,
   antigravity stay refused or best-effort as in ADR-019).
@@ -104,8 +144,10 @@ needs still comes from the pinned release (card `rtk-guard-adr`, first task).
       (proposed) — rtk-wrapped commands".
 - [ ] `cda-hook push-guard` and `codex-guard` map an `rtk` line to the argv it runs and
       judge that argv with the existing rules; `rtk bypass <cmd>` judged as `<cmd>`;
-      `rtk init`, `rtk pipeline …`, config writes, an unknown subcommand or flag are
-      refused (closed table, fail closed).
+      `rtk init`, pipeline management (`rtk pipeline add …`), `rtk-proxy`, config writes,
+      an unknown subcommand or flag are refused (closed table, fail closed).
+- [ ] Rewrite gate: no rewrite unless the active rtk config equals the rendered one and no
+      pipeline outside the role's allowlist is listed.
 - [ ] `cda-hook` is the only rewriter, on workers and in interactive Claude sessions: it
       rewrites to the rtk form only after allowing, never a push line.
 - [ ] Equivalence tests: every case of `tests/fixtures/guard_cases.jsonl` gives the same
@@ -113,8 +155,9 @@ needs still comes from the pinned release (card `rtk-guard-adr`, first task).
 
 **Package and wiring** (card [[../foam/board/rtk-package|rtk-package]])
 
-- [ ] `cda.aitools.rtk.enable` (default `false`) installs a pinned rtk, OSS edition
-      (proposed decision above), with `pro_hint = false`.
+- [ ] `cda.aitools.rtk.enable` (default `false`) installs a pinned rtk, full edition, and
+      renders the interactive / orchestrator config (allowlist, `pro_hint = false`).
+- [ ] cdamux and orch.sh render a per-worker rtk config ("write less" only).
 - [ ] rtk's writes go under `$CDAMUX_HOME/rtk/` (env or config, from the pinned release).
 - [ ] Per-agent wiring table (claude, cursor, opencode, codex, antigravity, grok): wired,
       not wired, or unsupported, with the reason.
@@ -141,8 +184,9 @@ needs still comes from the pinned release (card `rtk-guard-adr`, first task).
 
 ## Open questions
 
-1. **OSS edition only** (proposed decision above): confirm when accepting the ADR-019
-   amendment.
+None from the maintainer rounds. To settle from the pinned release at implementation: the
+built-in pipelines' exact names, and the env / flag that points rtk at a config and data
+dir.
 
 ## Success metrics
 

@@ -18,15 +18,22 @@ PRD: [[../../prd/PRD-rtk|PRD rtk]] · Plan: [[../../plans/PLAN-rtk-package|PLAN]
 - Pinned `buildRustPackage` from an rtk-ai release tag (or nixpkgs if it ships the right
   package; a crate named `rtk` on crates.io is another project).
 - rtk writes under `$CDAMUX_HOME/rtk/`. Baseline in `foam/research/rtk-baseline-<date>.md`.
-- Proposed: OSS edition only (no pipeline engine, no proxy), `pro_hint = false`.
+- "rtk a": full edition (Apache-2.0 + BUSL-1.1) with a pipeline allowlist per role:
+  community pipelines forbidden; built-in "write less" on everywhere; built-in "compress
+  reads" on in interactive sessions and orchestrators, off in workers; "cheaper model"
+  and `rtk-proxy` off (revisit after the baseline); `pro_hint = false`.
 
 ## Acceptance
 
-- [ ] `nix build .#rtk` builds a pinned rtk OSS edition from the rtk-ai tag (`rtk gain`
+- [ ] `nix build .#rtk` builds a pinned rtk full edition from the rtk-ai tag (`rtk gain`
       runs); `cda.aitools.rtk.enable` (default `false`) puts it on PATH on NixOS and
-      nix-darwin with rtk `config.toml` `[display] pro_hint = false`; `install.sh` never
-      installs it (ADR-001)
-- [ ] No pipeline engine in the build (`rtk pipeline` absent or refused)
+      nix-darwin; `install.sh` never installs it (ADR-001)
+- [ ] The module renders the interactive / orchestrator rtk config: "write less" +
+      "compress reads" only, `pro_hint = false` (eval test)
+- [ ] cdamux worker spawn / restore and orch.sh render a per-worker config under
+      `$CDAMUX_HOME/rtk/<session>/` (0600): "write less" only, `pro_hint = false` (test)
+- [ ] No rendered config ever names a community pipeline, "cheaper model" or
+      `rtk-proxy` (test)
 - [ ] Per-agent table (claude, cursor, opencode, codex, antigravity, grok) in
       `aitools/README.md` and `cdamux/docs/client-parity.md`: wired / not wired /
       unsupported, with the reason

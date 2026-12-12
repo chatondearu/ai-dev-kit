@@ -1125,11 +1125,31 @@ for Claude Code: `git status` → `rtk git status`) is used everywhere, workers 
 this amendment comes before any trial. Today a line starting with `rtk` matches no allow
 rule and is denied; nothing is open.
 
-- **Edition** (proposed decision, maintainer 2026-12-12): the kit packages the **OSS
-  edition only** (`rtk-oss-<target>`, Apache-2.0: hooks + filters). Not the default
-  edition's pipeline engine (BUSL-1.1; "a pipeline can rewrite commands and send content
-  to the models it declares", installed by `rtk pipeline add github:user/repo`), not
-  `rtk-proxy`. rtk's `config.toml` sets `[display] pro_hint = false`.
+- **Edition and pipeline allowlist** (decided, "rtk a", maintainer 2026-12-12; replaces
+  the "OSS edition only" proposal): the kit packages the **full edition** (`rtk-<target>`,
+  Apache-2.0 + BUSL-1.1; BUSL grants free production use, only resale as a service is
+  excluded). A pipeline "can rewrite commands and send content to the models it
+  declares", so pipelines are an allowlist by name, per role:
+  - community / shared pipelines (`rtk pipeline add github:…`): forbidden everywhere;
+  - built-in "make the agent write less": on everywhere;
+  - built-in "compress everything the agent reads": interactive sessions and
+    orchestrators only; **off for every worker** (a compressed read can hide the exact
+    line a code-editing worker must change; every worker can edit code);
+  - built-in "big file reads to a cheaper model" and `rtk-proxy`: off everywhere for now
+    (content to another provider, API key); revisit after the fluffmind baseline.
+  - `[display] pro_hint = false` in every rendered config.
+- **How the allowlist is enforced**:
+  1. The kit renders every rtk config, never rtk: the Nix module writes the interactive /
+     orchestrator one; cdamux and orch.sh write one per worker under
+     `$CDAMUX_HOME/rtk/<session>/` (0600) and point rtk at it (env or flag from the pinned
+     release). Each names the allowed built-in pipelines and nothing else.
+  2. The guard refuses every pipeline-management command (`rtk pipeline add|install|
+     enable|…`, any form that changes the pipeline set) and `rtk-proxy`.
+  3. Rewrite gate: `cda-hook` rewrites to rtk only when the active rtk config is
+     byte-identical to the rendered one and rtk lists no pipeline outside the role's
+     allowlist; otherwise the typed command runs unchanged, with one warning line. A
+     worker that edits its rtk config loses rtk; it never gains a pipeline.
+  4. Sandboxed workers (Codex, Grok): the rtk config dir is read-only in the profile.
 - **One authority, `cda-hook` rewrites** (decided, PR #592). Worker settings carry no rtk
   hook, and interactive Claude sessions use the same path (no `rtk init`). `cda-hook` stays
   the only `PreToolUse` hook that rewrites: it judges the command as typed and, only when it
@@ -1146,8 +1166,8 @@ rule and is denied; nothing is open.
     reader `cat <file>`);
   - rtk's local reports `gain [--graph|--history|--daily|--all --format json]`,
     `discover`, `session` → allowed as is (read the local tracking only);
-  - `rtk init`, `rtk pipeline …`, config writes, any subcommand or rtk flag not in the
-    table → refused.
+  - `rtk init`, pipeline management, `rtk-proxy`, config writes, any subcommand or rtk
+    flag not in the table → refused.
   The mapped argv then meets every existing rule: push whitelist, `gh` allowlist, literal
   fast path, wrapper and runner refusals, `--allow=` prefixes. One `rtk` prefix at most;
   `rtk rtk …` and an `rtk` word anywhere but the first word of a simple command are
@@ -1167,15 +1187,20 @@ rule and is denied; nothing is open.
   the rtk-ai release tag, and `rtk gain` must work.
 - **Tests**: every `guard_cases.jsonl` case that has an rtk form gives the same verdict
   with the prefix; each refused rtk form above has its own case; the rendered settings hold
-  one `PreToolUse` hook.
+  one `PreToolUse` hook; rendered rtk configs per role hold exactly their allowlist and
+  `pro_hint = false`; each pipeline-management form is refused; the rewrite gate is off
+  when the config differs or an extra pipeline is listed.
 
 Residual risks (to confirm at acceptance): rtk is one more program between the verdict and
 the run; a rewrite bug in rtk could run something other than the judged command (pinned
 version, equivalence tests). `rtk bypass` and the wrappers reopen any command, so their
 inner argv must always be judged. The local tracking records every command line under
 `$CDAMUX_HOME/rtk/` (workers' commands may hold paths or names; same trust as the events
-journal). rtk's compressed output can hide a line an agent needed; that is a quality risk,
-not a boundary one.
+journal). A Claude worker's Bash can still write its rtk config (Bash writes anywhere,
+point 3 constraint); the rewrite gate turns that into "no rtk", not a new pipeline, but a
+worker running `rtk` itself with a config it wrote is only stopped by the guard's table.
+rtk's compressed output can hide a line an agent needed; that is a quality risk, not a
+boundary one (hence "compress reads" off for workers).
 
 ## Alternatives considered
 

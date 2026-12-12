@@ -56,3 +56,29 @@ listing, config env or flag, full edition from source, project filter files).
 - [ ] Template rule `Bash(rtk *)` rendered only when the guard refuses `rtk git push origin
       main` (same probe as `Bash(rm *)`, amendment 2026-12-11 (b))
 - [ ] `bash scripts/verify.sh` green
+
+## Acceptance — wiring (moved from rtk-package, maintainer 2026-12-12)
+
+- [ ] The module renders the interactive / orchestrator rtk config: "write less" +
+      "compress reads" only, `pro_hint = false` (eval test)
+- [ ] cdamux worker spawn / restore and orch.sh render a per-worker config under
+      `$CDAMUX_HOME/rtk/<session>/` (0600): "write less" only, `pro_hint = false` (test)
+- [ ] No rendered config ever names a community pipeline, "cheaper model" or
+      `rtk-proxy` (test)
+- [ ] Per-agent table (claude, cursor, opencode, codex, antigravity, grok) in
+      `aitools/README.md` and `cdamux/docs/client-parity.md`: wired / not wired /
+      unsupported, with the reason
+- [ ] Workers: rtk reached only through the accepted ADR-019 amendment (no extra hook in
+      worker settings)
+- [ ] Every rendered config sets `[telemetry] enabled = false`, and worker environments
+      set `RTK_TELEMETRY_DISABLED=1` (test)
+- [ ] Every rendered config sets `[retriever] mode = "disabled"` (no raw output stored)
+      (test)
+- [ ] rtk tracking database (`RTK_DB_PATH`) lands under `$CDAMUX_HOME/rtk/` (workers and
+      interactive); sandboxed workers (Codex, Grok): rtk binary outside every
+      sandbox-writable dir (test)
+
+## Later (after the wiring)
+
+- [ ] Baseline: same task set on the same fluffmind commit, rtk off then on; method and
+      numbers in `foam/research/rtk-baseline-<date>.md`

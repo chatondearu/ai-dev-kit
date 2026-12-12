@@ -20,6 +20,10 @@ the wiring per agent, and measure tokens on fluffmind with rtk off then on.
 
 ## Scope
 
+> 2026-12-12 (maintainer): the `rtk-package` card ships the package and the module option
+> only. Rendered configs, per-agent wiring and the baseline below moved to the
+> [[../foam/board/rtk-guard-adr|rtk-guard-adr]] card.
+
 ### In scope
 
 - Telemetry off: `[telemetry] enabled = false`, `RTK_TELEMETRY_DISABLED=1`, no

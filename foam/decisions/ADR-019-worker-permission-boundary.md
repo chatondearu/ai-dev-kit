@@ -1208,9 +1208,10 @@ rule and is denied; nothing is open.
     `~/.local/share/rtk/history.db` (`FEATURES.md` says `tracking.db`; the docs disagree).
     Redirected with `RTK_DB_PATH` (highest priority) or `[tracking] database_path`;
     `[tracking] enabled` and `history_days` also exist;
-  - recall (raw output of failed or truncated commands; gzip in SQLite, 30 days): default
-    `~/.local/share/rtk/recall.db`. `[retriever] mode = "sqlite" | "tee" | "disabled"`,
-    redirected with `[retriever] database_path`, or `RTK_TEE_DIR` in `tee` mode.
+  - recall (raw output of failed or truncated commands; upstream default: gzip in SQLite,
+    `~/.local/share/rtk/recall.db`, 30 days): **disabled** (maintainer, 2026-12-12). Every
+    rendered config sets `[retriever] mode = "disabled"`, so no raw output is stored and
+    `rtk recall` stays refused. Full output comes from the plain command.
 
   Sandboxed clients (Codex, Grok): the rtk binary lies outside every sandbox-writable dir
   (like `cdamux`, `exe_outside`), and the profile grants that dir only what rtk needs.
@@ -1232,13 +1233,10 @@ fact contradicts this amendment, it comes back to the maintainer:
 - that a source build of the tag produces the full edition;
 - whether project-local filter files can change what rtk prints.
 
-**Open for the maintainer** (not decided here; the closed table applies meanwhile):
-
-- rtk's own rewrite turns `cat` / `head` / `tail` into `rtk read`, whose default level
-  drops comments, and `rtk git show` windows large blobs: the same risk as "compress
-  reads", off for workers. Proposed: `cda-hook` rewrites none of them for workers.
-- rtk hints `rtk recall <hash>` under truncated output, which the table refuses. Proposed:
-  allow it with a per-session recall database, or set `[retriever] mode = "disabled"`.
+**No read rewrite for workers** (maintainer, 2026-12-12): `cda-hook` never rewrites
+`cat`, `head`, `tail` or `git show` on a worker, whatever `rtk rewrite` answers. `rtk read`
+drops comments by default and `rtk git show` windows large blobs: the same risk as
+"compress reads". Tested.
 
 Residual risks (accepted with the amendment): `rtk discover` reads Claude Code history,
 with `--all` across projects; rtk is one more program between the verdict and

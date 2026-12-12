@@ -40,7 +40,8 @@ listing, config env or flag, full edition from source, project filter files).
 - [ ] Any rtk line that mentions a push (`rtk git push …`, `rtk bypass git push …`) is
       refused, one test per push spelling of the 2026-11-24 amendment
 - [ ] `rtk bypass <cmd>` and `rtk proxy <cmd>` judged as `<cmd>` (test)
-- [ ] `--shell`, `rtk run`, `rtk gain --reset` refused (test each)
+- [ ] `--shell`, `rtk run`, `rtk gain --reset`, `rtk recall` refused (test each)
+- [ ] Workers: `cat`, `head`, `tail`, `git show` never rewritten to rtk (test each)
 - [ ] `rtk init`, every pipeline-management form (`rtk pipeline add github:…`, install,
       enable…), `rtk-proxy`, `rtk` config writes and any rtk command that edits agent
       config are refused, one test each

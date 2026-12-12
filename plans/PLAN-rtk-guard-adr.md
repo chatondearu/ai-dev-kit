@@ -48,7 +48,8 @@ tests prove no verdict changes with the prefix.
 1. **Check the table** (blocking): on v1.3.0, compare `--help` with the ADR table; find
    the env or flag that points rtk at a config, the built-in pipeline names and the command
    that lists active pipelines. A contradiction goes back to the maintainer.
-2. **Reuse rtk's mapping**: `rtk rewrite "<line>"`, stdout on exit 0 / 3 only.
+2. **Reuse rtk's mapping**: `rtk rewrite "<line>"`, stdout on exit 0 / 3 only. On workers,
+   a line running `cat`, `head`, `tail` or `git show` is never rewritten.
 3. **Guard** (`push_guard.rs`):
    - early step after push detection: if argv[0] (basename) is `rtk`, map via the table
      to the inner argv; unknown → refuse with "rtk subcommand not allowed for workers";

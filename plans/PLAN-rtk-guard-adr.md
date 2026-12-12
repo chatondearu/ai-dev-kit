@@ -39,8 +39,9 @@ tests prove no verdict changes with the prefix.
 
 ### Out of scope
 
-- Packaging, rendering the rtk configs, per-agent wiring of other clients
-  ([[../foam/board/rtk-package|rtk-package]]).
+- Packaging ([[../foam/board/rtk-package|rtk-package]]). Rendering the rtk configs,
+  per-agent wiring and the baseline moved to this card (2026-12-12); their design is in
+  [[PLAN-rtk-package]].
 - `rtk init`; community pipelines, "cheaper model", `rtk-proxy` (off by decision).
 
 ## Technical approach

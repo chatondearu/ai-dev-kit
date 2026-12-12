@@ -168,10 +168,14 @@ Apache-2.0. Not checked against a binary. The guard's subcommand table is in ADR
 - [ ] Equivalence tests: every case of `tests/fixtures/guard_cases.jsonl` gives the same
       verdict with an `rtk` prefix (where rtk has a form for it).
 
-**Package and wiring** (card [[../foam/board/rtk-package|rtk-package]])
+**Package** (card [[../foam/board/rtk-package|rtk-package]])
 
-- [ ] `cda.aitools.rtk.enable` (default `false`) installs a pinned rtk, full edition, and
-      renders the interactive / orchestrator config (allowlist, `pro_hint = false`).
+- [x] `cda.aitools.rtk.enable` (default `false`) installs a pinned rtk, full edition.
+
+**Wiring** (card [[../foam/board/rtk-guard-adr|rtk-guard-adr]], moved 2026-12-12)
+
+- [ ] The module renders the interactive / orchestrator config (allowlist,
+      `pro_hint = false`).
 - [ ] cdamux and orch.sh render a per-worker rtk config ("write less" only).
 - [ ] rtk's writes go under `$CDAMUX_HOME/rtk/` (env or config, from the pinned release).
 - [ ] Per-agent wiring table (claude, cursor, opencode, codex, antigravity, grok): wired,

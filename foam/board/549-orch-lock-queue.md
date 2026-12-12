@@ -1,8 +1,8 @@
 ---
 title: "feat(orch): queue jobs for the run that holds the repo lock"
-status: in-progress
+status: in-review
 priority: P1
-updated: 2026-12-11
+updated: 2026-12-12
 github_issue: 549
 ---
 

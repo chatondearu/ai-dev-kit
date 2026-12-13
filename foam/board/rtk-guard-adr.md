@@ -1,6 +1,6 @@
 ---
 title: "feat(cda-hook): judge rtk-wrapped commands like the wrapped command (ADR-019 amendment)"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-13
 blocked_by: [rtk-package]

@@ -3035,7 +3035,7 @@ fn cmd_spawn(agent: Option<String>, path: Option<String>, interactive: bool, acc
         (path_buf, agent_name)
     };
 
-    match spawn_with_path_and_agent(&cfg, &path_buf, &agent_name, account, true) {
+    match spawn_with_path_and_agent(&cfg, &path_buf, &agent_name, account, true, false) {
         Ok((session_name, o)) => {
             println!("spawned session '{}' in {}{}", session_name, path_buf.display(), o.note());
             ExitCode::SUCCESS
@@ -3056,7 +3056,8 @@ fn cmd_spawn_json(agent: Option<String>, path: Option<String>, account: Option<&
     };
     let cfg = match load_config() {
         Ok(c) => c,
-        Err(e) => return fail(&e.to_string()),
+        // A parse error quotes the config source line: never forward it.
+        Err(_) => return fail("invalid config, see the host"),
     };
     let Some(path) = path else {
         return fail("--json needs --path");
@@ -3065,7 +3066,7 @@ fn cmd_spawn_json(agent: Option<String>, path: Option<String>, account: Option<&
         return fail("project not under configured project roots");
     };
     let agent_name = agent.unwrap_or_else(|| default_agent_name(&cfg.agents));
-    match spawn_with_path_and_agent(&cfg, &path_buf, &agent_name, account, false) {
+    match spawn_with_path_and_agent(&cfg, &path_buf, &agent_name, account, false, true) {
         Ok((session, o)) => {
             if o != cdamux_core::SpawnOutcome::Created {
                 eprintln!("spawn: session not recorded for restore");
@@ -3082,13 +3083,14 @@ fn cmd_spawn_json(agent: Option<String>, path: Option<String>, account: Option<&
     }
 }
 
-/// One-line reason with absolute / home-relative path words replaced, so a remote caller
-/// learns no filesystem layout.
+/// One-line reason cut at the first `/` or `~`, so a remote caller learns no filesystem
+/// layout. Everything after goes too: a path may contain spaces.
 fn redact_paths(msg: &str) -> String {
-    msg.split_whitespace()
-        .map(|w| if w.trim_start_matches(['\'', '"', '(']).starts_with(['/', '~']) { "<path>" } else { w })
-        .collect::<Vec<_>>()
-        .join(" ")
+    let one_line = msg.split_whitespace().collect::<Vec<_>>().join(" ");
+    match one_line.find(['/', '~']) {
+        Some(i) => format!("{}<path>", &one_line[..i]),
+        None => one_line,
+    }
 }
 
 /// Spawn `agent_name` (or `shell`: a plain terminal) in `path_buf`. Returns the session name.
@@ -3098,6 +3100,7 @@ fn spawn_with_path_and_agent(
     agent_name: &str,
     account: Option<&str>,
     switch_to_session: bool,
+    quiet: bool,
 ) -> Result<(String, cdamux_core::SpawnOutcome), String> {
     let command = if agent_name == "shell" {
         cdamux_core::default_shell_command()
@@ -3133,7 +3136,7 @@ fn spawn_with_path_and_agent(
         switch_to_session,
         Some(agent_name),
         None,
-        SpawnExtra { account: account.as_ref().map(|a| a.label.as_str()), ..Default::default() },
+        SpawnExtra { account: account.as_ref().map(|a| a.label.as_str()), quiet, ..Default::default() },
     )
     .map(|o| (session_name, o))
     .map_err(|e| e.to_string())
@@ -3410,9 +3413,10 @@ mod tests {
     fn redact_paths_hides_absolute_and_home_paths() {
         assert_eq!(
             redact_paths("account 'x': config dir /home/u/.claude-x does not exist"),
-            "account 'x': config dir <path> does not exist"
+            "account 'x': config dir <path>"
         );
-        assert_eq!(redact_paths("path '~/a' (/b)"), "path <path> <path>");
+        assert_eq!(redact_paths("config dir /home/u/My Claude does not exist"), "config dir <path>");
+        assert_eq!(redact_paths("path '~/a' (/b)"), "path '<path>");
         assert_eq!(redact_paths("unknown agent 'nope'"), "unknown agent 'nope'");
     }
 

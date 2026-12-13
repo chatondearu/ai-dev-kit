@@ -131,6 +131,8 @@ pub struct SpawnExtra<'a> {
     /// A worker's own branch at spawn (empty when detached): stored as `branch`, the only
     /// one restore accepts (ADR-019 amendment 2026-12-10).
     pub branch: Option<&'a str>,
+    /// Drop tmux's stderr (`spawn --json`): it names socket paths a remote caller must not see.
+    pub quiet: bool,
 }
 
 /// Primary pane runs `primary_command`; optional split adds a second pane with a shell.
@@ -272,6 +274,11 @@ fn create_tmux_session(
     }
 
     let shell = default_shell_command();
+    let quiet = |c: &mut Command| {
+        if extra.quiet {
+            c.stderr(std::process::Stdio::null());
+        }
+    };
     let mut new_session = Command::new("tmux");
     new_session.args(["new-session", "-d", "-s", session_name, "-c", &path.to_string_lossy()]);
     // One state home for every pane (#391): the shell, its hooks and later panes all
@@ -279,8 +286,9 @@ fn create_tmux_session(
     if let Some(home) = explicit_cdamux_home() {
         new_session.arg("-e").arg(format!("CDAMUX_HOME={}", home.display()));
     }
+    new_session.arg(&shell);
+    quiet(&mut new_session);
     let status = new_session
-        .arg(&shell)
         .status()
         .map_err(|e| SpawnError::Tmux(e.to_string()))?;
 
@@ -290,14 +298,17 @@ fn create_tmux_session(
     crate::session_manage::neutralize_detach_on_destroy();
 
     if let Some(id) = cdamux_id {
-        let _ = Command::new("tmux")
-            .args(["set-environment", "-t", session_name, "CDAMUX_AGENT_ID", id])
-            .status();
+        let mut set_env = Command::new("tmux");
+        set_env.args(["set-environment", "-t", session_name, "CDAMUX_AGENT_ID", id]);
+        quiet(&mut set_env);
+        let _ = set_env.status();
     }
 
     if primary_command != shell {
-        let send = Command::new("tmux")
-            .args(["send-keys", "-t", &pane_target(session_name), primary_command, "Enter"])
+        let mut send_keys = Command::new("tmux");
+        send_keys.args(["send-keys", "-t", &pane_target(session_name), primary_command, "Enter"]);
+        quiet(&mut send_keys);
+        let send = send_keys
             .status()
             .map_err(|e| SpawnError::Tmux(e.to_string()))?;
         if !send.success() {
@@ -310,9 +321,10 @@ fn create_tmux_session(
     }
 
     for (option, value) in link_options(agent_label, parent, cdamux_id, extra) {
-        let _ = Command::new("tmux")
-            .args(["set-option", "-t", session_name, option, value])
-            .status();
+        let mut set_option = Command::new("tmux");
+        set_option.args(["set-option", "-t", session_name, option, value]);
+        quiet(&mut set_option);
+        let _ = set_option.status();
     }
 
     if switch_to_session && std::env::var_os("TMUX").is_some() {

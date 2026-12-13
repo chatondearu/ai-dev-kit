@@ -1905,6 +1905,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         planner: req.planner,
         account: account.as_ref().map(|a| a.label.as_str()),
         branch: Some(branch.as_str()),
+        quiet: false,
     };
     let outcome = match spawn_tmux_session_ex(
         &host,

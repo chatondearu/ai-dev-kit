@@ -2,7 +2,7 @@
 
 ## Naming
 
-- File: `prd/PRD-NNN-short-slug.md` — **NNN = GitHub issue number**
+- File: `foam/prd/PRD-NNN-short-slug.md` — **NNN = GitHub issue number**
 - Title: `# PRD-NNN — Feature title`
 
 ## Kanban linkage
@@ -20,7 +20,7 @@ One primary PRD per issue for non-trivial features. Epics may spawn child issues
 each with their own PRD; link parent in PRD **Related project memory**.
 
 **Batch orchestrator exception** (`cda-dev`): one PRD on the
-**epic** issue only; children get plans (`plans/PLAN-<child#>-…`) that cite the
+**epic** issue only; children get plans (`foam/plans/PLAN-<child#>-…`) that cite the
 epic PRD — not separate child PRDs.
 
 ## When to skip a PRD

@@ -18,8 +18,8 @@ humans share the same memory:
 | Layer | Path | Role |
 | ----- | ---- | ---- |
 | **Foam graph** | `foam/` | MOC, ADRs, product notes, feature catalog |
-| **PRD** | `prd/` | What / why per feature |
-| **Plan** | `plans/` | How / when (checklist derived from PRD) |
+| **PRD** | `foam/prd/` | What / why per feature |
+| **Plan** | `foam/plans/` | How / when (checklist derived from PRD) |
 | **Kanban** | `foam/board/` | Execution status (ADR-016; use `cda-kanban`) |
 
 **Board privacy:** one board = this repository. Never commit host paths,
@@ -64,7 +64,8 @@ Single source: `AGENTS.md`, rules and `cda-agents` summarize this and link here.
 
 1. Read `AGENTS.md` and `foam/index.md` (Map of Content).
 2. Search `foam/decisions/` for related ADRs (grep tags or keywords).
-3. Search `prd/` and `plans/` for related specs.
+3. Search `foam/prd/` and `foam/plans/` (and the root `prd/` / `plans/` of a
+   project not yet migrated, § Migrate the layout) for related specs.
 4. Search **GitHub** for overlapping work before deciding or coding:
    ```bash
    gh issue list --state all --search "keywords" --limit 20
@@ -142,7 +143,22 @@ bash ~/.cursor/skills/cda-doc-hygiene/scripts/doc-hygiene.sh --report --gh
 ```
 
 Skill **cda-doc-hygiene** — catches misplaced Superpowers trees, broken plan links,
-and closed issues still under `plans/`. See `foam/product/documentation-layout.md`.
+closed issues still under `foam/plans/`, and a root `prd/` or `plans/`. See
+`foam/product/documentation-layout.md`.
+
+### C3 — Migrate the layout (ADR-025)
+
+PRDs and plans live under `foam/`. Tooling still reads a root `prd/` / `plans/`
+during the transition. To move a project, from a clean tree:
+
+```bash
+bash scripts/migrate-layout.sh <repo> --dry-run
+bash scripts/migrate-layout.sh <repo>
+```
+
+It `git mv`s both directories under `foam/` (merging file by file, refusing a
+name clash), rewrites links and path mentions, prints a summary and never
+commits. Links elsewhere (`doc/`, CI) are listed for a manual check.
 
 ### D — Import historical decisions (one-off)
 
@@ -171,8 +187,8 @@ foam/
   product/                # vision, rules
   features/               # shipped / backlog catalog
   architecture/           # topic guides (optional)
-prd/
-plans/
+  prd/                    # PRDs (ADR-025)
+  plans/                  # implementation plans
 .foam/templates/          # Foam editor templates
 .cursor/rules/
   product-memory.mdc      # project rule (copied on init)

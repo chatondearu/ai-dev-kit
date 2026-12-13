@@ -141,7 +141,7 @@ After GO, spawn a planner — do not write issues/PRD/plans yourself:
 
 ```markdown
 Goal: create issue(s), PRD, plan(s) per cda-dev from the approved breakdown
-Scope: foam/prd/plans + gh issues only; search open issues first (no duplicates)
+Scope: foam/ (incl. foam/prd, foam/plans) + gh issues only; search open issues first (no duplicates)
 Out of scope: implementation, commits in product code, merge
 Acceptance: issue numbers exist with plan or fast-lane brief linked
 Messages: no report; ask, error, one done

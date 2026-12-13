@@ -4,8 +4,8 @@ Map of Content (MOC). Start here before product or architecture decisions.
 
 ## How to use
 
-1. **New feature** → `cda-prd` → `prd/PRD-NNN-slug.md`, link ADRs.
-2. **Implementation** → `cda-plan` → `plans/PLAN-NNN-slug.md`.
+1. **New feature** → `cda-prd` → `foam/prd/PRD-NNN-slug.md`, link ADRs.
+2. **Implementation** → `cda-plan` → `foam/plans/PLAN-NNN-slug.md`.
 3. **Technical choice** → `foam/decisions/ADR-NNN-slug.md`.
 4. **Sync kanban** → `import-kanban.sh` refreshes [[features/shipped|shipped]] / [[features/backlog|backlog]].
 
@@ -37,8 +37,8 @@ _(No ADRs yet — copy [[decisions/ADR-template|ADR-template]] to record the fir
 | --- | ------ |
 | _(none yet)_ | |
 
-- PRD template: `prd/template.md`
-- Plan template: `plans/template.md`
+- PRD template: `foam/prd/template.md`
+- Plan template: `foam/plans/template.md`
 
 ## Tags
 

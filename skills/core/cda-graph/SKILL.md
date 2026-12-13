@@ -51,13 +51,13 @@ The verifier creates `.orch/verifier-ok` or `.orch/verifier-fail` in the worktre
 
 ```bash
 # Copy and edit:
-cp ~/.cursor/skills/cda-graph/templates/graph-plan.example.json plans/graph/PLAN-42-tasks.json
+cp ~/.cursor/skills/cda-graph/templates/graph-plan.example.json foam/plans/graph/PLAN-42-tasks.json
 
-bash ~/.cursor/skills/cda-graph/scripts/graph-plan-validate.sh plans/graph/PLAN-42-tasks.json
+bash ~/.cursor/skills/cda-graph/scripts/graph-plan-validate.sh foam/plans/graph/PLAN-42-tasks.json
 
 # Parallel when paths are disjoint (default ORCH_GRAPH_PLAN_PARALLEL=auto):
 bash "$SKILL/scripts/orch.sh" --mode ready-pickup --issue 42 \
-  --graph-plan plans/graph/PLAN-42-tasks.json
+  --graph-plan foam/plans/graph/PLAN-42-tasks.json
 
 # Force sequential:
 ORCH_GRAPH_PLAN_PARALLEL=sequential bash "$SKILL/scripts/orch.sh" ...

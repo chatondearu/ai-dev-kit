@@ -1,7 +1,7 @@
 ---
 name: cda-prd
 description: >-
-  Draft or update Product Requirements Documents (PRD) under prd/, linked to a
+  Draft or update Product Requirements Documents (PRD) under foam/prd/, linked to a
   GitHub Kanban issue and foam ADRs. Use when scoping a feature, moving an issue
   to Ready, writing product specs before implementation, or when the user asks
   for a PRD.
@@ -11,7 +11,7 @@ description: >-
 
 ## Role
 
-Turn a **Kanban issue** into a versioned **PRD** (`prd/PRD-NNN-slug.md`) wired to
+Turn a **Kanban issue** into a versioned **PRD** (`foam/prd/PRD-NNN-slug.md`) wired to
 **foam** (ADRs, product notes) and **cda-kanban** (board status).
 
 | Layer | This skill | Other skills |
@@ -24,7 +24,8 @@ Turn a **Kanban issue** into a versioned **PRD** (`prd/PRD-NNN-slug.md`) wired t
 ## Before writing
 
 1. Read `AGENTS.md` and `foam/index.md`.
-2. Search existing PRDs: `ls prd/PRD-*` and `grep` keywords.
+2. Search existing PRDs: `ls foam/prd/PRD-*` (and `prd/` if not yet migrated,
+   ADR-025) and `grep` keywords.
 3. Search foam ADRs: `foam/decisions/`.
 4. Search GitHub overlap:
    ```bash
@@ -50,7 +51,7 @@ the issue body, updates `foam/index.md` PRD table when present.
 ## Manual workflow
 
 1. **Kanban**: ensure issue exists (`cda-kanban` workflow A).
-2. **PRD**: run `new-prd.sh <issue#>` or copy `prd/template.md` → `prd/PRD-NNN-slug.md`.
+2. **PRD**: run `new-prd.sh <issue#>` or copy `foam/prd/template.md` → `foam/prd/PRD-NNN-slug.md`.
 3. Fill: problem, goals, non-goals, requirements, related ADRs (wikilinks).
 4. Set status: `draft` → `review` → `approved`.
 5. **Board**: move card to **Ready** only when PRD is `approved` (or explicitly waived for trivial scope).
@@ -66,7 +67,7 @@ the issue body, updates `foam/index.md` PRD table when present.
 
 ## After approval
 
-- Hand off to **`cda-plan`** for `plans/PLAN-NNN-slug.md`.
+- Hand off to **`cda-plan`** for `foam/plans/PLAN-NNN-slug.md`.
 - On ship: set status `shipped`; run `cda-foam/scripts/import-kanban.sh`.
 
 ## Status values

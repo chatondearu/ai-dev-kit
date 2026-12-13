@@ -13,9 +13,9 @@
 | Layer | Artifact | Rule |
 | ----- | -------- | ---- |
 | Epic | Parent GitHub issue | Umbrella; lists children; not claimed by workers |
-| Product spec | **One** `prd/PRD-<epic#>-slug.md` | Status `approved` after user GO |
+| Product spec | **One** `foam/prd/PRD-<epic#>-slug.md` | Status `approved` after user GO |
 | Work units | Child issues | Status **Ready** before dispatch |
-| Implementation | `plans/PLAN-<child#>-slug.md` per child | Cite epic PRD + ADRs in constraints |
+| Implementation | `foam/plans/PLAN-<child#>-slug.md` per child | Cite epic PRD + ADRs in constraints |
 | Execution | `foam/board` card status | Ready → In progress → In review → Done |
 
 Unlike a solo feature (1 issue ↔ 1 PRD), batch mode keeps **one PRD on the epic**.
@@ -34,7 +34,7 @@ Children do not get separate PRDs unless the user later splits the epic.
 - #M — <title>
 
 ## PRD
-`prd/PRD-<epic#>-slug.md`
+`foam/prd/PRD-<epic#>-slug.md`
 
 ## Non-goals
 - …
@@ -53,10 +53,10 @@ Children do not get separate PRDs unless the user later splits the epic.
 - [ ] …
 
 ## Plan
-`plans/PLAN-<child#>-slug.md`
+`foam/plans/PLAN-<child#>-slug.md`
 
 ## PRD
-`prd/PRD-<epic#>-slug.md` (epic)
+`foam/prd/PRD-<epic#>-slug.md` (epic)
 ```
 
 Add `Blocked by: #<n>` on its own line when the child depends on another child

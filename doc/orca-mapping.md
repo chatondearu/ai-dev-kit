@@ -28,7 +28,7 @@ vs kit graph orchestration ([graph-orchestration.md](graph-orchestration.md), AD
 | Orca concept | Role | CDA equivalent | Gap |
 | ------------ | ---- | -------------- | --- |
 | **Run** | Durable namespace + coordinator inbox | One `orch.sh` invocation; `run_id` in `$CDAMUX_HOME/runs/<id>.json` | No persistent inbox across runs; no `run-create` CLI |
-| **Task** | Spec, deps, status lifecycle | GitHub issue + optional `plans/graph/*.json` tasks | Status not stored as Orca enum; use issue state + worker Agents under `$CDAMUX_HOME/agents/` |
+| **Task** | Spec, deps, status lifecycle | GitHub issue + optional `foam/plans/graph/*.json` tasks | Status not stored as Orca enum; use issue state + worker Agents under `$CDAMUX_HOME/agents/` |
 | **Dispatch** | One attempt; authority for completion | One worker worktree / one graph-plan task attempt | No `dispatchId`; retries are new agent iterations inside `orch_graph_worker` |
 | **Message / Delivery** | FIFO inbox, `check --wait --ack` | `cdamux msg send\|read [--ack]` under `$CDAMUX_HOME/inbox/` (ADR-011 §4); idle nudge + turn-end digest hooks | No native `--wait` wake yet; Cursor `beforeSubmitPrompt` cannot inject |
 | **worker_done** | Required completion with `taskId` + `dispatchId` | `.orch/worker-result.json` (convention); `.orch/run/<id>.rc`; parent inbox `cdamux msg` on done/blocked/error + run end (#253) | No stale-dispatch guard; schema not enforced in harness |
@@ -67,7 +67,7 @@ Rough “same intent” paths (Orca → CDA). Orca commands require the Orca app
 | Supervised worker with completion | `orca orchestration worker-start` … `worker_done` | Worker prompt + `worker-result.json`; graph nodes in `$CDAMUX_HOME/runs/` |
 | Wait for workers | `orca orchestration check --wait` | Poll `.orch/run/*.rc` or watch cdamux Orch graph (`$CDAMUX_HOME/runs/`) |
 | Multi-issue parallel + merge story | Run + tasks + workers | `orch.sh --issue A --issue B` → integrator |
-| Intra-issue parallel (disjoint paths) | Multiple tasks / workers | `--graph-plan plans/graph/….json` |
+| Intra-issue parallel (disjoint paths) | Multiple tasks / workers | `--graph-plan foam/plans/graph/….json` |
 | DAG blocked on dependency | Task deps / gates | `Blocked by:` on issue body |
 | Grounding vs plan/ADR | Coordinator review | `ORCH_GRAPH_VERIFY=1` |
 | Disable live graph file | — | `ORCH_GRAPH=0` / `--no-graph` |

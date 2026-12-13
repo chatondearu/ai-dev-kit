@@ -72,8 +72,8 @@ personal data, or secrets.
 | ----- | ------ | -------- |
 | `cda-docs` | `doc/` user docs | Human operators |
 | `cda-foam` | `foam/` graph, ADRs, import | Agents + team decisions |
-| `cda-prd` | `prd/PRD-*.md` | Product spec per issue |
-| `cda-plan` | `plans/PLAN-*.md` | Implementation checklist |
+| `cda-prd` | `foam/prd/PRD-*.md` | Product spec per issue |
+| `cda-plan` | `foam/plans/PLAN-*.md` | Implementation checklist |
 
 Link between them when useful; do not merge into one tree.
 

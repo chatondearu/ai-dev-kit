@@ -66,7 +66,7 @@ bash "$SKILL/scripts/orch.sh" --mode pr-fix --pr 88
 ```
 
 Requires `gh`, an agent CLI, and (for fast-lane) a brief when no
-`plans/PLAN-<id>-*` exists: an agent brief comment on the issue, or the foam card itself
+`foam/plans/PLAN-<id>-*` (or legacy `plans/`) exists: an agent brief comment on the issue, or the foam card itself
 (`status: ready` with a `## Acceptance` section). Only brief comments by an
 `OWNER`/`MEMBER`/`COLLABORATOR` count; anyone else's brief is ignored. A foam-only slug
 needs no GitHub issue and `orch.sh` makes no `gh issue` call for it.

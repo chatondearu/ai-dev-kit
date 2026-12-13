@@ -14,7 +14,8 @@ In **every** repository you work on:
    graph: `cda-graph`). When unsure, use intake. Lane routing source:
    `cdamux/crates/cda-hook/src/kiss.rs` (`ROUTING` / `ORCH_ROUTING`).
 4. **During** work: keep PRD/plan/ADR artifacts aligned (`cda-foam`,
-   `cda-kanban`).
+   `cda-kanban`). All live in `foam/` (`foam/prd/`, `foam/plans/`,
+   `foam/decisions/`); a root `prd/` or `plans/` is the old layout (ADR-025).
 5. **After** shipping or deciding: update foam (ADR, PRD status, feature lists)
    and `AGENTS.md` when stack, skills, or protocols change.
 

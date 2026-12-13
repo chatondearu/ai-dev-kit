@@ -17,9 +17,9 @@ REPO=/path/to/your/project
 bash "$SKILL/scripts/orch.sh" --repo "$REPO" --mode ready-pickup --issue 12 --issue 15
 
 # Intra-issue tasks (validate plan first)
-bash ~/.cursor/skills/cda-graph/scripts/graph-plan-validate.sh ./plans/graph/issue-42.json
+bash ~/.cursor/skills/cda-graph/scripts/graph-plan-validate.sh ./foam/plans/graph/issue-42.json
 bash "$SKILL/scripts/orch.sh" --repo "$REPO" --mode ready-pickup --issue 42 \
-  --graph-plan ./plans/graph/issue-42.json
+  --graph-plan ./foam/plans/graph/issue-42.json
 ```
 
 ## Runtime artifact
@@ -83,7 +83,7 @@ reminder for a worker that is already `blocked`
 
 ## Graph plan JSON
 
-Store plans under `plans/graph/` or `.orch/graph/` (gitignored). Example:
+Store plans under `foam/plans/graph/` or `.orch/graph/` (gitignored). Example:
 [`skills/core/cda-graph/templates/graph-plan.example.json`](../skills/core/cda-graph/templates/graph-plan.example.json).
 
 Each task may set `tier` (`small`, `medium`, `large`, `xxl`): the tier its worker runs at

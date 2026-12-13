@@ -2,9 +2,9 @@
 
 ## Naming
 
-- File: `plans/PLAN-NNN-short-slug.md` — **NNN = GitHub issue number** (same as PRD)
+- File: `foam/plans/PLAN-NNN-short-slug.md` — **NNN = GitHub issue number** (same as PRD)
 - Title: `# PLAN-NNN — Feature title`
-- Must link to `prd/PRD-NNN-*.md`
+- Must link to `foam/prd/PRD-NNN-*.md`
 
 ## Kanban linkage
 

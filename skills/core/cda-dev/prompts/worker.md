@@ -90,7 +90,7 @@ files.
   "checks": "green",
   "reason": null,
   "files_touched": ["relative/paths"],
-  "grounding": ["ADR-002", "plans/PLAN-{{ISSUE}}-*.md"]
+  "grounding": ["ADR-002", "foam/plans/PLAN-{{ISSUE}}-*.md"]
 }
 ```
 

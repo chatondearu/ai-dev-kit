@@ -1,7 +1,7 @@
 ---
 name: cda-plan
 description: >-
-  Create or update implementation plans under plans/ from an approved PRD and
+  Create or update implementation plans under foam/plans/ from an approved PRD and
   GitHub Kanban issue. Links ADR constraints from foam, produces a task checklist
   before coding. Use when a PRD is approved, picking up Ready work, or when the
   user asks for an implementation plan.
@@ -12,7 +12,7 @@ description: >-
 ## Role
 
 Turn an **approved PRD** + **Kanban issue** into an implementation **plan**
-(`plans/PLAN-NNN-slug.md`) with ADR constraints and a verifiable task checklist.
+(`foam/plans/PLAN-NNN-slug.md`) with ADR constraints and a verifiable task checklist.
 
 | Step | Skill |
 | ---- | ----- |
@@ -40,7 +40,8 @@ bash "$SKILL/scripts/new-plan.sh" --status in-progress 42
 bash "$SKILL/scripts/new-plan.sh" --dry-run 42
 ```
 
-Requires `prd/PRD-42-*.md` (create with `cda-prd/scripts/new-prd.sh` first).
+Requires `foam/prd/PRD-42-*.md` (create with `cda-prd/scripts/new-prd.sh` first;
+a root `prd/` of a not-yet-migrated project is still read, ADR-025).
 
 ## End-to-end feature pipeline
 

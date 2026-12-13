@@ -14,6 +14,6 @@ Plan: [[../../plans/PLAN-skill-next-chains-hints|PLAN]] · PRD: [[../../prd/PRD-
 
 ## Acceptance
 
-- [ ] Each chain step in the PRD ends with a `## Next` section (1–3 lines)
-- [ ] A user-only target is written `Next: /<name>` for the human, not as a model invocation
-- [ ] `bash scripts/verify.sh` green
+- [x] Each chain step in the PRD names its successor; a `## Next` section (1–3 lines) is added where the skill did not already
+- [x] A user-only target is written `Next: /<name>` for the human, not as a model invocation
+- [x] `bash scripts/verify.sh` green

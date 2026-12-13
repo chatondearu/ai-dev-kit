@@ -385,19 +385,9 @@ fn resolve_orch_repo_path(projects: &ProjectsConfig, repo: &str) -> Result<PathB
         ));
     }
     // Same 404 for "does not exist" and "outside roots": the body must not act as a path oracle.
-    let not_found = || TailnetApiError::NotFound("repo not under configured project roots".into());
-    // Canonicalize both sides so `..` and symlinks cannot escape a root.
-    let path = std::fs::canonicalize(repo).map_err(|_| not_found())?;
-    let under_root = projects
-        .roots
-        .iter()
-        .filter_map(|r| std::fs::canonicalize(&r.path).ok())
-        .any(|root| path.starts_with(&root));
-    if under_root {
-        Ok(path)
-    } else {
-        Err(not_found())
-    }
+    projects
+        .resolve_under_roots(Path::new(repo))
+        .ok_or_else(|| TailnetApiError::NotFound("repo not under configured project roots".into()))
 }
 
 fn query_param(query: Option<&str>, key: &str) -> Option<String> {

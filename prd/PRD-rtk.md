@@ -55,6 +55,9 @@ Replaces the earlier "OSS edition only" proposal.
   | Built-in "big file reads to a cheaper model" | off | off | off |
   | `rtk-proxy` (provider-API daemon) | off | off | off |
 
+  "Write less" is the kit rule [`rules/04-terse-output.md`](../rules/04-terse-output.md), not
+  an rtk pipeline (maintainer, 2026-12-13: rtk's directive needs `rtk init`).
+
   The last two stay off for now (content goes to another provider, needs an API key);
   revisit after the fluffmind baseline.
 - **`[display] pro_hint = false`** in every rtk config the kit renders.

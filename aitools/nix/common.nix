@@ -247,7 +247,8 @@
   rtk = {
     enable = lib.mkEnableOption ''
       rtk (flake package rtk, pinned source build, full edition: Apache-2.0 + BUSL-1.1)
-      on PATH with telemetry off. Binary only: no hook, no config, no `rtk init`.
+      on PATH with telemetry off. No hook, no `rtk init`. With deploy.enable it also
+      renders ~/.config/rtk/config.toml (pro hint, raw-output recall and telemetry off).
       Needs "rtk" allowed as an unfree package in the host nixpkgs config'';
   };
 

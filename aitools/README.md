@@ -143,8 +143,16 @@ coolify context verify
 ### rtk (`cda.aitools.rtk`)
 
 `rtk.enable` (default `false`) puts the pinned [rtk](https://github.com/rtk-ai/rtk)
-v1.3.0 on PATH and sets `RTK_TELEMETRY_DISABLED=1`. The module adds no agent hook, no
-rendered config and no `rtk init`; `install.sh` never installs it. Claude workers reach rtk
+v1.3.0 on PATH and sets `RTK_TELEMETRY_DISABLED=1`. The module adds no agent hook and
+runs no `rtk init`; `install.sh` never installs it.
+
+With `deploy.enable` it also renders `~/.config/rtk/config.toml` through nix-maid:
+`[display] pro_hint = false`, `[retriever] mode = "disabled"` (no raw output stored) and
+`[telemetry] enabled = false`. The tracking database stays at rtk's default path. The file
+is managed: move an existing one aside before the rebuild. Where rtk reads its config on
+macOS is not verified.
+
+Claude workers reach rtk
 through the worker guard ([ADR-019](../foam/decisions/ADR-019-worker-permission-boundary.md)):
 once `rtk` is on their PATH, an allowed command that rtk has a form for runs as `rtk …`,
 with telemetry, recall and TOML filters off; any user pipeline file turns this off. Other

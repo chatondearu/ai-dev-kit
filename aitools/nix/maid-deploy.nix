@@ -9,6 +9,8 @@
   navBind ? {enable = false;},
   # Directories mise and direnv trust (cda.aitools.trust); empty: neither file is written.
   trustRoots ? [],
+  # cda.aitools.rtk.enable: render the rtk user config (ADR-019).
+  rtkEnable ? false,
 }:
 let
   configToml =
@@ -67,6 +69,19 @@ in {
     {
       "cda-aitools/tmux.conf".source = tmuxConfSource;
       "cdamux/config.toml".source = configToml;
+    }
+    // lib.optionalAttrs rtkEnable {
+      "rtk/config.toml".text = ''
+        # Managed by cda.aitools.rtk (ai-dev-kit)
+        [display]
+        pro_hint = false
+
+        [retriever]
+        mode = "disabled"
+
+        [telemetry]
+        enabled = false
+      '';
     }
     // lib.optionalAttrs (trustRoots != []) {
       # A JSON array of strings is a valid TOML array.

@@ -214,6 +214,7 @@ in {
           tmuxPersist = config.cda.aitools.tmux.persist;
           navBind = config.cda.aitools.cdamux.navBind;
           inherit trustRoots;
+          rtkEnable = config.cda.aitools.rtk.enable;
         };
     })
     # NixOS programs.direnv sets DIRENV_CONFIG=/etc/direnv, so direnv ignores the user

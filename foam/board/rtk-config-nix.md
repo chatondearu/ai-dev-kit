@@ -1,6 +1,6 @@
 ---
 title: "feat(aitools): render the rtk user config from cda.aitools.rtk"
-status: ready
+status: in-progress
 priority: P1
 updated: 2026-12-13
 ---

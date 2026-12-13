@@ -28,7 +28,8 @@ for t in skills/core/cda-dev/scripts/tests/test_*.sh \
   skills/core/cda-agents/scripts/tests/test_setup_agents.sh \
   skills/core/cda-prd/scripts/tests/test_new_prd_plan.sh \
   skills/core/cda-foam/scripts/tests/test_import_kanban.sh \
-  skills/core/cda-foam/scripts/tests/test_import_board.sh; do
+  skills/core/cda-foam/scripts/tests/test_import_board.sh \
+  skills/core/cda-foam/scripts/tests/test_migrate_layout.sh; do
   bash "$t"
 done
 node skills/tools/cda-floorplan/scripts/tests/selfcheck.mjs

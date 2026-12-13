@@ -1,6 +1,6 @@
 # PRD — Skill routing: design router, deliberate-only skills, chaining hints
 
-- **Status**: approved
+- **Status**: shipped
 - **Date**: 2026-12-13
 - **Tags**: #product #skills
 

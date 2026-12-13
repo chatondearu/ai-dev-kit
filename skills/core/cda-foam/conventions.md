@@ -8,8 +8,8 @@ All paths are **repo root** relative:
 | ---- | ------- |
 | `foam/` | Knowledge graph (not `docs/foam/`) |
 | `foam/board/` | Execution status (one card per file; ADR-016). Skip `README.md` and `_*.md`. **Privacy:** this repo only — no host paths, other-project inventories, personal data, or secrets |
-| `prd/` | Product requirements |
-| `plans/` | Implementation plans |
+| `foam/prd/` | Product requirements (ADR-025; a root `prd/` is the old layout) |
+| `foam/plans/` | Implementation plans (ADR-025; a root `plans/` is the old layout) |
 | `.foam/templates/` | Foam VS Code snippet templates |
 
 ## ADR naming
@@ -22,12 +22,12 @@ All paths are **repo root** relative:
 
 ## PRD naming
 
-- File: `prd/PRD-NNN-short-slug.md` (NNN = GitHub issue number when applicable)
+- File: `foam/prd/PRD-NNN-short-slug.md` (NNN = GitHub issue number when applicable)
 - Status: `draft` | `review` | `approved` | `shipped` | `partial` | `backlog`
 
 ## Plan naming
 
-- File: `plans/PLAN-NNN-short-slug.md`
+- File: `foam/plans/PLAN-NNN-short-slug.md`
 - Status: `draft` | `in-progress` | `verify` | `done`
 - Must link to PRD and list ADR constraints in a table
 
@@ -37,7 +37,7 @@ Foam wikilinks connect notes:
 
 ```markdown
 [[decisions/ADR-001-example|ADR-001]]
-[[../prd/PRD-042-feature|PRD-042]]
+[[prd/PRD-042-feature|PRD-042]]
 ```
 
 Tags at top of notes: `#product` `#architecture` `#deployment` etc.

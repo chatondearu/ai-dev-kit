@@ -59,7 +59,8 @@ validate hand-written entries.
 
 | Concern | Owner | cda-onboard does |
 | ------- | ----- | ---------------- |
-| `AGENTS.md`, `foam/`, `prd/`, `plans/` | `cda-agents` (`setup-agents.sh`) | Reports missing / stale, prints the command; never writes them |
+| `AGENTS.md`, `foam/` (with `foam/prd/`, `foam/plans/`) | `cda-agents` (`setup-agents.sh`) | Reports missing / stale, prints the command; never writes them |
+| Old layout: root `prd/`, `plans/` (ADR-025) | `cda-foam` (`migrate-layout.sh`) | Reports it with the exact migration command; never runs it |
 | `mise.toml`, `flake.nix`, `.envrc` | `nix-direnv-setup`, `nix-develop-shell` (ADR-013) | Reports, proposes the line or the skill; never creates `mise.toml` without the owner's OK |
 | Host PATH of kit tools | `scripts/doctor.sh` (ADR-001) | Runs it and includes its verdict; never installs |
 | cdamux user config | `cdamux` (`config check`, `worker_optin.rs`) | Rules above |

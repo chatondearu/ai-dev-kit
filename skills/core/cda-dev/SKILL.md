@@ -37,7 +37,8 @@ Details: [conventions.md](conventions.md). Design:
 | `ready-pickup` | Ready `foam/board` cards | No | Plan **or** agent brief / card with `## Acceptance` (fast-lane) | PRs CI-green |
 | `pr-fix` | PR URL/number | No | None | Same PR CI-green, trusted review feedback addressed (none + green → no agent) |
 
-**Lanes (ready-pickup):** if `plans/PLAN-<id>-*` exists → `full` (plan/PRD).
+**Lanes (ready-pickup):** if `foam/plans/PLAN-<id>-*` exists (or, in a project not
+yet migrated, `plans/PLAN-<id>-*`, ADR-025) → `full` (plan/PRD).
 Else → `fast`; the brief is, in order, the trusted `## Agent Brief` comment (numeric
 ids only), then the `foam/board` card itself when it is `ready` and has a `## Acceptance`
 section (read from the worker worktree, so only merged text counts; a slug never calls
@@ -87,7 +88,7 @@ epic breakdown. English for GitHub / foam artifacts; match user language in chat
 
 ```
 Resolve context (repo, foam, board, agent CLI)
-  → Create missing artifacts (GO gate for intake): epic issue + `prd/PRD-<n>-*.md` + child issues + `plans/PLAN-<n>-*.md`
+  → Create missing artifacts (GO gate for intake): epic issue + `foam/prd/PRD-<n>-*.md` + child issues + `foam/plans/PLAN-<n>-*.md`
   → Frontier gating (hold children with an open `Blocked by:` issue)
   → Ownership check (non-overlapping paths when parallel)
   → Provision worktrees under .orch/worktrees/
@@ -137,8 +138,8 @@ bash "$SKILL/scripts/orch.sh" --mode ready-pickup --issue 12 --issue 15
 bash "$SKILL/scripts/orch.sh" --mode pr-fix --pr 88 --sandbox
 bash "$SKILL/scripts/orch.sh" --mode ready-pickup --issue 12 --dry-run
 bash "$SKILL/scripts/orch.sh" --mode ready-pickup --issue 42 \
-  --graph-plan plans/graph/issue-42.json
-bash ~/.cursor/skills/cda-graph/scripts/graph-plan-validate.sh plans/graph/issue-42.json
+  --graph-plan foam/plans/graph/issue-42.json
+bash ~/.cursor/skills/cda-graph/scripts/graph-plan-validate.sh foam/plans/graph/issue-42.json
 ORCH_GRAPH_VERIFY=1 bash "$SKILL/scripts/orch.sh" --mode ready-pickup --issue 12
 ```
 

@@ -277,9 +277,9 @@ Always sync board status when those skills change PR/issue state.
 | Kanban layer | Foam layer (`cda-foam`) |
 |--------------|-------------------------------------|
 | Card `foam/board/*.md` | Execution status (this skill) |
-| Optional `github_issue` | `prd/PRD-NNN-*.md` source |
+| Optional `github_issue` | `foam/prd/PRD-NNN-*.md` source |
 | Epic / Done | `foam/features/shipped.md` (or `import-kanban.sh`) |
-| Implementation | `plans/PLAN-NNN-*.md` |
+| Implementation | `foam/plans/PLAN-NNN-*.md` |
 | Architecture choice | `foam/decisions/ADR-NNN-*.md` |
 
 One-shot map of existing GH issues → cards: `cda-foam` `import-board.sh` (not a loop).

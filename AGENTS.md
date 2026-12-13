@@ -16,8 +16,8 @@ must follow this sequence:
    except a trivial fix (typo, one file and about 20 lines, no product decision):
    branch → commit → PR. Lane routing source:
    `cdamux/crates/cda-hook/src/kiss.rs` (`ROUTING` / `ORCH_ROUTING`).
-3. For non-trivial scope, before coding a Kanban issue, `prd/PRD-<n>-*.md` and
-   `plans/PLAN-<n>-*.md` exist (create the missing ones). A fast-lane Ready
+3. For non-trivial scope, before coding a Kanban issue, `foam/prd/PRD-<n>-*.md` and
+   `foam/plans/PLAN-<n>-*.md` exist (create the missing ones). A fast-lane Ready
    issue may use its triage agent brief instead (`cda-dev`, `cda-triage`).
 4. After shipping or deciding: update foam (ADR, PRD status, feature lists) and
    refresh this file when stack or skills change.
@@ -32,8 +32,8 @@ Skills: **cda-foam**, **cda-prd**, **cda-plan**,
 | ---- | ------- |
 | `foam/index.md` | Map of Content — start here |
 | `foam/decisions/` | Architecture Decision Records |
-| `prd/` | Product requirements |
-| `plans/` | Implementation checklists |
+| `foam/prd/` | Product requirements |
+| `foam/plans/` | Implementation checklists |
 | `foam/board/` | Kanban execution status (ADR-016) |
 
 Sync feature lists: `cda-foam/scripts/import-kanban.sh`.
@@ -88,8 +88,10 @@ This repo **is** the ai-dev-kit: skills under `skills/<category>/<name>/`, linke
 agents by `install.sh`. Index: `skills/README.md`. Ideology: `PHILOSOPHY.md`.
 Operator docs: `doc/README.md` (orchestration, architecture, configuration).
 External tools list: `docs/recommended.md` only — do not create `docs/superpowers/`
-or PRDs/plans outside `prd/` / `plans/` (see `foam/product/documentation-layout.md`).
-Closed issue plans: `foam/archive/plans/`.
+or PRDs/plans outside `foam/prd/` / `foam/plans/` (see `foam/product/documentation-layout.md`).
+Closed issue plans: `foam/archive/plans/`. This kit has not migrated yet (ADR-025
+follow-up): existing PRDs and plans are still in the root `prd/` / `plans/`, which
+tooling reads as a fallback.
 
 **cdamux** (Rust agent/tmux orchestrator, ADR-004): in-tree at `cdamux/` until v0;
 see `cdamux/AGENTS.md` and `cdamux/docs/research.md`. Nix package: `nix build .#cdamux`

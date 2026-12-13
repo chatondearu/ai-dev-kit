@@ -30,6 +30,7 @@ Status values: `proposed` | `accepted` | `deprecated` | `superseded`.
 | [[ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] | Fleet TUI: two top tabs, agent availability in `[agents.<id>]` | proposed | #architecture #cdamux #ux |
 | [[ADR-023-owner-presence-aware-delivery|ADR-023]] | Owner-presence-aware delivery and digest-first wakes | accepted | #architecture #cdamux #cost |
 | [[ADR-024-failure-class-and-tiers|ADR-024]] | Failure class decides the next tier; the parent chooses | accepted | #architecture #tooling #autonomy #cost |
+| [[ADR-025-foam-holds-prd-and-plans|ADR-025]] | foam is the project memory: PRDs and plans under `foam/` | accepted | #architecture #tooling #foam |
 
 ## Template
 

@@ -4,14 +4,16 @@ Map of Content (MOC). Start here before product or architecture decisions.
 
 ## How to use
 
-1. **New feature** → `cda-prd` → `prd/PRD-NNN-slug.md`, link ADRs.
-2. **Implementation** → `cda-plan` → `plans/PLAN-NNN-slug.md`.
+1. **New feature** → `cda-prd` → `foam/prd/PRD-NNN-slug.md`, link ADRs.
+2. **Implementation** → `cda-plan` → `foam/plans/PLAN-NNN-slug.md`.
 3. **Technical choice** → `foam/decisions/ADR-NNN-slug.md`.
 4. **Board** → [[board/README|foam/board/]] (ADR-016). Optional GH issue on a card; Projects is not SoT.
 5. **Sync shipped catalog** → `import-kanban.sh` still refreshes [[features/shipped|shipped]] / [[features/backlog|backlog]] from GitHub when issues exist.
 
 **Where files live:** [[product/documentation-layout|Documentation layout]] (do not add
-`docs/superpowers/` or PRDs/plans outside `prd/` / `plans/`).
+`docs/superpowers/` or PRDs/plans outside `foam/prd/` / `foam/plans/`; this kit's
+older ones are still in the root `prd/` / `plans/` until it migrates,
+[[decisions/ADR-025-foam-holds-prd-and-plans|ADR-025]]).
 
 ## Product
 

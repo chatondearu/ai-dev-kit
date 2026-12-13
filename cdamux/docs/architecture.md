@@ -464,6 +464,19 @@ no auth, no network listener. Every JSON output carries a top-level schema `"v":
   `list-sessions` / `has-session` / `display-message -p` / `capture-pane` — it has no
   input path (`send-keys` is `cdamux send`).
 
+### Spawn for remote callers (#617)
+
+`cdamux spawn --path <p> [--agent <a>] [--account <label>] --json` (e.g. neomind Fleet)
+prints one line `{"v":1,"session","id","agent","outcome":"spawned"}` and exits 0.
+`agent` is the normalized label; `--agent shell` starts a plain terminal (it still gets a
+cdamux `id`; `id` is `null` only when none could be minted). Under `--json` the path must
+exist under a `[[projects.roots]]` entry (canonicalized), `--agent` defaults to
+`[agents] default`, and there is never a picker, prompt or `switch-client`; `-i` with
+`--json` is a usage error (exit 2). A refusal (no `--path`, path outside the roots,
+unknown agent or account, tmux failure) exits 1 with one stderr line `spawn: <reason>`,
+path words replaced by `<path>`. Without `--json`, `spawn` is unchanged (and also
+accepts `--agent shell`).
+
 Opt-in hooks (`--cdamux-hooks`) inject an unread digest on turn-end (Claude `Stop`
 `additionalContext`, Cursor `stop` `followup_message`) and on Claude
 `UserPromptSubmit`. Cursor `beforeSubmitPrompt` cannot inject context — status

@@ -99,6 +99,10 @@ enum Commands {
         /// `[agents.claude] default_account`. Codex accounts apply to workers only.
         #[arg(long)]
         account: Option<String>,
+        /// Remote callers: print `{"v":1,"session","id","agent","outcome":"spawned"}`.
+        /// Needs `--path` under a configured project root; never picks, prompts or switches.
+        #[arg(long, conflicts_with = "interactive")]
+        json: bool,
     },
     /// Recreate recorded sessions that are not live, resuming their agent conversation.
     /// An orchestrator name also restores its workers (parents first).
@@ -825,8 +829,16 @@ fn main() -> ExitCode {
         Some(Commands::Spawn {
             agent,
             path,
+            interactive: _,
+            account,
+            json,
+        }) if json => cmd_spawn_json(agent, path, account.as_deref()),
+        Some(Commands::Spawn {
+            agent,
+            path,
             interactive,
             account,
+            json: _,
         }) => cmd_spawn(agent, path, interactive, account.as_deref()),
         Some(Commands::Restore { name, all, last_orch }) => cmd_restore(name, all, last_orch),
         Some(Commands::Restart { name, all, force, fresh, handoff }) => {
@@ -3023,59 +3035,8 @@ fn cmd_spawn(agent: Option<String>, path: Option<String>, interactive: bool, acc
         (path_buf, agent_name)
     };
 
-    spawn_with_path_and_agent(&cfg, path_buf, agent_name, account)
-}
-
-fn spawn_with_path_and_agent(
-    cfg: &cdamux_core::Config,
-    path_buf: PathBuf,
-    agent_name: String,
-    account: Option<&str>,
-) -> ExitCode {
-    let command = match resolve_agent_command(&cfg.agents, &agent_name) {
-        Ok(c) => c,
-        Err(SpawnError::UnknownAgent(a)) => {
-            eprintln!(
-                "spawn: unknown agent '{a}' — add [agents.{a}] in config (cursor, opencode, claude, pi, antigravity, codex, grok)"
-            );
-            return ExitCode::from(1);
-        }
-        Err(e) => {
-            eprintln!("spawn: {e}");
-            return ExitCode::from(1);
-        }
-    };
-
-    // A Codex account is applied by the worker boundary only: a plain session keeps the
-    // user's Codex home, and says so instead of recording an account that does nothing.
-    let account = if cdamux_core::normalize_client_name(&agent_name) == "codex" {
-        if account.is_some() {
-            eprintln!("spawn: codex accounts apply to workers only (`cdamux worker spawn --account`)");
-            return ExitCode::from(1);
-        }
-        None
-    } else {
-        match cdamux_core::resolve_account(&cfg.agents, &agent_name, account, None) {
-            Ok(a) => a,
-            Err(e) => {
-                eprintln!("spawn: {e}");
-                return ExitCode::from(1);
-            }
-        }
-    };
-    let command = cdamux_core::with_account(&command, account.as_ref());
-    let session_name = unique_session_name(&session_name_for_path(&path_buf));
-    match spawn_tmux_session_ex(
-        &session_name,
-        &path_buf,
-        &command,
-        PaneLayout::Single,
-        true,
-        Some(agent_name.as_str()),
-        None,
-        SpawnExtra { account: account.as_ref().map(|a| a.label.as_str()), ..Default::default() },
-    ) {
-        Ok(o) => {
+    match spawn_with_path_and_agent(&cfg, &path_buf, &agent_name, account, true) {
+        Ok((session_name, o)) => {
             println!("spawned session '{}' in {}{}", session_name, path_buf.display(), o.note());
             ExitCode::SUCCESS
         }
@@ -3084,6 +3045,98 @@ fn spawn_with_path_and_agent(
             ExitCode::from(1)
         }
     }
+}
+
+/// `spawn --json` (remote callers, e.g. neomind Fleet): no picker, prompt or switch-client;
+/// the path must sit under a configured project root; refusals never echo a full path.
+fn cmd_spawn_json(agent: Option<String>, path: Option<String>, account: Option<&str>) -> ExitCode {
+    let fail = |msg: &str| {
+        eprintln!("spawn: {}", redact_paths(msg));
+        ExitCode::from(1)
+    };
+    let cfg = match load_config() {
+        Ok(c) => c,
+        Err(e) => return fail(&e.to_string()),
+    };
+    let Some(path) = path else {
+        return fail("--json needs --path");
+    };
+    let Some(path_buf) = cfg.projects.resolve_under_roots(Path::new(&path)).filter(|p| p.is_dir()) else {
+        return fail("project not under configured project roots");
+    };
+    let agent_name = agent.unwrap_or_else(|| default_agent_name(&cfg.agents));
+    match spawn_with_path_and_agent(&cfg, &path_buf, &agent_name, account, false) {
+        Ok((session, o)) => {
+            if o != cdamux_core::SpawnOutcome::Created {
+                eprintln!("spawn: session not recorded for restore");
+            }
+            let id = cdamux_core::tmux_user_option(&session, "@cdamux_id").filter(|s| !s.is_empty());
+            let out = serde_json::json!({
+                "v": 1, "session": session, "id": id,
+                "agent": cdamux_core::normalize_client_name(&agent_name), "outcome": "spawned",
+            });
+            println!("{out}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail(&e),
+    }
+}
+
+/// One-line reason with absolute / home-relative path words replaced, so a remote caller
+/// learns no filesystem layout.
+fn redact_paths(msg: &str) -> String {
+    msg.split_whitespace()
+        .map(|w| if w.trim_start_matches(['\'', '"', '(']).starts_with(['/', '~']) { "<path>" } else { w })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Spawn `agent_name` (or `shell`: a plain terminal) in `path_buf`. Returns the session name.
+fn spawn_with_path_and_agent(
+    cfg: &cdamux_core::Config,
+    path_buf: &Path,
+    agent_name: &str,
+    account: Option<&str>,
+    switch_to_session: bool,
+) -> Result<(String, cdamux_core::SpawnOutcome), String> {
+    let command = if agent_name == "shell" {
+        cdamux_core::default_shell_command()
+    } else {
+        match resolve_agent_command(&cfg.agents, agent_name) {
+            Ok(c) => c,
+            Err(SpawnError::UnknownAgent(a)) => {
+                return Err(format!(
+                    "unknown agent '{a}' — add [agents.{a}] in config (cursor, opencode, claude, pi, antigravity, codex, grok)"
+                ));
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    };
+
+    // A Codex account is applied by the worker boundary only: a plain session keeps the
+    // user's Codex home, and says so instead of recording an account that does nothing.
+    let account = if cdamux_core::normalize_client_name(agent_name) == "codex" {
+        if account.is_some() {
+            return Err("codex accounts apply to workers only (`cdamux worker spawn --account`)".into());
+        }
+        None
+    } else {
+        cdamux_core::resolve_account(&cfg.agents, agent_name, account, None)?
+    };
+    let command = cdamux_core::with_account(&command, account.as_ref());
+    let session_name = unique_session_name(&session_name_for_path(path_buf));
+    spawn_tmux_session_ex(
+        &session_name,
+        path_buf,
+        &command,
+        PaneLayout::Single,
+        switch_to_session,
+        Some(agent_name),
+        None,
+        SpawnExtra { account: account.as_ref().map(|a| a.label.as_str()), ..Default::default() },
+    )
+    .map(|o| (session_name, o))
+    .map_err(|e| e.to_string())
 }
 
 fn interactive_spawn(cfg: &cdamux_core::Config) -> Result<(PathBuf, String), ()> {
@@ -3351,6 +3404,16 @@ mod tests {
         assert!(Cli::try_parse_from(["cdamux", "restore"]).is_err());
         assert!(Cli::try_parse_from(["cdamux", "restore", "c-a", "--all"]).is_err());
         assert!(Cli::try_parse_from(["cdamux", "restore", "--all", "--last-orch"]).is_err());
+    }
+
+    #[test]
+    fn redact_paths_hides_absolute_and_home_paths() {
+        assert_eq!(
+            redact_paths("account 'x': config dir /home/u/.claude-x does not exist"),
+            "account 'x': config dir <path> does not exist"
+        );
+        assert_eq!(redact_paths("path '~/a' (/b)"), "path <path> <path>");
+        assert_eq!(redact_paths("unknown agent 'nope'"), "unknown agent 'nope'");
     }
 
     #[test]

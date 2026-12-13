@@ -479,6 +479,19 @@ impl Default for ProjectsConfig {
     }
 }
 
+impl ProjectsConfig {
+    /// Canonical `path` when it exists under a configured root, else `None`. Both sides
+    /// are canonicalized so `..` and symlinks cannot escape a root.
+    pub fn resolve_under_roots(&self, path: &Path) -> Option<PathBuf> {
+        let path = std::fs::canonicalize(path).ok()?;
+        self.roots
+            .iter()
+            .filter_map(|r| std::fs::canonicalize(&r.path).ok())
+            .any(|root| path.starts_with(&root))
+            .then_some(path)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProjectRoot {
     pub path: PathBuf,

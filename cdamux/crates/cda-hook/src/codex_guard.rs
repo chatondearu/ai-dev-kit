@@ -63,7 +63,7 @@ fn under(p: &str, dir: &str) -> bool {
 /// True when `word` (or a `--flag=value` part of it) names a path under a secret dir, or
 /// any `.codex` dir: git runs outside the sandbox, and `git mv x .codex/rules/…` would
 /// plant project rules that load if someone marks the repo trusted.
-fn secret_word(word: &str, cwd: &str) -> bool {
+pub fn secret_word(word: &str, cwd: &str) -> bool {
     let home = std::env::var("HOME").unwrap_or_default();
     let secrets = secret_dirs();
     std::iter::once(word).chain(word.split('=').skip(1)).any(|w| {
@@ -85,19 +85,19 @@ fn secret_word(word: &str, cwd: &str) -> bool {
 
 /// A rule glob: literal text, `*` (see [`Wild`]).
 #[derive(Clone, Copy, PartialEq)]
-enum Wild {
+pub enum Wild {
     /// `.*`: anything but a line end.
     Line,
     /// `[^/]*`: one path name.
     Name,
 }
 
-enum Part {
+pub enum Part {
     Char(char),
     Any(Wild),
 }
 
-fn glob_matches(glob: &[Part], text: &str) -> bool {
+pub fn glob_matches(glob: &[Part], text: &str) -> bool {
     let text: Vec<char> = text.chars().collect();
     // reach[i]: the parts read so far can end after i characters.
     let mut reach = vec![false; text.len() + 1];
@@ -131,7 +131,7 @@ fn rule_body<'a>(rule: &'a Value, open: &str) -> Option<&'a str> {
 
 /// `Bash(<glob>)` rules (`*` matches anything, as in Claude Code). `Err` when the list is
 /// there but is not a list: the allowlist cannot be read.
-fn bash_rules(list: &Value) -> Result<Vec<Vec<Part>>, ()> {
+pub fn bash_rules(list: &Value) -> Result<Vec<Vec<Part>>, ()> {
     let rules = match list {
         Value::Null => return Ok(Vec::new()),
         Value::Array(a) => a,

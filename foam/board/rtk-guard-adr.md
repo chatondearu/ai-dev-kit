@@ -1,8 +1,8 @@
 ---
 title: "feat(cda-hook): judge rtk-wrapped commands like the wrapped command (ADR-019 amendment)"
-status: ready
+status: in-progress
 priority: P1
-updated: 2026-12-12
+updated: 2026-12-13
 blocked_by: [rtk-package]
 ---
 
@@ -28,10 +28,16 @@ The subcommand and flag table is in the ADR (from upstream docs). First task: ch
 the v1.3.0 binary and settle the ADR's "To verify on v1.3.0" list (pipeline names and
 listing, config env or flag, full edition from source, project filter files).
 
+## Progress
+
+First PR: the Claude worker guard and rewrite, as recorded in ADR-019 § "As built". Its
+unchecked items below that name a rendered config, interactive sessions, `Bash(rtk *)` or
+the module are replaced by that section or still open.
+
 ## Acceptance
 
 - [x] ADR-019 amendment accepted (maintainer, 2026-12-12)
-- [ ] ADR "To verify on v1.3.0" list settled before guard code relies on it
+- [x] ADR "To verify on v1.3.0" list settled before guard code relies on it
 - [ ] Telemetry off: `rtk telemetry` refused; rewritten commands and worker environments
       set `RTK_TELEMETRY_DISABLED=1` (test)
 - [ ] Closed rtk table in `cda-hook` (`push_guard.rs`, shared with `codex_guard.rs`):

@@ -135,6 +135,43 @@ fn recorded_cases_get_the_same_verdict() {
     assert!(wrong.is_empty(), "{} verdicts differ:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// ADR-019 rtk amendment: with every command allowed, the `rtk` form of a recorded plain
+/// tool line gets the verdict of the line itself, except that an rtk push is always refused.
+#[test]
+fn rtk_forms_get_the_same_verdict() {
+    let f = Fixtures::new();
+    let d = tempdir().unwrap();
+    let settings = d.path().join("settings.json");
+    fs::write(&settings, r#"{"permissions":{"allow":["Bash(*)"]}}"#).unwrap();
+    let settings = format!("--settings={}", settings.display());
+    let cdamux = format!("--cdamux-home={}", d.path().display());
+    let env = [("HOME", d.path().to_str().unwrap()), ("XDG_CONFIG_HOME", d.path().to_str().unwrap())];
+    let (mut seen, mut wrong) = (0, Vec::new());
+    for line in include_str!("fixtures/guard_cases.jsonl").lines() {
+        let case: Value = serde_json::from_str(line).unwrap();
+        let get = |k: &str| f.fill(case[k].as_str().unwrap());
+        let cmd = get("cmd");
+        let tool = ["git ", "gh ", "cargo ", "npm ", "pnpm ", "rg ", "find "].iter().any(|t| cmd.starts_with(t));
+        if !tool || cmd.contains(['$', '`', ';', '&', '|', '<', '>', '(', ')', '{', '}', '#', '\n', '\\', '*']) {
+            continue;
+        }
+        let (own, wt, kit, cwd) = (get("own"), get("wt"), get("kit"), get("cwd"));
+        let rc = |command: &str| {
+            let input = json!({"tool_name": "Bash", "cwd": cwd, "tool_input": {"command": command}});
+            hook(&["push-guard", &own, "main", &wt, &kit, &cdamux, &settings], &input.to_string(), &env).status.code()
+        };
+        let lower = cmd.replace(['\'', '"'], "").to_ascii_lowercase();
+        let push = ["push", "send-pack", "receive-pack"].iter().any(|n| lower.contains(n));
+        let expected = if push { Some(2) } else { rc(&cmd) };
+        seen += 1;
+        if rc(&format!("rtk {cmd}")) != expected {
+            wrong.push(format!("{cmd}: expected {expected:?}"));
+        }
+    }
+    assert!(seen > 100, "only {seen} cases have an rtk form");
+    assert!(wrong.is_empty(), "{} verdicts differ:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// Git state that could still redirect the explicit push, or that the guard cannot read,
 /// refuses it (fail closed). Every accepted form is probed under each key.
 #[test]

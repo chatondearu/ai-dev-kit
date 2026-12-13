@@ -212,6 +212,9 @@ pub struct SettingsExtra {
     /// `$CDAMUX_HOME`, handed to the guard (`--cdamux-home=`): `--body-file` may name a
     /// scratch file there. Empty: no argument.
     pub cdamux_home: String,
+    /// The file these settings are written to, handed to the guard (`--settings=`): rtk
+    /// forms are judged against its rules. Empty: no argument, rtk refused.
+    pub settings: String,
     /// `cdamux worker spawn --planner`: `gh issue create` allowed and passed by the guard.
     pub planner: bool,
 }
@@ -227,10 +230,10 @@ pub fn worker_settings_json_with(
     web: bool,
     extra: &SettingsExtra,
 ) -> Option<String> {
-    let SettingsExtra { skills, cdamux_home, planner } = extra;
+    let SettingsExtra { skills, cdamux_home, settings, planner } = extra;
     if worktree.is_empty()
         || cda_hook.is_empty()
-        || format!("{worktree}{kit}{cda_hook}{skills}{cdamux_home}").contains(['\'', '"', '(', ')', '*'])
+        || format!("{worktree}{kit}{cda_hook}{skills}{cdamux_home}{settings}").contains(['\'', '"', '(', ')', '*'])
     {
         return None;
     }
@@ -243,6 +246,7 @@ pub fn worker_settings_json_with(
             .replace("__SKILLS__", skills)
             .replace("__CDAMUX_HOME__", cdamux_home)
             .replace("__CDA_HOOK__", cda_hook)
+            .replace("__SETTINGS__", settings)
     };
     let mut v: Value = serde_json::from_str(WORKER_SETTINGS_TEMPLATE).expect("embedded template");
     for key in ["allow", "deny"] {
@@ -273,6 +277,9 @@ pub fn worker_settings_json_with(
             let mut c = c.to_string();
             if cdamux_home.is_empty() {
                 c = c.replace(" '--cdamux-home=__CDAMUX_HOME__'", "");
+            }
+            if settings.is_empty() {
+                c = c.replace(" '--settings=__SETTINGS__'", "");
             }
             if *planner {
                 c = c.replace(" || exit 2", " '--issue-create' || exit 2");
@@ -556,6 +563,7 @@ pub(crate) fn with_worker_permissions_as(
         skills: claude_skills_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
         cdamux_home: crate::paths::cdamux_home().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
         planner,
+        settings: dir.join(format!("{host}.json")).to_string_lossy().into_owned(),
     };
     let json = worker_settings_json_with(&branch, &default, &wt.to_string_lossy(), &kit, &cda_hook, web, &extra)?;
     let json = fit_to_guard(json, &cda_hook)?;
@@ -2097,13 +2105,18 @@ mod tests {
         let hook = |v: &Value| v["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap().to_string();
         let board = "/cda-kanban/scripts/foam-board.sh claim *";
 
-        let full = SettingsExtra { skills: "/c/skills".into(), cdamux_home: "/s/cdamux".into(), planner: true };
+        let full = SettingsExtra {
+            skills: "/c/skills".into(),
+            cdamux_home: "/s/cdamux".into(),
+            settings: "/s/cdamux/settings/h.json".into(),
+            planner: true,
+        };
         let v = render("/k", &full);
         assert!(allows(&v, &format!("Bash(/k/skills/core{board})")));
         assert!(allows(&v, &format!("Bash(/c/skills{board})")));
         assert!(allows(&v, &format!("Bash(~/.claude/skills{board})")));
         assert!(allows(&v, "Bash(gh issue create *)"), "planner");
-        assert_eq!(hook(&v), "'/h/cda-hook' push-guard 'feat/a' 'dev' '/w/t' '/k' '--cdamux-home=/s/cdamux' '--issue-create' || exit 2");
+        assert_eq!(hook(&v), "'/h/cda-hook' push-guard 'feat/a' 'dev' '/w/t' '/k' '--cdamux-home=/s/cdamux' '--settings=/s/cdamux/settings/h.json' '--issue-create' || exit 2");
 
         // Unknown kit, skills dir and home: their rules and the guard argument are dropped.
         let v = render("", &SettingsExtra::default());

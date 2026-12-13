@@ -5,7 +5,9 @@
 //! Also the worker side of running rtk: the env every rtk command gets, the gate (no user
 //! pipeline file) and the `rtk rewrite` query.
 
+use std::io::Read;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 /// Subcommands that run the tool of the same name with its arguments.
 const TOOLS: [&str; 34] = [
@@ -26,6 +28,10 @@ const READ_FLAGS: [(&str, bool); 5] = [
     ("--line-numbers", false),
 ];
 const GLOBAL_FLAGS: [&str; 5] = ["-v", "-vv", "-vvv", "--verbose", "--skip-env"];
+/// Search flags that run a program.
+const RUNS_A_PROGRAM: [&str; 3] = ["--pre", "--pre-glob", "--hostname-bin"];
+/// `rtk rewrite` runs inside the hook: past this, the line stays as typed.
+const REWRITE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The argv that `rtk <args>` runs; `None` for a local report, which runs no other command.
 pub fn unwrap(args: &[String]) -> Result<Option<Vec<String>>, String> {
@@ -37,6 +43,11 @@ pub fn unwrap(args: &[String]) -> Result<Option<Vec<String>>, String> {
         return reader(sub, rest).map(Some);
     }
     if TOOLS.contains(&sub) {
+        // rtk picks the search engine of `grep`, so both names get the ripgrep flags.
+        let runs = |a: &String| RUNS_A_PROGRAM.contains(&a.split('=').next().unwrap_or(""));
+        if ["grep", "rg"].contains(&sub) && rest.iter().any(runs) {
+            return no("--pre / --pre-glob / --hostname-bin run a program");
+        }
         return Ok(Some(std::iter::once(sub.to_string()).chain(rest.iter().cloned()).collect()));
     }
     if WRAPPERS.contains(&sub) {
@@ -109,12 +120,14 @@ pub fn gate_reason() -> Option<String> {
         return Some("RTK_TRUST_PROJECT_FILTERS is set".into());
     }
     let var = |name: &str| std::env::var(name).ok().filter(|v| v.starts_with('/'));
-    let Some(config) = var("XDG_CONFIG_HOME").or_else(|| var("HOME").map(|h| format!("{h}/.config"))) else {
+    let home = var("HOME");
+    let Some(config) = var("XDG_CONFIG_HOME").or_else(|| home.as_ref().map(|h| format!("{h}/.config"))) else {
         return Some("no config dir".into());
     };
-    ["rtk/pipeline.toml", "rtk/pipelines"]
-        .iter()
-        .map(|f| format!("{config}/{f}"))
+    // The second dir is the macOS default of rtk's `dirs` crate.
+    std::iter::once(config)
+        .chain(home.map(|h| format!("{h}/Library/Application Support")))
+        .flat_map(|dir| ["rtk/pipeline.toml", "rtk/pipelines"].map(|f| format!("{dir}/{f}")))
         .find(|f| std::fs::symlink_metadata(f).is_ok())
         .map(|f| format!("user pipeline file {f}"))
 }
@@ -132,18 +145,36 @@ pub enum Rewrite {
 /// Ask `rtk rewrite` about `line`. Exit 0 and 3 print a rewrite (3 only leaves the approval
 /// to the host), 1 has none, 2 is a deny: blocking when a message comes with it. Only the
 /// exact `rtk <line>` form is taken (`cat` → `rtk read` and the like are not), so nothing
-/// runs that the guard did not judge. rtk missing or failing leaves the line unchanged.
+/// runs that the guard did not judge. rtk missing, failing or slower than
+/// [`REWRITE_TIMEOUT`] leaves the line unchanged.
 pub fn rewrite(line: &str, cwd: &str, env: &[(&str, String)]) -> Rewrite {
-    let out = Command::new("rtk")
+    let child = Command::new("rtk")
         .args(["rewrite", line])
         .envs(env.iter().map(|(k, v)| (k, v)))
         .current_dir(cwd)
         .stdin(Stdio::null())
-        .output();
-    let Ok(out) = out else { return Rewrite::Unchanged };
-    let said = String::from_utf8_lossy(&out.stdout);
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(mut child) = child else { return Rewrite::Unchanged };
+    let deadline = Instant::now() + REWRITE_TIMEOUT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Rewrite::Unchanged;
+            }
+        }
+    };
+    let mut said = String::new();
+    if let Some(mut out) = child.stdout.take() {
+        let _ = out.read_to_string(&mut said);
+    }
     let said = said.trim();
-    match out.status.code() {
+    match status.code() {
         Some(0 | 3) if said.strip_prefix("rtk ") == Some(line) => Rewrite::Rtk,
         Some(2) if !said.is_empty() => Rewrite::Block(said.to_string()),
         _ => Rewrite::Unchanged,

@@ -1,6 +1,6 @@
 ---
 title: "feat(skills): add Next chaining hints across skill workflows"
-status: in-review
+status: done
 priority: P2
 updated: 2026-12-13
 blocked_by: [design-router, skill-user-only]

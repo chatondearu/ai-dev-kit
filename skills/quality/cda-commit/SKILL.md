@@ -122,3 +122,8 @@ EOF
 - NEVER skip hooks (--no-verify) unless user asks
 - NEVER force push to main/master
 - If commit fails due to hooks, fix and create NEW commit (don't amend)
+
+## Next
+
+Branch complete and not reviewed yet → `cda-review`.
+Task finished and the user asked for reflections → `cda-reflect`.

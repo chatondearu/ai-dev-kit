@@ -100,3 +100,7 @@ Chat list → intake Q&A → GO on epic breakdown
   `cda-foam` if it was an architectural decision.
 
 See [conventions.md](conventions.md).
+
+## Next
+
+Plan ready and card Ready → `cda-dev` implements it (a cda-dev worker is already there).

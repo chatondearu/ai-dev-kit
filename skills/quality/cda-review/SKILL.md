@@ -86,3 +86,7 @@ Drop what fails; never downgrade a finding to keep it.
 
 ### 6. Cleanup (Remote PRs only)
 *   After the review, ask the user if they want to switch back to the default branch (e.g., `main` or `master`) (skip when running as a cda-dev worker; see Local preflight above).
+
+## Next
+
+Local changes approved or findings fixed → `cda-commit` for anything uncommitted.

@@ -57,3 +57,7 @@ A window above baseline is said plainly. Below baseline is located, not excused 
 ## Limits
 
 Transcripts are per machine and may be pruned (old session counts are often Unknown); git and GitHub are the durable instruments. Work done elsewhere is Unknown, and the report says so.
+
+## Next
+
+For the user to run, if they want to look forward: `Next: /cda-unstuck`

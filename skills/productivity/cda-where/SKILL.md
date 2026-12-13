@@ -27,3 +27,7 @@ Breadcrumb next time: before you leave, drop one line "je suis là, la suite c'e
 ```
 
 The re-entry action must re-immerse (reopen, rerun, reread the last line), not ask for a fresh decision. Every "done" points at evidence (commit, file, transcript line); no evidence → it goes under "Mid-way" or is dropped.
+
+## Next
+
+The recovered task bundles several asks → `cda-goal`.

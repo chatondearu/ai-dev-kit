@@ -76,7 +76,7 @@ impl Env {
         fs::create_dir_all(&skills).unwrap();
         symlink(e.kit.path().join("skills/core/cda-kanban"), skills.join("cda-kanban")).unwrap();
 
-        for f in ["reports/body.md", "keys/grok", "settings/w.json", "codex/w/auth.json", "sandbox/w/home/k"] {
+        for f in ["reports/body.md", "keys/grok", "settings/w.json", "codex/w/auth.json", "sandbox/w/home/k", "rtk/history.db"] {
             write(e.cdamux.path(), f);
         }
         write(e.scratch.path(), "body.md");
@@ -274,6 +274,7 @@ fn scratch_body_files() {
             "gh pr create --title x --body-file {cdamux}/settings/w.json",
             "gh pr create --title x --body-file {cdamux}/codex/w/auth.json",
             "gh pr create --title x --body-file {cdamux}/sandbox/w/home/k",
+            "gh pr create --title x --body-file {cdamux}/rtk/history.db",
             "gh pr create --title x --body-file {cdamux}/reports/../keys/grok",
             "gh pr create --title x --body-file {tmp}/link-to-ssh-key",
             "gh pr create --title x --body-file {tmp}/link-to-key",

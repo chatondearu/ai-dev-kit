@@ -22,10 +22,12 @@ impl Env {
             fs::create_dir_all(p.join(dir)).unwrap();
         }
         let rtk = p.join("bin/rtk");
-        fs::write(&rtk, "#!/bin/sh\nprintf '%s' \"${FAKE_OUT-rtk $2}\"\nexit \"${FAKE_RC-3}\"\n").unwrap();
+        let fake = "#!/bin/sh\n[ -n \"$FAKE_SLEEP\" ] && exec sleep \"$FAKE_SLEEP\"\n\
+                    printf '%s' \"${FAKE_OUT-rtk $2}\"\nexit \"${FAKE_RC-3}\"\n";
+        fs::write(&rtk, fake).unwrap();
         fs::set_permissions(&rtk, fs::Permissions::from_mode(0o755)).unwrap();
         let rules = json!({"permissions": {
-            "allow": ["Bash(cargo *)", "Bash(git commit *)", "Bash(git show *)", "Bash(git rm *)"],
+            "allow": ["Bash(cargo *)", "Bash(git commit *)", "Bash(git show *)", "Bash(git rm *)", "Bash(uv run pytest*)"],
             "deny": ["Bash(cargo install *)", "Bash(cargo publish*)"],
         }});
         fs::write(p.join("settings.json"), rules.to_string()).unwrap();
@@ -130,6 +132,12 @@ fn rtk_refusals() {
         "rtk test --shell 'cargo test'",
         "rtk summary cargo test --shell",
         "rtk gain --reset",
+        "rtk gain -y",
+        "rtk gain --yes",
+        "rtk bypass",
+        "rtk bypass -v cargo test",
+        "rtk test --shell=sh cargo test",
+        "rtk read",
         "rtk smart src/lib.rs --force-download",
         "rtk read src/lib.rs --evil",
         // the wrapped argv is refused or not covered
@@ -222,5 +230,81 @@ fn a_user_pipeline_turns_rtk_off() {
 #[test]
 fn forced_project_files_turn_rtk_off() {
     let e = Env::new();
-    assert_eq!(e.approved("cargo test", &[("RTK_TRUST_PROJECT_FILTERS", "1")]), None);
+    let forced = [("RTK_TRUST_PROJECT_FILTERS", "1")];
+    assert_eq!(e.approved("cargo test", &forced), None);
+    assert_eq!(e.run("rtk cargo test", &forced).status.code(), Some(2));
+}
+
+#[test]
+fn every_pipeline_location_turns_rtk_off() {
+    for dir in ["home/.config/rtk/pipelines", "home/Library/Application Support/rtk/pipelines"] {
+        let e = Env::new();
+        fs::create_dir_all(e.d.path().join(dir)).unwrap();
+        e.refused("rtk cargo test");
+    }
+    let e = Env::new();
+    let xdg = e.d.path().join("xdg");
+    fs::create_dir_all(xdg.join("rtk")).unwrap();
+    fs::write(xdg.join("rtk/pipeline.toml"), "").unwrap();
+    let out = e.run("rtk cargo test", &[("XDG_CONFIG_HOME", xdg.to_str().unwrap())]);
+    assert_eq!(out.status.code(), Some(2));
+}
+
+/// Flags that run a program, for both search tools: `rtk grep` may run either engine.
+#[test]
+fn search_flags_that_run_a_program_are_refused() {
+    let e = Env::new();
+    for tool in ["grep", "rg"] {
+        for flag in ["--pre", "--pre-glob", "--hostname-bin"] {
+            for arg in [format!("{flag} ./p.sh"), format!("{flag}=./p.sh")] {
+                let cmd = format!("rtk {tool} x . {arg}");
+                let out = e.run(&cmd, &[]);
+                assert_eq!(out.status.code(), Some(2), "{cmd} passed");
+                assert!(String::from_utf8_lossy(&out.stderr).contains("run a program"), "{cmd}");
+            }
+        }
+    }
+}
+
+#[test]
+fn no_rewrite_outside_the_table_or_past_the_timeout() {
+    let e = Env::new();
+    // Allowlisted, but `rtk uv …` is refused: never approved through a rewrite.
+    assert_eq!(e.approved("uv run pytest -q", &[]), None);
+    let start = std::time::Instant::now();
+    assert_eq!(e.approved("cargo test", &[("FAKE_SLEEP", "30")]), None);
+    assert!(start.elapsed().as_secs() < 15);
+}
+
+#[test]
+fn rtk_fails_closed_without_usable_settings() {
+    let e = Env::new();
+    let settings = e.d.path().join("settings.json");
+    for doc in ["not json", r#"{"permissions":{"allow":"Bash(cargo *)"}}"#, r#"{"permissions":{"allow":["Bash(cargo *)"],"deny":{}}}"#] {
+        fs::write(&settings, doc).unwrap();
+        e.refused("rtk cargo test");
+        assert_eq!(e.approved("cargo test", &[]), None, "{doc}");
+    }
+    fs::remove_file(&settings).unwrap();
+    e.refused("rtk cargo test");
+}
+
+#[test]
+fn rtk_needs_both_guard_arguments() {
+    let e = Env::new();
+    let p = e.d.path().to_str().unwrap();
+    for arg in [format!("--cdamux-home={p}/cdamux"), format!("--settings={p}/settings.json")] {
+        let mut child = Command::new(BIN)
+            .args(["push-guard", "feat/a", "main", &format!("{p}/wt"), "", &arg])
+            .env("HOME", format!("{p}/home"))
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let input = json!({"tool_name": "Bash", "cwd": format!("{p}/wt"), "tool_input": {"command": "rtk cargo test"}});
+        child.stdin.take().unwrap().write_all(input.to_string().as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(2), "only {arg}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("not set up"), "only {arg}");
+    }
 }

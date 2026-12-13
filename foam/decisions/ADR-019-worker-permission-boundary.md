@@ -1263,9 +1263,13 @@ exists, so:
 - every rtk command gets `RTK_TELEMETRY_DISABLED=1 RTK_RECALL=0 RTK_NO_TOML=1
   RTK_DB_PATH=$CDAMUX_HOME/rtk/history.db` in place of a rendered config;
 - the gate is "no user pipeline file and `RTK_TRUST_PROJECT_FILTERS` unset" (not a
-  byte-identical config);
-- a rewrite is taken only when it is exactly `rtk <typed line>`, so nothing runs that was
-  not judged; reads (`cat`, `head`, `tail`, `git show`) are never rewritten;
+  byte-identical config); pipeline files are looked for under the XDG config dir and under
+  `~/Library/Application Support` (macOS; where rtk 1.3.0 reads there is not verified);
+- a rewrite is asked only for a line the closed table maps to itself, and taken only when it
+  is exactly `rtk <typed line>`, so nothing runs that was not judged; reads (`cat`, `head`,
+  `tail`, `git show`) are never rewritten; `rtk rewrite` gets 2 s;
+- `rtk grep` / `rtk rg` refuse `--pre`, `--pre-glob` and `--hostname-bin`;
+- `$CDAMUX_HOME/rtk/` is private: `--body-file` may not name it;
 - Claude workers only. Codex keeps refusing `rtk`; interactive sessions are not rewired;
   `pro_hint = false` is left to the owner of `~/.config/rtk/config.toml`.
 

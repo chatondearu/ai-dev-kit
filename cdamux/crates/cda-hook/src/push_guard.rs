@@ -62,7 +62,7 @@ const BOARD_FORM: &str = "run the kit's foam-board.sh as one plain line: list-re
 reconcile | claim <id> | set-status <id> <status>, <id> with no slash";
 const RM_FORM: &str = "rm runs only as one plain line: rm [-f] <untracked file of the worktree>… (no -r, -d or glob)";
 /// Subdirectories of the cdamux home that hold keys or an agent's login.
-const CDAMUX_PRIVATE: [&str; 4] = ["keys", "settings", "codex", "sandbox"];
+const CDAMUX_PRIVATE: [&str; 5] = ["keys", "settings", "codex", "sandbox", "rtk"];
 
 /// `[A-Za-z0-9][A-Za-z0-9._-]*`. No slash: foam-board.sh takes a path as an id and would
 /// rewrite that file.
@@ -976,7 +976,9 @@ impl Guard {
         }
         // Never a push line, and no compressed read of a file (ADR: cat, head, tail, git show).
         let read = ["cat", "head", "tail"].contains(&w[0].as_str()) || (w[0] == "git" && w.get(1).is_some_and(|s| s == "show"));
-        if read || t.to_ascii_lowercase().contains("push") || !self.covered(&w, cwd) {
+        // Only a line whose `rtk` form the closed table maps back to itself.
+        let in_table = matches!(rtk::unwrap(&w), Ok(Some(inner)) if inner == w);
+        if read || !in_table || t.to_ascii_lowercase().contains("push") || !self.covered(&w, cwd) {
             return Ok(None);
         }
         if let Some(why) = rtk::gate_reason() {

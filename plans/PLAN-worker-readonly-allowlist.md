@@ -694,3 +694,56 @@ Seams: the guard's exit code for a command line in a temp repo, and the rendered
 
 - [ ] `cargo test --workspace` (cdamux)
 - [ ] `bash scripts/verify.sh`
+
+## Addendum (maintainer order, 2026-12-13): release download and `--git-path`
+
+### Allow rules (both templates)
+
+```text
+Bash(gh release download *)
+```
+
+`git rev-parse --git-path` needs no extra rule: `Bash(git rev-parse *)` above covers it.
+
+### Guard
+
+The guard already accepts `gh release download` into the worktree; only the `-D`
+requirement and the `..` check are new.
+
+- [ ] `download_reason`: for `release download` only, require `-D` / `--dir` (every form
+      the function already parses). `run download` is unchanged.
+- [ ] Keep the existing target check for every `-D` / `--dir` / `-O` / `--output` value.
+- [ ] Refuse a `..` component in a target: lexical resolution can differ from the
+      kernel's when a symlink precedes it.
+- [ ] Check what `--clobber` does to a symlink already inside the target dir. If gh writes
+      through it, refuse `--clobber`.
+
+This **tightens** the guard: `gh release download v1 -p '*.tgz'` and
+`gh release download v1 -O x.tgz` are accepted today (`guard_cases.jsonl`,
+`test_agents.sh`). Both expectations flip to refused. This is a reading of "`-D <path>`
+required" (planner, to confirm in review).
+
+### Tests
+
+Allowed:
+
+```text
+gh release download v2.0.0-beta.6 --repo owner/repo -p app-linux-x64.tar.gz -D .scratch
+gh release download v1 -D artifacts/new/sub
+gh release download v1 --dir=artifacts
+gh release download v1 -D <worktree>/artifacts
+git rev-parse --git-path info/exclude
+```
+
+Refused (`link` is a symlink to a directory outside the worktree):
+
+```text
+gh release download v1 -D /tmp
+gh release download v1 -D ../x
+gh release download v1 -D artifacts/../../x
+gh release download v1 -D link/x
+gh release download v1 -D link/../x
+gh release download v1 -D artifacts -O /tmp/x
+gh release download v1
+gh release download v1 -O x.tgz
+```

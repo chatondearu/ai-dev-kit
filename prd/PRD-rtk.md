@@ -179,6 +179,8 @@ Apache-2.0. Not checked against a binary. The guard's subcommand table is in ADR
 
 - [ ] The module renders the interactive / orchestrator config (allowlist,
       `pro_hint = false`).
+      First step, the user config: card [[../foam/board/rtk-config-nix|rtk-config-nix]]
+      (maintainer, 2026-12-13).
 - [ ] cdamux and orch.sh render a per-worker rtk config ("write less" only).
 - [ ] rtk's writes go under `$CDAMUX_HOME/rtk/` (env or config, from the pinned release).
 - [ ] Per-agent wiring table (claude, cursor, opencode, codex, antigravity, grok): wired,

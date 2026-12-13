@@ -98,6 +98,19 @@ ln -s "$T/orig.toml" "$P/.cda/onboard.json"
 if bash "$AUDIT" "$P" >/dev/null 2>&1; then fail 'followed a symlinked state file'; fi
 grep -qF '# keep me' "$T/orig.toml" || fail 'symlink target overwritten'
 
+# ADR-025: the old layout is reported with the migration command; foam/ is not.
+rm "$P/.cda/onboard.json"
+audit --read-only
+hasnt 'old layout'
+has 'missing: foam/prd'
+mkdir -p "$P/plans"
+printf '# PLAN-1\n' >"$P/plans/PLAN-1-x.md"
+git -C "$P" add plans
+audit --read-only
+has 'old layout: prd/ and plans/ belong under foam/'
+has "fix: bash $ROOT/skills/core/cda-foam/scripts/migrate-layout.sh $P"
+hasnt 'missing: foam/plans'
+
 # The validator itself.
 for bad in pnpm 'pnpm exec' npx bash env; do
   if "$CDAMUX_BIN" config check --allow "$bad" >/dev/null 2>&1; then fail "config check accepts $bad"; fi

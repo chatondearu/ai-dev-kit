@@ -15,7 +15,7 @@ check() { # check DESC CMD...
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 R="$TMP/repo"
-mkdir -p "$TMP/bin" "$R/prd" "$R/plans" "$R/foam/decisions"
+mkdir -p "$TMP/bin" "$R/foam/decisions"
 cp "$SCAFFOLD/foam/index.md" "$R/foam/index.md"
 printf '# ADR-001\nThe dashboard widget layout is fixed.\n' >"$R/foam/decisions/ADR-001-widget.md"
 printf '# ADR-002\nUnrelated topic.\n' >"$R/foam/decisions/ADR-002-other.md"
@@ -32,10 +32,10 @@ jq -n --arg t "$TITLE" '{number:7,title:$t,url:"https://github.com/o/r/issues/7"
 
 cd "$R"
 bash "$NEW_PRD" 7 s >/dev/null
-PRD="$R/prd/PRD-7-s.md"
+PRD="$R/foam/prd/PRD-7-s.md"
 check "prd heading keeps backslashes and quotes" grep -qxF "# PRD-7 — $TITLE" "$PRD"
 check "prd keeps last line of a final Goal section" grep -qxF "last goal line" "$PRD"
-check "index row added" grep -qF "[[../prd/PRD-7-s|PRD-7-s]] | draft |" foam/index.md
+check "index row added" grep -qF "[[prd/PRD-7-s|PRD-7-s]] | draft |" foam/index.md
 check "index placeholder removed" bash -c '! grep -q "none yet" foam/index.md'
 check "index row sits above ## Tags" bash -c \
   '[ "$(grep -n "PRD-7-s" foam/index.md | head -1 | cut -d: -f1)" -lt "$(grep -n "^## Tags" foam/index.md | cut -d: -f1)" ]'
@@ -43,10 +43,20 @@ bash "$NEW_PRD" --force 7 s >/dev/null
 check "--force does not duplicate index row" bash -c '[ "$(grep -c "PRD-7-s" foam/index.md)" = 1 ]'
 
 bash "$NEW_PLAN" 7 s >/dev/null
-PLAN="$R/plans/PLAN-7-s.md"
+PLAN="$R/foam/plans/PLAN-7-s.md"
 check "plan heading keeps backslashes and quotes" grep -qxF "# PLAN-7 — $TITLE" "$PLAN"
-check "plan lists matching ADR" grep -qF "[[../foam/decisions/ADR-001-widget|ADR-001-widget]]" "$PLAN"
+check "plan links its PRD" grep -qF "[[../prd/PRD-7-s|PRD-7-s]]" "$PLAN"
+check "plan lists matching ADR" grep -qF "[[../decisions/ADR-001-widget|ADR-001-widget]]" "$PLAN"
 check "plan skips unrelated ADR" bash -c '! grep -q "ADR-002" "$1"' _ "$PLAN"
+
+# ADR-025: a not-yet-migrated PRD is still found, and --force rewrites it in place.
+mkdir -p "$R/prd"
+mv "$PRD" "$R/prd/PRD-7-s.md"
+rm "$PLAN"
+bash "$NEW_PLAN" 7 s >/dev/null
+check "legacy PRD found and linked from foam/plans" grep -qF "[[../../prd/PRD-7-s|PRD-7-s]]" "$PLAN"
+bash "$NEW_PRD" --force 7 s >/dev/null
+check "--force rewrites a legacy PRD in place" test -f "$R/prd/PRD-7-s.md" -a ! -e "$PRD"
 
 if [ "$FAILS" -gt 0 ]; then echo "FAILS=$FAILS" >&2; exit 1; fi
 echo "summary: all ok"

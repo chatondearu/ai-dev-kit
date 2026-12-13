@@ -35,9 +35,9 @@ What user pain or opportunity does this address?
 
 ## Related project memory
 
-- ADRs: [[../foam/decisions/ADR-XXX-...|ADR-XXX]]
-- Product: [[../foam/product/...|...]]
-- Architecture: [[../foam/architecture/...|...]]
+- ADRs: [[../decisions/ADR-XXX-...|ADR-XXX]]
+- Product: [[../product/...|...]]
+- Architecture: [[../architecture/...|...]]
 
 ## Open questions
 
@@ -49,4 +49,4 @@ What user pain or opportunity does this address?
 
 ## Implementation pointer
 
-`plans/PLAN-XXX-slug.md` from `plans/template.md`
+`foam/plans/PLAN-XXX-slug.md` from `foam/plans/template.md`

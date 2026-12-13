@@ -130,13 +130,18 @@ elif ! grep -qF '<!-- agents-setup:managed -->' "$ROOT/AGENTS.md"; then
 else
   item agents/foam ok 'AGENTS.md'
 fi
-for path in foam/index.md prd plans; do
+for path in foam/index.md foam/prd foam/plans; do
   if [ -e "$ROOT/$path" ]; then
     item agents/foam ok "$path"
-  else
+  elif [ "$path" = foam/index.md ] || [ ! -e "$ROOT/${path#foam/}" ]; then
     item agents/foam missing "$path" "$SETUP_CMD --init-foam $ROOT"
   fi
 done
+# ADR-025: kit documents tracked in a root prd/ or plans/ are the old layout.
+if [ -n "$MAIN" ] && [ -n "$(git -C "$ROOT" ls-files -- 'prd/PRD-*' prd/template.md 'plans/PLAN-*' plans/template.md)" ]; then
+  item agents/foam stale 'old layout: prd/ and plans/ belong under foam/ (ADR-025)' \
+    "bash $KIT/skills/core/cda-foam/scripts/migrate-layout.sh $ROOT"
+fi
 
 # --- toolchain ----------------------------------------------------------------
 PM=''

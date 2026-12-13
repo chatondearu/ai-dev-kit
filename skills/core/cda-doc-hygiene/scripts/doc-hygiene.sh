@@ -6,6 +6,7 @@
 #   doc-hygiene.sh --archive-done [--dry-run] [REPO_ROOT]
 #
 # Exit: 0 if clean (check/report); non-zero on violations or tool error.
+# DOC_HYGIENE_ALLOW_LEGACY_LAYOUT=1: a root prd/ or plans/ warns instead of failing.
 set -euo pipefail
 
 MODE=check
@@ -46,6 +47,8 @@ resolve_root() {
 plan_path_ok() {
   local rel="$1"
   case "$rel" in
+    foam/plans/PLAN-*|foam/plans/template.md|foam/plans/README.md) return 0 ;;
+    # Legacy root: check_legacy_layout reports the directory once.
     plans/PLAN-*|plans/template.md|plans/README.md) return 0 ;;
     foam/archive/plans/PLAN-*|foam/archive/plans/README.md) return 0 ;;
     skills/*/templates/*) return 0 ;;
@@ -57,10 +60,26 @@ plan_path_ok() {
 prd_path_ok() {
   local rel="$1"
   case "$rel" in
+    foam/prd/PRD-*|foam/prd/template.md) return 0 ;;
     prd/PRD-*|prd/template.md) return 0 ;;
     skills/*/templates/*) return 0 ;;
   esac
   return 1
+}
+
+# ADR-025: PRDs and plans live under foam/. Only a directory holding kit documents counts.
+check_legacy_layout() {
+  local dir prefix f
+  for dir in prd:PRD plans:PLAN; do
+    prefix="${dir#*:}"
+    dir="${dir%:*}"
+    for f in "$REPO/$dir/$prefix"-*.md "$REPO/$dir/template.md"; do
+      [ -f "$f" ] || continue
+      local msg="misplaced directory: $dir/ belongs in foam/$dir/ (run cda-foam/scripts/migrate-layout.sh)"
+      if [ "${DOC_HYGIENE_ALLOW_LEGACY_LAYOUT:-0}" = 1 ]; then warn "$msg"; else fail "$msg"; fi
+      break
+    done
+  done
 }
 
 should_skip_tree() {
@@ -124,10 +143,10 @@ check_broken_plan_refs() {
       [[ "$target" =~ plans/PLAN-[0-9] ]] || continue
       base="$(basename "$target")"
       alt="foam/archive/plans/$base"
-      if [ -f "$REPO/$target" ] || [ -f "$REPO/$alt" ]; then
+      if [ -f "$REPO/foam/$target" ] || [ -f "$REPO/$target" ] || [ -f "$REPO/$alt" ]; then
         continue
       fi
-      fail "broken plan link in $rel → $target (not in plans/ or foam/archive/plans/)"
+      fail "broken plan link in $rel → $target (not in foam/plans/ or foam/archive/plans/)"
     done < <(grep -oE 'plans/PLAN-[^`)" ]+\.md' "$f" 2>/dev/null | sort -u || true)
   done < <(find "$REPO" -name '*.md' 2>/dev/null)
 }
@@ -146,14 +165,22 @@ check_gh_archive_candidates() {
     return 0
   fi
   shopt -s nullglob
-  for plan in "$REPO"/plans/PLAN-*.md; do
+  for plan in "$REPO"/foam/plans/PLAN-*.md "$REPO"/plans/PLAN-*.md; do
     [ -f "$plan" ] || continue
     issue="$(basename "$plan" | sed -n 's/^PLAN-\([0-9][0-9]*\)-.*/\1/p')"
     [ -n "$issue" ] || continue
     state="$(gh issue view "$issue" -R "$owner/$repo" --json state -q .state 2>/dev/null || true)"
-    [ "$state" = "CLOSED" ] && warn "archive candidate: plans/$(basename "$plan") (issue #$issue closed)"
+    [ "$state" = "CLOSED" ] && warn "archive candidate: ${plan#"$REPO"/} (issue #$issue closed)"
   done
   shopt -u nullglob
+}
+
+# foam/plans/ → foam/archive/plans/ is one level deeper: so is every `../` link.
+deepen_links_in_file() {
+  sed -i.bak \
+    -e 's|\[\[\.\./|[[../../|g' \
+    -e 's|](\.\./|](../../|g' \
+    "$1" && rm -f "$1.bak"
 }
 
 fix_plan_links_in_file() {
@@ -181,9 +208,10 @@ run_archive_done() {
   fi
   mkdir -p "$REPO/foam/archive/plans"
   shopt -s nullglob
-  for plan in "$REPO"/plans/PLAN-*.md; do
+  for plan in "$REPO"/foam/plans/PLAN-*.md "$REPO"/plans/PLAN-*.md; do
     [ -f "$plan" ] || continue
-    local base issue state dest
+    local base issue state dest src
+    src="${plan#"$REPO"/}"
     base="$(basename "$plan")"
     issue="$(sed -n 's/^PLAN-\([0-9][0-9]*\)-.*/\1/p' <<<"$base")"
     [ -n "$issue" ] || continue
@@ -191,11 +219,14 @@ run_archive_done() {
     [ "$state" = "CLOSED" ] || continue
     dest="$REPO/foam/archive/plans/$base"
     if [ "$DRY" = 1 ]; then
-      log "DRY  git mv plans/$base foam/archive/plans/$base"
+      log "DRY  git mv $src foam/archive/plans/$base"
     else
-      git -C "$REPO" mv "plans/$base" "foam/archive/plans/$base"
-      fix_plan_links_in_file "$dest"
-      log "archived plans/$base → foam/archive/plans/$base"
+      git -C "$REPO" mv "$src" "foam/archive/plans/$base"
+      case "$src" in
+        foam/*) deepen_links_in_file "$dest" ;;
+        *) fix_plan_links_in_file "$dest" ;;
+      esac
+      log "archived $src → foam/archive/plans/$base"
     fi
   done
   shopt -u nullglob
@@ -204,6 +235,7 @@ run_archive_done() {
 run_checks() {
   check_forbidden_dirs
   check_foam_baseline
+  check_legacy_layout
   check_misplaced_prds
   check_misplaced_plans
   check_broken_plan_refs

@@ -143,9 +143,12 @@ coolify context verify
 ### rtk (`cda.aitools.rtk`)
 
 `rtk.enable` (default `false`) puts the pinned [rtk](https://github.com/rtk-ai/rtk)
-v1.3.0 on PATH and sets `RTK_TELEMETRY_DISABLED=1`. Binary only: no agent hook, no
-rendered config, no `rtk init`; `install.sh` never installs it. Guarded wiring is card
-`rtk-guard-adr`.
+v1.3.0 on PATH and sets `RTK_TELEMETRY_DISABLED=1`. The module adds no agent hook, no
+rendered config and no `rtk init`; `install.sh` never installs it. Claude workers reach rtk
+through the worker guard ([ADR-019](../foam/decisions/ADR-019-worker-permission-boundary.md)):
+once `rtk` is on their PATH, an allowed command that rtk has a form for runs as `rtk …`,
+with telemetry, recall and TOML filters off; any user pipeline file turns this off. Other
+clients are not wired (card `rtk-guard-adr`).
 
 It is the full edition, built from source, and links the BUSL-1.1 engine (free for
 production use, no resale as a service). nixpkgs counts that as unfree, so the host

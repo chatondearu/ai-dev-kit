@@ -183,7 +183,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "'__CDA_HOOK__' push-guard '__BRANCH__' '__DEFAULT__' '__WORKTREE__' '__KIT__' '--cdamux-home=__CDAMUX_HOME__' || exit 2"
+            "command": "'__CDA_HOOK__' push-guard '__BRANCH__' '__DEFAULT__' '__WORKTREE__' '__KIT__' '--cdamux-home=__CDAMUX_HOME__' '--settings=__SETTINGS__' || exit 2"
           }
         ]
       }

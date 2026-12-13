@@ -42,10 +42,16 @@
 //! gh / cdamux subcommand is judged by its argv, not by words inside its arguments; push
 //! detection above it stays text-only, and any other line keeps the text rules.
 //!
+//! rtk (amendment 2026-12-12, [`crate::rtk`]): an rtk command runs only as one literal
+//! line, judged as the argv it runs, and needs `--settings=<file>` so that argv must also
+//! match the worker allow rules and no deny rule. The hook then answers `allow` with the
+//! command to run, and rewrites an allowed, covered command to its rtk form.
+//!
 //! Text is not a sandbox: a script the worker writes can still push; branch protection is
 //! the real guard.
 
-use crate::js;
+use crate::codex_guard::{bash_rules, glob_matches, secret_word};
+use crate::{js, rtk};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -610,6 +616,33 @@ fn mentions_runner(flat: &str, t: &str) -> bool {
             .any(|(i, _)| at_start(t[i + 1..].trim_start_matches(js::is_space)))
 }
 
+const RTK_FORM: &str = "rtk runs only as one plain command that starts with rtk (no pipe, redirect or $)";
+
+/// Claude's built-in read-only commands an rtk form may use without an allow rule.
+fn is_reader(w: &[String]) -> bool {
+    let sub = w.get(1).map(String::as_str).unwrap_or("");
+    literal_safe(w)
+        && match w[0].as_str() {
+            "cat" | "grep" | "head" | "ls" | "tail" | "wc" => true,
+            "git" => ["status", "log", "diff", "show", "rev-parse", "ls-files", "merge-base"].contains(&sub),
+            _ => false,
+        }
+}
+
+/// `w` as a line bash reads back as the same words; `None` when a word cannot be quoted.
+fn quoted(w: &[String]) -> Option<String> {
+    let word = |s: &String| {
+        if !s.is_empty() && s.chars().all(|c| js::is_word(c) || "./:@%+,=-".contains(c)) {
+            Some(s.clone())
+        } else if !s.contains('\'') {
+            Some(format!("'{s}'"))
+        } else {
+            (!s.contains(['"', '$', '`', '\\'])).then(|| format!("\"{s}\""))
+        }
+    };
+    Some(w.iter().map(word).collect::<Option<Vec<_>>>()?.join(" "))
+}
+
 /// One worker's boundary: its branch, the repo default branch, its worktree and the kit.
 pub struct Guard {
     own: String,
@@ -624,6 +657,8 @@ pub struct Guard {
     cdamux_home: String,
     /// A planner worker (`cdamux worker spawn --planner`): may run `gh issue create`.
     issue_create: bool,
+    /// The rendered worker settings (`--settings=`); empty: rtk is off.
+    settings: String,
 }
 
 impl Guard {
@@ -643,7 +678,8 @@ impl Guard {
             .collect();
         let cdamux_home = extra.iter().find_map(|a| a.strip_prefix("--cdamux-home=")).unwrap_or("").to_string();
         let issue_create = extra.iter().any(|a| a == "--issue-create");
-        Guard { own: arg(0), default: arg(1), worktree, kit: arg(3), root, opt_ins, cdamux_home, issue_create }
+        let settings = extra.iter().find_map(|a| a.strip_prefix("--settings=")).unwrap_or("").to_string();
+        Guard { own: arg(0), default: arg(1), worktree, kit: arg(3), root, opt_ins, cdamux_home, issue_create, settings }
     }
 
     /// `foam-board.sh` by absolute path, `~/` or bare name: one plain line, with or without a
@@ -816,6 +852,14 @@ impl Guard {
             return self.push_reason(t, cwd);
         }
         let cmds = literal_commands(t);
+        if command_words(&flat).iter().any(|(c, _)| c.rsplit('/').next() == Some("rtk")) {
+            match &cmds {
+                Some(c) if c.len() == 1 && c[0][0] == "rtk" => return self.rtk_reason(&c[0], cwd),
+                // `rtk` inside a quoted argument of a reader or git command.
+                Some(c) if c.iter().all(|w| literal_safe(w)) => {}
+                _ => return Some(RTK_FORM.into()),
+            }
+        }
         let precise = cmds.as_ref().filter(|c| c.iter().all(|w| literal_safe(w)));
         // `apply` is not a fast-path subcommand, so a precise line only mentions it.
         if precise.is_none() && runs_git_apply(&flat) {
@@ -884,6 +928,66 @@ impl Guard {
             return self.tool_reason(&w, cwd, false);
         }
         None
+    }
+
+    /// Why the `rtk …` argv is refused: not in the table, rtk off, the wrapped argv refused
+    /// by the rules above, or not covered by the worker allow rules.
+    fn rtk_reason(&self, argv: &[String], cwd: &str) -> Option<String> {
+        let inner = match rtk::unwrap(&argv[1..]) {
+            Ok(inner) => inner,
+            Err(why) => return Some(why),
+        };
+        if self.settings.is_empty() || rtk::env(&self.cdamux_home).is_none() {
+            return Some("rtk is not set up for this worker (no --settings / --cdamux-home)".into());
+        }
+        if let Some(why) = rtk::gate_reason() {
+            return Some(format!("rtk is off: {why}"));
+        }
+        let inner = inner?; // a local report runs nothing else
+        let Some(line) = quoted(&inner) else { return Some(RTK_FORM.into()) };
+        if let Some(why) = self.reason(&line, cwd) {
+            return Some(why);
+        }
+        (!self.covered(&inner, cwd)).then(|| format!("{line} is not on the worker allowlist, with or without rtk"))
+    }
+
+    /// Whether the worker's own permission rules let `w` run: an allow rule (or a built-in
+    /// reader), no deny rule, no secret dir. False when the settings cannot be read.
+    fn covered(&self, w: &[String], cwd: &str) -> bool {
+        let Some(doc) = std::fs::read_to_string(&self.settings).ok().and_then(|s| js::parse(&s)) else { return false };
+        let rules = &doc["permissions"];
+        let (Ok(allow), Ok(deny)) = (bash_rules(&rules["allow"]), bash_rules(&rules["deny"])) else { return false };
+        let line = w.join(" ");
+        !w.iter().any(|x| secret_word(x, cwd))
+            && !deny.iter().any(|r| glob_matches(r, &line))
+            && (is_reader(w) || allow.iter().any(|r| glob_matches(r, &line)))
+    }
+
+    /// For a command the guard did not refuse: the command to run instead, approved (an rtk
+    /// line, or the rtk form of a covered one), `None` to leave it to the host, `Err` to
+    /// block it.
+    fn rtk_command(&self, cmd: &str, cwd: &str) -> Result<Option<String>, String> {
+        let t = js::trim(cmd);
+        let Some(env) = rtk::env(&self.cdamux_home).filter(|_| !self.settings.is_empty()) else { return Ok(None) };
+        let Some(w) = literal_commands(t).filter(|c| c.len() == 1).and_then(|mut c| c.pop()) else { return Ok(None) };
+        let prefix: String = env.iter().map(|(k, v)| format!("{k}={v} ")).collect();
+        if w[0] == "rtk" {
+            return Ok(Some(format!("{prefix}{t}"))); // judged by rtk_reason
+        }
+        // Never a push line, and no compressed read of a file (ADR: cat, head, tail, git show).
+        let read = ["cat", "head", "tail"].contains(&w[0].as_str()) || (w[0] == "git" && w.get(1).is_some_and(|s| s == "show"));
+        if read || t.to_ascii_lowercase().contains("push") || !self.covered(&w, cwd) {
+            return Ok(None);
+        }
+        if let Some(why) = rtk::gate_reason() {
+            eprintln!("worker push guard: rtk is off ({why}); the command runs unchanged");
+            return Ok(None);
+        }
+        match rtk::rewrite(t, cwd, &env) {
+            rtk::Rewrite::Rtk => Ok(Some(format!("{prefix}rtk {t}"))),
+            rtk::Rewrite::Unchanged => Ok(None),
+            rtk::Rewrite::Block(why) => Err(why),
+        }
     }
 
     /// Why a line that mentions a push is refused, or `None`.
@@ -1233,6 +1337,18 @@ pub fn verdict(args: &[String], cmd: &str, cwd: &str) -> Option<String> {
     Guard::new(args).reason(cmd, cwd).map(|why| message(&why))
 }
 
+/// The hook answer that runs `command` in place of the typed one, approved.
+fn approval(tool_input: &serde_json::Value, command: String) -> serde_json::Value {
+    let mut updated = tool_input.clone();
+    updated["command"] = command.into();
+    serde_json::json!({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "allow",
+        "permissionDecisionReason": "cda-hook: allowed by the worker rules, run through rtk",
+        "updatedInput": updated,
+    }})
+}
+
 /// The hook: payload on stdin, exit 2 and the reason on stderr to block the call.
 pub fn run(args: &[String]) -> u8 {
     let raw = js::read_stdin();
@@ -1250,7 +1366,16 @@ pub fn run(args: &[String]) -> u8 {
             if cmd.is_empty() {
                 None
             } else {
-                verdict(args, &cmd, &js::cwd_of(&input))
+                let cwd = js::cwd_of(&input);
+                verdict(args, &cmd, &cwd).or_else(|| match Guard::new(args).rtk_command(&cmd, &cwd) {
+                    Ok(command) => {
+                        if let Some(command) = command {
+                            println!("{}", approval(&input["tool_input"], command));
+                        }
+                        None
+                    }
+                    Err(why) => Some(message(&why)),
+                })
             }
         }
     };

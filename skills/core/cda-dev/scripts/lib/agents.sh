@@ -384,7 +384,7 @@ orch_agent_settings() {
   # Absolute cda-hook: the hook fails closed (`|| exit 2`), and a worker PATH may lack it.
   local claude="${CLAUDE_CONFIG_DIR:-${HOME:+$HOME/.claude}}"
   orch_render_settings "$branch" "$default" "$(cd "$wt" && pwd -P)" "$kit" "$hook" \
-    "${claude:+$claude/skills}" "$cdamux_home" \
+    "${claude:+$claude/skills}" "$cdamux_home" "$out" \
     <"$ORCH_SETTINGS_TEMPLATE" >"$out" || return 1
   if ! orch_guard_narrows_rm "$hook"; then
     printf 'orch: WARNING %s does not refuse rm -rf (older than the kit?): worker gets no rm or foam-board.sh path rules (rebuild: nix build .#cda-hook)\n' "$hook" >&2
@@ -410,21 +410,22 @@ orch_agent_settings() {
 # cdamux home (empty: no argument). Rules naming an unknown kit or skills dir are dropped.
 # A path with a quote, paren or `*` is refused.
 orch_render_settings() {
-  local b="$1" d="$2" k="${4:-}" h="${5:-}" s="${6:-}" c="${7:-}" ref='^[A-Za-z0-9._/@+-]+$'
-  case "$3$k$h$s$c" in *[\'\"\(\)\*]*) return 1;; esac
+  local b="$1" d="$2" k="${4:-}" h="${5:-}" s="${6:-}" c="${7:-}" f="${8:-}" ref='^[A-Za-z0-9._/@+-]+$'
+  case "$3$k$h$s$c$f" in *[\'\"\(\)\*]*) return 1;; esac
   [ -n "$3" ] && [ -n "$h" ] || return 1
   [[ "$b" =~ $ref ]] || b=""
   [[ "$d" =~ $ref ]] || d=""
   { [ -n "$d" ] && [ "$b" != "$d" ]; } || b=""
-  jq --arg b "$b" --arg d "$d" --arg w "$3" --arg k "$k" --arg h "$h" --arg s "$s" --arg c "$c" '
+  jq --arg b "$b" --arg d "$d" --arg w "$3" --arg k "$k" --arg h "$h" --arg s "$s" --arg c "$c" --arg f "$f" '
     def drop($p): .permissions |= map_values(map(select(contains($p) | not)));
     (if $d == "" then drop("__DEFAULT__") else . end)
     | (if $k == "" then drop("__KIT__") else . end)
     | (if $s == "" then drop("__SKILLS__") else . end)
     | (if $b == "" then .permissions.allow |= map(select(startswith("Bash(git push") | not)) else . end)
     | (if $c == "" then walk(if type == "string" then sub(" '"'"'--cdamux-home=__CDAMUX_HOME__'"'"'"; "") else . end) else . end)
+    | (if $f == "" then walk(if type == "string" then sub(" '"'"'--settings=__SETTINGS__'"'"'"; "") else . end) else . end)
     | walk(if type == "string"
-           then gsub("__BRANCH__"; $b) | gsub("__DEFAULT__"; $d) | gsub("__WORKTREE__"; $w)
+           then gsub("__SETTINGS__"; $f) | gsub("__BRANCH__"; $b) | gsub("__DEFAULT__"; $d) | gsub("__WORKTREE__"; $w)
              | gsub("__KIT__"; $k) | gsub("__SKILLS__"; $s) | gsub("__CDAMUX_HOME__"; $c)
              | gsub("__CDA_HOOK__"; $h)
            else . end)'

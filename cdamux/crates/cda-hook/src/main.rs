@@ -12,6 +12,7 @@ mod kiss;
 mod ledger;
 mod proc;
 mod push_guard;
+mod rtk;
 mod session_start;
 mod sha1;
 mod sha256;

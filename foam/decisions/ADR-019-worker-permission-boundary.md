@@ -1225,15 +1225,49 @@ rule and is denied; nothing is open.
   `pro_hint = false`; each pipeline-management form is refused; the rewrite gate is off
   when the config differs or an extra pipeline is listed.
 
-**To verify on v1.3.0** (the docs above do not say; card `rtk-guard-adr`, first task). If a
-fact contradicts this amendment, it comes back to the maintainer:
+**Verified on v1.3.0** (2026-12-13; report by the orchestrator: the installed Nix build of
+PR #606 run with a temp `HOME`, plus the v1.3.0 docs and `engine/builtin/terse.toml` for
+pipeline files and directives). If a fact contradicts this amendment, it comes back to the
+maintainer:
 
-- the built-in pipelines' exact names, how a config enables one and how to list the active
-  ones (the rewrite gate and the per-role allowlist depend on it);
-- an env var or flag that points rtk at another config file (only
-  `~/.config/rtk/config.toml` is documented; per-worker configs depend on it);
-- that a source build of the tag produces the full edition;
-- whether project-local filter files can change what rtk prints.
+- [x] **Pipelines**: built-ins are `rtk:default` (rewrite + lossless proxy normalize),
+  `rtk:posthook` (lossy PostToolUse compression) and `rtk:terse`; "write less" is the
+  `terse-output` directive (`[[directive]] use = "terse-output"`). There is no `pipeline
+  list`: `rtk pipeline show` prints the resolved pipeline, `rtk pipeline status` the active
+  one. User files: `~/.config/rtk/pipeline.toml`, `pipelines/*.toml`. Community pipelines
+  come through `pipeline search` / `add` / `promote`.
+- [x] **Config redirect: none** (no `RTK_CONFIG` / `RTK_HOME`). Config and pipeline dirs
+  follow `XDG_CONFIG_HOME`, which the wrapped `git` / `gh` would inherit, so a rewritten
+  line never sets it. Per-path env vars exist: `RTK_DB_PATH`, `RTK_RECALL=0`,
+  `RTK_TELEMETRY_DISABLED=1`, `RTK_NO_TOML=1`.
+- [x] **Full edition**: the source build with default features has the pipeline engine.
+- [x] **Project files** (`.rtk/pipeline.toml`, `.rtk/pipelines/*.toml`, filters): skipped
+  until `rtk trust` in that directory (or `RTK_TRUST_PROJECT_FILTERS`), tied to a SHA-256
+  of the content. `rtk trust` is refused to workers.
+
+**Directives** (maintainer, 2026-12-13): rtk directives stay unused and the kit never runs
+`rtk init`; "write less" is a kit rule in `rules/*.md` instead.
+
+**Accepted (maintainer, 2026-12-13) — the worker allowlist covers the wrapped argv**
+(replaces the "Template rule" bullet above). The push guard only refuses specific commands; Claude's allow rules are what limit a worker. A `Bash(rtk *)` rule would
+open every tool of the table (`rtk curl`, `rtk docker`, `rtk git reset`), and a rewrite
+answered with `permissionDecision: "allow"` would auto-approve whatever the guard does not
+refuse. So: no `Bash(rtk *)` rule; the Claude guard reads the rendered settings (as
+`codex-guard` does) and allows or rewrites an rtk form only when the inner argv matches a
+worker allow rule and no deny rule (deny wins).
+
+**As built (first guard PR), where it differs from the text above** — no per-worker config
+exists, so:
+
+- an rtk command runs only as one plain literal line starting with `rtk`;
+- every rtk command gets `RTK_TELEMETRY_DISABLED=1 RTK_RECALL=0 RTK_NO_TOML=1
+  RTK_DB_PATH=$CDAMUX_HOME/rtk/history.db` in place of a rendered config;
+- the gate is "no user pipeline file and `RTK_TRUST_PROJECT_FILTERS` unset" (not a
+  byte-identical config);
+- a rewrite is taken only when it is exactly `rtk <typed line>`, so nothing runs that was
+  not judged; reads (`cat`, `head`, `tail`, `git show`) are never rewritten;
+- Claude workers only. Codex keeps refusing `rtk`; interactive sessions are not rewired;
+  `pro_hint = false` is left to the owner of `~/.config/rtk/config.toml`.
 
 **No read rewrite for workers** (maintainer, 2026-12-12): `cda-hook` never rewrites
 `cat`, `head`, `tail` or `git show` on a worker, whatever `rtk rewrite` answers. `rtk read`

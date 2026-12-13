@@ -1271,7 +1271,9 @@ exists, so:
 - `rtk grep` / `rtk rg` refuse `--pre`, `--pre-glob` and `--hostname-bin`;
 - `$CDAMUX_HOME/rtk/` is private: `--body-file` may not name it;
 - Claude workers only. Codex keeps refusing `rtk`; interactive sessions are not rewired;
-  `pro_hint = false` is left to the owner of `~/.config/rtk/config.toml`.
+  `pro_hint = false` is rendered in `~/.config/rtk/config.toml` by the Nix module
+  (`cda.aitools.rtk` with `deploy.enable`, card `rtk-config-nix`); without it, it is left to
+  the owner of that file. The module renders no pipeline file.
 
 **No read rewrite for workers** (maintainer, 2026-12-12): `cda-hook` never rewrites
 `cat`, `head`, `tail` or `git show` on a worker, whatever `rtk rewrite` answers. `rtk read`

@@ -2,6 +2,10 @@
 # shellcheck shell=bash
 # Source-only library (no main). Verification loop runner for workers.
 
+# orch_layout_find: the one foam/-then-legacy lookup for PRDs and plans (ADR-025).
+# shellcheck source=../../../cda-foam/scripts/layout.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../../cda-foam/scripts/layout.sh"
+
 orch_render_prompt() {
   local template="$1"
   local dest="$2"
@@ -22,7 +26,8 @@ orch_render_prompt() {
 }
 
 # Resolve worker prompt context: sets ORCH_PRD_PATH, ORCH_EPIC, ORCH_CONSTRAINTS
-# (literal `none` when missing). PRD = prd/PRD-<issue>-*.md, else the PRD of the
+# (literal `none` when missing). PRD = foam/prd/PRD-<issue>-*.md (else legacy prd/),
+# else the PRD of the
 # parent named under `## Parent` / `Part of #N` (same lookup as cda-plan/new-plan.sh).
 # Optional 3rd arg is the issue body; fetched with gh when omitted.
 orch_resolve_context() {
@@ -41,7 +46,7 @@ orch_resolve_context() {
   [ -n "$parent" ] && ORCH_EPIC="$parent"
   for n in "$issue" "$parent"; do
     [ -n "$n" ] || continue
-    ORCH_PRD_PATH="$(find "$root/prd" -maxdepth 1 -name "PRD-${n}-*.md" 2>/dev/null | head -1)"
+    ORCH_PRD_PATH="$(orch_layout_find prd "PRD-${n}-*.md" "$root")"
     [ -n "$ORCH_PRD_PATH" ] && break
   done
   ORCH_PRD_PATH="${ORCH_PRD_PATH#"$root"/}"

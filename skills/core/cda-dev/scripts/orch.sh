@@ -422,18 +422,13 @@ orch_ready_pickup_one() {
 
   # Worktree first: it holds the fetched default branch; the local checkout may be stale (H6).
   plan_path="N/A"
-  for p in \
-    "$path"/plans/PLAN-"$id"-*.md \
-    "$ORCH_REPO"/plans/PLAN-"$id"-*.md
-  do
-    if [ -f "$p" ]; then
-      case "$p" in
-        "$path"/*) plan_path="${p#$path/}" ;;
-        *) plan_path="${p#$ORCH_REPO/}" ;;
-      esac
-      break
-    fi
-  done
+  p="$(orch_layout_find plans "PLAN-$id-*.md" "$path" "$ORCH_REPO")"
+  if [ -n "$p" ]; then
+    case "$p" in
+      "$path"/*) plan_path="${p#$path/}" ;;
+      *) plan_path="${p#$ORCH_REPO/}" ;;
+    esac
+  fi
 
   # Fast-lane: no PLAN → triage agent brief is the contract (ADR-002).
   if [ "$plan_path" = "N/A" ]; then

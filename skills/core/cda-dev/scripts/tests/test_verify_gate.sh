@@ -158,6 +158,22 @@ else
   PASSES=$((PASSES + 1))
 fi
 
+echo "# 3a. ADR-025 layout: orch finds the plan and PRD under foam/"
+RF="$TMP/rf"; mkdir -p "$RF"; mk_repo "$RF" 1
+mkdir -p "$RF/foam"
+git -C "$RF" mv prd foam/prd
+git -C "$RF" mv plans foam/plans
+git -C "$RF" commit -qm layout
+rm -f "$STUB_KEEP/review-count" "$STUB_KEEP/reviewer-prompt-1.md"
+set +e
+bash "$SCRIPTS/orch.sh" --repo "$RF" --mode ready-pickup --issue 1 >/dev/null 2>&1
+rc_foam=$?
+set -e
+assert_eq "$rc_foam" "0" "foam layout -> done"
+assert_contains "$(cat "$STUB_KEEP/reviewer-prompt-1.md")" "Plan: \`foam/plans/PLAN-1-test.md\`" "plan found under foam/"
+assert_contains "$(cat "$STUB_KEEP/reviewer-prompt-1.md")" "Epic PRD: \`foam/prd/PRD-1-test.md\`" "PRD found under foam/"
+rm -f "$STUB_KEEP/review-count"
+
 echo "# 3b. changes_requested twice -> one fix iteration, then blocked"
 R2="$TMP/r2"; mkdir -p "$R2"; mk_repo "$R2" 1
 set +e

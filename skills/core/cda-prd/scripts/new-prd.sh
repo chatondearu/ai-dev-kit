@@ -4,7 +4,7 @@
 # Usage:
 #   ./new-prd.sh [--dry-run] [--force] [--status STATUS] ISSUE_NUMBER [slug]
 #
-# Requires: gh, git, foam scaffold (prd/, foam/)
+# Requires: gh, git, foam scaffold (foam/); writes foam/prd/ (ADR-025)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -12,7 +12,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/_lib.sh"
 
 SKILL_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-TEMPLATE="${FOAM_PRD_TEMPLATE:-$SKILL_DIR/../cda-foam/templates/scaffold/prd/template.md}"
+TEMPLATE="${FOAM_PRD_TEMPLATE:-$SKILL_DIR/../cda-foam/templates/scaffold/foam/prd/template.md}"
 DRY=0
 FORCE=0
 STATUS="draft"
@@ -47,8 +47,8 @@ prefill_from_issue() {
     inprob && NR>1 && problem != "" && !filled {
       print; print ""; print problem; filled=1; next
     }
-    /^`plans\/PLAN-XXX/ {
-      print "`plans/PLAN-" num "-" slug ".md` from `plans/template.md`"; next
+    /^`(foam\/)?plans\/PLAN-XXX/ {
+      print "`foam/plans/PLAN-" num "-" slug ".md` from `foam/plans/template.md`"; next
     }
     { print }
   ' "$dest" > "${dest}.tmp" && mv "${dest}.tmp" "$dest"
@@ -75,7 +75,7 @@ main() {
 
   ROOT="$(repo_root)"
   [ -f "$TEMPLATE" ] || die "template not found: $TEMPLATE"
-  [ -d "$ROOT/prd" ] || die "missing prd/ — run cda-foam init or setup-agents --init-foam"
+  [ -d "$ROOT/foam" ] || die "missing foam/ — run cda-foam init or setup-agents --init-foam"
 
   DATA="$(issue_json "$ISSUE")" || die "cannot read issue #$ISSUE (gh auth?)"
   TITLE="$(printf '%s' "$DATA" | jq -r .title)"
@@ -83,7 +83,9 @@ main() {
   URL="$(printf '%s' "$DATA" | jq -r .url)"
 
   [ -z "$SLUG" ] && SLUG="$(slugify "$TITLE")"
-  DEST="$ROOT/prd/PRD-${ISSUE}-${SLUG}.md"
+  DEST="$ROOT/foam/prd/PRD-${ISSUE}-${SLUG}.md"
+  # --force on a not-yet-migrated PRD rewrites it in place: never two files.
+  [ -e "$DEST" ] || [ ! -f "$ROOT/prd/PRD-${ISSUE}-${SLUG}.md" ] || DEST="$ROOT/prd/PRD-${ISSUE}-${SLUG}.md"
 
   EXISTING="$(find_prd_for_issue "$ISSUE" "$ROOT" || true)"
   if [ -n "$EXISTING" ] && [ "$FORCE" != 1 ]; then
@@ -93,13 +95,14 @@ main() {
 
   log "repo : $ROOT"
   log "issue: #$ISSUE $TITLE"
-  log "file : prd/$(basename "$DEST")"
+  log "file : ${DEST#"$ROOT"/}"
 
   if [ "$DRY" = 1 ]; then
     log "DRY  would create $DEST"
     exit 0
   fi
 
+  mkdir -p "$(dirname "$DEST")"
   cp "$TEMPLATE" "$DEST"
   prefill_from_issue "$DEST" "$TITLE" "$URL" "$BODY" "$ISSUE" "$SLUG" "$STATUS"
   append_prd_index_row "$ROOT" "$DEST" "$STATUS"

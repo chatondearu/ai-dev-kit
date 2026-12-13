@@ -36,7 +36,13 @@ check "setup-agents --init-foam --force keeps memory" intact "$TMP/a"
 seed "$TMP/b"
 bash "$INIT" --force "$TMP/b" >/dev/null
 check "init.sh --force keeps memory" intact "$TMP/b"
-check "init.sh --force still copies templates" test -f "$TMP/b/prd/template.md"
+check "init.sh --force still copies templates" test -f "$TMP/b/foam/plans/template.md"
+# ADR-025: a legacy root prd/ gets no foam/prd/ (it would clash with migrate-layout.sh).
+check "no foam/prd next to a legacy prd/" test ! -e "$TMP/b/foam/prd"
+mkdir -p "$TMP/d" && git -C "$TMP/d" init -q
+bash "$INIT" "$TMP/d" >/dev/null
+check "fresh scaffold uses foam/prd and foam/plans" test -f "$TMP/d/foam/prd/template.md" -a -f "$TMP/d/foam/plans/template.md"
+check "fresh scaffold has no root prd/ or plans/" test ! -e "$TMP/d/prd" -a ! -e "$TMP/d/plans"
 
 # A target path with quote/dollar must not be re-parsed by a shell.
 seed "$TMP/c\$x\"y"

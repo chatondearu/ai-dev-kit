@@ -60,6 +60,23 @@ install_path() {
   log "add  $1"
 }
 
+# ADR-025: foam/prd and foam/plans. A repo still on a root <kind>/ gets no
+# foam/<kind>/ here: its template.md would clash with migrate-layout.sh.
+# $2 is 1 when foam/<kind> existed before this run.
+install_layout_dir() {
+  local kind="$1" had="$2"
+  if [ ! -d "$REPO_ROOT/$kind" ]; then
+    install_path "foam/$kind"
+    return
+  fi
+  if [ "$had" = 0 ] && [ -f "$REPO_ROOT/foam/$kind/template.md" ]; then
+    # Only the copy the foam/ install just made.
+    rm "$REPO_ROOT/foam/$kind/template.md"
+    rmdir "$REPO_ROOT/foam/$kind"
+  fi
+  log "skip foam/$kind (legacy $kind/ exists; run migrate-layout.sh)"
+}
+
 merge_agents_snippet() {
   local setup="$SKILL_DIR/../cda-agents/scripts/setup-agents.sh"
   if [ -f "$setup" ]; then
@@ -123,9 +140,12 @@ main() {
   log ""
 
   # Directories and files (order matters for parents)
+  local had_prd=0 had_plans=0
+  [ ! -d "$REPO_ROOT/foam/prd" ] || had_prd=1
+  [ ! -d "$REPO_ROOT/foam/plans" ] || had_plans=1
   install_path "foam"
-  install_path "prd"
-  install_path "plans"
+  install_layout_dir prd "$had_prd"
+  install_layout_dir plans "$had_plans"
   install_path ".foam"
   install_path ".vscode"
   install_path ".cursor"
@@ -138,7 +158,7 @@ main() {
   log "  1. Edit foam/product/vision.md"
   log "  2. bash $SKILL_DIR/scripts/import-kanban.sh   # if GitHub repo"
   log "  3. bash $SKILL_DIR/scripts/import-board.sh    # one-shot GH issues → foam/board"
-  log "  4. git add foam prd plans .foam .vscode .cursor AGENTS.md"
+  log "  4. git add foam .foam .vscode .cursor AGENTS.md"
   log "  5. git commit -m \"docs: scaffold foam project memory\""
 }
 

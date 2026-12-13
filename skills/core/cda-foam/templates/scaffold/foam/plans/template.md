@@ -13,7 +13,7 @@ One paragraph from the PRD.
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../foam/decisions/ADR-001-...|ADR-001]] | … |
+| [[../decisions/ADR-001-...|ADR-001]] | … |
 
 Do not violate accepted ADRs without superseding them.
 

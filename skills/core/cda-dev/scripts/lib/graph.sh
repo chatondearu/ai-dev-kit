@@ -681,14 +681,8 @@ orch_graph_verifier_pass() {
 
   local p repo="${ORCH_REPO:-$wt}" wid="${ORCH_WORKER_ID:-0}"
   # Worktree first: it holds the fetched default branch; the checkout may be stale (H6).
-  for p in \
-    "$wt/plans/PLAN-${wid}"-*.md \
-    "$repo/plans/PLAN-${wid}"-*.md
-  do
-    [ -f "$p" ] || continue
-    plan="$p"
-    break
-  done
+  p="$(orch_layout_find plans "PLAN-${wid}-*.md" "$wt" "$repo")"
+  [ -n "$p" ] && plan="$p"
   # Fast lane: no plan, the agent brief is the contract.
   [ "$plan" = none ] && [ -f "$wt/.orch/brief.md" ] && plan="$wt/.orch/brief.md"
 

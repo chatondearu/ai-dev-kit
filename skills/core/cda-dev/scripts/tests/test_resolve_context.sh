@@ -38,6 +38,25 @@ out="$(render 97 $'## Parent\n\n#90\n\n## Plan')"
 assert_contains "$out" 'prd/PRD-90-epic.md' "parent PRD"
 assert_contains "$out" 'parent `#90`' "epic number"
 
+# ADR-025: foam/prd wins over the legacy root prd/
+mkdir -p "$REPO/foam/prd"
+: >"$REPO/foam/prd/PRD-90-epic.md"
+orch_resolve_context "$REPO" 90 ""
+assert_eq "$ORCH_PRD_PATH" "foam/prd/PRD-90-epic.md" "foam/prd first"
+rm -rf "$REPO/foam/prd"
+
+# Plan lookup: both layouts, and both layouts of a root before the next root
+WT="$TMP/wt"
+mkdir -p "$WT" "$REPO/plans"
+: >"$REPO/plans/PLAN-90-x.md"
+assert_eq "$(orch_layout_find plans 'PLAN-90-*.md' "$WT" "$REPO")" "$REPO/plans/PLAN-90-x.md" "legacy plan"
+mkdir -p "$REPO/foam/plans"
+: >"$REPO/foam/plans/PLAN-90-x.md"
+assert_eq "$(orch_layout_find plans 'PLAN-90-*.md' "$WT" "$REPO")" "$REPO/foam/plans/PLAN-90-x.md" "foam plan first"
+mkdir -p "$WT/plans"
+: >"$WT/plans/PLAN-90-x.md"
+assert_eq "$(orch_layout_find plans 'PLAN-90-*.md' "$WT" "$REPO")" "$WT/plans/PLAN-90-x.md" "worktree before checkout"
+
 # No PRD anywhere → `none`, not N/A
 out="$(render 55 "")"
 assert_contains "$out" 'Epic PRD: `none` (parent `#none`)' "no PRD"

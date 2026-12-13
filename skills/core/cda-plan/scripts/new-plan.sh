@@ -4,7 +4,7 @@
 # Usage:
 #   ./new-plan.sh [--dry-run] [--force] [--status STATUS] ISSUE_NUMBER [slug]
 #
-# Requires: existing PRD for the issue (cda-prd), gh, plans/
+# Requires: existing PRD for the issue (cda-prd), gh, foam/; writes foam/plans/ (ADR-025)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -12,7 +12,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../../cda-prd/scripts/_lib.sh"
 
 SKILL_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-TEMPLATE="${FOAM_PLAN_TEMPLATE:-$SKILL_DIR/../cda-foam/templates/scaffold/plans/template.md}"
+TEMPLATE="${FOAM_PLAN_TEMPLATE:-$SKILL_DIR/../cda-foam/templates/scaffold/foam/plans/template.md}"
 DRY=0
 FORCE=0
 STATUS="draft"
@@ -30,7 +30,16 @@ usage() {
 prefill_plan() {
   local dest="$1" title="$2" url="$3" num="$4" slug="$5" st="$6" prd_base="$7"
   local adr_table="" adr
-  local kw
+  local kw up="../" top="../../" prd_link
+  # Links are relative to the plan: `up` reaches foam/, `top` the repo root.
+  case "$dest" in
+    "$ROOT"/foam/plans/*) ;;
+    *) up="../foam/"; top="../" ;;
+  esac
+  case "$PRD" in
+    "$ROOT"/foam/prd/*) prd_link="${up}prd/$prd_base" ;;
+    *) prd_link="${top}prd/$prd_base" ;;
+  esac
   # First 3 title words of 4+ chars, as an alternation ("foo|bar|baz").
   kw="$(printf '%s' "$title" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n' ' ' \
     | awk '{ for (i=1; i<=NF && n<3; i++) if (length($i) >= 4) { printf "%s%s", (n++ ? "|" : ""), $i } }')"
@@ -39,7 +48,7 @@ prefill_plan() {
   if [ -n "$kw" ]; then
     while IFS= read -r adr; do
       [ -n "$adr" ] || continue
-      adr_table="${adr_table}| [[../foam/decisions/${adr}|${adr}]] | _(review)_ |"$'\n'
+      adr_table="${adr_table}| [[${up}decisions/${adr}|${adr}]] | _(review)_ |"$'\n'
     done < <(search_related_adrs "$ROOT" "$kw" || true)
   fi
 
@@ -47,12 +56,12 @@ prefill_plan() {
 
   # Free text goes via env: awk -v interprets backslashes (e.g. "\n" in titles).
   PLAN_TITLE="$title" PLAN_URL="$url" PLAN_ST="$st" PLAN_ADRS="$adr_table" \
-    awk -v num="$num" -v slug="$slug" -v date="$(today)" -v prd="$prd_base" '
+    awk -v num="$num" -v slug="$slug" -v date="$(today)" -v prd="$prd_base" -v prdlink="$prd_link" '
     BEGIN { title = ENVIRON["PLAN_TITLE"]; url = ENVIRON["PLAN_URL"]; st = ENVIRON["PLAN_ST"]
             adrs = ENVIRON["PLAN_ADRS"]; inadr=0 }
     /^# PLAN-XXX/ { print "# PLAN-" num " — " title; next }
     /^- \*\*Status\*\*/ { print "- **Status**: " st; next }
-    /^- \*\*PRD\*\*/ { print "- **PRD**: [[../prd/" prd "|" prd "]]"; next }
+    /^- \*\*PRD\*\*/ { print "- **PRD**: [[" prdlink "|" prd "]]"; next }
     /^- \*\*GitHub\*\*/ { print "- **GitHub**: [#" num "](" url ")"; next }
     /^- \*\*Date\*\*/ { print "- **Date**: " date; next }
     /^## Constraints \(from ADRs\)/ { print; print ""; print "| ADR | Constraint |"; print "| --- | ---------- |"; printf "%s", adrs; inadr=1; next }
@@ -84,7 +93,7 @@ main() {
 
   ROOT="$(repo_root)"
   [ -f "$TEMPLATE" ] || die "template not found: $TEMPLATE"
-  [ -d "$ROOT/plans" ] || die "missing plans/ — run foam init first"
+  [ -d "$ROOT/foam" ] || die "missing foam/ — run foam init first"
 
   DATA="$(issue_json "$ISSUE")" || die "cannot read issue #$ISSUE"
 
@@ -103,7 +112,9 @@ main() {
   PRD_BASE="$(basename "$PRD" .md)"
 
   [ -z "$SLUG" ] && SLUG="$(slugify "$TITLE")"
-  DEST="$ROOT/plans/PLAN-${ISSUE}-${SLUG}.md"
+  DEST="$ROOT/foam/plans/PLAN-${ISSUE}-${SLUG}.md"
+  # --force on a not-yet-migrated plan rewrites it in place: never two files.
+  [ -e "$DEST" ] || [ ! -f "$ROOT/plans/PLAN-${ISSUE}-${SLUG}.md" ] || DEST="$ROOT/plans/PLAN-${ISSUE}-${SLUG}.md"
 
   EXISTING="$(find_plan_for_issue "$ISSUE" "$ROOT" || true)"
   if [ -n "$EXISTING" ] && [ "$FORCE" != 1 ]; then
@@ -113,14 +124,15 @@ main() {
 
   log "repo : $ROOT"
   log "issue: #$ISSUE"
-  log "prd  : prd/$PRD_BASE.md"
-  log "file : plans/$(basename "$DEST")"
+  log "prd  : ${PRD#"$ROOT"/}"
+  log "file : ${DEST#"$ROOT"/}"
 
   if [ "$DRY" = 1 ]; then
     log "DRY  would create $DEST"
     exit 0
   fi
 
+  mkdir -p "$(dirname "$DEST")"
   cp "$TEMPLATE" "$DEST"
   prefill_plan "$DEST" "$TITLE" "$URL" "$ISSUE" "$SLUG" "$STATUS" "$PRD_BASE"
   log "add  $DEST"

@@ -91,6 +91,43 @@ fn refusals_exit_1_without_tmux_picker_or_paths() {
     assert!(!sb.tmp.path().join("bin/called").exists(), "tmux was called");
 }
 
+fn assert_refused(sb: &Sandbox, args: &[&str], want: &str) {
+    let out = sb.run(args);
+    assert_eq!(out.status.code(), Some(1), "{args:?}: {out:?}");
+    assert!(out.stdout.is_empty(), "{args:?}: {out:?}");
+    assert_eq!(String::from_utf8_lossy(&out.stderr), format!("{want}\n"), "{args:?}");
+}
+
+#[test]
+fn tmux_stderr_never_reaches_the_caller() {
+    for body in [
+        "echo /x/y >&2; exit 1",
+        // The session is created, every later tmux call fails loudly.
+        "[ \"$1\" = new-session ] && exit 0; echo /x/y >&2; exit 1",
+    ] {
+        let sb = sandbox(body);
+        let project = sb.project.display().to_string();
+        let args = ["spawn", "--json", "--path", &project, "--agent", "cursor"];
+        assert_refused(&sb, &args, "spawn: tmux new-session failed");
+    }
+}
+
+#[test]
+fn config_and_account_refusals_hide_paths() {
+    let sb = sandbox("exit 1");
+    let project = sb.project.display().to_string();
+    let config = sb.tmp.path().join("config.toml");
+    let args = ["spawn", "--json", "--path", &project, "--agent", "claude", "--account", "x"];
+
+    let mut toml = std::fs::read_to_string(&config).unwrap();
+    toml.push_str("[agents.claude]\ncommand = \"true\"\n[agents.claude.accounts]\nx = \"/home/alice/My Claude\"\n");
+    std::fs::write(&config, &toml).unwrap();
+    assert_refused(&sb, &args, "spawn: account 'x': config dir <path>");
+
+    std::fs::write(&config, "path=\"/home/alice/dev\"\npath=\"/home/alice/dev\"\n").unwrap();
+    assert_refused(&sb, &args, "spawn: invalid config, see the host");
+}
+
 #[test]
 fn spawns_agent_and_shell_as_one_json_line() {
     let Some(real_tmux) = which("tmux") else {

@@ -215,7 +215,12 @@ fn detach_on_destroy_get() -> Option<String> {
 }
 
 fn detach_on_destroy_set(value: &str) -> Result<(), SendError> {
-    tmux_ok(&["set-option", "-g", "detach-on-destroy", value])
+    // Captured: best effort, and `spawn --json` must not forward tmux's stderr.
+    let out = Command::new("tmux")
+        .args(["set-option", "-g", "detach-on-destroy", value])
+        .output()
+        .map_err(spawn_err)?;
+    out.status.success().then_some(()).ok_or(SendError::SendFailed)
 }
 
 /// tmux 3.7.x: global `detach-on-destroy next|previous` makes ANY `kill-session`

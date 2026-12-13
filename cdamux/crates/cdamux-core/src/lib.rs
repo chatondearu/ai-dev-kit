@@ -1024,6 +1024,23 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
+    fn resolve_under_roots_refuses_symlink_escape_and_sibling_prefix() {
+        let tmp = tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let evil = tmp.path().join("root-evil");
+        fs::create_dir_all(root.join("proj")).unwrap();
+        fs::create_dir(&evil).unwrap();
+        std::os::unix::fs::symlink(&evil, root.join("link")).unwrap();
+        let projects = ProjectsConfig {
+            roots: vec![ProjectRoot { path: root.clone(), label: String::new() }],
+            ..Default::default()
+        };
+        assert!(projects.resolve_under_roots(&root.join("proj")).is_some());
+        assert_eq!(projects.resolve_under_roots(&root.join("link")), None);
+        assert_eq!(projects.resolve_under_roots(&evil), None);
+    }
+
+    #[test]
     fn config_parses_notes_section() {
         let raw = r#"
 schema_version = 1

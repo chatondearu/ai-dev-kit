@@ -171,3 +171,38 @@ compare, nix Q1-Q3) are untouched.
       `cdamux worker spawn` workers do
 - [ ] ADR-019 amendment (Docker socket and `inspect` risks included) and docs updated;
       `bash scripts/verify.sh` green
+
+## gh release download + git rev-parse --git-path (maintainer order 2026-12-13)
+
+**Evidence:** a worker on host `neonix` (another project) was denied both commands below.
+The maintainer unblocked it by hand, then ordered this change.
+
+```text
+gh release download v2.0.0-beta.6 --repo chatondearu/fluffmind -p fluffmind-linux-x64.tar.gz -D .scratch-fm
+git rev-parse --git-path info/exclude
+```
+
+**Order:**
+
+- `gh release download` is allowed **only** with an output dir inside the worktree:
+  `-D <path>` is required, and the path is resolved and checked to be under the worktree
+  root. Any `--repo` and any `-p` pattern are allowed.
+- Refused: an absolute path outside the worktree, a `..` escape, a symlink that leads out,
+  and any form without `-D` that could write elsewhere.
+- `--clobber` and `--archive` are refused only when they would write outside the worktree.
+- `git rev-parse --git-path <name>` is a read-only git form: it prints a path and writes
+  nothing.
+
+**Finding (2026-12-13):** the guard already accepts both commands (downloads through
+`download_reason`, ADR-019 amendment; `rev-parse` as a fast-path read). Only the rendered
+settings allow rules are missing: neither `worker-settings.json` template names them (the
+likely cause of the denial, not reproduced). The fix is therefore scoped to the allow rules
+plus the "`-D` inside the worktree" check.
+
+**Acceptance (added):**
+
+- [ ] `gh release download <tag> [--repo <r>] [-p <pat>] -D <dir in the worktree>` runs
+      (relative and absolute inside the worktree, `--dir=` form), one test each
+- [ ] Refused, one test each: absolute dir outside the worktree, `..` escape, symlink
+      pointing out, no `-D`
+- [ ] `git rev-parse --git-path <name>` runs, one test

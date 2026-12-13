@@ -206,3 +206,17 @@ None. Decided by the maintainer on 2026-12-12 (PR #583):
 ## Implementation pointer
 
 [[../plans/PLAN-worker-readonly-allowlist|PLAN worker-readonly-allowlist]]
+
+## Addendum (maintainer order, 2026-12-13): release download and `--git-path`
+
+| # | Command | Denied by | Change |
+| - | ------- | --------- | ------ |
+| R13 | `gh release download <tag> --repo <r> -p <pat> -D <dir>` | no allow rule (not reproduced) | allow rule; `-D` inside the worktree required |
+| R14 | `git rev-parse --git-path <name>` | no allow rule (not reproduced) | read-only git form, allow |
+
+R13 writes files, so it is a second exception to the goal "nothing newly allowed writes a
+file". Unlike `docker cp` it is on by default, and it writes only inside the worktree.
+
+- [ ] R13 is refused without `-D`, and for an absolute path outside the worktree, a `..`
+      escape or a symlink that leads out.
+- [ ] One test per allowed form and per refused escape.

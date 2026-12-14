@@ -152,14 +152,30 @@ orch_model_effort() {
   printf '%s\t%s\n' "$m" "$e"
 }
 
+# Seconds grok waits for its own background tasks (#628). Grok exits 1 at 600s
+# while a long verify is still running. Non-numeric values fall back to 3600.
+orch_grok_bg_wait() {
+  local n="${ORCH_GROK_BG_WAIT:-3600}"
+  case "$n" in
+    ''|*[!0-9]*) n=3600 ;;
+  esac
+  printf '%s\n' "$n"
+}
+
 # --dry-run: per role, `agent[<role>]: <cli> (<source>)` then `tier[<role>]: <tier> <flags>`.
+# grok flags include `--background-wait-timeout` (ORCH_GROK_BG_WAIT, default 3600).
 orch_print_agents() {
-  local role r t
+  local role r t cli flags
   for role in worker reviewer verifier integrator pr-fix; do
     r="$(orch_resolve_agent "$role" 2>/dev/null)" || r="none"$'\t'"unresolved"
-    printf 'agent[%s]: %s (%s)\n' "$role" "${r%%$'\t'*}" "${r#*$'\t'}"
-    t="$(orch_agent_tier "${r%%$'\t'*}" "$role")" || t="error"$'\t'
-    printf 'tier[%s]: %s %s\n' "$role" "${t%%$'\t'*}" "${t#*$'\t'}"
+    cli="${r%%$'\t'*}"
+    printf 'agent[%s]: %s (%s)\n' "$role" "$cli" "${r#*$'\t'}"
+    t="$(orch_agent_tier "$cli" "$role")" || t="error"$'\t'
+    flags="${t#*$'\t'}"
+    case "$(command -p basename "${cli%% *}")" in
+      grok) flags="${flags:+$flags }--background-wait-timeout $(orch_grok_bg_wait)" ;;
+    esac
+    printf 'tier[%s]: %s %s\n' "$role" "${t%%$'\t'*}" "$flags"
   done
 }
 
@@ -460,11 +476,16 @@ _orch_agent_exec() {
       # no per-command allowlist, the git dir of a linked worktree is outside the sandbox).
       (cd "$wt" && "${bin[@]}" exec --sandbox workspace-write ${tf[@]+"${tf[@]}"} - <"$prompt_file")
       ;;
-    agent|cursor-agent|grok)
+    agent|cursor-agent)
       # --print --trust: skip the workspace-trust prompt; never a bypass flag (ADR-019).
       # Unapproved shell commands are still rejected; the allowlist lives in
       # ~/.cursor/cli-config.json (no per-branch rules).
       (cd "$wt" && "${bin[@]}" -p --trust ${tf[@]+"${tf[@]}"} "$(cat "$prompt_file")")
+      ;;
+    grok)
+      # Same as cursor, plus a wait that outlasts a background verify (#628).
+      # Grok's own default is 600s; it then exits 1 and the run is lost.
+      (cd "$wt" && "${bin[@]}" -p --trust --background-wait-timeout "$(orch_grok_bg_wait)" ${tf[@]+"${tf[@]}"} "$(cat "$prompt_file")")
       ;;
     agy)
       # Headless print mode (docs: unauthenticated CI exits; it does not hang).
@@ -530,7 +551,8 @@ orch_tmux_agent_run() {
     printf 'rm -f -- "$0"\n_t=${TMUX-} _tp=${TMUX_PANE-}\n{\n'
     export -p
     printf '} 2>/dev/null\nexport TMUX="$_t" TMUX_PANE="$_tp"\n'
-    declare -f _orch_agent_exec _orch_agent_exec_as
+    # orch_grok_bg_wait: the tmux runner does not source agents.sh (#628).
+    declare -f _orch_agent_exec _orch_agent_exec_as orch_grok_bg_wait
     printf '_orch_agent_exec_as %q %q %q 2>&1 | tee -a %q\n' "$wt" "$prompt_file" "$aid" "$log"
     printf 'echo "${PIPESTATUS[0]}" >%q\n' "$rcf"
   } >"$runner"

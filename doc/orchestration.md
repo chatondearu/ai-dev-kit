@@ -89,7 +89,9 @@ defaults to `small`, the others to `medium`), turned into CLI flags by
 `opus --effort high`, and `xxl` is `fable --effort high`. `ORCH_TIER_<ROLE>` and
 `ORCH_TIERS_FILE` change it ([configuration](configuration.md)); an agent command that
 already passes `--model` / `-m` is `pinned`. `--dry-run` adds a
-`tier[<role>]: <tier> <flags>` line per role.
+`tier[<role>]: <tier> <flags>` line per role. When that CLI is `grok`, the flags
+also include `--background-wait-timeout` (`ORCH_GROK_BG_WAIT`, default 3600) so a
+background verify longer than grok's 600 s default does not kill the worker.
 
 **Failures** ([ADR-024](../foam/decisions/ADR-024-failure-class-and-tiers.md)): the loop
 does not raise the tier. An agent crash stops at once (`infra: …`, rc 4). A red

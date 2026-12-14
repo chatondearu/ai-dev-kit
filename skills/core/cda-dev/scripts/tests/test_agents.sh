@@ -182,7 +182,17 @@ assert_contains "$out_t" "--model opus --effort high" "ORCH_TIER_REVIEWER=large"
 out_t="$(PATH="$P2" ORCH_AGENT=cursor-agent orch_agent_run "$FAKE" "$PROMPT" </dev/null)"
 assert_contains "$out_t" "cursor-agent-ok -p --trust --model grok-4.7-medium hi" "cursor --trust then medium flags before prompt"
 out_t="$(PATH="$P2" ORCH_AGENT=grok orch_agent_run "$FAKE" "$PROMPT" </dev/null)"
-assert_contains "$out_t" "grok-ok -p --trust --model grok-4.7-medium hi" "grok --trust then medium flags before prompt"
+assert_contains "$out_t" "grok-ok -p --trust --background-wait-timeout 3600 --model grok-4.7-medium hi" "grok waits 3600s for background work"
+out_t="$(PATH="$P2" ORCH_AGENT=grok ORCH_GROK_BG_WAIT=7200 orch_agent_run "$FAKE" "$PROMPT" </dev/null)"
+assert_contains "$out_t" "--background-wait-timeout 7200" "ORCH_GROK_BG_WAIT overrides the grok wait"
+out_t="$(PATH="$P2" ORCH_AGENT=grok ORCH_GROK_BG_WAIT=nope orch_agent_run "$FAKE" "$PROMPT" </dev/null)"
+assert_contains "$out_t" "--background-wait-timeout 3600" "non-numeric ORCH_GROK_BG_WAIT falls back to 3600"
+for c in cursor-agent claude codex agy; do
+  out_t="$(PATH="$P2" ORCH_AGENT="$c" orch_agent_run "$FAKE" "$PROMPT" </dev/null)"
+  hit=no
+  case "$out_t" in *--background-wait-timeout*) hit=yes ;; esac
+  assert_eq "$hit" "no" "$c has no grok background wait"
+done
 out_t="$(PATH="$P2" ORCH_AGENT=agy orch_agent_run "$FAKE" "$PROMPT")"
 assert_contains "$out_t" "agy-ok -p hi --effort medium" "agy -p prompt then --effort, no invented model"
 
@@ -208,6 +218,13 @@ unset ORCH_RUN_ID
 out_dry="$(PATH="$P2" ORCH_AGENT=claude ORCH_AGENT_INTEGRATOR="claude --model haiku" orch_print_agents)"
 assert_contains "$out_dry" "tier[worker]: medium --model sonnet --effort medium" "dry-run tier line"
 assert_contains "$out_dry" "tier[integrator]: pinned" "dry-run pinned line"
+hit=no
+case "$out_dry" in *--background-wait-timeout*) hit=yes ;; esac
+assert_eq "$hit" "no" "dry-run claude has no grok wait"
+out_dry="$(PATH="$P2" ORCH_AGENT=grok orch_print_agents)"
+assert_contains "$out_dry" "tier[worker]: medium --model grok-4.7-medium --background-wait-timeout 3600" "dry-run grok argv includes the wait"
+out_dry="$(PATH="$P2" ORCH_AGENT=grok ORCH_GROK_BG_WAIT=90 orch_print_agents)"
+assert_contains "$out_dry" "tier[worker]: medium --model grok-4.7-medium --background-wait-timeout 90" "dry-run shows ORCH_GROK_BG_WAIT"
 
 # Per-worker json gets cli/model/effort/tier of the worker's agent.
 if command -v jq >/dev/null 2>&1; then

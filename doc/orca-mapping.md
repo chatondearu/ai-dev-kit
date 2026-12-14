@@ -36,7 +36,7 @@ vs kit graph orchestration ([graph-orchestration.md](graph-orchestration.md), AD
 | **ask / decision gate** | Block task until coordinator answers | `ORCH_GRAPH_VERIFY` verifier; human in chat | No `gate-create` / `gate-resolve` API |
 | **worker-start** | Supervised agent on worktree | `cdamux worker spawn` (interactive) + `orch_ready_pickup_one`; `orch.sh` publishes run/nodes/Agents via `cdamux state` only (no-op without binary) | Fleet visibility needs cdamux (ADR-001) |
 | **Integrator** | Coordinator synthesis | `orch_graph_integrator_run` (2+ issues or graph-plan) | Same idea; different trigger rules |
-| **Frontier / deps** | Task `blocked` until deps done | Issue body `Blocked by: #n` + `orch_frontier_partition` | Same dependency idea, GitHub-native |
+| **Frontier / deps** | Task `blocked` until deps done | Issue body `Blocked by: #n` or `owner/repo#n` + `orch_frontier_partition` | Same dependency idea, GitHub-native |
 
 ## Host / session mapping (Orca desktop ↔ cdamux)
 

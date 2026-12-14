@@ -60,6 +60,7 @@ Children do not get separate PRDs unless the user later splits the epic.
 ```
 
 Add `Blocked by: #<n>` on its own line when the child depends on another child
+in this repo, or `owner/repo#N` when the blocker is an issue in another repo
 (see **Blocking edges and the frontier**). Omit the line when nothing blocks it.
 
 Link children from the parent and parent from each child. Prefer a board
@@ -235,16 +236,18 @@ Blocked by: #<A>
 
 `orch.sh` computes the dispatchable **frontier** before every `ready-pickup` run:
 a requested child is dispatched only when **every** issue on its `Blocked by:`
-line is closed (only `#N` tokens on that line count). Children with an open blocker are **held** (progress `blocked`,
-reason `waiting on #A`), not dispatched; they become takeable on a later run once
-A's PR is merged and its issue closes. If *every* requested issue is held, the run
-exits non-zero with "no frontier". This is the same `Blocked by:` convention
-`cda-explore` uses, so a decision that graduates into work keeps one dependency
-language end to end.
+line is closed. Tokens are same-repo `#N` and cross-repo `owner/repo#N`
+(`gh issue view N --repo owner/repo`). Children with an open blocker are **held**
+(progress `blocked`, reason `waiting on #…`), not dispatched; they become
+takeable on a later run once the blocker closes. A ref `gh` cannot resolve is
+held too, and the log says `blocker owner/repo#N not found` instead of treating
+it as open. If *every* requested issue is held, the run exits non-zero with
+"no frontier". This is the same `Blocked by:` convention `cda-explore` uses, so
+a decision that graduates into work keeps one dependency language end to end.
 
 Gating is skipped in `--dry-run`, when `ORCH_FRONTIER=0`, or when `gh` is
-unavailable. It is **fail-closed**: an issue whose body can't be fetched, or a blocker whose
-state can't be read, is held (reason `body-fetch-failed` / the blocker number).
+unavailable. It is **fail-closed**: an issue whose body can't be fetched is held
+(`body-fetch-failed`); a blocker whose state can't be read is held as not found.
 
 ## Claim protocol
 

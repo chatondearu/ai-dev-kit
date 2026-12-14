@@ -78,7 +78,9 @@ case "$*" in
         fi
         ;;
       *"--json state"*)
-        # orch_issue_state may use -q .state (plain) or raw JSON
+        # orch_issue_state may use -q .state (plain) or raw JSON.
+        # Missing: gh cannot resolve the issue (not a silent OPEN).
+        if [ "${GH_STUB_BLOCKER_MISSING:-0}" = "1" ]; then exit 1; fi
         echo "${GH_STUB_BLOCKER_STATE:-OPEN}"
         ;;
       *"--json title"*) echo "Test Issue" ;;
@@ -151,6 +153,20 @@ set -e
 assert_eq "$rc_held" "1" "all-blocked run exits nonzero"
 assert_contains "$out_held" "no frontier" "no-frontier message emitted"
 assert_contains "$out_held" "holding #20 (blocked by open #999)" "held issue surfaced to human"
+
+echo "# frontier gating: unresolvable blocker is held as not found, not as open"
+set +e
+out_missing="$(GH_STUB_BLOCKED=1 GH_STUB_BLOCKER_MISSING=1 bash "$SCRIPTS/orch.sh" --repo "$TMP" --mode ready-pickup --issue 20 2>&1)"
+rc_missing=$?
+set -e
+assert_eq "$rc_missing" "1" "unresolvable blocker exits nonzero"
+assert_contains "$out_missing" "holding #20 (blocker #999 not found)" "unresolvable blocker names not found"
+if echo "$out_missing" | grep -q "blocked by open #999"; then
+  FAILS=$((FAILS + 1))
+  printf 'FAIL unresolvable blocker must not be reported as open\n' >&2
+else
+  PASSES=$((PASSES + 1))
+fi
 
 echo "# orch ready-pickup (issue 1: loop succeeds, no PR found -> status blocked, exit nonzero)"
 # No package.json yet: ORCH_VERIFY keeps this scenario on the no-PR path (ADR-006 would block on verify first).

@@ -19,6 +19,13 @@ Blocked by: #3 #4
 more')" "3 4" "line within a body"
 assert_eq "$(orch_parse_blockers 'no dependency here')" "" "no blockers → empty"
 assert_eq "$(orch_parse_blockers 'Blocked by: #5, #5')" "5" "dedup repeats"
+assert_eq "$(orch_parse_blockers 'Blocked by: owner/other-repo#614, #401')" "owner/other-repo#614 401" "cross-repo token stays whole"
+assert_eq "$(orch_parse_blockers 'Blocked by: owner/repo#5, owner/repo#5, #5')" "owner/repo#5 5" "dedup cross-repo, keep same-repo"
+assert_eq "$(orch_held_phrase '15')" "blocked by open #15" "open same-repo phrase"
+assert_eq "$(orch_held_phrase 'owner/repo#15')" "blocked by open owner/repo#15" "open cross-repo phrase"
+assert_eq "$(orch_held_phrase 'missing:owner/repo#614')" "blocker owner/repo#614 not found" "missing cross-repo phrase"
+assert_eq "$(orch_held_phrase 'missing:614')" "blocker #614 not found" "missing same-repo phrase"
+assert_eq "$(orch_held_phrase 'body-fetch-failed')" "body fetch failed" "body-fetch phrase"
 
 assert_eq "$(orch_gh_repo_slug 'owner/repo')" "owner/repo" "slug passthrough"
 if orch_gh_repo_slug '/tmp/not-a-repo-orch-frontier-test' 2>/dev/null; then
@@ -45,12 +52,24 @@ cat >"$FAKE/gh" <<EOF
 num="\$3"
 case "\$*" in
   *"--json state"*)
+    # owner/kit#15 is CLOSED only in that repo. Same-repo #15 stays OPEN,
+    # so a lookup that ignores the cross-repo target fails the #30 case.
+    case "\$*" in
+      *"--repo owner/kit "*)
+        case "\$num" in 15) echo CLOSED ;; *) echo OPEN ;; esac
+        exit 0 ;;
+      *"--repo owner/missing "*) exit 1 ;;
+    esac
     case "\$num" in 12) echo CLOSED ;; *) echo OPEN ;; esac ;;
   *"--json body"*)
     case "\$num" in
       20) printf '%s\n' '{"body":"Goal: x\nBlocked by: #12"}' ;;
       21) printf '%s\n' '{"body":"Goal: y\nBlocked by: #15"}' ;;
       23) exit 1 ;;
+      30) printf '%s\n' '{"body":"Blocked by: owner/kit#15"}' ;;
+      31) printf '%s\n' '{"body":"Blocked by: owner/kit#16"}' ;;
+      32) printf '%s\n' '{"body":"Blocked by: owner/missing#9"}' ;;
+      33) printf '%s\n' '{"body":"Blocked by: owner/kit#15, #15"}' ;;
       *) printf '%s\n' '{"body":"Goal: z"}' ;;
     esac ;;
 esac
@@ -67,5 +86,13 @@ orch_frontier_partition "owner/repo" 23
 assert_eq "${#FRONTIER_IDS[@]}" "0" "body fetch fail → not frontier"
 assert_eq "${HELD_IDS[*]}" "23" "body fetch fail → held"
 assert_eq "${HELD_REASON[*]}" "body-fetch-failed" "held reason = body-fetch-failed"
+
+# #30 cross-repo #15 closed in owner/kit (open in this repo) → frontier.
+# #31 cross-repo open → held. #32 gh failure → explicit missing reason.
+# #33 closed cross-repo then open same-repo #15 → held on the same-repo issue.
+orch_frontier_partition "owner/repo" 30 31 32 33
+assert_eq "${FRONTIER_IDS[*]}" "30" "closed cross-repo blocker is not held"
+assert_eq "${HELD_IDS[*]}" "31 32 33" "open, missing, and later same-repo are held"
+assert_eq "${HELD_REASON[*]}" "owner/kit#16 missing:owner/missing#9 15" "open token, missing reason, same-repo"
 
 summary

@@ -232,7 +232,9 @@ bash orch-lock-retry.sh --repo <repo> --mode ready-pickup --issue 12 --issue 15
 - **Messages**: a queued worker's `done` / `blocked` / `error` go to the job's
   requester, then one `report` `job <job> finished in run <id>`. An issue or PR
   another run already owns gets one `report` `#N not queued: already in run
-  <id>`; a held `Blocked by:` issue gets one `error`.
+  <id>`; a held `Blocked by:` issue gets one `error`. Same-repo `#N` and
+  cross-repo `owner/repo#N` are both checked; a ref `gh` cannot resolve is
+  reported as not found, not as an open issue.
 - **Durable**: jobs survive the run. Each holder requeues claims of other runs
   whose workers are gone (`<job>.json.<id>.pid`), never one with a live worker.
   The launcher starts a detached waiter after every enqueue

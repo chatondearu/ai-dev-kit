@@ -256,8 +256,8 @@ orch_queue_take() {
         held="$(_orch_queue_held "$GH_REPO" "${nums[@]}")"
         while read -r h_id h_by; do
           [ -n "$h_id" ] || continue
-          printf 'orch: queue: holding #%s (blocked by open #%s)\n' "$h_id" "$h_by" >&2
-          orch_cdamux_msg_send "$req" error "#$h_id held: blocked by open #$h_by" "$req" </dev/null
+          printf 'orch: queue: holding #%s (%s)\n' "$h_id" "$(orch_held_phrase "$h_by")" >&2
+          orch_cdamux_msg_send "$req" error "#$h_id held: $(orch_held_phrase "$h_by")" "$req" </dev/null
           : >"$claimed.$h_id.done"
           for id in "${!keep[@]}"; do
             [ "${keep[$id]}" != "$h_id" ] || unset 'keep[id]'

@@ -1,7 +1,7 @@
 //! Throwaway tmux server for integration tests (#641).
 //!
-//! A login shell with the operator's `HOME` rebuilds `PATH` and the pane runs the
-//! real `claude`. Call [`hermetic`] before the first tmux command, and install
+//! A login shell sources `/etc/profile`, which can replace `PATH` and run the real
+//! `claude`. Call [`hermetic`] before the first tmux command, and install
 //! [`TmuxLab::script`] as the `tmux` wrapper. Drop runs `kill-server` on panic too.
 
 use std::path::{Path, PathBuf};
@@ -84,6 +84,10 @@ impl Drop for TmuxLab {
 }
 
 /// `SHELL=/bin/sh`, `HOME` and `XDG_CONFIG_HOME` under `home` (a temp dir).
+///
+/// Also writes `$HOME/.profile` so a login pane keeps this process's `PATH`
+/// after `/etc/profile` (NixOS `set-environment` replaces `PATH` and the pane
+/// otherwise resolves the real `claude`).
 #[allow(dead_code)]
 pub fn hermetic(home: &Path) {
     std::env::set_var("SHELL", "/bin/sh");
@@ -91,6 +95,10 @@ pub fn hermetic(home: &Path) {
     let xdg = home.join("config");
     let _ = std::fs::create_dir_all(&xdg);
     std::env::set_var("XDG_CONFIG_HOME", &xdg);
+    if let Ok(path) = std::env::var("PATH") {
+        let line = format!("export PATH={}\n", sh_quote(&path));
+        std::fs::write(home.join(".profile"), line).unwrap();
+    }
 }
 
 fn find_socket(tmpdir: &Path, name: &str) -> Option<PathBuf> {

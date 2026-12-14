@@ -44,6 +44,25 @@ fn wait_resolved(path: &Path, dump: &dyn Fn() -> String) -> String {
     }
 }
 
+fn wait_prompt(target: &str) {
+    let start = Instant::now();
+    loop {
+        let text = tmux(&["capture-pane", "-p", "-J", "-t", target]);
+        let ready = text.lines().rev().find(|l| !l.trim().is_empty()).is_some_and(|l| {
+            let t = l.trim_end();
+            t.ends_with('$') || t.ends_with('#')
+        });
+        if ready {
+            return;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "pane had no prompt\n{text}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 fn assert_inside_stub(text: &str, stub: &Path) {
     let line = text.lines().next().unwrap_or("").trim();
     assert!(
@@ -87,11 +106,15 @@ fn pane_claude_resolves_inside_the_stub_dir() {
     std::env::set_var("TMUX_TMPDIR", tmp.path());
     tmux_lab::hermetic(tmp.path());
     std::env::remove_var("TMUX");
+    // Login shells skip NixOS path setup when this is already set, so the pane
+    // would keep the parent PATH and the assertion would not see a rebuilt one.
+    std::env::remove_var("__NIXOS_SET_ENVIRONMENT_DONE");
 
     // No command: tmux starts default-shell (a login shell when default-command is empty).
     tmux(&["new-session", "-d", "-s", "def", "-x", "120", "-y", "24"]);
     let shell_opt = tmux(&["show-options", "-gv", "default-shell"]);
     assert_eq!(shell_opt.trim(), "/bin/sh", "default-shell: {shell_opt}");
+    wait_prompt("=def:");
 
     let def_out = tmp.path().join("def.out");
     let via_out = tmp.path().join("via.out");
@@ -118,6 +141,7 @@ fn pane_claude_resolves_inside_the_stub_dir() {
         "24",
         &shell,
     ]);
+    wait_prompt("=via:");
     tmux(&["send-keys", "-t", "=via:", &ask(&via_out), "Enter"]);
 
     let dump = || {

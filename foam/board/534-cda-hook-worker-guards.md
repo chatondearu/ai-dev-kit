@@ -12,4 +12,4 @@ github_issue: 534
 
 `cda-hook push-guard` must carry the explicit own-branch push rule, the `gh auth setup-git` credential helper rule and the `--unguarded` semantics from [[worker-writer-flow]] (ADR-019 amendment 2026-12-10).
 
-Plan: [[../../plans/PLAN-534-cda-hook-worker-guards|PLAN-534]] · PRD: [[../../prd/PRD-533-node-free-kit-hooks|PRD-533]] · epic #533
+Plan: [[../plans/PLAN-534-cda-hook-worker-guards|PLAN-534]] · PRD: [[../prd/PRD-533-node-free-kit-hooks|PRD-533]] · epic #533

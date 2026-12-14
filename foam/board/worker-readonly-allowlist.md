@@ -13,7 +13,7 @@ number, and its prompts tell `gh pr create` to pass `--head <own>`, without lett
 new command write or run another program. One opt-in exception writes: `docker cp` from a
 container into the worktree (decision "docker b" below).
 
-Plan: [[../../plans/PLAN-worker-readonly-allowlist|PLAN]] · PRD: [[../../prd/PRD-worker-readonly-allowlist|PRD]]
+Plan: [[../plans/PLAN-worker-readonly-allowlist|PLAN]] · PRD: [[../prd/PRD-worker-readonly-allowlist|PRD]]
 
 ## Dependency
 

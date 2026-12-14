@@ -6,7 +6,7 @@ VS Code Foam visualizes it in the editor; `../index.md` is the human Map of Cont
 Validate an intra-issue graph plan before `orch.sh --graph-plan`:
 
 ```bash
-bash ~/.cursor/skills/cda-graph/scripts/graph-plan-validate.sh plans/graph/issue-42.json
+bash ~/.cursor/skills/cda-graph/scripts/graph-plan-validate.sh foam/plans/graph/issue-42.json
 ```
 
 Operator guide: [doc/graph-orchestration.md](../../doc/graph-orchestration.md).

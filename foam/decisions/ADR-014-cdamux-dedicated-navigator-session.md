@@ -46,5 +46,5 @@ wanted a navigator that stays available without living inside agent sessions.
 ## References
 
 - [[ADR-001-host-tools-vs-kit|ADR-001]], [[ADR-003-cda-aitools|ADR-003]], [[ADR-004-cdamux|ADR-004]], [[ADR-007-cdamux-session-hierarchy|ADR-007]], [[ADR-011-cdamux-unified-state-model|ADR-011]]
-- [[../../prd/PRD-334-cdamux-fleet-hygiene-navigator|PRD-334]], [[../../prd/PRD-348-cdamux-opt-in-nav-bind-and-docs|PRD-348]]
-- [[../../plans/PLAN-337-feat-cdamux-dedicated-navigator-session|PLAN-337]], [[../../plans/PLAN-349-feat-aitools-install-opt-in-cdamux-nav-bind|PLAN-349]]
+- [[../prd/PRD-334-cdamux-fleet-hygiene-navigator|PRD-334]], [[../prd/PRD-348-cdamux-opt-in-nav-bind-and-docs|PRD-348]]
+- [[../plans/PLAN-337-feat-cdamux-dedicated-navigator-session|PLAN-337]], [[../plans/PLAN-349-feat-aitools-install-opt-in-cdamux-nav-bind|PLAN-349]]

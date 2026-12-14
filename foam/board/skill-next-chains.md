@@ -10,7 +10,7 @@ blocked_by: [design-router, skill-user-only]
 
 Skills on the agreed chains say what to invoke next.
 
-Plan: [[../../plans/PLAN-skill-next-chains-hints|PLAN]] · PRD: [[../../prd/PRD-skill-routing|PRD]]
+Plan: [[../plans/PLAN-skill-next-chains-hints|PLAN]] · PRD: [[../prd/PRD-skill-routing|PRD]]
 
 ## Acceptance
 

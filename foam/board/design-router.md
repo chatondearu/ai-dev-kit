@@ -9,7 +9,7 @@ updated: 2026-12-13
 
 One `cda-design` listing entry; bold, taste, brand and audit bodies load on demand.
 
-Plan: [[../../plans/PLAN-design-router-merge|PLAN]] · PRD: [[../../prd/PRD-skill-routing|PRD]]
+Plan: [[../plans/PLAN-design-router-merge|PLAN]] · PRD: [[../prd/PRD-skill-routing|PRD]]
 
 ## Acceptance
 

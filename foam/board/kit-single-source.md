@@ -11,7 +11,7 @@ blocked_by: [534]
 On a Nix host every kit hook and the status line in the Claude `settings.json` point into the
 Nix store; none points at a kit checkout.
 
-Plan: [[../../plans/PLAN-kit-single-source-nix-hooks|PLAN]] (install step and proof command) · PRD: [[../../prd/PRD-worker-flow-round-2|PRD]]
+Plan: [[../plans/PLAN-kit-single-source-nix-hooks|PLAN]] (install step and proof command) · PRD: [[../prd/PRD-worker-flow-round-2|PRD]]
 
 ## Acceptance
 

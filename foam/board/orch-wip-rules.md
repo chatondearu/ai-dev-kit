@@ -11,7 +11,7 @@ blocked_by: [worker-wip-handoff]
 The orchestrator skill hands the maintainer `git -C <abs path>` one-liners and knows how
 to use `--from-wip`, `worker kill --force` and `msg escalated`.
 
-Plan: [[../../plans/PLAN-orch-wip-rules-skill|PLAN]] · PRD: [[../../prd/PRD-worker-writer-flow-unattended|PRD]]
+Plan: [[../plans/PLAN-orch-wip-rules-skill|PLAN]] · PRD: [[../prd/PRD-worker-writer-flow-unattended|PRD]]
 
 Blocked by [[worker-wip-handoff]] (flag and command names).
 

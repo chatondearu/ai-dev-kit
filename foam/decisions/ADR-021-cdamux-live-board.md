@@ -63,7 +63,7 @@ The prototype is not in git. It lives at
 
 ## References
 
-- PRD: [[../../prd/PRD-482-cdamux-live-board|PRD-482]]
-- Plan: [[../../plans/PLAN-482-cdamux-live-board|PLAN-482]]
+- PRD: [[../prd/PRD-482-cdamux-live-board|PRD-482]]
+- Plan: [[../plans/PLAN-482-cdamux-live-board|PLAN-482]]
 - Note: [[../architecture/live-board|Live Board]]
 - [[ADR-011-cdamux-unified-state-model|ADR-011]], [[ADR-012-foam-browser-replaces-notes-sidecar|ADR-012]], [[ADR-016-foam-first-kanban|ADR-016]], [[ADR-019-worker-permission-boundary|ADR-019]]

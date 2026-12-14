@@ -89,9 +89,7 @@ agents by `install.sh`. Index: `skills/README.md`. Ideology: `PHILOSOPHY.md`.
 Operator docs: `doc/README.md` (orchestration, architecture, configuration).
 External tools list: `docs/recommended.md` only — do not create `docs/superpowers/`
 or PRDs/plans outside `foam/prd/` / `foam/plans/` (see `foam/product/documentation-layout.md`).
-Closed issue plans: `foam/archive/plans/`. This kit has not migrated yet (ADR-025
-follow-up): existing PRDs and plans are still in the root `prd/` / `plans/`, which
-tooling reads as a fallback.
+Closed issue plans: `foam/archive/plans/`.
 
 **cdamux** (Rust agent/tmux orchestrator, ADR-004): in-tree at `cdamux/` until v0;
 see `cdamux/AGENTS.md` and `cdamux/docs/research.md`. Nix package: `nix build .#cdamux`
@@ -149,8 +147,8 @@ bash scripts/verify.sh
 - ADR-016: `orch.sh` `gh pr merge --rebase --match-head-commit` (under
   `.orch/merge.lock`, after fetch + rebase + re-verify when behind) after verify +
   independent review + checks green-or-none **only** when the GitHub PR files
-  and the worktree diff are the meta allowlist (`foam/board/**`, `prd/`,
-  `plans/`, `foam/decisions/`, other foam except `foam/features/**`).
+  and the worktree diff are the meta allowlist (`foam/board/**`, `foam/prd/`,
+  `foam/plans/`, `foam/decisions/`, other foam except `foam/features/**`).
   Workers never merge themselves. Otherwise the maintainer merges, or names
   the PR and the cdamux orchestrator runs `merge-lock.sh --repo R merge N`
   (amendment 2026-12-07): no merge worker, no unordered merge. Never

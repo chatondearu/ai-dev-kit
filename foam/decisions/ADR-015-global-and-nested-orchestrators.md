@@ -8,7 +8,7 @@
 
 [[ADR-011-cdamux-unified-state-model|ADR-011]] defines one orchestrator per long-lived
 run, with workers under it via `parent`. The maintainer runs one orchestrator per project
-and switches sessions to reach each. [[../../prd/PRD-357-global-orchestrator|PRD-357]]
+and switches sessions to reach each. [[../prd/PRD-357-global-orchestrator|PRD-357]]
 asks for one global orchestrator able to dispatch into any discovered project, while
 per-project orchestrators stay possible.
 
@@ -26,7 +26,7 @@ per-project orchestrators stay possible.
 4. **Capacity** — `[orchestrator].max_workers` caps live workers across all projects,
    checked at `worker spawn`.
 5. **Role signal** — orchestrator panes export `CDA_ROLE=orchestrator`
-   ([[../../prd/PRD-356-orchestrator-actually-orchestrates|PRD-356]]); the global boot
+   ([[../prd/PRD-356-orchestrator-actually-orchestrates|PRD-356]]); the global boot
    prompt and hook routing build on it.
 
 ## Alternatives considered

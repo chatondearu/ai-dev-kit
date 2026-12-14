@@ -968,7 +968,7 @@ A Claude worker can run on another login: `CLAUDE_CONFIG_DIR=<dir>` of an accoun
 ## Amendment 2026-12-10 — writer flow, project opt-in, `--unguarded` for Claude
 
 A default Claude worker could not finish the flow its preamble asks for
-([[../../prd/PRD-worker-writer-flow-unattended|PRD]], maintainer decisions 2026-12-10).
+([[../prd/PRD-worker-writer-flow-unattended|PRD]], maintainer decisions 2026-12-10).
 
 - **Explicit destination kept** (maintainer decision 2026-12-10, replaces the PRD's 1a
   wording). 2026-11-24 stands: only `git push [-u] [--force-with-lease…] origin
@@ -1060,8 +1060,8 @@ rebase merge ("This branch can't be rebased"), and `merge-lock.sh` only merges w
 ## Amendment 2026-12-11 (b) — writer-flow parity: gh, foam-board, rm, body file, reads
 
 Workers still stopped short of the flow their prompts ask for
-([[../../prd/PRD-worker-flow-round-2|PRD]] 1a, 2a, 3a,
-[[../../plans/PLAN-worker-flow-parity-permissions|plan]]). Both templates stay identical.
+([[../prd/PRD-worker-flow-round-2|PRD]] 1a, 2a, 3a,
+[[../plans/PLAN-worker-flow-parity-permissions|plan]]). Both templates stay identical.
 
 - **gh (1a).** New allow rules `gh issue comment *`, `gh run view *`, `gh auth status`
   (the guard already judged them). Never `gh *` or `gh api *`. **`gh issue create`** now
@@ -1113,7 +1113,7 @@ deletes work that git cannot restore. A planner can open issues on its own repo.
 ## Amendment 2026-12-12 — rtk-wrapped commands
 
 > **Status: accepted (maintainer, 2026-12-12).** The guard code is card
-> [[../board/rtk-guard-adr|rtk-guard-adr]] ([[../../prd/PRD-rtk|PRD rtk]]); until it ships,
+> [[../board/rtk-guard-adr|rtk-guard-adr]] ([[../prd/PRD-rtk|PRD rtk]]); until it ships,
 > an `rtk` line stays denied. The maintainer's PR #592 decisions are folded in. rtk facts
 > come from its README and from `docs/usage/{AUDIT_GUIDE,FEATURES,TRACKING}.md` and
 > `docs/TELEMETRY.md` (read 2026-12-12). Those docs were not checked against a binary;

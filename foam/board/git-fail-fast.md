@@ -11,7 +11,7 @@ blocked_by: [worker-flow-parity]
 A push or fetch whose credential helper does not answer ends in bounded time with a message
 that says what to fix.
 
-Plan: [[../../plans/PLAN-git-fail-fast-network|PLAN]] · PRD: [[../../prd/PRD-worker-flow-round-2|PRD]]
+Plan: [[../plans/PLAN-git-fail-fast-network|PLAN]] · PRD: [[../prd/PRD-worker-flow-round-2|PRD]]
 
 ## Acceptance
 

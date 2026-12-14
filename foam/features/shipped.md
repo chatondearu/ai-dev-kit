@@ -138,5 +138,5 @@ important items into PRDs and ADRs manually._
 
 ## Documented as PRD / ADR
 
-Link substantial features to `prd/` and `foam/decisions/` — not every closed
+Link substantial features to `foam/prd/` and `foam/decisions/` — not every closed
 issue needs an ADR.

@@ -10,7 +10,7 @@ updated: 2026-12-13
 The opt-in `cda.aitools.rtk` module (shipped in PR #606) also renders the user's rtk config
 (`~/.config/rtk/config.toml`, through home-manager or the pattern `aitools` already uses).
 
-PRD: [[../../prd/PRD-rtk|PRD rtk]] · ADR: [[../decisions/ADR-019-worker-permission-boundary|ADR-019]]
+PRD: [[../prd/PRD-rtk|PRD rtk]] · ADR: [[../decisions/ADR-019-worker-permission-boundary|ADR-019]]
 § "Amendment 2026-12-12 — rtk-wrapped commands"
 
 ## Decision (maintainer, 2026-12-13)

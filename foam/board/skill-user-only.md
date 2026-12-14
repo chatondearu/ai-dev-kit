@@ -9,7 +9,7 @@ updated: 2026-12-13
 
 Six skills the owner always starts on purpose leave the model's listing.
 
-Plan: [[../../plans/PLAN-skill-user-only-frontmatter|PLAN]] · PRD: [[../../prd/PRD-skill-routing|PRD]]
+Plan: [[../plans/PLAN-skill-user-only-frontmatter|PLAN]] · PRD: [[../prd/PRD-skill-routing|PRD]]
 
 ## Acceptance
 

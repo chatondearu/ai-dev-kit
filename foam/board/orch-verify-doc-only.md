@@ -11,7 +11,7 @@ In an `orch.sh` run, a fix iteration whose diff since the last **full** green ve
 touches only documentation runs the light `bash scripts/verify.sh --docs` instead of the
 full suite. Any other path, or no recorded full green, keeps the full verify.
 
-Plan: [[../../plans/PLAN-orch-verify-doc-only|PLAN]] (no PRD: one script change, the card
+Plan: [[../plans/PLAN-orch-verify-doc-only|PLAN]] (no PRD: one script change, the card
 is the brief)
 
 ## Evidence (2026-12-11, `orch.sh --mode pr-fix --pr 575`)

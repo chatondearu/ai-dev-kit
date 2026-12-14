@@ -12,7 +12,7 @@ A cdamux worker and an `orch.sh` worker run the allowed `gh` commands and `foam-
 from an installed kit, remove their own untracked files, and do not end a run on a denied
 read, without weakening ADR-019.
 
-Plan: [[../../plans/PLAN-worker-flow-parity-permissions|PLAN]] · PRD: [[../../prd/PRD-worker-flow-round-2|PRD]]
+Plan: [[../plans/PLAN-worker-flow-parity-permissions|PLAN]] · PRD: [[../prd/PRD-worker-flow-round-2|PRD]]
 
 ## Dependency
 

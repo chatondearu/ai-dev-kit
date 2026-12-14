@@ -10,4 +10,4 @@ github_issue: 514
 
 `--account` / inherited / default account sets `CLAUDE_CONFIG_DIR` for that worker after the ADR-019 boundary; restore keeps it.
 
-Plan: [[../../plans/PLAN-514-cdamux-claude-account-per-worker|PLAN-514]] · PRD: [[../../prd/PRD-513-cdamux-agent-accounts|PRD-513]]
+Plan: [[../plans/PLAN-514-cdamux-claude-account-per-worker|PLAN-514]] · PRD: [[../prd/PRD-513-cdamux-agent-accounts|PRD-513]]

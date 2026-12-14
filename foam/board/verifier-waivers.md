@@ -11,7 +11,7 @@ blocked_by: [worker-flow-parity, orch-foam-card-brief]
 The verifier stops failing on a conditional skip the repo already uses or on a missing
 browser, and the maintainer can waive the rest with a file.
 
-Plan: [[../../plans/PLAN-verifier-waivers-skip-design|PLAN]] · PRD: [[../../prd/PRD-worker-flow-round-2|PRD]]
+Plan: [[../plans/PLAN-verifier-waivers-skip-design|PLAN]] · PRD: [[../prd/PRD-worker-flow-round-2|PRD]]
 
 ## Evidence (2026-12-13)
 

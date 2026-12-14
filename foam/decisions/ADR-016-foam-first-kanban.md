@@ -217,4 +217,4 @@ rollout itself.
   — do not reopen
 - Card contract: [[../board/README|foam/board/README]]
 - [[../product/documentation-layout|Documentation layout]]
-- PRD: [[../../prd/PRD-403-foam-first-kanban|PRD-403]]
+- PRD: [[../prd/PRD-403-foam-first-kanban|PRD-403]]

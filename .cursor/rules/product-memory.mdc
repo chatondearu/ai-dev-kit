@@ -11,8 +11,7 @@ Before implementing features or making technical/product/design decisions:
 1. Follow the foam protocol: `cda-foam` § Protocol (read `AGENTS.md` +
    `foam/index.md`, search ADRs/PRDs/plans and GitHub issues/PRs, **confront**).
 2. If a PRD exists under `foam/prd/` for this work, follow it; if a plan exists
-   under `foam/plans/`, use it as the checklist (not yet migrated: root `prd/`,
-   `plans/`).
+   under `foam/plans/`, use it as the checklist.
 3. **Paths:** PRD → `foam/prd/` only; plans → `foam/plans/` only; ADRs →
    `foam/decisions/`; operator docs → `doc/`; see
    `foam/product/documentation-layout.md`. Do not create `docs/superpowers/` or

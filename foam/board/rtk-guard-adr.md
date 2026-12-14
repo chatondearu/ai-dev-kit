@@ -12,7 +12,7 @@ Workers may run commands through rtk with exactly the boundary they have without
 guard maps `rtk <cmd …>` to the argv it runs and judges that, and the rtk rewrite never
 happens behind the guard's back.
 
-PRD: [[../../prd/PRD-rtk|PRD rtk]] · Plan: [[../../plans/PLAN-rtk-guard-adr|PLAN]] ·
+PRD: [[../prd/PRD-rtk|PRD rtk]] · Plan: [[../plans/PLAN-rtk-guard-adr|PLAN]] ·
 ADR: [[../decisions/ADR-019-worker-permission-boundary|ADR-019]] § "Amendment
 2026-12-12 — rtk-wrapped commands"
 

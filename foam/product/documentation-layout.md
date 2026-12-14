@@ -26,9 +26,8 @@ English only for all paths below. Do **not** create parallel trees (e.g.
 
 Tooling reads `foam/prd` and `foam/plans` first, then the root `prd/` and
 `plans/`. Migrate a project with
-`skills/core/cda-foam/scripts/migrate-layout.sh <repo> [--dry-run]`. **This kit
-has not migrated yet** (follow-up): its existing PRDs and plans are still under
-the root directories.
+`skills/core/cda-foam/scripts/migrate-layout.sh <repo> [--dry-run]`. This kit
+has migrated (#619).
 
 ## Historical material
 

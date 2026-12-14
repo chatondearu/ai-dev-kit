@@ -103,6 +103,6 @@ and `send` only reaches sessions with `@cdamux_id` (403 otherwise).
 
 ## References
 
-- PRD: [`prd/PRD-39-cdamux.md`](../../prd/PRD-39-cdamux.md)
+- PRD: [`prd/PRD-39-cdamux.md`](../prd/PRD-39-cdamux.md)
 - Plan (v0, archived): [`foam/archive/plans/PLAN-39-cdamux-v0.md`](../../foam/archive/plans/PLAN-39-cdamux-v0.md)
 - [[ADR-003-cda-aitools|ADR-003]] cda.aitools companion

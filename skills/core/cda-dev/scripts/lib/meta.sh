@@ -169,7 +169,7 @@ _orch_merge_pr_locked() {
       return 1
     fi
     mkdir -p "$wt/.orch"
-    orch_run_verify "$wt" >"$wt/.orch/merge-verify.log" 2>&1 9>&- \
+    orch_run_verify "$wt" gate >"$wt/.orch/merge-verify.log" 2>&1 9>&- \
       || { _orch_merge_fail "$pr" "verify failed after rebase on origin/$def (see $wt/.orch/merge-verify.log)"; return 1; }
     git -C "$wt" push -q --force-with-lease="$branch:$old" origin "HEAD:$branch" 9>&- \
       || { _orch_merge_fail "$pr" "push of the rebased $branch failed"; return 1; }

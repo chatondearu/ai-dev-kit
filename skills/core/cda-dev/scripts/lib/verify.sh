@@ -43,10 +43,95 @@ _orch_extract_agents_verify() {
   return 1
 }
 
+# Map a verify role to a level. Anything other than pr or gate is slice, so a
+# worker (and a typo) never selects the merge gate.
+_orch_verify_role_level() {
+  case "$1" in
+    pr) printf 'pr\n' ;;
+    gate|merge) printf 'gate\n' ;;
+    *) printf 'slice\n' ;;
+  esac
+}
+
+# Command on a verify-slice / verify-pr / verify-gate line, if the line has one.
+_orch_verify_line_cmd() {
+  local file="$1" key="$2" match cmd
+  [ -f "$file" ] || return 1
+  match="$(grep -m 1 -Ei "^[[:space:]]*(-[[:space:]]*)?${key}[[:space:]]*:" "$file" || true)"
+  [ -n "$match" ] || return 1
+  cmd="$(printf '%s\n' "$match" | sed -E "s/^[[:space:]]*(-[[:space:]]*)?${key}[[:space:]]*:[[:space:]]*//I" | tr -d '`' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+  [ -n "$cmd" ] || return 1
+  printf '%s\n' "$cmd"
+}
+
+# `.cda/verify.toml`: slice / pr / gate (or verify-slice / …) = "command".
+# One command per line. No inline comments.
+_orch_verify_toml_cmd() {
+  local file="$1" level="$2" line key val
+  [ -f "$file" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      ''|[[:space:]]\#*|\#*) continue ;;
+    esac
+    case "$line" in
+      *=*) ;;
+      *) continue ;;
+    esac
+    key="${line%%=*}"
+    val="${line#*=}"
+    key="$(printf '%s' "$key" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]')"
+    val="$(printf '%s' "$val" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+    case "$key" in
+      slice|verify-slice) [ "$level" = slice ] || continue ;;
+      pr|verify-pr) [ "$level" = pr ] || continue ;;
+      gate|verify-gate) [ "$level" = gate ] || continue ;;
+      *) continue ;;
+    esac
+    case "$val" in
+      \"*\") val="${val#\"}"; val="${val%\"}" ;;
+      \'*\') val="${val#\'}"; val="${val%\'}" ;;
+    esac
+    [ -n "$val" ] || continue
+    printf '%s\n' "$val"
+    return 0
+  done <"$file"
+  return 1
+}
+
+# Explicit level: AGENTS.md line, else `.cda/verify.toml`. Not the legacy verify.
+_orch_verify_explicit() {
+  local dir="$1" level="$2" cmd key
+  case "$level" in
+    slice) key=verify-slice ;;
+    pr) key=verify-pr ;;
+    gate) key=verify-gate ;;
+    *) return 1 ;;
+  esac
+  if [ -f "$dir/AGENTS.md" ] && cmd="$(_orch_verify_line_cmd "$dir/AGENTS.md" "$key")"; then
+    printf '%s\n' "$cmd"
+    return 0
+  fi
+  if cmd="$(_orch_verify_toml_cmd "$dir/.cda/verify.toml" "$level")"; then
+    printf '%s\n' "$cmd"
+    return 0
+  fi
+  return 1
+}
+
+# 0 when level $2 (slice|pr|gate) is declared, not merely inherited from verify:.
+orch_verify_level_declared() {
+  _orch_verify_explicit "$1" "$2" >/dev/null
+}
+
 orch_resolve_verify() {
-  local dir="$1"
+  local dir="$1" role="${2:-worker}" level cmd
   if [ -n "${ORCH_VERIFY:-}" ]; then
     printf '%s\n' "$ORCH_VERIFY"
+    return 0
+  fi
+  level="$(_orch_verify_role_level "$role")"
+  if cmd="$(_orch_verify_explicit "$dir" "$level")"; then
+    printf '%s\n' "$cmd"
     return 0
   fi
   if [ -f "$dir/AGENTS.md" ]; then
@@ -135,10 +220,12 @@ _orch_verify_is_allowed() {
   esac
 }
 
+# $2 is the role: worker (default, verify-slice), pr, or gate.
+# The default is worker so a forgotten argument never runs the merge gate.
 orch_run_verify() {
-  local dir="$1"
+  local dir="$1" role="${2:-worker}"
   local cmd
-  cmd="$(orch_resolve_verify "$dir")" || return 1
+  cmd="$(orch_resolve_verify "$dir" "$role")" || return 1
   if [ "${ORCH_VERIFY_TRUST:-trusted}" = "untrusted" ]; then
     if ! _orch_verify_is_allowed "$cmd"; then
       printf 'orch_run_verify: refusing non-allowlisted verify (untrusted): %s\n' "$cmd" >&2
@@ -148,6 +235,19 @@ orch_run_verify() {
   fi
   # set -e: a multi-line Verify block must fail on its first failing command.
   (cd "$dir" && set -e && eval "$cmd")
+}
+
+# --dry-run: one line per role. A missing command is `(none)`.
+orch_print_verify() {
+  local dir="$1" role cmd
+  for role in worker pr gate; do
+    if cmd="$(orch_resolve_verify "$dir" "$role" 2>/dev/null)"; then
+      cmd="${cmd//$'\n'/; }"
+      printf 'verify[%s]: %s\n' "$role" "$cmd"
+    else
+      printf 'verify[%s]: (none)\n' "$role"
+    fi
+  done
 }
 
 # Map a ci-local step name to an infra class, or product when the step is a test.

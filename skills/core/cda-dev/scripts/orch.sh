@@ -849,7 +849,10 @@ orch_run_setup() {
 }
 
 orch_export_functions
-[ "$DRY" != 1 ] || orch_print_agents
+if [ "$DRY" = 1 ]; then
+  orch_print_agents
+  orch_print_verify "$REPO"
+fi
 
 # Remove worktrees of issues that ended `done`; blocked ones stay for inspection.
 orch_cleanup_done() {

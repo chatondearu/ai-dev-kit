@@ -568,7 +568,7 @@ orch_graph_worker() {
       orch_graph_upsert_node "$verify_node" verify verify running "running verify" "$node_prefix"
       orch_graph_add_edge "$agent_node" "$verify_node" step
 
-      if ! vcmd="$(orch_resolve_verify "$wt")"; then
+      if ! vcmd="$(orch_resolve_verify "$wt" worker)"; then
         orch_graph_upsert_node "$verify_node" verify verify failed "no verify command" "$node_prefix"
         orch_graph_upsert_node "$node_prefix" worker blocked blocked "$ORCH_NO_VERIFY_REASON" ""
         if type orch_progress_set >/dev/null 2>&1 && [ -n "${ORCH_WORKER_ID:-}" ]; then
@@ -583,8 +583,19 @@ orch_graph_worker() {
       fi
 
       mkdir -p "$wt/.orch"
-      orch_run_verify "$wt" 2>&1 | tee "$vlog" >&2
+      orch_run_verify "$wt" worker 2>&1 | tee "$vlog" >&2
       verify_rc="${PIPESTATUS[0]}"
+      # verify-pr once the slice is green, before this loop returns (the PR
+      # step is after that). Skip when undeclared so a lone verify: is not run twice.
+      if [ "$verify_rc" -eq 0 ] && [ -z "${ORCH_VERIFY:-}" ] \
+        && orch_verify_level_declared "$wt" pr; then
+        vcmd="$(orch_resolve_verify "$wt" pr)"
+        if type orch_progress_set >/dev/null 2>&1 && [ -n "${ORCH_WORKER_ID:-}" ]; then
+          orch_progress_set "$ORCH_WORKER_ID" verify "${vcmd%%$'\n'*}"
+        fi
+        orch_run_verify "$wt" pr 2>&1 | tee "$vlog" >&2
+        verify_rc="${PIPESTATUS[0]}"
+      fi
       if [ "$verify_rc" -eq 0 ]; then
         orch_graph_upsert_node "$verify_node" verify verify done "verify ok" "$node_prefix"
 

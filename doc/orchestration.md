@@ -154,7 +154,7 @@ assumed `main`) and cuts every worktree from `origin/<default>`, so a plan merge
 upstream is found even when the local checkout is stale. An agent that exits
 non-zero fails its iteration (no verify on an untouched tree). An ADR-016 merge
 holds `.orch/merge.lock` (sibling workers merge one at a time), fetches again,
-rebases + re-runs verify + pushes when the branch is behind, refuses
+rebases + re-runs verify-gate + pushes when the branch is behind, refuses
 `mergeable=UNKNOWN`, and merges with `gh pr merge --rebase` only; a repo that
 disallows rebase merges, or any failed step, ends the issue `error`. The lock is
 `flock(2)` (flock(1), else a perl helper on stock macOS), so a dead holder never
@@ -175,9 +175,21 @@ push, and open a PR with `Closes #N`, then re-looks up; still none → `blocked`
 At run end `orch-cleanup.sh` removes the worktrees of `done` issues; `blocked` ones stay.
 See [ADR-006](../foam/decisions/ADR-006-review-gate-fail-closed-verify.md).
 
-**Verify is fail-closed.** `orch` prefers the fenced block under the `Verify`
-heading of `AGENTS.md` over a `verify:` line. When no verify command can be
-found at all, the issue ends `blocked` with
+**Verify levels.** `orch_resolve_verify <dir> [role]` picks the command for
+`worker` (every iteration), `pr` (once that command is green, before the loop
+returns and a PR is opened), or `gate` (orchestrator merge only). The role
+reads `verify-slice:`, `verify-pr:` or `verify-gate:` in `AGENTS.md`, then the
+same key in `.cda/verify.toml` (`slice`, `pr`, `gate`, or the `verify-*`
+names). An `AGENTS.md` line wins over the toml file. A role with no level
+keeps the legacy command: the fenced block under a `Verify` heading, then a
+`verify:` line, then the repo heuristics
+([ADR-006](../foam/decisions/ADR-006-review-gate-fail-closed-verify.md)).
+One level never fills in for another, so a worker does not run `verify-gate`.
+`ORCH_VERIFY` overrides every role. `--dry-run` prints `verify[worker]:`,
+`verify[pr]:` and `verify[gate]:`.
+
+**Verify is fail-closed.** When the command for that role cannot be found,
+the issue ends `blocked` with
 `verify: no command (add 'orch: allow-no-verify' to the issue body to skip)`.
 Put the literal `orch: allow-no-verify` in the issue body to accept `true` for
 that issue (e.g. docs-only repos), or set `ORCH_VERIFY` to a command. The marker

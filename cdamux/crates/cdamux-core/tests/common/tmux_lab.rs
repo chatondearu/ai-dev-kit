@@ -87,7 +87,9 @@ impl Drop for TmuxLab {
 ///
 /// Also writes `$HOME/.profile` so a login pane keeps this process's `PATH`
 /// after `/etc/profile` (NixOS `set-environment` replaces `PATH` and the pane
-/// otherwise resolves the real `claude`).
+/// otherwise resolves the real `claude`). The same file unsets `PROMPT_COMMAND`:
+/// NixOS `/etc/bashrc` (sourced from `/etc/profile`) installs a direnv hook that
+/// loads the repo `.envrc` and blocks the pane on `mise trust` before any prompt.
 #[allow(dead_code)]
 pub fn hermetic(home: &Path) {
     std::env::set_var("SHELL", "/bin/sh");
@@ -95,10 +97,11 @@ pub fn hermetic(home: &Path) {
     let xdg = home.join("config");
     let _ = std::fs::create_dir_all(&xdg);
     std::env::set_var("XDG_CONFIG_HOME", &xdg);
+    let mut profile = String::from("unset PROMPT_COMMAND\n");
     if let Ok(path) = std::env::var("PATH") {
-        let line = format!("export PATH={}\n", sh_quote(&path));
-        std::fs::write(home.join(".profile"), line).unwrap();
+        profile.push_str(&format!("export PATH={}\n", sh_quote(&path)));
     }
+    std::fs::write(home.join(".profile"), profile).unwrap();
 }
 
 fn find_socket(tmpdir: &Path, name: &str) -> Option<PathBuf> {

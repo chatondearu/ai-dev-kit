@@ -1,6 +1,6 @@
 ---
 title: "fix(cda-dev): frontier treats cross-repo Blocked by refs as same-repo issues"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-14
 github_issue: 627
@@ -12,7 +12,7 @@ github_issue: 627
 
 ## Acceptance
 
-- [ ] Same-repo `#N`, cross-repo closed, cross-repo open, and unresolvable refs are covered by `skills/core/cda-dev/scripts/tests/test_frontier.sh`
+- [x] Same-repo `#N`, cross-repo closed, cross-repo open, and unresolvable refs are covered by `skills/core/cda-dev/scripts/tests/test_frontier.sh`
 
 ## Out of scope
 

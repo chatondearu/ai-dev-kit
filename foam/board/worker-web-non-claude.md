@@ -45,6 +45,7 @@ Update 2026-12-14 (ADR-019 amendment 2026-12-14): Grok (macOS) already mapped `-
 `GROK_WEB_FETCH` and `--allow`, or `--disable-web-search` without the flag. The hook
 still denies tools named `*web*` unless the agent record has `web: true`. Not a
 boundary. Other clients stay refused. Grok on Linux stays refused (no sandbox).
+Other Cursor/Grok gaps from 2026-12-13/14: [[cursor-grok-worker-parity]] item 5.
 
 ## Acceptance
 

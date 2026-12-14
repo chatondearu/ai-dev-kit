@@ -30,3 +30,9 @@ After PR #542 (Rust guard) and PR #546 (same `worker.rs` / `main.rs`).
 - [ ] Worker prompts: read fallback; the open-PR step names `--body-file`
 - [ ] One guard test per new allow and per kept refusal; ADR-019 amendment;
       `bash scripts/verify.sh` green
+
+## Still denied (2026-12-14)
+
+`foam-board.sh set-status <id> review` and `gh run view` / `gh run list --log`
+were denied on a later run. `review` is not a status (`in-review` is).
+Follow-up: [[orch-prfix-and-guard-gaps]] item 5. This card stays done.

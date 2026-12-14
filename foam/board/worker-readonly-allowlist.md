@@ -206,3 +206,9 @@ plus the "`-D` inside the worktree" check.
 - [ ] Refused, one test each: absolute dir outside the worktree, `..` escape, symlink
       pointing out, no `-D`
 - [ ] `git rev-parse --git-path <name>` runs, one test
+
+## Seen again (2026-12-14)
+
+`gh pr edit <n>` (a number) was denied and cost a round trip. Still this
+card's `gh pr edit <n> --body-file <file>` acceptance; do not widen it.
+Other denials from that run: [[orch-prfix-and-guard-gaps]] item 5.

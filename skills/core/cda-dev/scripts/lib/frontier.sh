@@ -6,10 +6,12 @@
 # declares as a blocker is already closed. Blockers are recorded on the child
 # body with a line:
 #
-#     Blocked by: #12, #15
+#     Blocked by: #12, owner/other-repo#15
 #
-# This is the same dependency language cda-explore uses, so a decision that
-# graduates into implementation keeps one blocking convention end to end.
+# `#N` is an issue in the repo under dispatch. `owner/repo#N` is that issue
+# in another repo. This is the same dependency language cda-explore uses, so
+# a decision that graduates into implementation keeps one blocking convention
+# end to end.
 
 # Numeric GitHub issue ids vs foam-only card slugs (ADR-016).
 orch_is_issue_number() {
@@ -33,26 +35,73 @@ orch_gh_repo_slug() {
   return 1
 }
 
-# Pure parser: echo the space-separated blocker issue numbers found on the
-# first `Blocked by:` line of an issue body. Case-insensitive; only `#N` tokens
-# count, so trailing prose ("ADR-004", "PR 3") is ignored. No network. Echoes
-# nothing when absent.
+# Pure parser: echo the space-separated blocker tokens on the first
+# `Blocked by:` line. Case-insensitive. Same-repo `#N` becomes `N`.
+# Cross-repo `owner/repo#N` is kept whole, so it is not also read as `#N`
+# in the dispatch repo. Trailing prose ("ADR-004", "PR 3") is ignored.
+# No network. Echoes nothing when absent.
 orch_parse_blockers() {
-  local body="$1" line nums
+  local body="$1" line
   line="$(printf '%s\n' "$body" \
     | grep -iE '^[[:space:]]*blocked[[:space:]]+by[[:space:]]*:' | head -n 1 || true)"
-  nums="$(printf '%s' "$line" | grep -oE '#[0-9]+' | tr -d '#' || true)"
-  printf '%s' "$nums" | awk '!seen[$0]++' | tr '\n' ' ' | sed 's/[[:space:]]*$//'
+  # Cross-repo alternative is first so `owner/repo#N` is one token, not `#N`.
+  printf '%s\n' "$line" \
+    | grep -oE '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+|#[0-9]+' \
+    | awk '
+      {
+        tok = $0
+        if (tok ~ /^#[0-9]+$/) sub(/^#/, "", tok)
+        if (!seen[tok]++) print tok
+      }
+    ' | tr '\n' ' ' | sed 's/[[:space:]]*$//' || true
 }
 
-# gh wrapper: echo OPEN or CLOSED for an issue. On any gh error, echo OPEN so a
-# declared-but-unverifiable blocker is held (safe) rather than silently cleared.
+# gh wrapper: echo CLOSED, OPEN, or MISSING. MISSING when gh cannot resolve
+# the issue. Callers hold that ref with an explicit not-found reason instead
+# of reporting it as open. `$ref` is `N` (same repo) or `owner/repo#N`.
+# shortcut: any gh failure is MISSING, including rate limit and network
+# errors; split those when a stable stderr marker exists.
 orch_issue_state() {
-  local repo="$1" num="$2" state
-  state="$(gh issue view "$num" --repo "$repo" --json state -q .state 2>/dev/null || true)"
+  local repo="$1" ref="$2" state target num
+  if [[ "$ref" == */*#* ]]; then
+    target="${ref%#*}"
+    num="${ref##*#}"
+  else
+    target="$repo"
+    num="$ref"
+  fi
+  state="$(gh issue view "$num" --repo "$target" --json state -q .state 2>/dev/null || true)"
   case "$state" in
-    CLOSED) printf 'CLOSED\n' ;;
-    *) printf 'OPEN\n' ;;
+    CLOSED|OPEN) printf '%s\n' "$state" ;;
+    *) printf 'MISSING\n' ;;
+  esac
+}
+
+# Human fragment for one HELD_REASON token (no "holding" prefix).
+#   15                      → blocked by open #15
+#   owner/repo#15           → blocked by open owner/repo#15
+#   missing:15              → blocker #15 not found
+#   missing:owner/repo#15   → blocker owner/repo#15 not found
+#   body-fetch-failed       → body fetch failed
+orch_held_phrase() {
+  local reason="$1" ref
+  case "$reason" in
+    body-fetch-failed)
+      printf 'body fetch failed'
+      ;;
+    missing:*)
+      ref="${reason#missing:}"
+      if [[ "$ref" != */* ]]; then
+        ref="#$ref"
+      fi
+      printf 'blocker %s not found' "$ref"
+      ;;
+    */*#*)
+      printf 'blocked by open %s' "$reason"
+      ;;
+    *)
+      printf 'blocked by open #%s' "$reason"
+      ;;
   esac
 }
 
@@ -60,7 +109,9 @@ orch_issue_state() {
 # Sets three global arrays for the caller:
 #   FRONTIER_IDS  — ids whose blockers are all closed (or that declare none)
 #   HELD_IDS      — ids with at least one open blocker
-#   HELD_REASON   — parallel to HELD_IDS: the first open blocker number
+#   HELD_REASON   — parallel to HELD_IDS: open blocker token (`15` or
+#                   `owner/repo#15`), `missing:<token>` when unresolved, or
+#                   `body-fetch-failed`
 # Fail-closed on a body-fetch error (can't verify blockers → hold), so a flaky
 # gh never silently clears dependencies. Empty body with successful fetch is OK.
 orch_frontier_partition() {
@@ -78,9 +129,11 @@ orch_frontier_partition() {
     blockers="$(orch_parse_blockers "$body")"
     open_blocker=""
     for b in $blockers; do
-      if [ "$(orch_issue_state "$repo" "$b")" != "CLOSED" ]; then
-        open_blocker="$b"; break
-      fi
+      case "$(orch_issue_state "$repo" "$b")" in
+        CLOSED) ;;
+        OPEN) open_blocker="$b"; break ;;
+        *) open_blocker="missing:$b"; break ;;
+      esac
     done
     if [ -n "$open_blocker" ]; then
       HELD_IDS+=("$id"); HELD_REASON+=("$open_blocker")

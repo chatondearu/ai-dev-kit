@@ -899,7 +899,7 @@ case "$MODE" in
         orch_frontier_partition "$GH_SLUG" "${_num_ids[@]}"
         if [ "${#HELD_IDS[@]}" -gt 0 ]; then
           for i in "${!HELD_IDS[@]}"; do
-            printf 'orch: holding #%s (blocked by open #%s)\n' "${HELD_IDS[$i]}" "${HELD_REASON[$i]}" >&2
+            printf 'orch: holding #%s (%s)\n' "${HELD_IDS[$i]}" "$(orch_held_phrase "${HELD_REASON[$i]}")" >&2
           done
           any_blocked=1
         fi

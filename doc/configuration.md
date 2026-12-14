@@ -269,9 +269,9 @@ apply patches (`git apply <file>`, one plain line from its worktree, never
 `--unsafe-paths`). Repo tooling runs as plain lines: cargo,
 make, just, `npm|pnpm run`, `node <file>`, worktree scripts (`bash|sh|source|.|./|scripts/`),
 optionally behind `mise exec --` / `nix develop [.#<attr>] -c`, syntax checks (`bash|sh -n
-<file>`, `shellcheck <files>`), plus the read-only kit scripts
-(`doc-hygiene.sh --check|--report`) of the kit
-checkout `install.sh` linked, and flake maintenance in the worktree (`nix flake update
+<file>`, `shellcheck <files>`), plus the kit scripts `install.sh` linked:
+read-only `doc-hygiene.sh --check|--report`, and `migrate-layout.sh <worktree>
+[--dry-run]` on that worker's own worktree only, and flake maintenance in the worktree (`nix flake update
 <input>`, `nix flake lock --update-input <input>`, `nix flake check`, `nix build .#<attr>
 [--no-link] [-L] [--dry-run]`, `nix eval .#<attr> [--raw|--json]`; no `nix run|shell|
 profile|copy`, `darwin-rebuild`, `nixos-rebuild`), `mise ls-remote <tool>`, `mise registry

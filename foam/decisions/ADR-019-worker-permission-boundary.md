@@ -1337,6 +1337,22 @@ cannot set `disable_web_search` or `features.web_fetch` (only mcp, plugins, perm
   "not run with a real grok" residual (amendment 2026-12-08 (c)) stands; the flag
   text was checked on 2.0.15.
 
+## Amendment 2026-12-14 — `migrate-layout.sh` on the worker's own worktree
+
+Issue #632: a guarded worker was denied
+`bash ~/.claude/skills/cda-foam/scripts/migrate-layout.sh <worktree> --dry-run`, so every
+ADR-025 migration had to be respawned unguarded. The script is now a kit form.
+
+- `bash` or `sh` of the kit's `skills/core/cda-foam/scripts/migrate-layout.sh`: the kit
+  path, the `install.sh` skill link (`~/…/cda-foam/scripts/migrate-layout.sh` or that
+  absolute path), or a relative path that canonicalizes to that file.
+- Arguments are exactly `<worktree>` or `<worktree> --dry-run`. `<worktree>` is `.`
+  only when the cwd is the worktree root, or any path that resolves to that root.
+- A `..` segment in the script path is refused before canonicalization. Another
+  directory, an extra flag, or `--dry-run` before the path is refused.
+- doc-hygiene and foam-board forms are unchanged. A different script the worker writes
+  stays a worktree script, not this form.
+
 ## Alternatives considered
 
 | Alternative | Why rejected |

@@ -29,8 +29,9 @@
 //! Repo tooling with a shell, node or a command runner in it (`bash|sh|./|scripts/<file>`,
 //! `node <file>`, `mise exec --` / `nix develop [.#<attr>] -c` + cargo, make, just,
 //! npm|pnpm run …) follows the same plain-line rule, files inside the worktree
-//! (`mise ls-remote|registry|install` only in their listed forms); read-only kit scripts run
-//! only in their listed forms, flake maintenance (`nix flake update|lock|check`,
+//! (`mise ls-remote|registry|install` only in their listed forms); read-only kit scripts, and
+//! `migrate-layout.sh` on the worker's own worktree, run only in their listed forms; flake
+//! maintenance (`nix flake update|lock|check`,
 //! `nix build|eval .#<attr>`) only in its listed forms from the worktree. Git with `$`,
 //! backticks, globs, xargs or eval, git alias / config-env / include, `gh` outside its
 //! allowlist ([`Guard::gh_reason`]: no merge, alias, extension, api write…),
@@ -159,15 +160,22 @@ fn git_run(cwd: &str, args: &[&str]) -> (i32, String) {
     }
 }
 
-/// Read-only kit scripts a worker may run by absolute path, with exactly these arguments
-/// (doc-hygiene may add the worktree path).
-const KIT_FORMS: [(&str, &str); 5] = [
+/// Kit scripts a worker may run, with exactly these arguments (doc-hygiene may add the
+/// worktree path). `<worktree>` is not a literal: it is the worker's own worktree
+/// ([`Guard::own_worktree_arg`]). `migrate-layout.sh` rewrites that worktree; the others
+/// are read-only. doc-hygiene and foam-board stay an exact `{kit}/{path}` string match.
+const KIT_FORMS: [(&str, &str); 7] = [
     ("skills/core/cda-doc-hygiene/scripts/doc-hygiene.sh", "--check"),
     ("skills/core/cda-doc-hygiene/scripts/doc-hygiene.sh", "--report"),
     ("skills/core/cda-kanban/scripts/foam-board.sh", "list-ready"),
     ("skills/core/cda-kanban/scripts/foam-board.sh", "list-ready --json"),
     ("skills/core/cda-kanban/scripts/foam-board.sh", "reconcile"),
+    ("skills/core/cda-foam/scripts/migrate-layout.sh", "<worktree>"),
+    ("skills/core/cda-foam/scripts/migrate-layout.sh", "<worktree> --dry-run"),
 ];
+
+const MIGRATE_SCRIPT: &str = "skills/core/cda-foam/scripts/migrate-layout.sh";
+const MIGRATE_FORM: &str = "bash <kit>/skills/core/cda-foam/scripts/migrate-layout.sh <worktree> [--dry-run]";
 
 const TOOL_FORM: &str = "run repo tooling as one plain line, no pipe/redirect/$/quotes: cargo …, \
 make|just …, npm|pnpm run …, node <file>, bash|sh|./|scripts/<script> …, optionally \
@@ -697,7 +705,7 @@ impl Guard {
         if has_meta(t) || !(bare || is_board_path(script)) {
             return Some(BOARD_FORM.into());
         }
-        if shell && self.kit_form(w) {
+        if shell && self.kit_form(w, cwd) {
             return None;
         }
         let listed = match args {
@@ -1070,15 +1078,59 @@ impl Guard {
         None
     }
 
-    fn kit_form(&self, args: &[&str]) -> bool {
-        let Some((script, rest)) = args.split_first() else { return false };
-        let rest = rest.join(" ");
-        !self.kit.is_empty()
-            && KIT_FORMS.iter().any(|(path, form)| {
-                *script == format!("{}/{path}", self.kit)
-                    && (rest == *form
-                        || (path.ends_with("doc-hygiene.sh") && rest == format!("{form} {}", self.worktree)))
-            })
+    fn kit_form(&self, args: &[&str], cwd: &str) -> bool {
+        let Some((&script, rest)) = args.split_first() else { return false };
+        if self.kit.is_empty() {
+            return false;
+        }
+        if script == "migrate-layout.sh" || script.ends_with("/migrate-layout.sh") {
+            return self.migrate_form(script, rest, cwd);
+        }
+        let joined = rest.join(" ");
+        KIT_FORMS.iter().any(|(path, form)| {
+            *script == format!("{}/{path}", self.kit)
+                && (joined == *form || (path.ends_with("doc-hygiene.sh") && joined == format!("{form} {}", self.worktree)))
+        })
+    }
+
+    /// The kit's migrate-layout.sh: exact path, `~/` skill link, or a relative path that
+    /// canonicalizes to that file. A `..` segment is refused before canonicalization.
+    fn is_kit_migrate(&self, script: &str, cwd: &str) -> bool {
+        if self.kit.is_empty() || script.split('/').any(|s| s == "..") {
+            return false;
+        }
+        if script != "migrate-layout.sh" && !script.ends_with("/migrate-layout.sh") {
+            return false;
+        }
+        let expanded = match script.strip_prefix("~/") {
+            Some(rest) => format!("{}/{rest}", std::env::var("HOME").unwrap_or_default()),
+            None => script.to_string(),
+        };
+        let full = if expanded.starts_with('/') { expanded } else { js::resolve(cwd, &expanded) };
+        let want = format!("{}/{MIGRATE_SCRIPT}", self.kit);
+        js::realpath(&full).is_some_and(|got| js::realpath(&want).as_deref() == Some(got.as_str()))
+    }
+
+    /// `.` only when cwd is the worktree root; an absolute path to that root from anywhere.
+    fn own_worktree_arg(&self, arg: &str, cwd: &str) -> bool {
+        if self.root.is_empty() || arg.is_empty() || arg.starts_with('-') || arg.split('/').any(|s| s == "..") {
+            return false;
+        }
+        js::realpath(&js::resolve(cwd, arg)).as_deref() == Some(self.root.as_str())
+    }
+
+    /// `<worktree>` or `<worktree> --dry-run`, and nothing else.
+    fn migrate_form(&self, script: &str, rest: &[&str], cwd: &str) -> bool {
+        if !self.is_kit_migrate(script, cwd) {
+            return false;
+        }
+        let wt = rest.first().copied().unwrap_or("");
+        let listed = KIT_FORMS.iter().any(|(path, form)| {
+            path.ends_with("migrate-layout.sh")
+                && ((*form == "<worktree>" && rest.len() == 1)
+                    || (*form == "<worktree> --dry-run" && rest.len() == 2 && rest[1] == "--dry-run"))
+        });
+        listed && self.own_worktree_arg(wt, cwd)
     }
 
     /// Why `p` is not a file inside the worktree (relative unless `abs`, symlinks resolved,
@@ -1176,7 +1228,10 @@ impl Guard {
                     Some(format!("{cmd} -n <file of the worktree>"))
                 }
             }
-            "bash" | "sh" if self.kit_form(args) => None,
+            "bash" | "sh" if self.is_kit_migrate(arg(0), cwd) => {
+                if self.kit_form(args, cwd) { None } else { Some(MIGRATE_FORM.into()) }
+            }
+            "bash" | "sh" if self.kit_form(args, cwd) => None,
             "bash" | "sh" | "source" | "." => file(0),
             _ => {
                 if let Some(subs) = npm_subs(cmd) {

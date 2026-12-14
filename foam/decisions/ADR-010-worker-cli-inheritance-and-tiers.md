@@ -98,11 +98,14 @@ command, so a rebase-and-push cost the same as a review.
 - No escalation for interactive spawns: the orchestrator picks the tier per spec
   (`small` mechanical, `medium` writer, `large` reviewer / research / live operation).
 
-### Grok Build argv0 (amendment 2026-12-08)
+### Grok Build argv0 (amendment 2026-12-08, background wait 2026-12-14)
 
 `grok` is an argv0 of the Cursor family (Grok Build 2.x). Resolution treats it like
-`agent` / `cursor-agent`: PATH fallback, parent `ps` / `CURSOR_INVOKED_AS`, exec
-(`-p --trust`), and the `cursor` tier rows. Product client stays `cursor`; kit
+`agent` / `cursor-agent`: PATH fallback, parent `ps` / `CURSOR_INVOKED_AS`, the
+`cursor` tier rows, and exec `-p --trust`. `grok` also gets
+`--background-wait-timeout` (`ORCH_GROK_BG_WAIT`, default 3600). Grok's own 600 s
+default exits the worker while a background verify is still running (#628).
+`agent` and `cursor-agent` do not get that flag. Product client stays `cursor`; kit
 `[agents.cursor] command` stays `cursor-agent`. Do not drop `agent` / `cursor-agent`.
 
 ### Escalation (#209)

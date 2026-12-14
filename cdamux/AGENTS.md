@@ -61,10 +61,11 @@ A worker once killed the operator's live tmux server. Rules:
   if it is not under your temp dir or contains `/default`.
 - Hermetic panes (#641): before the server starts, set `SHELL=/bin/sh`, and
   `HOME` plus `XDG_CONFIG_HOME` to the temp dir. Pin `default-shell` to
-  `/bin/sh`. A login shell with the operator's `HOME` rebuilds `PATH` and the
-  pane runs the real `claude`. `tests/common/tmux_lab.rs` (`TmuxLab`) does this
-  and runs `kill-server` on Drop, panics included. Socket names include the pid
-  so parallel runs and leftovers do not collide.
+  `/bin/sh`. A login shell sources `/etc/profile`, which can replace `PATH`
+  and run the real `claude`. `hermetic` writes `$HOME/.profile` to put the
+  test `PATH` back. `tests/common/tmux_lab.rs` (`TmuxLab`) does this and runs
+  `kill-server` on Drop, panics included. Socket names include the pid so
+  parallel runs and leftovers do not collide.
 - Never touch the default server, never `pkill -f tmux`, never `kill 0`.
 
 ## Implementation order (PLAN-39)

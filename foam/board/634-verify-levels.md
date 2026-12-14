@@ -1,6 +1,6 @@
 ---
 title: "feat(cda-dev): verify levels (slice / pr / gate) so workers never run the merge gate"
-status: in-review
+status: done
 priority: P1
 updated: 2026-12-14
 github_issue: 634

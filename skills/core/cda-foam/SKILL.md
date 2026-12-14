@@ -158,7 +158,8 @@ bash scripts/migrate-layout.sh <repo>
 
 It `git mv`s both directories under `foam/` (merging file by file, refusing a
 name clash), rewrites links and path mentions, prints a summary and never
-commits. Links elsewhere (`doc/`, CI) are listed for a manual check.
+commits. Markdown links (including `doc/` and `DESIGN.md`) are rewritten; non-markdown
+files (CI, code) are listed for a manual check.
 
 ### D — Import historical decisions (one-off)
 

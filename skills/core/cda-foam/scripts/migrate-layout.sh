@@ -5,8 +5,10 @@
 #   migrate-layout.sh <repo> [--dry-run]
 #
 # Refuses a dirty tree, and a file name already present in foam/prd or foam/plans.
-# Rewrites markdown links and wikilinks in foam/, AGENTS.md, README.md and .cursor/rules,
+# Rewrites markdown links and wikilinks in every tracked .md and .mdc file,
 # and the path mentions of AGENTS.md, .cursor/rules and the foam instruction files.
+# A fenced tree under foam/ is not prefixed twice. Table padding stays.
+# Non-markdown files are listed, never edited.
 # bash 3.2 compatible (macOS).
 set -euo pipefail
 
@@ -83,7 +85,7 @@ function found(p) {
   if ((p ".md") in SET) { NOEXT = 1; return p ".md" }
   return ""
 }
-function fix(target, wiki,   path, suffix, trail, p, q, r, loose) {
+function fix(target, wiki,   path, suffix, trail, p, q, r, loose, p2) {
   path = target; suffix = ""
   # String regexes: a /re/ constant in a ternary is a 0/1 match against $0.
   if (match(path, wiki ? "\\\\?[|#]" : "[#? \t]")) {
@@ -104,7 +106,22 @@ function fix(target, wiki,   path, suffix, trail, p, q, r, loose) {
     p = found(norm(path))
     if (p == "") p = found(norm("foam/" path))
   }
-  if (p == "") return target
+  # A relative foam/prd/plans path that names no file yet (a template placeholder).
+  # Retarget it the same way once the source file itself moves. An absolute path,
+  # or one that normalizes outside the repo, stays for a human.
+  if (p == "") {
+    if (substr(path, 1, 1) != "/") {
+      p2 = norm(dirof(ENVIRON["OLD"]) "/" path)
+      if (p2 != "\001" && p2 != "" && p2 ~ /^(foam|prd|plans)(\/|$)/) {
+        q = moved(p2)
+        if (!(q == p2 && ENVIRON["OLD"] == ENVIRON["NEW"])) {
+          r = rel(dirof(ENVIRON["NEW"]), q)
+          if (r != path && "./" r != path) return r trail suffix
+        }
+      }
+    }
+    return target
+  }
   q = moved(p)
   if (q == p && (loose || ENVIRON["OLD"] == ENVIRON["NEW"])) return target
   r = rel(dirof(ENVIRON["NEW"]), q)
@@ -113,8 +130,9 @@ function fix(target, wiki,   path, suffix, trail, p, q, r, loose) {
   return r trail suffix
 }
 # Path mentions in instruction text (never inside a link, which fix() owns).
+# skip_tree: an indented child of a fenced `foam/` root. Prefixing it doubles foam/.
 function prose(s,   out, pre, hit, rest, prev) {
-  if (ENVIRON["PROSE"] != 1) return s
+  if (ENVIRON["PROSE"] != 1 || skip_tree) return s
   out = ""
   while (match(s, /(prd|plans)\//)) {
     pre = substr(s, 1, RSTART - 1); hit = substr(s, RSTART, RLENGTH); rest = substr(s, RSTART + RLENGTH)
@@ -126,9 +144,58 @@ function prose(s,   out, pre, hit, rest, prev) {
   }
   return out s
 }
-BEGIN { while ((getline line < ENVIRON["SETFILE"]) > 0) SET[line] = 1 }
+function trail_spaces(s,   n) {
+  n = 0
+  while (n < length(s) && substr(s, length(s) - n, 1) == " ") n++
+  return n
+}
+function spaces(n,   s, i) {
+  s = ""
+  for (i = 0; i < n; i++) s = s " "
+  return s
+}
+# Unescaped pipe indexes (1-based). Clear the array first: nawk keeps old slots.
+function pipes(s, a,   i, n, c) {
+  delete a
+  n = 0
+  for (i = 1; i <= length(s); i++) {
+    c = substr(s, i, 1)
+    if (c == "\\") { i++; continue }
+    if (c == "|") a[++n] = i
+  }
+  return n
+}
+# A cell whose trailing-space run is at least 2 is column padding. Put that width back
+# after a shorter or longer link. One syntactic space is left alone.
+function pad_table(orig, now,   n, m, a, b, i, oc, nc, body, pad, out) {
+  if (substr(orig, 1, 1) != "|" || substr(now, 1, 1) != "|") return now
+  n = pipes(orig, a)
+  m = pipes(now, b)
+  if (n != m || n < 2) return now
+  out = ""
+  for (i = 1; i < n; i++) {
+    oc = substr(orig, a[i] + 1, a[i + 1] - a[i] - 1)
+    nc = substr(now, b[i] + 1, b[i + 1] - b[i] - 1)
+    if (trail_spaces(oc) >= 2) {
+      body = substr(nc, 1, length(nc) - trail_spaces(nc))
+      pad = length(oc) - length(body)
+      if (pad < 1) pad = 1
+      out = out substr(now, b[i], 1) body spaces(pad)
+    } else out = out substr(now, b[i], 1) nc
+  }
+  return out substr(now, b[n])
+}
+BEGIN { while ((getline line < ENVIRON["SETFILE"]) > 0) SET[line] = 1; fence = 0; foam_at = -1 }
 {
-  s = $0; out = ""
+  s = $0; out = ""; skip_tree = 0
+  if ($0 ~ /^```/) {
+    fence = !fence
+    foam_at = -1
+  } else if (fence && $0 ~ /^ *foam\/([ \t#]|$)/) {
+    foam_at = match($0, /[^ ]/) ? RSTART - 1 : 0
+  } else if (fence && foam_at >= 0 && match($0, /^ */)) {
+    if (RLENGTH > foam_at && substr($0, RLENGTH + 1) ~ /^(prd|plans)\//) skip_tree = 1
+  }
   if (match(s, /^[ \t]*\[[^][]+\]:[ \t]+[^ \t]+/)) {
     head = substr(s, 1, RLENGTH); s = substr(s, RLENGTH + 1)
     match(head, /[^ \t]+$/)
@@ -141,6 +208,7 @@ BEGIN { while ((getline line < ENVIRON["SETFILE"]) > 0) SET[line] = 1 }
     else out = out "](" fix(substr(link, 3, length(link) - 3), 0) ")"
   }
   out = out prose(s)
+  if (substr($0, 1, 1) == "|" && out != $0) out = pad_table($0, out)
   if (out != $0) changed = 1
   print out
 }
@@ -150,7 +218,7 @@ AWK
 : >"$T/rewrites"
 while IFS= read -r f; do
   case "$f" in
-    foam/*.md | prd/*.md | plans/*.md | AGENTS.md | README.md | .cursor/rules/*) ;;
+    *.md | *.mdc) ;;
     *) continue ;;
   esac
   [ -f "$f" ] && [ ! -L "$f" ] || continue
@@ -192,9 +260,10 @@ fi
 printf '\n%s file(s) to foam/, %s file(s) with rewritten links or paths\n' \
   "$(grep -c . "$T/moves")" "$(grep -c . "$T/rewrites" || true)"
 
-# Out of the rewrite scope (doc/, CI, …): name them, never edit them.
+# Non-markdown leftovers (CI, code): markdown is rewritten above, never listed here.
 _left="$(git grep -lE '(\.\./|\]\(|\[\[)(prd|plans)/' -- . ':(exclude)foam' ':(exclude)prd' \
-  ':(exclude)plans' ':(exclude)AGENTS.md' ':(exclude)README.md' ':(exclude).cursor/rules' 2>/dev/null || true)"
+  ':(exclude)plans' ':(exclude)AGENTS.md' ':(exclude)README.md' ':(exclude).cursor/rules' 2>/dev/null \
+  | grep -vE '\.(md|mdc)$' || true)"
 [ -z "$_left" ] || printf 'check by hand (links to the old paths, not rewritten):\n%s\n' "$_left"
 
 if [ "$DRY" = 1 ]; then

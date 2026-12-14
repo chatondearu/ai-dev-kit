@@ -15,19 +15,40 @@ has() { grep -qF -- "$2" "$1" || fail "$1 lacks: $2"; }
 
 R="$T/repo"
 mkdir -p "$R/prd" "$R/plans/graph" "$R/foam/decisions" "$R/foam/archive/plans" "$R/foam/prd" \
-  "$R/.cursor/rules" "$R/doc"
+  "$R/.cursor/rules" "$R/doc" "$R/ci"
 git -C "$R" init -q
 printf '# PRD-1\n[adr](../foam/decisions/ADR-1.md#why) [[../foam/decisions/ADR-1|A]] [p](../plans/PLAN-1-x.md)\n[doc](../doc/a.md) [web](https://x.test/prd/y)\n' >"$R/prd/PRD-1-x.md"
 printf '# PLAN-1\n[[../prd/PRD-1-x|PRD-1]] [adr](../foam/decisions/ADR-1.md)\n[ref]: ../doc/a.md\n' >"$R/plans/PLAN-1-x.md"
 printf '{}\n' >"$R/plans/graph/g.json"
 printf '# ADR-1\n[prd](../../prd/PRD-1-x.md) [[../../plans/PLAN-1-x]]\n' >"$R/foam/decisions/ADR-1.md"
-printf '| [[../prd/PRD-1-x\\|P]] | [[plans/PLAN-1-x]] | [[PRD-1-x]] |\n' >"$R/foam/index.md"
+# Five trailing spaces: a shorter link must keep the same pipe columns.
+IDX_PAD='| [[../prd/PRD-1-x\|P]]     | [[../plans/PLAN-1-x\|Q]]     | pad |'
+printf '| [[../prd/PRD-1-x\\|P]] | [[plans/PLAN-1-x]] | [[PRD-1-x]] |\n%s\n' "$IDX_PAD" >"$R/foam/index.md"
 printf '# old\n[[../../../prd/PRD-1-x]]\n' >"$R/foam/archive/plans/PLAN-0-y.md"
 printf '# already new\n' >"$R/foam/prd/PRD-2-z.md"
-printf 'PRDs: `prd/PRD-<n>-*.md`, plans: `plans/`. prd/plans/doc, foam/archive/plans/.\n[plans/](plans/) [one](./prd/PRD-1-x.md)' >"$R/AGENTS.md"
+AG_PRD='| `prd/`            | docs |'
+AG_PLANS='| `plans/`          | docs |'
+# Two trailing spaces, and `foam/` is longer than that: keep one space, do not glue the pipe.
+AG_SHORT='| `prd/`  | x |'
+printf 'PRDs: `prd/PRD-<n>-*.md`, plans: `plans/`. prd/plans/doc, foam/archive/plans/.\n[plans/](plans/) [one](./prd/PRD-1-x.md)\n%s\n%s\n%s\n' \
+  "$AG_PRD" "$AG_PLANS" "$AG_SHORT" >"$R/AGENTS.md"
 printf '[p](prd/PRD-1-x.md "t") text prd/ stays\n' >"$R/README.md"
 printf 'Use `prd/` and [[../../prd/PRD-1-x]].\n' >"$R/.cursor/rules/m.mdc"
 printf 'doc\n[p](../prd/PRD-1-x.md)\n' >"$R/doc/a.md"
+cat >"$R/foam/README.md" <<'EOF'
+```
+foam/           # graph
+  decisions/
+  prd/          # docs
+  plans/        # plans
+```
+See `prd/template.md` for the shape.
+EOF
+printf -- '- ADRs: [[../foam/decisions/ADR-XXX-...|ADR-XXX]]\n- Product: [[../foam/product/...|...]]\n' >"$R/prd/template.md"
+printf '| [[../foam/decisions/ADR-001-...|ADR-001]] | notes |\n' >"$R/plans/template.md"
+printf '[[../foam/decisions/ADR-XXX-...|ADR]]\n' >"$R/prd/DESIGN.md"
+printf '[p](prd/PRD-1-x.md)\n[no](../foam/decisions/NOPE.md)\n' >"$R/DESIGN.md"
+printf '[p](../prd/PRD-1-x.md)\n' >"$R/ci/pipeline.yml"
 git -C "$R" add -A
 git -C "$R" commit -qm init
 HEAD0="$(git -C "$R" rev-parse HEAD)"
@@ -55,7 +76,8 @@ git -C "$R" reset -q --hard "$HEAD0"
 
 # Real run.
 out="$(bash "$SCRIPT" "$R")" || fail "run exit $?"
-case "$out" in *'check by hand'*'doc/a.md'*) ;; *) fail "doc/ link not reported: $out" ;; esac
+case "$out" in *'check by hand'*'doc/a.md'*) fail "doc/a.md was left for a hand check" ;; esac
+case "$out" in *'check by hand'*'ci/pipeline.yml'*) ;; *) fail "yml link not reported: $out" ;; esac
 [ ! -e "$R/prd" ] && [ ! -e "$R/plans" ] || fail 'old dirs remain'
 [ -f "$R/foam/prd/PRD-2-z.md" ] && [ -f "$R/foam/plans/graph/g.json" ] || fail 'merge lost a file'
 [ "$(git -C "$R" rev-parse HEAD)" = "$HEAD0" ] || fail 'the script committed'
@@ -71,6 +93,46 @@ has "$R/AGENTS.md" 'PRDs: `foam/prd/PRD-<n>-*.md`, plans: `foam/plans/`. prd/pla
 has "$R/AGENTS.md" '[foam/plans/](foam/plans/) [one](foam/prd/PRD-1-x.md)'
 has "$R/README.md" '[p](foam/prd/PRD-1-x.md "t") text prd/ stays'
 has "$R/.cursor/rules/m.mdc" 'Use `foam/prd/` and [[../../foam/prd/PRD-1-x]].'
+has "$R/foam/README.md" '  prd/          # docs'
+has "$R/foam/README.md" '  plans/        # plans'
+has "$R/foam/README.md" 'See `foam/prd/template.md`'
+if grep -qF '  foam/prd/' "$R/foam/README.md" || grep -qF '  foam/plans/' "$R/foam/README.md"; then
+  fail 'foam/ tree entries were prefixed twice'
+fi
+has "$R/foam/prd/template.md" '[[../decisions/ADR-XXX-...|ADR-XXX]]'
+has "$R/foam/prd/template.md" '[[../product/...|...]]'
+if grep -qF '../foam/' "$R/foam/prd/template.md"; then fail 'prd template still has ../foam/'; fi
+has "$R/foam/plans/template.md" '[[../decisions/ADR-001-...|ADR-001]]'
+if grep -qF '../foam/' "$R/foam/plans/template.md"; then fail 'plan template still has ../foam/'; fi
+has "$R/foam/prd/DESIGN.md" '[[../decisions/ADR-XXX-...|ADR]]'
+if grep -qF '../foam/' "$R/foam/prd/DESIGN.md"; then fail 'DESIGN under prd still has ../foam/'; fi
+has "$R/DESIGN.md" '[p](foam/prd/PRD-1-x.md)'
+has "$R/DESIGN.md" '[no](../foam/decisions/NOPE.md)'
+has "$R/doc/a.md" '[p](../foam/prd/PRD-1-x.md)'
+# Unescaped pipe columns. A single syntactic space is not padding.
+# ENVIRON, not -v: awk -v treats \| as an escaped pipe.
+row_pipes() {
+  S="$1" awk 'BEGIN {
+    s = ENVIRON["S"]
+    for (i = 1; i <= length(s); i++) {
+      c = substr(s, i, 1)
+      if (c == "\\") { i++; continue }
+      if (c == "|") printf "%d ", i
+    }
+    printf "\n"
+  }'
+}
+same_pipes() {
+  got="$(grep -F "$2" "$1" || true)"
+  got="$(printf '%s\n' "$got" | awk '/^\|/ { print }')"
+  [ -n "$got" ] || { fail "$1 lacks row: $2"; return; }
+  [ "$(row_pipes "$3")" = "$(row_pipes "$got")" ] || fail "$1 pipes moved: [$got]"
+}
+same_pipes "$R/foam/index.md" '[[plans/PLAN-1-x\|Q]]' "$IDX_PAD"
+prd_row="$(grep -F '`foam/prd/`' "$R/AGENTS.md" | grep -F 'docs' || true)"
+[ "$(row_pipes "$AG_PRD")" = "$(row_pipes "$prd_row")" ] || fail "prd pipes moved: [$prd_row]"
+same_pipes "$R/AGENTS.md" '`foam/plans/`' "$AG_PLANS"
+has "$R/AGENTS.md" '| `foam/prd/` | x |'
 
 # Second run: nothing left.
 git -C "$R" commit -qm migrated

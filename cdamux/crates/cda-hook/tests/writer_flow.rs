@@ -11,6 +11,7 @@ use tempfile::{tempdir, TempDir};
 
 const BIN: &str = env!("CARGO_BIN_EXE_cda-hook");
 const BOARD: &str = "skills/core/cda-kanban/scripts/foam-board.sh";
+const MIGRATE: &str = "skills/core/cda-foam/scripts/migrate-layout.sh";
 
 fn git(dir: &Path, args: &[&str]) {
     let ok = Command::new("git")
@@ -72,9 +73,11 @@ impl Env {
         symlink("/etc", r.join("etc-link")).unwrap();
 
         write(e.kit.path(), BOARD);
+        write(e.kit.path(), MIGRATE);
         let skills = e.home.path().join(".claude/skills");
         fs::create_dir_all(&skills).unwrap();
         symlink(e.kit.path().join("skills/core/cda-kanban"), skills.join("cda-kanban")).unwrap();
+        symlink(e.kit.path().join("skills/core/cda-foam"), skills.join("cda-foam")).unwrap();
 
         for f in ["reports/body.md", "keys/grok", "settings/w.json", "codex/w/auth.json", "sandbox/w/home/k", "rtk/history.db"] {
             write(e.cdamux.path(), f);
@@ -194,6 +197,53 @@ fn foam_board_from_an_installed_kit() {
     let outside = s(e.scratch.path());
     let cmd = format!("{{kit}}/{BOARD} claim my-card");
     assert_eq!(e.run(&[], &outside, &cmd).0, 2, "only from the own repo");
+}
+
+#[test]
+fn migrate_layout_on_the_own_worktree() {
+    let e = Env::new();
+    let spellings = [
+        "bash {kit}/skills/core/cda-foam/scripts/migrate-layout.sh",
+        "bash ~/.claude/skills/cda-foam/scripts/migrate-layout.sh",
+        "bash {home}/.claude/skills/cda-foam/scripts/migrate-layout.sh",
+    ];
+    for base in spellings {
+        e.check(
+            0,
+            &[],
+            &[
+                &format!("{base} {{repo}}"),
+                &format!("{base} {{repo}} --dry-run"),
+                &format!("{base} ."),
+                &format!("{base} . --dry-run"),
+            ],
+        );
+        e.check(
+            2,
+            &[],
+            &[
+                &format!("{base} {{tmp}}"),
+                &format!("{base} {{tmp}} --dry-run"),
+                &format!("{base} --dry-run"),
+                &format!("{base} --dry-run ."),
+                &format!("{base} {{repo}} --force"),
+                &format!("{base} {{repo}} --dry-run extra"),
+                base,
+            ],
+        );
+    }
+    e.check(2, &[], &["bash {kit}/skills/core/cda-foam/scripts/../scripts/migrate-layout.sh {repo}"]);
+    let outside = s(e.scratch.path());
+    assert_eq!(
+        e.run(&[], &outside, "bash {kit}/skills/core/cda-foam/scripts/migrate-layout.sh . --dry-run").0,
+        2,
+        "dot is the worktree only from its root"
+    );
+    assert_eq!(e.run(&[], &outside, "bash {kit}/skills/core/cda-foam/scripts/migrate-layout.sh {repo} --dry-run").0, 0);
+    let kit = s(e.kit.path());
+    assert_eq!(e.run(&[], &kit, "bash skills/core/cda-foam/scripts/migrate-layout.sh {repo} --dry-run").0, 0);
+    assert_eq!(e.run(&[], &kit, "bash skills/core/cda-foam/scripts/migrate-layout.sh {tmp} --dry-run").0, 2);
+    assert_eq!(e.run(&[], &kit, "bash skills/core/cda-foam/scripts/migrate-layout.sh . --dry-run").0, 2);
 }
 
 #[test]

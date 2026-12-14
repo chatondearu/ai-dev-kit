@@ -63,7 +63,9 @@ A worker once killed the operator's live tmux server. Rules:
   `HOME` plus `XDG_CONFIG_HOME` to the temp dir. Pin `default-shell` to
   `/bin/sh`. A login shell sources `/etc/profile`, which can replace `PATH`
   and run the real `claude`. `hermetic` writes `$HOME/.profile` to put the
-  test `PATH` back. `tests/common/tmux_lab.rs` (`TmuxLab`) does this and runs
+  test `PATH` back and to `unset PROMPT_COMMAND`, so a NixOS direnv hook cannot
+  load the repo `.envrc` and block on `mise trust`. `tests/common/tmux_lab.rs`
+  (`TmuxLab`) does this and runs
   `kill-server` on Drop, panics included. Socket names include the pid so
   parallel runs and leftovers do not collide.
 - Never touch the default server, never `pkill -f tmux`, never `kill 0`.

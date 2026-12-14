@@ -124,13 +124,24 @@ orch_verify_level_declared() {
 }
 
 orch_resolve_verify() {
-  local dir="$1" role="${2:-worker}" level cmd
+  local dir="$1" role="${2:-worker}" level cmd legacy
   if [ -n "${ORCH_VERIFY:-}" ]; then
     printf '%s\n' "$ORCH_VERIFY"
     return 0
   fi
   level="$(_orch_verify_role_level "$role")"
   if cmd="$(_orch_verify_explicit "$dir" "$level")"; then
+    # pr-fix: a free-form level must not hide an allowlisted legacy command.
+    if [ "${ORCH_VERIFY_TRUST:-trusted}" = "untrusted" ] && ! _orch_verify_is_allowed "$cmd"; then
+      legacy=""
+      if [ -f "$dir/AGENTS.md" ]; then
+        legacy="$(_orch_extract_agents_verify "$dir/AGENTS.md" 2>/dev/null || true)"
+      fi
+      if [ -n "$legacy" ] && [ "$legacy" != "$cmd" ] && _orch_verify_is_allowed "$legacy"; then
+        printf '%s\n' "$legacy"
+        return 0
+      fi
+    fi
     printf '%s\n' "$cmd"
     return 0
   fi
@@ -215,7 +226,7 @@ _orch_verify_is_allowed() {
     true|npm\ test|pnpm\ test|make\ test|cargo\ test) return 0 ;;
     "nix develop -c npm test"|"nix develop -c pnpm test"|"nix develop -c make test"|"nix develop -c cargo test") return 0 ;;
     # Repo-standard suite (AGENTS.md): fixed path, not free-form eval.
-    "nix develop -c bash scripts/verify.sh"|"bash scripts/verify.sh") return 0 ;;
+    "nix develop -c bash scripts/verify.sh"|"bash scripts/verify.sh"|"bash scripts/check.sh") return 0 ;;
     *) return 1 ;;
   esac
 }

@@ -100,6 +100,14 @@ write_full_agents() {
     ' "$dest" > "$tmp_notes" || true
   fi
 
+  # New repos take the template notes (verify levels live here, outside the
+  # managed block, so a later setup-agents run does not rewrite a project's fence).
+  if [ ! -s "$tmp_notes" ]; then
+    awk '
+      /^## Project-specific notes/ { found=1 }
+      found { print }
+    ' "$TEMPLATES/AGENTS.base.md" > "$tmp_notes" || true
+  fi
   if [ ! -s "$tmp_notes" ]; then
     cat > "$tmp_notes" <<'EOF'
 ## Project-specific notes

@@ -77,8 +77,12 @@ lazy worker is caught by nobody before the operator opens the PR.
   `.cda/verify.toml`). A declared level beats the fenced Verify block for that
   role only. A missing level still follows decision 3 and does not borrow
   another level, so a worker never runs `verify-gate`. `ORCH_VERIFY` still
-  overrides. The worker loop runs `verify-pr` after a green slice when that
-  level is declared. The merge re-verify passes role `gate`.
+  overrides.   The worker loop runs `verify-pr` after a green slice when that
+  level is declared. After review approves, ready-pickup runs `verify-gate`
+  once when it is declared (an up-to-date branch and a skipped ADR-016 merge
+  included); the worker log does not contain it. The merge re-verify passes
+  role `gate` again after a behind-rebase. Under `ORCH_VERIFY_TRUST=untrusted`,
+  a level the allowlist rejects falls through to an allowlisted legacy command.
 - **2026-11-03** ([#130](https://github.com/chatondearu/ai-dev-kit/issues/130)):
   `.orch/verifier-ok` / `.orch/verifier-fail` are cleared before every verifier
   pass, so a marker left by an earlier pass (review fix, reused worktree) never

@@ -9,8 +9,8 @@ TPL="$TROOT/../../prompts/worker.md"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 REPO="$TMP/repo"
-mkdir -p "$REPO/prd" "$REPO/foam/decisions"
-: >"$REPO/prd/PRD-90-epic.md"
+mkdir -p "$REPO/foam/prd" "$REPO/foam/decisions"
+: >"$REPO/foam/prd/PRD-90-epic.md"
 : >"$REPO/foam/decisions/ADR-001-first.md"
 : >"$REPO/foam/decisions/ADR-002-second.md"
 : >"$REPO/foam/decisions/ADR-template.md"
@@ -25,7 +25,7 @@ render() { # issue body
 
 # Issue that owns a PRD
 out="$(render 90 "")"
-assert_contains "$out" 'prd/PRD-90-epic.md' "own PRD"
+assert_contains "$out" 'foam/prd/PRD-90-epic.md' "own PRD"
 assert_contains "$out" 'ADR-001-first, ADR-002-second' "ADR list"
 [[ "$out" != *ADR-template* ]] && PASSES=$((PASSES + 1)) || { FAILS=$((FAILS + 1)); echo "FAIL template listed" >&2; }
 [[ "$out" != *N/A* ]] && PASSES=$((PASSES + 1)) || { FAILS=$((FAILS + 1)); echo "FAIL N/A left in prompt" >&2; }
@@ -35,27 +35,29 @@ assert_contains "$out" 'Branch: `feat/90-issue-90`' "worker prompt names the bra
 
 # Child issue: PRD and epic come from `## Parent`
 out="$(render 97 $'## Parent\n\n#90\n\n## Plan')"
-assert_contains "$out" 'prd/PRD-90-epic.md' "parent PRD"
+assert_contains "$out" 'foam/prd/PRD-90-epic.md' "parent PRD"
 assert_contains "$out" 'parent `#90`' "epic number"
 
-# ADR-025: foam/prd wins over the legacy root prd/
-mkdir -p "$REPO/foam/prd"
-: >"$REPO/foam/prd/PRD-90-epic.md"
-orch_resolve_context "$REPO" 90 ""
-assert_eq "$ORCH_PRD_PATH" "foam/prd/PRD-90-epic.md" "foam/prd first"
+# ADR-025: a root prd/ is ignored
 rm -rf "$REPO/foam/prd"
+mkdir -p "$REPO/prd"
+: >"$REPO/prd/PRD-90-epic.md"
+orch_resolve_context "$REPO" 90 ""
+assert_eq "$ORCH_PRD_PATH" "none" "root prd ignored"
 
-# Plan lookup: both layouts, and both layouts of a root before the next root
+# Plan lookup: foam/plans only. A root plans/ is ignored. Worktree foam/ before the checkout.
 WT="$TMP/wt"
 mkdir -p "$WT" "$REPO/plans"
 : >"$REPO/plans/PLAN-90-x.md"
-assert_eq "$(orch_layout_find plans 'PLAN-90-*.md' "$WT" "$REPO")" "$REPO/plans/PLAN-90-x.md" "legacy plan"
+assert_eq "$(orch_layout_find plans 'PLAN-90-*.md' "$WT" "$REPO")" "" "root plan ignored"
 mkdir -p "$REPO/foam/plans"
 : >"$REPO/foam/plans/PLAN-90-x.md"
-assert_eq "$(orch_layout_find plans 'PLAN-90-*.md' "$WT" "$REPO")" "$REPO/foam/plans/PLAN-90-x.md" "foam plan first"
-mkdir -p "$WT/plans"
+assert_eq "$(orch_layout_find plans 'PLAN-90-*.md' "$WT" "$REPO")" "$REPO/foam/plans/PLAN-90-x.md" "foam plan"
+mkdir -p "$WT/plans" "$WT/foam/plans"
 : >"$WT/plans/PLAN-90-x.md"
-assert_eq "$(orch_layout_find plans 'PLAN-90-*.md' "$WT" "$REPO")" "$WT/plans/PLAN-90-x.md" "worktree before checkout"
+assert_eq "$(orch_layout_find plans 'PLAN-90-*.md' "$WT" "$REPO")" "$REPO/foam/plans/PLAN-90-x.md" "worktree root plan ignored"
+: >"$WT/foam/plans/PLAN-90-x.md"
+assert_eq "$(orch_layout_find plans 'PLAN-90-*.md' "$WT" "$REPO")" "$WT/foam/plans/PLAN-90-x.md" "worktree foam plan first"
 
 # No PRD anywhere → `none`, not N/A
 out="$(render 55 "")"

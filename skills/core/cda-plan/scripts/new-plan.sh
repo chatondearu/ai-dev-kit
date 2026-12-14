@@ -30,16 +30,13 @@ usage() {
 prefill_plan() {
   local dest="$1" title="$2" url="$3" num="$4" slug="$5" st="$6" prd_base="$7"
   local adr_table="" adr
-  local kw up="../" top="../../" prd_link
-  # Links are relative to the plan: `up` reaches foam/, `top` the repo root.
+  local kw up="../" prd_link
+  # Links are relative to foam/plans/: `up` reaches foam/.
   case "$dest" in
     "$ROOT"/foam/plans/*) ;;
-    *) up="../foam/"; top="../" ;;
+    *) die "plan path must be under foam/plans/: $dest" ;;
   esac
-  case "$PRD" in
-    "$ROOT"/foam/prd/*) prd_link="${up}prd/$prd_base" ;;
-    *) prd_link="${top}prd/$prd_base" ;;
-  esac
+  prd_link="${up}prd/$prd_base"
   # First 3 title words of 4+ chars, as an alternation ("foo|bar|baz").
   kw="$(printf '%s' "$title" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n' ' ' \
     | awk '{ for (i=1; i<=NF && n<3; i++) if (length($i) >= 4) { printf "%s%s", (n++ ? "|" : ""), $i } }')"
@@ -113,8 +110,6 @@ main() {
 
   [ -z "$SLUG" ] && SLUG="$(slugify "$TITLE")"
   DEST="$ROOT/foam/plans/PLAN-${ISSUE}-${SLUG}.md"
-  # --force on a not-yet-migrated plan rewrites it in place: never two files.
-  [ -e "$DEST" ] || [ ! -f "$ROOT/plans/PLAN-${ISSUE}-${SLUG}.md" ] || DEST="$ROOT/plans/PLAN-${ISSUE}-${SLUG}.md"
 
   EXISTING="$(find_plan_for_issue "$ISSUE" "$ROOT" || true)"
   if [ -n "$EXISTING" ] && [ "$FORCE" != 1 ]; then

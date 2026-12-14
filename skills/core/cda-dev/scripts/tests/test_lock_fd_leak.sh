@@ -31,9 +31,9 @@ trap cleanup EXIT
 git -C "$TMP" init -q
 git -C "$TMP" config user.email t@t
 git -C "$TMP" config user.name t
-mkdir -p "$TMP/plans"
-echo x >"$TMP/plans/PLAN-7-lock.md"
-git -C "$TMP" add plans
+mkdir -p "$TMP/foam/plans"
+echo x >"$TMP/foam/plans/PLAN-7-lock.md"
+git -C "$TMP" add foam
 git -C "$TMP" commit -qm init
 LOCK="$TMP/.orch/orch.lock"
 

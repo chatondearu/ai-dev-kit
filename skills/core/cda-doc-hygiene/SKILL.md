@@ -59,7 +59,7 @@ bash skills/core/cda-doc-hygiene/scripts/doc-hygiene.sh --check
 | `cda-foam` | Layout source, import-kanban |
 | `cda-prd` / `cda-plan` | Create artifacts at correct paths |
 | `cda-docs` | Operator `doc/` sync |
-| `cda-dev` | Orch reads `foam/plans/PLAN-<id>-*` (else `plans/`), not the archive |
+| `cda-dev` | Orch reads `foam/plans/PLAN-<id>-*`, not the archive |
 
 ## Checks (summary)
 
@@ -67,6 +67,6 @@ bash skills/core/cda-doc-hygiene/scripts/doc-hygiene.sh --check
 - `PRD-*.md` only under `foam/prd/` (+ skill templates)
 - `PLAN-*.md` only under `foam/plans/` or `foam/archive/plans/` (+ archive/)
 - A root `prd/` / `plans/` holding PRDs or plans is misplaced (one FAIL per
-  directory; `DOC_HYGIENE_ALLOW_LEGACY_LAYOUT=1` makes it a WARN)
+  directory)
 - Broken backtick links to missing `plans/PLAN-*.md`
 - If `foam/`: require `foam/index.md`; warn if layout doc missing

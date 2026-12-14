@@ -120,9 +120,9 @@ fi
 
 echo "# SIGTERM mid ready-pickup: the open worker is error in the registry (B5)"
 export ORCH_RUN_ID="trap-rp-1"
-mkdir -p "$R/plans"
-printf '# PLAN-30\n' >"$R/plans/PLAN-30-trap.md"
-git -C "$R" add plans && git -C "$R" commit -qm plan
+mkdir -p "$R/foam/plans"
+printf '# PLAN-30\n' >"$R/foam/plans/PLAN-30-trap.md"
+git -C "$R" add foam && git -C "$R" commit -qm plan
 rm -f "$TMP/agent.pid"
 set -m
 ORCH_FRONTIER=0 bash "$SCRIPTS/orch.sh" --repo "$R" --mode ready-pickup --issue 30 \

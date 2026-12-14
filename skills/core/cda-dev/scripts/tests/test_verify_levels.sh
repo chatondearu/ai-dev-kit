@@ -245,9 +245,9 @@ echo "# 8. ready-pickup runs verify-gate once on an up-to-date product diff"
 # did not grow and did not contain the gate token.
 MARK="$TMP/gate-mark"
 G="$TMP/gate-repo"
-mkdir -p "$G/plans" "$G/prd"
-printf 'plan\n' >"$G/plans/PLAN-77-test.md"
-printf 'prd\n' >"$G/prd/PRD-77-test.md"
+mkdir -p "$G/foam/plans" "$G/foam/prd"
+printf 'plan\n' >"$G/foam/plans/PLAN-77-test.md"
+printf 'prd\n' >"$G/foam/prd/PRD-77-test.md"
 cat >"$G/AGENTS.md" <<EOF
 verify-slice: printf 'slice\\n'
 verify-pr: printf 'pr\\n'

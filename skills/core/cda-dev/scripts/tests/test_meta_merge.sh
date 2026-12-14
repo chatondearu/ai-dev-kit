@@ -342,9 +342,9 @@ orch_worktree_remove "$TMP" "$(orch_worktree_path "$TMP" 23 issue-23)" 2>/dev/nu
 echo "# H6: plan merged upstream but not pulled locally -> found in the fetched worktree"
 UP="$(mktemp -d)"
 git clone -q "$ORIGIN" "$UP/c"
-mkdir -p "$UP/c/plans"
-echo plan >"$UP/c/plans/PLAN-24-upstream.md"
-git -C "$UP/c" add plans
+mkdir -p "$UP/c/foam/plans"
+echo plan >"$UP/c/foam/plans/PLAN-24-upstream.md"
+git -C "$UP/c" add foam
 git -C "$UP/c" -c user.email=u@t -c user.name=u commit -qm "plan 24"
 git -C "$UP/c" push -q origin main
 rm -rf "$UP"
@@ -353,7 +353,7 @@ out_h6="$(STUB_COMMIT_META=1 GH_STUB_PR_NUM=304 GH_STUB_ISSUE=24 GH_STUB_NO_BRIE
   bash "$SCRIPTS/orch.sh" --repo "$TMP" --mode ready-pickup --issue 24 --agent "$STUB_BIN/stub-agent" 2>&1)"
 rc_h6=$?
 set -e
-[ ! -e "$TMP/plans/PLAN-24-upstream.md" ] && PASSES=$((PASSES + 1)) \
+[ ! -e "$TMP/foam/plans/PLAN-24-upstream.md" ] && PASSES=$((PASSES + 1)) \
   || { FAILS=$((FAILS + 1)); echo "FAIL local checkout should not have the plan" >&2; }
 assert_eq "$rc_h6" "0" "stale local main: issue with an upstream plan is not blocked"
 case "$out_h6" in

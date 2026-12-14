@@ -49,14 +49,19 @@ check "plan links its PRD" grep -qF "[[../prd/PRD-7-s|PRD-7-s]]" "$PLAN"
 check "plan lists matching ADR" grep -qF "[[../decisions/ADR-001-widget|ADR-001-widget]]" "$PLAN"
 check "plan skips unrelated ADR" bash -c '! grep -q "ADR-002" "$1"' _ "$PLAN"
 
-# ADR-025: a not-yet-migrated PRD is still found, and --force rewrites it in place.
+# ADR-025: a root prd/ is not a PRD. new-plan fails; new-prd writes foam/prd and leaves the root file.
 mkdir -p "$R/prd"
 mv "$PRD" "$R/prd/PRD-7-s.md"
 rm "$PLAN"
-bash "$NEW_PLAN" 7 s >/dev/null
-check "legacy PRD found and linked from foam/plans" grep -qF "[[../../prd/PRD-7-s|PRD-7-s]]" "$PLAN"
-bash "$NEW_PRD" --force 7 s >/dev/null
-check "--force rewrites a legacy PRD in place" test -f "$R/prd/PRD-7-s.md" -a ! -e "$PRD"
+if bash "$NEW_PLAN" 7 s >/dev/null 2>&1; then
+  echo "FAIL: legacy PRD must not be found" >&2
+  FAILS=$((FAILS + 1))
+else
+  echo "ok: legacy PRD ignored"
+fi
+bash "$NEW_PRD" 7 s >/dev/null
+check "new PRD is under foam/prd" test -f "$PRD"
+check "root PRD left for migrate-layout.sh" test -f "$R/prd/PRD-7-s.md"
 
 if [ "$FAILS" -gt 0 ]; then echo "FAILS=$FAILS" >&2; exit 1; fi
 echo "summary: all ok"

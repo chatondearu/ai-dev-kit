@@ -24,8 +24,7 @@ Turn a **Kanban issue** into a versioned **PRD** (`foam/prd/PRD-NNN-slug.md`) wi
 ## Before writing
 
 1. Read `AGENTS.md` and `foam/index.md`.
-2. Search existing PRDs: `ls foam/prd/PRD-*` (and `prd/` if not yet migrated,
-   ADR-025) and `grep` keywords.
+2. Search existing PRDs: `ls foam/prd/PRD-*` and `grep` keywords.
 3. Search foam ADRs: `foam/decisions/`.
 4. Search GitHub overlap:
    ```bash

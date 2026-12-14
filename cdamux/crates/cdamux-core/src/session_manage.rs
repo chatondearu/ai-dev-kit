@@ -272,7 +272,17 @@ pub fn rename_tmux_session(old: &str, new: &str) -> Result<(), SendError> {
     if tmux_has_session(new)? {
         return Err(SendError::SendFailed);
     }
-    tmux_ok(&["rename-session", "-t", old, new])
+    // Exact target, and tmux's own error text never reaches a CLI caller (it may name paths).
+    let status = Command::new("tmux")
+        .args(["rename-session", "-t", &format!("={old}"), new])
+        .stderr(Stdio::null())
+        .status()
+        .map_err(spawn_err)?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(SendError::SendFailed)
+    }
 }
 
 /// `base`, `base-2`, `base-3`, … first name without a live session or a restore record

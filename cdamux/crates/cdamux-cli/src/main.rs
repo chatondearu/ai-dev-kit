@@ -86,6 +86,14 @@ enum Commands {
     Attach {
         session: String,
     },
+    /// Rename a live session (tmux and its restore record; the agent `host` follows).
+    Rename {
+        old: String,
+        new: String,
+        /// Print `{"v":1,"old","new","id","outcome":"renamed"}`.
+        #[arg(long)]
+        json: bool,
+    },
     /// Spawn agent session in a project directory.
     Spawn {
         #[arg(long)]
@@ -826,6 +834,7 @@ fn main() -> ExitCode {
         Some(Commands::Projects) => cmd_projects(),
         Some(Commands::Board { command }) => cmd_board(command),
         Some(Commands::Attach { session }) => cmd_attach(&session),
+        Some(Commands::Rename { old, new, json }) => cmd_rename(&old, &new, json),
         Some(Commands::Spawn {
             agent,
             path,
@@ -3083,6 +3092,57 @@ fn cmd_spawn_json(agent: Option<String>, path: Option<String>, account: Option<&
     }
 }
 
+/// `None` when `name` is a valid new session name, else the reason. tmux maps `.` and `:`
+/// (target separators) to `_` and the restore record maps `/`, so such a name would not
+/// be the one recorded.
+fn session_name_error(name: &str) -> Option<&'static str> {
+    if name.trim().is_empty() {
+        Some("empty session name")
+    } else if name.contains(['.', ':', '/']) || name.chars().any(char::is_control) {
+        Some("invalid session name (no dot, colon, slash or control character)")
+    } else {
+        None
+    }
+}
+
+/// `rename <old> <new>`: the tmux session, then its restore record (which updates the
+/// agent `host`). A refusal is one stderr line without paths.
+fn cmd_rename(old: &str, new: &str, json: bool) -> ExitCode {
+    let fail = |msg: &str| {
+        eprintln!("rename: {}", redact_paths(msg));
+        ExitCode::from(1)
+    };
+    if let Some(reason) = session_name_error(new) {
+        return fail(reason);
+    }
+    match cdamux_core::tmux_has_session(old) {
+        Ok(true) => {}
+        Ok(false) => return fail(&format!("no session named '{old}'")),
+        Err(e) => return fail(&e.to_string()),
+    }
+    match cdamux_core::tmux_has_session(new) {
+        Ok(false) => {}
+        Ok(true) => return fail(&format!("session name '{new}' is taken")),
+        Err(e) => return fail(&e.to_string()),
+    }
+    match cdamux_core::rename_tmux_session(old, new) {
+        Ok(()) => {}
+        Err(SendError::SendFailed) => return fail("tmux rename-session failed"),
+        Err(e) => return fail(&e.to_string()),
+    }
+    if session_registry::rename(old, new).is_err() {
+        eprintln!("rename: restore record not moved");
+    }
+    if json {
+        let id = cdamux_core::tmux_user_option(new, "@cdamux_id").filter(|s| !s.is_empty());
+        let out = serde_json::json!({ "v": 1, "old": old, "new": new, "id": id, "outcome": "renamed" });
+        println!("{out}");
+    } else {
+        println!("renamed session '{old}' to '{new}'");
+    }
+    ExitCode::SUCCESS
+}
+
 /// One-line reason cut at the first `/` or `~`, so a remote caller learns no filesystem
 /// layout. Everything after goes too: a path may contain spaces.
 fn redact_paths(msg: &str) -> String {
@@ -3407,6 +3467,14 @@ mod tests {
         assert!(Cli::try_parse_from(["cdamux", "restore"]).is_err());
         assert!(Cli::try_parse_from(["cdamux", "restore", "c-a", "--all"]).is_err());
         assert!(Cli::try_parse_from(["cdamux", "restore", "--all", "--last-orch"]).is_err());
+    }
+
+    #[test]
+    fn session_name_error_refuses_empty_and_separators() {
+        assert!(session_name_error("c-proj-2").is_none());
+        for bad in ["", "  ", "a.b", "a:b", "a/b", "a\nb"] {
+            assert!(session_name_error(bad).is_some(), "{bad:?}");
+        }
     }
 
     #[test]

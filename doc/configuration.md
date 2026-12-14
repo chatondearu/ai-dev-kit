@@ -276,8 +276,13 @@ checkout `install.sh` linked, and flake maintenance in the worktree (`nix flake 
 profile|copy`, `darwin-rebuild`, `nixos-rebuild`), `mise ls-remote <tool>`, `mise registry
 [<tool>]` and `mise install [<tool>[@<version>] …]` from the worktree, and read-only `git
 log|diff|show|ls-tree|hash-object` (no `-w`). No web tool by default: `cdamux worker spawn
---web` adds `WebSearch` and `WebFetch` for that Claude worker only (research workers;
-refused for other clients but Codex; ADR-019 amendment 2026-12-07). Claude workers get
+--web` is research / study only (ADR-019 amendments 2026-12-07 / 12-08 / 12-14). Claude adds
+`WebSearch` and `WebFetch`. Codex gets live web search and sandbox network. Grok (macOS)
+drops `--disable-web-search`, allows `WebFetch`, and opens the proxy to any host name.
+Cursor needs `--unguarded`: that process gets `GROK_WEB_FETCH=1` and `--allow` for
+`WebFetch(*)` and `WebSearch` (not written to `~/.grok` or `~/.cursor/cli-config.json`);
+without the flag it gets `--disable-web-search` and `GROK_WEB_FETCH=0`. Other clients are
+refused. Grok on Linux is refused (no sandbox). Claude workers get
 this boundary; Codex workers get the same allowlist through their own `CODEX_HOME`
 (`$CDAMUX_HOME/codex/<session>`: OS sandbox profile with workspace-only writes, secret
 dirs unreadable, no network or web search without `--web`, a fail-closed `PreToolUse`

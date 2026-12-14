@@ -230,8 +230,11 @@ only when the maintainer names that tier. No flag = the configured default.
 `--model <id>` only on the maintainer's explicit GO. Restore keeps the choice.
 A worker whose agent process is gone respawns at the same tier. A blocked worker stays stopped. The maintainer names `large` or `xxl` for another run.
 
-`--web` (Claude workers) allows WebSearch / WebFetch: use it only for research or
-study workers whose spec needs the web (ADR-019 amendment 2026-12-07).
+`--web` allows web tools for that worker only: Claude WebSearch / WebFetch, Codex live
+web search and sandbox network, Grok (macOS) web search / fetch and any-host proxy,
+Cursor (`--unguarded`) per-process WebFetch and WebSearch. Other clients are refused.
+Grok on Linux is refused (no sandbox). Research or study workers only (ADR-019
+amendments 2026-12-07 / 12-08 / 12-14).
 
 `--planner` (Claude workers) also allows `gh issue create` on the worker's own repo: use
 it only for a planner whose spec is to file issues. Without it the guard refuses issue

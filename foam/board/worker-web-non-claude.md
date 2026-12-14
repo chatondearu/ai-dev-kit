@@ -39,6 +39,13 @@ their web access follows the user's own config (an opted-in Cursor worker withou
 Update 2026-12-08 (ADR-019 amendment 2026-12-08): Codex workers are guarded and `--web`
 is mapped for them (`web_search = "live"` + sandbox network on; default disabled / off).
 
+Update 2026-12-14 (ADR-019 amendment 2026-12-14): Grok (macOS) already mapped `--web`
+(`--disable-web-search` off, `WebFetch(*)`, proxy any host). Cursor (`cursor-agent` /
+`agent`, the same Grok Build CLI on 2.0.15) maps it per process when `--unguarded`:
+`GROK_WEB_FETCH` and `--allow`, or `--disable-web-search` without the flag. The hook
+still denies tools named `*web*` unless the agent record has `web: true`. Not a
+boundary. Other clients stay refused. Grok on Linux stays refused (no sandbox).
+
 ## Acceptance
 
 - [x] Owner picks an option

@@ -60,7 +60,7 @@ Gaps: card `inbox-handover-non-claude`.
 | Push guard (own branch only) | yes `PreToolUse` guard in the rendered settings | opt-in only, **best effort, not a boundary**: `cda-hook status` judges shell commands with the push guard in-process (arguments in `settings/<host>.guard.json`), `deny` + exit 2; also denies MCP, secret-dir reads; the worker can disarm it | no | yes: git / gh never leave the sandbox; `cdamux worker push|fetch|pr-create` (`worker_git.rs`) run a hardened git on `worker/<run>/<name>` only | no |
 | Writes confined to the worktree | `Edit` rule only (Bash can write anywhere) | no | no (no OS sandbox in opencode; tool-level `edit` / `external_directory` only) | yes: OS sandbox (`:workspace`, own temp dir, own gitdir / objects / branch ref) + apply_patch paths checked by the guard | no |
 | Secret reads denied | `Read` denies (Bash not filtered) | best effort | no | yes: profile `filesystem` `deny` (Seatbelt) + guard word check | no |
-| `--web` | yes adds `WebSearch` / `WebFetch` to `allow` | **refused**; opted-in worker without it: `preToolUse` denies tools named `*web*` (best effort) | **refused** | yes: `web_search = "live"` + sandbox network on (default: disabled, off) | **refused** |
+| `--web` | yes adds `WebSearch` / `WebFetch` to `allow` | opt-in (`--unguarded`): `GROK_WEB_FETCH=1` and per-process `--allow WebFetch(*)` / `--allow WebSearch` (not written to `~/.grok` or `cli-config.json`). Without it: `--disable-web-search`, `GROK_WEB_FETCH=0`, and `preToolUse` denies tools named `*web*` (best effort, not a boundary). Spawn without the opt-in stays refused | **refused** | yes: `web_search = "live"` + sandbox network on (default: disabled, off) | **refused** |
 | `--planner` (`gh issue create`) | yes: `Bash(gh issue create *)` + `--issue-create` to the guard (amendment 2026-12-11 (b)) | **refused** | **refused** | **refused** | **refused** |
 | Writer forms: `foam-board.sh` by kit / skills path, `rm` of untracked worktree files, scratch `--body-file` under `/tmp` / `$CDAMUX_HOME` (amendment 2026-12-11 (b)) | yes: allow rules + `cda-hook push-guard` forms (`--cdamux-home=`) | no | no | partly: `codex-guard` shares those forms and reads the Claude allowlist (kit path only, no `--cdamux-home`) | no |
 | `--unguarded` / `[agents.<id>] unguarded = true` | the flag only (config line ignored): no push guard hook, `--permission-mode default`, allow / deny rules stay but `rm *` (amendment 2026-12-10, 2026-12-11 (b)) | runs with `--trust` + the best-effort hook guard | runs bare | ignored (always guarded) | runs bare |
@@ -72,8 +72,9 @@ Gaps: card `inbox-handover-non-claude`.
 
 ### `grok` (Grok Build) — cdamux OS sandbox (ADR-019 amendment 2026-12-08 (c))
 
-A new agent id: `cursor` stays the legacy `cursor-agent` (refused; `unguarded = true` runs
-it as before). `grok` workers are guarded on macOS only (Linux: refused, no renderer yet).
+A new agent id: `cursor` stays outside the boundary (`unguarded = true` runs it with
+`--trust` and, unless `--web`, `--disable-web-search`). `grok` workers are guarded on
+macOS only (Linux: refused, no renderer yet).
 
 | Feature | grok |
 | ------- | ---- |
@@ -84,7 +85,7 @@ it as before). `grok` workers are guarded on macOS only (Linux: refused, no rend
 | Secrets | unreadable: the Codex list + `~/.grok`, `~/.cursor`, `~/.claude`, `~/.config/cursor`, cdamux records / keys / other sandboxes, SSH agent socket, keychain; the dedicated `XAI_API_KEY` is readable |
 | `--web` | proxy allows any host name; web search / fetch on (default: Grok domains only, both off) |
 | Status hooks | rendered `home/hooks/cdamux.json` → broker → `cda-hook status` / `session-start` (`sessionId`); plain sessions: `cdamux-hooks wire grok` (`$GROK_HOME/hooks/cdamux.json`) |
-| Not verified live | no `grok` on the build host (nix-beam ships 2.0.15) |
+| Not verified live | `--disable-web-search` help text checked on grok 2.0.15 (drops search and fetch). A live sandboxed `grok` fetching a page was not run |
 
 ### `opencode` (v2) — cdamux OS sandbox, rendered but refused (ADR-019 amendment 2026-12-08 (d))
 

@@ -317,10 +317,15 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   prefixes the first message with `cdamux/prompts/worker-preamble.md` (`ask`, one
   `done`, `error` via `cdamux msg`; no progress `report` unless the spec asks for one);
   `--prompt-file` content is appended. opencode's first message uses
-  `--prompt`; other clients get a pane paste after launch. `--web` (Claude only) adds
-  `WebSearch` and `WebFetch` to the worker's rendered `allow`, records `web: true` on the
-  agent (restore keeps it) and prints `web=on` (ADR-019 amendment 2026-12-07); refused for
-  other clients. `--planner` (Claude only) lets the worker run `gh issue create`, records
+  `--prompt`; other clients get a pane paste after launch. `--web` records `web: true` on the
+  agent (restore keeps it, the spawn lifecycle item carries the record) and prints `web=on`
+  (ADR-019 amendments 2026-12-07 / 12-08 / 12-14). Claude adds `WebSearch` and `WebFetch` to
+  the rendered `allow`. Codex sets live web search and sandbox network. Grok (macOS) drops
+  `--disable-web-search`, allows `WebFetch(*)`, and opens the proxy to any host name. Cursor
+  needs `--unguarded`: the process gets `GROK_WEB_FETCH=1` and `--allow` for `WebFetch(*)`
+  and `WebSearch`; without the flag it gets `--disable-web-search` and `GROK_WEB_FETCH=0`,
+  and the hook still denies tools named `*web*`. Refused for other clients. Grok on Linux is
+  refused (no sandbox). `--planner` (Claude only) lets the worker run `gh issue create`, records
   `planner: true` on the agent (restore keeps it; ADR-019 amendment 2026-12-11 (b)). A
   `cda-hook` that does not refuse `rm -rf` (older than cdamux) costs the worker its `rm` and
   by-path `foam-board.sh` rules. Any client but Claude (cursor, opencode, codex,

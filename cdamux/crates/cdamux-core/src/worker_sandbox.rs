@@ -658,6 +658,8 @@ mod tests {
         assert!(allow.contains(&"Bash(cargo *)") && !allow.iter().any(|r| r.starts_with("WebFetch")), "{allow:?}");
         let web: toml::Table = grok_config(&[], &[], true).unwrap().parse().unwrap();
         assert_eq!(web["disable_web_search"].as_bool(), Some(false));
+        let web_allow: Vec<&str> = web["permission"]["allow"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
+        assert!(web_allow.contains(&"WebFetch(*)"), "{web_allow:?}");
         let h: serde_json::Value = serde_json::from_str(&grok_hooks("'/h/cda-hook' codex-guard || exit 2", "/opt/cdamux")).unwrap();
         assert_eq!(h["hooks"]["PreToolUse"][0]["hooks"][0]["failClosed"], true);
         assert_eq!(h["hooks"]["Stop"][0]["hooks"][0]["command"], "'/opt/cdamux' worker broker-hook status");

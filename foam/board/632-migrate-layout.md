@@ -1,6 +1,6 @@
 ---
 title: "fix(foam): migrate-layout.sh allowed for guarded workers + link-rewrite bugs"
-status: in-review
+status: done
 priority: P1
 updated: 2026-12-14
 github_issue: 632

@@ -76,3 +76,10 @@ guard, (c) writes in the worktree, (d) guard not disarmable, (e) web only with `
   Gemini API key), still refused: ADR-019 amendment 2026-12-08 (e).
 - [ ] Antigravity live check by the owner (`antigravity_live_check_under_the_cdamux_sandbox`,
   ignored test), then flip to guarded (`GUARDED_CLIENTS`).
+
+## Seen again (2026-12-14)
+
+Cursor workers on that run still spawned only with `--unguarded`, and that
+path does not write the git record, so `worker fetch` / `worker push` refuse.
+Full list: [[cursor-grok-worker-parity]]. Grok on Linux stays the open
+follow-up above; do not track it on both cards.

@@ -2,7 +2,7 @@
 title: "fix(orch): verifier accepts known conditional skips, maintainer waivers and a missing browser"
 status: ready
 priority: P1
-updated: 2026-12-11
+updated: 2026-12-14
 blocked_by: [worker-flow-parity, orch-foam-card-brief]
 ---
 
@@ -12,6 +12,14 @@ The verifier stops failing on a conditional skip the repo already uses or on a m
 browser, and the maintainer can waive the rest with a file.
 
 Plan: [[../../plans/PLAN-verifier-waivers-skip-design|PLAN]] · PRD: [[../../prd/PRD-worker-flow-round-2|PRD]]
+
+## Evidence (2026-12-13)
+
+A consumer project uses a conditional target guard `test.skip(cond, 'reason')`.
+The mechanical `\.skip(` rule has no exception for that form, so the grounding
+verifier fails a skip the project already uses. The acceptance below is that
+exception. Other pr-fix gaps from the same run, not this rule:
+[[orch-prfix-and-guard-gaps]] item 3.
 
 ## Acceptance
 

@@ -18,3 +18,8 @@ Wire Cursor pre-execution and lifecycle hooks so `turn` is `running` on prompt a
 - [x] `bash cdamux/hooks/test.sh` green
 
 PR: https://github.com/chatondearu/ai-dev-kit/pull/446
+
+## Follow-up (2026-12-14)
+
+`cdamux worker ls` still printed `-` for a live Cursor/Grok worker.
+[[cursor-grok-worker-parity]] item 1. This card stays done.

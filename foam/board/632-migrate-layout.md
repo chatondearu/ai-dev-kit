@@ -1,6 +1,6 @@
 ---
 title: "fix(foam): migrate-layout.sh allowed for guarded workers + link-rewrite bugs"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-14
 github_issue: 632
@@ -12,11 +12,11 @@ A guarded worker can run the installed `migrate-layout.sh` on its own worktree, 
 
 ## Acceptance
 
-- [ ] `migrate-layout.sh <worktree> [--dry-run]` is a kit form; nothing broader
-- [ ] Tree entries under `foam/` are not prefixed twice
-- [ ] Unresolved `../foam/…` wikilinks are retargeted
-- [ ] Table padding survives a rewritten link
-- [ ] Safe markdown links outside the old allowlist are rewritten
+- [x] `migrate-layout.sh <worktree> [--dry-run]` is a kit form; nothing broader
+- [x] Tree entries under `foam/` are not prefixed twice
+- [x] Unresolved `../foam/…` wikilinks are retargeted
+- [x] Table padding survives a rewritten link
+- [x] Safe markdown links outside the old allowlist are rewritten
 
 ## Out of scope
 

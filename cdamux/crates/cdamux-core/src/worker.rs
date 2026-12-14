@@ -343,14 +343,17 @@ pub fn client_setup_refusal(client: &str, command: &str) -> Option<String> {
 /// Fail closed: only the [`GUARDED_CLIENTS`] have a boundary. Any other
 /// client runs only with an explicit opt-in (`unguarded`: `--unguarded` or
 /// `[agents.<id>] unguarded = true`); Cursor then still gets the best-effort hook guard
-/// ([`write_cursor_guard`]), which is not a boundary. `--web` maps only to Claude's web
-/// tools, so it is refused for every other client.
+/// ([`write_cursor_guard`]), which is not a boundary. `--web` is mapped for the guarded
+/// clients and for an opted-in Cursor worker ([`cursor_launch`]); every other client is
+/// refused (card `worker-web-non-claude`).
 pub fn worker_boundary_refusal(client: &str, web: bool, unguarded: bool) -> Option<String> {
     let client = normalize_client_name(client);
     if GUARDED_CLIENTS.contains(&client) {
         return None;
     }
-    if web {
+    // Cursor has no boundary, so `--web` does not skip the opt-in. The flag itself is
+    // per process (amendment 2026-12-14), not a reason to refuse an opted-in worker.
+    if web && client != "cursor" {
         return Some(format!(
             "--web needs a guarded client ({}): cdamux cannot set the web tools of a {client} \
              worker (card worker-web-non-claude)",
@@ -409,6 +412,22 @@ fn write_cursor_guard(host: &str, worktree: &Path) -> Option<()> {
         "argv": [cda_hook.to_string_lossy(), "push-guard", branch, default, wt.to_string_lossy(), kit],
     });
     crate::state::write_atomic(&dir.join(format!("{host}.guard.json")), doc.to_string().as_bytes()).ok()
+}
+
+/// Cursor launch line (`cursor-agent` / `agent`, the Grok Build CLI). `--trust` skips the
+/// workspace prompt. Web tools stay off unless `web`: `--disable-web-search` drops web
+/// search and web fetch for this process (`grok --help`, 2.0.15) and `GROK_WEB_FETCH=0`.
+/// With `--web` that flag is omitted, fetch is on for this process, and `--allow` is not
+/// written to `~/.grok` or `~/.cursor/cli-config.json`. The hook still denies tools named
+/// `*web*` when the agent record has no `web` (best effort, not a boundary).
+fn cursor_launch(command: &str, web: bool) -> String {
+    if web {
+        let fetch = shell_single_quote("WebFetch(*)");
+        let search = shell_single_quote("WebSearch");
+        format!("GROK_WEB_FETCH=1 {command} --trust --allow {fetch} --allow {search}")
+    } else {
+        format!("GROK_WEB_FETCH=0 {command} --trust --disable-web-search")
+    }
 }
 
 /// `<claude config dir>/skills`: `$CLAUDE_CONFIG_DIR`, else `~/.claude`.
@@ -513,8 +532,9 @@ pub(crate) fn effective_unguarded(client: &str, flag: bool, configured: bool) ->
 /// `cda-hook status` ([`write_cursor_guard`]) and `--trust` so a new worktree does not prompt
 /// "Trust this workspace" (`--trust` is not `--force`; ADR-019), the others as they are.
 /// `None` when the files cannot be written or the client is refused: the caller refuses
-/// to spawn (check [`worker_boundary_refusal`] first for the reason). `web` only changes
-/// the Claude settings.
+/// to spawn (check [`worker_boundary_refusal`] first for the reason). `web` adds Claude's
+/// web tools, Codex live search and sandbox network, Grok's proxy and web tools, and the
+/// Cursor per-process allows ([`cursor_launch`]).
 pub(crate) fn with_worker_permissions(
     command: &str,
     client: &str,
@@ -549,7 +569,7 @@ pub(crate) fn with_worker_permissions_as(
         // Spawn and restore share this wrap so a resumed Cursor worker keeps --trust.
         "cursor" if unguarded => {
             write_cursor_guard(host, worktree)?;
-            return Some(format!("{command} --trust"));
+            return Some(cursor_launch(command, web));
         }
         _ => return unguarded.then(|| command.to_string()),
     }
@@ -2153,6 +2173,7 @@ mod tests {
         let opted = with_worker_permissions("cursor-agent", "cursor", "c-g", wt.path(), false, true, None);
         let guard = std::fs::read_to_string(home.path().join("settings/c-g.guard.json"));
         let resume = with_worker_permissions("cursor-agent --resume=c1", "agent", "c-x", wt.path(), false, true, None);
+        let web_on = with_worker_permissions("cursor-agent", "cursor", "c-w", wt.path(), true, true, None);
         // No worktree to resolve: no guard file, so no spawn (fail closed).
         let lost = with_worker_permissions("cursor-agent", "cursor", "c-l", nowhere, false, true, None);
         let (oc, oc_opt) = (
@@ -2167,13 +2188,18 @@ mod tests {
         std::env::remove_var("CDAMUX_HOME");
 
         assert_eq!((refused, no_file), (None, false), "cursor has no boundary: refused");
-        assert_eq!(opted.as_deref(), Some("cursor-agent --trust"));
+        assert_eq!(opted.as_deref(), Some("GROK_WEB_FETCH=0 cursor-agent --trust --disable-web-search"), "no web tools without --web");
+        assert_eq!(
+            web_on.as_deref(),
+            Some("GROK_WEB_FETCH=1 cursor-agent --trust --allow 'WebFetch(*)' --allow WebSearch"),
+            "--web is this process only"
+        );
         let g: Value = serde_json::from_str(&guard.unwrap()).unwrap();
         let real = wt.path().canonicalize().unwrap();
         assert_eq!(g["argv"][0], json!(hook.to_string_lossy()), "{g}");
         assert_eq!(g["argv"][1], "push-guard", "{g}");
         assert_eq!(g["argv"][4], json!(real.to_string_lossy()), "{g}");
-        assert_eq!(resume.as_deref(), Some("cursor-agent --resume=c1 --trust"));
+        assert_eq!(resume.as_deref(), Some("GROK_WEB_FETCH=0 cursor-agent --resume=c1 --trust --disable-web-search"));
         assert_eq!(lost, None);
         assert_eq!((oc, oc_opt.as_deref()), (None, Some("opencode")), "opencode only with the opt-in");
         assert_eq!((agy, codex), (None, None), "agy: no boundary, no opt-in; codex: nothing to render");
@@ -2888,13 +2914,19 @@ console.log('plugin ok');
         #[cfg(not(target_os = "macos"))]
         assert!(worker_boundary_refusal("grok", false, false).is_some(), "grok: no Linux sandbox yet");
         assert!(worker_boundary_refusal("cursor-agent", false, false).is_some());
-        assert!(worker_boundary_refusal("cursor", true, false).unwrap().contains("worker-web-non-claude"));
+        let cursor_web = worker_boundary_refusal("cursor", true, false).unwrap();
+        assert!(cursor_web.contains("worker-boundary-non-claude"), "{cursor_web}");
+        assert_eq!(worker_boundary_refusal("cursor", true, true), None, "cursor: --web with the opt-in");
         for client in ["cursor-agent", "opencode", "agy"] {
             let why = worker_boundary_refusal(client, false, false).expect(client);
             assert!(why.contains("worker-boundary-non-claude") && why.contains("--unguarded"), "{why}");
             assert!(why.contains("unguarded = true"), "{why}");
             assert_eq!(worker_boundary_refusal(client, false, true), None, "{client} opt-in");
-            assert!(worker_boundary_refusal(client, true, true).is_some(), "{client}: --web is refused even unguarded");
+            if client == "cursor-agent" {
+                assert_eq!(worker_boundary_refusal(client, true, true), None, "{client}: --web with the opt-in");
+            } else {
+                assert!(worker_boundary_refusal(client, true, true).is_some(), "{client}: --web is refused even unguarded");
+            }
         }
     }
 

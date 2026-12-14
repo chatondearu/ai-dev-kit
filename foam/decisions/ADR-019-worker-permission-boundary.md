@@ -1292,6 +1292,51 @@ worker running `rtk` itself with a config it wrote is only stopped by the guard'
 rtk's compressed output can hide a line an agent needed; that is a quality risk, not a
 boundary one (hence "compress reads" off for workers).
 
+## Amendment 2026-12-14 — `--web` for Grok and Cursor
+
+Maintainer order 2026-12-14: `cdamux worker spawn --web` works for the Grok and Cursor
+clients, the same way it already does for Claude and Codex. Sources read 2026-12-14:
+docs.grok.com/build/{cli/reference,features/permissions,settings/reference} (pages last
+updated 2026-12-01 / 2026-12-08); grok-build user guide
+`26-config-reference.md`, `22-permissions-and-safety.md` (main); `xai-grok-permission-rules`
+`rules.rs` (`WebFetch` / `WebSearch` filters); `xai-grok-shell` `config.rs`
+(`disable_web_search` is the config value OR the CLI flag). Live on this host: `grok`,
+`cursor-agent` and `agent` are grok-cli 2.0.15; `cursor-agent --help` says
+`--disable-web-search` disables web search and web fetch. `web_search` is a read-only
+tool that does not prompt, including under `dontAsk`, unless a deny rule or a hook
+blocks it. `web_fetch` is off unless `GROK_WEB_FETCH=1` or `[features] web_fetch`
+(requirements pin: holds against env and the command line). Project `.grok/config.toml`
+cannot set `disable_web_search` or `features.web_fetch` (only mcp, plugins, permission).
+
+- **Grok (macOS)** was already mapped (amendment 2026-12-08 (c)): no
+  `--disable-web-search`, `disable_web_search = false`, `WebFetch(*)` in the worker
+  `GROK_HOME` allow list, `GROK_WEB_FETCH=1`, proxy any host name. Without `--web` the
+  flag, the config key, `GROK_WEB_FETCH=0` and the Grok-domain proxy all stay. Help text
+  that said "refused for other clients" was stale for this client. Linux is unchanged:
+  no renderer, `grok` workers stay refused, `--web` included.
+- **Cursor** (`cursor`, `cursor-agent`, `agent`) stays outside the boundary. Spawn still
+  needs `--unguarded` or `[agents.cursor] unguarded = true`. The opt-in launch is now
+  per process, not the user's `~/.grok/config.toml` or `~/.cursor/cli-config.json`:
+  - without `--web`: `GROK_WEB_FETCH=0 <command> --trust --disable-web-search`. The
+    best-effort hook still denies a tool whose name contains `web` when the agent
+    record has no `web: true`.
+  - with `--web`: `GROK_WEB_FETCH=1 <command> --trust --allow 'WebFetch(*)' --allow WebSearch`.
+    The agent record stores `web: true` (restore re-renders the same line; the spawn
+    lifecycle item is that record, as for Claude). The hook does not deny those tools.
+    `--allow` is a per-invocation rule (docs). The push guard, MCP denial and secret-dir
+    denial are unchanged. There is still no write confinement and no OS sandbox.
+- **Not done, on purpose.** No edit of `~/.grok` or `~/.cursor/cli-config.json` (that
+  would grant web to every session). No private `GROK_HOME` for Cursor (it would drop
+  the user's login; Grok workers already have their own home and a dedicated key).
+  opencode and antigravity stay refused.
+- **Residual (unverified live).** A user `disable_web_search = true` keeps Cursor web
+  search off even with `--web` (the flag only forces the disable; there is no
+  force-enable). A requirements pin on `features.web_fetch` beats `GROK_WEB_FETCH`.
+  A pre-unification `cursor-agent` that rejects `--disable-web-search` or `--allow`
+  fails at launch. Not run: a live Cursor worker fetching a page. Grok's own
+  "not run with a real grok" residual (amendment 2026-12-08 (c)) stands; the flag
+  text was checked on 2.0.15.
+
 ## Alternatives considered
 
 | Alternative | Why rejected |

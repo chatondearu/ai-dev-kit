@@ -417,9 +417,11 @@ enum WorkerCommands {
         /// Target repo: existing directory (git toplevel) or discovered project name.
         #[arg(long)]
         repo: Option<String>,
-        /// Web for research / study workers only (ADR-019 amendments 2026-12-07 / 12-08):
-        /// Claude gets WebSearch and WebFetch, Codex live web search and sandbox network.
-        /// Refused for other clients.
+        /// Web for research / study workers only (ADR-019 amendments 2026-12-07 / 12-08 / 12-14):
+        /// Claude gets WebSearch and WebFetch, Codex live web search and sandbox network,
+        /// Grok (macOS) web search, web fetch and any-host proxy. Cursor needs `--unguarded`:
+        /// the process gets WebFetch and WebSearch allows (off without this flag).
+        /// Refused for other clients. Grok on Linux is refused (no sandbox).
         #[arg(long)]
         web: bool,
         /// Run without the ADR-019 guard (maintainer's call). Claude: no push guard hook, and

@@ -477,6 +477,19 @@ unknown agent or account, tmux failure) exits 1 with one stderr line `spawn: <re
 path words replaced by `<path>`. Without `--json`, `spawn` is unchanged (and also
 accepts `--agent shell`).
 
+### Rename for remote callers (#614)
+
+`cdamux rename <old> <new> [--json]` renames a live tmux session (exact target), then
+moves its restore record with `session_registry::rename`, which sets the agent's `host`
+(the agent id never changes). `--json` prints one line
+`{"v":1,"old","new","id","outcome":"renamed"}` and exits 0; `id` is the session's
+`@cdamux_id`, `null` when it has none. A refusal exits 1 with one stderr line, no paths:
+`rename: empty session name`, `rename: invalid session name (no dot, colon, slash or
+control character)` (tmux maps `.`/`:` to `_`, the record maps `/`), `rename: no session
+named '<old>'`, `rename: session name '<new>' is taken`, `rename: tmux rename-session
+failed`. A record that cannot be moved after the tmux rename is a warning
+(`rename: restore record not moved`), not a failure.
+
 Opt-in hooks (`--cdamux-hooks`) inject an unread digest on turn-end (Claude `Stop`
 `additionalContext`, Cursor `stop` `followup_message`) and on Claude
 `UserPromptSubmit`. Cursor `beforeSubmitPrompt` cannot inject context — status

@@ -1,6 +1,6 @@
 ---
 title: "fix(cda-dev): grok workers die on the 600 s background-wait timeout during long verify"
-status: in-review
+status: done
 priority: P1
 updated: 2026-12-14
 github_issue: 628

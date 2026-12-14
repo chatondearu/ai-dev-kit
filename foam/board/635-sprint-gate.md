@@ -1,6 +1,6 @@
 ---
 title: "feat(cda-dev): one sprint gate on an integration branch instead of one heavy gate per PR"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-14
 github_issue: 635
@@ -12,9 +12,9 @@ One `verify-gate` for a batch of PRs, on `integration/<run_id>`, instead of one 
 
 ## Acceptance
 
-- [ ] `orch.sh --gate-batch <PR…>` builds the integration branch, runs `verify-gate`, reports per-PR verdicts; never merges without the existing merge rules (ADR-016 / owner order)
-- [ ] Conflict between PRs in the batch stops with the pair named
-- [ ] Tests with stub PRs; docs
+- [x] `orch.sh --gate-batch <PR…>` builds the integration branch, runs `verify-gate`, reports per-PR verdicts; never merges without the existing merge rules (ADR-016 / owner order)
+- [x] Conflict between PRs in the batch stops with the pair named
+- [x] Tests with stub PRs; docs
 
 ## Out of scope
 

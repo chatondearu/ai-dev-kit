@@ -34,6 +34,9 @@ trap cleanup EXIT
 orch_test_stub_cdamux "$TMP"
 export CDAMUX_HOME="$TMP/cdamux"
 export ORCH_QUEUE_POLL_SECS=0.1 ORCH_QUEUE_WAIT_POLL=0.1 ORCH_QUEUE_WAIT_SECS=60
+# Queue take asks gh which issues are held when GH_REPO is set.
+# Blocker cases point GH_REPO at a stub repo themselves.
+unset GH_REPO
 
 # shellcheck source=../lib/worktree.sh
 source "$SCRIPTS/lib/worktree.sh"

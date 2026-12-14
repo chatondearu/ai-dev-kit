@@ -1,6 +1,6 @@
 ---
 title: "fix(cda-dev): frontier treats cross-repo Blocked by refs as same-repo issues"
-status: in-review
+status: done
 priority: P1
 updated: 2026-12-14
 github_issue: 627

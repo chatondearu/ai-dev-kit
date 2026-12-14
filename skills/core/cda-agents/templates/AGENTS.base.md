@@ -72,3 +72,10 @@ Cursor rule (if present): `.cursor/rules/product-memory.mdc`.
 
 _Add stack versions, deployment URLs, gotchas, and links below. Agents may update
 this section when they learn durable facts about the repo._
+
+Verify levels read by orch. Replace each command. Delete a line to fall back
+to `verify:` for that role. `verify-gate` runs on the orchestrator only.
+
+verify-slice: bash scripts/check.sh
+verify-pr: bash scripts/verify.sh
+verify-gate: bash scripts/ci-local.sh

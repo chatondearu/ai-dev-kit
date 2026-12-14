@@ -117,7 +117,7 @@ every path in the GitHub PR diff **and** the worktree merge-base…HEAD diff is
 the ADR-016 allowlist (`foam/board/**`, `prd/`, `plans/`, `foam/decisions/`,
 other foam except `foam/features/**`). The merge (`orch_merge_pr`) holds
 `.orch/merge.lock`, fetches `origin/<default>` (resolved, never assumed `main`),
-rebases + re-runs verify + pushes the feature branch (lease on the old head)
+rebases + re-runs verify-gate + pushes the feature branch (lease on the old head)
 when it is behind, refuses `mergeable=UNKNOWN`, and runs
 `gh pr merge --rebase --match-head-commit <verified HEAD>`. A repo without
 rebase merges or any failed step is an `error`, not `done`. Merges by hand go
@@ -138,6 +138,9 @@ agent loop, review fix, missing PR, red CI, no worker status) as `error`.
 
 1. Worktree + branch `feat/<id>-issue-<id>`; render `prompts/worker.md`.
 2. **Worker loop** (`orch_loop_worker`, ceiling `ORCH_MAX_ITER`, one same-tier quality retry per ADR-024): agent → verify.
+   The iteration command is the `worker` role (`verify-slice`, else the legacy command).
+   When `verify-pr` is declared it runs after a green slice and before the grounding verifier;
+   a failure retries like a failed verify. `verify-gate` is not run here.
    A failed verify re-prompts the agent with the **last 40 lines** of the verify
    output (`## Previous verify output (failed)`), never the same prompt blind.
    The grounding verifier (`prompts/verifier.md`) runs after a green verify.
@@ -158,21 +161,31 @@ agent loop, review fix, missing PR, red CI, no worker status) as `error`.
 
 ## Verify resolution
 
-`orch_resolve_verify <dir>` picks, in order:
+`orch_resolve_verify <dir> [role]` picks a command for `worker` (default),
+`pr`, or `gate`. `worker` and `pr-fix` use `verify-slice`. `gate` is the merge
+re-verify and is never selected for another role.
 
-1. `AGENTS.md`: a fenced block under a heading or bold line containing
-   **Verify** (`## … Verify …` / `**Verify …**`) — every line of the block runs
-   under `set -e`; this **beats** a `verify:` line.
-2. `AGENTS.md`: `verify: <cmd>` line; then a fenced / inline `nix develop`,
-   `npm test`, `pnpm test`.
-3. Repo heuristics: flake + `package.json`/`Makefile`, `pnpm-lock.yaml`,
+For that role, in order:
+
+1. `ORCH_VERIFY` (every role).
+2. The level line in `AGENTS.md`: `verify-slice:`, `verify-pr:`, `verify-gate:`
+   (optional leading `- `). Else the same key in `.cda/verify.toml`
+   (`slice`, `pr`, `gate`, or the `verify-*` names, one `key = "command"` per
+   line). An `AGENTS.md` line wins. A missing level does not borrow another.
+3. Legacy command, when that level is unset: a fenced block under a heading or
+   bold line containing **Verify** (`## … Verify …` / `**Verify …**`) — every
+   line runs under `set -e`; this **beats** a `verify:` line. Then a
+   `verify: <cmd>` line, then a fenced / inline `nix develop`, `npm test`,
+   `pnpm test`.
+4. Repo heuristics: flake + `package.json`/`Makefile`, `pnpm-lock.yaml`,
    `package.json`, `Makefile`, `Cargo.toml`.
-4. **Nothing found → fail closed**: the worker is `blocked` with reason
+5. **Nothing found → fail closed**: the worker is `blocked` with reason
    `verify: no command (add 'orch: allow-no-verify' to the issue body to skip)`.
    The literal `orch: allow-no-verify` in the issue body keeps the old `true`
    behavior for that issue (harness sets `ORCH_ALLOW_NO_VERIFY=1`) only when the
-   issue author is `OWNER`/`MEMBER`/`COLLABORATOR`. `ORCH_VERIFY` still overrides
-   everything.
+   issue author is `OWNER`/`MEMBER`/`COLLABORATOR`.
+
+`--dry-run` prints `verify[worker]:`, `verify[pr]:` and `verify[gate]:`.
 
 ## Worktrees
 
@@ -199,7 +212,7 @@ bash scripts/orch-cleanup.sh --repo DIR --apply
 | `ORCH_COPY_ENV` | `0` | If `1`, copy repo `.env` into each worktree |
 | `ORCH_MIN_FREE_GIB` | `40` | Refuse a new worktree below this free space (GiB) plus the checkout size, or when `df` fails; `0` = off (ADR-017) |
 | `ORCH_BOARD_RECONCILE` | `1` | `foam-board.sh reconcile --pr` at run start, after an ADR-016 merge, after `merge-lock.sh merge` releases the lock, and at run end; `0` = off (ADR-016 §3b) |
-| `ORCH_VERIFY` | _(unset)_ | Override verify command (must be allowlisted when `ORCH_VERIFY_TRUST=untrusted`) |
+| `ORCH_VERIFY` | _(unset)_ | Override verify command for every role (must be allowlisted when `ORCH_VERIFY_TRUST=untrusted`) |
 | `ORCH_VERIFY_TRUST` | `trusted` | `untrusted` in pr-fix: refuse non-allowlisted verify from the PR tree |
 | `ORCH_ALLOW_NO_VERIFY` | `0` | Set by orch from `orch: allow-no-verify` in the issue body (trusted author only): missing verify command → `true` instead of `blocked` |
 | `ORCH_TMUX` | `1` | Workers in tmux by default; `0` or `--sandbox` = headless |

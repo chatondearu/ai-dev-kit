@@ -71,6 +71,14 @@ lazy worker is caught by nobody before the operator opens the PR.
 
 ## Amendments
 
+- **2026-12-14** ([#634](https://github.com/chatondearu/ai-dev-kit/issues/634)):
+  `orch_resolve_verify` takes a role. `worker` and `pr-fix` use `verify-slice`,
+  `pr` uses `verify-pr`, `gate` uses `verify-gate` (an `AGENTS.md` line, else
+  `.cda/verify.toml`). A declared level beats the fenced Verify block for that
+  role only. A missing level still follows decision 3 and does not borrow
+  another level, so a worker never runs `verify-gate`. `ORCH_VERIFY` still
+  overrides. The worker loop runs `verify-pr` after a green slice when that
+  level is declared. The merge re-verify passes role `gate`.
 - **2026-11-03** ([#130](https://github.com/chatondearu/ai-dev-kit/issues/130)):
   `.orch/verifier-ok` / `.orch/verifier-fail` are cleared before every verifier
   pass, so a marker left by an earlier pass (review fix, reused worktree) never

@@ -49,5 +49,19 @@ seed "$TMP/c\$x\"y"
 bash "$INIT" --force "$TMP/c\$x\"y" >/dev/null
 check "init.sh --force handles odd path" intact "$TMP/c\$x\"y"
 
+mkdir -p "$TMP/notes"
+git -C "$TMP/notes" init -q
+bash "$SETUP" "$TMP/notes" >/dev/null
+check "fresh notes include the three verify lines" \
+  awk '
+    /<!-- agents-setup:managed -->/ { inb=1; next }
+    /<!-- \/agents-setup:managed -->/ { inb=0; next }
+    inb && /^verify-(slice|pr|gate):/ { live=1 }
+    !inb && /^verify-slice: bash scripts\/check.sh$/ { slice=1 }
+    !inb && /^verify-pr: bash scripts\/verify.sh$/ { pr=1 }
+    !inb && /^verify-gate: bash scripts\/ci-local.sh$/ { gate=1 }
+    END { exit (live || !slice || !pr || !gate) }
+  ' "$TMP/notes/AGENTS.md"
+
 [ "$FAILS" -eq 0 ] || { echo "FAILS=$FAILS" >&2; exit 1; }
 echo "test_setup_agents.sh: all passed"

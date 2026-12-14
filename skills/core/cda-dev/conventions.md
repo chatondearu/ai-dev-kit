@@ -140,7 +140,8 @@ agent loop, review fix, missing PR, red CI, no worker status) as `error`.
 2. **Worker loop** (`orch_loop_worker`, ceiling `ORCH_MAX_ITER`, one same-tier quality retry per ADR-024): agent → verify.
    The iteration command is the `worker` role (`verify-slice`, else the legacy command).
    When `verify-pr` is declared it runs after a green slice and before the grounding verifier;
-   a failure retries like a failed verify. `verify-gate` is not run here.
+   a failure retries like a failed verify. `verify-gate` is not run here (it is absent
+   from `.orch/verify.log`).
    A failed verify re-prompts the agent with the **last 40 lines** of the verify
    output (`## Previous verify output (failed)`), never the same prompt blind.
    The grounding verifier (`prompts/verifier.md`) runs after a green verify.
@@ -155,15 +156,23 @@ agent loop, review fix, missing PR, red CI, no worker status) as `error`.
    `changes_requested` → **one** fix iteration whose prompt carries the findings
    (`.orch/worker-prompt-review-fix.md`) → one re-review → still
    `changes_requested` → `blocked`, reason `review: changes_requested`.
-5. CI checks (`ORCH_CI_TIMEOUT`, default 1800 s; a timeout is reported apart
+5. When `verify-gate` is declared and `ORCH_VERIFY` is unset, run role `gate`
+   once (after review, including a review-fix loop). This runs when the branch
+   is already up to date and when the ADR-016 merge is skipped. Output is
+   `.orch/gate-verify.log`. A failure ends the issue `error`. The behind-rebase
+   inside `orch_merge_pr` runs the same role again.
+6. CI checks (`ORCH_CI_TIMEOUT`, default 1800 s; a timeout is reported apart
    from a red check) + `MERGEABLE` → if ADR-016 allowlist, the pre-merge rule
    above then `done`; else `done` with the PR left open.
 
 ## Verify resolution
 
 `orch_resolve_verify <dir> [role]` picks a command for `worker` (default),
-`pr`, or `gate`. `worker` and `pr-fix` use `verify-slice`. `gate` is the merge
-re-verify and is never selected for another role.
+`pr`, or `gate`. `worker` and `pr-fix` use `verify-slice`. `gate` runs once
+on the orchestrator after review, and again after a behind-rebase. It is
+never selected for another role. Under `ORCH_VERIFY_TRUST=untrusted`, an
+explicit level the allowlist rejects is replaced by the legacy command when
+that command is allowlisted.
 
 For that role, in order:
 
@@ -213,7 +222,7 @@ bash scripts/orch-cleanup.sh --repo DIR --apply
 | `ORCH_MIN_FREE_GIB` | `40` | Refuse a new worktree below this free space (GiB) plus the checkout size, or when `df` fails; `0` = off (ADR-017) |
 | `ORCH_BOARD_RECONCILE` | `1` | `foam-board.sh reconcile --pr` at run start, after an ADR-016 merge, after `merge-lock.sh merge` releases the lock, and at run end; `0` = off (ADR-016 §3b) |
 | `ORCH_VERIFY` | _(unset)_ | Override verify command for every role (must be allowlisted when `ORCH_VERIFY_TRUST=untrusted`) |
-| `ORCH_VERIFY_TRUST` | `trusted` | `untrusted` in pr-fix: refuse non-allowlisted verify from the PR tree |
+| `ORCH_VERIFY_TRUST` | `trusted` | `untrusted` in pr-fix: refuse a non-allowlisted command. An explicit level the allowlist rejects falls through to the legacy command when that one is allowlisted (`bash scripts/check.sh`, `bash scripts/verify.sh`) |
 | `ORCH_ALLOW_NO_VERIFY` | `0` | Set by orch from `orch: allow-no-verify` in the issue body (trusted author only): missing verify command → `true` instead of `blocked` |
 | `ORCH_TMUX` | `1` | Workers in tmux by default; `0` or `--sandbox` = headless |
 | `ORCH_GRAPH` | `1` | Publish run graph under `$CDAMUX_HOME/runs/` via `cdamux state` (see `cda-graph`) |

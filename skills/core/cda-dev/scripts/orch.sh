@@ -607,6 +607,23 @@ EOF
     return 1
   fi
 
+  # Once, after the last green worker loop (review-fix included). Not inside
+  # that loop, so the command is absent from .orch/verify.log. A behind-rebase
+  # in orch_merge_pr runs it again because the tree changed. Skip when the
+  # level is undeclared so a lone verify: is not repeated.
+  if [ -z "${ORCH_VERIFY:-}" ] && orch_verify_level_declared "$path" gate; then
+    orch_progress_set "$id" verify "verify-gate"
+    mkdir -p "$path/.orch"
+    if ! orch_run_verify "$path" gate >"$path/.orch/gate-verify.log" 2>&1; then
+      orch_progress_set "$id" error "verify-gate failed"
+      if ! orch_progress_enabled; then
+        printf 'blocked: issue %s verify-gate failed (see %s/.orch/gate-verify.log)\n' "$id" "$path" >&2
+      fi
+      echo 1 >"$rc_file"
+      return 1
+    fi
+  fi
+
   orch_progress_set "$id" ci "PR #${pr_num} checks"
   local ci_status=""
   ci_status="$(orch_pr_checks_watch "$pr_num")" || {

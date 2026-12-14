@@ -8,7 +8,7 @@ github_issue: 634
 
 ## Goal
 
-Workers run `verify-slice` each iteration. `verify-gate` runs only on the orchestrator merge path.
+Workers run `verify-slice` each iteration. After review, the orchestrator runs `verify-gate` once when it is declared, including when the branch is up to date and when the ADR-016 merge is skipped. A behind-rebase runs it again.
 
 ## Acceptance
 

@@ -180,7 +180,128 @@ else
   PASSES=$((PASSES + 1))
 fi
 
-echo "# 7. merge path passes the gate role; docs and template name the lines"
+echo "# 7. untrusted: template slice is allowed; a free-form slice does not hide verify.sh"
+U="$TMP/untrusted"
+mkdir -p "$U/scripts"
+printf 'printf check-ran > ran.log\nexit 0\n' >"$U/scripts/check.sh"
+printf 'printf verify-ran > ran.log\nexit 0\n' >"$U/scripts/verify.sh"
+cat >"$U/AGENTS.md" <<'EOF'
+verify-slice: bash scripts/check.sh
+verify: bash scripts/verify.sh
+EOF
+set +e
+ORCH_VERIFY_TRUST=untrusted orch_run_verify "$U" worker >/dev/null 2>&1
+rc_tpl=$?
+set -e
+assert_eq "$rc_tpl" "0" "untrusted allows template verify-slice bash scripts/check.sh"
+assert_eq "$(cat "$U/ran.log")" "check-ran" "template slice runs, legacy verify.sh does not"
+if _orch_verify_is_allowed "bash scripts/check.sh"; then
+  PASSES=$((PASSES + 1))
+else
+  FAILS=$((FAILS + 1))
+  printf 'FAIL allowlist must include bash scripts/check.sh\n' >&2
+fi
+
+U2="$TMP/untrusted-free"
+mkdir -p "$U2/scripts"
+printf 'printf verify-ran > ran.log\nexit 0\n' >"$U2/scripts/verify.sh"
+cat >"$U2/AGENTS.md" <<'EOF'
+verify-slice: printf 'pwned\n' >> pwned.log
+verify: bash scripts/verify.sh
+EOF
+assert_eq "$(ORCH_VERIFY_TRUST=untrusted orch_resolve_verify "$U2" worker)" "bash scripts/verify.sh" "free-form slice falls through to allowlisted verify:"
+set +e
+ORCH_VERIFY_TRUST=untrusted orch_run_verify "$U2" worker >/dev/null 2>&1
+rc_free=$?
+set -e
+assert_eq "$rc_free" "0" "untrusted runs the allowlisted legacy command"
+assert_eq "$(cat "$U2/ran.log")" "verify-ran" "legacy verify.sh ran"
+if [ -e "$U2/pwned.log" ]; then
+  FAILS=$((FAILS + 1))
+  printf 'FAIL free-form slice must not run\n' >&2
+else
+  PASSES=$((PASSES + 1))
+fi
+assert_eq "$(orch_resolve_verify "$U2" worker)" "printf 'pwned\n' >> pwned.log" "trusted still keeps the free-form slice"
+
+U3="$TMP/untrusted-both"
+mkdir -p "$U3"
+printf '%s\n' "verify-slice: printf 'pwned\n' >> pwned.log" "verify: printf 'also\n' >> pwned.log" >"$U3/AGENTS.md"
+set +e
+ORCH_VERIFY_TRUST=untrusted orch_run_verify "$U3" worker >/dev/null 2>&1
+rc_both=$?
+set -e
+assert_eq "$rc_both" "1" "untrusted still refuses when the legacy command is not allowlisted"
+if [ -e "$U3/pwned.log" ]; then
+  FAILS=$((FAILS + 1))
+  printf 'FAIL refused verify must not run\n' >&2
+else
+  PASSES=$((PASSES + 1))
+fi
+
+echo "# 8. ready-pickup runs verify-gate once on an up-to-date product diff"
+# No origin, so the branch is not behind. AGENTS.md is outside the ADR-016
+# allowlist, so meta-merge skips. The gate command records that .orch/verify.log
+# did not grow and did not contain the gate token.
+MARK="$TMP/gate-mark"
+G="$TMP/gate-repo"
+mkdir -p "$G/plans" "$G/prd"
+printf 'plan\n' >"$G/plans/PLAN-77-test.md"
+printf 'prd\n' >"$G/prd/PRD-77-test.md"
+cat >"$G/AGENTS.md" <<EOF
+verify-slice: printf 'slice\\n'
+verify-pr: printf 'pr\\n'
+verify-gate: sz=\$(wc -c < .orch/verify.log | tr -d '[:space:]'); printf 'gate-marker\\n'; sz2=\$(wc -c < .orch/verify.log | tr -d '[:space:]'); if grep -q gate-marker .orch/verify.log; then printf 'in-worker-log\\n' >> '$MARK'; fi; printf '%s %s\\n' "\$sz" "\$sz2" >> '$MARK'
+EOF
+git -C "$G" init -q
+git -C "$G" config user.email t@t
+git -C "$G" config user.name t
+git -C "$G" add -A
+git -C "$G" commit -qm init
+STUB="$TMP/gate-stub"
+mkdir -p "$STUB"
+cat >"$STUB/stub-agent" <<'EOF'
+#!/usr/bin/env bash
+prompt="$(cat)"
+case "$prompt" in
+  *"Reviewer prompt"*)
+    printf '%s\n' approved >"$(printf '%s\n' "$prompt" | sed -n 's/^Verdict file: //p' | head -n 1)"
+    ;;
+esac
+exit 0
+EOF
+chmod +x "$STUB/stub-agent"
+cat >"$STUB/gh" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  *"issue view"*"--json body"*) printf '%s\n' "Goal" ;;
+  *"api repos/"*"/issues/"*) echo OWNER ;;
+  *"issue view"*) echo "Test Issue" ;;
+  *"pr list"*) echo '[{"number":55,"state":"OPEN"}]' ;;
+  *"pr checks"*) echo '[{"name":"ci","state":"SUCCESS","bucket":"pass"}]' ;;
+  *"pr view"*) echo '{"mergeable":"MERGEABLE","state":"OPEN","headRefName":"feat/77-issue-77"}' ;;
+  *) exit 0 ;;
+esac
+EOF
+chmod +x "$STUB/gh"
+set +e
+gate_out="$(PATH="$STUB:$PATH" ORCH_AGENT="$STUB/stub-agent" ORCH_PROGRESS=0 ORCH_FRONTIER=0 \
+  ORCH_GRAPH=0 ORCH_GRAPH_VERIFY=0 \
+  bash "$SCRIPTS/orch.sh" --repo "$G" --mode ready-pickup --issue 77 --max-parallel 1 \
+  --agent "$STUB/stub-agent" 2>&1)"
+gate_rc=$?
+set -e
+assert_eq "$gate_rc" "0" "up-to-date product issue still finishes"
+assert_contains "$gate_out" "done: issue 77 (PR 55 checks green, mergeable=MERGEABLE)" "meta-merge skipped, PR left open"
+assert_eq "$(cat "$MARK")" "3 3" "verify-gate ran once and did not write the worker log"
+if grep -q in-worker-log "$MARK"; then
+  FAILS=$((FAILS + 1))
+  printf 'FAIL gate token must not be in the worker log\n' >&2
+else
+  PASSES=$((PASSES + 1))
+fi
+
+echo "# 9. merge path passes the gate role; docs and template name the lines"
 assert_contains "$(grep -F 'orch_run_verify' "$SCRIPTS/lib/meta.sh")" 'orch_run_verify "$wt" gate' "merge re-verify is gate"
 tpl="$TROOT/../../../cda-agents/templates/AGENTS.base.md"
 assert_contains "$(cat "$tpl")" "verify-slice:" "template has verify-slice"

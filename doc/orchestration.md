@@ -177,14 +177,23 @@ See [ADR-006](../foam/decisions/ADR-006-review-gate-fail-closed-verify.md).
 
 **Verify levels.** `orch_resolve_verify <dir> [role]` picks the command for
 `worker` (every iteration), `pr` (once that command is green, before the loop
-returns and a PR is opened), or `gate` (orchestrator merge only). The role
+returns and a PR is opened), or `gate` (once on the orchestrator after the
+last green worker loop, including a review-fix loop). The role
 reads `verify-slice:`, `verify-pr:` or `verify-gate:` in `AGENTS.md`, then the
 same key in `.cda/verify.toml` (`slice`, `pr`, `gate`, or the `verify-*`
 names). An `AGENTS.md` line wins over the toml file. A role with no level
 keeps the legacy command: the fenced block under a `Verify` heading, then a
 `verify:` line, then the repo heuristics
 ([ADR-006](../foam/decisions/ADR-006-review-gate-fail-closed-verify.md)).
-One level never fills in for another, so a worker does not run `verify-gate`.
+One level never fills in for another, so a worker does not run `verify-gate`
+and that command is not written to the worker log (`.orch/verify.log`).
+When `verify-gate` is declared and `ORCH_VERIFY` is unset, ready-pickup runs
+it once after review approves, including when the branch already contains
+`origin/<default>` and when the ADR-016 merge is skipped. Output goes to
+`.orch/gate-verify.log`. A behind-rebase runs it again, because the tree
+changed. Under `ORCH_VERIFY_TRUST=untrusted` (pr-fix), a level the allowlist
+rejects is skipped when the legacy command is allowlisted (`bash scripts/check.sh`
+and `bash scripts/verify.sh` are both fixed paths on that list).
 `ORCH_VERIFY` overrides every role. `--dry-run` prints `verify[worker]:`,
 `verify[pr]:` and `verify[gate]:`.
 

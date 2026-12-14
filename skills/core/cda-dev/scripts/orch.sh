@@ -969,7 +969,7 @@ case "$MODE" in
     done
     # Surface held children on the board (survives the .status reset above).
     for i in "${!HELD_IDS[@]}"; do
-      orch_progress_set "${HELD_IDS[$i]}" blocked "waiting on #${HELD_REASON[$i]}"
+      orch_progress_set "${HELD_IDS[$i]}" blocked "$(orch_held_board_reason "${HELD_REASON[$i]}")"
     done
     orch_progress_dashboard_start
     orch_queue_requeue_stale
@@ -1053,7 +1053,7 @@ case "$MODE" in
     done
     # Held-by-dependency children (never dispatched this run).
     for i in "${!HELD_IDS[@]}"; do
-      printf 'summary #%s blocked — waiting on #%s\n' "${HELD_IDS[$i]}" "${HELD_REASON[$i]}"
+      printf 'summary #%s blocked — %s\n' "${HELD_IDS[$i]}" "$(orch_held_summary_clause "${HELD_REASON[$i]}")"
     done
 
     orch_cleanup_done "${ISSUES[@]}"

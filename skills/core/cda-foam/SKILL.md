@@ -64,8 +64,8 @@ Single source: `AGENTS.md`, rules and `cda-agents` summarize this and link here.
 
 1. Read `AGENTS.md` and `foam/index.md` (Map of Content).
 2. Search `foam/decisions/` for related ADRs (grep tags or keywords).
-3. Search `foam/prd/` and `foam/plans/` (and the root `prd/` / `plans/` of a
-   project not yet migrated, § Migrate the layout) for related specs.
+3. Search `foam/prd/` and `foam/plans/` for related specs. A root `prd/` or
+   `plans/` is the old layout (§ Migrate the layout).
 4. Search **GitHub** for overlapping work before deciding or coding:
    ```bash
    gh issue list --state all --search "keywords" --limit 20
@@ -148,8 +148,8 @@ closed issues still under `foam/plans/`, and a root `prd/` or `plans/`. See
 
 ### C3 — Migrate the layout (ADR-025)
 
-PRDs and plans live under `foam/`. Tooling still reads a root `prd/` / `plans/`
-during the transition. To move a project, from a clean tree:
+PRDs and plans live under `foam/`. Tooling reads only those paths. To move a
+project off a root `prd/` or `plans/`, from a clean tree:
 
 ```bash
 bash scripts/migrate-layout.sh <repo> --dry-run

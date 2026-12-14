@@ -42,7 +42,6 @@ bash -n "$SCRIPT"
 assert_rc 0 bash "$SCRIPT" --check "$TMP/good"
 assert_rc 1 bash "$SCRIPT" --check "$TMP/bad"
 assert_rc 1 bash "$SCRIPT" --check "$TMP/legacy"
-DOC_HYGIENE_ALLOW_LEGACY_LAYOUT=1 assert_rc 0 bash "$SCRIPT" --check "$TMP/legacy"
 
 # --archive-done with a stub gh: closed plan moves and its links are rewritten (BSD sed safe).
 A="$TMP/arch"

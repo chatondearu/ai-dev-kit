@@ -6,7 +6,6 @@
 #   doc-hygiene.sh --archive-done [--dry-run] [REPO_ROOT]
 #
 # Exit: 0 if clean (check/report); non-zero on violations or tool error.
-# DOC_HYGIENE_ALLOW_LEGACY_LAYOUT=1: a root prd/ or plans/ warns instead of failing.
 set -euo pipefail
 
 MODE=check
@@ -76,7 +75,7 @@ check_legacy_layout() {
     for f in "$REPO/$dir/$prefix"-*.md "$REPO/$dir/template.md"; do
       [ -f "$f" ] || continue
       local msg="misplaced directory: $dir/ belongs in foam/$dir/ (run cda-foam/scripts/migrate-layout.sh)"
-      if [ "${DOC_HYGIENE_ALLOW_LEGACY_LAYOUT:-0}" = 1 ]; then warn "$msg"; else fail "$msg"; fi
+      fail "$msg"
       break
     done
   done

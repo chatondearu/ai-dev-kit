@@ -22,10 +22,10 @@ English only for all paths below. Do **not** create parallel trees (e.g.
 2. Search `foam/decisions/`, then `foam/prd/`, then `foam/plans/`.
 3. User-facing changes → update `doc/` (not foam prose duplicates).
 
-## Transition (ADR-025)
+## Legacy layout (ADR-025)
 
-Tooling reads `foam/prd` and `foam/plans` first, then the root `prd/` and
-`plans/`. Migrate a project with
+Tooling reads only `foam/prd` and `foam/plans`. A root `prd/` or `plans/` is
+the old layout. Migrate a project with
 `skills/core/cda-foam/scripts/migrate-layout.sh <repo> [--dry-run]`. This kit
 has migrated (#619).
 

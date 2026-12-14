@@ -125,12 +125,12 @@ export ORCH_AGENT="$STUB_BIN/stub-agent" ORCH_PROGRESS=0 ORCH_FRONTIER=0
 # Repo with a Verify block and a PLAN for issue 1 (full lane, no brief needed).
 mk_repo() {
   local r="$1" with_verify="$2"
-  mkdir -p "$r/plans" "$r/prd"
-  echo prd >"$r/prd/PRD-1-test.md"
+  mkdir -p "$r/foam/plans" "$r/foam/prd"
+  echo prd >"$r/foam/prd/PRD-1-test.md"
   git -C "$r" init -q
   git -C "$r" config user.email t@t
   git -C "$r" config user.name t
-  echo plan >"$r/plans/PLAN-1-test.md"
+  echo plan >"$r/foam/plans/PLAN-1-test.md"
   if [ "$with_verify" = 1 ]; then
     printf '# Guide\n\n## Verify\n\n```bash\ntrue\n```\n' >"$r/AGENTS.md"
   fi
@@ -148,8 +148,8 @@ assert_contains "$out_ok" "review: reviewer round 1 (PR #55)" "reviewer step sho
 assert_contains "$out_ok" "done: issue 1 (PR 55" "done after approved review"
 WT1="$(orch_worktree_path "$R1" 1 issue-1)"
 assert_file "$STUB_KEEP/reviewer-prompt-1.md" "reviewer prompt rendered in a fresh file"
-assert_contains "$(cat "$STUB_KEEP/reviewer-prompt-1.md")" "Plan: \`plans/PLAN-1-test.md\`" "reviewer prompt has PLAN_PATH"
-assert_contains "$(cat "$STUB_KEEP/reviewer-prompt-1.md")" "Epic PRD: \`prd/PRD-1-test.md\`" "reviewer prompt has PRD_PATH"
+assert_contains "$(cat "$STUB_KEEP/reviewer-prompt-1.md")" "Plan: \`foam/plans/PLAN-1-test.md\`" "reviewer prompt has PLAN_PATH"
+assert_contains "$(cat "$STUB_KEEP/reviewer-prompt-1.md")" "Epic PRD: \`foam/prd/PRD-1-test.md\`" "reviewer prompt has PRD_PATH"
 assert_contains "$(cat "$STUB_KEEP/reviewer-prompt-1.md")" "Worktree cwd: $WT1" "reviewer prompt has WORKTREE"
 assert_eq "$(cat "$STUB_KEEP/review-count")" "1" "approved -> exactly one review"
 if [ -e "$WT1/.orch/worker-prompt-review-fix.md" ]; then
@@ -158,21 +158,23 @@ else
   PASSES=$((PASSES + 1))
 fi
 
-echo "# 3a. ADR-025 layout: orch finds the plan and PRD under foam/"
-RF="$TMP/rf"; mkdir -p "$RF"; mk_repo "$RF" 1
-mkdir -p "$RF/foam"
-git -C "$RF" mv prd foam/prd
-git -C "$RF" mv plans foam/plans
-git -C "$RF" commit -qm layout
-rm -f "$STUB_KEEP/review-count" "$STUB_KEEP/reviewer-prompt-1.md"
+echo "# 3a. ADR-025: a root plans/ and prd/ are not a plan or PRD"
+RL="$TMP/rl"
+mkdir -p "$RL/plans" "$RL/prd"
+echo prd >"$RL/prd/PRD-1-test.md"
+echo plan >"$RL/plans/PLAN-1-test.md"
+git -C "$RL" init -q
+git -C "$RL" config user.email t@t
+git -C "$RL" config user.name t
+printf '# Guide\n\n## Verify\n\n```bash\ntrue\n```\n' >"$RL/AGENTS.md"
+git -C "$RL" add -A
+git -C "$RL" commit -qm init
 set +e
-bash "$SCRIPTS/orch.sh" --repo "$RF" --mode ready-pickup --issue 1 >/dev/null 2>&1
-rc_foam=$?
+out_root="$(bash "$SCRIPTS/orch.sh" --repo "$RL" --mode ready-pickup --issue 1 2>&1)"
+rc_root=$?
 set -e
-assert_eq "$rc_foam" "0" "foam layout -> done"
-assert_contains "$(cat "$STUB_KEEP/reviewer-prompt-1.md")" "Plan: \`foam/plans/PLAN-1-test.md\`" "plan found under foam/"
-assert_contains "$(cat "$STUB_KEEP/reviewer-prompt-1.md")" "Epic PRD: \`foam/prd/PRD-1-test.md\`" "PRD found under foam/"
-rm -f "$STUB_KEEP/review-count"
+assert_eq "$rc_root" "1" "root layout is not a plan"
+assert_contains "$out_root" "no PLAN" "root plan ignored"
 
 echo "# 3b. changes_requested twice -> one fix iteration, then blocked"
 R2="$TMP/r2"; mkdir -p "$R2"; mk_repo "$R2" 1

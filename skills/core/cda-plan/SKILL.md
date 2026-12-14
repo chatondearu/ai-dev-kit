@@ -40,8 +40,7 @@ bash "$SKILL/scripts/new-plan.sh" --status in-progress 42
 bash "$SKILL/scripts/new-plan.sh" --dry-run 42
 ```
 
-Requires `foam/prd/PRD-42-*.md` (create with `cda-prd/scripts/new-prd.sh` first;
-a root `prd/` of a not-yet-migrated project is still read, ADR-025).
+Requires `foam/prd/PRD-42-*.md` (create with `cda-prd/scripts/new-prd.sh` first).
 
 ## End-to-end feature pipeline
 

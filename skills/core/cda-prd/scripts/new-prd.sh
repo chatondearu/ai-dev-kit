@@ -84,8 +84,6 @@ main() {
 
   [ -z "$SLUG" ] && SLUG="$(slugify "$TITLE")"
   DEST="$ROOT/foam/prd/PRD-${ISSUE}-${SLUG}.md"
-  # --force on a not-yet-migrated PRD rewrites it in place: never two files.
-  [ -e "$DEST" ] || [ ! -f "$ROOT/prd/PRD-${ISSUE}-${SLUG}.md" ] || DEST="$ROOT/prd/PRD-${ISSUE}-${SLUG}.md"
 
   EXISTING="$(find_prd_for_issue "$ISSUE" "$ROOT" || true)"
   if [ -n "$EXISTING" ] && [ "$FORCE" != 1 ]; then

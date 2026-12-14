@@ -2,7 +2,7 @@
 # shellcheck shell=bash
 # Source-only library (no main). Verification loop runner for workers.
 
-# orch_layout_find: the one foam/-then-legacy lookup for PRDs and plans (ADR-025).
+# orch_layout_find: PRDs and plans are read from foam/<kind>/ only (ADR-025).
 # shellcheck source=../../../cda-foam/scripts/layout.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../../../cda-foam/scripts/layout.sh"
 
@@ -26,8 +26,7 @@ orch_render_prompt() {
 }
 
 # Resolve worker prompt context: sets ORCH_PRD_PATH, ORCH_EPIC, ORCH_CONSTRAINTS
-# (literal `none` when missing). PRD = foam/prd/PRD-<issue>-*.md (else legacy prd/),
-# else the PRD of the
+# (literal `none` when missing). PRD = foam/prd/PRD-<issue>-*.md, else the PRD of the
 # parent named under `## Parent` / `Part of #N` (same lookup as cda-plan/new-plan.sh).
 # Optional 3rd arg is the issue body; fetched with gh when omitted.
 orch_resolve_context() {

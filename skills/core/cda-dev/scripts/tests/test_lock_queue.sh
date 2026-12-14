@@ -317,12 +317,12 @@ unset ORCH_LOCK_RETRY_BIN FAKE_LOG FAKE_REPO FAKE_RUN
 ###############################################################################
 echo "# real orch.sh holders"
 R="$TMP/repo"
-mkdir -p "$R/plans"
+mkdir -p "$R/foam/plans"
 git -C "$R" init -q -b main
 git -C "$R" config user.email t@t
 git -C "$R" config user.name t
-for n in 1 2 3 4 5 6 7 9; do printf '# PLAN-%s\n' "$n" >"$R/plans/PLAN-$n-q.md"; done
-git -C "$R" add plans
+for n in 1 2 3 4 5 6 7 9; do printf '# PLAN-%s\n' "$n" >"$R/foam/plans/PLAN-$n-q.md"; done
+git -C "$R" add foam
 git -C "$R" commit -qm init
 GATE="$TMP/gate1" GATE77="$TMP/gate77"
 # PRs are merged (done, no review/CI) except feat/1 before GATE and feat/9 (never).

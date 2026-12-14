@@ -23,7 +23,7 @@ issue_json() {
   gh issue view "$num" --json number,title,body,url,state 2>/dev/null
 }
 
-# orch_layout_find: foam/<kind>/ first, then the legacy root <kind>/ (ADR-025).
+# orch_layout_find: foam/<kind>/ only (ADR-025).
 # shellcheck source=../../cda-foam/scripts/layout.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../../cda-foam/scripts/layout.sh"
 
@@ -41,11 +41,8 @@ append_prd_index_row() {
   local base row link
   base="$(basename "$prd_file" .md)"
   [ -f "$index" ] || return 0
-  # Relative to foam/index.md: foam/prd/ is a sibling, a legacy prd/ is one level up.
-  case "$prd_file" in
-    "$root"/foam/prd/*) link="prd/$base" ;;
-    *) link="../prd/$base" ;;
-  esac
+  # Relative to foam/index.md: foam/prd/ is a sibling.
+  link="prd/$base"
   grep -qF "[[$link|" "$index" 2>/dev/null && return 0
   row="$(printf '| [[%s|%s]] | %s |' "$link" "$base" "$status")"
   # Insert right after the "| PRD |" table separator; drop the scaffold placeholder row.

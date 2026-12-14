@@ -37,8 +37,7 @@ Details: [conventions.md](conventions.md). Design:
 | `ready-pickup` | Ready `foam/board` cards | No | Plan **or** agent brief / card with `## Acceptance` (fast-lane) | PRs CI-green |
 | `pr-fix` | PR URL/number | No | None | Same PR CI-green, trusted review feedback addressed (none + green → no agent) |
 
-**Lanes (ready-pickup):** if `foam/plans/PLAN-<id>-*` exists (or, in a project not
-yet migrated, `plans/PLAN-<id>-*`, ADR-025) → `full` (plan/PRD).
+**Lanes (ready-pickup):** if `foam/plans/PLAN-<id>-*` exists → `full` (plan/PRD).
 Else → `fast`; the brief is, in order, the trusted `## Agent Brief` comment (numeric
 ids only), then the `foam/board` card itself when it is `ready` and has a `## Acceptance`
 section (read from the worker worktree, so only merged text counts; a slug never calls

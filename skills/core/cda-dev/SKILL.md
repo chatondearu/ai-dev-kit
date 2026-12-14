@@ -140,7 +140,15 @@ bash "$SKILL/scripts/orch.sh" --mode ready-pickup --issue 42 \
   --graph-plan foam/plans/graph/issue-42.json
 bash ~/.cursor/skills/cda-graph/scripts/graph-plan-validate.sh foam/plans/graph/issue-42.json
 ORCH_GRAPH_VERIFY=1 bash "$SKILL/scripts/orch.sh" --mode ready-pickup --issue 12
+bash "$SKILL/scripts/orch.sh" --repo "$REPO" --gate-batch 12 15 18
 ```
+
+`--gate-batch` (not a `--mode`) merges those PR heads into
+`integration/<ORCH_RUN_ID>` and runs `verify-gate` once. Stdout is
+`verdict PR #<n> pass|fail|unknown`. A content conflict prints
+`conflict: PR #<a> #<b>` and stops. It does not merge PRs into the default
+branch; `pass` verdicts stay on the ADR-016 / owner merge path, in that order.
+Ready-pickup still runs `verify-gate` once per issue.
 
 Graph cookbook: [doc/graph-orchestration.md](../../../doc/graph-orchestration.md) and skill `cda-graph`.
 

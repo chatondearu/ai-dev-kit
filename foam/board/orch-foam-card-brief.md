@@ -10,7 +10,7 @@ blocked_by: [worker-flow-parity]
 
 `orch.sh --issue <slug>` runs a foam-only card that has no plan, using the card as the brief.
 
-Plan: [[../../plans/PLAN-orch-foam-card-brief-resolve|PLAN]] · PRD: [[../../prd/PRD-worker-flow-round-2|PRD]]
+Plan: [[../plans/PLAN-orch-foam-card-brief-resolve|PLAN]] · PRD: [[../prd/PRD-worker-flow-round-2|PRD]]
 
 ## Acceptance
 

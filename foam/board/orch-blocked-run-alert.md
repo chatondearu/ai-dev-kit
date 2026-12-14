@@ -11,7 +11,7 @@ When an `orch.sh` run ends, its blocked workers stop being `blocked` in the
 cdamux registry, so no "its ask is unanswered" alert fires for a run nobody can
 answer.
 
-Plan: [[../../plans/PLAN-orch-blocked-run-alert-finalize|PLAN]]
+Plan: [[../plans/PLAN-orch-blocked-run-alert-finalize|PLAN]]
 
 ## Problem
 

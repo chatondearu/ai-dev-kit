@@ -10,7 +10,7 @@ updated: 2026-12-11
 An `orch.sh --mode pr-fix` run can be watched and attached to like a
 ready-pickup run: its agents run in tmux and its worker shows in cdamux.
 
-Plan: [[../../plans/PLAN-orch-prfix-tmux-worker-id|PLAN]]
+Plan: [[../plans/PLAN-orch-prfix-tmux-worker-id|PLAN]]
 
 ## Problem
 

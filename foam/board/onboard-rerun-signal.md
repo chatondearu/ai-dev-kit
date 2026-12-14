@@ -12,7 +12,7 @@ At session start, `cda-hook kiss` adds one line when the project's `.cda/onboard
 records a kit rev or cdamux version other than the installed one: rerun
 `cda-onboard audit`.
 
-PRD: [[../../prd/PRD-cda-onboard|PRD cda-onboard]] · Plan: [[../../plans/PLAN-onboard-rerun-signal|PLAN]]
+PRD: [[../prd/PRD-cda-onboard|PRD cda-onboard]] · Plan: [[../plans/PLAN-onboard-rerun-signal|PLAN]]
 
 ## Acceptance
 

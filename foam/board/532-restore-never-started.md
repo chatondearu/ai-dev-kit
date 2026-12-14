@@ -10,7 +10,7 @@ github_issue: 532
 
 `restore` / `restart` resume only a conversation that started; a pre-assigned id that never started gets a fresh launch with the stored prompt, flags and account.
 
-Fast lane: the issue body is the brief. PRD: [[../../prd/PRD-530-toolchain-policy-and-worktree-trust|PRD-530]]
+Fast lane: the issue body is the brief. PRD: [[../prd/PRD-530-toolchain-policy-and-worktree-trust|PRD-530]]
 
 ## Acceptance
 

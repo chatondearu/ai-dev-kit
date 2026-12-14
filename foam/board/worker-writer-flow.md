@@ -11,7 +11,7 @@ A default Claude worker branches, commits, pushes its own branch and opens a PR 
 denial, without weakening the ADR-019 boundary: allowlist, push guard, per-project
 opt-in, `--unguarded`, ADR-019 amendment, worker prompts.
 
-Plan: [[../../plans/PLAN-worker-writer-flow-permissions|PLAN]] · PRD: [[../../prd/PRD-worker-writer-flow-unattended|PRD]]
+Plan: [[../plans/PLAN-worker-writer-flow-permissions|PLAN]] · PRD: [[../prd/PRD-worker-writer-flow-unattended|PRD]]
 
 Related: #534 ports the guards to Rust and must keep the new rules.
 

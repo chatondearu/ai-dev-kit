@@ -13,7 +13,7 @@ and pick sessions — with multi-root project discovery, a default **ratatui** d
 | [docs/architecture.md](docs/architecture.md) | Daemon, CLI, API sketch |
 | [docs/dogfood.md](docs/dogfood.md) | Manual test checklist |
 | [AGENTS.md](AGENTS.md) | Instructions for coding agents |
-| [../prd/PRD-39-cdamux.md](../prd/PRD-39-cdamux.md) | Product requirements |
+| [../foam/prd/PRD-39-cdamux.md](../foam/prd/PRD-39-cdamux.md) | Product requirements |
 
 ## Build
 

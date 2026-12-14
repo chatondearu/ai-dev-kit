@@ -11,7 +11,7 @@ A portable skill `cda-onboard audit` reports what a project lacks for the kit (a
 foam, toolchain, cdamux roots and worker opt-in, modules) with the exact fix for each, and
 records the result in `.cda/onboard.json`.
 
-PRD: [[../../prd/PRD-cda-onboard|PRD cda-onboard]] · Plan: [[../../plans/PLAN-onboard-audit|PLAN]]
+PRD: [[../prd/PRD-cda-onboard|PRD cda-onboard]] · Plan: [[../plans/PLAN-onboard-audit|PLAN]]
 
 ## Decisions (maintainer, 2026-12-12)
 

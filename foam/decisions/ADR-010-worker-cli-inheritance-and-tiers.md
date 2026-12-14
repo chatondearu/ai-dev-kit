@@ -10,7 +10,7 @@
 `opencode`). A run started from a Claude Code session could spawn Cursor workers
 (observed on the maintainer's Mac). Epic
 [#206](https://github.com/chatondearu/ai-dev-kit/issues/206)
-([[../../prd/PRD-206-cli-inheritance-tiers|PRD-206]]) wants workers on the CLI of the
+([[../prd/PRD-206-cli-inheritance-tiers|PRD-206]]) wants workers on the CLI of the
 session that launched the run, with explicit overrides per role.
 
 ## Decision
@@ -142,11 +142,11 @@ set `tier`, and that is where its worker starts.
 
 ## References
 
-- [[../../plans/PLAN-207-worker-cli-inheritance|PLAN-207]], issue
+- [[../archive/plans/PLAN-207-worker-cli-inheritance|PLAN-207]], issue
   [#207](https://github.com/chatondearu/ai-dev-kit/issues/207)
-- [[../../plans/PLAN-208-model-tiers|PLAN-208]], issue
+- [[../archive/plans/PLAN-208-model-tiers|PLAN-208]], issue
   [#208](https://github.com/chatondearu/ai-dev-kit/issues/208)
-- [[../../plans/PLAN-209-tier-escalation|PLAN-209]], issue
+- [[../archive/plans/PLAN-209-tier-escalation|PLAN-209]], issue
   [#209](https://github.com/chatondearu/ai-dev-kit/issues/209)
 - `skills/core/cda-dev/scripts/lib/agents.sh`, `orch.sh`, `orch-auto.sh`,
   `skills/core/cda-dev/config/tiers.tsv`

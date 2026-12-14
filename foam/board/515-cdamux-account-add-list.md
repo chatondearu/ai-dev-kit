@@ -11,4 +11,4 @@ blocked_by: [514]
 
 One command makes a usable Claude account dir (links, hooks, label) and prints the login command.
 
-Plan: [[../../plans/PLAN-515-cdamux-account-add-list|PLAN-515]] · PRD: [[../../prd/PRD-513-cdamux-agent-accounts|PRD-513]]
+Plan: [[../plans/PLAN-515-cdamux-account-add-list|PLAN-515]] · PRD: [[../prd/PRD-513-cdamux-agent-accounts|PRD-513]]

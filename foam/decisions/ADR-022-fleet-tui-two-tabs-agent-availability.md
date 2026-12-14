@@ -71,4 +71,4 @@ Today an agent is "configured" when its `[agents.<id>]` table exists
   `cdamux/crates/cdamux-core/src/lib.rs` (`AgentsConfig`, `AgentEntry`),
   `spawn.rs` (`configured_agent_ids`, `resolve_agent_command`)
 - [[ADR-004-cdamux|ADR-004]], [[ADR-010-worker-cli-inheritance-and-tiers|ADR-010]], [[ADR-011-cdamux-unified-state-model|ADR-011]], [[ADR-012-foam-browser-replaces-notes-sidecar|ADR-012]], [[ADR-021-cdamux-live-board|ADR-021]]
-- PRD: [[../../prd/PRD-41-cdamux-mission-control-tui|PRD-41]], [[../../prd/PRD-75-cdamux-keymap-settings-form|PRD-75]]
+- PRD: [[../prd/PRD-41-cdamux-mission-control-tui|PRD-41]], [[../prd/PRD-75-cdamux-keymap-settings-form|PRD-75]]

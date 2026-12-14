@@ -4,8 +4,8 @@ Read this file first when working in `cdamux/` (in-tree until v0 extract).
 
 ## Mandatory context
 
-1. **PRD**: [`../prd/PRD-39-cdamux.md`](../prd/PRD-39-cdamux.md) · v2: [`../prd/PRD-41-cdamux-mission-control-tui.md`](../prd/PRD-41-cdamux-mission-control-tui.md)
-2. **Plan (active)**: [`../plans/PLAN-41-cdamux-mission-control-tui.md`](../plans/PLAN-41-cdamux-mission-control-tui.md)
+1. **PRD**: [`../foam/prd/PRD-39-cdamux.md`](../foam/prd/PRD-39-cdamux.md) · v2: [`../foam/prd/PRD-41-cdamux-mission-control-tui.md`](../foam/prd/PRD-41-cdamux-mission-control-tui.md)
+2. **Plan (active)**: [`../foam/plans/PLAN-41-cdamux-mission-control-tui.md`](../foam/plans/PLAN-41-cdamux-mission-control-tui.md)
 3. **Plan (v0 bootstrap, archived)**: [`../foam/archive/plans/PLAN-39-cdamux-v0.md`](../foam/archive/plans/PLAN-39-cdamux-v0.md)
 4. **ADR**: [`../foam/decisions/ADR-004-cdamux.md`](../foam/decisions/ADR-004-cdamux.md)
 5. **Research matrix**: [`docs/research.md`](docs/research.md) — do not drop competitor rationale

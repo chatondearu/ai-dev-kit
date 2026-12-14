@@ -18,7 +18,7 @@ design notes were moved here.
 | [[superpowers/2026-10-02-dev-orchestrator-design|dev-orchestrator design]] | Skill `cda-dev`, [doc/orchestration](../../doc/orchestration.md), ADR-002 |
 | [[superpowers/2026-10-07-cda-skills-and-design-pack-design|skills + design pack]] | `skills/README.md`, design skills under `skills/design/` |
 | [[superpowers/2026-10-17-cda-design-loop-design|cda-design-loop design]] | Skill `cda-design-loop`, `doc/` as needed |
-| _(removed stub)_ PRD-75 keymap design | [[../../prd/PRD-75-cdamux-keymap-settings-form|PRD-75]] |
+| _(removed stub)_ PRD-75 keymap design | [[../prd/PRD-75-cdamux-keymap-settings-form|PRD-75]] |
 
 Removed files (git history only): `docs/superpowers/plans/*.md` (~1.7k lines of
 superseded superpowers execution plans).

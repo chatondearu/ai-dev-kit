@@ -48,6 +48,6 @@ opt-in companion ([[ADR-003-cda-aitools|ADR-003]]).
 
 ## References
 
-- PRD: [`prd/PRD-186-floorplan-graphify.md`](../../prd/PRD-186-floorplan-graphify.md)
+- PRD: [`prd/PRD-186-floorplan-graphify.md`](../prd/PRD-186-floorplan-graphify.md)
 - Issue: [#188](https://github.com/chatondearu/ai-dev-kit/issues/188)
 - [[ADR-001-host-tools-vs-kit|ADR-001]], [[ADR-003-cda-aitools|ADR-003]]

@@ -45,6 +45,6 @@ terminal sessions (tmux / ccmux) without teaching `install.sh` to install apps
 
 ## References
 
-- PRD: [`prd/PRD-33-cda-aitools.md`](../../prd/PRD-33-cda-aitools.md)
+- PRD: [`prd/PRD-33-cda-aitools.md`](../prd/PRD-33-cda-aitools.md)
 - [[ADR-001-host-tools-vs-kit|ADR-001]]
 - `aitools/README.md`

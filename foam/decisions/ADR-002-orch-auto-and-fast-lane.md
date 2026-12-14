@@ -65,7 +65,7 @@ Two gaps remain:
   [[ADR-006-review-gate-fail-closed-verify|ADR-006]]): the card is read from the worker
   worktree cut at `ORCH_BASE` (`origin/<default>`) before the worker runs, so only merged
   text becomes the contract. No brief, no plan and no such card → block. See
-  [[../../plans/PLAN-orch-foam-card-brief-resolve|PLAN orch-foam-card-brief-resolve]].
+  [[../plans/PLAN-orch-foam-card-brief-resolve|PLAN orch-foam-card-brief-resolve]].
 
 ## References
 

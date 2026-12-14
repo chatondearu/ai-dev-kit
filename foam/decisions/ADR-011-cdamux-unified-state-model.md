@@ -188,7 +188,7 @@ opencode can wake an idle session.
 
 ## Amendment 2026-11-12 — dual-write window until #252
 
-Context: [PLAN-251](../../plans/PLAN-251-orch-cdamux-publish.md) shipped publish via
+Context: [PLAN-251](../plans/PLAN-251-orch-cdamux-publish.md) shipped publish via
 `cdamux state` before Fleet readers hard-cut. **Superseded by #252**: the dual-write
 window is closed; writers and readers use `$CDAMUX_HOME` only (repo keeps work
 artefacts). Sub-run `parent` via `$CDAMUX_AGENT_ID` unchanged.

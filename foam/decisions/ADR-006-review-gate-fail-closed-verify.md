@@ -6,7 +6,7 @@
 
 ## Context
 
-The 2026-11-01 kiss-audit ([[../../prd/PRD-90-kiss-audit-2026-11|PRD-90]],
+The 2026-11-01 kiss-audit ([[../prd/PRD-90-kiss-audit-2026-11|PRD-90]],
 findings 1 and 2) showed the two defects that defeat the kit's purpose ("the
 agent delivers, I verify and decide"):
 

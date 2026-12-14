@@ -44,7 +44,7 @@ Implementation children: #267 (resolve + tab), #268 (render), #269 (deep-link).
 
 ## Amendment — 2026-11-14 (tree navigation and wikilinks, #317)
 
-[PRD-315](../../prd/PRD-315-cdamux-orchestration-cockpit.md) brings **following
+[PRD-315](../prd/PRD-315-cdamux-orchestration-cockpit.md) brings **following
 `[[wikilinks]]`** into scope; the flat list becomes a collapsible tree.
 
 - The Foam tab shows `foam/` as a **collapsible tree** (directories + `.md`),
@@ -80,9 +80,9 @@ Implementation children: #267 (resolve + tab), #268 (render), #269 (deep-link).
 
 ## References
 
-- PRD: [[../../prd/PRD-265-cdamux-foam-browser|PRD-265]]
-- Plan: [[../../plans/PLAN-266-docs-foam-record-adr-foam-browser-replaces-notes-sidecar|PLAN-266]]
-- Prior non-goals: [[../../prd/PRD-39-cdamux|PRD-39]],
-  [[../../prd/PRD-41-cdamux-mission-control-tui|PRD-41]]
+- PRD: [[../prd/PRD-265-cdamux-foam-browser|PRD-265]]
+- Plan: [[../plans/PLAN-266-docs-foam-record-adr-foam-browser-replaces-notes-sidecar|PLAN-266]]
+- Prior non-goals: [[../prd/PRD-39-cdamux|PRD-39]],
+  [[../prd/PRD-41-cdamux-mission-control-tui|PRD-41]]
 - Related: [[ADR-004-cdamux|ADR-004]], [[ADR-005-cda-graph-orchestration|ADR-005]],
   [[../product/documentation-layout|documentation-layout]]

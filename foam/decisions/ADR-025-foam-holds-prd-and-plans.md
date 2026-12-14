@@ -29,8 +29,8 @@ every project carried three top-level directories for one thing.
 
 ## Consequences
 
-- The kit still uses root `prd/` and `plans/` until its own follow-up migration.
-  `scripts/verify.sh` sets `DOC_HYGIENE_ALLOW_LEGACY_LAYOUT=1` until then.
+- The kit migrated in [#619](https://github.com/chatondearu/ai-dev-kit/issues/619);
+  `scripts/verify.sh` no longer allows the legacy layout.
 - The ADR-016 auto-merge allowlist keeps both layouts: `foam/**` (except
   `foam/features/**`) already covers the new paths.
 - A scaffold run on a not-yet-migrated repo creates no `foam/prd/` or

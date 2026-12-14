@@ -114,8 +114,8 @@ client-specific).
 
 - `cdamux/crates/cdamux-core/src/session_registry.rs`, `spawn.rs`, `subagent_ledger.rs`
 - `cdamux/crates/cdamux-cli/src/tui.rs` (kill / rename)
-- PRD: [`prd/PRD-195-cdamux-session-resume.md`](../../prd/PRD-195-cdamux-session-resume.md),
-  plan: [`plans/PLAN-195-cdamux-session-resume.md`](../../plans/PLAN-195-cdamux-session-resume.md)
+- PRD: [`prd/PRD-195-cdamux-session-resume.md`](../prd/PRD-195-cdamux-session-resume.md),
+  plan: [`plans/PLAN-195-cdamux-session-resume.md`](../plans/PLAN-195-cdamux-session-resume.md)
 - Issues: [#195](https://github.com/chatondearu/ai-dev-kit/issues/195),
   [#196](https://github.com/chatondearu/ai-dev-kit/issues/196)
 - [[ADR-004-cdamux|ADR-004]], [[ADR-007-cdamux-session-hierarchy|ADR-007]]

@@ -11,7 +11,7 @@ Hand uncommitted work to a worker without touching the maintainer checkout, kill
 blocked worker on the maintainer's order, and stop the 15-min alert once an ask is
 escalated.
 
-Plan: [[../../plans/PLAN-worker-wip-handoff-cdamux|PLAN]] · PRD: [[../../prd/PRD-worker-writer-flow-unattended|PRD]]
+Plan: [[../plans/PLAN-worker-wip-handoff-cdamux|PLAN]] · PRD: [[../prd/PRD-worker-writer-flow-unattended|PRD]]
 
 Run after [[worker-writer-flow]] when possible: it needs its `git apply` rule and both
 touch the spawn path.

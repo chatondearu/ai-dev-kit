@@ -10,7 +10,7 @@ blocked_by: [worker-flow-parity, orch-foam-card-brief, kit-single-source, verifi
 
 Prove live that the batch works. Run by the maintainer or the orchestrator, not by a worker.
 
-Plan: [[../../plans/PLAN-worker-flow-acceptance-run|PLAN]] · PRD: [[../../prd/PRD-worker-flow-round-2|PRD]]
+Plan: [[../plans/PLAN-worker-flow-acceptance-run|PLAN]] · PRD: [[../prd/PRD-worker-flow-round-2|PRD]]
 
 ## Acceptance
 

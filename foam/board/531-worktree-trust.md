@@ -11,4 +11,4 @@ blocked_by: [530]
 
 A worktree inherits trust from its source repo and starts its agent with no prompt; nothing outside owner roots gets trust.
 
-Plan: [[../../plans/PLAN-531-worktree-trust-preflight|PLAN-531]] · PRD: [[../../prd/PRD-530-toolchain-policy-and-worktree-trust|PRD-530]]
+Plan: [[../plans/PLAN-531-worktree-trust-preflight|PLAN-531]] · PRD: [[../prd/PRD-530-toolchain-policy-and-worktree-trust|PRD-530]]

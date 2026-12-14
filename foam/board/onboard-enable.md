@@ -11,7 +11,7 @@ blocked_by: [onboard-audit]
 `cda-onboard enable <module>` switches one optional module on for a project with a recipe
 that states what it changes and how to undo it, and is a no-op the second time.
 
-PRD: [[../../prd/PRD-cda-onboard|PRD cda-onboard]] · Plan: [[../../plans/PLAN-onboard-enable|PLAN]]
+PRD: [[../prd/PRD-cda-onboard|PRD cda-onboard]] · Plan: [[../plans/PLAN-onboard-enable|PLAN]]
 
 ## Modules (one recipe file each)
 

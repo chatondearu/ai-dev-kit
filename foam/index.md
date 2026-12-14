@@ -11,8 +11,7 @@ Map of Content (MOC). Start here before product or architecture decisions.
 5. **Sync shipped catalog** → `import-kanban.sh` still refreshes [[features/shipped|shipped]] / [[features/backlog|backlog]] from GitHub when issues exist.
 
 **Where files live:** [[product/documentation-layout|Documentation layout]] (do not add
-`docs/superpowers/` or PRDs/plans outside `foam/prd/` / `foam/plans/`; this kit's
-older ones are still in the root `prd/` / `plans/` until it migrates,
+`docs/superpowers/` or PRDs/plans outside `foam/prd/` / `foam/plans/`,
 [[decisions/ADR-025-foam-holds-prd-and-plans|ADR-025]]).
 
 ## Product
@@ -65,42 +64,42 @@ Index: [[decisions/index|All ADRs]]
 
 | PRD | Status |
 | --- | ------ |
-| [[../prd/PRD-worker-flow-round-2|PRD worker flow round 2]] `orch.sh` parity, one kit source, verifier waivers, git fail-fast (plans: [[../plans/PLAN-worker-flow-parity-permissions|parity]], [[../plans/PLAN-orch-foam-card-brief-resolve|card brief]], [[../plans/PLAN-kit-single-source-nix-hooks|single source]], [[../plans/PLAN-verifier-waivers-skip-design|waivers]], [[../plans/PLAN-git-fail-fast-network|git]], [[../plans/PLAN-worker-flow-acceptance-run|acceptance]]) | approved |
-| [[../prd/PRD-533-node-free-kit-hooks|PRD-533]] node-free kit hooks: `cda-hook` replaces every JS hook and guard (plans: [[../plans/PLAN-534-cda-hook-worker-guards|PLAN-534]], [[../plans/PLAN-535-cda-hook-cdamux-hooks|PLAN-535]], [[../plans/PLAN-536-cda-hook-kiss-hooks|PLAN-536]]) | approved |
-| [[../prd/PRD-worker-readonly-allowlist|PRD worker read-only allowlist]] workers run read-only commands unattended (plan: [[../plans/PLAN-worker-readonly-allowlist|PLAN]]; blocked by 534) | approved |
-| [[../prd/PRD-530-toolchain-policy-and-worktree-trust|PRD-530]] toolchain policy (ADR-013 amendment) + worktree trust + restore of never-started sessions (plan: [[../plans/PLAN-531-worktree-trust-preflight|PLAN-531]]; #530, #532 fast lane) | approved |
-| [[../prd/PRD-worker-writer-flow-unattended|PRD worker writer flow]] workers run the writer flow unattended (plans: [[../plans/PLAN-worker-writer-flow-permissions|permissions]], [[../plans/PLAN-worker-wip-handoff-cdamux|wip handoff]], [[../plans/PLAN-orch-wip-rules-skill|orchestrator skill]]) | approved |
-| [[../prd/PRD-513-cdamux-agent-accounts|PRD-513-cdamux-agent-accounts]] | approved |
-| [[../prd/PRD-482-cdamux-live-board|PRD-482]] live Board projection (plan: [[../plans/PLAN-482-cdamux-live-board|PLAN-482]]) | approved |
-| [[../prd/PRD-459-orch-run-liveness|PRD-459]] orch run liveness: replaceable push guard, lab verify blocks, silent graph-fix watchdog, lock retry after release, parent heartbeat (plans: [[../plans/PLAN-460-guard-mode-0444|PLAN-460]], [[../plans/PLAN-461-lab-verify-blocked|PLAN-461]], [[../plans/PLAN-462-lock-retry-after-release|PLAN-462]], [[../plans/PLAN-463-silent-graph-fix-watchdog|PLAN-463]], [[../plans/PLAN-464-orch-parent-heartbeat|PLAN-464]], [[../plans/PLAN-471-merge-lock-board-reconcile|PLAN-471]]) | approved |
-| [[../prd/PRD-403-foam-first-kanban|PRD-403]] foam-first kanban, worker meta auto-merge, global resume index (plans: [[../plans/PLAN-404-adr-016-foam-first-kanban|PLAN-404]], [[../plans/PLAN-405-skills-foam-board|PLAN-405]], [[../plans/PLAN-406-worker-meta-automerge|PLAN-406]], [[../plans/PLAN-407-cdamux-board-index|PLAN-407]], [[../plans/PLAN-408-foam-board-rollout|PLAN-408]]) | approved |
-| [[../prd/PRD-357-global-orchestrator|PRD-357]] global orchestrator across cdamux projects (plans: [[../plans/PLAN-363-worker-spawn-repo|PLAN-363]], [[../plans/PLAN-364-orch-new-global|PLAN-364]], [[../plans/PLAN-366-global-worker-cap|PLAN-366]], [[../plans/PLAN-367-orchestrator-global-section|PLAN-367]], [[../plans/PLAN-365-nested-project-orchestrator|PLAN-365]]) | shipped |
-| [[../prd/PRD-356-orchestrator-actually-orchestrates|PRD-356]] orchestrator sessions actually orchestrate (plans: [[../plans/PLAN-358-cdamux-orch-boot-prompt-file|PLAN-358]], [[../plans/PLAN-359-role-aware-routing|PLAN-359]], [[../plans/PLAN-360-orchestrator-hard-rules|PLAN-360]], [[../plans/PLAN-361-isolate-tests-cdamux-home|PLAN-361]], [[../plans/PLAN-362-merge-no-harness-fallbacks|PLAN-362]]) | shipped |
-| [[../prd/PRD-353-harden-orch-export-without-compgen|PRD-353]] harden orch export without compgen (plan: [[../plans/PLAN-354-fix-cda-dev-harden-orch-export-functions-for-shells-without-|PLAN-354]]) | approved |
-| [[../prd/PRD-348-cdamux-opt-in-nav-bind-and-docs|PRD-348]] opt-in nav bind + docs (plans: [[../plans/PLAN-349-feat-aitools-install-opt-in-cdamux-nav-bind|PLAN-349]], [[../plans/PLAN-350-docs-cdamux-kit-nav-dismiss-hygiene|PLAN-350]]) | approved |
-| [[../prd/PRD-343-coolify-cli-in-kit|PRD-343]] Coolify CLI in kit (plans: [[../plans/PLAN-344-feat-aitools-package-coolify-cli-opt-in-cda-aitools-coolify|PLAN-344]], [[../plans/PLAN-345-docs-coolify-point-coolify-ops-at-cli-note-cli-first-prefere|PLAN-345]]) | approved |
-| [[../prd/PRD-334-cdamux-fleet-hygiene-navigator|PRD-334]] Fleet hygiene + dedicated navigator (plans: [[../plans/PLAN-335-fix-cdamux-residual-reattach-after-session-kill|PLAN-335]], [[../plans/PLAN-336-feat-cdamux-fleet-ui-dismiss-under-session-rows|PLAN-336]], [[../plans/PLAN-337-feat-cdamux-dedicated-navigator-session|PLAN-337]]) | shipped |
-| [[../prd/PRD-329-cdamux-sidebar-hover-click-activate|PRD-329]] sidebar hover/click (plan: [[../plans/PLAN-331-feat-cdamux-sidebar-hover-and-click-to-activate|PLAN-331]]) | approved |
-| [[../prd/PRD-315-cdamux-orchestration-cockpit|PRD-315-cdamux-orchestration-cockpit]] | approved |
-| [[../prd/PRD-307-finalize-stale-session-kill|PRD-307-finalize-stale-session-kill]] | approved |
-| [[../prd/PRD-293-cdamux-fast-popup-open|PRD-293]] fast Alt-P / dashboard open (plans: [[../plans/PLAN-294-perf-cdamux-lazy-load-foam-sidecar-until-foam-tab-selected|PLAN-294]], [[../plans/PLAN-295-perf-cdamux-bound-run-agent-listing-on-dashboard-open|PLAN-295]], [[../plans/PLAN-296-chore-cdamux-first-paint-timing-hook-dogfood-alt-p-checklist|PLAN-296]], [[../plans/PLAN-297-feat-cdamux-optional-fast-alt-p-bind-via-cdamux-pick|PLAN-297]]) | approved |
-| [[../prd/PRD-290-mise-alongside-nix|PRD-290]] Mise alongside Nix (plan: [[../plans/PLAN-290-feat-kit-add-mise-toml-and-optional-mise-run-verify-adr-013|PLAN-290]]) | approved |
-| [[../prd/PRD-239-orchestrator-session|PRD-239]] orchestrator session (unified state; slice 4 last: [[../plans/PLAN-257-cdamux-fleet-orch-ui|PLAN-257]], [[../plans/PLAN-258-cdamux-orch-restore|PLAN-258]], [[../plans/PLAN-259-cdamux-state-gc|PLAN-259]]) | shipped |
-| [[../prd/PRD-33-cda-aitools|PRD-33]] cda.aitools companion | shipped |
-| [[../prd/PRD-25-kiss-audit-orch-gh-board|PRD-25]] kiss-audit orch+gh-board | shipped |
-| [[../prd/PRD-6-kiss-audit-fixes|PRD-6]] prior kiss-audit batch | shipped |
-| [[../prd/PRD-72-cdamux-worktree-session-chrome|PRD-72]] cdamux worktree session chrome | approved |
-| [[../prd/PRD-75-cdamux-keymap-settings-form|PRD-75]] cdamux keymap + Settings form | shipped |
-| [[../prd/PRD-79-cdamux-widgets-extract|PRD-79]] cdamux widgets extract | approved |
-| [[../prd/PRD-83-cdamux-fleet-status-preview-agent|PRD-83]] cdamux Fleet status/preview/agent tag | approved |
-| [[../prd/PRD-90-kiss-audit-2026-11|PRD-90]] kiss-audit 2026-11 fixes (plan: [[archive/plans/PLAN-90-kiss-audit-2026-11|PLAN-90]]) | shipped |
-| [[../prd/PRD-129-kiss-audit-2026-11-03|PRD-129]] kiss-audit 2026-11-03 fixes (plan: [[archive/plans/PLAN-129-kiss-audit-2026-11-03|PLAN-129]]) | shipped |
-| [[../prd/PRD-155-cdamux-agent-map-ux|PRD-155]] cdamux agent map UX (plan: [[archive/plans/PLAN-155-cdamux-agent-map-ux|PLAN-155]]) | shipped |
-| [[../prd/PRD-195-cdamux-session-resume|PRD-195]] cdamux session resume (plan: [[../plans/PLAN-195-cdamux-session-resume|PLAN-195]]) | approved |
-| [[../prd/PRD-265-cdamux-foam-browser|PRD-265]] cdamux Foam browser replaces Notes (plans: [[../plans/PLAN-266-docs-foam-record-adr-foam-browser-replaces-notes-sidecar|PLAN-266]], [[../plans/PLAN-267-feat-cdamux-resolve-foam-and-replace-notes-tab-with-foam-bro|PLAN-267]], [[../plans/PLAN-268-feat-cdamux-render-selected-foam-markdown-in-sidecar|PLAN-268]], [[../plans/PLAN-269-feat-cdamux-deep-link-foam-paths-into-foam-tab|PLAN-269]]) | approved |
+| [[prd/PRD-worker-flow-round-2|PRD worker flow round 2]] `orch.sh` parity, one kit source, verifier waivers, git fail-fast (plans: [[plans/PLAN-worker-flow-parity-permissions|parity]], [[plans/PLAN-orch-foam-card-brief-resolve|card brief]], [[plans/PLAN-kit-single-source-nix-hooks|single source]], [[plans/PLAN-verifier-waivers-skip-design|waivers]], [[plans/PLAN-git-fail-fast-network|git]], [[plans/PLAN-worker-flow-acceptance-run|acceptance]]) | approved |
+| [[prd/PRD-533-node-free-kit-hooks|PRD-533]] node-free kit hooks: `cda-hook` replaces every JS hook and guard (plans: [[plans/PLAN-534-cda-hook-worker-guards|PLAN-534]], [[plans/PLAN-535-cda-hook-cdamux-hooks|PLAN-535]], [[plans/PLAN-536-cda-hook-kiss-hooks|PLAN-536]]) | approved |
+| [[prd/PRD-worker-readonly-allowlist|PRD worker read-only allowlist]] workers run read-only commands unattended (plan: [[plans/PLAN-worker-readonly-allowlist|PLAN]]; blocked by 534) | approved |
+| [[prd/PRD-530-toolchain-policy-and-worktree-trust|PRD-530]] toolchain policy (ADR-013 amendment) + worktree trust + restore of never-started sessions (plan: [[plans/PLAN-531-worktree-trust-preflight|PLAN-531]]; #530, #532 fast lane) | approved |
+| [[prd/PRD-worker-writer-flow-unattended|PRD worker writer flow]] workers run the writer flow unattended (plans: [[plans/PLAN-worker-writer-flow-permissions|permissions]], [[plans/PLAN-worker-wip-handoff-cdamux|wip handoff]], [[plans/PLAN-orch-wip-rules-skill|orchestrator skill]]) | approved |
+| [[prd/PRD-513-cdamux-agent-accounts|PRD-513-cdamux-agent-accounts]] | approved |
+| [[prd/PRD-482-cdamux-live-board|PRD-482]] live Board projection (plan: [[plans/PLAN-482-cdamux-live-board|PLAN-482]]) | approved |
+| [[prd/PRD-459-orch-run-liveness|PRD-459]] orch run liveness: replaceable push guard, lab verify blocks, silent graph-fix watchdog, lock retry after release, parent heartbeat (plans: [[plans/PLAN-460-guard-mode-0444|PLAN-460]], [[plans/PLAN-461-lab-verify-blocked|PLAN-461]], [[plans/PLAN-462-lock-retry-after-release|PLAN-462]], [[plans/PLAN-463-silent-graph-fix-watchdog|PLAN-463]], [[plans/PLAN-464-orch-parent-heartbeat|PLAN-464]], [[plans/PLAN-471-merge-lock-board-reconcile|PLAN-471]]) | approved |
+| [[prd/PRD-403-foam-first-kanban|PRD-403]] foam-first kanban, worker meta auto-merge, global resume index (plans: [[plans/PLAN-404-adr-016-foam-first-kanban|PLAN-404]], [[plans/PLAN-405-skills-foam-board|PLAN-405]], [[plans/PLAN-406-worker-meta-automerge|PLAN-406]], [[plans/PLAN-407-cdamux-board-index|PLAN-407]], [[plans/PLAN-408-foam-board-rollout|PLAN-408]]) | approved |
+| [[prd/PRD-357-global-orchestrator|PRD-357]] global orchestrator across cdamux projects (plans: [[plans/PLAN-363-worker-spawn-repo|PLAN-363]], [[plans/PLAN-364-orch-new-global|PLAN-364]], [[plans/PLAN-366-global-worker-cap|PLAN-366]], [[plans/PLAN-367-orchestrator-global-section|PLAN-367]], [[plans/PLAN-365-nested-project-orchestrator|PLAN-365]]) | shipped |
+| [[prd/PRD-356-orchestrator-actually-orchestrates|PRD-356]] orchestrator sessions actually orchestrate (plans: [[plans/PLAN-358-cdamux-orch-boot-prompt-file|PLAN-358]], [[plans/PLAN-359-role-aware-routing|PLAN-359]], [[plans/PLAN-360-orchestrator-hard-rules|PLAN-360]], [[plans/PLAN-361-isolate-tests-cdamux-home|PLAN-361]], [[plans/PLAN-362-merge-no-harness-fallbacks|PLAN-362]]) | shipped |
+| [[prd/PRD-353-harden-orch-export-without-compgen|PRD-353]] harden orch export without compgen (plan: [[plans/PLAN-354-fix-cda-dev-harden-orch-export-functions-for-shells-without-|PLAN-354]]) | approved |
+| [[prd/PRD-348-cdamux-opt-in-nav-bind-and-docs|PRD-348]] opt-in nav bind + docs (plans: [[plans/PLAN-349-feat-aitools-install-opt-in-cdamux-nav-bind|PLAN-349]], [[plans/PLAN-350-docs-cdamux-kit-nav-dismiss-hygiene|PLAN-350]]) | approved |
+| [[prd/PRD-343-coolify-cli-in-kit|PRD-343]] Coolify CLI in kit (plans: [[plans/PLAN-344-feat-aitools-package-coolify-cli-opt-in-cda-aitools-coolify|PLAN-344]], [[plans/PLAN-345-docs-coolify-point-coolify-ops-at-cli-note-cli-first-prefere|PLAN-345]]) | approved |
+| [[prd/PRD-334-cdamux-fleet-hygiene-navigator|PRD-334]] Fleet hygiene + dedicated navigator (plans: [[plans/PLAN-335-fix-cdamux-residual-reattach-after-session-kill|PLAN-335]], [[plans/PLAN-336-feat-cdamux-fleet-ui-dismiss-under-session-rows|PLAN-336]], [[plans/PLAN-337-feat-cdamux-dedicated-navigator-session|PLAN-337]]) | shipped |
+| [[prd/PRD-329-cdamux-sidebar-hover-click-activate|PRD-329]] sidebar hover/click (plan: [[plans/PLAN-331-feat-cdamux-sidebar-hover-and-click-to-activate|PLAN-331]]) | approved |
+| [[prd/PRD-315-cdamux-orchestration-cockpit|PRD-315-cdamux-orchestration-cockpit]] | approved |
+| [[prd/PRD-307-finalize-stale-session-kill|PRD-307-finalize-stale-session-kill]] | approved |
+| [[prd/PRD-293-cdamux-fast-popup-open|PRD-293]] fast Alt-P / dashboard open (plans: [[plans/PLAN-294-perf-cdamux-lazy-load-foam-sidecar-until-foam-tab-selected|PLAN-294]], [[plans/PLAN-295-perf-cdamux-bound-run-agent-listing-on-dashboard-open|PLAN-295]], [[plans/PLAN-296-chore-cdamux-first-paint-timing-hook-dogfood-alt-p-checklist|PLAN-296]], [[plans/PLAN-297-feat-cdamux-optional-fast-alt-p-bind-via-cdamux-pick|PLAN-297]]) | approved |
+| [[prd/PRD-290-mise-alongside-nix|PRD-290]] Mise alongside Nix (plan: [[plans/PLAN-290-feat-kit-add-mise-toml-and-optional-mise-run-verify-adr-013|PLAN-290]]) | approved |
+| [[prd/PRD-239-orchestrator-session|PRD-239]] orchestrator session (unified state; slice 4 last: [[plans/PLAN-257-cdamux-fleet-orch-ui|PLAN-257]], [[plans/PLAN-258-cdamux-orch-restore|PLAN-258]], [[plans/PLAN-259-cdamux-state-gc|PLAN-259]]) | shipped |
+| [[prd/PRD-33-cda-aitools|PRD-33]] cda.aitools companion | shipped |
+| [[prd/PRD-25-kiss-audit-orch-gh-board|PRD-25]] kiss-audit orch+gh-board | shipped |
+| [[prd/PRD-6-kiss-audit-fixes|PRD-6]] prior kiss-audit batch | shipped |
+| [[prd/PRD-72-cdamux-worktree-session-chrome|PRD-72]] cdamux worktree session chrome | approved |
+| [[prd/PRD-75-cdamux-keymap-settings-form|PRD-75]] cdamux keymap + Settings form | shipped |
+| [[prd/PRD-79-cdamux-widgets-extract|PRD-79]] cdamux widgets extract | approved |
+| [[prd/PRD-83-cdamux-fleet-status-preview-agent|PRD-83]] cdamux Fleet status/preview/agent tag | approved |
+| [[prd/PRD-90-kiss-audit-2026-11|PRD-90]] kiss-audit 2026-11 fixes (plan: [[archive/plans/PLAN-90-kiss-audit-2026-11|PLAN-90]]) | shipped |
+| [[prd/PRD-129-kiss-audit-2026-11-03|PRD-129]] kiss-audit 2026-11-03 fixes (plan: [[archive/plans/PLAN-129-kiss-audit-2026-11-03|PLAN-129]]) | shipped |
+| [[prd/PRD-155-cdamux-agent-map-ux|PRD-155]] cdamux agent map UX (plan: [[archive/plans/PLAN-155-cdamux-agent-map-ux|PLAN-155]]) | shipped |
+| [[prd/PRD-195-cdamux-session-resume|PRD-195]] cdamux session resume (plan: [[plans/PLAN-195-cdamux-session-resume|PLAN-195]]) | approved |
+| [[prd/PRD-265-cdamux-foam-browser|PRD-265]] cdamux Foam browser replaces Notes (plans: [[plans/PLAN-266-docs-foam-record-adr-foam-browser-replaces-notes-sidecar|PLAN-266]], [[plans/PLAN-267-feat-cdamux-resolve-foam-and-replace-notes-tab-with-foam-bro|PLAN-267]], [[plans/PLAN-268-feat-cdamux-render-selected-foam-markdown-in-sidecar|PLAN-268]], [[plans/PLAN-269-feat-cdamux-deep-link-foam-paths-into-foam-tab|PLAN-269]]) | approved |
 
-- PRD template: `prd/template.md`
-- Plan template: `plans/template.md`
+- PRD template: `foam/prd/template.md`
+- Plan template: `foam/plans/template.md`
 
 ## Tags
 

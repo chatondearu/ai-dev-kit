@@ -197,6 +197,19 @@ and `bash scripts/verify.sh` are both fixed paths on that list).
 `ORCH_VERIFY` overrides every role. `--dry-run` prints `verify[worker]:`,
 `verify[pr]:` and `verify[gate]:`.
 
+**Heavy steps.** A verify whose role is `gate`, or whose command contains a
+line that is `heavy` or starts with `heavy ` / `heavy:`, takes a host-wide
+slot under `$CDAMUX_HOME/heavy` (`ORCH_HEAVY_SLOTS`, default 1). The marker
+is removed before the command runs. Other verifies do not take a slot, so
+agents keep coding while one Nix build, lab, or Gradle test runs. A waiter
+sets its progress phase to `verify-wait`. Heartbeats report `phase=verify-wait`,
+and that phase wins over a newer sibling. The wait runs in the orchestrator
+after the agent CLI returns, so it is not part of grok's
+`--background-wait-timeout`. The silence watchdog does not count seconds while
+that worker's phase is `verify-wait`. A dead holder's pid (or a zombie) frees
+the slot; a slot directory with no pid is stale after 2 seconds.
+([ADR-026](../foam/decisions/ADR-026-heavy-verify-lock.md))
+
 **Verify is fail-closed.** When the command for that role cannot be found,
 the issue ends `blocked` with
 `verify: no command (add 'orch: allow-no-verify' to the issue body to skip)`.

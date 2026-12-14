@@ -79,3 +79,6 @@ to `verify:` for that role. `verify-gate` runs on the orchestrator only.
 verify-slice: bash scripts/check.sh
 verify-pr: bash scripts/verify.sh
 verify-gate: bash scripts/ci-local.sh
+
+Prefix a slice or pr command with `heavy` when it is a Nix build, lab up, or
+Gradle test. `verify-gate` takes that host lock on its own.

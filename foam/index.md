@@ -57,6 +57,7 @@ Index: [[decisions/index|All ADRs]]
 - [[decisions/ADR-020-orch-run-liveness|ADR-020 — orch run liveness]]
 - [[decisions/ADR-021-cdamux-live-board|ADR-021 — Live Board is a projection]]
 - [[decisions/ADR-024-failure-class-and-tiers|ADR-024 — Failure class and four tiers]]
+- [[decisions/ADR-026-heavy-verify-lock|ADR-026 — Host-wide lock for heavy verify steps]]
 - [[board/README|Foam board]] (execution status; ADR-016)
 - [[graph/README|Foam machine graph + orch overlay]]
 

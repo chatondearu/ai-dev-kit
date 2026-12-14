@@ -309,7 +309,7 @@ orch_heartbeat_secs() {
 # Latest progress phase of this invocation (the file the watchdog rewrites).
 # Other *.status files in the run dir are a previous run — leave them out.
 orch_heartbeat_phase() {
-  local dir id f line phase="running" token newest=-1 mtime
+  local dir id f line phase="running" token newest=-1 mtime waiting=""
   dir="${ORCH_REPO:-.}/.orch/run"
   # shellcheck disable=SC2086
   for id in ${ORCH_HEARTBEAT_IDS:-}; do
@@ -319,14 +319,21 @@ orch_heartbeat_phase() {
     [ -f "$f" ] || continue
     mtime="$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null || echo 0)"
     case "$mtime" in ''|*[!0-9]*) mtime=0 ;; esac
+    line="$(cat "$f" 2>/dev/null || true)"
+    token="${line%%|*}"
+    [ -n "$token" ] || continue
+    # A queued heavy step is the phase the parent must see (#637).
+    if [ "$token" = "verify-wait" ]; then
+      waiting=1
+    fi
     if [ "$mtime" -ge "$newest" ]; then
-      line="$(cat "$f" 2>/dev/null || true)"
-      token="${line%%|*}"
-      [ -n "$token" ] || continue
       newest="$mtime"
       phase="$token"
     fi
   done
+  if [ -n "$waiting" ]; then
+    phase="verify-wait"
+  fi
   phase="${phase//[^A-Za-z0-9_-]/}"
   [ -n "$phase" ] || phase="running"
   printf '%s\n' "$phase"

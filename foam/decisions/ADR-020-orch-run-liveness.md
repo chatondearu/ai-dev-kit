@@ -78,7 +78,7 @@ into `kind=error`. *Superseded by the amendment 2026-12-07 below: they are
 ## Consequences
 
 - **Positive**: a nested orchestrator sees a long run; a host lab stops burning the fix budget; a `0444` guard does not break the next spawn.
-- **Negative**: two new timers (`900` s silence, `300` s heartbeat) can mark a slow-but-live agent `blocked` if its pane and logs stay empty. The silence signal is bytes, not the phase label.
+- **Negative**: two new timers (`900` s silence, `300` s heartbeat) can mark a slow-but-live agent `blocked` if its pane and logs stay empty. The silence signal is bytes, not the phase label. Exception (2026-12-15): phase `verify-wait` freezes that clock ([[ADR-026-heavy-verify-lock|ADR-026]]).
 - **Constraint**: exit 75 still means one run at a time ([[ADR-002-orch-auto-and-fast-lane|ADR-002]]). The retry starts only after release.
 - **Constraint**: messages stay within the inbox limit ([[ADR-018-message-delivery-wake-line|ADR-018]]).
 
@@ -124,6 +124,15 @@ changes:
 
 Unchanged: one run per repo ([[ADR-002-orch-auto-and-fast-lane|ADR-002]]), no
 worker spawn while the lock is held, orch-auto and the merge lock.
+
+## Amendment 2026-12-15 — heavy-lock wait is not silence
+
+Owner GO 2026-12-15 ([#637](https://github.com/chatondearu/ai-dev-kit/issues/637),
+[[ADR-026-heavy-verify-lock|ADR-026]]). Decision 3 still keys off log and pane
+bytes. One exception: while that worker's progress phase is `verify-wait`
+(queued on the host heavy lock), those seconds do not count. The clock starts
+again when the phase changes. Heartbeats name `phase=verify-wait` even when a
+sibling worker wrote a newer status.
 
 ## References
 

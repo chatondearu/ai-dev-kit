@@ -9,7 +9,8 @@ use cdamux_core::{
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-const SOCKET: &str = "cdamux-orch-test";
+#[path = "common/tmux_lab.rs"]
+mod tmux_lab;
 
 fn which(bin: &str) -> Option<String> {
     Command::new("sh")
@@ -50,12 +51,9 @@ fn orch_new_sets_role_run_and_boot_prompt() {
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "orch", tmp.path());
     let wrapper = bin.join("tmux");
-    std::fs::write(
-        &wrapper,
-        format!("#!/bin/sh\nexec {real_tmux} -L {SOCKET} -f /dev/null \"$@\"\n"),
-    )
-    .unwrap();
+    std::fs::write(&wrapper, server.script("/dev/null")).unwrap();
     let stub_out = tmp.path().join("claude.out");
     let stub = bin.join("claude");
     // Record argv (prompt file expanded by the shell) and CDA_ROLE from the pane env prefix.
@@ -78,6 +76,7 @@ fn orch_new_sets_role_run_and_boot_prompt() {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
+    tmux_lab::hermetic(tmp.path());
     let home = tmp.path().join("cdamux");
     std::env::set_var("CDAMUX_HOME", &home);
     std::env::remove_var("TMUX");
@@ -153,7 +152,6 @@ fn orch_new_sets_role_run_and_boot_prompt() {
 
 #[test]
 fn orch_new_global_sets_scope_and_reuses_live() {
-    const SOCK: &str = "cdamux-orch-global-test";
     let Some(real_tmux) = which("tmux") else {
         eprintln!("tmux not on PATH: skipped");
         return;
@@ -162,12 +160,9 @@ fn orch_new_global_sets_scope_and_reuses_live() {
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "orch-global", tmp.path());
     let wrapper = bin.join("tmux");
-    std::fs::write(
-        &wrapper,
-        format!("#!/bin/sh\nexec {real_tmux} -L {SOCK} -f /dev/null \"$@\"\n"),
-    )
-    .unwrap();
+    std::fs::write(&wrapper, server.script("/dev/null")).unwrap();
     let stub = bin.join("claude");
     std::fs::write(&stub, "#!/bin/sh\nexec sleep 30\n").unwrap();
     use std::os::unix::fs::PermissionsExt;
@@ -178,6 +173,7 @@ fn orch_new_global_sets_scope_and_reuses_live() {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
+    tmux_lab::hermetic(tmp.path());
     let home = tmp.path().join("cdamux");
     std::env::set_var("CDAMUX_HOME", &home);
     std::env::remove_var("TMUX");
@@ -252,7 +248,6 @@ fn orch_new_global_sets_scope_and_reuses_live() {
 
 #[test]
 fn orch_new_child_under_global_then_worker_msg() {
-    const SOCK: &str = "cdamux-orch-child-test";
     let Some(real_tmux) = which("tmux") else {
         eprintln!("tmux not on PATH: skipped");
         return;
@@ -265,12 +260,9 @@ fn orch_new_child_under_global_then_worker_msg() {
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "orch-child", tmp.path());
     let wrapper = bin.join("tmux");
-    std::fs::write(
-        &wrapper,
-        format!("#!/bin/sh\nexec {real_tmux} -L {SOCK} -f /dev/null \"$@\"\n"),
-    )
-    .unwrap();
+    std::fs::write(&wrapper, server.script("/dev/null")).unwrap();
     let stub = bin.join("claude");
     std::fs::write(&stub, "#!/bin/sh\nexec sleep 30\n").unwrap();
     use std::os::unix::fs::PermissionsExt;
@@ -290,6 +282,7 @@ fn orch_new_child_under_global_then_worker_msg() {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
+    tmux_lab::hermetic(tmp.path());
     let home = tmp.path().join("cdamux");
     std::env::set_var("CDAMUX_HOME", &home);
     std::env::remove_var("TMUX");

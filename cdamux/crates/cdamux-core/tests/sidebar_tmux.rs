@@ -9,7 +9,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
-const SOCKET: &str = "cdamux-sidebar-test";
+#[path = "common/tmux_lab.rs"]
+mod tmux_lab;
 
 fn tmux(args: &[&str]) -> String {
     let out = Command::new("tmux").args(args).output().expect("tmux");
@@ -64,13 +65,15 @@ fn sidebar_follows_one_client_and_leaves_the_other() {
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "sidebar", tmp.path());
     let wrapper = bin.join("tmux");
-    std::fs::write(&wrapper, format!("#!/bin/sh\nexec {real_tmux} -L {SOCKET} -f /dev/null \"$@\"\n")).unwrap();
+    std::fs::write(&wrapper, server.script("/dev/null")).unwrap();
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let _env = env_lock();
     std::env::set_var("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
     std::env::set_var("TMUX_TMPDIR", tmp.path());
+    tmux_lab::hermetic(tmp.path());
     std::env::remove_var("TMUX");
     std::env::remove_var("TMUX_PANE");
 

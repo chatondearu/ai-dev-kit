@@ -59,6 +59,12 @@ A worker once killed the operator's live tmux server. Rules:
   isolates the binary under test.
 - Before any `kill-server`: `tmux -L <name> display -p '#{socket_path}'`; abort
   if it is not under your temp dir or contains `/default`.
+- Hermetic panes (#641): before the server starts, set `SHELL=/bin/sh`, and
+  `HOME` plus `XDG_CONFIG_HOME` to the temp dir. Pin `default-shell` to
+  `/bin/sh`. A login shell with the operator's `HOME` rebuilds `PATH` and the
+  pane runs the real `claude`. `tests/common/tmux_lab.rs` (`TmuxLab`) does this
+  and runs `kill-server` on Drop, panics included. Socket names include the pid
+  so parallel runs and leftovers do not collide.
 - Never touch the default server, never `pkill -f tmux`, never `kill 0`.
 
 ## Implementation order (PLAN-39)

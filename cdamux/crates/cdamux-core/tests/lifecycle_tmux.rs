@@ -12,7 +12,8 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-const SOCKET: &str = "cdamux-lifecycle-test";
+#[path = "common/tmux_lab.rs"]
+mod tmux_lab;
 
 fn which(bin: &str) -> Option<String> {
     Command::new("sh")
@@ -70,8 +71,9 @@ fn home_propagation_cap_and_permanent_kill() {
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "lifecycle", tmp.path());
     let wrapper = bin.join("tmux");
-    std::fs::write(&wrapper, format!("#!/bin/sh\nexec {real_tmux} -L {SOCKET} -f /dev/null \"$@\"\n")).unwrap();
+    std::fs::write(&wrapper, server.script("/dev/null")).unwrap();
     let stub = bin.join("claude");
     std::fs::write(&stub, "#!/bin/sh\nprintf 'home=%s\\n' \"$CDAMUX_HOME\"\nexec sleep 60\n").unwrap();
     use std::os::unix::fs::PermissionsExt;
@@ -88,6 +90,7 @@ fn home_propagation_cap_and_permanent_kill() {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
+    tmux_lab::hermetic(tmp.path());
     let home = tmp.path().join("state home");
     std::env::set_var("CDAMUX_HOME", &home);
     std::env::remove_var("TMUX");
@@ -240,8 +243,9 @@ fn orch_new_refuses_a_second_live_orchestrator_and_clears_stale_host_claims() {
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "lifecycle-orch", tmp.path());
     let wrapper = bin.join("tmux");
-    std::fs::write(&wrapper, format!("#!/bin/sh\nexec {real_tmux} -L {SOCKET}-orch -f /dev/null \"$@\"\n")).unwrap();
+    std::fs::write(&wrapper, server.script("/dev/null")).unwrap();
     let stub = bin.join("claude");
     std::fs::write(&stub, "#!/bin/sh\nexec sleep 60\n").unwrap();
     use std::os::unix::fs::PermissionsExt;
@@ -255,6 +259,7 @@ fn orch_new_refuses_a_second_live_orchestrator_and_clears_stale_host_claims() {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
+    tmux_lab::hermetic(tmp.path());
     std::env::set_var("CDAMUX_HOME", tmp.path().join("cdamux"));
     std::env::remove_var("TMUX");
     // Keep a server up so has-session answers.

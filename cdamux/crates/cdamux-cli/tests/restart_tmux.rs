@@ -10,7 +10,8 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-const SOCKET: &str = "cdamux-restart-test";
+#[path = "../../cdamux-core/tests/common/tmux_lab.rs"]
+mod tmux_lab;
 
 fn tmux(args: &[&str]) -> String {
     let out = Command::new("tmux").args(args).output().expect("tmux");
@@ -48,11 +49,13 @@ fn restart_all_skips_busy_and_restarts_current_session_last() {
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let wrapper = bin.join("tmux");
-    std::fs::write(&wrapper, format!("#!/bin/sh\nexec {real_tmux} -L {SOCKET} -f /dev/null \"$@\"\n")).unwrap();
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "restart", tmp.path());
+    std::fs::write(&wrapper, server.script("/dev/null")).unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::env::set_var("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
     std::env::set_var("TMUX_TMPDIR", tmp.path());
+    tmux_lab::hermetic(tmp.path());
     std::env::set_var("HOME", tmp.path());
     // No claude transcripts to read: restore cannot tell a never-started id, so it resumes.
     std::env::remove_var("CLAUDE_CONFIG_DIR");

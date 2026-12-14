@@ -6,7 +6,8 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-const SOCKET: &str = "cdamux-nav-e2e";
+#[path = "../../cdamux-core/tests/common/tmux_lab.rs"]
+mod tmux_lab;
 
 fn tmux(args: &[&str]) -> String {
     let out = Command::new("tmux").args(args).output().expect("tmux");
@@ -77,12 +78,9 @@ fn nav_session_leaves_agent_pane_count_unchanged() {
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "nav", tmp.path());
     let wrapper = bin.join("tmux");
-    std::fs::write(
-        &wrapper,
-        format!("#!/bin/sh\nexec {real_tmux} -L {SOCKET} -f /dev/null \"$@\"\n"),
-    )
-    .unwrap();
+    std::fs::write(&wrapper, server.script("/dev/null")).unwrap();
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     // Put the built cdamux first so ensure_nav_session's pane command finds it.
@@ -98,6 +96,7 @@ fn nav_session_leaves_agent_pane_count_unchanged() {
         ),
     );
     std::env::set_var("TMUX_TMPDIR", tmp.path());
+    tmux_lab::hermetic(tmp.path());
     std::env::set_var("HOME", tmp.path());
     std::env::set_var("XDG_CONFIG_HOME", tmp.path().join("config"));
     std::env::set_var("XDG_STATE_HOME", tmp.path().join("state"));

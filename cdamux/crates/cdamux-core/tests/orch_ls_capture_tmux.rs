@@ -9,7 +9,8 @@ use serde_json::json;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-const SOCKET: &str = "cdx-orchls";
+#[path = "common/tmux_lab.rs"]
+mod tmux_lab;
 
 fn which(bin: &str) -> Option<String> {
     Command::new("sh")
@@ -56,22 +57,21 @@ fn orch_ls_and_capture_on_throwaway_server() {
     std::fs::create_dir(&bin).unwrap();
     let argv_log = tmp.path().join("tmux-argv.log");
     // Log every tmux subcommand so the test can prove capture never sends input.
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "orchls", tmp.path());
     std::fs::write(
         bin.join("tmux"),
-        format!(
-            "#!/bin/sh\necho \"$*\" >> {}\nexec {real_tmux} -L {SOCKET} -f /dev/null \"$@\"\n",
-            argv_log.display()
-        ),
+        server.script_before("/dev/null", &format!("echo \"$*\" >> {}\n", argv_log.display())),
     )
     .unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(bin.join("tmux"), std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let _env = env_lock();
-    let _restore = EnvRestore::save(&["PATH", "TMUX_TMPDIR", "TMUX", "CDAMUX_HOME"]);
+    let _restore = EnvRestore::save(&["PATH", "TMUX_TMPDIR", "TMUX", "CDAMUX_HOME", "SHELL", "HOME", "XDG_CONFIG_HOME"]);
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
+    tmux_lab::hermetic(tmp.path());
     std::env::set_var("CDAMUX_HOME", tmp.path().join("cdamux"));
     std::env::remove_var("TMUX");
 

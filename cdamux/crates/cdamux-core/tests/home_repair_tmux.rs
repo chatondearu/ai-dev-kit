@@ -5,7 +5,8 @@ use cdamux_core::{ensure_home_session, env_lock};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-const SOCKET: &str = "cdamux-home-repair-test";
+#[path = "common/tmux_lab.rs"]
+mod tmux_lab;
 
 fn which(bin: &str) -> Option<String> {
     Command::new("sh")
@@ -53,12 +54,9 @@ fn home_shell_pane_is_respawned_other_commands_kept() {
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "home-repair", tmp.path());
     let wrapper = bin.join("tmux");
-    std::fs::write(
-        &wrapper,
-        format!("#!/bin/sh\nexec {real_tmux} -L {SOCKET} -f /dev/null \"$@\"\n"),
-    )
-    .unwrap();
+    std::fs::write(&wrapper, server.script("/dev/null")).unwrap();
     // Fake dashboard. The respawn is asserted on `pane_start_command`: `pane_current_command`
     // is argv[0] on Linux but the executable name on macOS, so it cannot name `cdamux` on both.
     let fake = bin.join("cdamux");
@@ -72,6 +70,7 @@ fn home_shell_pane_is_respawned_other_commands_kept() {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
+    tmux_lab::hermetic(tmp.path());
     // tmux runs commands via `$SHELL -c`; fish forks instead of exec, so the pane would read `fish`.
     std::env::set_var("SHELL", "/bin/sh");
     std::env::remove_var("TMUX");

@@ -1,0 +1,117 @@
+//! Throwaway tmux server for integration tests (#641).
+//!
+//! A login shell with the operator's `HOME` rebuilds `PATH` and the pane runs the
+//! real `claude`. Call [`hermetic`] before the first tmux command, and install
+//! [`TmuxLab::script`] as the `tmux` wrapper. Drop runs `kill-server` on panic too.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+static NEXT: AtomicU32 = AtomicU32::new(0);
+
+pub struct TmuxLab {
+    pub socket: String,
+    real_tmux: String,
+    tmpdir: PathBuf,
+}
+
+impl TmuxLab {
+    /// `slug` is stable (`lifecycle`). The socket is `cdamux-{slug}-test-{pid}-{n}`.
+    pub fn new(real_tmux: &str, slug: &str, tmpdir: &Path) -> Self {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let socket = format!("cdamux-{slug}-test-{}-{n}", std::process::id());
+        Self {
+            socket,
+            real_tmux: real_tmux.to_string(),
+            tmpdir: tmpdir.to_path_buf(),
+        }
+    }
+
+    /// Wrapper: `default-shell` is `/bin/sh` via `-f`, and client flags such as `-C`
+    /// are passed through unchanged. `conf` is an extra tmux config (`/dev/null` if none).
+    #[allow(dead_code)] // binaries that only log argv call `script_before`
+    pub fn script(&self, conf: &str) -> String {
+        self.script_before(conf, "")
+    }
+
+    /// Like [`script`](Self::script), with shell lines inserted before the final `exec`
+    /// (for example an argv log).
+    pub fn script_before(&self, conf: &str, before_exec: &str) -> String {
+        let generated = self.tmpdir.join(format!(".tmux-{}.conf", self.socket));
+        // Pin after `source-file` so a test config cannot put the login shell back.
+        let mut body = String::new();
+        if conf != "/dev/null" {
+            let quoted = conf.replace('\\', "\\\\").replace('"', "\\\"");
+            body.push_str(&format!("source-file \"{quoted}\"\n"));
+        }
+        body.push_str("set -g default-shell /bin/sh\n");
+        std::fs::write(&generated, body).unwrap();
+        let real = sh_quote(&self.real_tmux);
+        let sock = sh_quote(&self.socket);
+        let file = sh_quote(&generated.to_string_lossy());
+        format!(
+            "#!/bin/sh\nexport SHELL=/bin/sh\n{before_exec}exec {real} -L {sock} -f {file} \"$@\"\n"
+        )
+    }
+}
+
+impl Drop for TmuxLab {
+    fn drop(&mut self) {
+        let Some(sock) = find_socket(&self.tmpdir, &self.socket) else {
+            return;
+        };
+        let Ok(sock_real) = sock.canonicalize() else {
+            return;
+        };
+        let Ok(root) = self.tmpdir.canonicalize() else {
+            return;
+        };
+        let rendered = sock_real.to_string_lossy();
+        if !sock_real.starts_with(&root) || rendered.contains("/default") {
+            return;
+        }
+        let _ = Command::new(&self.real_tmux)
+            .args(["-L", &self.socket, "kill-server"])
+            .env("TMUX_TMPDIR", &self.tmpdir)
+            .env("SHELL", "/bin/sh")
+            .env_remove("TMUX")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
+/// `SHELL=/bin/sh`, `HOME` and `XDG_CONFIG_HOME` under `home` (a temp dir).
+#[allow(dead_code)]
+pub fn hermetic(home: &Path) {
+    std::env::set_var("SHELL", "/bin/sh");
+    std::env::set_var("HOME", home);
+    let xdg = home.join("config");
+    let _ = std::fs::create_dir_all(&xdg);
+    std::env::set_var("XDG_CONFIG_HOME", &xdg);
+}
+
+fn find_socket(tmpdir: &Path, name: &str) -> Option<PathBuf> {
+    let direct = tmpdir.join(name);
+    if direct.exists() {
+        return Some(direct);
+    }
+    let rd = std::fs::read_dir(tmpdir).ok()?;
+    for ent in rd.flatten() {
+        let p = ent.path();
+        let file_name = p.file_name()?.to_string_lossy();
+        if p.is_dir() && file_name.starts_with("tmux-") {
+            let sock = p.join(name);
+            if sock.exists() {
+                return Some(sock);
+            }
+        }
+    }
+    None
+}
+
+fn sh_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}

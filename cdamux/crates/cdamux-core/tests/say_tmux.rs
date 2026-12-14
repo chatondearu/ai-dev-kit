@@ -5,7 +5,8 @@ use cdamux_core::{env_lock, say, say_drain, state_append, state_set, SayOutcome,
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-const SOCKET: &str = "cdamux-say-test";
+#[path = "common/tmux_lab.rs"]
+mod tmux_lab;
 /// Presence window (ADR-023 rule 1), shortened from 30 s.
 const PRESENCE: u64 = 3;
 
@@ -50,18 +51,16 @@ fn say_pastes_when_idle_queues_when_busy_and_drains_in_order() {
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "say", tmp.path());
     let wrapper = bin.join("tmux");
-    std::fs::write(
-        &wrapper,
-        format!("#!/bin/sh\nexec {real_tmux} -L {SOCKET} -f /dev/null \"$@\"\n"),
-    )
-    .unwrap();
+    std::fs::write(&wrapper, server.script("/dev/null")).unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     let _env = env_lock();
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
+    tmux_lab::hermetic(tmp.path());
     std::env::set_var("CDAMUX_HOME", tmp.path().join("cdamux"));
     std::env::remove_var("TMUX");
     std::env::set_var("CDAMUX_WAKE_PRESENCE_SECS", PRESENCE.to_string());

@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-const SOCKET: &str = "cdamux-restore-test";
+#[path = "common/tmux_lab.rs"]
+mod tmux_lab;
 
 fn tmux(args: &[&str]) -> String {
     let out = Command::new("tmux").args(args).output().expect("tmux");
@@ -45,13 +46,15 @@ fn spawn_kill_restore_resumes_claude_conversation() {
     // Wrapper so every tmux call (ours and cdamux's) hits a private `-L` server under tmp.
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "restore", tmp.path());
     let wrapper = bin.join("tmux");
-    std::fs::write(&wrapper, format!("#!/bin/sh\nexec {} -L {SOCKET} -f /dev/null \"$@\"\n", real_tmux)).unwrap();
+    std::fs::write(&wrapper, server.script("/dev/null")).unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
+    tmux_lab::hermetic(tmp.path());
     std::env::set_var("XDG_STATE_HOME", tmp.path().join("state"));
     std::env::remove_var("CDAMUX_HOME");
     std::env::set_var("SHELL", "/bin/sh");
@@ -180,16 +183,14 @@ fn restore_orch_restores_workers_with_resume_and_parent() {
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let wrapper = bin.join("tmux");
-    std::fs::write(
-        &wrapper,
-        format!("#!/bin/sh\nexec {} -L {SOCKET}-orch -f /dev/null \"$@\"\n", real_tmux),
-    )
-    .unwrap();
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "restore-orch", tmp.path());
+    std::fs::write(&wrapper, server.script("/dev/null")).unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
+    tmux_lab::hermetic(tmp.path());
     std::env::set_var("XDG_STATE_HOME", tmp.path().join("state"));
     std::env::remove_var("CDAMUX_HOME");
     std::env::set_var("SHELL", "/bin/sh");

@@ -12,7 +12,8 @@ use cdamux_core::{
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-const SOCKET: &str = "cdamux-orch-loop-test";
+#[path = "common/tmux_lab.rs"]
+mod tmux_lab;
 /// Injected pane idle time: the freshly spawned panes are not 60 s (the wake window) old yet.
 /// `tests/delivery_tmux.rs` (cdamux-cli) covers real idle times.
 const QUIET: Option<Option<u32>> = Some(Some(60));
@@ -79,12 +80,9 @@ fn orchestrator_loop_spawn_ask_answer_done() {
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "orch-loop", tmp.path());
     let wrapper = bin.join("tmux");
-    std::fs::write(
-        &wrapper,
-        format!("#!/bin/sh\nexec {real_tmux} -L {SOCKET} -f /dev/null \"$@\"\n"),
-    )
-    .unwrap();
+    std::fs::write(&wrapper, server.script("/dev/null")).unwrap();
     // Stub client: print its args (orchestrator boot prompt / worker first prompt), stay alive.
     let stub = bin.join("claude");
     std::fs::write(&stub, "#!/bin/sh\nprintf '%s\\n' \"$@\"\nexec sleep 60\n").unwrap();
@@ -106,6 +104,7 @@ fn orchestrator_loop_spawn_ask_answer_done() {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
+    tmux_lab::hermetic(tmp.path());
     std::env::set_var("CDAMUX_HOME", tmp.path().join("cdamux"));
     std::env::set_var("CLAUDE_CONFIG_DIR", tmp.path().join("claude"));
     common::trust_claude(&tmp.path().join("claude"), &repo);

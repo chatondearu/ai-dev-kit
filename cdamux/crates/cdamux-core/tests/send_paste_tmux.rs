@@ -7,7 +7,8 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-const SOCKET: &str = "cdamux-send-paste-test";
+#[path = "common/tmux_lab.rs"]
+mod tmux_lab;
 
 fn which(cmd: &str) -> Option<String> {
     std::env::var("PATH")
@@ -55,15 +56,17 @@ fn carriage_return_does_not_submit_and_no_buffer_is_left() {
     let root = tmp.path().canonicalize().unwrap();
     let bin = root.join("bin");
     std::fs::create_dir(&bin).unwrap();
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "send-paste", &root);
     let wrapper = bin.join("tmux");
-    std::fs::write(&wrapper, format!("#!/bin/sh\nexec {real_tmux} -L {SOCKET} -f /dev/null \"$@\"\n")).unwrap();
+    std::fs::write(&wrapper, server.script("/dev/null")).unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let _env = env_lock();
-    let _restore = EnvRestore(["PATH", "TMUX_TMPDIR", "TMUX"].iter().map(|k| (*k, std::env::var_os(k))).collect());
+    let _restore = EnvRestore(["PATH", "TMUX_TMPDIR", "TMUX", "SHELL", "HOME", "XDG_CONFIG_HOME"].iter().map(|k| (*k, std::env::var_os(k))).collect());
     std::env::set_var("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
     std::env::set_var("TMUX_TMPDIR", &root);
+    tmux_lab::hermetic(&root);
     std::env::remove_var("TMUX");
 
     tmux(&["new-session", "-d", "-s", "t1", "-x", "160", "-y", "30", "--", "/bin/sh"]);

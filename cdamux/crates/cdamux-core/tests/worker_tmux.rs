@@ -9,7 +9,8 @@ use cdamux_core::{
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-const SOCKET: &str = "cdamux-worker-test";
+#[path = "common/tmux_lab.rs"]
+mod tmux_lab;
 
 fn which(bin: &str) -> Option<String> {
     Command::new("sh")
@@ -57,12 +58,9 @@ fn spawn_ls_peek_and_msg_by_name() {
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "worker", tmp.path());
     let wrapper = bin.join("tmux");
-    std::fs::write(
-        &wrapper,
-        format!("#!/bin/sh\nexec {real_tmux} -L {SOCKET} -f /dev/null \"$@\"\n"),
-    )
-    .unwrap();
+    std::fs::write(&wrapper, server.script("/dev/null")).unwrap();
     // Stub agent CLI: print its args (the first prompt arrives on the command
     // line) and keep the pane alive so peek / msg paste work.
     let stub = bin.join("claude");
@@ -112,6 +110,7 @@ fn spawn_ls_peek_and_msg_by_name() {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
+    tmux_lab::hermetic(tmp.path());
     std::env::set_var("CDAMUX_HOME", tmp.path().join("cdamux"));
     std::env::remove_var("TMUX");
     std::env::set_var("CLAUDE_CONFIG_DIR", tmp.path().join("claude"));
@@ -342,12 +341,9 @@ fn spawn_repo_from_non_git_caller_cwd() {
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "worker-repo", tmp.path());
     let wrapper = bin.join("tmux");
-    std::fs::write(
-        &wrapper,
-        format!("#!/bin/sh\nexec {real_tmux} -L {SOCKET}-repo -f /dev/null \"$@\"\n"),
-    )
-    .unwrap();
+    std::fs::write(&wrapper, server.script("/dev/null")).unwrap();
     let stub = bin.join("claude");
     std::fs::write(&stub, "#!/bin/sh\nprintf '%s\\n' \"$@\"\nexec sleep 30\n").unwrap();
     let cda_hook = bin.join("cda-hook");
@@ -392,6 +388,7 @@ fn spawn_repo_from_non_git_caller_cwd() {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
+    tmux_lab::hermetic(tmp.path());
     std::env::set_var("CDAMUX_HOME", tmp.path().join("cdamux"));
     std::env::remove_var("TMUX");
     std::env::set_var("CLAUDE_CONFIG_DIR", tmp.path().join("claude"));

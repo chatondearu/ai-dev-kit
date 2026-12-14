@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-const SOCKET: &str = "cdamux-delivery-test";
+#[path = "../../cdamux-core/tests/common/tmux_lab.rs"]
+mod tmux_lab;
 const QUIET: u64 = 2;
 /// Presence window (ADR-023 rule 1), shortened from 30 s; longer than `QUIET` so the test
 /// tells the two holds apart.
@@ -38,18 +39,12 @@ fn cda_hook() -> Option<PathBuf> {
 }
 
 struct Lab {
+    /// Kills the throwaway server on drop, including panics (#641).
+    #[allow(dead_code)]
+    server: tmux_lab::TmuxLab,
     tmp: tempfile::TempDir,
     path: String,
     cda_hook: PathBuf,
-}
-
-/// Pass or panic, the throwaway server goes (`self.cmd` pins `TMUX_TMPDIR` to the temp dir
-/// and the wrapper to its own `-L` socket, so this never reaches a live server); wakers
-/// still polling then find their pane gone and exit.
-impl Drop for Lab {
-    fn drop(&mut self) {
-        let _ = self.cmd("tmux").arg("kill-server").stderr(Stdio::null()).status();
-    }
 }
 
 impl Lab {
@@ -61,6 +56,9 @@ impl Lab {
         let mut c = Command::new(program);
         c.env("PATH", &self.path)
             .env("TMUX_TMPDIR", self.tmp.path())
+            .env("SHELL", "/bin/sh")
+            .env("HOME", self.tmp.path())
+            .env("XDG_CONFIG_HOME", self.tmp.path().join("config"))
             .env("CDAMUX_HOME", self.home())
             .env("CDAMUX_WAKE_QUIET_SECS", QUIET.to_string())
             // Wake policy per kind, shortened too (and independent of the host config).
@@ -197,14 +195,16 @@ fn lab() -> Option<Lab> {
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "delivery", tmp.path());
     let wrapper = bin.join("tmux");
-    std::fs::write(&wrapper, format!("#!/bin/sh\nexec {real_tmux} -L {SOCKET} -f /dev/null \"$@\"\n"))
-        .unwrap();
+    std::fs::create_dir_all(tmp.path().join("config")).unwrap();
+    std::fs::write(&wrapper, server.script("/dev/null")).unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     // The hooks call `cdamux` from PATH: the binary under test.
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_cdamux"), bin.join("cdamux")).unwrap();
     let lab = Lab {
+        server,
         path: format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()),
         cda_hook,
         tmp,

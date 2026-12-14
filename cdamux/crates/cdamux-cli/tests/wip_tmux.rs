@@ -4,7 +4,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Output};
 
-const SOCKET: &str = "cdamux-wip-test";
+#[path = "../../cdamux-core/tests/common/tmux_lab.rs"]
+mod tmux_lab;
 
 fn which(bin: &str) -> Option<String> {
     Command::new("sh")
@@ -37,8 +38,9 @@ fn from_wip_refuses_early_then_hands_the_work_over() {
     let root = tmp.path().canonicalize().unwrap();
     let bin = root.join("bin");
     std::fs::create_dir(&bin).unwrap();
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "wip", &root);
     for (name, script) in [
-        ("tmux", format!("#!/bin/sh\nexec {real_tmux} -L {SOCKET} -f /dev/null \"$@\"\n")),
+        ("tmux", server.script("/dev/null")),
         ("claude", "#!/bin/sh\nexec sleep 30\n".to_string()),
     ] {
         std::fs::write(bin.join(name), script).unwrap();
@@ -66,6 +68,7 @@ fn from_wip_refuses_early_then_hands_the_work_over() {
             .args(args)
             .current_dir(&repo)
             .env("PATH", &path)
+            .env("SHELL", "/bin/sh")
             .env("HOME", root.join("user"))
             .env("XDG_CONFIG_HOME", root.join("config"))
             .env("CLAUDE_CONFIG_DIR", root.join("claude"))

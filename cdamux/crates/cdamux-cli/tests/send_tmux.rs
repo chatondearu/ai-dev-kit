@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
-const SOCKET: &str = "cdamux-send-test";
+#[path = "../../cdamux-core/tests/common/tmux_lab.rs"]
+mod tmux_lab;
 
 fn which(cmd: &str) -> Option<String> {
     std::env::var("PATH")
@@ -35,6 +36,9 @@ fn run(path: &str, tmpdir: &Path, args: &[&str]) -> Output {
         .args(args)
         .env("PATH", path)
         .env("TMUX_TMPDIR", tmpdir)
+        .env("SHELL", "/bin/sh")
+        .env("HOME", tmpdir)
+        .env("XDG_CONFIG_HOME", tmpdir.join("config"))
         .env_remove("TMUX")
         .env_remove("TMUX_PANE")
         .output()
@@ -65,12 +69,18 @@ fn key_c_c_interrupts_and_json_reports_outcome() {
         eprintln!("tmux not on PATH: skipped");
         return;
     };
-    let (tmp, path) = sandbox(&format!("exec {real_tmux} -L {SOCKET} -f /dev/null \"$@\""));
+    let (tmp, path) = sandbox("exit 1");
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "send", tmp.path());
+    std::fs::create_dir_all(tmp.path().join("config")).unwrap();
+    std::fs::write(tmp.path().join("bin/tmux"), server.script("/dev/null")).unwrap();
     let tmux = |args: &[&str]| -> String {
         let out = Command::new("tmux")
             .args(args)
             .env("PATH", &path)
             .env("TMUX_TMPDIR", tmp.path())
+            .env("SHELL", "/bin/sh")
+            .env("HOME", tmp.path())
+            .env("XDG_CONFIG_HOME", tmp.path().join("config"))
             .env_remove("TMUX")
             .output()
             .expect("tmux");

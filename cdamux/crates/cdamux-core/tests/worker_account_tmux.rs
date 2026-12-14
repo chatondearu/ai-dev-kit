@@ -12,7 +12,8 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-const SOCKET: &str = "cdamux-account-test";
+#[path = "common/tmux_lab.rs"]
+mod tmux_lab;
 
 fn which(bin: &str) -> Option<String> {
     Command::new("sh")
@@ -62,7 +63,8 @@ fn worker_runs_on_the_flag_then_inherited_then_default_account() {
         std::fs::write(path, body).unwrap();
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
     };
-    exe(&bin.join("tmux"), format!("#!/bin/sh\nexec {real_tmux} -L {SOCKET} -f /dev/null \"$@\"\n"));
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "account", tmp.path());
+    exe(&bin.join("tmux"), server.script("/dev/null"));
     // Stub agent CLI: record the config dir and the args it was started with.
     exe(
         &bin.join("claude"),
@@ -93,6 +95,7 @@ fn worker_runs_on_the_flag_then_inherited_then_default_account() {
     common::use_test_cda_hook();
     std::env::set_var("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
     std::env::set_var("TMUX_TMPDIR", tmp.path());
+    tmux_lab::hermetic(tmp.path());
     std::env::set_var("CDAMUX_HOME", tmp.path().join("cdamux"));
     std::env::remove_var("TMUX");
 

@@ -5,7 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const SOCKET: &str = "cdamux-spawn-json-test";
+#[path = "../../cdamux-core/tests/common/tmux_lab.rs"]
+mod tmux_lab;
 
 fn which(cmd: &str) -> Option<String> {
     std::env::var("PATH")
@@ -54,6 +55,9 @@ impl Sandbox {
             .args(args)
             .env("PATH", &self.path)
             .env("TMUX_TMPDIR", self.tmp.path())
+            .env("SHELL", "/bin/sh")
+            .env("HOME", self.tmp.path())
+            .env("XDG_CONFIG_HOME", self.tmp.path().join("config"))
             .env("CDAMUX_CONFIG", self.tmp.path().join("config.toml"))
             .env("CDAMUX_HOME", self.tmp.path().join("home"))
             .env_remove("TMUX")
@@ -134,12 +138,18 @@ fn spawns_agent_and_shell_as_one_json_line() {
         eprintln!("tmux not on PATH: skipped");
         return;
     };
-    let sb = sandbox(&format!("exec {real_tmux} -L {SOCKET} -f /dev/null \"$@\""));
+    let sb = sandbox("exit 1");
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "spawn-json", sb.tmp.path());
+    std::fs::create_dir_all(sb.tmp.path().join("config")).unwrap();
+    std::fs::write(sb.tmp.path().join("bin/tmux"), server.script("/dev/null")).unwrap();
     let tmux = |args: &[&str]| -> String {
         let out = Command::new("tmux")
             .args(args)
             .env("PATH", &sb.path)
             .env("TMUX_TMPDIR", sb.tmp.path())
+            .env("SHELL", "/bin/sh")
+            .env("HOME", sb.tmp.path())
+            .env("XDG_CONFIG_HOME", sb.tmp.path().join("config"))
             .env_remove("TMUX")
             .output()
             .expect("tmux");

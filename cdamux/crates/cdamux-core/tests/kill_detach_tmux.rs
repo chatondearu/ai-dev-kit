@@ -5,7 +5,8 @@ use cdamux_core::{env_lock, kill_tmux_session, spawn_tmux_session_with_layout, P
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-const SOCKET: &str = "cdamux-kill-detach-test";
+#[path = "common/tmux_lab.rs"]
+mod tmux_lab;
 
 fn which(bin: &str) -> Option<String> {
     Command::new("sh")
@@ -57,23 +58,18 @@ fn kill_with_detach_next_keeps_server() {
 
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "kill-detach", tmp.path());
     let wrapper = bin.join("tmux");
-    std::fs::write(
-        &wrapper,
-        format!(
-            "#!/bin/sh\nexec {real_tmux} -L {SOCKET} -f {} \"$@\"\n",
-            conf.display()
-        ),
-    )
-    .unwrap();
+    std::fs::write(&wrapper, server.script(&conf.to_string_lossy())).unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let _env = env_lock();
-    let _restore = EnvRestore::save(&["PATH", "TMUX_TMPDIR", "TMUX"]);
+    let _restore = EnvRestore::save(&["PATH", "TMUX_TMPDIR", "TMUX", "SHELL", "HOME", "XDG_CONFIG_HOME"]);
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
+    tmux_lab::hermetic(tmp.path());
     std::env::remove_var("TMUX");
 
     assert!(
@@ -139,6 +135,8 @@ fn bare_kill_of_spawned_worker_keeps_server() {
         "XDG_STATE_HOME",
         "CDAMUX_HOME",
         "SHELL",
+        "HOME",
+        "XDG_CONFIG_HOME",
         "TMUX",
     ]);
     let tmp = tempfile::tempdir().unwrap();
@@ -150,20 +148,15 @@ fn bare_kill_of_spawned_worker_keeps_server() {
     .unwrap();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "bare-kill", tmp.path());
     let wrapper = bin.join("tmux");
-    std::fs::write(
-        &wrapper,
-        format!(
-            "#!/bin/sh\nexec {real_tmux} -L cdamux-bare-kill -f {} \"$@\"\n",
-            conf.display()
-        ),
-    )
-    .unwrap();
+    std::fs::write(&wrapper, server.script(&conf.to_string_lossy())).unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
+    tmux_lab::hermetic(tmp.path());
     std::env::set_var("XDG_STATE_HOME", tmp.path().join("state"));
     std::env::remove_var("CDAMUX_HOME");
     std::env::set_var("SHELL", "/bin/sh");

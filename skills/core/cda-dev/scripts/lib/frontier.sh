@@ -105,6 +105,36 @@ orch_held_phrase() {
   esac
 }
 
+# Progress-board text. Always starts with "waiting on #" so a held child is
+# not reported as a worker terminal (cdamux_state.sh). A bare issue number
+# stays "waiting on #N". Unresolved tokens use the human phrase so "missing:"
+# and "body-fetch-failed" are not shown raw.
+orch_held_board_reason() {
+  local reason="$1"
+  case "$reason" in
+    missing:*|body-fetch-failed)
+      printf 'waiting on #%s' "$(orch_held_phrase "$reason")"
+      ;;
+    *)
+      printf 'waiting on #%s' "$reason"
+      ;;
+  esac
+}
+
+# Clause after "blocked — " on the end-of-run summary. Same-repo and open
+# cross-repo stay "waiting on #<token>". Unresolved refs use the human phrase.
+orch_held_summary_clause() {
+  local reason="$1"
+  case "$reason" in
+    missing:*|body-fetch-failed)
+      orch_held_phrase "$reason"
+      ;;
+    *)
+      printf 'waiting on #%s' "$reason"
+      ;;
+  esac
+}
+
 # Partition issue numbers into the dispatchable frontier and the held set.
 # Sets three global arrays for the caller:
 #   FRONTIER_IDS  — ids whose blockers are all closed (or that declare none)

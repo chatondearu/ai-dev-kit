@@ -1,6 +1,6 @@
 ---
 title: "chore(foam): drop the root prd/ plans/ fallback (ADR-025 end of transition)"
-status: in-review
+status: done
 priority: P2
 updated: 2026-12-14
 github_issue: 620

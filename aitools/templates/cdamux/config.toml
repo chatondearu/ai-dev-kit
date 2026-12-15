@@ -41,6 +41,11 @@ command = "pi"
 [agents.antigravity]
 command = "agy"
 
+# Grok Build. On Linux guarded grok workers are refused (no sandbox renderer): spawn them
+# with --unguarded.
+[agents.grok]
+command = "grok"
+
 [ui]
 default_mode = "dashboard"
 preview_max_lines = 80

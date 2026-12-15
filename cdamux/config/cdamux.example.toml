@@ -106,6 +106,8 @@ command = "codex"
 # Grok Build (`grok`, the Cursor CLI's successor). Workers run under the cdamux OS sandbox
 # (macOS; ADR-019 amendment 2026-12-08 (c)) with the dedicated API key in
 # $CDAMUX_HOME/keys/grok; `cursor` above stays the legacy cursor-agent.
+# On Linux, guarded grok workers are refused (no sandbox renderer): spawn them with
+# --unguarded.
 [agents.grok]
 command = "grok"
 

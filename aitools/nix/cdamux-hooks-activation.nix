@@ -16,5 +16,9 @@ pkgs.writeShellScript "cda-cdamux-hooks-activate" ''
   ${lib.optionalString (kissHooksPkg != null) ''
     # Like cdamux's auto targets: users without a Claude config dir are left alone.
     [ ! -d "''${CLAUDE_CONFIG_DIR:-$HOME/.claude}" ] || ${kissHooksPkg}/bin/kiss-hooks wire''}
+  ${lib.optionalString (kissHooksPkg != null) ''
+    # Grok (once ~/.grok exists): rewrite its cda-kiss.json to the current store paths.
+    # cdamux.json is never touched.
+    [ ! -d "''${GROK_HOME:-$HOME/.grok}" ] || ${kissHooksPkg}/bin/kiss-hooks wire grok''}
   echo "agent hooks wired; running agents keep the old ones until: cdamux restart --all"
 ''

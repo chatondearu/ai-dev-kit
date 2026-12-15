@@ -36,8 +36,10 @@ Turn a **Kanban issue** into a versioned **PRD** (`foam/prd/PRD-NNN-slug.md`) wi
 ## PRD in Fluffmind (`.fluffmind.toml`)
 
 When `.fluffmind.toml` exists at the repo root, do not run `new-prd.sh` or edit
-`foam/prd/` files: follow **`cda-fluffmind`**. Search with `fluffmind note search`
-/ `note query --folder foam/prd`, create with `fluffmind note create
+`foam/prd/` files: follow **`cda-fluffmind`**. List with `fluffmind note query
+--folder foam/prd --keys title,status` (and `foam/decisions` for ADRs), then `note
+read` each candidate that may apply (`note search` matches one substring of
+id/title only, never bodies). Create with `fluffmind note create
 foam/prd/PRD-NNN-slug --template <name>` (or `--stdin` with the template filled
 in), and change it with read → `note write --expect <contentHash>`.
 

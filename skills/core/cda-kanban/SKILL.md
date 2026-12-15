@@ -34,8 +34,8 @@ vault: do not run `foam-board.sh claim`, `set-status`, `reconcile --write|--pr` 
 
 | `foam-board.sh` | Fluffmind |
 | --------------- | --------- |
-| `list-ready` | `fluffmind note query --folder foam/board --where status=ready --keys title,priority,blocked_by` |
-| `claim <id>` | `fluffmind note patch foam/board/<id> --set status=in-progress --set updated=<YYYY-MM-DD> --expect <contentHash>` |
+| `list-ready` | `fluffmind note query --folder foam/board --where status=ready --keys title,priority,blocked_by` (then drop cards whose `blocked_by` names a card not `done`) |
+| `claim <id>` | `fluffmind note read foam/board/<id>`, check `status` is `ready`, then `note patch foam/board/<id> --set status=in-progress --set updated=<YYYY-MM-DD> --expect <contentHash>` |
 | `set-status <id> <s>` | `fluffmind note patch foam/board/<id> --set status=<s> --set updated=<YYYY-MM-DD> --expect <contentHash>` |
 
 Note ids are the repo paths without `.md` (the vault holds the mapped folder at

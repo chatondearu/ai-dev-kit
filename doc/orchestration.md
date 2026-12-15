@@ -193,7 +193,10 @@ it once after review approves, including when the branch already contains
 `.orch/gate-verify.log`. A behind-rebase runs it again, because the tree
 changed. Under `ORCH_VERIFY_TRUST=untrusted` (pr-fix), a level the allowlist
 rejects is skipped when the legacy command is allowlisted (`bash scripts/check.sh`
-and `bash scripts/verify.sh` are both fixed paths on that list).
+and `bash scripts/verify.sh` are both fixed paths on that list). A leading
+`heavy` or `heavy:` is not part of that check: when the command under the
+marker is allowlisted, pr-fix keeps the marked line so the step still takes
+a slot.
 `ORCH_VERIFY` overrides every role. `--dry-run` prints `verify[worker]:`,
 `verify[pr]:` and `verify[gate]:`.
 

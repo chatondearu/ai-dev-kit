@@ -341,6 +341,73 @@ set -e
 assert_eq "$quiet_rc" "0" "verify-wait does not trip the silence watchdog"
 assert_eq "${ORCH_SILENT_REASON:-}" "" "no silence reason while phase is verify-wait"
 
+echo "# untrusted keeps a heavy marker on an allowlisted slice"
+H="$TMP/heavy-untrusted"
+mkdir -p "$H/scripts"
+printf 'printf check-ran > ran.log\nexit 0\n' >"$H/scripts/check.sh"
+printf 'printf verify-ran > ran.log\nexit 0\n' >"$H/scripts/verify.sh"
+cat >"$H/AGENTS.md" <<'EOF'
+verify-slice: heavy bash scripts/check.sh
+verify: bash scripts/verify.sh
+EOF
+resolved="$(ORCH_VERIFY_TRUST=untrusted orch_resolve_verify "$H" worker)"
+assert_eq "$resolved" "heavy bash scripts/check.sh" "untrusted resolve keeps the heavy marker"
+assert_heavy worker "$resolved" 1 "untrusted marked slice is heavy"
+export ORCH_HEAVY_SLOTS=1
+rm -rf "$CDAMUX_HOME/heavy"
+bash -c 'source "$1"; orch_heavy_acquire; sleep 30' _ "$SCRIPTS/lib/heavy-lock.sh" >/dev/null 2>&1 &
+holder=$!
+PIDS="$PIDS $holder"
+i=0
+seen=0
+while [ "$i" -lt 40 ]; do
+  if slot_held 1; then
+    seen=1
+    break
+  fi
+  sleep 0.05
+  i=$((i + 1))
+done
+assert_eq "$seen" "1" "slot held before the untrusted slice starts"
+ORCH_VERIFY_TRUST=untrusted orch_run_verify "$H" worker >"$H/run.out" 2>"$H/run.err" &
+runner=$!
+PIDS="$PIDS $runner"
+i=0
+while [ "$i" -lt 30 ]; do
+  if [ -e "$H/ran.log" ] || ! kill -0 "$runner" 2>/dev/null; then
+    break
+  fi
+  i=$((i + 1))
+  sleep 0.05
+done
+if [ "$i" -ge 4 ] && [ ! -e "$H/ran.log" ] && kill -0 "$runner" 2>/dev/null; then
+  PASSES=$((PASSES + 1))
+else
+  FAILS=$((FAILS + 1))
+  printf 'FAIL untrusted heavy slice did not wait (polls=%s runner_alive=%s)\n' \
+    "$i" "$(kill -0 "$runner" 2>/dev/null && echo 1 || echo 0)" >&2
+fi
+kill -9 "$holder" 2>/dev/null || true
+wait "$holder" 2>/dev/null || true
+set +e
+wait "$runner"
+run_rc=$?
+set -e
+assert_eq "$run_rc" "0" "untrusted heavy slice exits 0 after the slot frees"
+assert_eq "$(cat "$H/ran.log" 2>/dev/null || true)" "check-ran" "untrusted heavy slice runs check.sh"
+PIDS=""
+rm -rf "$CDAMUX_HOME/heavy"
+unset ORCH_HEAVY_SLOTS
+
+F="$TMP/heavy-free"
+mkdir -p "$F/scripts"
+printf 'printf verify-ran > ran.log\nexit 0\n' >"$F/scripts/verify.sh"
+cat >"$F/AGENTS.md" <<'EOF'
+verify-slice: heavy printf 'pwned\n' >> pwned.log
+verify: bash scripts/verify.sh
+EOF
+assert_eq "$(ORCH_VERIFY_TRUST=untrusted orch_resolve_verify "$F" worker)" "bash scripts/verify.sh" "heavy free-form still falls through to verify:"
+
 echo "# the grok timeout does not absorb the lock, and verify is after the CLI"
 body="$(declare -f orch_grok_bg_wait)"
 case "$body" in

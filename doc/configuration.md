@@ -129,7 +129,7 @@ would also allow `/path/to/projects-other`.
 | `ORCH_MERGEABLE_WAIT` | `60` | Seconds to re-ask GitHub while `mergeable` is `UNKNOWN`; still `UNKNOWN` → not mergeable |
 | `ORCH_MERGE_LOCK_WAIT` | `ORCH_CI_TIMEOUT` + 900 | Seconds an ADR-016 merge waits for `.orch/merge.lock` (one merge at a time per repo) before failing; also used by `scripts/merge-lock.sh` |
 | `ORCH_COPY_ENV` | `0` | `1` → copy `.env` into worktrees |
-| `ORCH_VERIFY` | unset | Override verify command for every role (`worker`, `pr`, `gate`). Allowlisted under pr-fix. A level the allowlist rejects falls through to an allowlisted legacy command (`bash scripts/check.sh`, `bash scripts/verify.sh`) |
+| `ORCH_VERIFY` | unset | Override verify command for every role (`worker`, `pr`, `gate`). Allowlisted under pr-fix. A level the allowlist rejects falls through to an allowlisted legacy command (`bash scripts/check.sh`, `bash scripts/verify.sh`). A `heavy` / `heavy:` prefix is not part of that check: an allowlisted command keeps its marker |
 | `ORCH_FRONTIER` | `auto` | `0` disables Blocked-by gating |
 | `ORCH_FORCE_CLEAN` | off | Remove worktrees after success |
 | `ORCH_BOARD_RECONCILE` | `1` | At run start, after an ADR-016 self-merge, after `merge-lock.sh merge` releases the lock, and at run end, `foam-board.sh reconcile --pr` moves cards whose PR merged to `done` via a foam-only self-merged PR; `0` = off ([ADR-016](../foam/decisions/ADR-016-foam-first-kanban.md) §3b) |

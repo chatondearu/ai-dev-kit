@@ -23,6 +23,10 @@ keep `verify-gate` off the worker loop. Parallel gates still collided.
 2. **What is heavy.** Role `gate` (and `merge`) is heavy. Any other role is
    heavy only when the command has a line that is `heavy`, or that starts
    with `heavy ` or `heavy:`. That marker is removed before the command runs.
+   Under `ORCH_VERIFY_TRUST=untrusted`, the marker is ignored only for the
+   allowlist comparison. When the command under it is allowlisted, the marked
+   line is kept and still takes a slot. A free-form command under the marker
+   still falls through to an allowlisted legacy command.
    An unmarked slice stays parallel.
 3. **The wait is visible and not part of the worker's budgets.** While queued,
    the worker's progress phase is `verify-wait`. Heartbeats report that phase,

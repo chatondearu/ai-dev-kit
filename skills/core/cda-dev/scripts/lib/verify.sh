@@ -124,7 +124,7 @@ orch_verify_level_declared() {
 }
 
 orch_resolve_verify() {
-  local dir="$1" role="${2:-worker}" level cmd legacy
+  local dir="$1" role="${2:-worker}" level cmd legacy stripped
   if [ -n "${ORCH_VERIFY:-}" ]; then
     printf '%s\n' "$ORCH_VERIFY"
     return 0
@@ -132,7 +132,16 @@ orch_resolve_verify() {
   level="$(_orch_verify_role_level "$role")"
   if cmd="$(_orch_verify_explicit "$dir" "$level")"; then
     # pr-fix: a free-form level must not hide an allowlisted legacy command.
+    # `heavy` is a marker (#637). Allowlist the stripped command and keep the
+    # original line, or the marker never reaches the slot.
     if [ "${ORCH_VERIFY_TRUST:-trusted}" = "untrusted" ] && ! _orch_verify_is_allowed "$cmd"; then
+      if declare -F orch_heavy_strip >/dev/null 2>&1; then
+        stripped="$(orch_heavy_strip "$cmd")"
+        if [ -n "$stripped" ] && [ "$stripped" != "$cmd" ] && _orch_verify_is_allowed "$stripped"; then
+          printf '%s\n' "$cmd"
+          return 0
+        fi
+      fi
       legacy=""
       if [ -f "$dir/AGENTS.md" ]; then
         legacy="$(_orch_extract_agents_verify "$dir/AGENTS.md" 2>/dev/null || true)"

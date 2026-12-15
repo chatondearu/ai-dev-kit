@@ -9,12 +9,11 @@
 
 # Drop a detached worktree. Never touches the repo's current branch.
 _sg_drop() {
-  local repo="$1" dest="$2" tmp="$3"
+  local repo="$1" dest="$2"
   if [ -n "$dest" ]; then
     git -C "$repo" worktree remove --force "$dest" >/dev/null 2>&1 || true
     rm -rf "$dest"
   fi
-  [ -z "$tmp" ] || rm -rf "$tmp"
   git -C "$repo" worktree prune >/dev/null 2>&1 || true
 }
 
@@ -34,8 +33,9 @@ _sg_base_sha() {
   git -C "$repo" rev-parse "${base}^{commit}"
 }
 
-# stdout: head oid of PR $2. Fetches refs/heads/<name> from origin when the
-# oid is not already local. Rejects refspecs (colon, .., leading dash).
+# stdout: head oid of PR $2 (the oid gh returned). Fetches refs/heads/<name>
+# from origin when that oid is not already local. '+' so a rewritten branch
+# replaces the remote-tracking ref. Rejects refspecs (colon, .., leading dash).
 _sg_resolve_pr() {
   local repo="$1" pr="$2" line name oid
   line="$(gh pr view "$pr" --json headRefName,headRefOid -q '.headRefName + " " + .headRefOid')" || {
@@ -48,21 +48,23 @@ _sg_resolve_pr() {
     printf 'gate: bad head oid for PR #%s\n' "$pr" >&2
     return 1
   fi
-  if git -C "$repo" cat-file -e "${oid}^{commit}" 2>/dev/null; then
-    printf '%s\n' "$oid"
-    return 0
-  fi
-  case "$name" in
-    ''|*[!A-Za-z0-9._/-]*|*..*|-*|*/)
-      printf 'gate: bad head ref for PR #%s\n' "$pr" >&2
+  if ! git -C "$repo" cat-file -e "${oid}^{commit}" 2>/dev/null; then
+    case "$name" in
+      ''|*[!A-Za-z0-9._/-]*|*..*|-*|*/)
+        printf 'gate: bad head ref for PR #%s\n' "$pr" >&2
+        return 1
+        ;;
+    esac
+    git -C "$repo" fetch -q origin "+refs/heads/${name}:refs/remotes/origin/${name}" || {
+      printf 'gate: fetch PR #%s (%s) failed\n' "$pr" "$name" >&2
       return 1
-      ;;
-  esac
-  git -C "$repo" fetch -q origin "refs/heads/${name}:refs/remotes/origin/${name}" || {
-    printf 'gate: fetch PR #%s (%s) failed\n' "$pr" "$name" >&2
-    return 1
-  }
-  git -C "$repo" rev-parse "refs/remotes/origin/${name}"
+    }
+    if ! git -C "$repo" cat-file -e "${oid}^{commit}" 2>/dev/null; then
+      printf 'gate: fetch PR #%s (%s) did not bring %s\n' "$pr" "$name" "$oid" >&2
+      return 1
+    fi
+  fi
+  printf '%s\n' "$oid"
 }
 
 # Merge oid $2 into worktree $1 as "merge PR #$3". Stdout stays clean.
@@ -111,7 +113,7 @@ _sg_verify_prs() {
   shift 5
   git -C "$repo" worktree remove --force "$dest" >/dev/null 2>&1 || true
   rm -rf "$dest"
-  orch_disk_guard "$(dirname "$dest")" "$repo" || return 5
+  orch_disk_guard "$dest" "$repo" || return 5
   git -C "$repo" worktree add --detach "$dest" "$base" >&2 || return 5
   for pr in "$@"; do
     oid="$(cat "$state/$pr")"
@@ -129,7 +131,7 @@ _sg_verify_prs() {
 # 0 all pass, 1 a PR failed or the base failed, 2 usage, 3 conflict (stderr
 # names the pair; no verdicts). Never merges into the default branch.
 orch_sprint_gate() {
-  local repo="$1" pr oid base dest tmp state branch run_id files partner
+  local repo="$1" pr oid base dest state branch run_id files partner
   local vrc=0 grc=0 any=0
   local -a prs=() good=() merged=()
   shift
@@ -158,24 +160,27 @@ orch_sprint_gate() {
   fi
   base="$(_sg_base_sha "$repo")" || return 1
   state="$(mktemp -d)"
-  tmp="$(mktemp -d)"
-  dest="$tmp/wt"
+  # Under the repo so orch_disk_guard measures .orch/'s filesystem (ADR-017).
+  dest="$repo/.orch/worktrees/gate-$run_id"
   for pr in "${prs[@]}"; do
     oid="$(_sg_resolve_pr "$repo" "$pr")" || {
-      _sg_drop "$repo" "$dest" "$tmp"
       rm -rf "$state"
       return 1
     }
     printf '%s\n' "$oid" >"$state/$pr"
   done
 
-  orch_disk_guard "$tmp" "$repo" || {
-    _sg_drop "$repo" "" "$tmp"
+  orch_disk_guard "$dest" "$repo" || {
     rm -rf "$state"
     return 1
   }
+  mkdir -p "$(dirname "$dest")"
+  # A killed run leaves this path; it is ephemeral, so replace it.
+  if [ -e "$dest" ]; then
+    _sg_drop "$repo" "$dest"
+  fi
   git -C "$repo" worktree add --detach "$dest" "$base" >&2 || {
-    _sg_drop "$repo" "$dest" "$tmp"
+    _sg_drop "$repo" "$dest"
     rm -rf "$state"
     return 1
   }
@@ -187,7 +192,7 @@ orch_sprint_gate() {
     fi
     files="$(git -C "$dest" diff --name-only --diff-filter=U || true)"
     git -C "$dest" merge --abort >&2 || true
-    _sg_drop "$repo" "$dest" "$tmp"
+    _sg_drop "$repo" "$dest"
     if [ -z "$files" ]; then
       rm -rf "$state"
       printf 'gate: merge PR #%s failed\n' "$pr" >&2
@@ -216,7 +221,7 @@ orch_sprint_gate() {
   vrc=0
   _sg_run_gate "$dest" "$repo/.orch/gate-verify.log" || vrc=$?
   oid="$(git -C "$dest" rev-parse HEAD)"
-  _sg_drop "$repo" "$dest" "$tmp"
+  _sg_drop "$repo" "$dest"
   if [ "$vrc" -eq 4 ]; then
     rm -rf "$state"
     printf 'gate: no verify command\n' >&2
@@ -232,25 +237,23 @@ orch_sprint_gate() {
     return 0
   fi
 
-  # shortcut: linear add on red (one gate per prefix), halve when batches are large
-  tmp="$(mktemp -d)"
-  dest="$tmp/wt"
+  # One gate per prefix on red (the brief allows this linear pass).
   grc=0
   _sg_verify_prs "$repo" "$dest" "$base" "$repo/.orch/gate-base.log" "$state" || grc=$?
   if [ "$grc" -eq 4 ]; then
-    _sg_drop "$repo" "$dest" "$tmp"
+    _sg_drop "$repo" "$dest"
     rm -rf "$state"
     printf 'gate: no verify command\n' >&2
     return 1
   fi
   if [ "$grc" -ne 0 ] && [ "$grc" -ne 1 ]; then
-    _sg_drop "$repo" "$dest" "$tmp"
+    _sg_drop "$repo" "$dest"
     rm -rf "$state"
     printf 'gate: could not check the base\n' >&2
     return 1
   fi
   if [ "$grc" -ne 0 ]; then
-    _sg_drop "$repo" "$dest" "$tmp"
+    _sg_drop "$repo" "$dest"
     rm -rf "$state"
     printf 'gate: base failed\n' >&2
     for pr in "${prs[@]}"; do
@@ -275,20 +278,20 @@ orch_sprint_gate() {
         printf 'verdict PR #%s fail\n' "$pr"
         ;;
       4)
-        _sg_drop "$repo" "$dest" "$tmp"
+        _sg_drop "$repo" "$dest"
         rm -rf "$state"
         printf 'gate: no verify command\n' >&2
         return 1
         ;;
       *)
-        _sg_drop "$repo" "$dest" "$tmp"
+        _sg_drop "$repo" "$dest"
         rm -rf "$state"
         printf 'gate: bisect could not build the subset including PR #%s\n' "$pr" >&2
         return 1
         ;;
     esac
   done
-  _sg_drop "$repo" "$dest" "$tmp"
+  _sg_drop "$repo" "$dest"
   rm -rf "$state"
   [ "$any" -eq 0 ] || return 1
   return 0

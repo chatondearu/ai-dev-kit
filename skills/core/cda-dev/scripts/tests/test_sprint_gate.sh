@@ -15,6 +15,7 @@ init_repo() {
   mkdir -p "$g/scripts"
   cat >"$g/scripts/gate.sh" <<'EOF'
 #!/bin/bash
+printf '%s\n' "$(git rev-parse --show-toplevel)" >>"$GATE_LOG.wt"
 printf 'x\n' >>"$GATE_LOG"
 if [ -f BROKEN ]; then exit 1; fi
 exit 0
@@ -75,6 +76,28 @@ run_gate() {
   printf '%s\n' "$rc"
 }
 
+# Fail when a recorded verify-gate toplevel is outside $1/.orch/worktrees/.
+assert_wt_inside() {
+  local repo="$1" file="$2" line root
+  root="$(cd "$repo" && pwd)"
+  if [ ! -s "$file" ]; then
+    FAILS=$((FAILS + 1))
+    printf 'FAIL worktree path was not recorded (%s)\n' "$file" >&2
+    return
+  fi
+  while IFS= read -r line; do
+    case "$line" in
+      "$root/.orch/worktrees/"*) ;;
+      *)
+        FAILS=$((FAILS + 1))
+        printf 'FAIL worktree left the repo: %s\n' "$line" >&2
+        return
+        ;;
+    esac
+  done <"$file"
+  PASSES=$((PASSES + 1))
+}
+
 echo "# usage"
 help="$(bash "$SCRIPTS/orch.sh" --help)"
 assert_contains "$help" "--gate-batch" "help lists --gate-batch"
@@ -125,6 +148,50 @@ else
   PASSES=$((PASSES + 1))
 fi
 assert_contains "$(cat "$LOG")" "pr view" "resolves PR heads with gh"
+assert_wt_inside "$G" "$GATE.wt"
+
+echo "# disk guard measures the repo worktree, not a scratch dir"
+D="$TMP/inside"
+DLOG="$TMP/inside-gh.log"
+DGATE="$TMP/inside-gate.log"
+DBIN="$TMP/inside-bin"
+: >"$DLOG"
+init_repo "$D"
+printf 'in\n' >"$D/in.txt"
+pr_branch "$D" 1
+install_gh "$D" "$DLOG" "$DBIN"
+cat >"$DBIN/df" <<'EOF'
+#!/bin/sh
+path=""
+for a in "$@"; do
+  case "$a" in
+    -*) ;;
+    *) path="$a" ;;
+  esac
+done
+case "$path" in
+  "$GATE_REPO"|"$GATE_REPO"/*) kb=$((100 * 1048576)) ;;
+  *) kb=$((1 * 1048576)) ;;
+esac
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n'
+printf 'stub %s 0 %s 1%% %s\n' "$kb" "$kb" "$path"
+EOF
+chmod +x "$DBIN/df"
+set +e
+env -u ORCH_MIN_FREE_GIB \
+  PATH="$DBIN:$_ORIG_PATH" GATE_LOG="$DGATE" GATE_REPO="$(cd "$D" && pwd)" \
+  ORCH_RUN_ID=inside1 ORCH_TMUX=0 ORCH_PROGRESS=0 ORCH_GRAPH=0 \
+  bash "$SCRIPTS/orch.sh" --repo "$D" --gate-batch 1 >"$TMP/out" 2>"$TMP/inside.err"
+rc_in=$?
+set -e
+assert_eq "$rc_in" "0" "default disk guard accepts a worktree under the repo"
+assert_wt_inside "$D" "$DGATE.wt"
+if grep -q 'low disk' "$TMP/inside.err"; then
+  FAILS=$((FAILS + 1))
+  printf 'FAIL disk guard must see the repo filesystem\n' >&2
+else
+  PASSES=$((PASSES + 1))
+fi
 
 echo "# dry-run does not merge or verify"
 : >"$GATE"
@@ -166,6 +233,7 @@ install_gh "$R" "$RLOG" "$RBIN"
 rc="$(run_gate "$R" red1 "$RBIN" "$RGATE" "$TMP/red.err" 1 2 3)"
 out="$(cat "$TMP/out")"
 runs="$(wc -l <"$RGATE" | tr -d '[:space:]')"
+assert_wt_inside "$R" "$RGATE.wt"
 assert_eq "$rc" "1" "red batch exits 1"
 assert_eq "$out" "$(printf 'integration: integration/red1\nverdict PR #1 pass\nverdict PR #2 fail\nverdict PR #3 pass')" "red verdicts"
 if [ "$runs" -ge 2 ] && [ "$runs" -le 6 ]; then
@@ -287,5 +355,69 @@ rc="$(run_gate "$LOCAL" fetch1 "$TMP/fetch-bin" "$TMP/fetch-gate.log" "$TMP/fetc
 assert_eq "$rc" "0" "fetched PR passes the gate"
 assert_contains "$(cat "$TMP/out")" "verdict PR #9 pass" "fetched PR verdict"
 assert_eq "$(git -C "$LOCAL" rev-parse integration/fetch1^2)" "$nine" "integration contains the fetched commit"
+
+echo "# rewritten head: full clone, force-push, gate merges the new oid"
+ORIGIN2="$TMP/origin2.git"
+SEED2="$TMP/seed2"
+LOCAL2="$TMP/local2"
+git init -q --bare -b main "$ORIGIN2"
+git init -q -b main "$SEED2"
+git -C "$SEED2" config user.email t@t
+git -C "$SEED2" config user.name t
+mkdir -p "$SEED2/scripts"
+cat >"$SEED2/scripts/gate.sh" <<'EOF'
+#!/bin/bash
+printf 'x\n' >>"$GATE_LOG"
+exit 0
+EOF
+printf 'verify-gate: bash scripts/gate.sh\n' >"$SEED2/AGENTS.md"
+printf 'base\n' >"$SEED2/README"
+git -C "$SEED2" add -A
+git -C "$SEED2" commit -qm init
+git -C "$SEED2" remote add origin "$ORIGIN2"
+git -C "$SEED2" push -q origin main
+git -C "$SEED2" checkout -q -b pr-7
+printf 'old\n' >"$SEED2/seven.txt"
+git -C "$SEED2" add seven.txt
+git -C "$SEED2" commit -qm 'pr 7 old'
+git -C "$SEED2" push -q origin pr-7
+git clone -q --no-local "$ORIGIN2" "$LOCAL2"
+old7="$(git -C "$LOCAL2" rev-parse refs/remotes/origin/pr-7)"
+printf 'new\n' >"$SEED2/seven.txt"
+git -C "$SEED2" add seven.txt
+git -C "$SEED2" commit -q --amend -m 'pr 7 new'
+git -C "$SEED2" push -q --force origin pr-7
+new7="$(git -C "$SEED2" rev-parse HEAD)"
+if [ "$old7" = "$new7" ]; then
+  FAILS=$((FAILS + 1))
+  printf 'FAIL fixture force-push should move the tip\n' >&2
+else
+  PASSES=$((PASSES + 1))
+fi
+if git -C "$LOCAL2" cat-file -e "${new7}^{commit}" 2>/dev/null; then
+  FAILS=$((FAILS + 1))
+  printf 'FAIL rewritten oid should not be local yet\n' >&2
+else
+  PASSES=$((PASSES + 1))
+fi
+mkdir -p "$TMP/force-bin"
+cat >"$TMP/force-bin/gh" <<EOF
+#!$STUB_BASH
+printf '%s\n' "\$*" >>"$TMP/force-gh.log"
+case "\$*" in
+  *"pr view"*) printf 'pr-7 %s\n' "$new7" ;;
+  *) exit 0 ;;
+esac
+EOF
+chmod +x "$TMP/force-bin/gh"
+rc="$(run_gate "$LOCAL2" force1 "$TMP/force-bin" "$TMP/force-gate.log" "$TMP/force.err" 7)"
+assert_eq "$rc" "0" "rewritten PR passes the gate"
+assert_eq "$(git -C "$LOCAL2" rev-parse integration/force1^2)" "$new7" "integration contains the rewritten commit"
+if grep -q 'fetch PR #7' "$TMP/force.err"; then
+  FAILS=$((FAILS + 1))
+  printf 'FAIL fetch of a rewritten head must succeed\n' >&2
+else
+  PASSES=$((PASSES + 1))
+fi
 
 summary

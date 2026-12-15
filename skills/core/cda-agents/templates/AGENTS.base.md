@@ -48,6 +48,7 @@ Cursor rule (if present): `.cursor/rules/product-memory.mdc`.
 | ---- | ----- |
 | Bootstrap / update this file | `cda-agents` |
 | ADRs, foam graph, import kanban | `cda-foam` |
+| Project memory in a Fluffmind vault (`.fluffmind.toml` at the repo root) | `cda-fluffmind` |
 | PRD from Kanban issue | `cda-prd` |
 | Implementation plan from PRD | `cda-plan` |
 | Feature / fix request in chat (one or many) → intake, PRs | `cda-dev` |

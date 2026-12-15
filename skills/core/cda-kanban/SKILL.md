@@ -26,6 +26,21 @@ required for cards that opted into a GitHub issue.
 
 `git pull` (or fetch) before listing Ready so the worktree is not stale.
 
+## Board in Fluffmind (`.fluffmind.toml`)
+
+When `.fluffmind.toml` exists at the repo root, the cards live in a Fluffmind
+vault: do not run `foam-board.sh claim`, `set-status`, `reconcile --write|--pr` or
+`render`, and do not commit card files. Use **`cda-fluffmind`** § Board:
+
+| `foam-board.sh` | Fluffmind |
+| --------------- | --------- |
+| `list-ready` | `fluffmind note query --folder foam/board --where status=ready --keys title,priority,blocked_by` |
+| `claim <id>` | `fluffmind note patch foam/board/<id> --set status=in-progress --set updated=<YYYY-MM-DD> --expect <contentHash>` |
+| `set-status <id> <s>` | `fluffmind note patch foam/board/<id> --set status=<s> --set updated=<YYYY-MM-DD> --expect <contentHash>` |
+
+Note ids are the repo paths without `.md` (the vault holds the mapped folder at
+the same path). The `contentHash` comes from the query or `note read`.
+
 ## Source of truth
 
 | Layer | Role |

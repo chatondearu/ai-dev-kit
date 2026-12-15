@@ -30,6 +30,14 @@ Turn an **approved PRD** + **Kanban issue** into an implementation **plan**
 4. Do not start coding until the plan checklist reflects real scope.
 5. When `CDA_GRAPHIFY=1` and `graphify-out/graph.json` exists, read `graphify-out/GRAPH_REPORT.md` (or query the graph) before grepping or reading files.
 
+## Plan in Fluffmind (`.fluffmind.toml`)
+
+When `.fluffmind.toml` exists at the repo root, do not run `new-plan.sh` or edit
+`foam/plans/` files: follow **`cda-fluffmind`**. Read the PRD with `fluffmind note
+read foam/prd/PRD-NNN-slug`, create with `fluffmind note create
+foam/plans/PLAN-NNN-slug --template <name>` (or `--stdin`), and tick the checklist
+with read → `note write --expect <contentHash>`.
+
 ## Create plan from issue
 
 ```bash

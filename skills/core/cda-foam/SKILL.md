@@ -30,6 +30,15 @@ projects`, `$CDAMUX_HOME`) stays on the operator machine.
 `foam/` is **agent decision memory**. User-facing docs may live elsewhere (`doc/`,
 `README.md`) — do not duplicate; link from `foam/` when needed.
 
+## Memory in Fluffmind (`.fluffmind.toml`)
+
+When `.fluffmind.toml` exists at the repo root, the mapped folder lives in a
+Fluffmind vault: follow **`cda-fluffmind`** instead of reading, grepping or
+writing files under it. The protocol below is the same; reads become `fluffmind
+note read|search|query`, ADR/PRD/plan writes become `note create --template` /
+`note write --expect`. The scripts here (`init.sh`, `import-*.sh`,
+`migrate-layout.sh`) write files: do not run them in a mapped repo.
+
 ## Bootstrap a repository
 
 Prefer **`cda-agents`** for a full bootstrap (`AGENTS.md` + optional foam):

@@ -429,6 +429,10 @@ orch_graph_watch_agent() {
       fi
     fi
     now="$(orch_epoch_ms)"
+    # Queued on the host heavy lock: those seconds are not silence (#637).
+    if declare -F orch_heavy_clock_paused >/dev/null 2>&1 && orch_heavy_clock_paused; then
+      start="$now"
+    fi
     elapsed=$((now - start))
     if [ "$elapsed" -ge "$bound_ms" ]; then
       orch_graph_silence_report "$wid" "$phase" "$iter" "$bound" "$max"

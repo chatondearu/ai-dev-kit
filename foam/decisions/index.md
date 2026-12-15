@@ -31,6 +31,7 @@ Status values: `proposed` | `accepted` | `deprecated` | `superseded`.
 | [[ADR-023-owner-presence-aware-delivery|ADR-023]] | Owner-presence-aware delivery and digest-first wakes | accepted | #architecture #cdamux #cost |
 | [[ADR-024-failure-class-and-tiers|ADR-024]] | Failure class decides the next tier; the parent chooses | accepted | #architecture #tooling #autonomy #cost |
 | [[ADR-025-foam-holds-prd-and-plans|ADR-025]] | foam is the project memory: PRDs and plans under `foam/` | accepted | #architecture #tooling #foam |
+| [[ADR-026-heavy-verify-lock|ADR-026]] | Host-wide lock for heavy verify steps | accepted | #architecture #tooling |
 
 ## Template
 

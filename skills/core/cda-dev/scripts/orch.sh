@@ -37,6 +37,7 @@ source "$ROOT/lib/progress.sh"
 source "$ROOT/lib/frontier.sh"
 source "$ROOT/lib/lock.sh"
 source "$ROOT/lib/queue.sh"
+source "$ROOT/lib/heavy-lock.sh"
 
 MODE=""; REPO="$(pwd)"; DRY=0; SANDBOX=0; FAIL_FAST=0
 MAX_P="${ORCH_MAX_PARALLEL:-3}"; MAX_I="${ORCH_MAX_ITER:-10}"

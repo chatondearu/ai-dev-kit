@@ -193,9 +193,26 @@ it once after review approves, including when the branch already contains
 `.orch/gate-verify.log`. A behind-rebase runs it again, because the tree
 changed. Under `ORCH_VERIFY_TRUST=untrusted` (pr-fix), a level the allowlist
 rejects is skipped when the legacy command is allowlisted (`bash scripts/check.sh`
-and `bash scripts/verify.sh` are both fixed paths on that list).
+and `bash scripts/verify.sh` are both fixed paths on that list). A leading
+`heavy` or `heavy:` is not part of that check: when the command under the
+marker is allowlisted, pr-fix keeps the marked line so the step still takes
+a slot.
 `ORCH_VERIFY` overrides every role. `--dry-run` prints `verify[worker]:`,
 `verify[pr]:` and `verify[gate]:`.
+
+**Heavy steps.** A verify whose role is `gate`, or whose command contains a
+line that is `heavy` or starts with `heavy ` / `heavy:`, takes a host-wide
+slot under `$CDAMUX_HOME/heavy` (`ORCH_HEAVY_SLOTS`, default 1). The marker
+is removed before the command runs. Other verifies do not take a slot, so
+agents keep coding while one Nix build, lab, or Gradle test runs. A waiter
+sets its progress phase to `verify-wait`. Heartbeats report `phase=verify-wait`,
+and that phase wins over a newer sibling. The wait runs in the orchestrator
+after the agent CLI returns, so it is not part of grok's
+`--background-wait-timeout`. The silence watchdog does not count seconds while
+that worker's phase is `verify-wait`. A dead holder's pid (or a zombie) frees
+only that pid's directory (`slot-<n>.<pid>`), so a successor that already
+published its own pid is left in place.
+([ADR-026](../foam/decisions/ADR-026-heavy-verify-lock.md))
 
 **Sprint gate.** `orch.sh --gate-batch <PR…>` (not combined with `--mode`)
 merges those PR heads, in the order given, into a local branch

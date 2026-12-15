@@ -124,7 +124,7 @@ orch_verify_level_declared() {
 }
 
 orch_resolve_verify() {
-  local dir="$1" role="${2:-worker}" level cmd legacy
+  local dir="$1" role="${2:-worker}" level cmd legacy stripped
   if [ -n "${ORCH_VERIFY:-}" ]; then
     printf '%s\n' "$ORCH_VERIFY"
     return 0
@@ -132,7 +132,16 @@ orch_resolve_verify() {
   level="$(_orch_verify_role_level "$role")"
   if cmd="$(_orch_verify_explicit "$dir" "$level")"; then
     # pr-fix: a free-form level must not hide an allowlisted legacy command.
+    # `heavy` is a marker (#637). Allowlist the stripped command and keep the
+    # original line, or the marker never reaches the slot.
     if [ "${ORCH_VERIFY_TRUST:-trusted}" = "untrusted" ] && ! _orch_verify_is_allowed "$cmd"; then
+      if declare -F orch_heavy_strip >/dev/null 2>&1; then
+        stripped="$(orch_heavy_strip "$cmd")"
+        if [ -n "$stripped" ] && [ "$stripped" != "$cmd" ] && _orch_verify_is_allowed "$stripped"; then
+          printf '%s\n' "$cmd"
+          return 0
+        fi
+      fi
       legacy=""
       if [ -f "$dir/AGENTS.md" ]; then
         legacy="$(_orch_extract_agents_verify "$dir/AGENTS.md" 2>/dev/null || true)"
@@ -235,17 +244,33 @@ _orch_verify_is_allowed() {
 # The default is worker so a forgotten argument never runs the merge gate.
 orch_run_verify() {
   local dir="$1" role="${2:-worker}"
-  local cmd
+  local cmd exec_cmd heavy=0
   cmd="$(orch_resolve_verify "$dir" "$role")" || return 1
+  exec_cmd="$cmd"
+  # Strip the marker before the allowlist so `heavy bash scripts/verify.sh` stays allowed.
+  if declare -F orch_step_is_heavy >/dev/null 2>&1 && orch_step_is_heavy "$role" "$cmd"; then
+    heavy=1
+    exec_cmd="$(orch_heavy_strip "$cmd")"
+    # A bare marker must not become `eval ""` and pass (ADR-006).
+    if [ -z "$exec_cmd" ]; then
+      printf 'orch_run_verify: heavy marker left no command\n' >&2
+      return 1
+    fi
+  fi
   if [ "${ORCH_VERIFY_TRUST:-trusted}" = "untrusted" ]; then
-    if ! _orch_verify_is_allowed "$cmd"; then
-      printf 'orch_run_verify: refusing non-allowlisted verify (untrusted): %s\n' "$cmd" >&2
+    if ! _orch_verify_is_allowed "$exec_cmd"; then
+      printf 'orch_run_verify: refusing non-allowlisted verify (untrusted): %s\n' "$exec_cmd" >&2
       printf 'orch_run_verify: set ORCH_VERIFY to an allowlisted command if needed\n' >&2
       return 1
     fi
   fi
   # set -e: a multi-line Verify block must fail on its first failing command.
-  (cd "$dir" && set -e && eval "$cmd")
+  # The slot, when this step is heavy, is taken around that command (#637).
+  if declare -F orch_heavy_exec >/dev/null 2>&1; then
+    orch_heavy_exec "$dir" "$heavy" "$exec_cmd"
+    return
+  fi
+  (cd "$dir" && set -e && eval "$exec_cmd")
 }
 
 # --dry-run: one line per role. A missing command is `(none)`.

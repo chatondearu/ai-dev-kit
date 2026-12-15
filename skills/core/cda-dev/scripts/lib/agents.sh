@@ -154,6 +154,8 @@ orch_model_effort() {
 
 # Seconds grok waits for its own background tasks (#628). Grok exits 1 at 600s
 # while a long verify is still running. Non-numeric values fall back to 3600.
+# Heavy-lock queue time is not part of this number: orch waits after this CLI
+# returns (phase=verify-wait, #637).
 orch_grok_bg_wait() {
   local n="${ORCH_GROK_BG_WAIT:-3600}"
   case "$n" in

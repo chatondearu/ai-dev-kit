@@ -1,6 +1,6 @@
 ---
 title: "feat(cda-dev): host-wide lock for heavy verify steps (Nix build, lab, Gradle)"
-status: in-review
+status: done
 priority: P1
 updated: 2026-12-15
 github_issue: 637

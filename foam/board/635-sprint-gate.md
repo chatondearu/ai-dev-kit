@@ -1,8 +1,8 @@
 ---
 title: "feat(cda-dev): one sprint gate on an integration branch instead of one heavy gate per PR"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-14
+updated: 2026-12-15
 github_issue: 635
 ---
 

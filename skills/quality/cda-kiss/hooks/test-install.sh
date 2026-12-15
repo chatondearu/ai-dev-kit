@@ -187,6 +187,22 @@ jq -e '.hooks.SessionStart == null and .hooks.UserPromptSubmit == null' "$GK" >/
   || fail "grok kiss hooks left after uninstall"
 [ ! -e "$GC" ] || fail "grok cdamux hooks left after uninstall"
 
+# `kiss-hooks wire grok` (the Nix activation): a stale cda-kiss.json (store path gone) is
+# replaced, a current one is not rewritten, and cdamux.json is never touched.
+KH=skills/quality/cda-kiss/hooks/kiss-hooks
+mkdir -p "$HOME/.grok/hooks"
+stale='"/nix/store/gone-cda-kiss/cda-hook" kiss activate "/nix/store/gone-cda-kiss/SKILL.md"'
+jq -n --arg c "$stale" '{hooks:{SessionStart:[{hooks:[{type:"command",command:$c}]}]}}' > "$GK"
+printf '{"hooks":{"x":[]}}\n' > "$GC"; gc_before="$(cat "$GC")"
+CDA_HOOK="$CDA_HOOK" "$SH" "$KH" wire grok >"$tmp/out" 2>&1 || { cat "$tmp/out" >&2; fail "kiss-hooks wire grok"; }
+! grep -q "gone-cda-kiss" "$GK" || fail "stale grok kiss hook kept"
+jq -e '(.hooks.SessionStart | length) == 1 and (.hooks.PreToolUse | length) == 1' "$GK" >/dev/null \
+  || fail "grok kiss hooks not rewritten exactly once"
+touch -d '2001-01-01' "$GK"
+CDA_HOOK="$CDA_HOOK" "$SH" "$KH" wire grok >"$tmp/out" 2>&1 || fail "kiss-hooks wire grok (2nd)"
+[ "$(stat -c %Y "$GK")" = "$(date -d 2001-01-01 +%s)" ] || fail "current grok kiss hook file rewritten"
+[ "$(cat "$GC")" = "$gc_before" ] || fail "grok cdamux.json touched"
+
 # Where cda-hook comes from (PLAN-536 Q2a): PATH, else a cargo build into the kit state dir,
 # else one warning and no kiss hook. A sandbox PATH holds only the tools install.sh needs.
 BOX="$tmp/box"; mkdir -p "$BOX"

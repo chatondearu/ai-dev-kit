@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# kiss-hooks — wire the kiss hooks + status line into Claude Code settings. One merge
-# logic for `install.sh` (kit checkout) and the Nix `cda.aitools.kissHooks` activation.
+# kiss-hooks — wire the kiss hooks into Claude Code settings (+ status line) or Grok
+# Build. One merge logic for `install.sh` (kit checkout) and the Nix
+# `cda.aitools.kissHooks` activation.
 #
 # Usage: kiss-hooks wire        (settings: ${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json)
+#        kiss-hooks wire grok   (${GROK_HOME:-~/.grok}/hooks/cda-kiss.json)
 #
-# Every hook is `"<cda-hook>" kiss <activate|subagent|mode-tracker> "<cda-kiss>/SKILL.md"`
+# Every hook is `"<cda-hook>" kiss <activate|subagent|mode-tracker|grok-pretool> "<cda-kiss>/SKILL.md"`
 # (PRD-533: no node). Packaged (a `cda-hook` link sits next to this script, see
 # aitools/nix/kiss-hooks-package.nix): literal store paths. Checkout: $CDA_HOOK, an absolute
 # path install.sh resolves (or builds); without it the wiring is skipped with one line.
@@ -25,7 +27,9 @@ log() { printf '%s\n' "$*"; }
 jq_inplace() { # $1=file  $2=jq-program  (rest: jq args)
   local file="$1" prog="$2"; shift 2
   local tmp="$file.kiss.tmp"
-  if jq "$@" "$prog" "$file" > "$tmp" 2>/dev/null; then mv "$tmp" "$file"
+  if jq "$@" "$prog" "$file" > "$tmp" 2>/dev/null; then
+    # A current file is not rewritten.
+    if cmp -s "$tmp" "$file"; then rm -f "$tmp"; else mv "$tmp" "$file"; fi
   else rm -f "$tmp"; log "warn: $file is not valid JSON — left unchanged, hooks not (un)wired"; return 1; fi
 }
 
@@ -58,7 +62,29 @@ wire_claude() {
   fi
 }
 
-case "${1:-}" in wire) ;; *) log "usage: kiss-hooks wire"; exit 2;; esac
-command -v jq >/dev/null 2>&1 || { log "skip kiss hooks (claude): jq not found"; exit 0; }
-case "$BIN" in /*) ;; *) log "skip kiss hooks (claude): no cda-hook (set CDA_HOOK to its absolute path)"; exit 0;; esac
-wire_claude
+# Grok also loads the Claude settings hooks (identical commands dedupe), but only this
+# file carries grok-pretool, which delivers the rules to the model.
+wire_grok() {
+  local f="${GROK_HOME:-$HOME/.grok}/hooks/cda-kiss.json"
+  mkdir -p "$(dirname "$f")"; [ -f "$f" ] || printf '{"hooks":{}}\n' > "$f"
+  # No matcher: Grok's SessionStart source is "new" or "load", never Claude's names.
+  jq_inplace "$f" '
+    def strip(ev): (.hooks[ev] // []) | map(select(any(.hooks[]?; (.command? // "") | contains($m)) | not));
+    .hooks //= {}
+    | .hooks.SessionStart     = (strip("SessionStart")     + [{hooks:[{type:"command", command:$act, timeout:5}]}])
+    | .hooks.SubagentStart    = (strip("SubagentStart")    + [{hooks:[{type:"command", command:$sub, timeout:5}]}])
+    | .hooks.UserPromptSubmit = (strip("UserPromptSubmit") + [{hooks:[{type:"command", command:$trk, timeout:5}]}])
+    | .hooks.PreToolUse       = (strip("PreToolUse")       + [{hooks:[{type:"command", command:$pre, timeout:5}]}])
+  ' --arg m "$MATCH" --arg act "$(cmd activate)" --arg sub "$(cmd subagent)" --arg trk "$(cmd mode-tracker)" \
+    --arg pre "$(cmd grok-pretool)" || return 0
+  log "hook $f (kiss: SessionStart/SubagentStart/UserPromptSubmit/PreToolUse)"
+}
+
+case "${1:-} ${2:-claude}" in
+  "wire claude") tool=claude ;;
+  "wire grok") tool=grok ;;
+  *) log "usage: kiss-hooks wire [claude|grok]"; exit 2 ;;
+esac
+command -v jq >/dev/null 2>&1 || { log "skip kiss hooks ($tool): jq not found"; exit 0; }
+case "$BIN" in /*) ;; *) log "skip kiss hooks ($tool): no cda-hook (set CDA_HOOK to its absolute path)"; exit 0;; esac
+"wire_$tool"

@@ -130,7 +130,8 @@
       in Claude Code settings, run from the Nix store (`cda-hook kiss`, no node). The same
       activation oneshot as cdamux.hooks runs `kiss-hooks wire` at every rebuild/login and
       replaces any older kiss entry, e.g. from `install.sh`; a foreign status line is kept.
-      Uses cdamux.hooks.claudeConfigDir. Needs `user`'';
+      Also rewrites `~/.grok/hooks/cda-kiss.json` to the current store paths once `~/.grok`
+      exists (`cdamux.json` is never touched). Uses cdamux.hooks.claudeConfigDir. Needs `user`'';
   };
 
   tmux = {

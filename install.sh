@@ -211,15 +211,16 @@ wire_claude_hooks() {
   CDA_HOOK="$KISS_BIN" CLAUDE_CONFIG_DIR="$CLAUDE_HOME" bash "$KISS_HOOKS_DIR/kiss-hooks" wire
 }
 
-# True when the Claude hooks of one set ($1 = cda-kiss/hooks or /cdamux/hooks/) run
-# from the Nix store (cda.aitools kissHooks / cdamux.hooks): rewiring them from this
-# checkout would undo the module.
+# True when the hooks of one set ($1 = cda-kiss/hooks or /cdamux/hooks/) in $2 (default:
+# the Claude settings) run from the Nix store (cda.aitools kissHooks / cdamux.hooks):
+# rewiring them from this checkout would undo the module.
 claude_hooks_from_store() {
+  local f="${2:-$CLAUDE_HOME/settings.json}"
   [ "$FORCE" = 0 ] || return 1
   command -v jq >/dev/null 2>&1 || return 1
   jq -e --arg m "$1" '[.. | .command? // empty | strings | select(contains("/nix/store/") and contains($m))]
-    | length > 0' "$CLAUDE_HOME/settings.json" >/dev/null 2>&1 || return 1
-  log "warn: Claude $1 hooks come from the Nix store (cda.aitools) — skipped; --force rewires them to this checkout"
+    | length > 0' "$f" >/dev/null 2>&1 || return 1
+  log "warn: $f $1 hooks come from the Nix store (cda.aitools) — skipped; --force rewires them to this checkout"
 }
 
 wire_cursor_hooks() {
@@ -240,21 +241,9 @@ wire_cursor_hooks() {
 
 wire_grok_hooks() {
   local f="$GROK_HOME/hooks/cda-kiss.json"
-  command -v jq >/dev/null 2>&1 || { log "skip kiss hooks (grok): jq not found"; return 0; }
   resolve_kiss_hook || { unwire_hooks "$f"; return 0; }
   if [ "$DRY" = 1 ]; then log "DRY  wire kiss hooks → $f"; return 0; fi
-  mkdir -p "$(dirname "$f")"; [ -f "$f" ] || printf '{"hooks":{}}\n' > "$f"
-  # No matcher: Grok's SessionStart source is "new" or "load", never Claude's names.
-  _kiss_jq_inplace "$f" '
-    def strip(ev): (.hooks[ev] // []) | map(select(any(.hooks[]?; (.command? // "") | contains($dir)) | not));
-    .hooks //= {}
-    | .hooks.SessionStart     = (strip("SessionStart")     + [{hooks:[{type:"command", command:$act, timeout:5}]}])
-    | .hooks.SubagentStart    = (strip("SubagentStart")    + [{hooks:[{type:"command", command:$sub, timeout:5}]}])
-    | .hooks.UserPromptSubmit = (strip("UserPromptSubmit") + [{hooks:[{type:"command", command:$trk, timeout:5}]}])
-    | .hooks.PreToolUse       = (strip("PreToolUse")       + [{hooks:[{type:"command", command:$pre, timeout:5}]}])
-  ' --arg dir "$KISS_MATCH" --arg act "$(kiss_cmd activate)" --arg sub "$(kiss_cmd subagent)" --arg trk "$(kiss_cmd mode-tracker)" --arg pre "$(kiss_cmd grok-pretool)" \
-    || return 0
-  log "hook $f (kiss: SessionStart/SubagentStart/UserPromptSubmit/PreToolUse)"
+  CDA_HOOK="$KISS_BIN" GROK_HOME="$GROK_HOME" bash "$KISS_HOOKS_DIR/kiss-hooks" wire grok
 }
 
 wire_antigravity_hooks() {

@@ -214,6 +214,31 @@ only that pid's directory (`slot-<n>.<pid>`), so a successor that already
 published its own pid is left in place.
 ([ADR-026](../foam/decisions/ADR-026-heavy-verify-lock.md))
 
+**Sprint gate.** `orch.sh --gate-batch <PR…>` (not combined with `--mode`)
+merges those PR heads, in the order given, into a local branch
+`integration/<ORCH_RUN_ID>` (`git merge --no-ff`, never rebase) and runs
+`verify-gate` once on that tree. Stdout is one `integration: integration/<id>`
+line and one `verdict PR #<n> pass|fail|unknown` line per PR, in the order
+given. Exit 0 when every verdict is `pass`. On a red gate the branch is the full
+merge, including the failing PR. A red full merge checks the base,
+then adds PRs one by one on the passing prefix: the PR that turns the gate red
+is `fail`, and later PRs are judged without it so the others can still merge.
+A red base prints `gate: base failed` on stderr and marks every PR `unknown`
+(exit 1). A content conflict stops before `verify-gate` and prints
+`conflict: PR #<earlier> #<incoming>` on stderr (exit 3); no integration
+branch is left. The command does not merge any PR into the default branch and
+does not call `gh pr merge`. Merge those `pass` PRs in the printed order only
+through the existing ADR-016 path (`merge-lock.sh`, or the owner). With
+`origin`, the base is `origin/<default>` after fetch. Without `origin`, the
+base is the current branch. The full-run log is `.orch/gate-verify.log`.
+`--dry-run` prints the usual agent and verify lines, then
+`gate-batch branch=integration/<id> prs=…`, and does not merge or verify. Ready-pickup still runs `verify-gate` once per issue when
+that level is declared; `--gate-batch` is the one gate for a set of open PRs.
+
+```bash
+bash "$SKILL/scripts/orch.sh" --repo "$REPO" --gate-batch 12 15 18
+```
+
 **Verify is fail-closed.** When the command for that role cannot be found,
 the issue ends `blocked` with
 `verify: no command (add 'orch: allow-no-verify' to the issue body to skip)`.

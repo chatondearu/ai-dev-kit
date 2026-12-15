@@ -13,6 +13,7 @@
 #   --force-clean        (remove worktrees after — only with explicit flag)
 #   --graph-plan FILE    (intra-issue fan-out from JSON plan; opt-in)
 #   --no-graph           (disable live graph updates under $CDAMUX_HOME/runs/)
+#   --gate-batch N…      (one verify-gate on integration/<run_id>; no --mode)
 #   -h|--help
 # ORCH_TMUX defaults to 1 (ADR-011); set 0 for headless tests; ignored with --sandbox.
 set -euo pipefail
@@ -26,6 +27,7 @@ export ORCH_PROMPTS_DIR="$PROMPTS_DIR"
 source "$ROOT/lib/worktree.sh"
 source "$ROOT/lib/agents.sh"
 source "$ROOT/lib/verify.sh"
+source "$ROOT/lib/sprint-gate.sh"
 source "$ROOT/lib/ci.sh"
 source "$ROOT/lib/meta.sh"
 source "$ROOT/lib/sandbox.sh"
@@ -40,6 +42,7 @@ source "$ROOT/lib/heavy-lock.sh"
 MODE=""; REPO="$(pwd)"; DRY=0; SANDBOX=0; FAIL_FAST=0
 MAX_P="${ORCH_MAX_PARALLEL:-3}"; MAX_I="${ORCH_MAX_ITER:-10}"
 ISSUES=(); PR=""; FORCE_CLEAN=0; NO_PROGRESS=0; GRAPH_PLAN=""
+GATE_BATCH=0; GATE_PRS=()
 
 usage() {
   cat <<'EOF'
@@ -58,6 +61,7 @@ orch.sh --mode ready-pickup|pr-fix|drain|intake [options]
   --no-progress        (disable TTY progress dashboard; ORCH_PROGRESS=0)
   --no-graph           (disable live graph under $CDAMUX_HOME/runs/)
   --graph-plan FILE    (intra-issue task fan-out JSON; opt-in)
+  --gate-batch N…      (one verify-gate on integration/<run_id>; not with --mode)
   -h|--help
 
 Env defaults: ORCH_TMUX=1 (headless: ORCH_TMUX=0 or --sandbox).
@@ -80,11 +84,35 @@ while [ $# -gt 0 ]; do
     --no-progress) NO_PROGRESS=1;;
     --no-graph) export ORCH_GRAPH=0;;
     --graph-plan) GRAPH_PLAN="$2"; shift;;
+    --gate-batch)
+      GATE_BATCH=1
+      shift
+      while [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; do
+        case "$1" in
+          ''|*[!0-9]*) echo "orch: --gate-batch: not a PR number: $1" >&2; exit 2 ;;
+        esac
+        GATE_PRS+=("$1")
+        shift
+      done
+      continue
+      ;;
     -h|--help) usage; exit 0;;
     *) echo "unknown: $1" >&2; exit 2;;
   esac
   shift
 done
+
+if [ "$GATE_BATCH" = 1 ] && [ -n "$MODE" ]; then
+  echo "orch: --gate-batch does not combine with --mode" >&2
+  exit 2
+fi
+if [ "$GATE_BATCH" = 1 ]; then
+  if [ "${#GATE_PRS[@]}" -eq 0 ]; then
+    echo "orch: need --gate-batch PR..." >&2
+    exit 2
+  fi
+  MODE=gate-batch
+fi
 
 # Ctrl-C / SIGTERM must not orphan headless agents (they would keep editing and pushing).
 # Kills this process group (workers, agents, dashboard). Armed after the libs are sourced, so
@@ -611,7 +639,8 @@ EOF
   # Once, after the last green worker loop (review-fix included). Not inside
   # that loop, so the command is absent from .orch/verify.log. A behind-rebase
   # in orch_merge_pr runs it again because the tree changed. Skip when the
-  # level is undeclared so a lone verify: is not repeated.
+  # level is undeclared so a lone verify: is not repeated. A batch of open PRs
+  # uses --gate-batch (one gate on integration/<run_id>) instead of this per-issue run.
   if [ -z "${ORCH_VERIFY:-}" ] && orch_verify_level_declared "$path" gate; then
     orch_progress_set "$id" verify "verify-gate"
     mkdir -p "$path/.orch"
@@ -1135,6 +1164,13 @@ case "$MODE" in
   intake)
     echo "intake bootstrap is skill-driven; after GO use ready-pickup with child issue numbers" >&2
     exit 0
+    ;;
+  gate-batch)
+    if [ "$DRY" = 1 ]; then
+      printf 'gate-batch branch=integration/%s prs=%s\n' "$ORCH_RUN_ID" "${GATE_PRS[*]}"
+      exit 0
+    fi
+    orch_sprint_gate "$REPO" "${GATE_PRS[@]}"
     ;;
   *) echo "need --mode"; exit 2;;
 esac

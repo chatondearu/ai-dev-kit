@@ -1,8 +1,8 @@
 ---
 title: "test(cdamux): tmux tests not hermetic and leak servers"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-14
+updated: 2026-12-15
 github_issue: 641
 ---
 

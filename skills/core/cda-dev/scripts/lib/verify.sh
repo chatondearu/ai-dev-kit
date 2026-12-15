@@ -242,6 +242,11 @@ orch_run_verify() {
   if declare -F orch_step_is_heavy >/dev/null 2>&1 && orch_step_is_heavy "$role" "$cmd"; then
     heavy=1
     exec_cmd="$(orch_heavy_strip "$cmd")"
+    # A bare marker must not become `eval ""` and pass (ADR-006).
+    if [ -z "$exec_cmd" ]; then
+      printf 'orch_run_verify: heavy marker left no command\n' >&2
+      return 1
+    fi
   fi
   if [ "${ORCH_VERIFY_TRUST:-trusted}" = "untrusted" ]; then
     if ! _orch_verify_is_allowed "$exec_cmd"; then

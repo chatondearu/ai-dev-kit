@@ -3,8 +3,10 @@
 # Source-only library (no main). Host-wide slots for heavy verifies (#637).
 # Role gate (or merge), or a command line that is `heavy` / starts with `heavy `
 # or `heavy:`, takes one slot under $CDAMUX_HOME/heavy. Light commands do not.
-# A dead pid frees the slot. One hold per process: a second acquire by the same
-# pid reports the slot it already owns, and release drops it once.
+# A dead pid frees the slot. The directory name is slot-<n>.<pid>, so reaping
+# one holder cannot delete a successor that already published a different pid.
+# One hold per process: a second acquire by the same pid reports the slot it
+# already owns, and release drops it once.
 
 # Default 1. Zero, a leading zero, or a non-numeric value falls back to 1
 # (a 0-slot lock would wait forever).
@@ -52,7 +54,7 @@ orch_heavy_strip() {
         trimmed="${trimmed#"${trimmed%%[![:space:]]*}"}"
         ;;
       heavy[[:space:]]*)
-        trimmed="${trimmed#heavy }"
+        trimmed="${trimmed#heavy}"
         trimmed="${trimmed#"${trimmed%%[![:space:]]*}"}"
         ;;
       *) trimmed="$line" ;;
@@ -79,34 +81,51 @@ _orch_heavy_pid_live() {
 }
 
 # Print the slot index and return 0 when $3 owns it. Return 1 when another live
-# pid holds it. A dead pid, or a pid-less directory older than 2s, is removed.
+# pid holds it. A dead pid is removed only by its own directory name.
 _orch_heavy_try_slot() {
-  local dir="$1" i="$2" pid="$3" slot owner now mtime
-  slot="$dir/slot-$i"
-  if mkdir "$slot" 2>/dev/null; then
-    printf '%s\n' "$pid" >"$slot/pid" || { rm -rf "$slot"; return 1; }
+  local dir="$1" i="$2" pid="$3" mine other base opid busy=0
+  mine="$dir/slot-$i.$pid"
+  if [ -d "$mine" ]; then
     printf '%s\n' "$i"
     return 0
   fi
-  owner="$(cat "$slot/pid" 2>/dev/null || true)"
-  case "$owner" in
-    "$pid") printf '%s\n' "$i"; return 0 ;;
-    ''|*[!0-9]*)
-      now="$(date +%s)"
-      mtime="$(stat -c %Y "$slot" 2>/dev/null || stat -f %m "$slot" 2>/dev/null || echo "$now")"
-      case "$mtime" in ''|*[!0-9]*) mtime="$now" ;; esac
-      if [ $((now - mtime)) -lt 2 ]; then
-        return 1
-      fi
-      rm -rf "$slot"
-      return 1
-      ;;
-  esac
-  if _orch_heavy_pid_live "$owner"; then
+  for other in "$dir"/slot-"$i".*; do
+    [ -d "$other" ] || continue
+    base="${other##*/}"
+    opid="${base#slot-$i.}"
+    case "$opid" in
+      ''|*[!0-9]*) rm -rf "$other"; continue ;;
+    esac
+    if _orch_heavy_pid_live "$opid"; then
+      busy=1
+      continue
+    fi
+    rm -rf "$other"
+  done
+  if [ "$busy" = 1 ]; then
     return 1
   fi
-  rm -rf "$slot"
-  return 1
+  if ! mkdir "$mine" 2>/dev/null; then
+    return 1
+  fi
+  # Two waiters can both pass the scan. The one that sees a live peer drops.
+  for other in "$dir"/slot-"$i".*; do
+    [ -d "$other" ] || continue
+    [ "$other" = "$mine" ] && continue
+    base="${other##*/}"
+    opid="${base#slot-$i.}"
+    case "$opid" in
+      ''|*[!0-9]*) rm -rf "$other"; continue ;;
+    esac
+    if _orch_heavy_pid_live "$opid"; then
+      rm -rf "$mine"
+      return 1
+    fi
+    rm -rf "$other"
+  done
+  printf '%s\n' "$pid" >"$mine/pid" || { rm -rf "$mine"; return 1; }
+  printf '%s\n' "$i"
+  return 0
 }
 
 # Publish phase=verify-wait once, so heartbeats and the silence clock can see the queue.
@@ -183,17 +202,14 @@ orch_heavy_acquire() {
 
 # Drop the slot this process holds. A crash skips this; the next acquire reaps the pid.
 orch_heavy_release() {
-  local dir pid slot owner
+  local dir pid slot
   _orch_heavy_unmark_wait
   [ -n "${_ORCH_HEAVY_HELD:-}" ] || return 0
   dir="$(orch_heavy_dir)"
   pid="${BASHPID:-$$}"
   slot="$_ORCH_HEAVY_HELD"
   _ORCH_HEAVY_HELD=""
-  owner="$(cat "$dir/slot-$slot/pid" 2>/dev/null || true)"
-  if [ "$owner" = "$pid" ]; then
-    rm -rf "$dir/slot-$slot"
-  fi
+  rm -rf "$dir/slot-$slot.$pid"
 }
 
 # Run $3 in $1. $2 is 1 when the caller already decided the step is heavy.

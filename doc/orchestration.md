@@ -207,7 +207,8 @@ and that phase wins over a newer sibling. The wait runs in the orchestrator
 after the agent CLI returns, so it is not part of grok's
 `--background-wait-timeout`. The silence watchdog does not count seconds while
 that worker's phase is `verify-wait`. A dead holder's pid (or a zombie) frees
-the slot; a slot directory with no pid is stale after 2 seconds.
+only that pid's directory (`slot-<n>.<pid>`), so a successor that already
+published its own pid is left in place.
 ([ADR-026](../foam/decisions/ADR-026-heavy-verify-lock.md))
 
 **Verify is fail-closed.** When the command for that role cannot be found,

@@ -31,9 +31,9 @@ keep `verify-gate` off the worker loop. Parallel gates still collided.
    `--background-wait-timeout` ([[ADR-010-worker-cli-inheritance-and-tiers|ADR-010]]).
    The silence clock ([[ADR-020-orch-run-liveness|ADR-020]]) does not count
    seconds while that worker's phase is `verify-wait`.
-4. **Crash.** The holder writes its pid. The next acquire drops a slot whose
-   pid is dead or a zombie. A slot directory with no pid is stale after 2
-   seconds (the owner is between `mkdir` and the pid write until then).
+4. **Crash.** The slot directory is named `slot-<n>.<pid>`. The next acquire
+   drops a directory whose pid is dead or a zombie. Removing that directory
+   cannot delete a successor that already published a different pid.
 
 This does not replace the per-repo run lock or the merge lock.
 

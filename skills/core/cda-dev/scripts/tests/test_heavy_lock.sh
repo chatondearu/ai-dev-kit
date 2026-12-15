@@ -44,6 +44,15 @@ ms_of() {
   tr -cd '0-9' <"$1"
 }
 
+# 0 when some process published slot-<index>.<pid>/pid.
+slot_held() {
+  local index="$1" f
+  for f in "$CDAMUX_HOME"/heavy/slot-"$index".*/pid; do
+    [ -f "$f" ] && return 0
+  done
+  return 1
+}
+
 stop_pids() {
   local p
   for p in $PIDS; do
@@ -104,6 +113,13 @@ assert_eq "$(orch_heavy_strip "heavy echo ok")" "echo ok" "leading heavy is stri
 assert_eq "$(orch_heavy_strip "heavy: echo ok")" "echo ok" "heavy: is stripped"
 assert_eq "$(orch_heavy_strip $'echo a\nheavy\n  heavy echo b\necho c')" $'echo a\necho b\necho c' "marker lines are removed"
 assert_eq "$(orch_heavy_strip "echo heavy metal")" "echo heavy metal" "a non-marker is unchanged"
+assert_eq "$(orch_heavy_strip $'heavy\techo ok')" "echo ok" "a tab after heavy is stripped"
+if _orch_verify_is_allowed "$(orch_heavy_strip "heavy bash scripts/verify.sh")"; then
+  PASSES=$((PASSES + 1))
+else
+  FAILS=$((FAILS + 1))
+  printf 'FAIL heavy prefix dropped the command off the allowlist\n' >&2
+fi
 assert_contains "$(cat "$SCRIPTS/orch.sh")" 'source "$ROOT/lib/heavy-lock.sh"' "orch.sh sources the heavy lock"
 assert_contains "$(cat "$SCRIPTS/headless.sh")" 'source "$ROOT/lib/heavy-lock.sh"' "headless.sh sources the heavy lock"
 assert_contains "$(cat "$SCRIPTS/lib/verify.sh")" "orch_heavy_exec" "verify runs heavy steps through the lock"
@@ -118,7 +134,7 @@ PIDS="$PIDS $holder"
 seen=0
 i=0
 while [ "$i" -lt 40 ]; do
-  if [ -f "$CDAMUX_HOME/heavy/slot-1/pid" ]; then
+  if slot_held 1; then
     seen=1
     break
   fi
@@ -139,10 +155,58 @@ else
   FAILS=$((FAILS + 1))
   printf 'FAIL dead pid was not reaped within 3s\n' >&2
 fi
-[ ! -d "$CDAMUX_HOME/heavy/slot-1" ] && PASSES=$((PASSES + 1)) || {
+left=0
+for d in "$CDAMUX_HOME"/heavy/slot-*; do
+  [ -e "$d" ] || continue
+  left=1
+done
+[ "$left" = 0 ] && PASSES=$((PASSES + 1)) || {
   FAILS=$((FAILS + 1))
   printf 'FAIL slot left after release\n' >&2
 }
+
+echo "# reaping a dead pid leaves a live successor in place"
+rm -rf "$CDAMUX_HOME/heavy"
+bash -c 'sleep 30' >/dev/null 2>&1 &
+dead_pid=$!
+kill -9 "$dead_pid" 2>/dev/null || true
+wait "$dead_pid" 2>/dev/null || true
+mkdir -p "$CDAMUX_HOME/heavy/slot-1.$dead_pid" "$CDAMUX_HOME/heavy/slot-1.$$"
+printf '%s\n' "$dead_pid" >"$CDAMUX_HOME/heavy/slot-1.$dead_pid/pid"
+printf '%s\n' "$$" >"$CDAMUX_HOME/heavy/slot-1.$$/pid"
+set +e
+bash -c 'source "$1"; _orch_heavy_try_slot "$2" 1 42424242 >/dev/null' \
+  _ "$SCRIPTS/lib/heavy-lock.sh" "$CDAMUX_HOME/heavy"
+reap_rc=$?
+set -e
+assert_eq "$reap_rc" "1" "a live successor keeps the slot"
+[ -d "$CDAMUX_HOME/heavy/slot-1.$$" ] && PASSES=$((PASSES + 1)) || {
+  FAILS=$((FAILS + 1))
+  printf 'FAIL reaper removed the live successor\n' >&2
+}
+[ ! -d "$CDAMUX_HOME/heavy/slot-1.$dead_pid" ] && PASSES=$((PASSES + 1)) || {
+  FAILS=$((FAILS + 1))
+  printf 'FAIL dead pid directory was not reaped\n' >&2
+}
+[ ! -d "$CDAMUX_HOME/heavy/slot-1.42424242" ] && PASSES=$((PASSES + 1)) || {
+  FAILS=$((FAILS + 1))
+  printf 'FAIL waiter kept a slot beside a live holder\n' >&2
+}
+rm -rf "$CDAMUX_HOME/heavy"
+
+echo "# a bare heavy marker does not pass verify"
+set +e
+ORCH_VERIFY=heavy orch_run_verify "$TMP" worker >"$TMP/bare.out" 2>"$TMP/bare.err"
+bare_rc=$?
+set -e
+assert_eq "$bare_rc" "1" "bare heavy does not pass verify"
+assert_contains "$(cat "$TMP/bare.err")" "heavy marker left no command" "bare heavy says why"
+if slot_held 1; then
+  FAILS=$((FAILS + 1))
+  printf 'FAIL bare heavy took a slot\n' >&2
+else
+  PASSES=$((PASSES + 1))
+fi
 
 echo "# two heavy steps serialise; two light steps overlap"
 export ORCH_HEAVY_SLOTS=1
@@ -227,7 +291,7 @@ PIDS="$PIDS $holder"
 i=0
 seen=0
 while [ "$i" -lt 40 ]; do
-  if [ -f "$CDAMUX_HOME/heavy/slot-1/pid" ]; then
+  if slot_held 1; then
     seen=1
     break
   fi

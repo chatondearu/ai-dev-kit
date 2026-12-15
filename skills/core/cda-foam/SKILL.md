@@ -34,9 +34,11 @@ projects`, `$CDAMUX_HOME`) stays on the operator machine.
 
 When `.fluffmind.toml` exists at the repo root, the mapped folder lives in a
 Fluffmind vault: follow **`cda-fluffmind`** instead of reading, grepping or
-writing files under it. The protocol below is the same; reads become `fluffmind
-note read|search|query`, ADR/PRD/plan writes become `note create --template` /
-`note write --expect`. The scripts here (`init.sh`, `import-*.sh`,
+writing files under it. The protocol below is the same; the ADR/PRD search becomes
+`fluffmind note query --folder foam/decisions --keys title,status` (or `foam/prd`)
+then `note read` of each candidate that may apply (`note search` matches one
+substring of id/title only, never bodies). ADR/PRD/plan writes become `note create
+--template` / `note write --expect`. The scripts here (`init.sh`, `import-*.sh`,
 `migrate-layout.sh`) write files: do not run them in a mapped repo.
 
 ## Bootstrap a repository

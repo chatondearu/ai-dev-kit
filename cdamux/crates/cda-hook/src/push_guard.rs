@@ -9,6 +9,10 @@
 //! ([`Guard::board_reason`]). `--body-file` may also name a scratch file
 //! ([`Guard::scratch_file`]); `gh issue create` needs `--issue-create` (planner workers).
 //!
+//! Fluffmind (amendment 2026-12-16, [`crate::fluffmind`]): the template also hooks Edit /
+//! Write / MultiEdit / NotebookEdit here, and every call that writes under a repo's mapped
+//! folder is refused (K3); `fluffmind` lines are held to the worker forms (K5).
+//!
 //! `git apply` runs only as a plain line inside the worktree's own repo
 //! ([`Guard::apply_reason`]). Extra `--allow=<prefix>` arguments (cdamux
 //! `[worker.projects]`) let one plain line starting with that prefix past the runner and
@@ -52,7 +56,7 @@
 //! the real guard.
 
 use crate::codex_guard::{bash_rules, glob_matches, secret_word};
-use crate::{js, rtk};
+use crate::{fluffmind, js, rtk};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -860,6 +864,14 @@ impl Guard {
             return self.push_reason(t, cwd);
         }
         let cmds = literal_commands(t);
+        if command_words(&flat).iter().any(|(c, _)| fluffmind::is_cli(c)) {
+            let Some(c) = &cmds else {
+                return Some("run fluffmind as one plain literal line (text through --file <scratch file>)".into());
+            };
+            if let Some(why) = c.iter().filter(|w| fluffmind::is_cli(&w[0])).find_map(|w| fluffmind::cli_reason(&w[1..])) {
+                return Some(why);
+            }
+        }
         if command_words(&flat).iter().any(|(c, _)| c.rsplit('/').next() == Some("rtk")) {
             match &cmds {
                 Some(c) if c.len() == 1 && c[0][0] == "rtk" => return self.rtk_reason(&c[0], cwd),
@@ -1416,11 +1428,15 @@ pub fn run(args: &[String]) -> u8 {
         // A payload that cannot be read cannot be judged: refused.
         None => Some(message("unreadable hook payload")),
         Some(input) => {
-            let cmd = match input["tool_name"].as_str() {
-                Some("Bash") => js::string(&input["tool_input"]["command"]),
+            let tool = input["tool_name"].as_str().unwrap_or("");
+            let cmd = match tool {
+                "Bash" => js::string(&input["tool_input"]["command"]),
                 _ => String::new(),
             };
-            if cmd.is_empty() {
+            // The template hooks Edit / Write too, for this check only (K3).
+            if let Some(why) = fluffmind::tool_reason(tool, &input["tool_input"], &js::cwd_of(&input)) {
+                Some(fluffmind::message(&why))
+            } else if cmd.is_empty() {
                 None
             } else {
                 let cwd = js::cwd_of(&input);

@@ -27,7 +27,7 @@ use crate::push_guard::{literal_commands, literal_safe, Guard};
 use serde_json::Value;
 
 /// Real path of `p`, or of its deepest existing parent joined with the rest.
-fn realish(p: &str) -> String {
+pub fn realish(p: &str) -> String {
     let mut rest: Vec<&str> = Vec::new();
     let mut d = p;
     loop {
@@ -189,6 +189,21 @@ fn network_reason(w: &[String], cdamux: &str) -> Option<String> {
     })
 }
 
+/// The files an apply_patch envelope adds, updates, deletes or moves to.
+pub fn patch_files(patch: &str) -> Vec<&str> {
+    patch
+        .split(js::is_line_end)
+        .filter_map(|line| {
+            let header = line.strip_prefix("*** ")?;
+            ["Add File: ", "Update File: ", "Delete File: ", "Move to: "]
+                .iter()
+                .find_map(|h| header.strip_prefix(h))
+                .filter(|f| !f.is_empty())
+                .map(js::trim)
+        })
+        .collect()
+}
+
 struct Codex {
     guard: Guard,
     settings: String,
@@ -290,17 +305,7 @@ impl Codex {
 
     /// Why this apply_patch envelope may not run: it must name files, all in the worktree.
     fn patch_reason(&self, patch: &str, cwd: &str) -> Option<String> {
-        let files: Vec<&str> = patch
-            .split(js::is_line_end)
-            .filter_map(|line| {
-                let header = line.strip_prefix("*** ")?;
-                ["Add File: ", "Update File: ", "Delete File: ", "Move to: "]
-                    .iter()
-                    .find_map(|h| header.strip_prefix(h))
-                    .filter(|f| !f.is_empty())
-                    .map(js::trim)
-            })
-            .collect();
+        let files = patch_files(patch);
         if files.is_empty() {
             return Some("apply_patch with no file header".into());
         }
@@ -330,6 +335,9 @@ impl Codex {
         let command = &tool_input["command"];
         if worktree.is_empty() {
             return Some("no worktree".into());
+        }
+        if let Some(why) = crate::fluffmind::tool_reason(tool, tool_input, &cwd) {
+            return Some(why);
         }
         match tool {
             "Bash" => match command.as_str().filter(|c| !js::trim(c).is_empty()) {

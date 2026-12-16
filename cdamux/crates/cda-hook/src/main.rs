@@ -7,6 +7,7 @@
 
 mod agy_hook;
 mod codex_guard;
+mod fluffmind;
 mod js;
 mod kiss;
 mod ledger;

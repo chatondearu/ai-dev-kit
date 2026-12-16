@@ -111,13 +111,23 @@
       "Bash(nix flake lock --update-input *)",
       "Bash(nix flake check)",
       "Bash(nix build .#*)",
-      "Bash(nix eval .#*)"
+      "Bash(nix eval .#*)",
+      "Bash(fluffmind note *)",
+      "Bash(fluffmind outbox list)",
+      "Bash(fluffmind outbox list *)",
+      "Bash(fluffmind outbox retry)",
+      "Bash(fluffmind outbox retry *)",
+      "Bash(fluffmind agent status)",
+      "Bash(fluffmind agent status *)"
     ],
     "deny": [
       "Read(~/.ssh/**)",
       "Read(~/.gnupg/**)",
       "Read(~/.aws/**)",
       "Read(~/.config/gh/**)",
+      "Read(~/.fluffmind/**)",
+      "Read(~/Library/Application Support/fluffmind/**)",
+      "Read(~/.config/fluffmind/**)",
       "Bash(gh pr merge *)",
       "Bash(git apply *--uns*)",
       "Bash(git push *--force)",
@@ -173,13 +183,24 @@
       "Bash(nix *--override-input*)",
       "Bash(nix *--commit-lock-file*)",
       "Bash(darwin-rebuild *)",
-      "Bash(nixos-rebuild *)"
+      "Bash(nixos-rebuild *)",
+      "Bash(fluffmind -*)",
+      "Bash(fluffmind serve*)",
+      "Bash(fluffmind mcp*)",
+      "Bash(fluffmind outbox apply*)",
+      "Bash(fluffmind outbox drop*)",
+      "Bash(fluffmind agent login*)",
+      "Bash(fluffmind *--data-dir*)",
+      "Bash(open *)",
+      "Bash(launchctl *)",
+      "Bash(systemctl *)",
+      "Bash(schtasks *)"
     ]
   },
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash",
+        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [
           {
             "type": "command",

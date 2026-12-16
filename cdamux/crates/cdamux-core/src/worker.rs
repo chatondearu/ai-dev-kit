@@ -875,6 +875,7 @@ fn with_codex_boundary(
     let mut entries = git.clone();
     entries.push((wt_s.clone(), "write"));
     entries.push((gitconfig.to_string_lossy().into_owned(), "read"));
+    entries.extend(user_dir.iter().flat_map(|h| crate::worker_sandbox::fluffmind_codex_entries(h)));
     // The main repo's common git dir (config, refs, objects: git status / commit read them)
     // and the kit's skills (the guard's read-only kit scripts), not the whole kit checkout.
     let extra: Vec<PathBuf> = record

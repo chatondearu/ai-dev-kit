@@ -151,10 +151,108 @@ fn k3_needs_a_valid_mapping() {
     fs::write(&target, "folder = \"foam\"\n").unwrap();
     symlink(&target, linked.path().join(".fluffmind.toml")).unwrap();
     assert_eq!(edit(linked.path(), "foam/board/x.md").0, 0);
-    // No `folder` key: the vault root, i.e. the whole repo.
+    // No `folder` key: the vault root, i.e. the whole repo, the root itself included.
     let root = tempdir().unwrap();
     repo(root.path(), Some("vault = \"kit\"\n"));
     assert!(k3_refused(&edit(root.path(), "notes.md")));
+    for cmd in ["git rm -r .", "mv . ../moved", "rm -rf ."] {
+        assert!(k3_refused(&bash(root.path(), cmd)), "{cmd}: {:?}", bash(root.path(), cmd));
+    }
+    // A multi-line array under another key does not turn the guard off.
+    let multi = tempdir().unwrap();
+    repo(multi.path(), Some("vault = \"kit\"\ntags = [\n  \"a\",\n  \"b\",\n]\nfolder = \"foam\"\n"));
+    assert!(k3_refused(&edit(multi.path(), "foam/board/x.md")));
+    assert_eq!(edit(multi.path(), "src/a.rs").0, 0);
+}
+
+#[test]
+fn k3_the_mapping_file_is_protected() {
+    let d = mapped();
+    let r = d.path();
+    let refused = |v: (i32, String)| v.0 == 2 && v.1.contains("mapping file");
+    let v = claude(r, r, "Edit", json!({ "file_path": r.join(".fluffmind.toml"), "old_string": "foam", "new_string": "x" }));
+    assert!(refused(v.clone()), "{v:?}");
+    for cmd in ["echo 'folder = \"x\"' > .fluffmind.toml", "rm .fluffmind.toml", "git rm .fluffmind.toml", "mv .fluffmind.toml m"] {
+        assert!(refused(bash(r, cmd)), "{cmd}: {:?}", bash(r, cmd));
+    }
+    assert_eq!(bash(r, "cat .fluffmind.toml").0, 0, "reading it stays allowed");
+}
+
+#[test]
+fn k3_git_apply_restore_checkout() {
+    let d = mapped();
+    let r = d.path();
+    let patch = |name: &str, path: &str| {
+        let f = r.join(name);
+        fs::write(&f, format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n-x\n+y\n")).unwrap();
+    };
+    patch("in.patch", "foam/board/x.md");
+    patch("out.patch", "src/a.rs");
+    for cmd in ["git apply in.patch", "git apply -p1 --index in.patch", "git restore foam/board/x.md", "git restore --source main -- foam", "git checkout main -- foam/board/x.md", "git checkout -- foam"] {
+        assert!(k3_refused(&bash(r, cmd)), "{cmd}: {:?}", bash(r, cmd));
+    }
+    // From a subdir: patch paths are from the repo top.
+    let v = claude(r, &r.join("src"), "Bash", json!({ "command": "git apply ../in.patch" }));
+    assert!(k3_refused(&v), "{v:?}");
+    for cmd in ["git apply out.patch", "git restore src/a.rs", "git checkout main", "git checkout -- src/a.rs"] {
+        assert!(!bash(r, cmd).1.contains("fluffmind guard"), "{cmd}: {:?}", bash(r, cmd));
+    }
+}
+
+#[test]
+fn k3_through_the_agy_hook() {
+    let d = mapped();
+    let r = d.path();
+    let wt = r.to_string_lossy().into_owned();
+    let guard = [BIN, "codex-guard", "feat/a", "main", &wt, "", TEMPLATE, "/opt/cdamux"];
+    let decide = |name: &str, args: serde_json::Value| {
+        let payload = json!({ "hookEventName": "PreToolUse", "cwd": r, "toolCall": { "name": name, "args": args } });
+        let mut argv = vec!["agy-hook", "0"];
+        argv.extend(guard);
+        let mut child = Command::new(BIN).args(&argv).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        (v["decision"].as_str().unwrap().to_string(), v["reason"].as_str().unwrap_or("").to_string())
+    };
+    let card = r.join("foam/board/x.md").to_string_lossy().into_owned();
+    for (name, key) in [
+        ("write_to_file", "TargetFile"),
+        ("replace_file_content", "TargetFile"),
+        ("multi_replace_file_content", "TargetFile"),
+        ("write_file", "path"),
+        ("edit_file", "file_path"),
+        ("write_to_file", "AbsolutePath"),
+    ] {
+        let args = serde_json::Value::Object([(key.to_string(), json!(card))].into_iter().collect());
+        let (d, why) = decide(name, args);
+        assert!(d == "deny" && why.contains("cda-fluffmind"), "{name} {key}: {d} {why}");
+    }
+    let (d, why) = decide("write_to_file", json!({ "TargetFile": "foam/rel.md" }));
+    assert_eq!(d, "deny", "relative to the call's cwd: {why}");
+    assert_eq!(decide("write_to_file", json!({ "TargetFile": r.join("src/b.rs") })).0, "allow");
+    assert_eq!(decide("view_file", json!({ "AbsolutePath": card })).0, "allow", "reads stay allowed");
+}
+
+/// Grok Build: its shell tool (`run_terminal_command`) reaches the codex guard, K3 included.
+/// Its file tools are not hooked (the worker hooks match `Bash` only): not covered.
+#[test]
+fn k3_through_the_grok_payload() {
+    let d = mapped();
+    let r = d.path();
+    let wt = r.to_string_lossy().into_owned();
+    let payload = json!({ "toolName": "run_terminal_command", "toolInput": { "command": "rm foam/board/x.md" }, "cwd": r });
+    let v = hook(&["codex-guard", "feat/a", "main", &wt, "", TEMPLATE, "/opt/cdamux"], &payload);
+    assert!(k3_refused(&v), "{v:?}");
+}
+
+#[test]
+fn k3_codex_write_with_a_file_path() {
+    let d = mapped();
+    let r = d.path();
+    assert!(k3_refused(&codex(r, "Write", json!({ "file_path": r.join("foam/x.md") }))));
+    assert_eq!(codex(r, "Write", json!({ "file_path": r.join("src/x.rs") })).0, 0);
+    assert_eq!(codex(r, "Write", json!({ "file_path": "/etc/hosts" })).0, 2, "outside the worktree");
 }
 
 #[test]

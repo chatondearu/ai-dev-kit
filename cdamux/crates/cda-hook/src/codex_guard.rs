@@ -303,9 +303,9 @@ impl Codex {
             .collect()
     }
 
-    /// Why this apply_patch envelope may not run: it must name files, all in the worktree.
-    fn patch_reason(&self, patch: &str, cwd: &str) -> Option<String> {
-        let files = patch_files(patch);
+    /// Why writing `files` (an apply_patch envelope's, or an Edit / Write `file_path`) may not
+    /// run: there must be some, all in the worktree.
+    fn patch_reason(&self, files: Vec<&str>, cwd: &str) -> Option<String> {
         if files.is_empty() {
             return Some("apply_patch with no file header".into());
         }
@@ -344,7 +344,14 @@ impl Codex {
                 Some(c) => self.bash_reason(c, &cwd),
                 None => Some("no command in the hook payload".into()),
             },
-            "apply_patch" | "Edit" | "Write" => self.patch_reason(&js::string(command), &cwd),
+            "apply_patch" | "Edit" | "Write" => {
+                let patch = js::string(command);
+                let files = match tool_input["file_path"].as_str() {
+                    Some(f) => vec![f],
+                    None => patch_files(&patch),
+                };
+                self.patch_reason(files, &cwd)
+            }
             "" => Some("this tool is not available to workers".into()),
             other => Some(format!("{other} is not available to workers")),
         }

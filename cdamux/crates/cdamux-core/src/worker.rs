@@ -2701,13 +2701,24 @@ r user_tmp cat {user_tmp}
     #[cfg(target_os = "macos")]
     const PLUGIN_CHECK: &str = r#"
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 const [plugin, wt] = process.argv.slice(2);
 const m = await import(plugin);
 const ok = (tool, args) => assert.equal(m.reason(tool, args, wt), null, `${tool} ${JSON.stringify(args)}`);
 const no = (tool, args) => assert.notEqual(m.reason(tool, args, wt), null, `${tool} ${JSON.stringify(args)}`);
 ok('shell', { command: 'git status' });
 ok('read', { filePath: 'a' });
-ok('edit', {});
+ok('edit', { filePath: 'a.txt' });
+ok('apply_patch', { patchText: '*** Begin Patch\n*** Add File: b.txt\n+x\n*** End Patch\n' });
+no('edit', {});
+no('write', { filePath: '/etc/hosts' });
+no('patch', { patchText: '*** Begin Patch\n*** Add File: /etc/x\n+x\n*** End Patch\n' });
+// Fluffmind mapped folder (K3): writes under it are refused, elsewhere not.
+fs.writeFileSync(`${wt}/.fluffmind.toml`, 'folder = "foam"\n');
+no('write', { filePath: 'foam/x.md' });
+no('apply_patch', { patchText: '*** Begin Patch\n*** Add File: foam/y.md\n+x\n*** End Patch\n' });
+ok('write', { filePath: 'src/y.md' });
+fs.unlinkSync(`${wt}/.fluffmind.toml`);
 no('shell', { command: 'git push origin HEAD:main' });
 no('shell', { command: 'perl -e 1' });
 no('shell', { command: 'cat ~/.ssh/id_rsa' });

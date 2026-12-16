@@ -1364,20 +1364,37 @@ repo's mapped folder) and PRD-052. Skill `cda-fluffmind` (slice 1) is the way in
 - **K3, mapped folder (a convenience, not the boundary).** In a repo whose root (nearest
   ancestor with `.git`) holds `.fluffmind.toml`, the guards refuse Edit / Write /
   MultiEdit / NotebookEdit / apply_patch and the shell writes `>`, `>>`, `>|`, `&>`,
-  `tee`, `mv` (source or destination), `rm`, `cp` (destination, `-t`), `git add|rm|mv`
-  (also after `-C <dir>`, and after a `cd <dir>` earlier on the line) whose target lies
-  under the mapped `folder`, as written or with links resolved. The message names skill
-  `cda-fluffmind` (`fluffmind note write|create|patch|move …`). Reads stay allowed.
+  `tee`, `mv` (source or destination), `rm`, `cp` (destination, `-t`), `git
+  add|rm|mv|restore`, `git checkout … -- <path>` and the files a `git apply` patch names
+  (`---` / `+++` / rename / copy headers, from the repo top) (also after `-C <dir>`, and
+  after a `cd <dir>` earlier on the line) whose target lies under the mapped `folder` —
+  the repo root itself included when the folder is the vault root — as written or with
+  links resolved. The mapping file `<root>/.fluffmind.toml` is protected the same way
+  (rewriting `folder` would free the old one). The message names skill `cda-fluffmind`
+  (`fluffmind note write|create|patch|move …`). Reads stay allowed.
   - Mapping read like fluffmind: a regular file (never a link) of at most 64 KiB;
     `folder` a one-line TOML string, trailing `/` dropped, absent = `""` = the vault root,
     i.e. the whole repo; a leading `/`, a backslash, an empty or dot segment (`..`) — the
-    A6 `check_id` rule —, a duplicate key, a non-string value or an unreadable line
-    above the first table: **no guard**, never a crash.
-  - Wiring: Claude workers through the push-guard hook, whose template matcher is now
-    `Bash|Edit|Write|MultiEdit|NotebookEdit` (one hook, both templates identical; an
-    older `cda-hook` passes non-Bash calls with exit 0, so a lagging binary never blocks
-    edits). Codex / Grok / OpenCode / Antigravity through `codex-guard` (Bash and
-    apply_patch / Edit / Write).
+    A6 `check_id` rule —, a duplicate key, a non-string value or a line without `=`
+    above the first table: **no guard**, never a crash. No TOML parser (`cda-hook` stays
+    std + `serde_json`, PRD-533): the multi-line arrays and `"""` / `'''` strings of other
+    keys are skipped by bracket / quote counting.
+  - Wiring, per client:
+    - Claude: the push-guard hook, whose template matcher is now
+      `Bash|Edit|Write|MultiEdit|NotebookEdit` (one hook, both templates identical; an
+      older `cda-hook` passes non-Bash calls with exit 0, so a lagging binary never blocks
+      edits).
+    - Codex: `codex-guard` on Bash and apply_patch; `Edit` / `Write` payloads with a
+      `file_path` are judged on that path (worktree + K3).
+    - OpenCode: the plugin sends `edit` / `write` (`filePath`) to the guard as `Write` and
+      `patch` / `apply_patch` (`patchText`) as `apply_patch`; a call with no path or patch
+      is denied (arg names unverified live, like the rest of the plugin).
+    - Antigravity: `agy-hook` checks the target of `write_to_file`,
+      `replace_file_content`, `multi_replace_file_content`, `write_file`, `edit_file`
+      in-process (`TargetFile`, `AbsolutePath`, `file_path`, `filePath`, `path`; names
+      unverified, a call naming none is left to the sandbox).
+    - Grok Build: only its shell tool (`run_terminal_command`) reaches the guard; its hooks
+      match `Bash` only, so **Grok's file tools are not covered**.
   - Not the boundary: the shell parse is rough (no `$`, glob, heredoc or alias
     expansion; `git add .` / `-A` pass), other write programs (`sed -i`, `touch`,
     scripts) are not modeled, interactive (non-worker) sessions are not wired, and Cursor's
@@ -1418,11 +1435,16 @@ repo's mapped folder) and PRD-052. Skill `cda-fluffmind` (slice 1) is the way in
     reached only with `--web`. Codex's sandbox has no network without `--web` (no per-host
     rule), so a Codex worker's writes queue in the outbox (exit 4) and the skill relays
     that to the user. The service port is read when the sandbox starts: a port change needs
-    a worker restart. Windows paths are not modeled (no Windows sandbox).
+    a worker restart. Windows paths are not modeled (no Windows sandbox). Antigravity's
+    `HOME` is a sandbox home, so the CLI looks for `credentials.toml` (and the outbox)
+    under it, not under the user's: it may find no credential there (exit 2).
 - **Tests**: `cda-hook/tests/fluffmind.rs` (each denied K3 form, reads, paths outside the
-  folder, no / bad / linked mapping, the vault-root default; each K5 allow / ask / deny
+  folder, no / bad / linked mapping, the vault-root default and the root itself, the
+  mapping file, `git apply|restore|checkout`, agy write tools, the Grok shell payload,
+  Codex `Write` with a `file_path`; each K5 allow / ask / deny
   form through `push-guard` and `codex-guard` with the template, the launchers),
-  `fluffmind.rs` unit tests (mapping parse, shell targets, CLI table),
+  `fluffmind.rs` unit tests (mapping parse, shell targets, CLI table), the OpenCode plugin
+  node check in `worker.rs` (edit / write / patch through the guard, K3 included),
   `worker_sandbox.rs` (`fluffmind_files_under_the_worker_profile` under the real
   `sandbox-exec`: credentials read-only, outbox writable, data dir unreadable and
   unwritable, the service port open and another one closed; ports and Codex entries).

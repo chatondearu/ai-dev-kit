@@ -2,8 +2,10 @@
 //!
 //! - K3, mapped folder: in a repo whose root holds `.fluffmind.toml`, Edit / Write /
 //!   MultiEdit / NotebookEdit / apply_patch and the shell writes `>`, `>>`, `tee`, `mv`,
-//!   `rm`, `cp` (destination) and `git add|rm|mv` whose target lies under the mapped
-//!   `folder` are refused: notes change through skill `cda-fluffmind`. Reads stay allowed.
+//!   `rm`, `cp` (destination), `git add|rm|mv|restore`, `git checkout -- <path>` and the
+//!   files of a `git apply` patch whose target lies under the mapped `folder` (or is the
+//!   mapping file itself) are refused: notes change through skill `cda-fluffmind`. Reads
+//!   stay allowed.
 //!   A convenience for guarded agents, not the boundary: the shell parse below is rough
 //!   (no `$`, glob or heredoc expansion), other writers are unguarded, and the repo's
 //!   `mapped-folder` PR check is the boundary.
@@ -27,8 +29,22 @@ const MAPPING_MAX: u64 = 64 * 1024;
 /// vault-relative path (fluffmind `check_id`: no leading `/`, backslash, empty or dot
 /// segment such as `..`): no guard then, never a crash.
 pub fn parse_folder(text: &str) -> Option<String> {
+    // shortcut: no TOML parser (cda-hook stays std + serde_json, PRD-533): another key's
+    // multi-line array or `"""` / `'''` string is skipped by bracket / quote counting.
     let mut folder = None;
+    let mut depth = 0i64; // open `[` of a multi-line array
+    let mut in_string: Option<&str> = None; // open multi-line string delimiter
     for line in text.lines().map(str::trim) {
+        if let Some(q) = in_string {
+            if line.matches(q).count() % 2 == 1 {
+                in_string = None;
+            }
+            continue;
+        }
+        if depth > 0 {
+            depth += line.matches('[').count() as i64 - line.matches(']').count() as i64;
+            continue;
+        }
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
@@ -38,6 +54,11 @@ pub fn parse_folder(text: &str) -> Option<String> {
         }
         let (key, value) = line.split_once('=')?;
         if key.trim().trim_matches(['"', '\'']) != "folder" {
+            let value = value.trim();
+            in_string = ["\"\"\"", "'''"].into_iter().find(|q| value.matches(q).count() % 2 == 1);
+            if value.starts_with('[') {
+                depth = value.matches('[').count() as i64 - value.matches(']').count() as i64;
+            }
             continue;
         }
         if folder.is_some() {
@@ -83,12 +104,24 @@ fn under(p: &str, dir: &str) -> bool {
     p.strip_prefix(dir).is_some_and(|r| r.is_empty() || r.starts_with('/'))
 }
 
-/// The mapped folder `abs` (an absolute path) lies under, as written and with links
-/// resolved; the repo is the nearest ancestor holding `.git`.
-fn mapped_folder_of(abs: &str) -> Option<String> {
+/// What a write to `abs` (an absolute path) would change, as written and with links
+/// resolved: the mapped folder it lies under (the repo root itself included), or the
+/// mapping file (rewriting `folder` would free the old one). The repo is the nearest
+/// ancestor holding `.git`, `abs` itself included.
+fn protected(abs: &str) -> Option<String> {
     [abs.to_string(), realish(abs)].into_iter().find_map(|p| {
-        let root = Path::new(&p).ancestors().skip(1).find(|d| d.join(".git").exists())?;
-        mapped_dir(root).filter(|dir| under(&p, dir))
+        let root = Path::new(&p).ancestors().find(|d| d.join(".git").exists())?;
+        let dir = mapped_dir(root)?;
+        let file = root.join(MAPPING_FILE);
+        if Path::new(&p) == file {
+            return Some(format!("the Fluffmind mapping file {}: only the user changes it", file.display()));
+        }
+        under(&p, &dir).then(|| {
+            format!(
+                "under {dir}, the folder {MAPPING_FILE} maps to a Fluffmind vault: change notes through skill \
+                 cda-fluffmind (fluffmind note write|create|patch|move …), never by hand; reads stay allowed"
+            )
+        })
     })
 }
 
@@ -105,11 +138,8 @@ fn target_reason(cwd: &str, target: &str) -> Option<String> {
     if target.is_empty() {
         return None;
     }
-    let folder = mapped_folder_of(&js::resolve(cwd, &expand(target)))?;
-    Some(format!(
-        "{target} is under {folder}, the folder {MAPPING_FILE} maps to a Fluffmind vault: change notes \
-         through skill cda-fluffmind (fluffmind note write|create|patch|move …), never by hand; reads stay allowed"
-    ))
+    let what = protected(&js::resolve(cwd, &expand(target)))?;
+    Some(format!("{target} is {what}"))
 }
 
 enum Tok {
@@ -219,7 +249,26 @@ fn cp_dest(args: &[String]) -> Vec<String> {
     operands(args).pop().into_iter().collect()
 }
 
-/// The dir and paths `git [-C dir …] add|rm|mv <paths>` stages.
+/// The files a patch writes (`---` / `+++` / rename / copy headers, `a/` `b/` dropped), as
+/// paths from the repo top; a patch file that cannot be read names none.
+fn patch_targets(patch: &Path) -> Vec<String> {
+    let mut text = String::new();
+    let read = std::fs::File::open(patch).and_then(|f| f.take(8 << 20).read_to_string(&mut text));
+    if read.is_err() {
+        return Vec::new();
+    }
+    text.lines()
+        .filter_map(|l| {
+            ["--- ", "+++ ", "rename from ", "rename to ", "copy to "].iter().find_map(|h| l.strip_prefix(h))
+        })
+        .map(|p| p.split('\t').next().unwrap_or(p).trim())
+        .filter(|p| *p != "/dev/null" && !p.is_empty())
+        .map(|p| p.strip_prefix("a/").or_else(|| p.strip_prefix("b/")).unwrap_or(p).to_string())
+        .collect()
+}
+
+/// The dir and paths `git [-C dir …] add|rm|mv|restore|checkout -- |apply` writes or stages
+/// (`apply`: absolute paths from the repo top of `dir`).
 fn git_targets(args: &[String], cwd: &str) -> (String, Vec<String>) {
     let mut dir = cwd.to_string();
     let mut i = 0;
@@ -233,10 +282,22 @@ fn git_targets(args: &[String], cwd: &str) -> (String, Vec<String>) {
             _ => i += 1,
         }
     }
-    match args.get(i).map(String::as_str) {
-        Some("add" | "rm" | "mv") => (dir, operands(&args[i + 1..])),
-        _ => (dir, Vec::new()),
-    }
+    let rest = args.get(i + 1..).unwrap_or_default();
+    let targets = match args.get(i).map(String::as_str) {
+        Some("add" | "rm" | "mv" | "restore") => operands(rest),
+        Some("checkout") => rest.iter().skip_while(|a| *a != "--").skip(1).cloned().collect(),
+        Some("apply") => {
+            let top = Path::new(&dir).ancestors().find(|d| d.join(".git").exists()).map(|d| d.to_string_lossy().into_owned());
+            let top = top.unwrap_or_else(|| dir.clone());
+            operands(rest)
+                .iter()
+                .flat_map(|p| patch_targets(Path::new(&js::resolve(&dir, &expand(p)))))
+                .map(|p| js::resolve(&top, &p))
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+    (dir, targets)
 }
 
 fn is_assignment(w: &str) -> bool {
@@ -340,6 +401,8 @@ mod tests {
         assert_eq!(parse_folder("folder = 'docs/memory/' # mapped\n").as_deref(), Some("docs/memory"));
         assert_eq!(parse_folder("vault = \"v\"\n[extra]\nfolder = \"x\"\n").as_deref(), Some(""), "tables do not count");
         assert_eq!(parse_folder("vault = \"v\"\n").as_deref(), Some(""), "default: the vault root");
+        let multi = "vault = \"v\"\nextra = [\n  \"a\",\n  [\"b\"],\n]\nnote = \"\"\"\nfolder = \"evil\"\nplain line\n\"\"\"\nfolder = \"foam\"\n";
+        assert_eq!(parse_folder(multi).as_deref(), Some("foam"), "multi-line values of other keys are skipped");
         for bad in [
             "folder = \"../x\"",
             "folder = \"/abs\"",
@@ -367,6 +430,10 @@ mod tests {
         assert_eq!(cp_dest(&["-t".into(), "d".into(), "a".into()]), ["d"]);
         let (dir, t) = git_targets(&["-C".into(), "sub".into(), "add".into(), "-A".into(), "x".into()], "/r");
         assert_eq!((dir.as_str(), t), ("/r/sub", vec!["x".to_string()]));
+        let v = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        assert_eq!(git_targets(&v("checkout main -- foam/x.md"), "/r").1, ["foam/x.md"]);
+        assert!(git_targets(&v("checkout main"), "/r").1.is_empty(), "a branch switch names no path");
+        assert_eq!(git_targets(&v("restore --staged foam/x.md"), "/r").1, ["foam/x.md"]);
     }
 
     #[test]

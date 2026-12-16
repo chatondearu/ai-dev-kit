@@ -409,9 +409,8 @@ failure is an `error`, never `done`. Otherwise list it ready to merge.
    worktree (never `gh pr checkout`). Reviewer `done` carries Approved / Request
    Changes + findings. **Two review rounds at most**: the first review, then one
    re-review after the fix. Still Request Changes → escalate to the maintainer
-   with the open findings. Never a third or fourth review worker. For a tiny PR
-   you may read `gh pr diff` yourself (lookup) — never Cursor/Claude `Task` /
-   `generalPurpose` / host sub-agents.
+   with the open findings. Never a third or fourth review worker, and never
+   Cursor/Claude `Task` / `generalPurpose` / host sub-agents.
 
    ```markdown
    Goal: independent PR review (ADR-006). Follow skill cda-review on gh pr diff <url>

@@ -1353,6 +1353,80 @@ ADR-025 migration had to be respawned unguarded. The script is now a kit form.
 - doc-hygiene and foam-board forms are unchanged. A different script the worker writes
   stays a worktree script, not this form.
 
+## Amendment 2026-12-16 — Fluffmind: mapped-folder guard (K3), CLI allowlist and sandbox (K5)
+
+Owner 2026-12-16, card [[../board/kit-fluffmind-2|kit-fluffmind-2]], fluffmind brief
+`agents-kit-brief` K3 / K5, fluffmind ADR-034 (Fluffmind is the only git writer of a
+repo's mapped folder) and PRD-052. Skill `cda-fluffmind` (slice 1) is the way in. Code:
+`cda-hook/src/fluffmind.rs`, `worker_sandbox.rs` (`fluffmind_paths`, `add_fluffmind`,
+`fluffmind_codex_entries`).
+
+- **K3, mapped folder (a convenience, not the boundary).** In a repo whose root (nearest
+  ancestor with `.git`) holds `.fluffmind.toml`, the guards refuse Edit / Write /
+  MultiEdit / NotebookEdit / apply_patch and the shell writes `>`, `>>`, `>|`, `&>`,
+  `tee`, `mv` (source or destination), `rm`, `cp` (destination, `-t`), `git add|rm|mv`
+  (also after `-C <dir>`, and after a `cd <dir>` earlier on the line) whose target lies
+  under the mapped `folder`, as written or with links resolved. The message names skill
+  `cda-fluffmind` (`fluffmind note write|create|patch|move …`). Reads stay allowed.
+  - Mapping read like fluffmind: a regular file (never a link) of at most 64 KiB;
+    `folder` a one-line TOML string, trailing `/` dropped, absent = `""` = the vault root,
+    i.e. the whole repo; a leading `/`, a backslash, an empty or dot segment (`..`) — the
+    A6 `check_id` rule —, a duplicate key, a non-string value or an unreadable line
+    above the first table: **no guard**, never a crash.
+  - Wiring: Claude workers through the push-guard hook, whose template matcher is now
+    `Bash|Edit|Write|MultiEdit|NotebookEdit` (one hook, both templates identical; an
+    older `cda-hook` passes non-Bash calls with exit 0, so a lagging binary never blocks
+    edits). Codex / Grok / OpenCode / Antigravity through `codex-guard` (Bash and
+    apply_patch / Edit / Write).
+  - Not the boundary: the shell parse is rough (no `$`, glob, heredoc or alias
+    expansion; `git add .` / `-A` pass), other write programs (`sed -i`, `touch`,
+    scripts) are not modeled, interactive (non-worker) sessions are not wired, and Cursor's
+    hook is not a boundary (amendment 2026-12-07 (b)). People and other CLIs are unguarded.
+    **The boundary is the repo's `mapped-folder` PR check** (fluffmind A9).
+- **K5, CLI forms.** The guard (`push-guard` and, through it, `codex-guard`) holds every
+  line naming `fluffmind` (bare or by path) to one plain literal line and, per argv:
+  - allowed: `fluffmind note …`, `fluffmind outbox list|retry …`, `fluffmind agent status …`;
+  - ask (refused with "ask them through `cdamux msg send --to <parent> --kind ask`"):
+    `outbox apply`, `outbox drop`, `agent login` (`--desktop` included), any `--yes`;
+  - refused: the bare `fluffmind` and any leading flag (the desktop app / server), `serve`,
+    `mcp`, `--data-dir`, any other subcommand.
+  - Template text rules: allow `Bash(fluffmind note *)`, `Bash(fluffmind outbox list[ *])`,
+    `Bash(fluffmind outbox retry[ *])`, `Bash(fluffmind agent status[ *])`; deny
+    `Bash(fluffmind -*)`, `serve*`, `mcp*`, `outbox apply*`, `outbox drop*`, `agent login*`,
+    `*--data-dir*`, and the launchers / services `Bash(open *)`, `Bash(launchctl *)`,
+    `Bash(systemctl *)`, `Bash(schtasks *)` (`brew *` was already denied). No exact
+    `Bash(fluffmind)` rule: Antigravity maps it to a word prefix that would deny every
+    `fluffmind` command; the guard refuses the bare form instead.
+- **K5, sandbox** (`fluffmind_paths`, from fluffmind `cli.rs` `credentials_file`,
+  `writer.rs` `state_dir`, `main.rs` `data_dir`): config / state dir = macOS
+  `~/Library/Application Support`, else `$XDG_CONFIG_HOME` / `$XDG_STATE_HOME` or
+  `~/.config` / `~/.local/state`; data dir `$FLUFFMIND_DATA_DIR` or `~/.fluffmind`.
+  - cdamux Seatbelt profile (Grok, OpenCode, Antigravity): `<config>/fluffmind/credentials.toml`
+    readable and not writable, `<state>/fluffmind/outbox` readable and writable, the data dir
+    (`fluffmind.db`, `keys/`) in `denied` (read and write, after every allow); `fluffmind`
+    joins `BUILD_TOOLS` (its install root is readable); the loopback ports of the
+    `http://127.0.0.1|localhost|[::1]:<port>` origins in `credentials.toml` (the local agent
+    service, read at each `sandbox-run`) are reachable directly, with `NO_PROXY=localhost,
+    127.0.0.1,::1` (the CONNECT proxy refuses loopback); no other local port.
+  - Codex profile: the same three entries (`read`, `write`, `deny`).
+  - Claude workers have no OS sandbox (the CLI runs as the user): template `Read` denies on
+    `~/.fluffmind/**`, `~/Library/Application Support/fluffmind/**` and
+    `~/.config/fluffmind/**`, so the Read tool cannot open the data dir, the deploy keys or
+    the plain tokens of `credentials.toml`. Same limit as the `~/.ssh` denies: a Bash reader
+    (`cat`) is not filtered by them.
+  - **Gaps**: a remote (non-loopback) origin is not added to the proxy allowlist: it is
+    reached only with `--web`. Codex's sandbox has no network without `--web` (no per-host
+    rule), so a Codex worker's writes queue in the outbox (exit 4) and the skill relays
+    that to the user. The service port is read when the sandbox starts: a port change needs
+    a worker restart. Windows paths are not modeled (no Windows sandbox).
+- **Tests**: `cda-hook/tests/fluffmind.rs` (each denied K3 form, reads, paths outside the
+  folder, no / bad / linked mapping, the vault-root default; each K5 allow / ask / deny
+  form through `push-guard` and `codex-guard` with the template, the launchers),
+  `fluffmind.rs` unit tests (mapping parse, shell targets, CLI table),
+  `worker_sandbox.rs` (`fluffmind_files_under_the_worker_profile` under the real
+  `sandbox-exec`: credentials read-only, outbox writable, data dir unreadable and
+  unwritable, the service port open and another one closed; ports and Codex entries).
+
 ## Alternatives considered
 
 | Alternative | Why rejected |

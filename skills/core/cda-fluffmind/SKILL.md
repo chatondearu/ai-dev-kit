@@ -101,3 +101,21 @@ Never report a change as done unless the command exited `0`.
 - Never write under the mapped folder by hand, by script (`foam-board.sh claim`,
   `set-status`, `reconcile --write|--pr`, `render`, `new-prd.sh`, `new-plan.sh`) or
   by `git add`.
+
+## Guard and cdamux workers
+
+`cda-hook` (cdamux workers; kit ADR-019, amendment 2026-12-16) refuses Edit / Write /
+apply_patch and shell writes (`>`, `>>`, `tee`, `mv`, `rm`, `cp` into, `git add|rm|mv`)
+under the mapped folder, with a message naming this skill. Reads stay allowed. It is a
+convenience, not the boundary: the shell check is rough, other programs and people are
+unguarded, and Cursor's hook is not a boundary. The boundary is the repo's
+`mapped-folder` PR check.
+
+A cdamux worker may run `fluffmind note …`, `fluffmind outbox list`, `fluffmind outbox
+retry` and `fluffmind agent status`, each as one plain line (text through `--file`).
+`outbox apply`, `outbox drop`, `agent login` (`--desktop` too) and `--yes` are refused:
+ask the user with `cdamux msg send --to <parent> --kind ask`. `serve`, `mcp`, the bare
+`fluffmind`, `--data-dir` and launcher / service commands are refused outright. In a
+sandboxed worker the CLI reads `credentials.toml`, writes its outbox and reaches the
+local service's loopback port; the Fluffmind data dir is unreadable. A Codex worker
+without `--web` has no network: its changes queue in the outbox (exit 4).

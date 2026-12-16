@@ -33,6 +33,8 @@ pub struct SandboxSpec {
     /// tty it may open. Every other `/dev/ttys*` / `/dev/pty*` (other panes, the human's
     /// shell) stays closed: reading one steals what is typed there.
     pub tty: Option<PathBuf>,
+    /// Loopback ports reachable directly (the local Fluffmind agent service, K5).
+    pub loopback_ports: Vec<u16>,
 }
 
 /// `p` with its longest existing prefix resolved (`/var` → `/private/var`, links followed).
@@ -144,6 +146,9 @@ pub fn seatbelt_profile(spec: &SandboxSpec) -> Option<String> {
     // Network: the proxy port and the broker's sockets only.
     if spec.proxy_port != 0 {
         out.push_str(&format!("(allow network-outbound (remote ip \"localhost:{}\"))\n", spec.proxy_port));
+    }
+    for p in spec.loopback_ports.iter().filter(|p| **p != 0) {
+        out.push_str(&format!("(allow network-outbound (remote ip \"localhost:{p}\"))\n"));
     }
     if !spec.sockets.is_empty() {
         out.push_str("(allow system-socket (socket-domain AF_UNIX))\n");

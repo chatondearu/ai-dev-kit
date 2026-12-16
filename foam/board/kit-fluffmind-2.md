@@ -1,6 +1,6 @@
 ---
 title: "feat(cda-hook): Fluffmind mapped-folder guard (K3) and worker allowlist/sandbox (K5)"
-status: backlog
+status: in-review
 priority: P1
 updated: 2026-12-16
 ---
@@ -43,14 +43,15 @@ Brief: [fluffmind `agents-kit-brief`](https://github.com/chatondearu/fluffmind/b
 
 ## Acceptance
 
-- [ ] K3: in a repo with `.fluffmind.toml`, Edit / Write / apply_patch and shell
+- [x] K3: in a repo with `.fluffmind.toml`, Edit / Write / apply_patch and shell
       writes (`>`, `tee`, `mv`, `rm`, `git add`) under `<folder>/` denied, message
-      names `cda-fluffmind`; reads allowed; no mapping file → unchanged (`guard_cases`
-      tests each)
-- [ ] K5: worker allowlist holds exactly `fluffmind note …`, `outbox list`,
+      names `cda-fluffmind`; reads allowed; no mapping file → unchanged (table tests in
+      `cda-hook/tests/fluffmind.rs`)
+- [x] K5: worker allowlist holds exactly `fluffmind note …`, `outbox list`,
       `outbox retry`, `agent status`; `outbox apply`, `agent login` (`--desktop`),
       `serve`, `mcp`, bare `fluffmind` and launcher / service commands refused (test each)
-- [ ] K5: sandbox profiles (Codex, Grok) read `credentials.toml` only, write the outbox
+- [x] K5: sandbox profiles (Codex, Grok) read `credentials.toml` only, write the outbox
       folder only, deny the Fluffmind data dir read and write (test)
-- [ ] ADR-019 amendment recorded for the K5 allowlist and sandbox
-- [ ] `bash scripts/verify.sh` green
+- [x] ADR-019 amendment recorded for the K5 allowlist and sandbox (2026-12-16)
+- [ ] `bash scripts/verify.sh` green — red on this host only in `test_silent_graph.sh`
+      (#463 watchdog timings, a file this PR does not touch); every other suite green

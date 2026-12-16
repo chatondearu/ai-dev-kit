@@ -1,6 +1,6 @@
 ---
 title: "Token savings: orch default tier, orchestrator delegation and compaction"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-16
 github_issue: 662

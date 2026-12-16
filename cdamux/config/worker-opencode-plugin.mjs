@@ -16,10 +16,20 @@ const CDAMUX = __CDAMUX__;
 const WEB = __WEB__;
 const SHELL = new Set(['shell', 'bash']);
 const WEB_TOOLS = new Set(['webfetch', 'websearch']);
-// Built-in tools the sandbox confines (reads, edits inside the worktree, sub-agents that load
-// this same plugin).
-const ALLOWED = new Set(['read', 'edit', 'write', 'patch', 'apply_patch', 'glob', 'grep', 'list', 'question', 'skill',
-  'subagent', 'task', 'todowrite', 'todoread']);
+// Built-in tools the sandbox confines (reads, sub-agents that load this same plugin).
+const ALLOWED = new Set(['read', 'glob', 'grep', 'list', 'question', 'skill', 'subagent', 'task', 'todowrite', 'todoread']);
+// Writes go through the guard too (worktree only, Fluffmind mapped folder: ADR-019 amendment
+// 2026-12-16). Arg names UNVERIFIED (OpenCode `filePath` / `patchText`): a call naming no
+// path or patch is denied.
+const WRITE = new Set(['edit', 'write']);
+const PATCH = new Set(['patch', 'apply_patch']);
+
+// The worker guard's verdict on a Claude-shaped call: null when it exits 0.
+function guard(toolName, toolInput, cwd) {
+  const input = JSON.stringify({ tool_name: toolName, tool_input: toolInput, cwd: String(cwd || process.cwd()) });
+  const r = spawnSync(GUARD[0], GUARD.slice(1), { input, encoding: 'utf8', timeout: 30000 });
+  return r.status === 0 ? null : String(r.stderr || r.stdout || r.error || 'worker guard failed').trim();
+}
 
 // Why the call of `tool` with `args` (working dir `cwd`) may not run, or null.
 export function reason(tool, args, cwd) {
@@ -27,10 +37,17 @@ export function reason(tool, args, cwd) {
   if (SHELL.has(name)) {
     const command = args?.command;
     if (typeof command !== 'string' || !command.trim()) return 'no command in the shell call';
-    const workdir = args?.workdir ?? args?.cwd;
-    const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command, workdir }, cwd: String(cwd || process.cwd()) });
-    const r = spawnSync(GUARD[0], GUARD.slice(1), { input, encoding: 'utf8', timeout: 30000 });
-    return r.status === 0 ? null : String(r.stderr || r.stdout || r.error || 'worker guard failed').trim();
+    return guard('Bash', { command, workdir: args?.workdir ?? args?.cwd }, cwd);
+  }
+  if (WRITE.has(name)) {
+    const file = args?.filePath ?? args?.file_path ?? args?.path;
+    if (typeof file !== 'string' || !file) return `no file path in the ${name} call`;
+    return guard('Write', { file_path: file }, cwd);
+  }
+  if (PATCH.has(name)) {
+    const patch = args?.patchText ?? args?.patch ?? args?.input;
+    if (typeof patch !== 'string' || !patch.trim()) return `no patch in the ${name} call`;
+    return guard('apply_patch', { command: patch }, cwd);
   }
   if (WEB_TOOLS.has(name)) return WEB ? null : `${name} needs --web`;
   return ALLOWED.has(name) ? null : `${name || 'this tool'} is not available to workers`;

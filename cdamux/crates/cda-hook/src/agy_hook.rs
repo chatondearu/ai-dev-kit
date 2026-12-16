@@ -6,7 +6,8 @@
 //! (antigravity.google/docs/hooks.md); every path that is not a clear allow is a deny.
 //! - run_command: the command goes through the worker guard (the Claude allowlist + push
 //!   guard); a guard that fails or times out denies;
-//! - web tools: only with --web; file tools: allowed (the sandbox confines them);
+//! - web tools: only with --web; file tools: allowed (the sandbox confines them), but a
+//!   write under a Fluffmind mapped folder is denied (ADR-019 amendment 2026-12-16, K3);
 //! - anything else (MCP, terminal input, browser, unknown): denied.
 //!
 //! UNVERIFIED against a live agy (docs of 2026-12-08): the args field names of
@@ -24,6 +25,9 @@ const FILE_TOOLS: [&str; 15] = [
     "grep_search", "find_by_name", "codebase_search", "write_to_file", "replace_file_content",
     "multi_replace_file_content", "command_status", "invoke_subagent",
 ];
+/// The file tools that write, and the arg names their target path may come under.
+const WRITE_TOOLS: [&str; 5] = ["write_file", "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content"];
+const PATH_ARGS: [&str; 8] = ["TargetFile", "targetFile", "AbsolutePath", "absolutePath", "file_path", "filePath", "path", "Path"];
 const WEB_TOOLS: [&str; 4] = ["search_web", "read_url", "read_url_content", "view_content_chunk"];
 const GUARD_TIMEOUT: Duration = Duration::from_secs(25);
 
@@ -92,6 +96,15 @@ fn reason(web: bool, guard: &[String], name: &str, args: &Value, cwd: &Value) ->
     }
     if WEB_TOOLS.contains(&name) {
         return (!web).then(|| format!("{name} needs --web"));
+    }
+    if WRITE_TOOLS.contains(&name) {
+        // Fluffmind mapped folder (K3). Path field names UNVERIFIED: every known spelling is
+        // checked; a call naming none is left to the sandbox.
+        let cwd = if js::truthy(cwd) { js::string(cwd) } else { js::current_dir() };
+        let mut paths = PATH_ARGS.iter().filter_map(|k| args[*k].as_str());
+        if let Some(why) = paths.find_map(|p| crate::fluffmind::tool_reason("Write", &json!({ "file_path": p }), &cwd)) {
+            return Some(why);
+        }
     }
     if FILE_TOOLS.contains(&name) {
         return None;

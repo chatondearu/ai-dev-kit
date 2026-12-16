@@ -288,6 +288,11 @@ fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<St
     };
     let with_account = |cmd: String| crate::account::with_account(&cmd, account.as_ref());
     if rec.role != "worker" {
+        let cmd = if rec.role == "orchestrator" {
+            crate::tiers::with_orchestrator_compaction(&cmd, normalize_client_name(&rec.agent))
+        } else {
+            cmd
+        };
         let cursor = normalize_client_name(&rec.agent) == "cursor";
         return Ok(with_account(if cursor { format!("{cmd} --trust") } else { cmd }));
     }

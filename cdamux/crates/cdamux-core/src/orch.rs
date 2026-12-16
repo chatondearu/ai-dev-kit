@@ -316,6 +316,7 @@ pub fn spawn_orchestrator(req: OrchNewRequest<'_>) -> Result<OrchNewResult, Orch
     let run = generate_run_id().ok_or(OrchError::NoRunId)?;
     let base_cmd = resolve_agent_command(req.agents, &client)?;
     let base_cmd = crate::tiers::with_launch_flags(&base_cmd, flags.as_deref());
+    let base_cmd = crate::tiers::with_orchestrator_compaction(&base_cmd, &client);
     let base_name = if req.global {
         "c-global".to_string()
     } else {

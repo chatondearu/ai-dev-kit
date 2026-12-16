@@ -35,6 +35,26 @@ and waits for a nudge. The boot prompt is delivered via
 workers); the pane exports `CDA_ROLE=orchestrator` next to `CDAMUX_AGENT_ID`.
 Requires a `cdamux` with `orch`, `worker`, `msg` (Nix: `cda.aitools.cdamux`).
 
+**Context cost and compaction** (#662). A long-lived orchestrator re-reads its
+whole context on every wake and tool call. `cdamux orch new` (and `restore` /
+`restart`) starts a Claude orchestrator with
+`--settings '{"autoCompactWindow":120000}'`; workers and other clients are not
+changed, and a configured command that already passes `--settings` is left
+alone. Run orchestrators on Sonnet (`--tier medium`, or `/model sonnet`) and keep
+Opus for hard decisions.
+
+What Claude Code offers (read 2026-12-17):
+
+- Window:
+  [`autoCompactWindow`, `--autocompact`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`](https://code.claude.com/docs/en/model-config#set-the-auto-compact-window),
+  100k minimum. The environment variable takes precedence over the setting, so
+  export it to change the orchestrator's window.
+- Instructions: a
+  [`PreCompact` hook](https://code.claude.com/docs/en/hooks#precompact)'s stdout
+  becomes the summary instructions, for `auto` and `manual` compaction. The kit
+  does not install one. By hand: `/compact <keep open tasks and rules>`, or write
+  a handoff file and run `cdamux restart <session> --fresh` (ADR-009).
+
 `cdamux orch new --global` starts (or switches to) the single live
 cross-project orchestrator: cwd `$CDAMUX_HOME/global`, agent `scope=global`,
 global boot prompt (list projects, pick a repo, dispatch with

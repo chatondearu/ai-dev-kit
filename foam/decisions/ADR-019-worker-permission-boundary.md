@@ -1449,6 +1449,23 @@ repo's mapped folder) and PRD-052. Skill `cda-fluffmind` (slice 1) is the way in
   `sandbox-exec`: credentials read-only, outbox writable, data dir unreadable and
   unwritable, the service port open and another one closed; ports and Codex entries).
 
+## Amendment 2026-12-16 (b) — the SSH agent reaches cdamux sessions
+
+Sessions lost `SSH_AUTH_SOCK`: tmux's `update-environment` marks it removed
+(`-SSH_AUTH_SOCK`) in a session created by a client that does not have it, so
+`git fetch` / `git push` over SSH failed (the key is passphrase-protected and only the
+agent holds it). Owner decision 2026-12-16 (option A): keep git over SSH.
+
+- cdamux creates every session with `-e SSH_AUTH_SOCK=<socket>`: the spawner's, else the
+  tmux server's global one; neither, then nothing is set. The Codex / Grok git record
+  takes the same value.
+- **Accepted risk:** a Claude worker gets the same SSH access as the workstation. The
+  agent also holds the `motoko-agent-ops` key, so a worker, and any repo code it runs,
+  can SSH to the Motoko server. Wanted: `motoko-ops` work needs it. The command
+  allowlist and the guard do not restrain what allowed repo tooling runs.
+- Sandboxed commands of the other clients are unchanged: no agent socket (point (f)).
+- Rejected: a dedicated GitHub-only agent; HTTPS through the `gh` credential helper.
+
 ## Alternatives considered
 
 | Alternative | Why rejected |

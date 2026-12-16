@@ -3,10 +3,11 @@
 
 mod common;
 
+use cdamux_core::worker_git::worker_git_record;
 use cdamux_core::{
     env_lock, kill_worker, list_orchestrators, read_events, restore_targets, session_registry,
-    spawn_orchestrator, spawn_worker, state_get, state_set, AgentEntry, AgentsConfig, OrchError,
-    OrchNewRequest, StateKind, WorkerError, WorkerSpawnRequest,
+    spawn_orchestrator, spawn_tmux_session_with_layout, spawn_worker, state_get, state_set, AgentEntry, AgentsConfig,
+    OrchError, OrchNewRequest, PaneLayout, StateKind, WorkerError, WorkerSpawnRequest,
 };
 use std::path::Path;
 use std::process::Command;
@@ -56,6 +57,59 @@ fn orch(id: &str, host: &str, cwd: &Path) {
         &serde_json::json!({"id": id, "client": "claude", "host": host, "role": "orchestrator", "status": "idle"}),
     )
     .unwrap();
+}
+
+/// Sessions and the worker git record get the spawner's SSH_AUTH_SOCK, else the tmux
+/// global one.
+#[test]
+fn spawned_session_keeps_the_ssh_agent() {
+    let (Some(real_tmux), Some(_)) = (which("tmux"), which("git")) else {
+        eprintln!("tmux or git not on PATH: skipped");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let bin = tmp.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let server = tmux_lab::TmuxLab::new(&real_tmux, "sshsock", tmp.path());
+    let wrapper = bin.join("tmux");
+    std::fs::write(&wrapper, server.script("/dev/null")).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (repo, wt) = (tmp.path().join("repo"), tmp.path().join("wt"));
+    std::fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"]);
+    git(&repo, &["worktree", "add", "-q", "-b", "worker/r1/w", wt.to_str().unwrap()]);
+
+    let _env = env_lock();
+    let saved = ["PATH", "TMUX_TMPDIR", "CDAMUX_HOME", "SSH_AUTH_SOCK", "TMUX", "HOME", "SHELL", "XDG_CONFIG_HOME"]
+        .map(|k| (k, std::env::var_os(k)));
+    std::env::set_var("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
+    std::env::set_var("TMUX_TMPDIR", tmp.path());
+    tmux_lab::hermetic(tmp.path());
+    std::env::set_var("CDAMUX_HOME", tmp.path().join("state"));
+    std::env::remove_var("SSH_AUTH_SOCK");
+    std::env::remove_var("TMUX");
+    let started = tmux(&["new-session", "-d", "-s", "keep", "sleep", "60"]).0
+        && tmux(&["set-environment", "-g", "SSH_AUTH_SOCK", "/run/test/global"]).0;
+    let session = |name: &str| {
+        let spawned = spawn_tmux_session_with_layout(name, tmp.path(), "true", PaneLayout::Single, false, None, None);
+        (spawned.is_ok(), tmux(&["show-environment", "-t", &format!("={name}:"), "SSH_AUTH_SOCK"]).1)
+    };
+    let fallback = session("c-ssh-global");
+    let record = worker_git_record("c-ssh-rec", &wt).and_then(|r| r.ssh_auth_sock);
+    std::env::set_var("SSH_AUTH_SOCK", "/run/test/spawner");
+    let spawner = session("c-ssh-spawner");
+    for (k, v) in saved {
+        match v {
+            Some(v) => std::env::set_var(k, v),
+            None => std::env::remove_var(k),
+        }
+    }
+    assert!(started && fallback.0 && spawner.0);
+    assert_eq!(fallback.1.trim(), "SSH_AUTH_SOCK=/run/test/global");
+    assert_eq!(record.as_deref(), Some("/run/test/global"));
+    assert_eq!(spawner.1.trim(), "SSH_AUTH_SOCK=/run/test/spawner", "the spawner's socket wins");
 }
 
 #[test]

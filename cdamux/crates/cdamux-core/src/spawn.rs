@@ -255,6 +255,16 @@ fn record_outcome(rec: Option<SessionRecord>) -> SpawnOutcome {
     }
 }
 
+/// The spawner's SSH agent socket, else the one in the tmux server's global environment.
+pub(crate) fn ssh_auth_sock() -> Option<String> {
+    std::env::var("SSH_AUTH_SOCK").ok().filter(|s| !s.is_empty()).or_else(|| {
+        let out = Command::new("tmux").args(["show-environment", "-g", "SSH_AUTH_SOCK"]).output().ok()?;
+        // `-SSH_AUTH_SOCK` (removed) has no `=`; an unknown variable fails with no stdout.
+        let line = String::from_utf8(out.stdout).ok()?;
+        line.trim_end().strip_prefix("SSH_AUTH_SOCK=").filter(|s| !s.is_empty()).map(str::to_string)
+    })
+}
+
 fn create_tmux_session(
     session_name: &str,
     path: &Path,
@@ -285,6 +295,11 @@ fn create_tmux_session(
     // inherit the spawner's explicit home instead of whatever the tmux server had.
     if let Some(home) = explicit_cdamux_home() {
         new_session.arg("-e").arg(format!("CDAMUX_HOME={}", home.display()));
+    }
+    // tmux's `update-environment` marks SSH_AUTH_SOCK removed in a session created by a
+    // client without it; `-e` wins over that (ADR-019 amendment 2026-12-16 (b)).
+    if let Some(sock) = ssh_auth_sock() {
+        new_session.arg("-e").arg(format!("SSH_AUTH_SOCK={sock}"));
     }
     new_session.arg(&shell);
     quiet(&mut new_session);

@@ -51,7 +51,7 @@ pub fn worker_git_record(host: &str, wt: &Path) -> Option<WorkerGitRecord> {
         branch: crate::worktree::current_branch(wt).filter(|b| b != "HEAD")?,
         gitdir,
         common: common.canonicalize().ok()?,
-        ssh_auth_sock: std::env::var("SSH_AUTH_SOCK").ok().filter(|s| !s.is_empty()),
+        ssh_auth_sock: crate::spawn::ssh_auth_sock(),
     };
     crate::paths::create_private_dir(file.parent()?).ok()?;
     crate::state::write_atomic(&file, serde_json::to_string(&rec).ok()?.as_bytes()).ok()?;

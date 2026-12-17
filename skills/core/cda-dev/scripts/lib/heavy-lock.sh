@@ -219,7 +219,8 @@ orch_heavy_exec() {
   if [ "$heavy" = 1 ]; then
     orch_heavy_acquire || return 1
   fi
-  (cd "$dir" && set -e && eval "$cmd") || rc=$?
+  # A new bash: `set -e` is ignored in any subshell of an `||`, `if` or `!` caller.
+  (cd "$dir" && exec "$BASH" -euo pipefail -c "$cmd") || rc=$?
   if [ "$heavy" = 1 ]; then
     orch_heavy_release
   fi

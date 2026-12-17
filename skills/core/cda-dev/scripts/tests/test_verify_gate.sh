@@ -60,6 +60,12 @@ else
   PASSES=$((PASSES + 1))
 fi
 
+echo "# 1c. same through the heavy-lock path orch.sh loads, from an errexit-exempt caller"
+rc_heavy=0
+out_heavy="$(source "$TROOT/../lib/heavy-lock.sh"; orch_run_verify "$A" 2>&1)" || rc_heavy=$?
+assert_eq "$rc_heavy" "1" "heavy-lock path: block verify exits nonzero on first failure"
+assert_eq "$out_heavy" "" "heavy-lock path: nothing runs after false"
+
 echo "# 2. no verify command -> resolve fails; allow-no-verify -> true"
 E="$TMP/empty"; mkdir -p "$E"
 set +e

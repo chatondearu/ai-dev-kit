@@ -264,13 +264,13 @@ orch_run_verify() {
       return 1
     fi
   fi
-  # set -e: a multi-line Verify block must fail on its first failing command.
+  # A multi-line Verify block must fail on its first failing command.
   # The slot, when this step is heavy, is taken around that command (#637).
   if declare -F orch_heavy_exec >/dev/null 2>&1; then
     orch_heavy_exec "$dir" "$heavy" "$exec_cmd"
     return
   fi
-  (cd "$dir" && set -e && eval "$exec_cmd")
+  (cd "$dir" && exec "$BASH" -euo pipefail -c "$exec_cmd")
 }
 
 # --dry-run: one line per role. A missing command is `(none)`.

@@ -320,18 +320,10 @@ fn gc_orphan_inboxes(now: SystemTime, retention_days: u32) -> io::Result<Vec<Str
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::paths::env_lock;
+    use crate::paths::TempHome;
     use crate::spawn::PaneLayout;
     use crate::state::{state_set, StateKind};
     use std::time::Duration;
-
-    fn with_temp_home<F: FnOnce(&Path)>(f: F) {
-        let _g = env_lock();
-        let dir = tempfile::tempdir().unwrap();
-        std::env::set_var("CDAMUX_HOME", dir.path());
-        f(dir.path());
-        std::env::remove_var("CDAMUX_HOME");
-    }
 
     fn set_aged_agent(id: &str, body: Value, days_ago: u64) {
         state_set(StateKind::Agents, id, &body).unwrap();
@@ -349,7 +341,7 @@ mod tests {
 
     #[test]
     fn gc_archives_orphan_inboxes_past_retention_only() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             let inbox = home.join("inbox");
             fs::create_dir_all(&inbox).unwrap();
             let old = SystemTime::now() - Duration::from_secs(15 * 24 * 60 * 60);
@@ -370,7 +362,7 @@ mod tests {
 
     #[test]
     fn gc_archives_old_done_without_host_keeps_fresh_and_live_host() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             let now = SystemTime::now();
             let alive = |h: &str| h == "live-host";
 
@@ -450,7 +442,7 @@ mod tests {
 
     #[test]
     fn gc_keeps_dormant_resumable_registry_agents() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             let now = SystemTime::now();
             let alive = |_h: &str| false;
 
@@ -489,7 +481,7 @@ mod tests {
 
     #[test]
     fn gc_keeps_finished_run_with_live_session() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             let now = SystemTime::now();
             let alive = |h: &str| h == "live-sess";
 
@@ -522,7 +514,7 @@ mod tests {
 
     #[test]
     fn run_gc_zero_retention_archives_fresh_unrestorable() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             let alive = |h: &str| h == "c-live";
             set_aged_agent(
                 "a-fresh-err",
@@ -571,7 +563,7 @@ mod tests {
 
     #[test]
     fn run_gc_agents_only_keeps_finished_runs() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             let alive = |_h: &str| false;
             set_aged_agent(
                 "a-err",

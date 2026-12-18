@@ -104,17 +104,8 @@ pub fn resolve_display_status(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::paths::env_lock;
+    use crate::paths::TempHome;
     use crate::state::{initial_agent_value, state_append, state_set};
-    use std::path::Path;
-
-    fn with_temp_home<F: FnOnce(&Path)>(f: F) {
-        let _g = env_lock();
-        let dir = tempfile::tempdir().unwrap();
-        std::env::set_var("CDAMUX_HOME", dir.path());
-        f(dir.path());
-        std::env::remove_var("CDAMUX_HOME");
-    }
 
     #[test]
     fn parse_seven_statuses_and_aliases() {
@@ -253,7 +244,7 @@ mod tests {
 
     #[test]
     fn load_reported_from_agent_file() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             let id = "a-stat1";
             state_set(
                 StateKind::Agents,

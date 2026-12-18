@@ -97,6 +97,8 @@ pub fn hermetic(home: &Path) {
     let xdg = home.join("config");
     let _ = std::fs::create_dir_all(&xdg);
     std::env::set_var("XDG_CONFIG_HOME", &xdg);
+    // #675: in-process cdamux state calls must never reach the operator's live `$CDAMUX_HOME`.
+    std::env::set_var("CDAMUX_HOME", home.join("cdamux-home"));
     let mut profile = String::from("unset PROMPT_COMMAND\n");
     if let Ok(path) = std::env::var("PATH") {
         profile.push_str(&format!("export PATH={}\n", sh_quote(&path)));

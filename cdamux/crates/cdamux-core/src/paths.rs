@@ -57,9 +57,74 @@ pub fn env_lock() -> std::sync::MutexGuard<'static, ()> {
     LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Test fixture (#675): holds [`env_lock`], points `CDAMUX_HOME` at a fresh dir under the OS
+/// temp dir, and on drop deletes it and restores the previous value, so a test never leaks
+/// into the live (or a sentinel) home. Public so integration tests and `cdamux-cli` share it.
+pub struct TempHome {
+    dir: PathBuf,
+    prev: Option<std::ffi::OsString>,
+    _guard: std::sync::MutexGuard<'static, ()>,
+}
+
+impl TempHome {
+    pub fn new() -> Self {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static SEQ: AtomicUsize = AtomicUsize::new(0);
+        let guard = env_lock();
+        let dir = std::env::temp_dir().join(format!(
+            "cdamux-test-home-{}-{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).expect("create temp CDAMUX_HOME");
+        let prev = std::env::var_os("CDAMUX_HOME");
+        std::env::set_var("CDAMUX_HOME", &dir);
+        Self { dir, prev, _guard: guard }
+    }
+
+    /// Run `f` with the temp home active.
+    pub fn with<F: FnOnce(&Path)>(f: F) {
+        let home = Self::new();
+        f(home.path());
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.dir
+    }
+}
+
+impl Default for TempHome {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for TempHome {
+    fn drop(&mut self) {
+        match &self.prev {
+            Some(v) => std::env::set_var("CDAMUX_HOME", v),
+            None => std::env::remove_var("CDAMUX_HOME"),
+        }
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn temp_home_sets_then_restores_env_and_cleans_up() {
+        let dir;
+        {
+            let h = TempHome::new();
+            dir = h.path().to_path_buf();
+            assert_eq!(cdamux_home().as_deref(), Some(dir.as_path()));
+            assert!(dir.is_dir());
+        }
+        assert!(!dir.exists());
+        assert_ne!(cdamux_home().as_deref(), Some(dir.as_path()));
+    }
 
     #[test]
     fn cdamux_home_prefers_env_then_xdg() {

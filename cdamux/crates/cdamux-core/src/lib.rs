@@ -139,7 +139,7 @@ pub use client_name::{is_product_client, normalize_client_name};
 pub use home_migrate::{
     apply_home_migration, legacy_home, plan_home_migration, HomeMigration,
 };
-pub use paths::{cdamux_home, explicit_cdamux_home, cdamux_state_dir, env_lock};
+pub use paths::{cdamux_home, explicit_cdamux_home, cdamux_state_dir, env_lock, TempHome};
 pub use orch::{
     agent_scope_is_global, find_live_global_orchestrator, global_orch_cwd, orch_boot_prompt,
     orch_boot_prompt_for, orch_boot_prompt_global, spawn_orchestrator, OrchError, OrchNewRequest,

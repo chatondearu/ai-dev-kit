@@ -383,19 +383,11 @@ pub fn agent_state_path(id: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::paths::env_lock;
-
-    fn with_temp_home<F: FnOnce(&Path)>(f: F) {
-        let _g = env_lock();
-        let dir = tempfile::tempdir().unwrap();
-        std::env::set_var("CDAMUX_HOME", dir.path());
-        f(dir.path());
-        std::env::remove_var("CDAMUX_HOME");
-    }
+    use crate::paths::TempHome;
 
     #[test]
     fn set_get_append_round_trip_and_atomic() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             let id = "a-test1";
             let v = serde_json::json!({"id": id, "client": "claude"});
             state_set(StateKind::Agents, id, &v).unwrap();
@@ -427,7 +419,7 @@ mod tests {
 
     #[test]
     fn every_write_path_emits_one_status_item_on_change() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             let id = "a-ev1";
             state_set(StateKind::Agents, id, &serde_json::json!({"id": id, "role": "worker"})).unwrap();
             state_set(StateKind::Agents, id, &serde_json::json!({"id": id, "status": "working"})).unwrap();
@@ -460,7 +452,7 @@ mod tests {
 
     #[test]
     fn sticky_append_keeps_finished_status_and_skips_missing_records() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             let id = "a-st1";
             state_set(StateKind::Agents, id, &serde_json::json!({"id": id, "status": "done"})).unwrap();
             state_append_sticky(StateKind::Agents, id, &serde_json::json!({"status": "blocked", "k": 1}))
@@ -478,7 +470,7 @@ mod tests {
 
     #[test]
     fn state_set_repairs_a_corrupt_record() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             std::fs::create_dir_all(home.join("agents")).unwrap();
             std::fs::write(home.join("agents/a-bad.json"), "").unwrap();
             assert!(state_append(StateKind::Agents, "a-bad", &serde_json::json!({"k": 1})).is_err());
@@ -489,7 +481,7 @@ mod tests {
 
     #[test]
     fn rejects_path_escape_ids() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             assert!(state_set(StateKind::Agents, "../x", &serde_json::json!({})).is_err());
             assert!(state_set(StateKind::Agents, "a/b", &serde_json::json!({})).is_err());
         });
@@ -506,7 +498,7 @@ mod tests {
 
     #[test]
     fn agent_id_taken_by_entity_or_inbox() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             assert!(!agent_id_taken("a-free1"));
             state_set(StateKind::Agents, "a-used1", &serde_json::json!({})).unwrap();
             assert!(agent_id_taken("a-used1"));
@@ -519,7 +511,7 @@ mod tests {
 
     #[test]
     fn state_list_reads_json_only_with_id_fallbacks() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             state_set(StateKind::Agents, "a-one", &serde_json::json!({"id": "a-one"})).unwrap();
             state_set(StateKind::Agents, "a-stem", &serde_json::json!({"x": 1})).unwrap();
             state_set(StateKind::Runs, "r-1", &serde_json::json!({"run_id": "r-run"})).unwrap();
@@ -539,7 +531,7 @@ mod tests {
 
     #[test]
     fn concurrent_appends_keep_every_key() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             let id = "a-race2";
             std::thread::scope(|s| {
                 for w in 0..4 {
@@ -558,7 +550,7 @@ mod tests {
 
     #[test]
     fn concurrent_write_atomic_same_file() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             let path = home.join("agents/a-race.json");
             std::thread::scope(|s| {
                 for i in 0..8 {
@@ -583,7 +575,7 @@ mod tests {
 
     #[test]
     fn rename_does_not_move_agent_file() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             use crate::session_registry::{self, SessionRecord};
             use crate::spawn::PaneLayout;
 

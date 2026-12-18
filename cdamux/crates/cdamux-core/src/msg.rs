@@ -1080,16 +1080,8 @@ pub fn format_unread_digest(msgs: &[Message]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::paths::env_lock;
+    use crate::paths::TempHome;
     use crate::state::{initial_agent_value, state_set};
-
-    fn with_temp_home<F: FnOnce(&Path)>(f: F) {
-        let _g = env_lock();
-        let dir = tempfile::tempdir().unwrap();
-        std::env::set_var("CDAMUX_HOME", dir.path());
-        f(dir.path());
-        std::env::remove_var("CDAMUX_HOME");
-    }
 
     // #550: a background helper must not keep a flock its caller held on an inherited fd.
     #[test]
@@ -1138,7 +1130,7 @@ mod tests {
 
     #[test]
     fn append_read_ack_round_trip() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             state_set(
                 StateKind::Agents,
                 "a-orch1",
@@ -1197,7 +1189,7 @@ mod tests {
 
     #[test]
     fn concurrent_appends_keep_every_line() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             const THREADS: usize = 8;
             const PER: usize = 200;
             std::thread::scope(|s| {
@@ -1215,7 +1207,7 @@ mod tests {
 
     #[test]
     fn ack_stops_before_partial_line() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             append_message(&test_msg("m-p1".into(), "a-part1")).unwrap();
             append_message(&test_msg("m-p2".into(), "a-part1")).unwrap();
             let inbox = home.join("inbox/a-part1.jsonl");
@@ -1253,7 +1245,7 @@ mod tests {
 
     #[test]
     fn rejects_oversized_line() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             state_set(
                 StateKind::Agents,
                 "a-big1",
@@ -1276,7 +1268,7 @@ mod tests {
 
     #[test]
     fn inbox_badges_unread_and_pending_ask() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             state_set(
                 StateKind::Agents,
                 "a-orchb",
@@ -1313,7 +1305,7 @@ mod tests {
 
     #[test]
     fn ask_sets_sender_blocked_answer_clears() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             state_set(
                 StateKind::Agents,
                 "a-orch2",
@@ -1486,7 +1478,7 @@ mod tests {
     /// GO 7: what reaches the human's journal from an orchestrator inbox.
     #[test]
     fn journal_skips_reports_and_worker_dones() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             for (id, role, parent) in [
                 ("a-jg", "orchestrator", None),
                 ("a-jp", "orchestrator", Some("a-jg")),
@@ -1517,7 +1509,7 @@ mod tests {
 
     #[test]
     fn relay_to_a_done_agent_is_flagged_and_still_delivered() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             state_set(StateKind::Agents, "a-fo", &json!({"id": "a-fo", "role": "orchestrator"})).unwrap();
             state_set(StateKind::Agents, "a-fw", &json!({"id": "a-fw", "role": "worker", "status": "working"}))
                 .unwrap();
@@ -1574,7 +1566,7 @@ mod tests {
 
     #[test]
     fn read_max_bytes_acks_only_what_it_returns() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             let mut ends = vec![];
             for i in 0..3 {
                 ends.push(append_message(&test_msg(format!("m-mx{i}"), "a-mx")).unwrap() as usize);
@@ -1591,7 +1583,7 @@ mod tests {
 
     #[test]
     fn msg_send_refuses_control_characters() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             state_set(StateKind::Agents, "a-cc1", &json!({"id": "a-cc1", "role": "worker"})).unwrap();
             for bad in ["\x1b[31mred", "a\rb", "  "] {
                 let e = msg_send("a-x", "a-cc1", "relay", bad, None, Some(None)).unwrap_err();
@@ -1604,7 +1596,7 @@ mod tests {
     /// ADR-023 guard 6a (F8): an identical unread repeat is refused and changes nothing.
     #[test]
     fn identical_repeat_is_refused_and_inbox_unchanged() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             state_set(StateKind::Agents, "a-ro", &json!({"id": "a-ro", "role": "orchestrator"})).unwrap();
             state_set(StateKind::Agents, "a-rw", &json!({"id": "a-rw", "role": "worker", "status": "working"}))
                 .unwrap();
@@ -1634,7 +1626,7 @@ mod tests {
     /// affected.
     #[test]
     fn sender_cap_refuses_until_ack() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             std::env::set_var("CDAMUX_SENDER_MAX_UNREAD", "3");
             state_set(StateKind::Agents, "a-co", &json!({"id": "a-co", "role": "orchestrator"})).unwrap();
             let send = |from: &str, kind: &str, i: u32| {
@@ -1666,7 +1658,7 @@ mod tests {
     /// absence its run-end line must still land (a refused one is never retried).
     #[test]
     fn self_notes_are_not_capped() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             std::env::remove_var("CDAMUX_SENDER_MAX_UNREAD");
             state_set(StateKind::Agents, "a-so", &json!({"id": "a-so", "role": "orchestrator"})).unwrap();
             for i in 0..25 {
@@ -1711,7 +1703,7 @@ mod tests {
 
     #[test]
     fn done_and_error_set_sender_status_sticky() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             let orch = json!({
                 "id": "a-orchd", "client": "claude", "host": "missing-session",
                 "role": "orchestrator", "status": "working"
@@ -1743,7 +1735,7 @@ mod tests {
 
     #[test]
     fn resolve_by_host_name() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             state_set(
                 StateKind::Agents,
                 "a-host1",
@@ -1757,7 +1749,7 @@ mod tests {
 
     #[test]
     fn resolve_name_ambiguous_unless_caller_child() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             state_set(
                 StateKind::Agents,
                 "a-o1",
@@ -1817,7 +1809,7 @@ mod tests {
 
     #[test]
     fn msg_send_delivery_without_live_pane() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             let to = |id: &str, extra: serde_json::Value| {
                 let mut v = json!({"id": id, "client": "claude", "role": "worker", "parent": "a-o"});
                 v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
@@ -1838,7 +1830,7 @@ mod tests {
 
     #[test]
     fn relay_and_answer_lift_blocked_and_answer_the_ask() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             for id in ["a-ob", "a-wb"] {
                 let role = if id == "a-ob" { "orchestrator" } else { "worker" };
                 state_set(StateKind::Agents, id, &json!({"id": id, "role": role, "parent": "a-ob"}))
@@ -1859,7 +1851,7 @@ mod tests {
 
     #[test]
     fn relay_and_answer_lift_done_and_error_to_idle() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             state_set(
                 StateKind::Agents,
                 "a-od",

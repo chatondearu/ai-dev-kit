@@ -194,7 +194,7 @@ fn cap_lines(lines: &[String], max: usize) -> String {
 mod tests {
     use super::*;
     use crate::msg::append_message;
-    use crate::paths::env_lock;
+    use crate::paths::TempHome;
     use crate::state::state_set;
     use serde_json::json;
     use std::fs;
@@ -202,14 +202,6 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     const NOW: u64 = 1_800_000_000;
-
-    fn with_temp_home<F: FnOnce(&Path)>(f: F) {
-        let _g = env_lock();
-        let dir = tempfile::tempdir().unwrap();
-        std::env::set_var("CDAMUX_HOME", dir.path());
-        f(dir.path());
-        std::env::remove_var("CDAMUX_HOME");
-    }
 
     /// Write `agents/<id>.json` and date its last write `age` seconds before `NOW`.
     fn agent(home: &Path, v: Value, age: u64) {
@@ -245,7 +237,7 @@ mod tests {
     /// worker are not.
     #[test]
     fn golden_fixture_home() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             agent(home, json!({"id": "a-orch1", "host": "c-orch", "role": "orchestrator"}), 0);
             let mut fix = worker("a-w1", "fix-api", "fix-api", "working");
             fix["pr"] = json!({"number": 12, "url": "https://github.com/o/r/pull/12", "state": "OPEN"});
@@ -284,7 +276,7 @@ mod tests {
 
     #[test]
     fn empty_caller() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             assert_eq!(digest_at("a-orch1", &live(&[]), NOW).unwrap(), "inbox: 0 unread — 0 ask, 0 error, 0 done, 0 report\nworkers: none");
         });
     }
@@ -293,7 +285,7 @@ mod tests {
     /// workers go.
     #[test]
     fn size_cap_keeps_due_asks_first() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             agent(home, json!({"id": "a-orch1", "host": "c-orch", "role": "orchestrator"}), 0);
             for i in 0..40 {
                 agent(home, worker(&format!("a-w{i:02}"), &format!("worker-with-a-long-name-{i:02}"), &format!("h{i}"), "working"), 60);

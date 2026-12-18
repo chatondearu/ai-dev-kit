@@ -25,17 +25,18 @@ const STATE_FILE: &str = ".kiss-active";
 /// Grok `additionalContext` cap.
 const GROK_CAP: usize = 9000;
 const MAX_DIR_CHARS: usize = 100;
+/// SKILL.md line that ends the part the hooks inject.
+const MORE_MARKER: &str = "<!-- kiss:more -->";
 
 /// Lane routing, injected at session start on every host: rules/ never reach Cursor (no
 /// global rules file), and a passive rule line alone is skipped. Mirrors
 /// rules/01-project-workflow.md step 3. Silent inside orch.sh runs. Source of the routing
 /// rule: AGENTS / rules / product-memory link here.
-pub const ROUTING: &str = "CDA ROUTING — pick the lane before you edit any file:
-- Feature, fix or change request in chat → load skill `cda-dev` (intake: one question round, breakdown, GO) first.
-- Several Ready issues, or work that splits into parallel tasks → `cda-dev` ready-pickup via `orch.sh` (graph: `cda-graph`).
-- Truly trivial (typo, one file and about 20 lines, no product decision) → do it directly: branch → commit → PR.
-- Questions, explanations, reviews, research → answer directly.
-- When unsure, use `cda-dev` intake. Skip this block if you are a cda-dev worker, reviewer or a spawned worker with a spec.";
+pub const ROUTING: &str = "CDA ROUTING — pick the lane before editing:
+- Feature/fix request in chat → skill `cda-dev` intake first.
+- Several Ready issues or parallel work → `cda-dev` ready-pickup (`cda-graph`).
+- Trivial (typo, one file ~20 lines) → branch → commit → PR.
+- Questions, reviews, research → answer directly. Unsure → intake. Workers with a spec: skip.";
 
 pub const ORCH_ROUTING: &str = "CDA ROUTING — you are a cdamux orchestrator: never edit, commit or run verify/tests in a repo;
 every change goes to a worker (skill `cda-orchestrator`);
@@ -265,6 +266,10 @@ fn filter_by_mode(body: &str, mode: &str) -> String {
     if let Some(i) = body.strip_prefix("---").and_then(|r| r.find("---")) {
         body = body[3 + i + 3..].trim_start_matches(js::is_space);
     }
+    // Everything after the marker stays in the skill only: the hook injects the short part.
+    if let Some(i) = body.find(MORE_MARKER) {
+        body = body[..i].trim_end_matches(js::is_space);
+    }
     // split(/\r?\n/): a `\r` goes only when a `\n` follows it.
     let lines: Vec<&str> = body.split('\n').collect();
     let last = lines.len() - 1;
@@ -398,7 +403,8 @@ pub fn graph_pointer(cwd: &str) -> String {
 fn session_map(cwd: &str) -> String {
     let p = graph_pointer(cwd);
     if p.is_empty() {
-        build_map(cwd)
+        // The repo map is opt-in (KISS_MAP=1): SessionStart stays under 1 KB (#676).
+        if env("KISS_MAP") == "1" { build_map(cwd) } else { String::new() }
     } else {
         p
     }
@@ -604,6 +610,7 @@ mod tests {
     fn levels_table_keeps_the_active_row() {
         let body = "---\nname: x\n---\n\n# T\n| **lite** | a |\n| **full** | b |\r\n| **Note** | c |\n- rule";
         assert_eq!(filter_by_mode(body, "full"), "# T\n| **full** | b |\n| **Note** | c |\n- rule");
+        assert_eq!(filter_by_mode("# T\n- a\n\n<!-- kiss:more -->\n- long", "full"), "# T\n- a");
         assert_eq!(filter_by_mode("| **lite** |", "bogus"), "");
         assert_eq!(row_label("|  **ultra**  | x"), Some("ultra"));
         assert_eq!(row_label("| **a**b** | x"), Some("a**b"));

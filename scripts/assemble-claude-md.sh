@@ -11,6 +11,7 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HEADER="$REPO_DIR/claude/CLAUDE.header.md"
 RULES_DIR="$REPO_DIR/rules"
 STDOUT=0
+MAX_BYTES=3072
 OUTPUT="$REPO_DIR/claude/CLAUDE.md"
 
 log() { printf '%s\n' "$*" >&2; }
@@ -54,6 +55,12 @@ main() {
   mkdir -p "$run_dir"
   assemble > "$OUTPUT"
   log "wrote $OUTPUT"
+  # Always-injected budget (#676): every session pays these bytes before the first prompt.
+  size="$(wc -c < "$OUTPUT" | tr -d ' ')"
+  if [ "$size" -gt "$MAX_BYTES" ]; then
+    log "assemble-claude-md: $OUTPUT is $size bytes, over the $MAX_BYTES budget"
+    exit 1
+  fi
 }
 
 main "$@"

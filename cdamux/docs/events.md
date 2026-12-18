@@ -120,6 +120,59 @@ Gaps: a turn whose prompt sits more than 512 KiB back in the transcript keeps on
 the assistant text in that tail. If Claude continues a turn after `Stop` (a hook
 blocked it), the continuation yields a second `reply` holding the turn's full text.
 
+## Event log v2 (`$CDAMUX_HOME/log/`, journal `v: 2`)
+
+The source of truth of [ADR-027](../../foam/decisions/ADR-027-event-log-source-of-truth.md).
+Every writer appends through one path, `cdamux log append`; the `v: 1` feed above is
+unchanged and every item it carries is also appended here (mapped, see below).
+Status of the migration: the appender, the journaling of every `msg` kind and `msg.ack`,
+and the `orch.sh` writer (`run.start`, `run.end`, `agent.spawn`, `agent.status`) are in;
+the `proj` fold, its snapshots and the cache writers, `task.*` commands and `events --v1`
+are not (the `v: 1` file is still the feed, so there is nothing to map back yet).
+
+```bash
+cdamux log append --type run.start --run r1 --client orch.sh \
+  --idem run.start:r1 --data '{"mode":"ready-pickup"}'   # prints the seq
+cdamux log append --type msg --data @msg.json             # payload from a file
+```
+
+Fail-open: a busy lock (500 ms budget) or an I/O error prints `log append: not written: …`
+on stderr and exits 0. Exit 2 is a usage error (bad `--type`, `--data` not a JSON object).
+`--agent` defaults to `$CDAMUX_AGENT_ID`; `--client` to `cdamux`.
+
+Layout: `log/events.jsonl` (live, `O_APPEND`, one `write(2)` per line), sealed
+`log/events.<first-seq, 9 digits>.jsonl`, `log/events.lock` (held by the appender only),
+`log/idem.jsonl` (idempotency keys of the retention window, rebuilt from the segments when
+missing). A segment seals at 8 MiB or at the first append of a new UTC day. Retention is
+30 days **and** coverage: a sealed segment is kept while `proj/snapshot.json`'s cursor
+(absent = 0) is older than its last `seq`, while it holds the `task.create` of a task with
+no terminal `task.update`, and always for the newest one (it carries the `seq` counter).
+
+One JSON object per line, at most 16 KiB:
+
+| Field | Meaning |
+| ----- | ------- |
+| `v` | `2`. Additive fields never bump it. |
+| `seq` | Strictly increasing across segments, assigned under the lock. |
+| `id` | ULID (26 chars). |
+| `ts` | Unix **milliseconds**. |
+| `type` | Dotted lowercase, e.g. `msg`, `agent.status`, `run.start`. Readers ignore unknown types. |
+| `actor` | `{agent?, client?, role?, pid}`. |
+| `task?` `run?` `repo?` `cause?` `idem?` | Scope, causal link, idempotency key. |
+| `data` | Type-specific payload. |
+
+Types: `task.create|edge|update|claim|release|steer`, `agent.spawn|status|turn|exit|archive`,
+`msg`, `msg.ack`, `msg.refused`, `tool.call`, `usage`, `verify.start|end`, `review.verdict`,
+`pr`, `lock`, `queue`, `run.start|end`, `human`, `delivered`, `board.card`, `board.scope`.
+The payload of each is the audit §5.1 table; only the ones listed under "Written by" below
+are produced today.
+
+| Written by | Events |
+| ---------- | ------ |
+| `msg.rs` `append_message` (every inbox, every kind, `report` included) | `msg` (`idem: msg:<id>`), `msg.ack` on `msg read --ack` (`idem: msg.ack:<id>`) |
+| every `v: 1` feed item (`events::emit`) | `msg`; `status` → `agent.status`, or `agent.turn` when `tool_only`; `reply` → `agent.turn`; `lifecycle` → `agent.spawn`, `agent.archive`, or `agent.exit` (`kill` / `dismiss` carry `class: killed`); `human`, `delivered`, `board.card`, `board.scope` unchanged |
+| `orch.sh` `lib/log.sh` | `run.start`, `run.end`, `agent.spawn` (once per agent), `agent.status` (once per phase and run) |
+
 ## Hook log (`$CDAMUX_HOME/logs/hooks.log`)
 
 Not part of the feed: a local debug trace of every delivery / hand-over decision, so a

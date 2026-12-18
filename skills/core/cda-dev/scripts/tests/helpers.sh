@@ -192,7 +192,15 @@ case "${1:-}" in
     fi
     echo m-stub1
     ;;
-  *) echo "stub: only state|msg" >&2; exit 2;;
+  log)
+    shift
+    [ "${1:-}" = append ] || { echo "stub: only log append" >&2; exit 2; }
+    shift
+    # Record the call; the real appender is covered by cdamux-cli/tests/log_cli.rs.
+    mkdir -p "${CDAMUX_HOME:?}/log"
+    printf '%s\n' "$*" >>"$CDAMUX_HOME/log/stub-append.log"
+    ;;
+  *) echo "stub: only state|msg|log" >&2; exit 2;;
 esac
 EOF
   chmod +x "$root/bin/cdamux"

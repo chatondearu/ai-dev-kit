@@ -127,6 +127,8 @@ fn append_at(live: &Path, mut item: Map<String, Value>, segment_max: u64) -> io:
 /// Fail-open append of one item (`type`, `ts` and the type's fields); `false` when
 /// the journal could not be written.
 pub fn emit(item: Value) -> bool {
+    // Every feed item is also a `v: 2` event (ADR-027); the two writes are independent.
+    crate::log::mirror_v1(&item);
     let (Ok(live), Value::Object(map)) = (journal_path(), item) else {
         return false;
     };

@@ -503,7 +503,14 @@ PR) instead of three calls; `cda-graph` can express `deps[]`; `cda-kanban` claim
 
 Parallelism: 1 ∥ 2 ∥ 3 ∥ 4 can be four workers at once (disjoint paths: `cdamux-core/src/{events,state,msg}.rs` · `worker_sandbox.rs` + `cda-hook` · tests · `rules/`+`AGENTS.md`). 5 and 6 follow 1 (6 also needs 2 for the sandbox flags). 7 is the long slice; it can be split by row if a PR grows past ~1 500 lines. Estimated wall time with two workers in parallel: slices 1–4 in a week, 5–6 the next, 7–8 two weeks, 9–10 one week.
 
-## 10. Open decisions for the owner
+## 10. Decisions for the owner — decided 2026-12-18
+
+**Status: all eight decided; every "recommended" option below was accepted by the owner on
+2026-12-18.** Recorded in [[../decisions/ADR-027-event-log-source-of-truth|ADR-027]]
+(3, 4, 5), [[../decisions/ADR-028-effect-based-worker-boundary|ADR-028]] (1, 2),
+[[../decisions/ADR-029-task-graph|ADR-029]] (5), the ADR-030 adapters epic (6, #678),
+`cdamux run` (7, #679) and the rules diet #676 (8). Tracking:
+[[../prd/PRD-cdamux-single-source-of-truth|PRD]]; issues #673–#682.
 
 1. **Sandbox stacking**: when a client has a native sandbox (Claude settings, Codex, Factory, Gemini), run it *inside* the cdamux sandbox (recommended: one write set and one network policy for all) or trust the native one alone and skip the cdamux layer for that client?
 2. **Residual risk with the text guard gone**: `gh` and the user's token inside or outside the sandbox? Recommendation: outside; the broker's `worker push|fetch|pr-create` is the only network git and the GitHub ruleset is the backstop (as ADR-019 already states).

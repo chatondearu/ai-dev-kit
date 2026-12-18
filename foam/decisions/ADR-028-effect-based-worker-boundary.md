@@ -1,0 +1,41 @@
+# ADR-028 — Effect-based, client-agnostic worker boundary
+
+- **Status**: proposed
+- **Date**: 2026-12-18
+- **Tags**: #security #cdamux #autonomy
+- **Supersedes**: [[ADR-019-worker-permission-boundary|ADR-019]] (text guard, `--unguarded`)
+- **Amends**: [[ADR-010-worker-cli-inheritance-and-tiers|ADR-010]] (no CLI refused for lack of a guard), [[ADR-017-worktree-build-cache-cleanup|ADR-017]] (the sandbox write set includes build caches)
+
+## Context
+
+The text guard judges command spelling. Audit §2.1: 1 186 denials in 269 worker sessions, 23 % of them pure reads, and 79 % of worker asks exist because a command was refused. ADR-019 itself says the guard "is not a sandbox". Only Claude runs guarded; Codex and Grok have a sandbox; Cursor, opencode and Antigravity need `--unguarded`. The real protections (branch ruleset, push helpers) are already client-independent.
+
+## Decision
+
+Owner decisions of 2026-12-18:
+
+1. **One cdamux sandbox for every client** (Seatbelt on macOS, bubblewrap on Linux, plus proxy and broker, from `worker_sandbox.rs`). Write set = the worktree + build caches; network = allowlist through the proxy.
+2. **Client sandboxes run inside it.** When a client has a native sandbox (Claude `sandbox.enabled`, Codex `--sandbox`, Factory, Gemini), it is enabled and stacked inside the cdamux sandbox: one write set and one network policy for all.
+3. **`gh` and the user's token stay outside the sandbox.** `cdamux worker push|fetch|pr-create` is the only network git. GitHub rulesets on `main` (PR required, no force) and `worker/*` (creator-only push) are the backstop.
+4. **The text guard is off by default.** `--guard=text` remains for one release; `codex_guard.rs`, the `agy_hook.rs` guard logic and `--unguarded` are deleted. About 15 deny patterns remain for clients that take deny rules.
+5. **Deny decisions are `tool.call` events** with `decision` and `rule` (ids only, no bodies), journaled through [[ADR-027-event-log-source-of-truth|ADR-027]].
+6. Risk tiers T0 / T1 / T2 select the sandbox plan (audit §5.2); the reviewer rule (independent review above 50 changed lines or on risk paths) is implemented by `cdamux run`, not here.
+
+## Alternatives considered
+
+| Alternative | Why rejected |
+| ----------- | ------------ |
+| Trust each client's native sandbox alone | Different write sets and network policy per client; Cursor, opencode, Antigravity have none |
+| `gh` and token inside the sandbox | Widens the blast radius; the broker already covers push, fetch and PR creation |
+| Keep improving the text guard | Every false positive became a new closed grammar (root cause 1) |
+
+## Consequences
+
+- **Positive**: reads and worktree-local commands pass; every client has the same boundary; about 1 500 lines of guard code and 704 fixtures go away.
+- **Negative**: a sandbox misconfiguration blocks all clients at once; Linux bubblewrap needs unprivileged user namespaces.
+- **Constraint**: `ORCH_*` and worker prompts must not tell workers to write outside the worktree.
+
+## References
+
+- Issue [#674](https://github.com/chatondearu/ai-dev-kit/issues/674), plan [[../plans/PLAN-674-effect-based-boundary|PLAN-674]]; related #667, #615
+- `cdamux/crates/cdamux-core/src/worker_sandbox.rs`, `cdamux/crates/cda-hook/src/push_guard.rs`

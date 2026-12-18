@@ -32,6 +32,9 @@ Status values: `proposed` | `accepted` | `deprecated` | `superseded`.
 | [[ADR-024-failure-class-and-tiers|ADR-024]] | Failure class decides the next tier; the parent chooses | accepted | #architecture #tooling #autonomy #cost |
 | [[ADR-025-foam-holds-prd-and-plans|ADR-025]] | foam is the project memory: PRDs and plans under `foam/` | accepted | #architecture #tooling #foam |
 | [[ADR-026-heavy-verify-lock|ADR-026]] | Host-wide lock for heavy verify steps | accepted | #architecture #tooling |
+| [[ADR-027-event-log-source-of-truth|ADR-027]] | The event log is the source of truth (supersedes ADR-011 §2, §4) | proposed | #architecture #cdamux #resilience |
+| [[ADR-028-effect-based-worker-boundary|ADR-028]] | Effect-based, client-agnostic worker boundary (supersedes ADR-019) | proposed | #security #cdamux #autonomy |
+| [[ADR-029-task-graph|ADR-029]] | The task graph lives in the event log (supersedes ADR-005 §2, §4) | proposed | #architecture #cdamux #autonomy |
 
 ## Template
 

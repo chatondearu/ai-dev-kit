@@ -35,14 +35,27 @@ Apply the cdamux sandbox (Seatbelt / bubblewrap + proxy + broker) to every clien
 
 Generalise the Grok sandbox profile builder into a `BoundaryPlan` rendered per OS; `spawn.rs` wraps the client command in it. Replace the guard hook wiring by the deny-pattern set; keep `cdamux worker push|fetch|pr-create` as is for all clients.
 
+## Slices
+
+#674 is the epic (split 2026-12-18: the first worker found it epic-sized, a Linux renderer untestable on macOS, native flags unverified). Each slice is one PR.
+
+| Slice | Issue | Blocked by | Tasks |
+| ----- | ----- | ---------- | ----- |
+| 1 | #685 | none | `BoundaryPlan` + Seatbelt renderer; wire spawn for claude, codex, grok, cursor, opencode, antigravity behind `--guard=sandbox`; text guard stays default |
+| 2 | #686 | 1 | bwrap renderer; spawn detection of user namespaces (needs a Linux host) |
+| 3 | #687 | 1 | Native flags stacked inside, per client after live checks; deny patterns; report / commit-message paths in the write set |
+| 4 | #688 | 1–3 | Default flip; delete guard code, `--unguarded`, obsolete fixtures; add sandbox tests; close #667, #615 |
+| 5 | #689 | 4 | `cdamux/docs/client-parity.md:123-125`, ADR-028 accepted, ADR-019 superseded |
+
+Slice 4 open point: scope of the one-release `--guard=text` once the `push_guard.rs` grammar is deleted.
+
 ## Tasks
 
-- [ ] `BoundaryPlan` and Seatbelt / bwrap rendering for any client command.
-- [ ] Wire spawn for claude, codex, grok, cursor, opencode, antigravity.
-- [ ] Native sandbox flags stacked inside.
-- [ ] Deny patterns; `--guard=text` flag; default off.
-- [ ] Delete guard code, `--unguarded`, obsolete fixtures; add sandbox tests.
-- [ ] Update `cdamux/docs/client-parity.md:123-125` and ADR references.
+- [ ] Slice 1 (#685)
+- [ ] Slice 2 (#686)
+- [ ] Slice 3 (#687)
+- [ ] Slice 4 (#688)
+- [ ] Slice 5 (#689)
 
 ## Risks & mitigations
 

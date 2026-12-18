@@ -147,7 +147,7 @@ would also allow `/path/to/projects-other`.
 | `ORCH_GRAPH_PLAN_PARALLEL` | `auto` | Graph-plan tasks: `auto` / `parallel` / `sequential` |
 | `ORCH_GRAPH_PLAN_MAX_PARALLEL` | `$ORCH_MAX_PARALLEL` | Parallel cap for `--graph-plan` tasks |
 | `CDA_GRAPHIFY` | unset | `1` when `cda.aitools.graphify.enable` → kit skills and the kiss SessionStart hook prefer `graphify-out/` before grep/file reads ([ADR-008](../foam/decisions/ADR-008-graphify-code-graph.md); never set by `install.sh`) |
-| `KISS_MAP` | on | `0` → skip SessionStart orientation (repo map / graphify pointer) |
+| `KISS_MAP` | graphify pointer only | `1` → also inject the repo map at SessionStart (off by default: SessionStart stays under 1 KB); `0` → skip all SessionStart orientation |
 | `CDA_ROUTING` | on | `0` → skip the SessionStart lane-routing block (feature/fix → `cda-dev`); also silent when `ORCH_RUN_ID` is set, or when the project dir is under a path prefix listed in `$CLAUDE_CONFIG_DIR/cda-routing-off` (one per line, `#` comments; for directories another workflow routes) |
 | `CDA_ROLE` | unset | `orchestrator` → SessionStart injects the orchestrator routing block (`ORCH_ROUTING` in `cdamux/crates/cda-hook/src/kiss.rs`) instead of the default lane text; set by cdamux on orchestrator panes ([PRD-356](../foam/prd/PRD-356-orchestrator-actually-orchestrates.md)) |
 | `CDA_FOAM_HOME` | unset | Shared foam home (`cda.aitools.foamHome`); `cda-floorplan` writes `$CDA_FOAM_HOME/projects/<repo>/floorplan/` when the project has no `foam/` |

@@ -25,7 +25,8 @@ k() { "$H" kiss "$1" "$SKILL"; }   # k <hook>, payload on stdin
 out="$(echo '{"prompt":"/kiss lite"}' | k mode-tracker)"
 case "$out" in "KISS MODE ACTIVE — level: lite"*) ;; *) fail "mode-tracker /kiss lite header: $out";; esac
 echo "$out" | grep -q '\*\*lite\*\*' && ! echo "$out" | grep -q '\*\*ultra\*\*' || fail "lite keeps only its row"
-echo "$out" | grep -q "## The smallest complete change" || fail "rules not read from SKILL.md"
+echo "$out" | grep -q "Smallest complete change" || fail "rules not read from SKILL.md"
+echo "$out" | grep -q "lazy senior developer" && fail "text after the kiss:more marker injected"
 [ "$(cat "$tmp/.kiss-active")" = lite ] || fail "/kiss lite did not persist"
 
 # sticky off round trip: off -> fresh SessionStart is silent -> /kiss re-enables
@@ -92,10 +93,15 @@ git -C "$grepo" init -q; git -C "$grepo" add .
 act() { (cd "$grepo" && echo '{"source":"startup"}' | "$@" "$H" kiss activate "$SKILL"); }
 out="$(act env CDA_GRAPHIFY=1)"
 echo "$out" | grep -q "GRAPH_REPORT.md" && ! echo "$out" | grep -q "Repo map" || fail "on+graph: pointer, no repo map"
-out="$(act env -u CDA_GRAPHIFY)"
-echo "$out" | grep -q "Repo map" && ! echo "$out" | grep -q "GRAPH_REPORT.md" || fail "off: repo map, no pointer"
+out="$(act env -u CDA_GRAPHIFY KISS_MAP=1)"
+echo "$out" | grep -q "Repo map" && ! echo "$out" | grep -q "GRAPH_REPORT.md" || fail "off + KISS_MAP=1: repo map, no pointer"
+# #676: SessionStart stays under 1 KB by default (no repo map).
+out="$(act env -u CDA_GRAPHIFY -u KISS_MAP)"
+echo "$out" | grep -q "Repo map" && fail "repo map injected without KISS_MAP=1"
+bytes="$(printf '%s' "$out" | wc -c | tr -d ' ')"
+[ "$bytes" -le 1024 ] || fail "SessionStart output is $bytes bytes, over 1024"
 rm "$grepo/graphify-out/graph.json"
-out="$(act env CDA_GRAPHIFY=1)"
+out="$(act env CDA_GRAPHIFY=1 KISS_MAP=1)"
 echo "$out" | grep -q "Repo map" && ! echo "$out" | grep -q "GRAPH_REPORT.md" || fail "on+no-graph: repo map, no pointer"
 echo "kiss hooks: graphify SessionStart cases passed"
 

@@ -36,6 +36,12 @@ node skills/tools/cda-floorplan/scripts/tests/selfcheck.mjs
 node cdamux/web/static/session_tree_selfcheck.mjs
 bash skills/core/cda-doc-hygiene/scripts/doc-hygiene.sh --check
 bash skills/quality/cda-kiss/hooks/test.sh
+# Always-injected budget (#676): assemble enforces CLAUDE.md <= 3072 bytes; AGENTS.md <= 2048.
+tmp_claude="$(mktemp)"
+bash scripts/assemble-claude-md.sh "$tmp_claude" 2>/dev/null
+cmp -s "$tmp_claude" claude/CLAUDE.md || { rm -f "$tmp_claude"; echo "claude/CLAUDE.md is stale: run scripts/assemble-claude-md.sh" >&2; exit 1; }
+rm -f "$tmp_claude"
+[ "$(wc -c < AGENTS.md)" -le 2048 ] || { echo "AGENTS.md is over 2048 bytes" >&2; exit 1; }
 bash skills/design/cda-design-loop/scripts/tests/test_seed_design.sh
 bash -n skills/core/cda-kanban/scripts/gh-board.sh
 bash -n skills/core/cda-kanban/scripts/foam-board.sh

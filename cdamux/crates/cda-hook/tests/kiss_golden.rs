@@ -73,6 +73,8 @@ fn kiss_hooks_match_the_node_hooks() {
             let mut cmd = Command::new(BIN);
             cmd.args(["kiss", hook, &last]).current_dir(&repo).env_clear();
             cmd.env("HOME", at("home")).env("CLAUDE_CONFIG_DIR", at("claude")).env("XDG_CONFIG_HOME", at("xdg")).env("PATH", at("bin"));
+            // The recorded node hooks mapped by default; the map is opt-in now (#676).
+            cmd.env("KISS_MAP", "1");
             for (k, v) in step["env"].as_object().into_iter().flatten() {
                 match v.as_str() {
                     Some(v) => cmd.env(k, v.replace("{root}", &root)),

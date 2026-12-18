@@ -16,6 +16,17 @@ trap 'rm -rf "$TMP"' EXIT
 unset ORCH_SILENT_GRAPH_SECS
 assert_eq "$(orch_silent_graph_secs)" "900" "default silence bound is 900"
 
+# Regression: BSD date prints a literal N for %N and the clock fell back to whole
+# seconds. A whole-second clock always ends in 000.
+sub_second=no
+for _ in 1 2 3 4 5; do
+  ms="$(orch_epoch_ms)"
+  case "$ms" in *[!0-9]*|'') ms=0 ;; esac
+  [ $((ms % 1000)) -ne 0 ] && sub_second=yes
+  sleep 0.013
+done
+assert_eq "$sub_second" "yes" "orch_epoch_ms has sub-second precision"
+
 FAKE="$TMP/fake"
 mkdir -p "$FAKE"
 PROMPT="$TMP/prompt.md"

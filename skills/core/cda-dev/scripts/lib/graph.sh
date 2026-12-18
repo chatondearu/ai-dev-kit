@@ -248,12 +248,25 @@ orch_silent_graph_secs() {
   esac
 }
 
-# Milliseconds since epoch. GNU date; whole seconds when %N is unavailable.
+# Milliseconds since epoch. BSD/macOS date prints a literal "N" for %N, which
+# used to drop the clock to whole seconds: a 0.8s bound then tripped anywhere in
+# 0-1s. Order: bash 5 EPOCHREALTIME, GNU date, perl, whole seconds.
 orch_epoch_ms() {
   local n
+  if [ -n "${EPOCHREALTIME:-}" ]; then
+    n="${EPOCHREALTIME/[.,]/}"
+    printf '%s\n' "${n%???}"
+    return
+  fi
   n="$(date +%s%3N 2>/dev/null || true)"
   case "$n" in
-    ''|*[!0-9]*) printf '%s000\n' "$(date +%s)" ;;
+    ''|*[!0-9]*)
+      n="$(perl -MTime::HiRes=time -e 'printf "%d\n", time()*1000' 2>/dev/null || true)"
+      case "$n" in
+        ''|*[!0-9]*) printf '%s000\n' "$(date +%s)" ;;
+        *) printf '%s\n' "$n" ;;
+      esac
+      ;;
     *) printf '%s\n' "$n" ;;
   esac
 }

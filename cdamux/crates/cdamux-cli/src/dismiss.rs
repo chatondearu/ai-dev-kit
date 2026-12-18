@@ -91,18 +91,9 @@ pub(crate) fn dismiss_child_with(
 mod tests {
     use super::*;
     use cdamux_core::{
-        env_lock, state_get, state_set, PreviewSource, SessionState, StateKind,
+        state_get, state_set, PreviewSource, SessionState, StateKind, TempHome,
     };
     use serde_json::json;
-    use std::path::Path;
-
-    fn with_temp_home<F: FnOnce(&Path)>(f: F) {
-        let _g = env_lock();
-        let dir = tempfile::tempdir().unwrap();
-        std::env::set_var("CDAMUX_HOME", dir.path());
-        f(dir.path());
-        std::env::remove_var("CDAMUX_HOME");
-    }
 
     fn worker_row(agent_id: &str) -> ChildRow {
         ChildRow {
@@ -120,7 +111,7 @@ mod tests {
 
     #[test]
     fn dismiss_finished_worker_archives() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             state_set(
                 StateKind::Agents,
                 "a-done",
@@ -138,7 +129,7 @@ mod tests {
 
     #[test]
     fn dismiss_run_asks_confirm_then_applies() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             state_set(
                 StateKind::Runs,
                 "r1",

@@ -575,11 +575,10 @@ pub fn apply_dismiss(plan: &DismissPlan) -> io::Result<DismissPlan> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::paths::env_lock;
+    use crate::paths::TempHome;
     use crate::spawn::PaneLayout;
     use crate::state::{state_get, state_set, StateKind};
     use serde_json::json;
-    use std::path::Path;
 
     fn live_run(id: &str, session: &str, repo: &str) -> Value {
         json!({
@@ -590,14 +589,6 @@ mod tests {
             "nodes": [{"id": "n1", "status": "running", "message": ""}],
             "edges": []
         })
-    }
-
-    fn with_temp_home<F: FnOnce(&Path)>(f: F) {
-        let _g = env_lock();
-        let dir = tempfile::tempdir().unwrap();
-        std::env::set_var("CDAMUX_HOME", dir.path());
-        f(dir.path());
-        std::env::remove_var("CDAMUX_HOME");
     }
 
     fn lifecycle_events() -> Vec<(String, String)> {
@@ -611,7 +602,7 @@ mod tests {
 
     #[test]
     fn finalize_emits_status_and_dismiss_emits_lifecycle_items() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             state_set(StateKind::Agents, "a-w", &json!({"id":"a-w","host":"c-w","status":"working","role":"worker","parent":"a-o"})).unwrap();
             finalize_session_host("c-w").unwrap();
             // #398: one `status` item error ← working, with role/parent.
@@ -641,7 +632,7 @@ mod tests {
 
     #[test]
     fn kill_agent_without_host_finalizes_forgets_and_emits_kill() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             state_set(StateKind::Agents, "a-k", &json!({"id":"a-k","host":"","status":"blocked"})).unwrap();
             session_registry::record(&SessionRecord {
                 name: "c-k".into(),
@@ -671,7 +662,7 @@ mod tests {
 
     #[test]
     fn kill_abstains_from_the_session_when_tmux_cannot_answer() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             state_set(StateKind::Agents, "a-t", &json!({"id":"a-t","host":"c-t","status":"idle"})).unwrap();
             // No tmux binary: the owner is unknown, so the session is spared.
             let path = std::env::var_os("PATH");
@@ -696,7 +687,7 @@ mod tests {
 
     #[test]
     fn agent_subtree_lists_descendants_deepest_first() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             for (id, parent) in [("a-g", None), ("a-p", Some("a-g")), ("a-w1", Some("a-p")), ("a-w2", Some("a-g")), ("a-x", None)] {
                 state_set(StateKind::Agents, id, &json!({"id": id, "parent": parent})).unwrap();
             }
@@ -711,7 +702,7 @@ mod tests {
 
     #[test]
     fn finalize_session_host_marks_agents_and_runs() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             let repo = home.join("repo");
             std::fs::create_dir_all(&repo).unwrap();
             state_set(
@@ -777,7 +768,7 @@ mod tests {
 
     #[test]
     fn sweep_orphans_skips_resumable_dormant_and_honours_dry_run() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             let repo = home.join("repo");
             std::fs::create_dir_all(&repo).unwrap();
             state_set(
@@ -847,7 +838,7 @@ mod tests {
 
     #[test]
     fn dismiss_orphan_agent_finalizes_then_archives() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             state_set(
                 StateKind::Agents,
                 "a-stuck",
@@ -867,7 +858,7 @@ mod tests {
 
     #[test]
     fn dismiss_keeps_dormant_and_rejects_live() {
-        with_temp_home(|_| {
+        TempHome::with(|_| {
             state_set(
                 StateKind::Agents,
                 "a-keep",
@@ -907,7 +898,7 @@ mod tests {
 
     #[test]
     fn dismiss_run_cascades_workers_and_needs_confirm() {
-        with_temp_home(|home| {
+        TempHome::with(|home| {
             let repo = home.join("repo");
             std::fs::create_dir_all(&repo).unwrap();
             state_set(

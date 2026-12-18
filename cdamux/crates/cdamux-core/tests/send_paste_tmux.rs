@@ -63,7 +63,7 @@ fn carriage_return_does_not_submit_and_no_buffer_is_left() {
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let _env = env_lock();
-    let _restore = EnvRestore(["PATH", "TMUX_TMPDIR", "TMUX", "SHELL", "HOME", "XDG_CONFIG_HOME"].iter().map(|k| (*k, std::env::var_os(k))).collect());
+    let _restore = EnvRestore(["PATH", "TMUX_TMPDIR", "TMUX", "SHELL", "HOME", "XDG_CONFIG_HOME", "CDAMUX_HOME"].iter().map(|k| (*k, std::env::var_os(k))).collect());
     std::env::set_var("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
     std::env::set_var("TMUX_TMPDIR", &root);
     tmux_lab::hermetic(&root);

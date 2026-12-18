@@ -66,6 +66,7 @@ orch_graph_init() {
     '{run_id:$run_id,repo:$repo,pid:$pid,nodes:[],edges:[],updated_at:$updated,status:"running"}
      + (if $session == "" then {} else {session:$session} end)')"
   orch_cdamux_publish_run_json "$json"
+  if declare -F orch_log_run_start >/dev/null 2>&1; then orch_log_run_start; fi
 }
 
 # Serialize jq read-modify-write via cdamux state get/set + repo lock artefact.
@@ -146,6 +147,7 @@ orch_graph_finish() {
       --arg updated "$(orch_graph_now)" \
       '.status = $status | .ended_at = $ended | .updated_at = $updated'
   fi
+  if declare -F orch_log_run_end >/dev/null 2>&1; then orch_log_run_end "$status" "$reason"; fi
   orch_cdamux_parent_msg_run_end "$status" "$kind" "$reason"
 }
 

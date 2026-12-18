@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): event log v2 + single append path; orch.sh writes to it"
-status: ready
+status: in-progress
 priority: P1
 updated: 2026-12-18
 github_issue: 673

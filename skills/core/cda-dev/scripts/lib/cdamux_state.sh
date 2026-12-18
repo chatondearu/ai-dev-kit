@@ -3,6 +3,11 @@
 # Publish orch run/nodes/worker Agents via `cdamux state` (ADR-011 §5).
 # Fail-open: missing/old cdamux → silent no-op (ADR-001). Hard-cut: no .orch graph/status (#252).
 
+# Event log v2 writer (ADR-027): orch_log_* → `cdamux log append`.
+_ORCH_LOG_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/log.sh"
+# shellcheck source=log.sh
+if [ -f "$_ORCH_LOG_LIB" ]; then source "$_ORCH_LOG_LIB"; fi
+
 orch_cdamux_available() {
   command -v cdamux >/dev/null 2>&1
 }
@@ -191,6 +196,9 @@ orch_cdamux_publish_worker() {
       <<<"$prev" 2>/dev/null)" && json="$prev"
   fi
   orch_cdamux_state_set agents "$aid" "$json"
+  if declare -F orch_log_worker >/dev/null 2>&1; then
+    orch_log_worker "$aid" "$client" "$parent" "$host" "$cwd" "$status" "$wid" "$phase"
+  fi
   orch_cdamux_parent_msg_worker "$wid" "$phase" "$msg"
 }
 

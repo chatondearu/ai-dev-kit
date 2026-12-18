@@ -440,6 +440,9 @@ pub fn append_message(msg: &Message) -> Result<u64, MsgError> {
     let mut f = crate::paths::private_file_options().append(true).open(&path)?;
     // One write(2) so concurrent O_APPEND senders cannot interleave line and newline.
     f.write_all(format!("{line}\n").as_bytes())?;
+    // Every kind and every inbox is journaled (ADR-027); the inbox file is the cache the
+    // waker reads. Fail-open, idempotent by message id.
+    crate::log::journal_msg(&serde_json::to_value(msg).unwrap_or_default());
     // O_APPEND leaves the fd offset at the end of this write, even with concurrent writers.
     Ok(f.stream_position()?)
 }
@@ -505,6 +508,9 @@ pub fn read_messages_max(
     }
     if ack {
         write_cursor(&cur_path, offset + consumed as u64)?;
+        for m in &out {
+            crate::log::journal_msg_ack(&m.id, agent_id);
+        }
     }
     Ok(out)
 }

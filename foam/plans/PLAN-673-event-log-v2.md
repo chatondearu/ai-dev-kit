@@ -36,14 +36,14 @@ Journal `v: 2` under `$CDAMUX_HOME/log/`, one `cdamux log append` path, `proj/sn
 
 ## Tasks
 
-- [ ] Appender + `cdamux log append` CLI with idempotency; concurrency test.
-- [ ] Event envelope and types (audit §5.1 table) as Rust enums; unknown types ignored.
-- [ ] Segment sealing (8 MiB or UTC day) and retention (30 d + coverage).
-- [ ] `proj` fold + snapshot (500 events and per writer) + cache writers for `agents/`, `inbox/`, `runs/`.
-- [ ] Migrate Rust writers; journal `report` and worker inbox lines.
-- [ ] `events --v1` view and fixtures.
-- [ ] `lib/log.sh` in orch.sh for `cdamux state` / `msg` call sites.
-- [ ] Update `cdamux/docs/events.md`.
+- [x] Appender + `cdamux log append` CLI with idempotency; concurrency test (`log.rs`, `tests/log_cli.rs`).
+- [x] Event envelope and types (audit §5.1 table) as Rust enums; unknown types ignored.
+- [x] Segment sealing (8 MiB or UTC day) and retention (30 d + coverage).
+- [ ] `proj` fold + snapshot (500 events and per writer) + cache writers for `agents/`, `inbox/`, `runs/`. **Not in this PR** (follow-up slice): retention already honours `proj/snapshot.json`'s cursor, absent = keep everything.
+- [x] Migrate Rust writers; journal `report` and worker inbox lines. `events::emit` mirrors every `v: 1` item into the log (`log::from_v1`); `append_message` journals every kind and inbox, `msg read --ack` journals `msg.ack`.
+- [ ] `events --v1` view and fixtures. **Not in this PR**: the `v: 1` file stays the feed until `proj` can feed it.
+- [x] `lib/log.sh` in orch.sh for `cdamux state` / `msg` call sites (`run.start`, `run.end`, `agent.spawn`, `agent.status`; `msg` is journaled by the Rust path).
+- [x] Update `cdamux/docs/events.md`.
 
 ## Risks & mitigations
 

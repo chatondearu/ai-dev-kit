@@ -49,6 +49,16 @@ assert_eq "$(jq -r .parent "$HOME_DIR/agents/${aid}.json")" "null" "worker paren
 assert_eq "$(jq -r .status "$HOME_DIR/agents/${aid}.json")" "working" "phase agent → working"
 assert_eq "$(jq -r .phase "$HOME_DIR/agents/${aid}.json")" "agent" "phase field on agent"
 
+# --- event log v2 (ADR-027): the same facts also go through `cdamux log append` ---
+log_calls="$(cat "$HOME_DIR/log/stub-append.log")"
+assert_contains "$log_calls" "--type run.start" "run.start journaled"
+assert_contains "$log_calls" "--idem run.start:run-pub-1 " "run.start idempotent per run"
+assert_contains "$log_calls" "--type agent.spawn" "agent.spawn journaled"
+assert_contains "$log_calls" "--idem agent.spawn:${aid} " "agent.spawn idempotent per agent"
+assert_contains "$log_calls" "--type agent.status" "agent.status journaled"
+assert_contains "$log_calls" "--client orch.sh" "writer is orch.sh"
+assert_contains "$log_calls" "--run run-pub-1" "events carry the run id"
+
 # --- (2) sub-run: CDAMUX_AGENT_ID becomes run.parent ---
 export CDAMUX_AGENT_ID="a-parent1"
 orch_graph_init "run-sub-1"
@@ -101,6 +111,7 @@ bash "$GN" node --repo "$REPO" --run-id gn-1 --id n1 --kind worker --phase p --s
 assert_eq "$(jq -r '.nodes[0].id' "$HOME_DIR/runs/gn-1.json")" "n1" "graph-node node publishes"
 bash "$GN" finish --repo "$REPO" --run-id gn-1 --outcome ok
 assert_eq "$(jq -r .status "$HOME_DIR/runs/gn-1.json")" "ok" "graph-node finish publishes status"
+assert_contains "$(cat "$HOME_DIR/log/stub-append.log")" "--idem run.end:gn-1" "graph-node finish journals run.end"
 
 # --- (4) parallel upsert: published run must keep all nodes (flock on RMW) ---
 if command -v flock >/dev/null 2>&1; then

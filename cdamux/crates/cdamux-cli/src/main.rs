@@ -287,6 +287,11 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
+    /// Event log v2 (ADR-027): the one append path for hooks and shell writers.
+    Log {
+        #[command(subcommand)]
+        command: LogCommands,
+    },
     /// One ≤ 1 KB read for an orchestrator (ADR-023 rule 4): due asks, unread counts by
     /// kind, one line per recorded worker (status, live|dormant, age, last message, PR).
     /// Reads `agents/` and `inbox/` only; acks and writes nothing.
@@ -723,6 +728,38 @@ enum EventsCommands {
 }
 
 #[derive(Subcommand)]
+enum LogCommands {
+    /// Append one event (`v: 2`). Fail-open: a busy lock (500 ms) or an I/O error prints a
+    /// note on stderr and exits 0. Exit 2: bad `--type` or `--data`. Prints the `seq`.
+    Append {
+        /// Dotted lowercase type, e.g. `run.start`, `msg`, `task.update`.
+        #[arg(long = "type")]
+        kind: String,
+        /// Payload: a JSON object, or `@file` to read it from a file (default `{}`).
+        #[arg(long)]
+        data: Option<String>,
+        /// Idempotency key: a retry with the same key returns the first `seq`.
+        #[arg(long)]
+        idem: Option<String>,
+        #[arg(long)]
+        task: Option<String>,
+        #[arg(long)]
+        run: Option<String>,
+        #[arg(long)]
+        repo: Option<String>,
+        /// Id of the event this one answers.
+        #[arg(long)]
+        cause: Option<String>,
+        /// Writer name (`orch.sh`, `hook`, `human`); default `cdamux`.
+        #[arg(long)]
+        client: Option<String>,
+        /// Actor agent id (default: `$CDAMUX_AGENT_ID`).
+        #[arg(long)]
+        agent: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
 enum AccountCommands {
     /// Prepare a Claude account dir and register its label under `[agents.claude.accounts]`.
     #[command(after_help = "Links skills/, CLAUDE.md, settings.json and agents/ from the primary config dir \
@@ -1066,6 +1103,9 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Some(Commands::Log {
+            command: LogCommands::Append { kind, data, idem, task, run, repo, cause, client, agent },
+        }) => cmd_log_append(kind, data, idem, [task, run, repo, cause], client, agent),
         Some(Commands::Events {
             command: Some(EventsCommands::Reply { agent }),
             ..
@@ -1997,6 +2037,50 @@ fn cmd_events_reply(agent: &str) -> ExitCode {
     // Fail-open: a turn-end hook must never fail on the feed.
     if let Err(e) = cdamux_core::record_reply(agent, &payload) {
         eprintln!("events reply: {e}");
+    }
+    ExitCode::SUCCESS
+}
+
+fn cmd_log_append(
+    kind: String,
+    data: Option<String>,
+    idem: Option<String>,
+    [task, run, repo, cause]: [Option<String>; 4],
+    client: Option<String>,
+    agent: Option<String>,
+) -> ExitCode {
+    use cdamux_core::log::{self, NewEvent};
+    if !log::valid_type(&kind) {
+        eprintln!("log append: invalid --type '{kind}' (lowercase dotted words)");
+        return ExitCode::from(2);
+    }
+    let raw = match data.as_deref() {
+        None => "{}".to_string(),
+        Some(d) => match d.strip_prefix('@').map(std::fs::read_to_string) {
+            None => d.to_string(),
+            Some(Ok(text)) => text,
+            Some(Err(e)) => {
+                eprintln!("log append: --data file: {e}");
+                return ExitCode::from(2);
+            }
+        },
+    };
+    let data = match serde_json::from_str::<serde_json::Value>(&raw) {
+        Ok(v) if v.is_object() => v,
+        _ => {
+            eprintln!("log append: --data must be a JSON object");
+            return ExitCode::from(2);
+        }
+    };
+    let mut ev = NewEvent::new(&kind, data).client(client.as_deref().unwrap_or("cdamux"));
+    if let Some(a) = agent.or_else(|| std::env::var("CDAMUX_AGENT_ID").ok().filter(|v| !v.is_empty())) {
+        ev = ev.actor_agent(&a);
+    }
+    (ev.idem, ev.task, ev.run, ev.repo, ev.cause) = (idem, task, run, repo, cause);
+    // Fail-open: a hook or script must never fail on the journal.
+    match log::append(ev) {
+        Ok(a) => println!("{}", a.seq),
+        Err(e) => eprintln!("log append: not written: {e}"),
     }
     ExitCode::SUCCESS
 }

@@ -251,8 +251,14 @@ orch_silent_graph_secs() {
 # Milliseconds since epoch. BSD/macOS date prints a literal "N" for %N, which
 # used to drop the clock to whole seconds: a 0.8s bound then tripped anywhere in
 # 0-1s. Order: bash 5 EPOCHREALTIME, GNU date, perl, whole seconds.
+# Test hook: ORCH_EPOCH_MS_CMD (an executable) replaces the clock, so a test can
+# drive time itself instead of racing the host.
 orch_epoch_ms() {
   local n
+  if [ -n "${ORCH_EPOCH_MS_CMD:-}" ]; then
+    "$ORCH_EPOCH_MS_CMD"
+    return
+  fi
   if [ -n "${EPOCHREALTIME:-}" ]; then
     n="${EPOCHREALTIME/[.,]/}"
     printf '%s\n' "${n%???}"
@@ -448,6 +454,11 @@ orch_graph_watch_agent() {
     fi
     elapsed=$((now - start))
     if [ "$elapsed" -ge "$bound_ms" ]; then
+      # The poll itself can outlast a short bound on a loaded host: an agent that
+      # exited meanwhile is finished, never silent. Its exit code is read below.
+      if [ -s "$rcfile" ] || ! orch_child_running "$pid"; then
+        break
+      fi
       orch_graph_silence_report "$wid" "$phase" "$iter" "$bound" "$max"
       orch_graph_stop_agent "$pid" "$wid"
       rm -f "$rcfile"

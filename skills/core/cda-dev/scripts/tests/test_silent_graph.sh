@@ -29,6 +29,32 @@ assert_eq "$sub_second" "yes" "orch_epoch_ms has sub-second precision"
 
 FAKE="$TMP/fake"
 mkdir -p "$FAKE"
+# Virtual clock for every watchdog test: time moves only when an agent advances
+# it, so host load can neither fake silence nor hide it. Agents that must keep
+# the watchdog quiet advance only after it has sampled their growth (`seen` waits
+# for two clock reads); silent agents advance past the bound at once.
+export ORCH_TEST_CLOCK="$TMP/clock"
+printf '0\n' >"$ORCH_TEST_CLOCK"
+: >"$ORCH_TEST_CLOCK.reads"
+cat >"$FAKE/vclock" <<'EOF'
+#!/usr/bin/env bash
+c="$ORCH_TEST_CLOCK"
+reads() { wc -c <"$c.reads" | tr -d ' '; }
+case "${1:-now}" in
+  now) cat "$c"; printf x >>"$c.reads" ;;
+  advance) n="$(cat "$c")"; printf '%s\n' $((n + $2)) >"$c.tmp"; mv "$c.tmp" "$c" ;;
+  seen)
+    r0="$(reads)"
+    i=0
+    while [ "$(reads)" -lt $((r0 + 2)) ] && [ "$i" -lt 1000 ]; do
+      sleep 0.02
+      i=$((i + 1))
+    done
+    ;;
+esac
+EOF
+chmod +x "$FAKE/vclock"
+export ORCH_EPOCH_MS_CMD="$FAKE/vclock"
 PROMPT="$TMP/prompt.md"
 printf 'fix\n' >"$PROMPT"
 orch_test_stub_cdamux "$TMP"
@@ -95,10 +121,57 @@ if [[ "$(cat "$inbox")" == *"silent graph"* ]]; then saw_silent=yes; else saw_si
 assert_eq "$saw_silent" "no" "agent exit 6 sends no silence report"
 : >"$inbox"
 
+# Regression: a slow poll (loaded host) outlasts the bound while the agent exits.
+# An exited agent is never silent. The sampler is slowed on purpose, so the
+# outcome does not depend on host load.
+cat >"$FAKE/short-agent" <<'EOF'
+#!/usr/bin/env bash
+# Waits for the sampler to release it, then exits with no output.
+i=0
+while [ ! -f "$ORCH_REPO/release" ] && [ "$i" -lt 1000 ]; do sleep 0.02; i=$((i + 1)); done
+exit 0
+EOF
+chmod +x "$FAKE/short-agent"
+slow_wt="$TMP/slow-wt"
+slow_tmp="$TMP/slow-tmp"
+mkdir -p "$slow_wt" "$slow_tmp"
+slow_calls="$TMP/slow-calls"
+: >"$slow_calls"
+eval "orch_graph_activity_bytes_real() $(declare -f orch_graph_activity_bytes | sed '1d')"
+orch_graph_activity_bytes() {
+  # First call is the baseline. The next sample outlasts the bound on the clock
+  # and does not return until the agent has exited and the watcher recorded it.
+  printf 'x' >>"$slow_calls"
+  if [ "$(wc -c <"$slow_calls" | tr -d ' ')" -gt 1 ]; then
+    "$ORCH_EPOCH_MS_CMD" advance 1200
+    : >"$ORCH_REPO/release"
+    for _ in $(seq 1 1000); do
+      for f in "$slow_tmp"/orch-silent-rc.*; do [ -s "$f" ] && break 2; done
+      sleep 0.02
+    done
+  fi
+  orch_graph_activity_bytes_real "$@"
+}
+export ORCH_WORKER_ID=463 ORCH_VERIFY='exit 0' ORCH_MAX_ITER=1 TMPDIR="$slow_tmp" \
+  ORCH_AGENT="$FAKE/short-agent" ORCH_SILENT_GRAPH_SECS=0.8 ORCH_RUN_ID="run-slow" \
+  CDAMUX_AGENT_ID="a-parent463" ORCH_REPO="$TMP"
+: >"$inbox"
+set +e
+slow_out="$(orch_loop_worker "$slow_wt" "$PROMPT" 2>&1)"
+slow_rc=$?
+set -e
+assert_eq "$slow_rc" "0" "agent that exits during a slow poll finishes, not silent"
+if [[ "$slow_out" == *"silent graph"* ]]; then saw_silent=yes; else saw_silent=no; fi
+assert_eq "$saw_silent" "no" "slow poll after agent exit sends no silence reason"
+eval "orch_graph_activity_bytes() $(declare -f orch_graph_activity_bytes_real | sed '1d')"
+unset TMPDIR
+
 # Silent implement: no fix hop.
 cat >"$FAKE/sleep-agent" <<'EOF'
 #!/usr/bin/env bash
-sleep 2
+# Silent past the bound on the virtual clock, then hangs until the watchdog kills it.
+"$ORCH_EPOCH_MS_CMD" advance 1000
+sleep 30
 exit 0
 EOF
 chmod +x "$FAKE/sleep-agent"
@@ -131,7 +204,8 @@ printf '%s\n' "$n" >"$nfile"
 if [ "$n" -eq 1 ]; then
   exit 0
 fi
-sleep 2
+"$ORCH_EPOCH_MS_CMD" advance 1000
+sleep 30
 exit 0
 EOF
 chmod +x "$FAKE/fix-agent"
@@ -171,7 +245,8 @@ fi
 i=0
 while [ "$i" -lt 6 ]; do
   printf 'tick\n' >>"$log"
-  sleep 0.1
+  "$ORCH_EPOCH_MS_CMD" seen
+  "$ORCH_EPOCH_MS_CMD" advance 500
   i=$((i + 1))
 done
 exit 0
@@ -243,10 +318,11 @@ chmod +x "$SHBIN/tmux"
 cat >"$FAKE/shrink-agent" <<EOF
 #!/usr/bin/env bash
 log="\${ORCH_REPO}/.orch/run/\${ORCH_WORKER_ID}.log"
-sleep 0.4
+"$FAKE/vclock" advance 1000
 printf '10\n' >"$SHIST"
 printf 'xy\n' >>"\$log"
-sleep 1.2
+"$FAKE/vclock" seen
+"$FAKE/vclock" advance 1000
 exit 0
 EOF
 chmod +x "$FAKE/shrink-agent"

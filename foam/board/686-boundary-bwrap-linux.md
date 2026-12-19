@@ -18,5 +18,5 @@ Owner decision (2026-12-19): implement and unit-test on macOS (argv goldens, no 
 ## Acceptance
 
 - [ ] bwrap argv per client matches a golden test.
-- [ ] On Linux, a write outside the worktree and a network call outside the broker fail for each client.
+- [ ] On Linux, a write outside the worktree and a network call outside the broker fail for each client, and an allowlisted domain through the proxy works (forwarder shim, see the plan decision). Merges before #687.
 - [ ] Without user namespaces, spawn exits with an `ask` naming the fix; `bash scripts/verify.sh` green.

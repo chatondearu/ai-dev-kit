@@ -19,5 +19,8 @@ Pick the mode, then read only that file before acting.
 | [modes/brand.md](modes/brand.md) | Match a curated brand `DESIGN.md` |
 | [modes/audit.md](modes/audit.md) | Audit interactions, a11y, UX quality of existing UI |
 
+For principle-backed critique (Norman, Krug, Nielsen, Material, HIG), use skill
+**cda-design-principles**.
+
 After UI exists, run skill **cda-design-loop** for a visual pass against the
 project `DESIGN.md`.

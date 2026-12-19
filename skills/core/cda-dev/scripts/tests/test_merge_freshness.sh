@@ -264,17 +264,17 @@ set -e
 assert_eq "$rc" "0" "merge-lock.sh merge: fresh PR merged"
 assert_contains "$(cat "$STUB/gh.log")" "pr merge 509 --rebase --match-head-commit $(git -C "$WT_M" rev-parse HEAD)" "manual merge pinned to the fetched head"
 
-echo "# merge-lock.sh merge: behind PR refused, no merge"
+echo "# merge-lock.sh merge: behind PR that conflicts is refused, no merge (clean case: test_merge_lock_rebase.sh)"
 WT_N="$(new_branch 10 feat/n n.txt)"
 echo feat/n >"$STUB/pr-510"
-sibling_push n2.txt n2
+sibling_push n.txt conflicting
 : >"$STUB/gh.log"
 set +e
 out_n="$(bash "$TROOT/../merge-lock.sh" --repo "$R" merge 510 2>&1)"
 rc=$?
 set -e
-assert_eq "$rc" "1" "behind PR refused"
-assert_contains "$out_n" "behind origin/develop" "behind reason"
+assert_eq "$rc" "1" "conflicting behind PR refused"
+assert_contains "$out_n" "behind origin/develop and the rebase conflicts" "behind reason"
 grep -q "pr merge" "$STUB/gh.log" && { FAILS=$((FAILS + 1)); echo "FAIL merged a behind PR" >&2; } || PASSES=$((PASSES + 1))
 
 echo "# merge-lock.sh -- CMD runs in --repo"

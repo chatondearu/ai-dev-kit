@@ -4,7 +4,7 @@ Paraphrased checklists, one per source. Keys (N, K, RUI, …) are what findings 
 
 ## N — Norman, *The Design of Everyday Things* (revised ed.)
 
-Ch. 1–2 (affordances, signifiers, mapping, feedback, conceptual model), ch. 5 (human error), ch. 6 (design thinking).
+Cite by topic, not chapter number: affordances and signifiers, mapping and feedback, conceptual models, human error, design thinking.
 
 - **Signifier:** the interface shows what can be done and where. A flat element that is clickable but looks like text fails.
 - **Mapping:** controls sit near and in the same order as what they affect.
@@ -16,7 +16,7 @@ Ch. 1–2 (affordances, signifiers, mapping, feedback, conceptual model), ch. 5 
 
 ## K — Krug, *Don't Make Me Think* (3rd/rev. ed.)
 
-Ch. 1 (laws), ch. 3 (scanning), ch. 4 (satisficing), ch. 5 (omit words), ch. 6 (navigation), ch. 7 (homepage), ch. 9 (usability testing).
+Cite by topic, not chapter number (numbering differs between editions): usability laws, scanning and satisficing, omitting words, navigation, the homepage, usability testing.
 
 - Self-evident beats self-explanatory beats needs explaining; every question mark in the user's head is a cost.
 - Users scan and satisfice: make the page work when skimmed. Clear visual hierarchy, grouped related items, clickable things obvious.
@@ -27,7 +27,7 @@ Ch. 1 (laws), ch. 3 (scanning), ch. 4 (satisficing), ch. 5 (omit words), ch. 6 (
 
 ## RUI — Wathan & Schoger, *Refactoring UI*
 
-Ch. "Hierarchy", "Layout and spacing", "Designing text", "Working with color", "Creating depth", "Finishing touches".
+Cite by topic: hierarchy, layout and spacing, designing text, working with color, creating depth, finishing touches.
 
 - **Hierarchy:** size, weight and colour carry importance, not size alone. De-emphasize secondary content instead of boosting primary. Labels are often secondary to the value.
 - **Buttons:** primary = solid and bold, secondary = outlined or lower contrast, tertiary = link style. Destructive is only bold when it is the main action on the screen.
@@ -39,7 +39,7 @@ Ch. "Hierarchy", "Layout and spacing", "Designing text", "Working with color", "
 
 ## L — Yablonski, *Laws of UX*
 
-Ch. per law (aesthetic-usability, Doherty, Fitts, Hick, Jakob, Miller, Tesler, Postel, Peak-End, Von Restorff, Zeigarnik, Proximity, Similarity, Common Region, Pragmatic, Law of Prägnanz).
+Cite by law name (one short chapter per law): aesthetic-usability, Doherty, Fitts, Hick, Jakob, Miller, Tesler, Postel, Peak-End, Von Restorff, Zeigarnik, Proximity, Similarity, Common Region, Prägnanz.
 
 - **Aesthetic-usability:** polish raises perceived usability, and masks real problems in testing.
 - **Doherty threshold:** respond in under ~400 ms or show progress; keep waits perceived as shorter with skeletons and staged loading.
@@ -56,7 +56,7 @@ Ch. per law (aesthetic-usability, Doherty, Fitts, Hick, Jakob, Miller, Tesler, P
 
 ## AF — Cooper et al., *About Face* (4th ed.)
 
-Part I (goals, personas, scenarios), Part II (posture, flow, excise, orchestration), Part III (patterns, forms, undo, validation, onboarding).
+Cite by topic: goals and personas, posture, flow, excise, undo, forms and validation, onboarding.
 
 - Design for **goals**, not tasks or features; every screen should map to a user goal.
 - **Posture:** sovereign (immersive, dense, long use), transient (brief, minimal), daemonic (background). Match density and chrome to the posture.
@@ -69,7 +69,7 @@ Part I (goals, personas, scenarios), Part II (posture, flow, excise, orchestrati
 
 ## M — Yifrah, *Microcopy: The Complete Guide*
 
-Ch. on buttons and labels, forms and validation, error messages, empty states, onboarding, confirmations, tone and voice.
+Cite by topic: buttons and labels, forms and validation, error messages, empty states, onboarding, confirmations, tone and voice.
 
 - **Buttons:** verb plus object, state the outcome ("Save changes", "Send invite"); avoid "Submit", "OK", "Yes/No".
 - **Errors:** say what happened, why, and how to fix it; human tone, no blame, no codes alone; point to the field.

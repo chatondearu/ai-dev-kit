@@ -60,6 +60,7 @@ Cursor rule (if present): `.cursor/rules/product-memory.mdc`.
 | Code review | `cda-review` |
 | UI design: bold, anti-slop, brand DESIGN.md, a11y/UX audit | `cda-design` |
 | Visual design pass (screenshot loop) | `cda-design-loop` |
+| UX critique citing principles (Norman, Nielsen, HIG…) | `cda-design-principles` |
 | User-facing `doc/` | `cda-docs` |
 | Library docs | `cda-context7` |
 | Open a URL in Zen | `cda-browser` |

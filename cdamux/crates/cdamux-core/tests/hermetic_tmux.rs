@@ -78,7 +78,7 @@ fn pane_claude_resolves_inside_the_stub_dir() {
         return;
     };
     let outside = which("claude");
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmux_lab::short_tempdir();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let server = tmux_lab::TmuxLab::new(&real_tmux, "hermetic", tmp.path());

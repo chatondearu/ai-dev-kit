@@ -104,6 +104,14 @@ pub fn hermetic(home: &Path) {
     std::fs::write(home.join(".profile"), profile).unwrap();
 }
 
+/// Temp dir for a lab's `TMUX_TMPDIR`. Under `/tmp`, not `$TMPDIR`: on macOS that is
+/// `/var/folders/...`, which pushes the socket path past the 104-byte limit and tmux
+/// fails with "File name too long" (#711).
+#[allow(dead_code)]
+pub fn short_tempdir() -> tempfile::TempDir {
+    tempfile::Builder::new().prefix("cdx").tempdir_in("/tmp").unwrap()
+}
+
 fn find_socket(tmpdir: &Path, name: &str) -> Option<PathBuf> {
     let direct = tmpdir.join(name);
     if direct.exists() {

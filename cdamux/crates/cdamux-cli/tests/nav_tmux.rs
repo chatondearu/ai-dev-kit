@@ -75,7 +75,7 @@ fn nav_session_leaves_agent_pane_count_unchanged() {
         eprintln!("tmux not on PATH: skipped");
         return;
     };
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmux_lab::short_tempdir();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let server = tmux_lab::TmuxLab::new(&real_tmux, "nav", tmp.path());

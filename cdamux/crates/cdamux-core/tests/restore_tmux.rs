@@ -42,7 +42,7 @@ fn spawn_kill_restore_resumes_claude_conversation() {
         eprintln!("tmux not on PATH: skipped");
         return;
     };
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmux_lab::short_tempdir();
     // Wrapper so every tmux call (ours and cdamux's) hits a private `-L` server under tmp.
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
@@ -179,7 +179,7 @@ fn restore_orch_restores_workers_with_resume_and_parent() {
         eprintln!("tmux not on PATH: skipped");
         return;
     };
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmux_lab::short_tempdir();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let wrapper = bin.join("tmux");

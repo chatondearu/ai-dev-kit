@@ -26,7 +26,7 @@ struct Sandbox {
 /// Temp dir with a `bin/tmux` wrapper (`body` after the shebang), a config whose only
 /// project root is `<tmp>/root`, and a project `<tmp>/root/proj`.
 fn sandbox(body: &str) -> Sandbox {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmux_lab::short_tempdir();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let wrapper = bin.join("tmux");

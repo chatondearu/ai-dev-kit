@@ -51,7 +51,7 @@ fn home_shell_pane_is_respawned_other_commands_kept() {
         return;
     };
 
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmux_lab::short_tempdir();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let server = tmux_lab::TmuxLab::new(&real_tmux, "home-repair", tmp.path());

@@ -55,7 +55,7 @@ fn spawn_ls_peek_and_msg_by_name() {
     };
     let _ = git;
 
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmux_lab::short_tempdir();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let server = tmux_lab::TmuxLab::new(&real_tmux, "worker", tmp.path());
@@ -338,7 +338,7 @@ fn spawn_repo_from_non_git_caller_cwd() {
         return;
     };
 
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmux_lab::short_tempdir();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let server = tmux_lab::TmuxLab::new(&real_tmux, "worker-repo", tmp.path());

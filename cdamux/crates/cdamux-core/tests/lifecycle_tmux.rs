@@ -67,7 +67,7 @@ fn spawned_session_keeps_the_ssh_agent() {
         eprintln!("tmux or git not on PATH: skipped");
         return;
     };
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmux_lab::short_tempdir();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let server = tmux_lab::TmuxLab::new(&real_tmux, "sshsock", tmp.path());
@@ -122,7 +122,7 @@ fn home_propagation_cap_and_permanent_kill() {
         eprintln!("git not on PATH: skipped");
         return;
     }
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmux_lab::short_tempdir();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let server = tmux_lab::TmuxLab::new(&real_tmux, "lifecycle", tmp.path());
@@ -294,7 +294,7 @@ fn orch_new_refuses_a_second_live_orchestrator_and_clears_stale_host_claims() {
         eprintln!("tmux not on PATH: skipped");
         return;
     };
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmux_lab::short_tempdir();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let server = tmux_lab::TmuxLab::new(&real_tmux, "lifecycle-orch", tmp.path());

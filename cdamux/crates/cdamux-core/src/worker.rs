@@ -1223,7 +1223,14 @@ pub(crate) fn with_sandbox_guard(
         }
         _ => {
             env.push(("CLAUDE_CONFIG_DIR".to_string(), home.to_string_lossy().into_owned()));
-            (with_worker_permissions_as(command, client, host, worktree, (web, false, planner), account)?, "")
+            let inner = with_worker_permissions_as(command, client, host, worktree, (web, false, planner), account)?;
+            // Deny patterns and the scratch `Write` rules (report, commit message) of the sandbox.
+            let write_set = [run.worktree.clone(), dir.join("home"), dir.join("tmp")].into_iter().chain(run.writable.iter().cloned());
+            let write = crate::client_sandbox::write_rules(&dir, write_set.collect::<Vec<_>>().iter().map(PathBuf::as_path));
+            let file = settings.join(format!("{host}.json"));
+            let hardened = crate::client_sandbox::harden_settings(&std::fs::read_to_string(&file).ok()?, &write)?;
+            crate::state::write_atomic(&file, hardened.as_bytes()).ok()?;
+            (inner, "")
         }
     };
     run.readable.extend(readable.into_iter().filter(|p| p.exists()));

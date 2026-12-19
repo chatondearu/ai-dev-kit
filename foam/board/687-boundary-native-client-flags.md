@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): native client sandbox flags stacked in the boundary, after live checks"
-status: backlog
+status: in-review
 priority: P1
-updated: 2026-12-18
+updated: 2026-12-19
 github_issue: 687
 blocked_by: [685]
 ---

@@ -198,9 +198,9 @@ CDA_HOOK="$CDA_HOOK" "$SH" "$KH" wire grok >"$tmp/out" 2>&1 || { cat "$tmp/out" 
 ! grep -q "gone-cda-kiss" "$GK" || fail "stale grok kiss hook kept"
 jq -e '(.hooks.SessionStart | length) == 1 and (.hooks.PreToolUse | length) == 1' "$GK" >/dev/null \
   || fail "grok kiss hooks not rewritten exactly once"
-touch -d '2001-01-01' "$GK"
+touch -t 200101010000 "$GK" "$tmp/gk-ref"
 CDA_HOOK="$CDA_HOOK" "$SH" "$KH" wire grok >"$tmp/out" 2>&1 || fail "kiss-hooks wire grok (2nd)"
-[ "$(stat -c %Y "$GK")" = "$(date -d 2001-01-01 +%s)" ] || fail "current grok kiss hook file rewritten"
+[ -z "$(find "$GK" -newer "$tmp/gk-ref")" ] || fail "current grok kiss hook file rewritten"
 [ "$(cat "$GC")" = "$gc_before" ] || fail "grok cdamux.json touched"
 
 # Where cda-hook comes from (PLAN-536 Q2a): PATH, else a cargo build into the kit state dir,

@@ -240,8 +240,8 @@ else
 fi
 
 echo "# retry: worktree kept, card in-progress on the branch -> brief still comes from the base ref"
-sed -i 's/^status: ready/status: in-progress/' "$WT_CARD/foam/board/card-ok.md"
-rm -f "$WT_CARD/.orch/brief.md"
+sed -i.bak 's/^status: ready/status: in-progress/' "$WT_CARD/foam/board/card-ok.md"
+rm -f "$WT_CARD/foam/board/card-ok.md.bak" "$WT_CARD/.orch/brief.md"
 set +e
 GH_STUB_LOG="$GH_LOG" ORCH_VERIFY=true GH_STUB_NO_PR=1 bash "$SCRIPTS/orch.sh" --repo "$TMP" --mode ready-pickup --issue card-ok --agent "$STUB_BIN/stub-agent" >/dev/null 2>&1
 set -e

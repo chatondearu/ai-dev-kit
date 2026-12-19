@@ -178,7 +178,7 @@ fn matches_disposable(rel: &str, patterns: &[String]) -> bool {
     })
 }
 
-fn git_out(dir: &Path, args: &[&str]) -> Option<String> {
+pub(crate) fn git_out(dir: &Path, args: &[&str]) -> Option<String> {
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -339,7 +339,7 @@ fn registered(wt: &Path, registry: &[PathBuf]) -> bool {
 
 /// Linked worktree: its git dir differs from the common dir (false for submodules and
 /// `--separate-git-dir` checkouts, whose `.git` is also a file).
-fn is_linked_worktree(wt: &Path) -> bool {
+pub(crate) fn is_linked_worktree(wt: &Path) -> bool {
     let Some(out) = git_out(wt, &["rev-parse", "--git-dir", "--git-common-dir"]) else {
         return false;
     };

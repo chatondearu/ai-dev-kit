@@ -391,6 +391,16 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   HEAD. Prints
   `killed <id> <host> (<why>)` / `keep <host> (<why>)` and a total; worktrees stay
   (`worker clean` frees their build dirs).
+- `cdamux worker kill <id> --archive` — kill as usual, then move the record to
+  `$CDAMUX_HOME/archive/agents/` (an `archive` lifecycle item follows `kill`; events stay
+  in the journal). Read back with `cdamux archive ls [--json]` and
+  `cdamux events --agent <id> --archived` (exit 1 if not archived). The worktree stays.
+- `cdamux worker clean <id> --worktree [--json]` — remove that agent's worktree (live or
+  archived record, its `cwd`) with a plain `git worktree remove`, the branch kept. Refuses
+  (exit 1, one stderr line `worker clean: <id>: <reason>`; `--json` also prints
+  `{"id","removed":false,"reason"}`) when: a tmux session runs in it or tmux is unreadable,
+  uncommitted or untracked changes, a commit on no remote-tracking ref, not a linked
+  worktree. Success: `removed <path>` or `{"id","removed":true,"worktree","branch"}`.
 - `cdamux worker clean [--dry-run] [--root DIR]...` — frees `[worktrees].disposable`
   build dirs (default `target`, `node_modules`, `.nuxt`, `.output`) in finished worktrees
   under `<root>` (`<root>/<name>` or `<root>/<run>/<name>`). Finished = PR merged or

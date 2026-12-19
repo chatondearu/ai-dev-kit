@@ -310,9 +310,17 @@ Exit: the command's code; 1 when refused (no command, not allowlisted when untru
         /// Only msg / reply / human items and orchestrators' status.
         #[arg(long)]
         orchestrators: bool,
+        /// With `--agent`: the agent must be archived (`cdamux archive ls`); exit 1 if not.
+        #[arg(long, requires = "agent")]
+        archived: bool,
         /// One JSON object per line (default: a short human line).
         #[arg(long)]
         json: bool,
+    },
+    /// Archived agent records (`worker kill --archive`, dismiss, `state gc`).
+    Archive {
+        #[command(subcommand)]
+        command: ArchiveCommands,
     },
     /// Event log v2 (ADR-027): the one append path for hooks and shell writers.
     Log {
@@ -531,14 +539,25 @@ enum WorkerCommands {
         dry_run: bool,
     },
     /// Free `[worktrees].disposable` build dirs in finished worktrees (PR merged/closed, or
-    /// session gone and branch merged). Never the worktree itself (ADR-017).
+    /// session gone and branch merged). Never the worktree itself (ADR-017), except with
+    /// `<id> --worktree`.
+    #[command(after_help = "`<id> --worktree`: remove that agent's worktree (live or archived record) with a plain `git worktree remove`, only when no tmux session runs in it, it has no uncommitted change and no commit missing from every remote. The branch stays; nothing is forced.\nPrints `removed <path>` (`--json`: {\"id\",\"removed\":true,\"worktree\",\"branch\"}).\nExit 1: refused or failed, one stderr line `worker clean: <id>: <reason>` (`--json` also prints {\"id\",\"removed\":false,\"reason\"}).")]
     Clean {
         /// Print what would be freed and how much; delete nothing.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "worktree")]
         dry_run: bool,
         /// Worktree parent to scan (repeatable); default `[worktrees].root` or `$CDAMUX_HOME/worktrees`.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "worktree")]
         root: Vec<PathBuf>,
+        /// Agent id (`a-xxxxx`) whose worktree `--worktree` removes.
+        #[arg(requires = "worktree")]
+        id: Option<String>,
+        /// Remove the worktree of `<id>` itself, only when nothing can be lost.
+        #[arg(long, requires = "id")]
+        worktree: bool,
+        /// With `--worktree`: print the outcome as one JSON object.
+        #[arg(long, requires = "worktree")]
+        json: bool,
     },
     /// Permanently kill a worker: tmux session gone, state finalized, never respawned
     /// by `restore`. Inside an agent only its own workers; a human may name any agent.
@@ -556,6 +575,10 @@ enum WorkerCommands {
         /// A `working` one stays refused.
         #[arg(long)]
         force: bool,
+        /// Keep each killed agent's record readable under `cdamux archive ls` (its events
+        /// stay in `cdamux events --agent <id> --archived`); its worktree stays.
+        #[arg(long)]
+        archive: bool,
     },
     /// Show the last N lines of a worker pane.
     Peek {
@@ -598,6 +621,16 @@ enum WorkerCommands {
         base: Option<String>,
         #[arg(long)]
         draft: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum ArchiveCommands {
+    /// List archived agents: `id<TAB>status<TAB>name<TAB>cwd`.
+    Ls {
+        /// One JSON array of the archived agent records.
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -1346,8 +1379,30 @@ fn main() -> ExitCode {
             since,
             agent,
             orchestrators,
+            archived,
             json,
-        }) => cmd_events(follow, &since, cdamux_core::EventFilter { agent, orchestrators }, json),
+        }) => {
+            if let (true, Some(id)) = (archived, &agent) {
+                if !cdamux_core::archived_agents().iter().any(|(a, _)| a == id) {
+                    eprintln!("events: agent {id} is not archived");
+                    return ExitCode::from(1);
+                }
+            }
+            cmd_events(follow, &since, cdamux_core::EventFilter { agent, orchestrators }, json)
+        }
+        Some(Commands::Archive { command: ArchiveCommands::Ls { json } }) => {
+            let rows = cdamux_core::archived_agents();
+            if json {
+                let docs: Vec<&serde_json::Value> = rows.iter().map(|(_, v)| v).collect();
+                println!("{}", serde_json::Value::from_iter(docs.into_iter().cloned()));
+            } else {
+                for (id, v) in &rows {
+                    let f = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("-");
+                    println!("{id}\t{}\t{}\t{}", f("status"), f("name"), f("cwd"));
+                }
+            }
+            ExitCode::SUCCESS
+        }
         Some(Commands::Worker { command }) => match command {
             WorkerCommands::Spawn {
                 name,
@@ -1376,10 +1431,13 @@ fn main() -> ExitCode {
             WorkerCommands::Trust { path, repo } => cmd_worker_trust(&repo, &path),
             WorkerCommands::Ls { all } => cmd_worker_ls(all),
             WorkerCommands::Reap { dry_run } => cmd_worker_reap(dry_run),
-            WorkerCommands::Clean { dry_run, root } => cmd_worker_clean(dry_run, root),
+            WorkerCommands::Clean { id: Some(id), worktree: true, json, .. } => {
+                cmd_worker_clean_worktree(&id, json)
+            }
+            WorkerCommands::Clean { dry_run, root, .. } => cmd_worker_clean(dry_run, root),
             WorkerCommands::Peek { name, lines } => cmd_worker_peek(&name, lines),
-            WorkerCommands::Kill { name, subtree, orchestrator, force } => {
-                cmd_worker_kill(&name, subtree, orchestrator, force)
+            WorkerCommands::Kill { name, subtree, orchestrator, force, archive } => {
+                cmd_worker_kill(&name, subtree, orchestrator, force, archive)
             }
             WorkerCommands::Push { force_with_lease } => {
                 cmd_worker_git(|r| cdamux_core::worker_git::worker_push(r, force_with_lease))
@@ -1956,7 +2014,49 @@ fn cmd_worker_reap(dry_run: bool) -> ExitCode {
     }
 }
 
-fn cmd_worker_kill(name: &str, subtree: bool, orchestrator: bool, force: bool) -> ExitCode {
+/// `worker clean <id> --worktree`: remove the agent's worktree only when nothing is lost.
+fn cmd_worker_clean_worktree(id: &str, json: bool) -> ExitCode {
+    let refuse = |why: String| {
+        if json {
+            println!("{}", serde_json::json!({ "id": id, "removed": false, "reason": why }));
+        }
+        eprintln!("worker clean: {id}: {why}");
+        ExitCode::from(1)
+    };
+    let Some(rec) = cdamux_core::agent_record_any(id) else {
+        return refuse("agent not found".into());
+    };
+    // Inside an agent only its own workers, as `worker kill`.
+    if let Some(caller) = std::env::var("CDAMUX_AGENT_ID").ok().filter(|s| !s.trim().is_empty()) {
+        if rec.get("parent").and_then(|p| p.as_str()) != Some(caller.trim()) {
+            return refuse("not one of your workers".into());
+        }
+    }
+    let Some(cwd) = rec.get("cwd").and_then(|c| c.as_str()).filter(|c| !c.is_empty()) else {
+        return refuse("no worktree recorded".into());
+    };
+    let sessions: Option<Vec<(String, PathBuf)>> = cdamux_core::list_tmux_sessions_strict()
+        .map(|v| v.into_iter().map(|s| (s.name, PathBuf::from(s.path))).collect());
+    match cdamux_core::remove_worktree(std::path::Path::new(cwd), sessions.as_deref()) {
+        Ok(done) => {
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "id": id, "removed": true,
+                        "worktree": done.worktree, "branch": done.branch,
+                    })
+                );
+            } else {
+                println!("removed {}", done.worktree.display());
+            }
+            ExitCode::SUCCESS
+        }
+        Err(why) => refuse(why),
+    }
+}
+
+fn cmd_worker_kill(name: &str, subtree: bool, orchestrator: bool, force: bool, archive: bool) -> ExitCode {
     let caller = std::env::var("CDAMUX_AGENT_ID")
         .ok()
         .filter(|s| !s.trim().is_empty());
@@ -1970,6 +2070,17 @@ fn cmd_worker_kill(name: &str, subtree: bool, orchestrator: bool, force: bool) -
                     k.report.agents.len(),
                     k.report.runs.len()
                 );
+            }
+            if archive {
+                for k in &killed {
+                    match cdamux_core::archive_agent(&k.id) {
+                        Ok(()) => println!("archived {}", k.id),
+                        Err(e) => {
+                            eprintln!("worker kill: archive {}: {e}", k.id);
+                            return ExitCode::from(1);
+                        }
+                    }
+                }
             }
             ExitCode::SUCCESS
         }

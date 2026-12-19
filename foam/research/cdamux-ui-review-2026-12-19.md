@@ -283,7 +283,33 @@ turn it into the `Ctrl+R` action alone — open question 3); `G`/`g` semantics (
 4. **Slice D (L)** — `GraphSource` + focus-mode graph on today's caches (4); snapshot tests at 80×24 / 120×40 / 200×50.
 5. **Slice E (L)** — global graph + task-graph reader after #677 (5), liveness (6), cost (7), event tail (12).
 
-## 7. Open questions for the owner
+## 7. Design system direction
+
+The owner likes the look of the prototype. The Rust TUI (ratatui) will not match it pixel for pixel; this section
+lists the **traits worth carrying over** and what a terminal can render. Constants live in `app_tabs.rs`
+(`CLR_OK/WARN/MUTED/ACCENT`); a design system means promoting them to one `theme.rs` with named roles.
+
+| Trait in the prototype | Move the ratatui UI toward | Terminal feasibility |
+| ---------------------- | -------------------------- | -------------------- |
+| **Palette**: dark `#0f1115` base, one accent blue `#7aa2f7`, green/amber/red status, violet for projects | Named roles `bg panel line text muted accent ok warn bad proj sel`; status colours only for status; amber reserved for "needs you" | True color (24-bit) when `COLORTERM=truecolor`; fall back to the nearest ANSI-256 / 16 colour table, same roles. Never rely on colour alone (icon always present, already the rule in §4.3) |
+| **Borders**: 1 px hairlines, panels separated by `line` colour, a coloured border = state (accent = focus, amber = ask, dim grey = context) | One border style per role: plain `┌─┐` for panels, rounded `╭─╮` for cards, **heavy `┏━┓` only for the focus root**; amber border for ask/stuck | Box drawing is universal (UTF-8); rounded corners need a font with `╭`, present in every common mono font |
+| **Badges** (pills): `◆ ask 4m`, `⚠ stuck 15m`, `PR #88 ✗`, filled when it needs the owner, outlined otherwise | A `badge(text, role, filled)` helper; the ask is a reversed-video span (`Modifier::REVERSED`), others are coloured text in brackets | Reverse video works everywhere; real rounded pills need powerline glyphs (U+E0B6 / U+E0B4), so make them optional (setting) with a `[ ask 4m ]` default |
+| **Density**: 12–13 px mono, tight rows, 2–3 line cards, two zoom levels below | Keep the three width classes (80×24 / 120×40 / 200×50); card = title + meta + badge row; one-row card below 100 columns | Fully native: it is the terminal's strength |
+| **Status glyphs**: `○ ◔ ● ⊘ ◐ ✓ ✗` | Same set in Fleet rows and graph nodes (the prototype now uses one label and glyph for both) | All are in Unicode *Geometric Shapes* / *Dingbats*; `◔ ◐` can render wide or missing in some fonts, so keep an ASCII fallback table (`o . * x ~ v !`) behind `[ui] ascii_icons` |
+| **Key-hint bar** (`<kbd>j/k</kbd> move …`, keys in amber) | A one-line footer generated from `keymap.rs` for the active context; key in `warn`, label in `muted`; never more than one line (truncate with `…`, `?` shows all) | Native; already half there (`FOAM_FOOTER` and `BOARD_FOOTER` go away with those tabs) |
+| **Edges**: orthogonal runs that never cross a card, accent colour for the focus root's edges, dashed for `aggregates` | Route like the prototype: vertical runs only in the gutters between columns, long horizontal runs in the row gaps | Box drawing `─│┌┐└┘├┤┬┴┼` for the base; **braille** (`⠁…⣿`, 2×4 dots per cell) or half blocks (`▀▄`) for diagonals and denser lines; dashed = `┄ ┆` or `╌ ╎`. Arrowheads `▶ ◀ ▲ ▼`. Mouse hit-testing stays per cell |
+
+Limits to accept: no sub-cell positioning (card sizes snap to cells), no real transparency (a "dimmed" node is the
+`DIM` modifier or a darker foreground, not opacity), no scrollbar chrome beyond a `▐` thumb, and the font is the
+user's. Take the **hierarchy** (what is loud, what is quiet), not the pixels.
+
+**Follow-up item (after the current improvement plan, slices A–E in §6):** *Slice F (M)* — extract `theme.rs`
+(named colour roles, truecolor with 256/16 fallback, `ascii_icons`), a `badge()` helper and a `card()` widget, then
+migrate Fleet rows, Preview chrome and the graph to them. Done when no widget names a raw `Color::` and the three
+snapshot widths render with both palettes. Do it **after** slices A–E: those change which widgets exist, and a theme
+pass before them would be redone.
+
+## 8. Open questions for the owner
 
 1. **Fluffmind**: OK to open an issue there for F1+F2 (`fluffmind open <path>[#h]`, `/open?path=`)? Until then
    cdamux opens the app, not the file — acceptable for a first ship?

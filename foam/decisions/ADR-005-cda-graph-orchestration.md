@@ -1,6 +1,6 @@
 # ADR-005 — CDA graph orchestration
 
-- **Status**: accepted
+- **Status**: accepted (§2 graph file and §4 "execution stays in bash" superseded in part by [[ADR-029-task-graph|ADR-029]])
 - **Date**: 2026-10-27
 - **Tags**: #architecture #tooling #autonomy
 

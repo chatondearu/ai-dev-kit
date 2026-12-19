@@ -45,7 +45,7 @@ Then end the turn.
 | ---- | ------- | ------- | ----------- |
 | Dispatch | The maintainer asks for work | Board index (below), `cdamux digest` once, one question round, GO, specs, one spawn or `orch-lock-retry.sh` call per repo, one line back | Reading product source; pre-merge checks "to be sure" |
 | Ack | A `📨` wake line or a turn-end hand-over | Read the inbox once; one action per message (Events). **Three tool calls at most.** | Board refresh, `worker ls`, `digest`, re-reading this skill, a `--ref` file beyond its first 30 lines, any repo read |
-| Status | The maintainer asks where things stand | `cdamux digest` once (≤ 1 KB: unread counts, due asks, one line per worker with status, live/dormant, age, last message, PR); one line per worker back | `worker ls` + `board refresh`, peeking every worker |
+| Status | The maintainer asks where things stand | `cdamux digest` once (≤ 1 KB: unread counts, due asks, one line per worker with status, live/dormant, age, last message, intent, PR + checks, cost, awaiting ask); one line per worker back | `worker ls` + `board refresh`, peeking every worker |
 
 An ack turn that needs more than three tool calls is work: spawn it or tell the
 maintainer.

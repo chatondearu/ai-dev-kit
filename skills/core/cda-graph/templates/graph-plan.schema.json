@@ -19,7 +19,12 @@
             "items": { "type": "string" }
           },
           "prompt": { "type": "string" },
-          "tier": { "enum": ["small", "medium", "large", "xxl"] }
+          "tier": { "enum": ["small", "medium", "large", "xxl"] },
+          "deps": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Ids of tasks of this plan that must be terminal first (ADR-029 depends edges); no unknown id, no cycle"
+          }
         }
       }
     }

@@ -1,6 +1,6 @@
 # ADR-029 — The task graph lives in the event log
 
-- **Status**: proposed
+- **Status**: accepted (2026-12-19, with slice #677: `task.*` commands, `tasks` / `board` projections, digest v2)
 - **Date**: 2026-12-18
 - **Tags**: #architecture #cdamux #autonomy
 - **Supersedes**: [[ADR-005-cda-graph-orchestration|ADR-005]] §2 (graph file) and §4 ("execution stays in bash")

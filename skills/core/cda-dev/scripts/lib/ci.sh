@@ -2,6 +2,16 @@
 # shellcheck shell=bash
 # Source-only library (no main). Never merges PRs.
 
+# Project opt-in: AGENTS.md line `orch: allow-no-checks` (repos without Actions), read
+# from the repo checkout ($ORCH_REPO), never from a PR tree. Shared by orch.sh and merge-lock.sh.
+orch_apply_agents_orch_flags() {
+  local agents="${ORCH_REPO}/AGENTS.md"
+  [ -f "$agents" ] || return 0
+  if grep -Eiq '^[[:space:]]*orch:[[:space:]]*allow-no-checks\b' "$agents"; then
+    export ORCH_ALLOW_NO_CHECKS=1
+  fi
+}
+
 _orch_pr_checks_classify() {
   local json="$1"
   if [ -z "$json" ]; then

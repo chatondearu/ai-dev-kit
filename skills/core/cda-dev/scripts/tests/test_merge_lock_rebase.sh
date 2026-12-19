@@ -169,7 +169,12 @@ assert_contains "$out" "checks none on the rebased head" "no-checks reason"
 sibling_push j3.txt j3
 ORCH_ALLOW_NO_CHECKS=1 run_merge 6
 assert_eq "$rc" "0" "allow-no-checks merges: $out"
-rm -f "$STUB/ci-none"
+echo "# behind + no checks + AGENTS.md marker (no env): merges"
+sibling_push j4.txt j4
+printf 'orch: allow-no-checks\n' >"$R/AGENTS.md"
+run_merge 6
+assert_eq "$rc" "0" "AGENTS.md allow-no-checks merges: $out"
+rm -f "$R/AGENTS.md" "$STUB/ci-none"
 
 echo "# behind + mergeable UNKNOWN once: the bounded wait re-asks, then merges"
 pr_branch 7 feat/k k.txt k

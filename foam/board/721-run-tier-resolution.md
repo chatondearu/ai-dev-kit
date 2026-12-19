@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): tier resolution with per-role overrides (--tier-<role>, ORCH_TIER_<ROLE>)"
-status: ready
+status: in-progress
 priority: P2
 updated: 2026-12-19
 github_issue: 721

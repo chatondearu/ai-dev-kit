@@ -47,6 +47,8 @@ Generalise the Grok sandbox profile builder into a `BoundaryPlan` rendered per O
 | 4 | #688 | 1–3 | Default flip; delete guard code, `--unguarded`, obsolete fixtures; add sandbox tests; close #667, #615 |
 | 5 | #689 | 4 | `cdamux/docs/client-parity.md:123-125`, ADR-028 accepted, ADR-019 superseded |
 
+Slice plans: [[PLAN-686-boundary-bwrap-linux|686]] · [[PLAN-687-boundary-native-client-flags|687]] · [[PLAN-688-boundary-default-flip-delete-guard|688]] · [[PLAN-689-boundary-docs-adr-019-superseded|689]].
+
 Slice 4 open point: scope of the one-release `--guard=text` once the `push_guard.rs` grammar is deleted.
 
 ## Tasks

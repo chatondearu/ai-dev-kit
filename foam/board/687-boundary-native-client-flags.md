@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): native client sandbox flags stacked in the boundary (rendering, deny patterns, Write allowances)"
-status: in-review
+status: done
 priority: P1
 updated: 2026-12-19
 github_issue: 687

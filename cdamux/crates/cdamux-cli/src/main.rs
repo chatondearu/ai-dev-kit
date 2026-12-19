@@ -709,6 +709,21 @@ enum StateCommands {
     },
 }
 
+/// What `msg send --kind elevate` asks for (#663): one admin action by name. cdamux never
+/// runs it, and never runs `--command` (a suggestion for a human, see `docs/elevate.md`).
+#[derive(clap::Args)]
+struct ElevateArgs {
+    /// Elevate only: action name, `[a-z0-9][a-z0-9._-]*`.
+    #[arg(long)]
+    action: Option<String>,
+    /// Elevate only: one action argument; repeat for several.
+    #[arg(long = "arg", allow_hyphen_values = true)]
+    args: Vec<String>,
+    /// Elevate only: the command you would run yourself, for a human to run by hand.
+    #[arg(long)]
+    command: Option<String>,
+}
+
 #[derive(Subcommand)]
 enum MsgCommands {
     /// Append a message to the target inbox, then wake the target: a mid-turn agent gets
@@ -719,7 +734,7 @@ enum MsgCommands {
         /// Target agent id (`a-xxxxx`) or tmux session / host name.
         #[arg(long)]
         to: String,
-        /// `report` | `ask` | `done` | `error` | `relay` | `answer`.
+        /// `report` | `ask` | `elevate` | `done` | `error` | `relay` | `answer`.
         #[arg(long, default_value = "report")]
         kind: String,
         /// Optional path to `worker-result.json` or a log.
@@ -728,11 +743,15 @@ enum MsgCommands {
         /// Sender agent id (default: `$CDAMUX_AGENT_ID`).
         #[arg(long)]
         from: Option<String>,
-        /// Message body (words joined with spaces).
+        #[command(flatten)]
+        elevate: ElevateArgs,
+        /// Message body (words joined with spaces). Not used by `--kind elevate`.
         text: Vec<String>,
     },
     /// Answer a worker's pending ask (by ask message id) on a human's behalf: the worker
     /// is unblocked and the orchestrator inbox gets a `relay` copy. Exit 2: unknown or answered.
+    /// An `elevate` ask needs `--outcome`, takes the action's output as text (kept: its last
+    /// 2 KB) and is refused inside an agent (`$CDAMUX_AGENT_ID` set).
     Answer {
         /// Id of the `ask` message (`m-xxxxx`, see `cdamux events`).
         ask_id: String,
@@ -742,6 +761,12 @@ enum MsgCommands {
         /// Print `{"v":1,"id","ask","worker","outcome","relayed"}`.
         #[arg(long)]
         json: bool,
+        /// Elevate ask only: `approved` | `refused` | `not_allowed` | `manual`.
+        #[arg(long)]
+        outcome: Option<String>,
+        /// Elevate ask only: exit code of the action.
+        #[arg(long, allow_hyphen_values = true)]
+        exit_code: Option<i32>,
         /// Answer text (words joined with spaces); `-`: read it from stdin.
         text: Vec<String>,
     },
@@ -1313,10 +1338,11 @@ fn main() -> ExitCode {
                 kind,
                 r#ref,
                 from,
+                elevate,
                 text,
-            } => cmd_msg_send(&to, &kind, r#ref.as_deref(), from.as_deref(), &text),
-            MsgCommands::Answer { ask_id, from, json, text } => {
-                cmd_msg_answer(&ask_id, &from, json, &text)
+            } => cmd_msg_send(&to, &kind, r#ref.as_deref(), from.as_deref(), &elevate, &text),
+            MsgCommands::Answer { ask_id, from, json, outcome, exit_code, text } => {
+                cmd_msg_answer(&ask_id, &from, json, outcome.as_deref(), exit_code, &text)
             }
             MsgCommands::Escalated { ask_id } => cmd_msg_escalated(&ask_id),
             MsgCommands::Drain { agent, retry } => {
@@ -2174,13 +2200,33 @@ fn cmd_msg_send(
     kind: &str,
     r#ref: Option<&str>,
     from: Option<&str>,
+    elevate: &ElevateArgs,
     text: &[String],
 ) -> ExitCode {
     if !valid_kind(kind) {
-        eprintln!("msg send: kind must be report|ask|done|error|relay|answer");
+        eprintln!("msg send: kind must be report|ask|elevate|done|error|relay|answer");
         return ExitCode::from(2);
     }
-    let body = text.join(" ");
+    let body = if kind == "elevate" {
+        let built = match (&elevate.action, text.is_empty()) {
+            (Some(action), true) => {
+                cdamux_core::ElevateRequest::new(action, elevate.args.clone(), elevate.command.clone())
+            }
+            _ => Err(cdamux_core::MsgError::Invalid("elevate needs --action and no text".into())),
+        };
+        match built {
+            Ok(req) => req.to_text(),
+            Err(e) => {
+                eprintln!("msg send: {e}");
+                return ExitCode::from(2);
+            }
+        }
+    } else if elevate.action.is_some() || !elevate.args.is_empty() || elevate.command.is_some() {
+        eprintln!("msg send: --action, --arg and --command belong to --kind elevate");
+        return ExitCode::from(2);
+    } else {
+        text.join(" ")
+    };
     if body.trim().is_empty() {
         eprintln!("msg send: text required");
         return ExitCode::from(2);
@@ -2258,12 +2304,39 @@ fn cmd_say(target: &str, from: &str, json: bool, text: &[String]) -> ExitCode {
     }
 }
 
-fn cmd_msg_answer(ask_id: &str, from: &str, json: bool, text: &[String]) -> ExitCode {
-    let text = match text_arg("msg answer", text) {
-        Ok(t) => t,
-        Err(c) => return c,
+fn cmd_msg_answer(
+    ask_id: &str,
+    from: &str,
+    json: bool,
+    outcome: Option<&str>,
+    exit_code: Option<i32>,
+    text: &[String],
+) -> ExitCode {
+    let text = if outcome.is_some() && text.is_empty() {
+        String::new() // an elevate answer may carry no output
+    } else {
+        match text_arg("msg answer", text) {
+            Ok(t) => t,
+            Err(c) => return c,
+        }
     };
-    match cdamux_core::answer_ask(ask_id, from, &text) {
+    let res = match outcome {
+        None if exit_code.is_some() => {
+            eprintln!("msg answer: --exit-code needs --outcome");
+            return ExitCode::from(2);
+        }
+        None => cdamux_core::answer_ask(ask_id, from, &text),
+        Some(o) => {
+            let Some(o) = cdamux_core::ElevateOutcome::parse(o) else {
+                eprintln!("msg answer: --outcome must be approved|refused|not_allowed|manual");
+                return ExitCode::from(2);
+            };
+            let caller = std::env::var("CDAMUX_AGENT_ID").ok().filter(|s| !s.trim().is_empty());
+            let reply = cdamux_core::ElevateReply::new(o, exit_code, &text);
+            cdamux_core::answer_elevate(ask_id, from, caller.as_deref().map(str::trim), &reply)
+        }
+    };
+    match res {
         Ok(r) => {
             if !r.relayed {
                 eprintln!("msg answer: answered, but the relay copy to the orchestrator failed");

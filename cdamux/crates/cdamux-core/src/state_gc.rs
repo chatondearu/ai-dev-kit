@@ -317,6 +317,78 @@ fn gc_orphan_inboxes(now: SystemTime, retention_days: u32) -> io::Result<Vec<Str
     Ok(out)
 }
 
+/// Agent and run records that are test leftovers (#675), see [`plan_fixture_purge`].
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct FixturePurgePlan {
+    pub agents: Vec<String>,
+    pub runs: Vec<String>,
+}
+
+/// Whether `path` points into a temp or fixture directory: `/tmp`, `/private/var/folders`,
+/// `$TMPDIR`, `*/fixtures/*` or `*/target/*`.
+pub fn is_fixture_path(path: &str) -> bool {
+    let path = path.trim();
+    if path.is_empty() {
+        return false;
+    }
+    let under = |root: &str| {
+        let root = root.trim_end_matches('/');
+        !root.is_empty() && (path == root || path.starts_with(&format!("{root}/")))
+    };
+    let tmpdir = std::env::var("TMPDIR").unwrap_or_default();
+    under("/tmp")
+        || under("/private/var/folders")
+        || under(&tmpdir)
+        || path.contains("/fixtures/")
+        || path.contains("/target/")
+}
+
+fn record_is_fixture(value: &Value) -> bool {
+    ["cwd", "repo"]
+        .iter()
+        .filter_map(|k| value.get(*k).and_then(|v| v.as_str()))
+        .any(is_fixture_path)
+}
+
+/// List the agents and runs whose `cwd` / `repo` is a fixture path, plus agents whose `run`
+/// is one of those runs. Read-only: print this and wait for the owner's OK before
+/// [`apply_fixture_purge`].
+///
+/// Shortcut: the owner's "id appears in no real run" marker is not applied, because
+/// retention GC archives real runs, so a missing run does not prove a fixture.
+pub fn plan_fixture_purge() -> FixturePurgePlan {
+    let mut plan = FixturePurgePlan::default();
+    for (id, _, value) in state_list(StateKind::Runs) {
+        if record_is_fixture(&value) {
+            plan.runs.push(id);
+        }
+    }
+    for (id, _, value) in state_list(StateKind::Agents) {
+        let in_fixture_run = value
+            .get("run")
+            .and_then(|v| v.as_str())
+            .is_some_and(|r| plan.runs.iter().any(|x| x == r));
+        if record_is_fixture(&value) || in_fixture_run {
+            plan.agents.push(id);
+        }
+    }
+    plan.agents.sort();
+    plan.runs.sort();
+    plan
+}
+
+/// Archive (never hard-delete) every record in `plan`, so a wrong match stays recoverable
+/// under `$CDAMUX_HOME/archive/`.
+pub fn apply_fixture_purge(plan: &FixturePurgePlan) -> io::Result<()> {
+    for id in &plan.agents {
+        archive_agent(id)?;
+    }
+    for id in &plan.runs {
+        archive_run(id)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -337,6 +409,36 @@ mod tests {
         let path = cdamux_state_dir("runs").unwrap().join(format!("{id}.json"));
         let mtime = SystemTime::now() - Duration::from_secs(days_ago * 24 * 60 * 60);
         fs::File::open(&path).unwrap().set_modified(mtime).unwrap();
+    }
+
+    #[test]
+    fn fixture_purge_lists_then_archives_only_fixture_records() {
+        TempHome::with(|home| {
+            let agent = |id: &str, body: Value| {
+                state_set(StateKind::Agents, id, &body).unwrap();
+            };
+            let run = |id: &str, repo: &str| {
+                state_set(StateKind::Runs, id, &serde_json::json!({ "repo": repo })).unwrap();
+            };
+            agent("a-fix01", serde_json::json!({"repo": "/private/var/folders/xd/T/tmp.1/r1"}));
+            agent("a-fix02", serde_json::json!({"repo": "/cda/dev/x/target/debug/w"}));
+            agent("a-fix03", serde_json::json!({"repo": "/cda/dev/real", "run": "r-fix"}));
+            agent("a-real1", serde_json::json!({"repo": "/cda/dev/real"}));
+            run("r-fix", "/tmp/x");
+            run("r-real", "/cda/dev/real");
+
+            let plan = plan_fixture_purge();
+            assert_eq!(plan.agents, ["a-fix01", "a-fix02", "a-fix03"]);
+            assert_eq!(plan.runs, ["r-fix"]);
+            // Listing changes nothing.
+            assert!(home.join("agents/a-fix01.json").is_file());
+
+            apply_fixture_purge(&plan).unwrap();
+            assert!(!home.join("agents/a-fix01.json").exists());
+            assert!(home.join("archive/agents/a-fix01.json").is_file());
+            assert!(home.join("agents/a-real1.json").is_file());
+            assert!(home.join("runs/r-real.json").is_file());
+        });
     }
 
     #[test]

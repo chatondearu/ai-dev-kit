@@ -43,7 +43,8 @@ rejection stands.
    not start. A product failure in the same command still uses the fix budget.
    An unrecognised failure keeps today's loop.
 3. **Silent graph phase.** While the phase is `graph fix N/M` or
-   `graph implement N/M`, no new pane output and no log growth for
+   `graph implement N/M`, no new pane output, no log growth and no worktree
+   file edit (amendment 2026-12-19) for
    `ORCH_SILENT_GRAPH_SECS` (default **900**) sends one parent `kind=report`,
    marks the issue `blocked`, and does not start another fix hop. A growing log
    does not trip it. This is not the ADR-011 reminder for an already-blocked
@@ -124,6 +125,14 @@ changes:
 
 Unchanged: one run per repo ([[ADR-002-orch-auto-and-fast-lane|ADR-002]]), no
 worker spawn while the lock is held, orch-auto and the merge lock.
+
+## Amendment 2026-12-19 — a worktree edit is not silence
+
+`claude -p` prints only when it exits, so a working agent adds no log or pane
+bytes (#673, #675, #676 blocked at 900 s while editing). When the bound expires,
+a file changed in the worktree since the last reset (excluding `.git`,
+`node_modules`, `target`, `dist`, `.nuxt`, `.venv`) restarts the clock. A hung
+agent edits nothing and still blocks.
 
 ## Amendment 2026-12-15 — heavy-lock wait is not silence
 

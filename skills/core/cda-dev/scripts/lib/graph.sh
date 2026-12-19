@@ -320,7 +320,8 @@ orch_graph_activity_bytes() {
 orch_graph_worktree_active() {
   local wt="$1" mark="$2" hit
   [ -d "$wt" ] || return 1
-  hit="$(find "$wt" \( -name .git -o -name node_modules -o -name target \) -prune \
+  hit="$(find "$wt" \( -name .git -o -name node_modules -o -name target \
+    -o -name dist -o -name .nuxt -o -name .venv \) -prune \
     -o -type f -newer "$mark" -print -quit 2>/dev/null || true)"
   [ -n "$hit" ] || return 1
   touch "$mark"
@@ -372,7 +373,7 @@ orch_graph_stop_agent() {
 }
 
 # Run the agent for an implement or fix phase. Poll beside it: log or pane
-# growth resets the silence clock. On expiry, one report and return 6.
+# growth, or a file edited in the worktree, resets the silence clock. On expiry, one report and return 6.
 # A non-empty $ORCH_REPO/.orch/run/<worker-id>.steer stops this attempt and
 # returns 7 (the process kill must not look like a crash). Other phases run
 # the agent with no watchdog. The agent's own exit code passes through when

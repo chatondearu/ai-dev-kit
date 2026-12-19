@@ -217,6 +217,33 @@ enum Commands {
         #[command(subcommand)]
         command: TierCommands,
     },
+    /// Resolve and run a repo's verify command (same rules as `lib/verify.sh`, ADR-031).
+    #[command(
+        args_conflicts_with_subcommands = true,
+        after_help = "Resolution: ORCH_VERIFY > AGENTS.md verify-<level>: > .cda/verify.toml > AGENTS.md \
+Verify block / verify: > heuristics > fail closed (ADR-006; ORCH_ALLOW_NO_VERIFY=1 keeps `true`).\n\
+Writes verify.start / verify.end (level, rc, class ok|product|hostlab|infra) to the event log.\n\
+Exit: the command's code; 1 when refused (no command, not allowlisted when untrusted)."
+    )]
+    Verify {
+        #[command(subcommand)]
+        command: Option<VerifyCommands>,
+        /// `slice` (worker), `pr` or `gate` (merge).
+        #[arg(long, value_enum, default_value = "slice")]
+        level: VerifyLevel,
+        /// Repository (default: current directory).
+        #[arg(long)]
+        repo: Option<String>,
+        /// `untrusted` runs only allowlisted commands (default: ORCH_VERIFY_TRUST, else trusted).
+        #[arg(long, value_parser = ["trusted", "untrusted"])]
+        trust: Option<String>,
+        /// Print `verify[worker|pr|gate]: <cmd>` instead of running (`orch_print_verify`).
+        #[arg(long)]
+        print: bool,
+        /// Log of the run (default: `$CDAMUX_HOME/verify/<level>-<ms>.log`).
+        #[arg(long)]
+        log: Option<String>,
+    },
     /// Claude accounts: one config dir per login (PRD-513).
     Account {
         #[command(subcommand)]
@@ -804,6 +831,71 @@ Exit 1: tier table not readable.")]
     },
 }
 
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum VerifyLevel {
+    Slice,
+    Pr,
+    Gate,
+}
+
+#[derive(Subcommand)]
+enum VerifyCommands {
+    /// Write `<wt>/.orch/worker-prompt-retry.md` (prompt + tail of a failed log) and print its
+    /// path (`orch_verify_retry_prompt`; `--verifier`: `orch_verifier_retry_prompt`).
+    RetryPrompt {
+        #[arg(long)]
+        prompt: String,
+        #[arg(long)]
+        wt: String,
+        /// Failed verify log.
+        #[arg(long, default_value = "")]
+        log: String,
+        /// Tail `<wt>/.orch/verifier-fail` (grounding failed) instead of `--log`.
+        #[arg(long)]
+        verifier: bool,
+    },
+}
+
+fn cmd_verify(
+    repo: Option<String>,
+    level: VerifyLevel,
+    trust: Option<String>,
+    print: bool,
+    log: Option<String>,
+) -> ExitCode {
+    use cdamux_core::verify::{self, Level, VerifyEnv};
+    let dir = std::path::PathBuf::from(repo.unwrap_or_else(|| ".".into()));
+    let mut env = VerifyEnv::from_env();
+    if let Some(t) = trust {
+        env.untrusted = t == "untrusted";
+    }
+    if print {
+        verify::print_lines(&dir, &env).iter().for_each(|l| println!("{l}"));
+        return ExitCode::SUCCESS;
+    }
+    let level = match level {
+        VerifyLevel::Slice => Level::Slice,
+        VerifyLevel::Pr => Level::Pr,
+        VerifyLevel::Gate => Level::Gate,
+    };
+    let log = log.map(std::path::PathBuf::from).unwrap_or_else(|| {
+        let ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        cdamux_core::cdamux_home()
+            .unwrap_or_else(std::env::temp_dir)
+            .join("verify")
+            .join(format!("{}-{ms}.log", level.as_str()))
+    });
+    match verify::run(&dir, level, &env, &log) {
+        Ok(ran) => ExitCode::from(u8::try_from(ran.rc).unwrap_or(1)),
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum WorktreeCommands {
     /// List linked worktrees (`git worktree list`).
@@ -1010,6 +1102,27 @@ fn main() -> ExitCode {
                 }
             }
         },
+        Some(Commands::Verify {
+            command: Some(VerifyCommands::RetryPrompt { prompt, wt, log, verifier }),
+            ..
+        }) => match cdamux_core::verify::write_retry_prompt(
+            std::path::Path::new(&prompt),
+            std::path::Path::new(&wt),
+            std::path::Path::new(&log),
+            verifier,
+        ) {
+            Ok(dest) => {
+                println!("{}", dest.display());
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("verify: {e}");
+                ExitCode::from(1)
+            }
+        },
+        Some(Commands::Verify { command: None, level, repo, trust, print, log }) => {
+            cmd_verify(repo, level, trust, print, log)
+        }
         Some(Commands::Account { command }) => match command {
             AccountCommands::Add { label, dir } => cmd_account_add(&label, &dir),
             AccountCommands::List => cmd_account_list(),

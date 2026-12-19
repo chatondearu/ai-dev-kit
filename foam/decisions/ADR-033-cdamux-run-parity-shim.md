@@ -1,0 +1,42 @@
+# ADR-033 — `cdamux run` parity: review, frontier, watch, and the bash shims
+
+- **Status**: proposed
+- **Date**: 2026-12-19
+- **Tags**: #architecture #cdamux #autonomy
+- **Amends**: [[ADR-006-review-gate-fail-closed-verify|ADR-006]] (the review gate becomes a task kind, tiered by diff class; fail-closed rules kept) and [[ADR-015-global-and-nested-orchestrators|ADR-015]] (`--watch` replaces orch-auto).
+- **Supersedes in part**: [[ADR-002-orch-auto-and-fast-lane|ADR-002]]: the `orch-auto` poller and its systemd template. The fast lane and the run lock (amended by [[ADR-032-cdamux-merge-locks-queue|ADR-032]]) are untouched.
+- **Closes**: [[ADR-032-cdamux-merge-locks-queue|ADR-032]] decision 7 (review before merge).
+
+## Context
+
+[[ADR-031-cdamux-run|ADR-031]] and [[ADR-032-cdamux-merge-locks-queue|ADR-032]] move the worker loop, the locks, the queue and the merge to Rust and leave out rows 13–18 and 22–25 of the audit parity matrix. Until those move, `orch.sh` stays the shipping engine and two engines drift. Owner decision 7 (2026-12-18): an independent reviewer above 50 changed lines or on risk paths.
+
+## Decision
+
+Planned 2026-12-19 from audit §7 rows 13–18, 22–25 and Phase C:
+
+1. **Review is a task kind.** `task.create kind=review` child of the issue task, fresh agent from `prompts/reviewer.md`, `review.verdict` event (`approved|changes_requested|skipped`). ADR-006 decision 1 stays: no verdict = changes requested, one fix hop, one re-review, then `blocked: review: changes_requested`.
+2. **Tiered by diff class.** An independent reviewer runs above 50 changed lines or when the diff touches a risk path (`cdamux/crates`, `scripts/`, `.github`, skill scripts, hooks). Smaller diffs get `skipped` with the class as reason; the event keeps the digest honest. Thresholds are config, these are the defaults.
+3. **Verifier and integrator are task kinds** (`verify`, `integrate`); a verifier failure is the failure class `quality` of ADR-024; the loop never raises the tier. Missing templates fail closed.
+4. **Frontier is the scheduler.** `Blocked by:` is parsed once at `task.create` into `task.edge depends`; a task is ready only when its blockers are done; an unreachable cross-repo blocker waits. No automatic rebase of stacked PRs (open decision #282).
+5. **Spec is resolved once.** `cdamux task pick` keeps the bash precedence (PLAN > trusted Agent Brief > ready card with Acceptance, also `Done when`) and writes `spec_ref` and `lane`.
+6. **One ship pipeline.** `cdamux run` goes from PR opened through verifier, review, CI watch and, for a meta PR only, `cdamux merge`. `cdamux merge` refuses a PR whose last verdict is not `approved` or `skipped`. pr-fix and gate-batch are modes of the same command; pr-fix never merges.
+7. **`--watch` is a tick, not a daemon.** It lists Ready work on the frontier with a resolvable spec, starts up to the cap, drains the queue; claims carry a lease. It runs under the global orchestrator or a timer.
+8. **Shims for one release.** `orch.sh`, `orch-lock-retry.sh`, `merge-lock.sh`, `orch-auto.sh` become flag-mapping shims generated from one table; `ORCH_*` env names, `.orch/run/<wid>.steer`, `.orch/merge.lock`, exit codes and markers are kept. A shim fails closed when `cdamux` is missing and keeps no copy of the old logic. Deletion is epic #682 and waits for the release.
+9. **Test first.** Each row ships with its bash suite translated; tests with a stub agent have a hard timeout; paths are canonical so macOS passes.
+
+## Alternatives considered
+
+| Alternative | Why rejected |
+| ----------- | ------------ |
+| Always run an independent reviewer | Cost on every one-line docs fix; owner decision 7 chose the threshold |
+| Only a cheap self-review below the threshold | No independent read; the event `skipped` plus risk paths is smaller and explicit |
+| Keep `orch.sh` as the engine and `cdamux` as a wrapper | Two engines for the same decisions; the audit's point |
+| Delete the scripts with the port | Callers outside this repo would break in one step |
+| A long-lived `orch-auto` daemon in Rust | A tick is testable and needs no supervisor |
+
+## Consequences
+
+- **Positive**: one engine and one log for review, frontier, watch and merge; the shims keep old callers alive; epic #682 can delete code safely.
+- **Negative**: one release with both entry paths; the review thresholds are a policy to tune.
+- **Follow-up**: #750–#762 implement it; ADR accepted on #762; ADR-006 and ADR-015 amended and ADR-002 marked superseded in part there.

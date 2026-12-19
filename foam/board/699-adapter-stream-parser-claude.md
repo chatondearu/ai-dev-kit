@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): print-mode stream parser and Claude stream-json adapter"
-status: ready
+status: backlog
 priority: P2
 updated: 2026-12-19
 github_issue: 699

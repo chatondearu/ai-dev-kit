@@ -7,7 +7,7 @@
 
 ## Problem
 
-Six clients are special-cased in six `match` sites (`spawn.rs`, `worker.rs` x3, `restore.rs`, `GUARDED_CLIENTS`); adding a client means touching all of them, and four clients the owner wants first-class (factory, gemini, and every ACP CLI: goose, copilot, amp via ACP) have no path. Nothing records what a worker costs: no `usage` event exists, so the digest cannot show cost and the owner cannot see where tokens go. Source: [[../research/system-audit-2026-12-18|system audit]] §5.3, §9 slice 6.
+Six clients are special-cased in six `match` sites (`spawn.rs`, `worker.rs` x3, `restore.rs`, `GUARDED_CLIENTS`); adding a client means touching all of them, and the clients the owner wants first-class (factory, gemini, and every ACP CLI such as goose and copilot) have no path (amp runs as `amp -x --stream-json`, not ACP: out of scope, follow-up). Nothing records what a worker costs: no `usage` event exists, so the digest cannot show cost and the owner cannot see where tokens go. Source: [[../research/system-audit-2026-12-18|system audit]] §5.3, §9 slice 6.
 
 ## Goals
 
@@ -19,7 +19,7 @@ Six clients are special-cased in six `match` sites (`spawn.rs`, `worker.rs` x3, 
 ## Non-goals
 
 - `cdamux run` and its worker loop (#679), merge (#680), orch.sh parity and removal (#681, #682).
-- Native adapters for amp, goose, copilot: they use `acp`.
+- Amp (`amp -x --stream-json`, audit §5.3; no ACP path): follow-up. Native adapters for goose, copilot: they use `acp`.
 - Budget enforcement (`--max-budget-usd` stays a capability flag, not a policy here).
 
 ## Users & scenarios

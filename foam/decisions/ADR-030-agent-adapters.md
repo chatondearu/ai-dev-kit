@@ -3,7 +3,7 @@
 - **Status**: proposed
 - **Date**: 2026-12-19
 - **Tags**: #architecture #cdamux #autonomy #cost
-- **Amends**: [[ADR-010-worker-cli-inheritance-and-tiers|ADR-010]] §1 (client list), [[ADR-011-cdamux-unified-state-model|ADR-011]] §1 (product names), [[ADR-024-failure-class-and-tiers|ADR-024]] §3 (tiers table consumed through the trait, unchanged)
+- **Amends**: [[ADR-010-worker-cli-inheritance-and-tiers|ADR-010]] §2.4 (client candidates) and §7 (tier table), [[ADR-011-cdamux-unified-state-model|ADR-011]] §1 (product names), [[ADR-024-failure-class-and-tiers|ADR-024]] §3 (tiers table consumed through the trait, unchanged)
 
 ## Context
 

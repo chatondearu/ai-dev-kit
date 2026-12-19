@@ -1,10 +1,10 @@
 ---
 title: "feat(cdamux): generic acp client, spawn any ACP CLI under the sandbox"
-status: ready
+status: backlog
 priority: P2
 updated: 2026-12-19
 github_issue: 701
-blocked_by: [700, 685, 697]
+blocked_by: [700, 697]
 ---
 
 ## Goal

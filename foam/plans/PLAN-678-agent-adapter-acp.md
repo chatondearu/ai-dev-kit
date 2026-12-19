@@ -13,13 +13,13 @@ One `AgentAdapter` trait with one implementation per client; the ACP adapter fir
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-030-agent-adapters|ADR-030]] | Proposed with this plan; amends ADR-010 §1, ADR-011 §1, ADR-024 §3 |
+| [[../decisions/ADR-030-agent-adapters|ADR-030]] | Proposed with this plan; amends ADR-010 §2.4 and §7, ADR-011 §1, ADR-024 §3 |
 | [[../decisions/ADR-027-event-log-source-of-truth|ADR-027]] | Every adapter output is appended through `cdamux log append`; slice 1 (#673) first |
 | [[../decisions/ADR-028-effect-based-worker-boundary|ADR-028]] | `sandbox()` returns native flags stacked **inside** the cdamux sandbox; no CLI refused for lack of a guard |
 | [[../decisions/ADR-029-task-graph|ADR-029]] | `usage` carries `task` when known; `digest` v2 (#677) already reserves the cost field |
 | [[../decisions/ADR-010-worker-cli-inheritance-and-tiers|ADR-010]] | A client inherits the parent's CLI; tiers stay one table |
 | [[../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] | Persisted product names stay; new names (`factory`, `gemini`, `acp`) are additive |
-| [[../decisions/ADR-024-failure-class-and-tiers|ADR-024]] | `tiers.tsv` unchanged, consumed through `tier_flags()` |
+| [[../decisions/ADR-024-failure-class-and-tiers|ADR-024]] | `tiers.tsv`: factory and gemini rows added, existing rows unchanged; consumed through `tier_flags()` |
 | [[../decisions/ADR-018-message-delivery-wake-line|ADR-018]] | Wake line and hook hand-over stay the delivery path for pane clients |
 
 Do not violate accepted ADRs without superseding them.
@@ -38,7 +38,7 @@ Do not violate accepted ADRs without superseding them.
 
 - `cdamux run` and the worker loop that consumes `parse` (epic #679); `cdamux merge` (#680); orch.sh parity and removal (#681, #682).
 - `--boundary t0|t1|t2` beyond the plan the sandbox needs (epic #674).
-- Amp, goose and copilot native adapters: they run through `acp` (decision 6).
+- Amp: it runs as `amp -x --stream-json` (audit §5.3), not ACP, so it has no path in this epic (follow-up). Goose and copilot native adapters: they run through `acp` (decision 6).
 
 ## Technical approach
 
@@ -50,7 +50,7 @@ ACP: a small JSON-RPC-over-stdio client (`initialize`, `session/new|load|prompt`
 
 ## Slices
 
-One PR each. Numbers are GitHub issues; "Blocked by" lists only hard dependencies. #673 (log), #677 (task graph) and #685–#688 (boundary) are in flight: slices are designed against [[PLAN-673-event-log-v2|PLAN-673]], [[PLAN-677-task-graph-projections|PLAN-677]] and [[PLAN-674-effect-based-boundary|PLAN-674]].
+One PR each. Numbers are GitHub issues; "Blocked by" lists only hard dependencies (#697 already implies #685–#687 through #688). #673 (log), #677 (task graph) and #685–#688 (boundary) are in flight: slices are designed against [[PLAN-673-event-log-v2|PLAN-673]], [[PLAN-677-task-graph-projections|PLAN-677]] and [[PLAN-674-effect-based-boundary|PLAN-674]].
 
 | Slice | Issue | Blocked by | Tasks |
 | ----- | ----- | ---------- | ----- |
@@ -59,13 +59,13 @@ One PR each. Numbers are GitHub issues; "Blocked by" lists only hard dependencie
 | 3 | #697 | #688, #695 | `worker.rs` setup refusal and boundary wrap call `adapter.detect()` / `sandbox()`; delete `GUARDED_CLIENTS` and whatever of the per-client match #688 leaves |
 | 4 | #699 | #673, #695, #696 | `parse` + `usage` contract, `cdamux adapter ingest`, Claude `stream-json` parser with real fixtures (usd from `result`) |
 | 5 | #700 | #673, #695, #696 | ACP client core against a fake ACP agent: lifecycle, `session/update` → `agent.turn`, `tool.call`, `usage`, `agent.exit`; permission policy |
-| 6 | #701 | #700, #685, #697 | `acp` client: `[agents.<name>]` with `client = "acp"`, pane bridge, spawn under the sandbox, live check on one installed ACP CLI |
-| 7 | #702 | #699, #687, #697 | Codex: `exec --json` parse, `turn.completed.usage` → tokens → price table, native sandbox flags stacked, resume |
-| 8 | #703 | #699, #687, #697 | Factory (`droid`): new client name, `-o stream-json` parse, credits, Claude-style hooks reused, tier row |
-| 9 | #704 | #699, #701, #687, #697 | Gemini native: `BeforeTool/AfterTool` hooks, stream-json parse, `--sandbox` stacked; ACP stays the fallback |
+| 6 | #701 | #700, #697 | `acp` client: `[agents.<name>]` with `client = "acp"`, pane bridge, spawn under the sandbox, live check on one installed ACP CLI |
+| 7 | #702 | #699, #697 | Codex: `exec --json` parse, `turn.completed.usage` → tokens → price table, native sandbox flags stacked, resume |
+| 8 | #703 | #699, #697 | Factory (`droid`): new client name, `-o stream-json` parse, credits, Claude-style hooks reused, tier row |
+| 9 | #704 | #699, #697 | Gemini native: `BeforeTool/AfterTool` hooks, stream-json parse, `--sandbox` stacked; ACP stays the fallback |
 | 10 | #705 | #702, #703, #704 | ADR-030 accepted; ADR-010/011/024 amended; `client-parity.md` per adapter; `events.md` `usage` |
 
-Order when unblocked: 1 ∥ 2, then 3 ∥ 4 ∥ 5, then 6, then 7 ∥ 8 ∥ 9, then 10. Slices 1 and 2 can start now.
+Order when unblocked: 1 ∥ 2, then 3 ∥ 4 ∥ 5, then 6, then 7 ∥ 8 ∥ 9, then 10. Only slice 1 (#695) can start now; slice 2 (#696) waits for #673.
 
 ## Tasks
 
@@ -85,6 +85,8 @@ Order when unblocked: 1 ∥ 2, then 3 ∥ 4 ∥ 5, then 6, then 7 ∥ 8 ∥ 9, t
 | Risk | Mitigation |
 | ---- | ---------- |
 | Slice 1 conflicts with #685–#688 rewriting `worker.rs` boundary code | Slice 1 touches no boundary function; slice 3 waits for #688 |
+| Slice 1 ports `spawn.rs` while #685 wires `spawn.rs` | Merge order is not fixed: the later PR rebases onto the earlier one and re-runs the golden tests |
+| #688 needs #686 (Linux host live check): slices 3 and 6–10 wait on it | Schedule #686 early; slices 1, 2, 4 and 5 do not depend on it |
 | Vendor stream schemas drift (Grok `streaming-json` is undocumented, `claude agents --json` unstable) | Parsers ignore unknown fields; fixtures captured from the real CLI; prefer ACP where it exists |
 | ACP spec and agents move quickly | Pin the protocol version in `initialize`; the fake ACP agent is the contract test |
 | No ACP-capable CLI installed on the host | Slice 6 live check names the CLI it used; otherwise the fake agent plus a documented manual check |
@@ -102,4 +104,4 @@ Order when unblocked: 1 ∥ 2, then 3 ∥ 4 ∥ 5, then 6, then 7 ∥ 8 ∥ 9, t
 ## Verification
 
 - [ ] `bash scripts/verify.sh` on every slice
-- [ ] ADR-030 accepted on slice 10; ADR-010 §1, ADR-011 §1, ADR-024 §3 marked amended
+- [ ] ADR-030 accepted on slice 10; ADR-010 §2.4 and §7, ADR-011 §1, ADR-024 §3 marked amended

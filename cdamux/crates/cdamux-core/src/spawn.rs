@@ -40,16 +40,7 @@ pub fn session_name_for_path(path: &Path) -> String {
 }
 
 pub(crate) fn agent_entry<'a>(agents: &'a AgentsConfig, name: &str) -> Option<&'a AgentEntry> {
-    match normalize_client_name(name) {
-        "cursor" => agents.cursor.as_ref(),
-        "opencode" => agents.opencode.as_ref(),
-        "claude" => agents.claude.as_ref(),
-        "pi" => agents.pi.as_ref(),
-        "antigravity" => agents.antigravity.as_ref(),
-        "codex" => agents.codex.as_ref(),
-        "grok" => agents.grok.as_ref(),
-        _ => None,
-    }
+    crate::adapter::get(normalize_client_name(name))?.config(agents)
 }
 
 pub fn resolve_agent_command(agents: &AgentsConfig, name: &str) -> Result<String, SpawnError> {
@@ -469,11 +460,18 @@ fn refresh_agent_state_on_restore(
     }
 }
 
-/// `claude` → command plus `--session-id <uuid>`, and that uuid; other agents untouched.
+/// A client that pre-assigns its conversation id (claude: `--session-id <uuid>`) → command
+/// plus that argument, and the uuid; other agents untouched.
 /// No uuid source (no `/dev/urandom`) → no pre-assign rather than a failed spawn.
 pub(crate) fn with_claude_session_id(command: &str, agent_label: Option<&str>) -> (String, Option<String>) {
-    match (agent_label == Some("claude")).then(uuid_v4).flatten() {
-        Some(id) => (format!("{command} --session-id {id}"), Some(id)),
+    let adapter = agent_label
+        .and_then(crate::adapter::get)
+        .filter(|a| a.capabilities().preassigned_session_id);
+    match adapter.zip(adapter.and_then(|_| uuid_v4())) {
+        Some((a, id)) => {
+            let spec = crate::adapter::SpawnSpec { command, session_id: Some(&id), ..Default::default() };
+            (a.spawn(&spec), Some(id))
+        }
         None => (command.to_string(), None),
     }
 }

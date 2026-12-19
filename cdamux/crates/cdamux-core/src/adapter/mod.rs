@@ -1,0 +1,141 @@
+//! One adapter per agent client (ADR-030): how to launch, resume and flag it.
+//!
+//! The registry is keyed by the persisted product name of [`crate::client_name`]. Callers
+//! look a client up here instead of matching on its name; a client the registry does not
+//! know (`shell`, a typo) gets the neutral defaults of the free helpers below.
+
+mod antigravity;
+mod claude;
+mod codex;
+mod cursor;
+mod grok;
+mod opencode;
+mod pi;
+
+use crate::{AgentEntry, AgentsConfig};
+use std::path::Path;
+
+/// What a client can do beyond the common launch path.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Caps {
+    /// The launch command takes a pre-assigned conversation id, so a spawn can record it.
+    pub preassigned_session_id: bool,
+    /// A restored session keeps `--trust` (no "Trust this workspace" prompt again).
+    pub trust_on_restore: bool,
+}
+
+/// What [`AgentAdapter::spawn`] composes into the typed command.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SpawnSpec<'a> {
+    /// Configured executable and its flags.
+    pub command: &'a str,
+    /// File holding the first prompt, read on the command line.
+    pub prompt_file: Option<&'a Path>,
+    /// Conversation id to pre-assign.
+    pub session_id: Option<&'a str>,
+}
+
+pub trait AgentAdapter: Sync {
+    /// Persisted product name (ADR-011 §1).
+    fn name(&self) -> &'static str;
+    /// The `[agents.<name>]` slot of the configuration.
+    fn config<'a>(&self, agents: &'a AgentsConfig) -> Option<&'a AgentEntry>;
+    fn capabilities(&self) -> Caps {
+        Caps::default()
+    }
+    /// Model-selection option `--model <id>` is typed with.
+    fn model_opt(&self) -> &'static str {
+        "--model"
+    }
+    /// Argument that pre-assigns the conversation id (needs `preassigned_session_id`).
+    fn session_id_arg(&self, _id: &str) -> Option<String> {
+        None
+    }
+    /// Argument that reads the first prompt from `file_arg` (a shell word); `None`: the
+    /// prompt is pasted after the client starts.
+    fn prompt_arg(&self, _file_arg: &str) -> Option<String> {
+        None
+    }
+    /// Built-in resume command of `command` on conversation `id`; `None`: no resume.
+    fn resume(&self, _command: &str, _id: &str) -> Option<String> {
+        None
+    }
+    /// Launch command: the first prompt argument, then the pre-assigned id.
+    fn spawn(&self, spec: &SpawnSpec<'_>) -> String {
+        let prompt = spec.prompt_file.and_then(|f| self.prompt_arg(&file_arg(f)));
+        let id = spec.session_id.and_then(|id| self.session_id_arg(id));
+        [Some(spec.command.to_string()), prompt, id].into_iter().flatten().collect::<Vec<_>>().join(" ")
+    }
+    /// Flags of `tier` in the tier table (`ORCH_TIERS_FILE`, else the kit table).
+    fn tier_flags(&self, tier: &str) -> Result<String, String> {
+        crate::tiers::tier_flags(self.name(), tier)
+    }
+}
+
+/// `"$(cat '<file>')"`: the file's content as one shell word.
+pub(crate) fn file_arg(file: &Path) -> String {
+    format!("\"$(cat {})\"", crate::worker::shell_single_quote(&file.to_string_lossy()))
+}
+
+static ADAPTERS: [&dyn AgentAdapter; 7] = [
+    &antigravity::Antigravity,
+    &claude::Claude,
+    &codex::Codex,
+    &cursor::Cursor,
+    &grok::Grok,
+    &opencode::Opencode,
+    &pi::Pi,
+];
+
+/// The adapter of persisted product name `name` (already normalised).
+pub fn get(name: &str) -> Option<&'static dyn AgentAdapter> {
+    ADAPTERS.iter().copied().find(|a| a.name() == name)
+}
+
+/// [`AgentAdapter::capabilities`] of `name`; none for an unknown client.
+pub fn capabilities(name: &str) -> Caps {
+    get(name).map(|a| a.capabilities()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Golden strings of every client, as typed before the adapters existed.
+    #[test]
+    fn spawn_resume_and_tier_flags_equal_the_historic_strings() {
+        let _g = crate::paths::env_lock();
+        std::env::remove_var("ORCH_TIERS_FILE");
+        let file = Path::new("/p/it's.md");
+        let word = "\"$(cat '/p/it'\\''s.md')\"";
+        let spec = |command| SpawnSpec { command, prompt_file: Some(file), session_id: Some("u1") };
+        let golden = [
+            // (client, spawn, resume, tier `small`)
+            ("claude", format!("c {word} --session-id u1"), Some("c --resume i1"), Some("--model sonnet --effort low")),
+            ("cursor", format!("c {word}"), Some("c --resume=i1"), Some("--model composer-2.5")),
+            ("opencode", format!("c --prompt {word}"), Some("c --session i1"), Some("-m anthropic/claude-sonnet-5-5 --variant low")),
+            ("codex", format!("c {word}"), Some("c resume i1"), Some("-m gpt-6-luna -c model_reasoning_effort=medium")),
+            ("antigravity", format!("c -i {word}"), Some("c --conversation i1"), Some("--effort low")),
+            ("grok", format!("c {word}"), Some("c --resume i1"), Some("--model composer-2.5")),
+            ("pi", "c".to_string(), None, None),
+        ];
+        let golden_len = golden.len();
+        for (client, spawn, resume, tier) in golden {
+            let a = get(client).unwrap_or_else(|| panic!("{client} not registered"));
+            assert_eq!(a.name(), client);
+            assert_eq!(a.spawn(&spec("c")), spawn, "{client} spawn");
+            assert_eq!(a.resume("c", "i1").as_deref(), resume, "{client} resume");
+            assert_eq!(a.tier_flags("small").ok().as_deref(), tier, "{client} tier");
+            assert_eq!(a.spawn(&SpawnSpec { command: "c", ..Default::default() }), "c");
+        }
+        assert_eq!(golden_len, ADAPTERS.len());
+        // Model option and capabilities.
+        for (client, opt) in [("claude", "--model"), ("opencode", "-m"), ("codex", "-m"), ("grok", "--model")] {
+            assert_eq!(get(client).unwrap().model_opt(), opt, "{client}");
+        }
+        assert!(capabilities("claude").preassigned_session_id && !capabilities("cursor").preassigned_session_id);
+        assert!(capabilities("cursor").trust_on_restore && !capabilities("claude").trust_on_restore);
+        assert_eq!(capabilities("shell"), Caps::default());
+        assert!(get("shell").is_none() && get("agy").is_none());
+    }
+}

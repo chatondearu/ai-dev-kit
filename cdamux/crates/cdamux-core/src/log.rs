@@ -452,10 +452,13 @@ pub fn retain_at(dir: &Path, now: u64, days: u64, snapshot_cursor: u64) -> io::R
 
 /// Every event with `seq` strictly after `since`, across segments; torn lines skipped.
 pub fn read_since(dir: &Path, since: u64) -> Vec<Value> {
+    // Read the live file first, then list sealed segments: a seal in between moves live
+    // lines into a segment that the later listing still sees (duplicates are deduped).
+    let live = lines_of(&live_path(dir));
     let mut out: Vec<Value> = sealed_segments(dir)
         .into_iter()
-        .chain([live_path(dir)])
         .flat_map(|p| lines_of(&p))
+        .chain(live)
         .filter(|v| seq_of(v).is_some_and(|s| s > since))
         .collect();
     out.sort_by_key(|v| seq_of(v).unwrap_or(0));

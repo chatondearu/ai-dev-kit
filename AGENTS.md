@@ -1,11 +1,14 @@
 # Agent guide
 
+<!-- agents-setup:managed -->
 ## Workflow
 
 1. Follow the foam protocol (`cda-foam`): read `foam/index.md`, search ADRs/PRDs/plans and GitHub issues/PRs, confront the proposal.
 2. Chat feature/fix → `cda-dev` intake (`cda-dev/prompts/intake.md`); trivial fix (typo, one file ~20 lines): branch → commit → PR. Routing: `cdamux/crates/cda-hook/src/kiss.rs`.
 3. Non-trivial: `foam/prd/PRD-<n>-*.md` + `foam/plans/PLAN-<n>-*.md` before coding (fast lane: triage brief).
 4. After shipping: update foam and this file.
+
+<!-- /agents-setup:managed -->
 
 ## Memory (foam)
 

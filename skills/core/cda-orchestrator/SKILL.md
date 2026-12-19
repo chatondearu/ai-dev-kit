@@ -362,8 +362,9 @@ merge" only when all of these hold:
 2. `git fetch origin <default>`. If the PR head does not contain
    `origin/<default>` (`git merge-base --is-ancestor origin/<default> <head>`
    fails, or `gh pr view --json mergeStateStatus` says `BEHIND`), the PR is
-   **not** ready: its worker rebases on `origin/<default>`, re-runs the
-   repo verify and pushes with a lease
+   **not** ready as is. `merge-lock.sh merge` rebases a clean behind PR itself;
+   when it refuses (conflict, red verify, fork), its worker rebases on
+   `origin/<default>`, re-runs the repo verify and pushes with a lease
    (`git push --force-with-lease=refs/heads/<own>:<remote head before the rebase> origin HEAD:refs/heads/<own>`).
    Always rebase, never merge: never ask a worker to merge the default branch
    into a PR branch (the merge commit blocks the rebase merge). A sibling merge
@@ -381,11 +382,13 @@ run, one PR at a time:
 bash "$CDA_DEV/scripts/merge-lock.sh" --repo <repo> merge <N>
 ```
 
-Under the lock orch.sh holds for its own merges it fetches, refuses a PR behind
-`origin/<base>`, repos without rebase merges and non-`MERGEABLE` PRs, then runs
-`gh pr merge --rebase --match-head-commit <fetched head>`. Exit 75 = lock still
-held: wait, then retry. A refusal → say why; a behind PR goes back to its
-worker (or `pr-fix`). Never `gh pr merge` directly, never a merge worker, never
+Under the lock orch.sh holds for its own merges it fetches, rebases a PR that is
+only behind `origin/<base>` (temp worktree, light verify, leased update, wait for
+`MERGEABLE` on the new head), refuses repos without rebase merges and
+non-`MERGEABLE` PRs, then runs
+`gh pr merge --rebase --match-head-commit <head>`. Exit 75 = lock still
+held: wait, then retry. A refusal → say why; a PR whose rebase conflicts or whose
+light verify is red goes back to its worker (or `pr-fix`). Never `gh pr merge` directly, never a merge worker, never
 a merge the maintainer did not order by PR number. "Approved and green" is not
 an order.
 

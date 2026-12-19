@@ -159,7 +159,13 @@ rebases + re-runs verify-gate + pushes when the branch is behind, refuses
 disallows rebase merges, or any failed step, ends the issue `error`. The lock is
 `flock(2)` (flock(1), else a perl helper on stock macOS), so a dead holder never
 leaves it stale; merges by hand use `skills/core/cda-dev/scripts/merge-lock.sh --repo <repo> merge <N>`
-(same lock, fetch, behind → refused, `--rebase --match-head-commit`). The maintainer
+(same lock, fetch, `--rebase --match-head-commit`). A PR that is only behind
+`origin/<default>` is rebased by the script itself: temp worktree on the PR head,
+`git rebase`, a light verify (verify-slice, `ORCH_MERGE_REBASE_VERIFY` overrides,
+a docs-only diff skips it), a leased update of the PR branch, a bounded wait
+(`ORCH_MERGE_REBASE_WAIT`) for GitHub to show the new head as `MERGEABLE`, then
+the merge pinned to that head; the temp worktree is always removed. A conflict, a
+red verify, a fork PR or no write access is refused. The maintainer
 runs it, or names the PR and the cdamux orchestrator runs it (ADR-016 amendment
 2026-12-07): never a worker spawned to merge, never a merge nobody ordered. After that
 merge succeeds and the lock is released, `orch_board_reconcile` runs once

@@ -121,8 +121,9 @@ rebases + re-runs verify-gate + pushes the feature branch (lease on the old head
 when it is behind, refuses `mergeable=UNKNOWN`, and runs
 `gh pr merge --rebase --match-head-commit <verified HEAD>`. A repo without
 rebase merges or any failed step is an `error`, not `done`. Merges by hand go
-through `scripts/merge-lock.sh --repo <repo> merge <N>` (same lock, fetch,
-behind → refused, `--rebase --match-head-commit`; after a successful merge the
+through `scripts/merge-lock.sh --repo <repo> merge <N>` (same lock, fetch, a
+clean behind PR rebased + light-verified + pushed by the script, a conflict
+refused, `--rebase --match-head-commit`; after a successful merge the
 lock is released and `orch_board_reconcile` runs once). Otherwise leave the PR open for the maintainer. Never force-push to the default branch.
 
 PR status reports: list PRs with `state` in the output

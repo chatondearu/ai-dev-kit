@@ -128,6 +128,8 @@ would also allow `/path/to/projects-other`.
 | `ORCH_CI_TIMEOUT` | `1800` | Seconds to wait for PR checks; still pending at the deadline → `CI timeout` (reported apart from a red check) |
 | `ORCH_MERGEABLE_WAIT` | `60` | Seconds to re-ask GitHub while `mergeable` is `UNKNOWN`; still `UNKNOWN` → not mergeable |
 | `ORCH_MERGE_LOCK_WAIT` | `ORCH_CI_TIMEOUT` + 900 | Seconds an ADR-016 merge waits for `.orch/merge.lock` (one merge at a time per repo) before failing; also used by `scripts/merge-lock.sh` |
+| `ORCH_MERGE_REBASE_VERIFY` | unset | `scripts/merge-lock.sh merge` light verify after it rebases a behind PR: a command run in the temp worktree; `none` / `0` = skip; unset = the repo's verify-slice. A docs-only diff skips it either way |
+| `ORCH_MERGE_REBASE_WAIT` | `60` | Seconds `merge-lock.sh merge` waits for GitHub to show the rebased head before refusing |
 | `ORCH_COPY_ENV` | `0` | `1` → copy `.env` into worktrees |
 | `ORCH_VERIFY` | unset | Override verify command for every role (`worker`, `pr`, `gate`). Allowlisted under pr-fix. A level the allowlist rejects falls through to an allowlisted legacy command (`bash scripts/check.sh`, `bash scripts/verify.sh`). A `heavy` / `heavy:` prefix is not part of that check: an allowlisted command keeps its marker |
 | `ORCH_FRONTIER` | `auto` | `0` disables Blocked-by gating |

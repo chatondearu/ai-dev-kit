@@ -1,7 +1,7 @@
 # cdamux UI review and redesign proposal — 2026-12-19
 
 Research + prototype only; no product code changed. Prototype:
-[`prototypes/cdamux-ui-2026-12-19.html`](prototypes/cdamux-ui-2026-12-19.html) (open it in a browser).
+[`cdamux-ui-review-2026-12-19.html`](cdamux-ui-review-2026-12-19.html) (open it in a browser).
 
 **Method and limits.** The inventory comes from the code (`cdamux/crates/cdamux-cli/src/*`,
 `cdamux-core/src/*`, `aitools/templates/tmux*.conf`, `cdamux/config/cdamux.example.toml`) and

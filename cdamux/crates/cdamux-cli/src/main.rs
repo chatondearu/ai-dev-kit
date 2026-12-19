@@ -606,6 +606,14 @@ enum StateCommands {
         #[arg(long)]
         dry_run: bool,
     },
+    /// List agent and run records left by tests (`cwd` / `repo` under `/tmp`,
+    /// `/private/var/folders`, `$TMPDIR`, `*/fixtures/*`, `*/target/*`, #675). Archives
+    /// them only with `--yes`, after the owner has read the list.
+    PurgeFixtures {
+        /// Archive the listed records (default: list only).
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -919,6 +927,7 @@ fn main() -> ExitCode {
                 sweep_orphans,
                 dry_run,
             } => cmd_state_gc(retention_days, unrestorable, sweep_orphans, dry_run),
+            StateCommands::PurgeFixtures { yes } => cmd_state_purge_fixtures(yes),
         },
         Some(Commands::Link { target, pr, issue, clear }) => cmd_link(&target, pr, issue, clear),
         Some(Commands::Say { target, from, json, text }) => cmd_say(&target, &from, json, &text),
@@ -2132,6 +2141,32 @@ fn cmd_state_gc(
         }
         Err(e) => {
             eprintln!("state gc: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn cmd_state_purge_fixtures(yes: bool) -> ExitCode {
+    let plan = cdamux_core::plan_fixture_purge();
+    println!(
+        "state purge-fixtures: {} agent(s), {} run(s)",
+        plan.agents.len(),
+        plan.runs.len()
+    );
+    for id in &plan.agents {
+        println!("  agent {id}");
+    }
+    for id in &plan.runs {
+        println!("  run {id}");
+    }
+    if !yes {
+        println!("state purge-fixtures: nothing changed; re-run with --yes after review");
+        return ExitCode::SUCCESS;
+    }
+    match cdamux_core::apply_fixture_purge(&plan) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("state purge-fixtures: {e}");
             ExitCode::from(1)
         }
     }

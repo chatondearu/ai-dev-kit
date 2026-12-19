@@ -158,8 +158,9 @@ pub use state_finalize::{
     plan_dismiss_agent, plan_dismiss_run, sweep_orphans, DismissPlan, DismissReject, FinalizeReport,
 };
 pub use state_gc::{
-    agent_eligible, agent_has_no_host, archive_agent, archive_run, is_gc_agent_status,
-    is_gc_run_status, is_resumable_dormant, run_eligible, run_gc, run_gc_agents_only, GcReport,
+    agent_eligible, agent_has_no_host, apply_fixture_purge, archive_agent, archive_run,
+    is_fixture_path, is_gc_agent_status, is_gc_run_status, is_resumable_dormant,
+    plan_fixture_purge, run_eligible, run_gc, run_gc_agents_only, FixturePurgePlan, GcReport,
     DEFAULT_RETENTION_DAYS,
 };
 pub use restore::{

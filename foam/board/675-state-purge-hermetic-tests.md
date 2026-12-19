@@ -1,6 +1,6 @@
 ---
 title: "chore(cdamux): purge fixture state and make tests hermetic"
-status: in-review
+status: done
 priority: P1
 updated: 2026-12-19
 github_issue: 675

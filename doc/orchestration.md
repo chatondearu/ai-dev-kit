@@ -208,6 +208,27 @@ a slot.
 `ORCH_VERIFY` overrides every role. `--dry-run` prints `verify[worker]:`,
 `verify[pr]:` and `verify[gate]:`.
 
+**`cdamux verify`** ([PLAN-679](../foam/plans/PLAN-679-cdamux-run-core.md) slice 1)
+is the same resolution, allowlist and failure classes in Rust; `lib/verify.sh` stays
+the shipping engine. `cdamux verify --level slice|pr|gate [--repo DIR] [--trust untrusted]
+[--log FILE]` resolves the command, runs it under `bash -euo pipefail -c` in the repo,
+copies its output to `--log` (default `$CDAMUX_HOME/verify/<level>-<ms>.log`) and exits
+with its code. A refusal (no command, an empty `heavy` marker, a command outside the
+allowlist when untrusted) exits 1 and runs nothing. `ORCH_VERIFY_TRUST=untrusted` is read
+when `--trust` is not given. `--print` prints the three `verify[...]:` lines.
+`cdamux verify retry-prompt --prompt P --wt W --log L [--verifier]` writes
+`<W>/.orch/worker-prompt-retry.md` as `orch_verify_retry_prompt` (`--verifier`:
+`orch_verifier_retry_prompt`) and prints its path.
+
+A run appends `verify.start` and `verify.end` to the event log (fail-open): `level`,
+`heavy`, `cmd_ref` (where the command came from: `env:ORCH_VERIFY`, `AGENTS.md:verify-pr`,
+`.cda/verify.toml:gate`, `AGENTS.md:verify`, `heuristic`, `allow-no-verify`), `cmd` (only
+up to 2 KB), and on the end `rc`, `class` and `log_ref`. `class` is `ok`, `product`,
+`hostlab` (the bash classes `lab-up`, `lab-down`, `compose`, `containers` and `daemon`,
+kept in `detail`) or `infra` (the command could not be started)
+([ADR-020](../foam/decisions/ADR-020-orch-run-liveness.md),
+[ADR-031](../foam/decisions/ADR-031-cdamux-run.md)).
+
 **Heavy steps.** A verify whose role is `gate`, or whose command contains a
 line that is `heavy` or starts with `heavy ` / `heavy:`, takes a host-wide
 slot under `$CDAMUX_HOME/heavy` (`ORCH_HEAVY_SLOTS`, default 1). The marker

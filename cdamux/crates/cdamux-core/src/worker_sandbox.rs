@@ -1,5 +1,5 @@
 //! cdamux-provided OS sandbox for worker clients that have none of their own (ADR-019
-//! amendment 2026-12-08 (c); macOS first, Linux refused until a bubblewrap renderer exists).
+//! amendment 2026-12-08 (c); macOS Seatbelt, Linux bubblewrap via [`crate::boundary`]).
 //! Spawn renders `$CDAMUX_HOME/sandbox/<host>/` (outside the worktree):
 //! - `spec.json`: what the supervisor needs (worktree, client env, proxy domains, `--web`);
 //! - `home/`: the client's own config / state dir (Grok Build: `GROK_HOME`; OpenCode:
@@ -311,8 +311,8 @@ fn client_env(run: &SandboxRun, dir: &Path, port: u16) -> Result<Vec<(String, St
 /// `cdamux worker sandbox-run <host> -- <argv>`: run `argv` under the worker's sandbox and
 /// return its exit code. `agent_id` comes from the pane environment cdamux set at spawn.
 pub fn sandbox_run(host: &str, agent_id: &str, argv: &[String]) -> Result<i32, String> {
-    if !cfg!(target_os = "macos") {
-        return Err("the cdamux worker sandbox is macOS-only for now (Linux: refused)".into());
+    if !cfg!(any(target_os = "macos", target_os = "linux")) {
+        return Err("the cdamux worker sandbox runs on macOS and Linux only".into());
     }
     let dir = sandbox_dir(host).ok_or("no CDAMUX_HOME")?;
     let run: SandboxRun = serde_json::from_str(&fs::read_to_string(dir.join("spec.json")).map_err(|e| e.to_string())?)
@@ -344,20 +344,31 @@ pub fn sandbox_run(host: &str, agent_id: &str, argv: &[String]) -> Result<i32, S
         run_dir.join("b.sock"),
         sandbox_spec(&run, &dir, port, own_tty()),
     );
-    let profile = plan.seatbelt().ok_or("a sandbox path cannot be written in the profile")?;
-    let profile_file = run_dir.join("profile.sb");
-    crate::state::write_atomic(&profile_file, profile.as_bytes()).map_err(|e| e.to_string())?;
+    let mut cmd = if cfg!(target_os = "linux") {
+        // Relay each loopback port the client may reach to a socket the namespace binds; a relay
+        // that cannot start stops the run (never a shared network).
+        crate::paths::create_private_dir(&run_dir.join("fwd")).map_err(|e| e.to_string())?;
+        for p in plan.loopback_ports() {
+            crate::sandbox_fwd::serve_relay(p, &plan.fwd_socket(p)).map_err(|e| format!("loopback relay {p}: {e}"))?;
+        }
+        let mut c = Command::new("bwrap");
+        c.args(plan.bwrap(&run.cdamux, argv));
+        c
+    } else {
+        let profile = plan.seatbelt().ok_or("a sandbox path cannot be written in the profile")?;
+        let profile_file = run_dir.join("profile.sb");
+        crate::state::write_atomic(&profile_file, profile.as_bytes()).map_err(|e| e.to_string())?;
+        let mut c = Command::new("/usr/bin/sandbox-exec");
+        c.arg("-f").arg(&profile_file).arg("--").args(argv);
+        c
+    };
     let env = client_env(&run, &dir, port)?;
-    let status = Command::new("/usr/bin/sandbox-exec")
-        .arg("-f")
-        .arg(&profile_file)
-        .arg("--")
-        .args(argv)
+    let status = cmd
         .env_clear()
         .envs(env)
         .current_dir(&run.worktree)
         .status()
-        .map_err(|e| format!("sandbox-exec: {e}"))?;
+        .map_err(|e| format!("{}: {e}", cmd.get_program().to_string_lossy()))?;
     Ok(status.code().unwrap_or(1))
 }
 

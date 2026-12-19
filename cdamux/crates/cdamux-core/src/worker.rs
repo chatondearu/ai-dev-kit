@@ -331,12 +331,17 @@ pub fn sandbox_setup_refusal(client: &str, command: &str) -> Option<String> {
     setup_refusal(client, command, true)
 }
 
-/// Why `--guard=sandbox` cannot run `client`: an OS without a renderer (Linux: slice 2),
-/// a client without network facts, or the `--unguarded` opt-out it contradicts.
+/// Why `--guard=sandbox` cannot run `client`: an OS without a renderer, Linux without working
+/// bubblewrap user namespaces (a real probe), a client without network facts, or the
+/// `--unguarded` opt-out it contradicts.
 pub fn sandbox_refusal(client: &str, unguarded: bool) -> Option<String> {
     let client = normalize_client_name(client);
-    if !cfg!(target_os = "macos") {
-        return Some("--guard=sandbox is macOS-only for now (Linux renderer: #686)".into());
+    if !cfg!(any(target_os = "macos", target_os = "linux")) {
+        return Some("--guard=sandbox runs on macOS and Linux only".into());
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(why) = crate::sandbox_bwrap::probe() {
+        return Some(why);
     }
     if crate::boundary::client_facts(client).is_none() {
         return Some(format!("--guard=sandbox has no boundary plan for {client}"));

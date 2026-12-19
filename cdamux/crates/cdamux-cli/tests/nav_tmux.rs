@@ -96,7 +96,7 @@ fn nav_session_leaves_agent_pane_count_unchanged() {
         ),
     );
     std::env::set_var("TMUX_TMPDIR", tmp.path());
-    tmux_lab::hermetic(tmp.path());
+    let _env = tmux_lab::hermetic(tmp.path());
     std::env::set_var("HOME", tmp.path());
     std::env::set_var("XDG_CONFIG_HOME", tmp.path().join("config"));
     std::env::set_var("XDG_STATE_HOME", tmp.path().join("state"));

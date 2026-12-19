@@ -66,7 +66,7 @@ fn carriage_return_does_not_submit_and_no_buffer_is_left() {
     let _restore = EnvRestore(["PATH", "TMUX_TMPDIR", "TMUX", "SHELL", "HOME", "XDG_CONFIG_HOME", "CDAMUX_HOME"].iter().map(|k| (*k, std::env::var_os(k))).collect());
     std::env::set_var("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
     std::env::set_var("TMUX_TMPDIR", &root);
-    tmux_lab::hermetic(&root);
+    let _env = tmux_lab::hermetic(&root);
     std::env::remove_var("TMUX");
 
     tmux(&["new-session", "-d", "-s", "t1", "-x", "160", "-y", "30", "--", "/bin/sh"]);

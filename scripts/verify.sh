@@ -41,4 +41,5 @@ bash -n skills/core/cda-kanban/scripts/gh-board.sh
 bash -n skills/core/cda-kanban/scripts/foam-board.sh
 bash skills/core/cda-kanban/scripts/gh-board.sh reconcile-backlog --help >/dev/null
 bash skills/core/cda-kanban/scripts/foam-board.sh --help >/dev/null
-(cd cdamux && cargo test)
+# Runs `cargo test` twice against a sentinel CDAMUX_HOME (#675).
+bash scripts/check-hermetic-home.sh

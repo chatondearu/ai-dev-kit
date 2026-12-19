@@ -54,7 +54,7 @@ fn spawn_kill_restore_resumes_claude_conversation() {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
-    tmux_lab::hermetic(tmp.path());
+    let _env = tmux_lab::hermetic(tmp.path());
     std::env::set_var("XDG_STATE_HOME", tmp.path().join("state"));
     std::env::remove_var("CDAMUX_HOME");
     std::env::set_var("SHELL", "/bin/sh");
@@ -190,7 +190,7 @@ fn restore_orch_restores_workers_with_resume_and_parent() {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
-    tmux_lab::hermetic(tmp.path());
+    let _env = tmux_lab::hermetic(tmp.path());
     std::env::set_var("XDG_STATE_HOME", tmp.path().join("state"));
     std::env::remove_var("CDAMUX_HOME");
     std::env::set_var("SHELL", "/bin/sh");

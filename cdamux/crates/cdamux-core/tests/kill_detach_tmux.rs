@@ -69,7 +69,7 @@ fn kill_with_detach_next_keeps_server() {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
-    tmux_lab::hermetic(tmp.path());
+    let _env = tmux_lab::hermetic(tmp.path());
     std::env::remove_var("TMUX");
 
     assert!(
@@ -156,7 +156,7 @@ fn bare_kill_of_spawned_worker_keeps_server() {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
-    tmux_lab::hermetic(tmp.path());
+    let _env = tmux_lab::hermetic(tmp.path());
     std::env::set_var("XDG_STATE_HOME", tmp.path().join("state"));
     std::env::remove_var("CDAMUX_HOME");
     std::env::set_var("SHELL", "/bin/sh");

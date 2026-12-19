@@ -610,9 +610,12 @@ enum StateCommands {
     /// `/private/var/folders`, `$TMPDIR`, `*/fixtures/*`, `*/target/*`, #675). Archives
     /// them only with `--yes`, after the owner has read the list.
     PurgeFixtures {
-        /// Archive the listed records (default: list only).
-        #[arg(long)]
+        /// Archive the listed records (default: list only). Needs `--plan`.
+        #[arg(long, requires = "plan")]
         yes: bool,
+        /// Plan id printed by the listing; `--yes` refuses when the set changed since.
+        #[arg(long)]
+        plan: Option<String>,
     },
 }
 
@@ -927,7 +930,9 @@ fn main() -> ExitCode {
                 sweep_orphans,
                 dry_run,
             } => cmd_state_gc(retention_days, unrestorable, sweep_orphans, dry_run),
-            StateCommands::PurgeFixtures { yes } => cmd_state_purge_fixtures(yes),
+            StateCommands::PurgeFixtures { yes, plan } => {
+                cmd_state_purge_fixtures(yes, plan.as_deref())
+            }
         },
         Some(Commands::Link { target, pr, issue, clear }) => cmd_link(&target, pr, issue, clear),
         Some(Commands::Say { target, from, json, text }) => cmd_say(&target, &from, json, &text),
@@ -2146,10 +2151,20 @@ fn cmd_state_gc(
     }
 }
 
-fn cmd_state_purge_fixtures(yes: bool) -> ExitCode {
-    let plan = cdamux_core::plan_fixture_purge();
+fn cmd_state_purge_fixtures(yes: bool, expected: Option<&str>) -> ExitCode {
+    let Some(live) = live_tmux_hosts("state purge-fixtures") else {
+        return ExitCode::from(1);
+    };
+    let plan = cdamux_core::plan_fixture_purge(&|host: &str| live.contains(host));
+    let id = plan.fingerprint();
+    if yes && expected != Some(id.as_str()) {
+        eprintln!(
+            "state purge-fixtures: the set changed since it was listed (plan {id}); re-list and review"
+        );
+        return ExitCode::from(1);
+    }
     println!(
-        "state purge-fixtures: {} agent(s), {} run(s)",
+        "state purge-fixtures: {} agent(s), {} run(s), plan {id}",
         plan.agents.len(),
         plan.runs.len()
     );
@@ -2160,7 +2175,7 @@ fn cmd_state_purge_fixtures(yes: bool) -> ExitCode {
         println!("  run {id}");
     }
     if !yes {
-        println!("state purge-fixtures: nothing changed; re-run with --yes after review");
+        println!("state purge-fixtures: nothing changed; re-run with --yes --plan {id} after review");
         return ExitCode::SUCCESS;
     }
     match cdamux_core::apply_fixture_purge(&plan) {

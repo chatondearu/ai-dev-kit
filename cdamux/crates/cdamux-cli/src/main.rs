@@ -1911,14 +1911,15 @@ fn cmd_worker_clean_worktree(id: &str, json: bool) -> ExitCode {
     };
     // Inside an agent only its own workers, as `worker kill`.
     if let Some(caller) = std::env::var("CDAMUX_AGENT_ID").ok().filter(|s| !s.trim().is_empty()) {
-        if rec.get("parent").and_then(|p| p.as_str()) != Some(caller.trim()) {
+        let field = |k: &str| rec.get(k).and_then(|p| p.as_str());
+        if field("role") != Some("worker") || field("parent") != Some(caller.trim()) {
             return refuse("not one of your workers".into());
         }
     }
     let Some(cwd) = rec.get("cwd").and_then(|c| c.as_str()).filter(|c| !c.is_empty()) else {
         return refuse("no worktree recorded".into());
     };
-    let sessions: Option<Vec<(String, PathBuf)>> = cdamux_core::list_tmux_sessions_strict()
+    let sessions: Option<Vec<(String, PathBuf)>> = cdamux_core::list_tmux_sessions_or_none_running()
         .map(|v| v.into_iter().map(|s| (s.name, PathBuf::from(s.path))).collect());
     match cdamux_core::remove_worktree(std::path::Path::new(cwd), sessions.as_deref()) {
         Ok(done) => {

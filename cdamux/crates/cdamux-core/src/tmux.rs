@@ -107,6 +107,24 @@ pub fn list_tmux_sessions_strict() -> Option<Vec<TmuxSession>> {
         .then(|| parse_list_sessions(&String::from_utf8_lossy(&out.stdout)))
 }
 
+/// Stderr of `tmux list-sessions` when no server runs (so no session exists).
+pub fn is_no_server_error(stderr: &str) -> bool {
+    stderr.contains("no server running") || stderr.contains("No such file or directory")
+}
+
+/// [`list_tmux_sessions_strict`], but "no tmux server running" is an empty list: after
+/// the last session is killed there is nothing left to be live. Other failures stay `None`.
+pub fn list_tmux_sessions_or_none_running() -> Option<Vec<TmuxSession>> {
+    let out = Command::new("tmux")
+        .args(["list-sessions", "-F", LIST_SESSIONS_FORMAT])
+        .output()
+        .ok()?;
+    if out.status.success() {
+        return Some(parse_list_sessions(&String::from_utf8_lossy(&out.stdout)));
+    }
+    is_no_server_error(&String::from_utf8_lossy(&out.stderr)).then(Vec::new)
+}
+
 /// Per-session snapshot from one `tmux list-panes -a` call (idle + hook user options).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SessionPaneInfo {

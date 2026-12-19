@@ -160,6 +160,15 @@ mod tests {
     }
 
     #[test]
+    fn no_tmux_server_counts_as_no_session() {
+        assert!(crate::tmux::is_no_server_error("no server running on /tmp/tmux-1000/default"));
+        assert!(crate::tmux::is_no_server_error(
+            "error connecting to /tmp/tmux-1000/default (No such file or directory)"
+        ));
+        assert!(!crate::tmux::is_no_server_error("protocol version mismatch"));
+    }
+
+    #[test]
     fn fresh_worktree_without_commits_is_removable() {
         let tmp = tempfile::tempdir().unwrap();
         let (_, wt) = fixture(tmp.path());

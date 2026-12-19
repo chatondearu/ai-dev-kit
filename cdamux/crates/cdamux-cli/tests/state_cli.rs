@@ -315,7 +315,11 @@ fn kill_archive_keeps_record_and_events_readable_and_clean_worktree_refuses() {
     assert_eq!(rows[0]["id"], "a-arch1");
     let ev = run(&["events", "--agent", "a-arch1", "--archived", "--json"]);
     assert!(ev.status.success());
-    assert!(String::from_utf8_lossy(&ev.stdout).contains(r#""event":"archive""#));
+    let feed = String::from_utf8_lossy(&ev.stdout);
+    for event in ["kill", "archive"] {
+        assert!(feed.contains(&format!(r#""event":"{event}""#)), "{event} missing: {feed}");
+    }
+    assert!(feed.lines().all(|l| l.contains("a-arch1")), "{feed}");
 
     // The record is archived and the worktree path is gone: refused, one stderr line, JSON on stdout.
     let clean = run(&["worker", "clean", "a-arch1", "--worktree", "--json"]);
@@ -323,4 +327,40 @@ fn kill_archive_keeps_record_and_events_readable_and_clean_worktree_refuses() {
     assert_eq!(String::from_utf8_lossy(&clean.stderr).lines().count(), 1);
     let out: serde_json::Value = serde_json::from_slice(&clean.stdout).unwrap();
     assert_eq!((out["removed"].as_bool(), out["id"].as_str()), (Some(false), Some("a-arch1")));
+}
+
+#[test]
+fn clean_worktree_refuses_unknown_unrecorded_and_foreign_agents() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let bin = env!("CARGO_BIN_EXE_cdamux");
+    let run = |caller: Option<&str>, args: &[&str]| {
+        let mut c = Command::new(bin);
+        c.args(args).env("CDAMUX_HOME", &home).env_remove("TMUX").env_remove("CDAMUX_AGENT_ID");
+        if let Some(id) = caller {
+            c.env("CDAMUX_AGENT_ID", id);
+        }
+        c.output().expect("spawn cdamux")
+    };
+    let set = |id: &str, doc: &str| {
+        assert!(run(None, &["state", "set", "agents", id, doc]).status.success());
+    };
+    set("a-nocwd", r#"{"id":"a-nocwd","role":"worker","parent":"a-orch","status":"done"}"#);
+    set("a-mine", r#"{"id":"a-mine","role":"worker","parent":"a-orch","status":"done","cwd":"/nonexistent"}"#);
+    set("a-peer", r#"{"id":"a-peer","role":"orchestrator","parent":"a-orch","status":"done","cwd":"/nonexistent"}"#);
+
+    let cases = [
+        (None, "a-missing", "agent not found"),
+        (None, "a-nocwd", "no worktree recorded"),
+        (Some("a-other"), "a-mine", "not one of your workers"),
+        (Some("a-orch"), "a-peer", "not one of your workers"),
+        (Some("a-orch"), "a-mine", "does not exist"),
+    ];
+    for (caller, id, reason) in cases {
+        let out = run(caller, &["worker", "clean", id, "--worktree"]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{id}: {err}");
+        assert_eq!(err.lines().count(), 1, "{id}: {err}");
+        assert!(err.contains(reason), "{id}: want '{reason}', got {err}");
+    }
 }

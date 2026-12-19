@@ -74,3 +74,39 @@ fn append_is_idempotent_fail_open_and_journals_every_msg_kind() {
     let seqs: Vec<u64> = evs.iter().map(|v| v["seq"].as_u64().unwrap()).collect();
     assert!(seqs.windows(2).all(|w| w[0] < w[1]), "{seqs:?}");
 }
+
+#[test]
+fn usage_is_priced_when_token_only_and_cost_rebuilds_after_deleting_proj() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_cdamux"))
+            .args(args)
+            .env("CDAMUX_HOME", &home)
+            .output()
+            .expect("spawn cdamux");
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    let usage = |model: &str| {
+        let data = format!(r#"{{"model":"{model}","input":1000000,"output":1000000,"unit":"tokens","source":"hook"}}"#);
+        run(&["log", "append", "--type", "usage", "--agent", "a-w1", "--task", "t1", "--data", &data]);
+    };
+    usage("gpt-5-codex");
+    usage("no-such-model");
+
+    let evs = events(&home);
+    assert_eq!((evs[0]["data"]["unit"].as_str(), evs[0]["data"]["source"].as_str()), (Some("usd"), Some("estimate")));
+    assert!((evs[0]["data"]["amount"].as_f64().unwrap() - 11.25).abs() < 1e-9);
+    assert_eq!(evs[1]["data"]["unit"], "tokens");
+    assert!(evs[1]["data"].get("amount").is_none(), "unknown model: tokens, no amount");
+
+    let report = run(&["cost", "--by", "task", "--json"]);
+    let rows: Vec<Value> = serde_json::from_str(&report).unwrap();
+    assert_eq!((rows.len(), rows[0]["task"].as_str(), rows[0]["input"].as_u64()), (1, Some("t1"), Some(2_000_000)));
+    assert!((rows[0]["amounts"]["usd"].as_f64().unwrap() - 11.25).abs() < 1e-9);
+
+    std::fs::remove_dir_all(home.join("proj")).unwrap();
+    assert_eq!(run(&["proj", "cost", "--by", "task", "--json"]), report);
+    assert!(home.join("proj/cost.json").exists());
+}

@@ -332,7 +332,9 @@ Exit: the command's code; 1 when refused (no command, not allowlisted when untru
         #[command(subcommand)]
         command: TaskCommands,
     },
-    /// Read a projection of the event log (ADR-027): `tasks` or `board`. Writes nothing.
+    /// Cost report from the `usage` events of the log: tokens and amount per unit.
+    Cost(CostArgs),
+    /// Read a projection of the event log (ADR-027): `tasks`, `board` or `cost`. Writes nothing.
     Proj {
         #[command(subcommand)]
         command: ProjCommands,
@@ -832,6 +834,19 @@ enum EventsCommands {
     },
 }
 
+#[derive(clap::Args)]
+struct CostArgs {
+    /// Only days on or after this UTC date (`YYYY-MM-DD`).
+    #[arg(long)]
+    since: Option<String>,
+    /// Group by `agent` (default), `task` or `day`.
+    #[arg(long, default_value = "agent")]
+    by: String,
+    /// One JSON array instead of the table.
+    #[arg(long)]
+    json: bool,
+}
+
 #[derive(Subcommand)]
 enum LogCommands {
     /// Append one event (`v: 2`). Fail-open: a busy lock (500 ms) or an I/O error prints a
@@ -966,6 +981,8 @@ enum ProjCommands {
     },
     /// Write the `runs/<id>.json` cache for runs that have tasks and no file yet.
     Rebuild,
+    /// Fold new `usage` events into `proj/cost.json` and print the report (same as `cdamux cost`).
+    Cost(CostArgs),
 }
 
 #[derive(Subcommand)]
@@ -1383,6 +1400,7 @@ fn main() -> ExitCode {
                 }
             }
         },
+        Some(Commands::Cost(a)) => cmd_cost(&a),
         Some(Commands::Digest { agent }) => {
             let id = match resolve_self_agent_id(agent.as_deref()) {
                 Ok(id) => id,
@@ -2472,6 +2490,31 @@ fn cmd_events_reply(agent: &str) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn cmd_cost(a: &CostArgs) -> ExitCode {
+    use cdamux_core::proj::{self, By};
+    let Some(by) = By::parse(&a.by) else {
+        eprintln!("cost: --by must be agent, task or day");
+        return ExitCode::from(2);
+    };
+    let Some(home) = cdamux_core::cdamux_home() else {
+        eprintln!("cost: CDAMUX_HOME / XDG_STATE_HOME / HOME unset");
+        return ExitCode::FAILURE;
+    };
+    let groups = proj::refresh_cost(&home).group(a.since.as_deref(), by);
+    if a.json {
+        match proj::rows_json(&groups, by) {
+            Ok(j) => println!("{j}"),
+            Err(e) => {
+                eprintln!("cost: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        print!("{}", proj::render(&groups, by));
+    }
+    ExitCode::SUCCESS
+}
+
 fn cmd_log_append(
     kind: String,
     data: Option<String>,
@@ -2617,6 +2660,7 @@ fn cmd_proj(command: ProjCommands) -> ExitCode {
                 return ExitCode::from(1);
             }
         },
+        ProjCommands::Cost(a) => return cmd_cost(&a),
     }
     ExitCode::SUCCESS
 }

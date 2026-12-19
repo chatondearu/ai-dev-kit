@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): AgentAdapter trait and registry for spawn, restore and launch flags"
-status: ready
+status: in-progress
 priority: P1
 updated: 2026-12-19
 github_issue: 695

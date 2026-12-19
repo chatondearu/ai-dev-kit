@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): native client sandbox flags stacked in the boundary, after live checks"
-status: backlog
+status: ready
 priority: P1
-updated: 2026-12-18
+updated: 2026-12-19
 github_issue: 687
 blocked_by: [685]
 ---
@@ -11,7 +11,7 @@ blocked_by: [685]
 
 Stack each client's native sandbox inside the cdamux sandbox, only for flags verified live. Slice 3 of epic #674.
 
-Plan: [[../plans/PLAN-674-effect-based-boundary|PLAN-674 § Slice 3]]
+Plan: [[../plans/PLAN-687-boundary-native-client-flags|PLAN-687]] · epic [[../plans/PLAN-674-effect-based-boundary|PLAN-674 § Slice 3]]
 
 ## Acceptance
 

@@ -9,9 +9,9 @@ blocked_by: [688]
 
 ## Goal
 
-Docs match the shipped boundary; ADR-028 accepted, ADR-019 superseded. Slice 5 of epic #674. Fast lane: the issue body is the contract.
+Docs match the shipped boundary; ADR-028 accepted, ADR-019 superseded. Slice 5 of epic #674. 
 
-Plan: [[../plans/PLAN-674-effect-based-boundary|PLAN-674 § Slice 5]]
+Plan: [[../plans/PLAN-689-boundary-docs-adr-019-superseded|PLAN-689]] · epic [[../plans/PLAN-674-effect-based-boundary|PLAN-674 § Slice 5]]
 
 ## Acceptance
 

@@ -192,7 +192,9 @@ fn lab() -> Option<Lab> {
         eprintln!("tmux not on PATH or cda-hook not built: skipped");
         return None;
     };
-    let tmp = tempfile::tempdir().unwrap();
+    // Short base dir: the socket path must stay under macOS's 104-byte limit
+    // ($TMPDIR is /var/folders/... there, so tmux fails with "File name too long").
+    let tmp = tempfile::Builder::new().prefix("cdx").tempdir_in("/tmp").unwrap();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let server = tmux_lab::TmuxLab::new(&real_tmux, "delivery", tmp.path());

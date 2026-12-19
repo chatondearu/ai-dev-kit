@@ -1,8 +1,8 @@
 ---
 title: "chore(kit): rules diet — shrink always-injected rules"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-18
+updated: 2026-12-19
 github_issue: 676
 ---
 

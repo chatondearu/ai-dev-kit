@@ -7,22 +7,26 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
 /// Codex: its own sandbox, write set limited to the workspace.
+#[allow(dead_code)] // rendered and tested; put on a launch line after the live check (#741)
 pub fn codex_flags() -> &'static str {
     "--sandbox workspace-write"
 }
 
 /// Gemini CLI: its container / Seatbelt sandbox switch.
+#[allow(dead_code)] // as codex_flags
 pub fn gemini_flags() -> &'static str {
     "--sandbox"
 }
 
 /// Claude Code: `sandbox.enabled` in the settings file.
+#[allow(dead_code)] // as codex_flags
 pub fn claude_settings() -> Value {
     json!({ "sandbox": { "enabled": true } })
 }
 
 /// Factory droid: `sandbox.mode` in its settings file (name from the audit §5.2; the value is
 /// unverified until #741).
+#[allow(dead_code)] // as codex_flags
 pub fn factory_settings() -> Value {
     json!({ "sandbox": { "mode": "workspace-write" } })
 }

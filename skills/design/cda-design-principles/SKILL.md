@@ -1,11 +1,10 @@
 ---
 name: cda-design-principles
 description: >-
-  Book-grounded UI/UX critique: cite named principles (Norman, Krug, Refactoring
-  UI, Laws of UX, About Face, Microcopy, Nielsen, Material 3, Apple HIG), run a
-  per-element protocol, rate severity, emit findings in one template. Use for
-  any design audit, "UX review", "why does this feel off", copy/label critique,
-  or inside cda-design-loop when a finding needs a principle behind it.
+  Principle-backed UI/UX critique with cited sources, per-element protocol,
+  severity and a findings template. Use when a design finding needs a named
+  principle behind it, on "UX review", "why does this feel off", or copy/label
+  critique.
 ---
 
 # CDA design principles
@@ -15,7 +14,7 @@ Every finding names a principle and its source. No source, no finding: it is a t
 ## Protocol
 
 1. **Scope:** list the screens and states under review (default, empty, loading, error, success).
-2. **Per element:** walk each element through its row in [Element protocol](#element-protocol). Law names (Hick, Fitts, Miller, Doherty) are in L. Load only the book sections the row points at from [references/books.md](references/books.md).
+2. **Per element:** walk each element through its row in [Element protocol](#element-protocol). Laws such as Hick or Fitts live under key L. Load only the book sections the row points at from [references/books.md](references/books.md).
 3. **Platform:** when the target is native or a known design system, apply Material 3 or Apple HIG rules from the same file before any generic rule.
 4. **Rate** each finding with the [severity scale](#severity-scale).
 5. **Emit** with the [findings template](#findings-template). Done when every in-scope element has a verdict (finding or "ok") and every finding carries a source.
@@ -51,7 +50,7 @@ One block per finding, ranked Blocker first:
 ### <n>. <short title> — <Severity>
 - Screen: <route or screen name + state>
 - Element: <the specific element>
-- Principle: <name> (<source key>, <book + chapter/section>)
+- Principle: <name> (<source key>, <book + topic or section>)
 - Current: <what the UI does now>
 - Proposed: <concrete change, with replacement copy when it is a copy issue>
 ```
@@ -60,5 +59,4 @@ Keep paraphrase, not quotation: name the idea and where it lives, in your own wo
 
 ## Sibling skills
 
-- `cda-design-loop` consumes these findings for its triage; this skill supplies the "why".
 - `cda-design` audit mode checks web interface rules; this skill checks design reasoning. Run both when both apply.

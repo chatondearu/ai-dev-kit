@@ -1,0 +1,20 @@
+---
+title: "docs(cdamux): ADR-032 and ADR-016 accepted, ADR-002 superseded, merge and queue docs, contention acceptance"
+status: backlog
+priority: P2
+updated: 2026-12-19
+github_issue: 732
+blocked_by: [730, 731, 728]
+---
+
+## Goal
+
+Close epic #680: contention acceptance, ADR-032 and ADR-016 accepted, ADR-002 superseded in part, `cdamux/docs/merge.md`. Slice 4 of epic #680.
+
+Plan: [[../plans/PLAN-680-cdamux-merge-locks-queue|PLAN-680 § Slice 4]] · brief: the issue body
+
+## Acceptance
+
+- [ ] Contention acceptance (queued run, merge lock wait then 75, rebase then merge, allowlist hit and miss) passes.
+- [ ] ADR-032 and ADR-016 `accepted`; ADR-002 `superseded in part by ADR-032`.
+- [ ] `cdamux/docs/merge.md` exists; `bash scripts/verify.sh` green.

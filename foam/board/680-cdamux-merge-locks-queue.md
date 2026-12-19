@@ -2,15 +2,16 @@
 title: "epic(cdamux): cdamux merge, run lock and job queue"
 status: backlog
 priority: P2
-updated: 2026-12-18
+updated: 2026-12-19
 github_issue: 680
 blocked_by: [679]
 ---
 
 ## Goal
 
-`cdamux merge` with merge-lock semantics, run lock (exit 75), job queue and drain (audit §7 rows 19–21). Epic, not planned yet; accepts ADR-016.
+`cdamux merge` with merge-lock semantics, run lock (exit 75), job queue and drain (audit §7 rows 19–21); accepts ADR-016. #717 / PR #718 (merge-lock auto-rebase) is merged in bash and counts as done: ported inside slice #731, not re-planned.
 
 ## Acceptance
 
-- [ ] Planned through `cda-dev` intake into child issues once #679 is merged.
+- [x] Planned 2026-12-19 into slices #729, #730, #731, #732: [[../plans/PLAN-680-cdamux-merge-locks-queue|PLAN-680]] · [[../prd/PRD-680-cdamux-merge-locks-queue|PRD-680]] · ADR-032 (proposed).
+- [ ] All slices merged; epic closed.

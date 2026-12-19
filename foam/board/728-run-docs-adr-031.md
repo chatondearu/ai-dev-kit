@@ -1,0 +1,20 @@
+---
+title: "docs(cdamux): ADR-031 accepted, cdamux run docs and end-to-end acceptance"
+status: backlog
+priority: P2
+updated: 2026-12-19
+github_issue: 728
+blocked_by: [722, 726, 727]
+---
+
+## Goal
+
+Close epic #679: end-to-end acceptance, ADR-031 accepted, ADR-020 and ADR-024 §6 superseded, `cdamux/docs/run.md`. Slice 9 of epic #679.
+
+Plan: [[../plans/PLAN-679-cdamux-run-core|PLAN-679 § Slice 9]] · brief: the issue body
+
+## Acceptance
+
+- [ ] End-to-end test passes on a clean `CDAMUX_HOME`; the log's fold equals the run caches.
+- [ ] ADR-031 `accepted`; ADR-020 and ADR-024 §6 marked superseded.
+- [ ] `cdamux/docs/run.md` exists; `bash scripts/verify.sh` green.

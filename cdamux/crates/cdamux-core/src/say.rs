@@ -329,8 +329,7 @@ pub fn answer_elevate(
         )));
     }
     let ask = find_message(ask_id)?.ok_or_else(|| MsgError::NotFound(format!("ask {ask_id}")))?;
-    if ask.kind != "elevate" {
-        return Err(MsgError::Invalid(format!("message {ask_id} is a '{}', not an elevate ask", ask.kind)));
+    if ask.kind != "elevate" {        return Err(MsgError::Invalid(format!("message {ask_id} is a '{}', not an elevate ask", ask.kind)));
     }
     let exit = reply.exit_code.map_or(String::new(), |c| format!(" (exit {c})"));
     let relay = format!("[{}] answered {}'s elevate ask {ask_id}: {}{exit}", from.trim(), ask.from, reply.outcome.as_str());

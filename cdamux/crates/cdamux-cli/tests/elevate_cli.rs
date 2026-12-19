@@ -35,6 +35,17 @@ fn elevate_request_answer_and_human_only() {
     ] {
         assert_eq!(run(Some("a-ew"), &args).status.code(), Some(2), "{args:?}");
     }
+    // Size limits: 17 args, a 257-byte arg, a 513-byte command, a multi-line command.
+    let base = ["msg", "send", "--to", "a-eo", "--kind", "elevate", "--action", "x"];
+    let (long_arg, long_cmd) = ("a".repeat(257), "c".repeat(513));
+    let mut many = base.to_vec();
+    for _ in 0..17 {
+        many.extend(["--arg", "v"]);
+    }
+    for extra in [vec!["--arg", &long_arg], vec!["--command", &long_cmd], vec!["--command", "a\nb"]] {
+        assert_eq!(run(Some("a-ew"), &[&base[..], &extra[..]].concat()).status.code(), Some(2), "{extra:?}");
+    }
+    assert_eq!(run(Some("a-ew"), &many).status.code(), Some(2), "17 args");
 
     // The request: one JSON document as the line's text; the sender is blocked.
     let sent = ok(
@@ -83,8 +94,20 @@ fn elevate_request_answer_and_human_only() {
     let second = ok(Some("a-ew"), &["msg", "send", "--to", "a-eo", "--kind", "elevate", "--action", "svc.restart"]);
     let id2 = second.split_whitespace().next().unwrap().to_string();
     ok(None, &["msg", "answer", &id2, "--from", "alice", "--outcome", "manual"]);
+    // Quote- and newline-heavy output still fits the answer line (escaped twice).
+    for (n, ch) in ["\"", "\n"].into_iter().enumerate() {
+        let sent = ok(Some("a-ew"), &["msg", "send", "--to", "a-eo", "--kind", "elevate", "--action", &format!("heavy{n}")]);
+        let hid = sent.split_whitespace().next().unwrap().to_string();
+        let heavy = ch.repeat(2500);
+        ok(None, &["msg", "answer", &hid, "--from", "alice", "--outcome", "approved", "--exit-code", "0", &heavy]);
+        let inbox = ok(None, &["msg", "read", "--agent", "a-ew"]);
+        let line = json(inbox.lines().find(|l| l.contains(&format!(r#""ref":"{hid}""#)) && l.contains(r#""kind":"answer""#)).unwrap());
+        assert_eq!(json(line["text"].as_str().unwrap())["output"].as_str().unwrap().len(), 2048, "{ch:?}");
+    }
     let ask = ok(Some("a-ew"), &["msg", "send", "--to", "a-eo", "--kind", "ask", "which schema?"]);
     let ask_id = ask.split_whitespace().next().unwrap().to_string();
+    // --outcome is for elevate asks only.
+    assert_eq!(run(None, &["msg", "answer", &ask_id, "--from", "alice", "--outcome", "approved"]).status.code(), Some(2));
     ok(None, &["msg", "answer", &ask_id, "--from", "alice", "use v2"]);
     let worker_inbox = ok(None, &["msg", "read", "--agent", "a-ew"]);
     assert!(worker_inbox.contains(r#"{\"v\":1,\"outcome\":\"manual\",\"output\":\"\"}"#), "{worker_inbox}");

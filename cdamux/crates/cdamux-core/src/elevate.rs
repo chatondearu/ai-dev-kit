@@ -16,9 +16,11 @@ pub const ELEVATE_V: u32 = 1;
 /// Most output bytes an answer carries: the tail of what the action printed.
 pub const ELEVATE_OUTPUT_MAX: usize = 2048;
 
-/// Line cap of an elevate answer: 2 KB of output may double when JSON-escaped, plus the
-/// envelope. Every other line stays under [`crate::msg::MAX_MSG_BYTES`].
-pub const ELEVATE_ANSWER_MAX_BYTES: usize = 6144;
+/// Line cap of an elevate answer. The reply JSON is a string inside the stored line, so it
+/// is escaped twice: a quote or backslash costs 4 bytes, a newline 3. 2048 bytes of the
+/// worst output is 8192, plus ~300 of envelope. Every other line stays under
+/// [`crate::msg::MAX_MSG_BYTES`].
+pub const ELEVATE_ANSWER_MAX_BYTES: usize = 9216;
 
 const ACTION_MAX: usize = 64;
 const ARGS_MAX: usize = 16;
@@ -188,8 +190,12 @@ mod tests {
         let out = format!("{}{}", "é".repeat(2000), "end");
         let r = ElevateReply::new(ElevateOutcome::Approved, Some(0), &out);
         assert!(r.output.len() <= ELEVATE_OUTPUT_MAX && r.output.ends_with("end"));
-        let worst = ElevateReply::new(ElevateOutcome::Approved, Some(1), &"\"\n".repeat(3000));
-        assert!(worst.to_text().len() <= ELEVATE_ANSWER_MAX_BYTES);
+        for ch in ["\"", "\\", "\n"] {
+            let worst = ElevateReply::new(ElevateOutcome::Approved, Some(-1), &ch.repeat(5000));
+            assert_eq!(worst.output.len(), ELEVATE_OUTPUT_MAX);
+            let stored = serde_json::to_string(&worst.to_text()).unwrap();
+            assert!(stored.len() + 300 <= ELEVATE_ANSWER_MAX_BYTES, "{ch:?}: {}", stored.len());
+        }
         assert_eq!(ElevateOutcome::parse("not_allowed"), Some(ElevateOutcome::NotAllowed));
     }
 }

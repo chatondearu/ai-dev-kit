@@ -61,8 +61,10 @@ action ran (`exit_code` / `output` describe the run); `refused` = the human said
 the human does it by hand (from the suggested `command`). The asked agent's inbox gets a
 `relay` naming the outcome and exit code, never the output.
 
-An answer line may be up to 6144 bytes (2 KB of output, JSON-escaped); every other line stays
-under 2 KB.
+The reply JSON is a string inside the stored line, so it is escaped twice (a quote or backslash
+costs 4 bytes, a newline 3): 2 KB of the worst output makes a line of about 8.5 KB. An answer
+line may therefore be up to 9216 bytes, which always holds the full 2048-byte tail; every other
+line stays under 2 KB. Tested with quote- and newline-heavy output.
 
 ## Human only
 
@@ -78,3 +80,10 @@ This is a transport rule, not authentication: an agent that can unset its enviro
 write the inbox file can forge a line. The real authority is the consumer's helper, which
 runs nothing without a human approval; a forged answer only misleads the agent. Resolution
 fields for plain asks (`answered_by`, #653) are not part of this change.
+
+## Follow-ups (out of scope here)
+
+- `cdamux digest`, the hooks' digest line and the ledger count `ask` only: an elevate ask is
+  an unread line but not in the `<k> ask (<ids>)` count nor in the due-ask lines.
+- A ref-less `answer` (TUI / tailnet reply) still lifts the sender's `blocked` to `idle`
+  without answering the elevate ask.

@@ -293,6 +293,11 @@ behind `--ref`.
 from you, or its own `done`. After 15 min blocked,
 cdamux sends you one `error` about it: answer, or escalate.
 
+`kind=elevate` (an admin action, `text` = JSON `{"v":1,"action",…}`) is never yours to
+answer: `answer` / `relay` on it is refused. Tell the maintainer in plain text (action,
+args, suggested `command`), run `cdamux msg escalated <ask-id>`, and leave it to them
+(`cdamux msg answer --outcome …`, outside any agent). Never run its `command`.
+
 ## Delivery
 
 `msg send` never types a body into a pane. Its last word tells you what happened:

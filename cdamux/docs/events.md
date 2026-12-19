@@ -126,8 +126,9 @@ The source of truth of [ADR-027](../../foam/decisions/ADR-027-event-log-source-o
 Every writer appends through one path, `cdamux log append`; the `v: 1` feed above is
 unchanged and every item it carries is also appended here (mapped, see below).
 Status of the migration: the appender, the journaling of every `msg` kind and `msg.ack`,
-and the `orch.sh` writer (`run.start`, `run.end`, `agent.spawn`, `agent.status`) are in;
-the `proj` fold, its snapshots and the cache writers, `task.*` commands and `events --v1`
+and the `orch.sh` writer (`run.start`, `run.end`, `agent.spawn`, `agent.status`) are in,
+and so are the `usage` event and the `cost` projection (below); the rest of the `proj`
+fold, its snapshots and the other cache writers, `task.*` commands and `events --v1`
 are not (the `v: 1` file is still the feed, so there is nothing to map back yet).
 
 ```bash
@@ -172,6 +173,41 @@ are produced today.
 | `msg.rs` `append_message` (every inbox, every kind, `report` included) | `msg` (`idem: msg:<id>`), `msg.ack` on `msg read --ack` (`idem: msg.ack:<id>`) |
 | every `v: 1` feed item (`events::emit`) | `msg`; `status` → `agent.status`, or `agent.turn` when `tool_only`; `reply` → `agent.turn`; `lifecycle` → `agent.spawn`, `agent.archive`, or `agent.exit` (`kill` / `dismiss` carry `class: killed`); `human`, `delivered`, `board.card`, `board.scope` unchanged |
 | `orch.sh` `lib/log.sh` | `run.start`, `run.end`, `agent.spawn` (once per agent), `agent.status` (once per phase and run) |
+
+### `usage` and cost (ADR-030)
+
+One `usage` event per turn, appended through `cdamux log append --type usage`. The agent
+is `actor.agent` (`--agent`), the task the envelope's `task` (`--task`), both when known.
+
+| `data` field | Meaning |
+| ------------ | ------- |
+| `turn_id?` | Turn the usage belongs to |
+| `model?` | Model id; the key of the price table |
+| `input`, `cached`, `output` | Token counts: `input` is the **uncached** input, `cached` the cache reads |
+| `unit` | `usd`, `tokens` (no money reported), `credits` or `acu` |
+| `amount?` | Cost in `unit`; absent when `unit` is `tokens` |
+| `source` | `result` (client's final result), `hook`, or `estimate` (computed from the price table) |
+
+```bash
+cdamux log append --type usage --agent a-w1 --task 696 \
+  --data '{"model":"gpt-5-codex","input":120000,"cached":40000,"output":3000,"unit":"tokens","source":"hook"}'
+cdamux cost [--since 2026-12-01] [--by agent|task|day] [--json]
+cdamux proj cost    # same report; the name of the projection
+```
+
+**Estimate.** A `usage` event with `unit: tokens`, no `amount` and a model found in the price
+table is written as `unit: usd`, `amount`, `source: estimate`. An unknown or missing model
+is written as given: tokens, no amount, no error. An event that already carries an amount is
+never repriced. `prices.tsv` (`model<TAB>input<TAB>cached<TAB>output`, USD per million
+tokens) ships in `cdamux/config/`; rows of `$CDAMUX_HOME/prices.tsv` win per model and add new
+ones. The kit prices are list prices: override the ones you pay differently.
+
+**Projection.** `cost` sums `usage` events per (UTC day, agent, task); `--by` and `--since`
+(a UTC date) regroup that table, and every unit is summed apart (`usd`, `credits`, `acu`), so
+mixed clients never add up to a meaningless number. A missing agent or task shows as `-`.
+The cache `$CDAMUX_HOME/proj/cost.json` holds its own cursor, so a read folds only new
+events; delete `proj/` (or reset the log) and the next read folds the log again to the same
+result. It is not `proj/snapshot.json`: only that file lets retention drop segments.
 
 ## Hook log (`$CDAMUX_HOME/logs/hooks.log`)
 

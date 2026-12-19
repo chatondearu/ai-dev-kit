@@ -5,7 +5,8 @@
 # `merge` refuses unless the repo allows rebase merges and mergeable is MERGEABLE, then
 # `gh pr merge --rebase --match-head-commit <head>`. A PR head that lacks origin/<base>
 # after the fetch is rebased here (temp worktree, light verify, leased push, wait for
-# MERGEABLE on the new head); a conflict, a red verify or no push rights refuse.
+# green CI and MERGEABLE on the new head); a conflict, a red verify, red/missing CI or
+# no push rights refuse. CI "none" needs ORCH_ALLOW_NO_CHECKS=1.
 # ORCH_MERGE_REBASE_VERIFY=<cmd> overrides the light verify (none|0 = skip; default: the
 # repo's verify-slice; docs-only diffs skip it). ORCH_MERGE_REBASE_WAIT=<s> bounds the wait
 # for GitHub to see the new head (default 60).
@@ -27,7 +28,7 @@ while [ $# -gt 0 ]; do
     --repo) REPO="$2"; shift 2 ;;
     merge) MERGE_PR="${2:-}"; shift 2 || shift; break ;;
     --) shift; break ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) echo "merge-lock: unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -65,30 +66,49 @@ _rebase_verify() {
   return "$rc"
 }
 
-# Rebase the PR head on origin/<base> in a temp worktree and publish it with a lease.
-# Sets NEW_OID. The temp worktree is always removed.
-# shortcut: no signal trap, a killed run leaves .orch/merge-rebase.* (git worktree prune).
+# Remove the temp worktree (idempotent); also the INT/TERM/EXIT trap body.
+REBASE_WT=""
+_rebase_cleanup() {
+  [ -z "$REBASE_WT" ] && return 0
+  git worktree remove --force "$REBASE_WT" 9>&- 2>/dev/null || rm -rf "$REBASE_WT"
+  git worktree prune 9>&- 2>/dev/null || true
+  REBASE_WT=""
+}
+
+# Rebase the PR head on origin/<base> in a temp worktree, publish it with a lease and
+# wait for CI on the new head. Sets NEW_OID. The temp worktree is always removed, also
+# on INT/TERM/EXIT (the merge lock is a flock: the kernel drops it with the process).
 _rebase_publish() {
-  local pr="$1" head="$2" base="$3" old="$4" wt cross rc=0
+  local pr="$1" head="$2" base="$3" old="$4" cross rc=0
   cross="$(gh pr view "$pr" --json isCrossRepository -q .isCrossRepository 2>/dev/null 9>&-)" || cross=""
   [ "$cross" != true ] || { refuse "behind origin/$base and the PR comes from a fork: no write access, the author rebases"; return 1; }
   mkdir -p "$ORCH_REPO/.orch"
-  wt="$(mktemp -d "$ORCH_REPO/.orch/merge-rebase.XXXXXX")" || { refuse "cannot create a temp worktree"; return 1; }
-  printf 'merge-lock: PR #%s is behind origin/%s; rebasing in %s\n' "$pr" "$base" "$wt" >&2
-  _rebase_publish_in "$pr" "$head" "$base" "$old" "$wt" || rc=1
-  git worktree remove --force "$wt" 9>&- 2>/dev/null || rm -rf "$wt"
-  git worktree prune 9>&- 2>/dev/null || true
+  REBASE_WT="$(mktemp -d "$ORCH_REPO/.orch/merge-rebase.XXXXXX")" || { REBASE_WT=""; refuse "cannot create a temp worktree"; return 1; }
+  trap '_rebase_cleanup' EXIT
+  trap '_rebase_cleanup; exit 130' INT
+  trap '_rebase_cleanup; exit 143' TERM
+  printf 'merge-lock: PR #%s is behind origin/%s; rebasing in %s\n' "$pr" "$base" "$REBASE_WT" >&2
+  _rebase_publish_in "$pr" "$head" "$base" "$old" "$REBASE_WT" || rc=1
+  _rebase_cleanup
+  trap - EXIT INT TERM
   return "$rc"
 }
 
 _rebase_publish_in() {
   local pr="$1" head="$2" base="$3" old="$4" wt="$5" cur start=$SECONDS wait="${ORCH_MERGE_REBASE_WAIT:-60}"
+  local err="$ORCH_REPO/.orch/merge-rebase-git.err" st
   git worktree add -q --detach "$wt" "$old" 9>&- || { refuse "cannot add a worktree on $head"; return 1; }
-  if ! git -C "$wt" rebase -q "origin/$base" >&2 9>&-; then
+  if ! git -C "$wt" rebase -q "origin/$base" >"$err" 2>&1 9>&-; then
+    if [ -n "$(git -C "$wt" diff --name-only --diff-filter=U 9>&-)" ]; then
+      refuse "behind origin/$base and the rebase conflicts: the worker rebases by hand"
+    else
+      refuse "rebase on origin/$base failed (not a conflict): $(tail -n 1 "$err")"
+    fi
     git -C "$wt" rebase --abort 9>&- 2>/dev/null || true
-    refuse "behind origin/$base and the rebase conflicts: the worker rebases by hand"
+    rm -f "$err"
     return 1
   fi
+  rm -f "$err"
   if git -C "$wt" diff --name-only --no-renames "origin/$base" HEAD | _docs_only_paths; then
     printf 'merge-lock: docs-only diff, verify skipped\n' >&2
   else
@@ -100,10 +120,13 @@ _rebase_publish_in() {
     || { refuse "the leased update of $head failed (head moved, or no write access)"; return 1; }
   while :; do
     cur="$(gh pr view "$pr" --json headRefOid -q .headRefOid 2>/dev/null 9>&-)" || cur=""
-    [ "$cur" = "$NEW_OID" ] && return 0
+    [ "$cur" = "$NEW_OID" ] && break
     (( SECONDS - start < wait )) || { refuse "GitHub still shows head ${cur:-unknown}, not the rebased $NEW_OID"; return 1; }
     sleep 2
   done
+  # The push re-triggers CI: merge only on green (or none with ORCH_ALLOW_NO_CHECKS=1).
+  st="$(orch_pr_checks_watch "$pr" 9>&-)" \
+    || { refuse "checks ${st:-unknown} on the rebased head $NEW_OID"; return 1; }
 }
 
 merge_pr() {

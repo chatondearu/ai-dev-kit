@@ -119,6 +119,25 @@ passes. `--unguarded` / `unguarded = true` keep running it bare.
 | Status hooks | named `cdamux` hook → broker → `cda-hook session-start` / `status` (SessionStart, Pre/PostInvocation, Stop) |
 | UNVERIFIED | `--version` format, `HTTPS_PROXY`, API host, hook failure behaviour, tool arg names, `.agents` / `trustedWorkspaces`, keyring, `HOME` writes, `strict` prompting |
 
+### Native client sandbox flags — `--guard=sandbox`, rendered only (#687)
+
+`crates/cdamux-core/src/client_sandbox.rs`: pure renderers, stacked inside the cdamux
+sandbox (ADR-028), not the default until #688. Whether a native sandbox nests inside the
+cdamux one is **not** claimed: every result is a live check owned by #741.
+
+| Client | Native flag | Rendered form | Date | Result |
+| ------ | ----------- | ------------- | ---- | ------ |
+| codex | `--sandbox workspace-write` | `codex_flags()` → `--sandbox workspace-write`; not on the launch line (it stays `--sandbox danger-full-access` under the outer profile) | 2026-12-19 | live check pending (#741) |
+| claude | `sandbox.enabled` | `claude_settings()` → `{"sandbox":{"enabled":true}}` in the settings file; not written yet | 2026-12-19 | live check pending (#741) |
+| factory (droid) | `sandbox.mode` (audit §5.2; value unverified) | `factory_settings()` → `{"sandbox":{"mode":"workspace-write"}}`; no spawn path until #703 | 2026-12-19 | live check pending (#741) |
+| gemini | `--sandbox` | `gemini_flags()` → `--sandbox`; no Gemini CLI spawn path (`antigravity` is `agy`) | 2026-12-19 | live check pending (#741) |
+
+Wired for Claude under `--guard=sandbox` (`with_sandbox_guard`): 15 extra `deny` patterns
+(`DENY_PATTERNS`: network tools, remote shells, wide `rm` / `chmod`, raw disks, `gh api`,
+`gh auth`, `gh repo delete`) and `Write` allows for the report and the commit message in the
+sandbox's own temp dir (`<sandbox>/tmp/report.md`, `commit-msg.txt`, inside the write set;
+the 13 `Write` denials of the audit were these files outside the worktree).
+
 ADR-019 amendment 2026-12-07 (b). The opt-in is on the agent record and the `spawn` item
 of the events journal (`unguarded: true`). orch.sh (`lib/agents.sh` `orch_agent_boundary`):
 only the `claude` on PATH runs; any other CLI (Codex included: orch.sh workers have no

@@ -2,6 +2,7 @@
 
 mod account;
 pub mod adapter;
+mod client_sandbox;
 mod agent_status;
 mod agents_util;
 mod board_index;

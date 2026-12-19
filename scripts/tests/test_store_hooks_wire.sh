@@ -65,7 +65,7 @@ act="$(jq -r '.hooks.SessionStart[-1].hooks[0].command' "$S")"
 out="$(printf '{"hook_event_name":"SessionStart","source":"startup"}' | env -u CDA_ROLE -u ORCH_RUN_ID \
   -u CDA_ROUTING -u CLAUDE_PROJECT_DIR -u GROK_HOOK_EVENT -u CURSOR_VERSION KISS_MAP=0 PATH=/nonexistent "$BASH" -c "$act")" \
   || fail "store kiss hook failed"
-case "$out" in *"## The smallest complete change"*) ;; *) fail "store kiss hook did not read SKILL.md: $out";; esac
+case "$out" in *"# KISS — keep it simple"*) ;; *) fail "store kiss hook did not read SKILL.md: $out";; esac
 
 # a foreign status line is kept
 jq '.statusLine.command = "my-line"' "$S" > "$tmp/s" && mv "$tmp/s" "$S"

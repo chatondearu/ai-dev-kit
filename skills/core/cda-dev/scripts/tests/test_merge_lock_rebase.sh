@@ -60,12 +60,18 @@ cat >"$STUB/gh" <<EOF
 echo "\$*" >>"$STUB/gh.log"
 case "\$*" in
   *rebaseMergeAllowed*) echo true ;;
-  *"pr checks"*) echo '[{"name":"ci","state":"SUCCESS","bucket":"pass"}]' ;;
+  *"pr checks"*)
+    if [ -e "$STUB/ci-red" ]; then echo '[{"name":"ci","state":"FAILURE","bucket":"fail"}]'
+    elif [ -e "$STUB/ci-none" ]; then echo '[]'
+    else echo '[{"name":"ci","state":"SUCCESS","bucket":"pass"}]'; fi ;;
   *"pr view"*baseRefName*) echo develop ;;
   *"pr view"*headRefName*) cat "$STUB/pr-\$3" ;;
   *"pr view"*headRefOid*) git --git-dir="$ORIGIN" rev-parse "refs/heads/\$(cat "$STUB/pr-\$3")" ;;
   *"pr view"*isCrossRepository*) [ -e "$STUB/fork" ] && echo true || echo false ;;
-  *"pr view"*) echo '{"mergeable":"MERGEABLE","state":"OPEN"}' ;;
+  *"pr view"*)
+    n="\$(cat "$STUB/unknown" 2>/dev/null || echo 0)"
+    if [ "\$n" -gt 0 ]; then echo \$((n - 1)) >"$STUB/unknown"; echo '{"mergeable":"UNKNOWN","state":"OPEN"}'
+    else echo '{"mergeable":"MERGEABLE","state":"OPEN"}'; fi ;;
   *"pr merge"*) ;;
   *) exit 0 ;;
 esac
@@ -141,6 +147,70 @@ run_merge 4
 assert_eq "$rc" "1" "fork PR refused"
 assert_contains "$out" "comes from a fork" "fork reason"
 rm -f "$STUB/fork"
+
+echo "# behind + red CI on the new head: head rewritten but no merge"
+export ORCH_MERGE_REBASE_VERIFY=none
+pr_branch 6 feat/i i.txt i
+sibling_push j.txt j
+touch "$STUB/ci-red"
+run_merge 6
+assert_eq "$rc" "1" "red CI refused"
+assert_contains "$out" "checks red on the rebased head" "red CI reason"
+grep -q "pr merge" "$STUB/gh.log" && { FAILS=$((FAILS + 1)); echo "FAIL merged on red CI" >&2; } || PASSES=$((PASSES + 1))
+assert_no_temp_worktree "red CI"
+rm -f "$STUB/ci-red"
+
+echo "# behind + no checks: refused unless ORCH_ALLOW_NO_CHECKS=1"
+touch "$STUB/ci-none"
+sibling_push j2.txt j2
+run_merge 6
+assert_eq "$rc" "1" "no checks refused"
+assert_contains "$out" "checks none on the rebased head" "no-checks reason"
+sibling_push j3.txt j3
+ORCH_ALLOW_NO_CHECKS=1 run_merge 6
+assert_eq "$rc" "0" "allow-no-checks merges: $out"
+rm -f "$STUB/ci-none"
+
+echo "# behind + mergeable UNKNOWN once: the bounded wait re-asks, then merges"
+pr_branch 7 feat/k k.txt k
+sibling_push l.txt l
+echo 1 >"$STUB/unknown"
+ORCH_MERGEABLE_WAIT=20 run_merge 7
+assert_eq "$rc" "0" "UNKNOWN then MERGEABLE merged: $out"
+assert_eq "$(cat "$STUB/unknown")" "0" "mergeable was polled again"
+
+echo "# behind + head moved during verify: leased update refused, no merge"
+pr_branch 8 feat/m m.txt m
+sibling_push n.txt n
+old_m="$(remote_head feat/m)"
+git -C "$SIB" checkout -q feat/m
+echo extra >"$SIB/extra.txt"
+git -C "$SIB" add extra.txt
+git -C "$SIB" commit -qm "author pushes meanwhile"
+git -C "$SIB" checkout -q develop
+export ORCH_MERGE_REBASE_VERIFY="git -C '$SIB' push -q origin feat/m"
+run_merge 8
+assert_eq "$rc" "1" "moved head refused"
+assert_contains "$out" "leased update of feat/m failed" "lease reason"
+[ "$(remote_head feat/m)" != "$old_m" ] && PASSES=$((PASSES + 1)) || { FAILS=$((FAILS + 1)); echo "FAIL author push lost" >&2; }
+grep -q "pr merge" "$STUB/gh.log" && { FAILS=$((FAILS + 1)); echo "FAIL merged after a lost lease" >&2; } || PASSES=$((PASSES + 1))
+assert_no_temp_worktree "lost lease"
+
+echo "# behind + SIGTERM during verify: temp worktree removed, exit 143"
+pr_branch 9 feat/p p.txt p
+sibling_push q.txt q
+export ORCH_MERGE_REBASE_VERIFY="touch '$TMP/in-verify'; sleep 3"
+rm -f "$TMP/in-verify"
+bash "$TROOT/../merge-lock.sh" --repo "$R" merge 9 >/dev/null 2>&1 &
+mpid=$!
+until [ -e "$TMP/in-verify" ]; do sleep 0.1; done
+kill -TERM "$mpid"
+set +e
+wait "$mpid"
+rc=$?
+set -e
+assert_eq "$rc" "143" "SIGTERM exits 143"
+assert_no_temp_worktree "SIGTERM"
 
 echo "# not behind: merged as before, no rebase"
 export ORCH_MERGE_REBASE_VERIFY="echo ran >>'$TMP/verify.log'"

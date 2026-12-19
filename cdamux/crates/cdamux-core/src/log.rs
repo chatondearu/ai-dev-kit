@@ -315,6 +315,20 @@ fn seal_if_due(dir: &Path, now: u64, seal_bytes: u64) -> io::Result<bool> {
 
 /// Append one event; see the module doc. `now` and `seal_bytes` are injectable for tests.
 pub fn append_at(dir: &Path, ev: NewEvent, now: u64, seal_bytes: u64) -> io::Result<Appended> {
+    append_guarded_at(dir, ev, now, seal_bytes, &|_| true)
+}
+
+/// [`append_at`] that first asks `guard(dir)` under the append lock (after the `idem`
+/// check): `false` refuses with [`io::ErrorKind::AlreadyExists`] and writes nothing. A
+/// guard reads the log (`read_since`), so a check-then-append cannot interleave with
+/// another writer.
+pub fn append_guarded_at(
+    dir: &Path,
+    ev: NewEvent,
+    now: u64,
+    seal_bytes: u64,
+    guard: &dyn Fn(&Path) -> bool,
+) -> io::Result<Appended> {
     if !valid_type(&ev.kind) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("invalid event type '{}'", ev.kind)));
     }
@@ -334,6 +348,9 @@ pub fn append_at(dir: &Path, ev: NewEvent, now: u64, seal_bytes: u64) -> io::Res
         if let Some((seq, id)) = idem_lookup(dir, key) {
             return Ok(Appended { seq, id, duplicate: true });
         }
+    }
+    if !guard(dir) {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, "append guard refused"));
     }
     let sealed = seal_if_due(dir, now, seal_bytes)?;
     let seq = last_seq(dir) + 1;
@@ -375,6 +392,21 @@ pub fn append_at(dir: &Path, ev: NewEvent, now: u64, seal_bytes: u64) -> io::Res
 /// Append to `$CDAMUX_HOME/log`.
 pub fn append(ev: NewEvent) -> io::Result<Appended> {
     append_at(&log_dir()?, ev, now_ms(), SEAL_BYTES)
+}
+
+/// [`append_guarded_at`] on `$CDAMUX_HOME/log`.
+pub fn append_guarded(ev: NewEvent, guard: &dyn Fn(&Path) -> bool) -> io::Result<Appended> {
+    append_guarded_at(&log_dir()?, ev, now_ms(), SEAL_BYTES, guard)
+}
+
+/// Milliseconds since the epoch, as the `ts` of an event.
+pub fn now_millis() -> u64 {
+    now_ms()
+}
+
+/// A fresh ULID stamped now: the id of a task (ADR-029).
+pub fn new_id() -> String {
+    new_ulid(now_ms())
 }
 
 /// Fail-open [`append`]: `None` (and nothing else) when the event could not be written.
@@ -480,8 +512,11 @@ pub fn from_v1(item: &Value) -> Option<NewEvent> {
         Value::Object(m)
     };
     let mut ev = match s("type")? {
-        "msg" => NewEvent::new("msg", copy(&["id", "from", "to", "kind", "text", "ref"]))
-            .idem(format!("msg:{}", s("id")?)),
+        "msg" => {
+            let mut d = copy(&["id", "from", "to", "kind", "text", "ref"]);
+            add_reply_to(&mut d);
+            NewEvent::new("msg", d).idem(format!("msg:{}", s("id")?))
+        }
         "status" if item["tool_only"] == true => {
             let mut d = copy(&["turn_id", "tool_only", "parent"]);
             d["phase"] = json!("end");
@@ -527,6 +562,15 @@ pub fn from_v1(item: &Value) -> Option<NewEvent> {
     Some(ev)
 }
 
+/// An `answer` names the ask it closes in `ref`; v2 readers get it as `reply_to`.
+fn add_reply_to(data: &mut Value) {
+    if data["kind"] == "answer" {
+        if let Some(r) = data.get("ref").filter(|r| r.is_string()).cloned() {
+            data["reply_to"] = r;
+        }
+    }
+}
+
 /// Fail-open: journal an inbox line (`msg.rs::Message` as JSON), whatever its kind or inbox.
 pub fn journal_msg(m: &Value) {
     let Some(id) = m.get("id").and_then(Value::as_str) else { return };
@@ -536,7 +580,9 @@ pub fn journal_msg(m: &Value) {
             data.insert(k.into(), v.clone());
         }
     }
-    let mut ev = NewEvent::new("msg", Value::Object(data)).client("cdamux").idem(format!("msg:{id}"));
+    let mut data = Value::Object(data);
+    add_reply_to(&mut data);
+    let mut ev = NewEvent::new("msg", data).client("cdamux").idem(format!("msg:{id}"));
     if let Some(from) = m.get("from").and_then(Value::as_str) {
         ev.actor.insert("agent".into(), json!(from));
     }

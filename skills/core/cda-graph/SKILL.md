@@ -67,6 +67,8 @@ Each task writes `.orch/task-<id>-result.json` in the shared worktree.
 
 `paths` is enforced: a file changed outside a task's `paths` marks that task `blocked` with reason `paths: <files>`.
 
+A task may list `deps` (ids of other tasks of the plan). `cdamux task plan FILE --run <run_id>` writes the tasks and their `depends` edges to the event log ([ADR-029](../../../foam/decisions/ADR-029-task-graph.md)); an unknown dep or a cycle is refused. `cdamux proj tasks` shows what is blocked. `orch.sh` does not read `deps` yet: it still orders by `paths`.
+
 ### 4 — Watch the graph
 
 - **cdamux** TUI: Fleet → **project** or session → sidecar **Orch graph**; expand project for `⚙` worker Agents under `$CDAMUX_HOME/agents/`; `o` opens GitHub issue from `feat/<n>-*`; `g` = full-screen drawn DAG + steps bar of the selected worker (`G` cycles `group_by`)

@@ -126,6 +126,11 @@ cdamux state gc --sweep-orphans            # finalize dead-host working/running,
 
 `--sweep-orphans` skips ADR-009 resumable dormant agents; headless live runs (no
 `session`) are left alone.
+
+Test leftovers (#675): `cdamux state purge-fixtures` lists agents and runs whose `cwd` /
+`repo` is under `/tmp`, `/private/var/folders`, `$TMPDIR`, `*/fixtures/*` or `*/target/*`
+(and agents of such a run), and changes nothing. After the owner reads the list,
+`cdamux state purge-fixtures --yes` archives them under `$CDAMUX_HOME/archive/`.
 State files are written tmp + rename (`<file>.tmp.<pid>.<n>`). New agent ids skip any
 id that already has `agents/<id>.json` or `inbox/<id>.jsonl`.
 `orch.sh` / `graph-node.sh` publish run + nodes and one Agent per worker through

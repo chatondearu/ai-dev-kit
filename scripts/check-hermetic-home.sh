@@ -24,10 +24,12 @@ for run in 1 2; do
 done
 
 after="$(snapshot)"
-if [ "$before" != "$after" ] || [ -d "$work/fake-home/state" ]; then
+# The gh CLI itself writes state/gh/device-id there; that is not a cdamux write.
+stray="$(find "$work/fake-home" -type f -not -path '*/state/gh/*')"
+if [ "$before" != "$after" ] || [ -n "$stray" ]; then
   echo "FAIL: tests wrote outside their temp homes" >&2
   diff <(echo "$before") <(echo "$after") >&2 || true
-  find "$work/fake-home" -type f >&2
+  echo "$stray" >&2
   exit 1
 fi
 echo "ok: sentinel home untouched after 2 runs"

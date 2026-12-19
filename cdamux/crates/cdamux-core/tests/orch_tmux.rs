@@ -141,6 +141,10 @@ fn orch_new_sets_role_run_and_boot_prompt() {
         "boot prompt not on CLI argv; stub_log={stub_log}; file={}",
         prompt_path.display()
     );
+    assert!(
+        stub_log.contains(r#"--settings {"autoCompactWindow":120000}"#),
+        "orchestrator missing the compaction window; stub_log={stub_log}"
+    );
 
     let sock = tmux(&["display-message", "-p", "#{socket_path}"]);
     assert!(

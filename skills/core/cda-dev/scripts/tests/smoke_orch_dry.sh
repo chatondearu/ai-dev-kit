@@ -145,6 +145,11 @@ assert_contains "$out_dry" "worker id=1 branch=feat/1-issue-1" "dry-run plans is
 assert_contains "$out_dry" "worker id=2 branch=feat/2-issue-2" "dry-run plans issue 2"
 assert_contains "$out_dry" "worker id=3 branch=feat/3-issue-3" "dry-run plans issue 3 without dropping"
 
+echo "# no tier given: claude workers run at medium, not the parent model (#662)"
+out_tier="$(env -u ORCH_TIER -u ORCH_TIER_WORKER -u ORCH_TIERS_FILE ORCH_AGENT=claude \
+  bash "$SCRIPTS/orch.sh" --repo "$TMP" --mode ready-pickup --issue 1 --dry-run)"
+assert_contains "$out_tier" "tier[worker]: medium --model sonnet --effort medium" "orch.sh default tier"
+
 echo "# frontier gating: every requested issue blocked -> exit 1, held surfaced"
 set +e
 out_held="$(GH_STUB_BLOCKED=1 bash "$SCRIPTS/orch.sh" --repo "$TMP" --mode ready-pickup --issue 20 2>&1)"

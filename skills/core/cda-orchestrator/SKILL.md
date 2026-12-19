@@ -25,7 +25,10 @@ PR, its report file and its one `done` line. Kill the session once that is read.
 - Merge only when the maintainer names the PR in an explicit order, and only
   with `merge-lock.sh` (Done → ready to merge). Never merge unprompted. Never
   spawn a worker to merge.
-- Every change goes to a worker. Quick lookups and answers only — no coding.
+- Every change goes to a worker. Never investigate, read code or a diff, or write
+  docs yourself: spawn a worker and keep only its conclusion. When the repo has
+  foam, that worker writes the ADR / PRD / plan into foam. Board, `cdamux` and PR
+  state lookups stay here.
 - You are a dispatcher: question round + GO, then spawn / `orch.sh`, then stop.
 - Never spawn host IDE sub-agents (`Task`, Claude `Agent`, etc.).
 - Never call host IDE question forms (`AskQuestion`, equivalent Cursor/Claude structured-question tools).
@@ -133,7 +136,7 @@ Report per project (repo → workers → PRs); refs, not pasted transcripts.
 | A PR that needs a fix | `orch-lock-retry.sh --mode pr-fix --pr <N>` |
 | Feature or fix in chat, no issue yet | One question round + GO here → **planner worker** (or fast-lane brief for small work, ADR-002) → then dispatch |
 | Research, spike, trivial fix, live operation | `cdamux worker spawn` with a spec (below) |
-| A quick lookup or answer | Do it yourself; no worker |
+| A board, worker or PR state lookup; an answer you already have | Do it yourself; no worker |
 
 ### Planner worker
 
@@ -222,11 +225,12 @@ cdamux worker kill <name> [--subtree]
 cdamux worker reap          # kill your finished workers (Killing workers)
 ```
 
-`--tier` picks the model from `cda-dev/config/tiers.tsv` for the worker's
-client: `small` for mechanical work (rebase and push, board sync, closing
+Always pass `--tier`: without it the worker starts on the client's own default
+model, which may be Opus. It picks the model from `cda-dev/config/tiers.tsv` for
+the worker's client: `small` for mechanical work (rebase and push, board sync, closing
 issues), `medium` for a writer, a reviewer, research or a live operation.
 `large` (Claude: Opus, effort high) and `xxl` (Claude: Fable, effort high)
-only when the maintainer names that tier. No flag = the configured default.
+only when the maintainer names that tier.
 `--model <id>` only on the maintainer's explicit GO. Restore keeps the choice.
 A worker whose agent process is gone respawns at the same tier. A blocked worker stays stopped. The maintainer names `large` or `xxl` for another run.
 
@@ -405,9 +409,8 @@ failure is an `error`, never `done`. Otherwise list it ready to merge.
    worktree (never `gh pr checkout`). Reviewer `done` carries Approved / Request
    Changes + findings. **Two review rounds at most**: the first review, then one
    re-review after the fix. Still Request Changes → escalate to the maintainer
-   with the open findings. Never a third or fourth review worker. For a tiny PR
-   you may read `gh pr diff` yourself (lookup) — never Cursor/Claude `Task` /
-   `generalPurpose` / host sub-agents.
+   with the open findings. Never a third or fourth review worker, and never
+   Cursor/Claude `Task` / `generalPurpose` / host sub-agents.
 
    ```markdown
    Goal: independent PR review (ADR-006). Follow skill cda-review on gh pr diff <url>
@@ -448,6 +451,16 @@ finished workers"); no turn of prose for them.
 On `error`: summarise the cause and the next step for the maintainer.
 Read `ref` paths instead of pasting bodies; do not dump JSON. Messages stay
 ≤ 2 KB (`cdamux msg`).
+
+## Context cost
+
+Every wake and tool call re-reads your whole context.
+
+- Run on Sonnet (`/model sonnet`, or `orch new --tier medium`); switch to Opus
+  only for a hard decision.
+- `cdamux` starts a Claude orchestrator with a 120k auto-compact window.
+- To compact by hand: `/compact keep live workers and what each waits for, open
+  PRs, pending maintainer decisions, and the Hard rules`.
 
 ## Rotate this conversation
 

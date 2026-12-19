@@ -86,6 +86,20 @@ pub fn with_launch_flags(command: &str, flags: Option<&str>) -> String {
     format!("{} {flags}", kept.join(" "))
 }
 
+/// Claude Code setting that makes a long-lived orchestrator auto-compact early: it
+/// re-reads its whole context on every wake (#662). A `--settings` flag, not the env
+/// var, so workers started from the orchestrator's shell do not inherit it.
+const ORCH_COMPACT_SETTINGS: &str = r#"--settings '{"autoCompactWindow":120000}'"#;
+
+/// `command` of an orchestrator session of `client`, with the compaction window.
+/// Other clients and a command that already passes `--settings` are left alone.
+pub fn with_orchestrator_compaction(command: &str, client: &str) -> String {
+    if client != "claude" || command.contains("--settings") {
+        return command.to_string();
+    }
+    format!("{command} {ORCH_COMPACT_SETTINGS}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,6 +140,16 @@ mod tests {
         assert_eq!(medium.unwrap(), "--model haiku");
         assert!(large.is_err());
         assert!(missing.unwrap_err().contains("not readable"));
+    }
+
+    #[test]
+    fn orchestrator_compaction_is_claude_only() {
+        assert_eq!(
+            with_orchestrator_compaction("claude", "claude"),
+            r#"claude --settings '{"autoCompactWindow":120000}'"#
+        );
+        assert_eq!(with_orchestrator_compaction("codex", "codex"), "codex");
+        assert_eq!(with_orchestrator_compaction("claude --settings x.json", "claude"), "claude --settings x.json");
     }
 
     #[test]

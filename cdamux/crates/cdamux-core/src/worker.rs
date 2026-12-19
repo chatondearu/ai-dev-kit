@@ -364,6 +364,15 @@ fn setup_refusal(client: &str, command: &str, sandboxed: bool) -> Option<String>
     }
 }
 
+/// `--guard=sandbox` cannot run on an account yet: its dir is unreadable inside the sandbox.
+pub(crate) fn sandbox_account_refusal(sandbox: bool, account: Option<&crate::account::Account>) -> Option<String> {
+    let a = account.filter(|_| sandbox)?;
+    Some(format!(
+        "--guard=sandbox does not support accounts yet (resolved account '{}': the account dir is unreadable there); drop --account / default_account",
+        a.label
+    ))
+}
+
 /// Why a worker on `client` may not start, or `None` (ADR-019 amendment 2026-12-07).
 /// Fail closed: only the [`GUARDED_CLIENTS`] have a boundary. Any other
 /// client runs only with an explicit opt-in (`unguarded`: `--unguarded` or
@@ -1847,9 +1856,6 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         return Err(WorkerError::Other(why));
     }
     let unguarded = unguarded && !sandbox;
-    if sandbox && req.account.is_some() {
-        return Err(WorkerError::Other("--account is not supported with --guard=sandbox yet (the account dir is unreadable there)".into()));
-    }
     if req.from_wip && req.here {
         return Err(WorkerError::Other("--from-wip needs a new worktree: drop --here".into()));
     }
@@ -1870,6 +1876,11 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
     });
     let account = crate::account::resolve_account(req.agents, &client, req.account, inherited)
         .map_err(WorkerError::Other)?;
+    // The resolved account counts, not only the flag: an inherited or default one would be
+    // silently ignored by the sandbox (its own home) while the label is recorded.
+    if let Some(why) = sandbox_account_refusal(sandbox, account.as_ref()) {
+        return Err(WorkerError::Other(why));
+    }
 
     // An unknown tier or a bad model id leaves nothing behind either.
     let flags = req
@@ -2105,6 +2116,16 @@ pub(crate) fn use_test_cda_hook() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sandbox_refuses_any_resolved_account_not_only_the_flag() {
+        let account = crate::account::Account { label: "perso".into(), dir: "/tmp/acct".into(), client: "claude" };
+        // An inherited or default account reaches here as a resolved one, flag or not.
+        let why = sandbox_account_refusal(true, Some(&account)).expect("refused");
+        assert!(why.contains("perso") && why.contains("--guard=sandbox"), "{why}");
+        assert!(sandbox_account_refusal(true, None).is_none());
+        assert!(sandbox_account_refusal(false, Some(&account)).is_none(), "text guard keeps accounts");
+    }
 
     #[test]
     fn cda_hook_lookup_is_absolute_and_fails_closed() {

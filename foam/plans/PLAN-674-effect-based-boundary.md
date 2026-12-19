@@ -51,7 +51,7 @@ Slice 4 open point: scope of the one-release `--guard=text` once the `push_guard
 
 ## Tasks
 
-- [ ] Slice 1 (#685)
+- [x] Slice 1 (#685)
 - [ ] Slice 2 (#686)
 - [ ] Slice 3 (#687)
 - [ ] Slice 4 (#688)

@@ -14,7 +14,8 @@
 //! runs the client under `/usr/bin/sandbox-exec` with a cleared agent environment.
 
 use crate::paths::cdamux_state_dir;
-use crate::sandbox_profile::{seatbelt_profile, SandboxSpec};
+use crate::boundary::BoundaryPlan;
+use crate::sandbox_profile::SandboxSpec;
 use crate::sandbox_proxy::ProxyPolicy;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -47,6 +48,9 @@ pub struct SandboxRun {
     /// the worktree and its git dirs, the cda-hook and cdamux installs, the kit.
     #[serde(default)]
     pub readable: Vec<PathBuf>,
+    /// Extra dirs the client may write (its own home, when it is not under `home/`).
+    #[serde(default)]
+    pub writable: Vec<PathBuf>,
 }
 
 /// Toolchain dirs under `$HOME` a build reads (read-only; nothing else of `$HOME` is
@@ -231,7 +235,11 @@ pub fn sandbox_spec(run: &SandboxRun, dir: &Path, port: u16, tty: Option<PathBuf
     let (git_dirs, git_files): (Vec<PathBuf>, Vec<PathBuf>) = run.git_write.iter().cloned().partition(|p| p.is_dir());
     let own = ["home", "tmp", "guard", "run"].map(|d| dir.join(d));
     let mut spec = SandboxSpec {
-        writable: [run.worktree.clone(), dir.join("home"), dir.join("tmp")].into_iter().chain(git_dirs).collect(),
+        writable: [run.worktree.clone(), dir.join("home"), dir.join("tmp")]
+            .into_iter()
+            .chain(run.writable.iter().cloned())
+            .chain(git_dirs)
+            .collect(),
         writable_files: git_files,
         read_only: run.read_only.iter().chain(&run.git_read_only).cloned().collect(),
         readable: own.into_iter().chain([run.worktree.clone()]).chain(run.readable.iter().cloned()).collect(),
@@ -329,7 +337,14 @@ pub fn sandbox_run(host: &str, agent_id: &str, argv: &[String]) -> Result<i32, S
         },
     )
     .map_err(|e| format!("broker: {e}"))?;
-    let profile = seatbelt_profile(&sandbox_spec(&run, &dir, port, own_tty())).ok_or("a sandbox path cannot be written in the profile")?;
+    let plan = BoundaryPlan::new(
+        &run.client,
+        run.domains.clone(),
+        run.web,
+        run_dir.join("b.sock"),
+        sandbox_spec(&run, &dir, port, own_tty()),
+    );
+    let profile = plan.seatbelt().ok_or("a sandbox path cannot be written in the profile")?;
     let profile_file = run_dir.join("profile.sb");
     crate::state::write_atomic(&profile_file, profile.as_bytes()).map_err(|e| e.to_string())?;
     let env = client_env(&run, &dir, port)?;
@@ -392,6 +407,12 @@ pub fn grok_read_only(home: &Path, wt: &Path) -> Vec<PathBuf> {
         "plugins", "skills", "agents", "personas", "auth.json", "mcp_credentials.json"];
     let in_wt = [".git", ".grok", ".claude", ".cursor", ".codex", ".agents"];
     in_home.iter().map(|p| home.join(p)).chain(in_wt.iter().map(|p| wt.join(p))).collect()
+}
+
+/// Read-only for any client under `--guard=sandbox` ([`crate::boundary`]): the worktree's agent
+/// config dirs and `.git` pointer (a project config could widen permissions or add hooks).
+pub fn guard_read_only(wt: &Path) -> Vec<PathBuf> {
+    [".git", ".grok", ".claude", ".cursor", ".codex", ".agents"].iter().map(|p| wt.join(p)).collect()
 }
 
 /// Grok's `config.toml` for a worker: no permission prompt (`dontAsk`: unlisted denied), the
@@ -645,6 +666,7 @@ pub fn agy_env(home: &Path, user_home: Option<&Path>) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sandbox_profile::seatbelt_profile;
 
     /// The host's real toolchains (real `$HOME`, `PATH`) build under the worker profile with
     /// reads closed by default: cargo (offline, a crate without deps), node, pnpm when

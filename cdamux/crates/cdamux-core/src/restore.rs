@@ -294,10 +294,14 @@ fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<St
     let client = normalize_client_name(&rec.agent);
     let configured = agent_entry(agents, client).is_some_and(|e| e.unguarded);
     let unguarded = crate::worker::effective_unguarded(client, flag("unguarded"), configured);
-    if let Some(why) = crate::worker::worker_boundary_refusal(client, web, unguarded) {
-        return Err(RestoreError::Boundary(why));
-    }
-    if let Some(why) = crate::worker::client_setup_refusal(client, &cmd) {
+    // `--guard=sandbox` is recorded: a restored worker keeps its sandbox.
+    let sandbox = flag("sandbox");
+    let refusal = if sandbox {
+        crate::worker::sandbox_refusal(client, unguarded).or_else(|| crate::worker::sandbox_setup_refusal(client, &cmd))
+    } else {
+        crate::worker::worker_boundary_refusal(client, web, unguarded).or_else(|| crate::worker::client_setup_refusal(client, &cmd))
+    };
+    if let Some(why) = refusal {
         return Err(RestoreError::Boundary(why));
     }
     let pinned = doc.as_ref().and_then(|v| v.get("branch")?.as_str());
@@ -311,6 +315,11 @@ fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<St
         }
     }
     let boundary = (web, unguarded, flag("planner"));
+    if sandbox {
+        return crate::worker::with_sandbox_guard(&cmd, &rec.agent, &rec.name, &rec.cwd, boundary, account.as_ref())
+            .map(with_account)
+            .ok_or_else(|| RestoreError::Settings(crate::worker::permission_settings_error()));
+    }
     crate::worker::with_worker_permissions_as(&cmd, &rec.agent, &rec.name, &rec.cwd, boundary, account.as_ref())
         .map(with_account)
         .ok_or_else(|| RestoreError::Settings(crate::worker::permission_settings_error()))

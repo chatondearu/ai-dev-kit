@@ -432,6 +432,11 @@ enum WorkerCommands {
         /// the agent and in the events journal.
         #[arg(long)]
         unguarded: bool,
+        /// Boundary of the worker: `text` (default, the ADR-019 text guard) or `sandbox` (the
+        /// cdamux OS sandbox around any client: writes confined to the worktree, network only
+        /// through the proxy allowlist and the broker; macOS only for now, ADR-028).
+        #[arg(long, default_value = "text", value_parser = cdamux_core::boundary::Guard::parse)]
+        guard: cdamux_core::boundary::Guard,
         /// Account (label of `[agents.<claude|codex>.accounts]`): a Claude worker runs with
         /// that config dir as `CLAUDE_CONFIG_DIR`, a Codex worker links that home's
         /// `auth.json`. Default: the caller's account, then the client's `default_account`.
@@ -1004,6 +1009,7 @@ fn main() -> ExitCode {
                 repo,
                 web,
                 unguarded,
+                guard,
                 account,
                 from_wip,
                 planner,
@@ -1015,6 +1021,7 @@ fn main() -> ExitCode {
                 here,
                 repo.as_deref(),
                 (web, unguarded, from_wip, planner),
+                guard,
                 account.as_deref(),
                 launch.launch(),
             ),
@@ -1277,6 +1284,7 @@ fn cmd_worker_spawn(
     here: bool,
     repo: Option<&str>,
     (web, unguarded, from_wip, planner): (bool, bool, bool, bool),
+    guard: cdamux_core::boundary::Guard,
     account: Option<&str>,
     launch: Option<cdamux_core::Launch<'_>>,
 ) -> ExitCode {
@@ -1317,6 +1325,7 @@ fn cmd_worker_spawn(
         launch,
         web,
         unguarded,
+        guard,
         planner,
         account,
         from_wip,

@@ -144,6 +144,7 @@ fn worker_runs_on_the_flag_then_inherited_then_default_account() {
             launch: None,
             web: false,
             unguarded: false,
+            guard: Default::default(),
             planner: false,
             account,
             from_wip: false,

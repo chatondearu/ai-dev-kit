@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): run lock and merge lock primitives, cdamux run exits 75 when held"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-19
 github_issue: 729

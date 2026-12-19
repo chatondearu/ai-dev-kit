@@ -423,7 +423,7 @@ fn snapshot_cursor(dir: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-/// Ids of tasks created and not yet `done` / `failed` / `cancelled`.
+/// Ids of tasks created and not yet terminal (`task::is_terminal`).
 fn open_tasks(dir: &Path) -> std::collections::HashSet<String> {
     let mut open = std::collections::HashSet::new();
     for seg in sealed_segments(dir).into_iter().chain([live_path(dir)]) {
@@ -435,7 +435,7 @@ fn open_tasks(dir: &Path) -> std::collections::HashSet<String> {
                 }
                 (Some("task.update"), Some(id)) => {
                     let st = v["data"]["status"].as_str();
-                    if matches!(st, Some("done" | "failed" | "cancelled")) {
+                    if st.is_some_and(crate::task::is_terminal) {
                         open.remove(id);
                     }
                 }

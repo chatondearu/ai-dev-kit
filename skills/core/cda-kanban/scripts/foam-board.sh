@@ -243,6 +243,11 @@ cmd_set_status() {
   card="$(find_card "$id")" || die "no foam card for '$id'"
   update_fm_field "$card" status "$status"
   update_fm_field "$card" updated "$(date -u +%Y-%m-%d)"
+  # Done ends the card's task in the event log, which lifts `Blocked by:` gates (ADR-029).
+  # Fail-open: no cdamux, no log or no open task never blocks the move.
+  if [ "$status" = done ] && command -v cdamux >/dev/null 2>&1; then
+    cdamux task update --card "$(basename "$card" .md)" --status done >/dev/null 2>&1 || true
+  fi
   printf '%s\n' "$card"
 }
 

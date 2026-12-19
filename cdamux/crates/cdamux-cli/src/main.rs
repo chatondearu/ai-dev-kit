@@ -821,9 +821,13 @@ enum TaskCommands {
         body_file: Option<String>,
     },
     /// Merge fields into a task: `--status`, `--title`, `--message`, `--pr`, `--pr-state`,
-    /// `--checks`, `--cost`.
+    /// `--checks`, `--cost`. With `--card <slug>` instead of an id: the open task of that
+    /// foam card (exit 1 when it has none).
     Update {
-        id: String,
+        #[arg(required_unless_present = "card", conflicts_with = "card")]
+        id: Option<String>,
+        #[arg(long)]
+        card: Option<String>,
         #[arg(long)]
         status: Option<String>,
         #[arg(long)]
@@ -2325,7 +2329,14 @@ fn cmd_task(command: TaskCommands) -> ExitCode {
                 let id = task::create(task::NewTask { title, github_issue, card, run, repo, parent, body, ..Default::default() })?;
                 println!("{id}");
             }
-            TaskCommands::Update { id, status, title, message, pr, pr_state, checks, cost } => {
+            TaskCommands::Update { id, card, status, title, message, pr, pr_state, checks, cost } => {
+                let id = match (id, card) {
+                    (Some(id), _) => id,
+                    (None, Some(card)) => task::Tasks::load().open_for_card(&card).map(str::to_string).ok_or_else(|| {
+                        std::io::Error::new(std::io::ErrorKind::NotFound, format!("no open task for card {card}"))
+                    })?,
+                    (None, None) => unreachable!("clap requires an id or --card"),
+                };
                 let mut f = Map::new();
                 for (k, v) in [
                     ("status", status.map(Value::from)),

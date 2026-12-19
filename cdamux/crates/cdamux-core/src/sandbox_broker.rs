@@ -94,7 +94,7 @@ fn copy_refs(args: &[String], cwd: &Path, cfg: &BrokerConfig) -> Result<Vec<Stri
 
 /// Kinds a worker sends; `answer` / `relay` belong to orchestrators and humans (an `answer`
 /// marks its target idle and hands it a reply as if from them).
-const WORKER_KINDS: [&str; 4] = ["ask", "done", "error", "report"];
+const WORKER_KINDS: [&str; 5] = ["ask", "elevate", "done", "error", "report"];
 
 /// Values of `--name v` / `--name=v` in `args`.
 fn flag_values(args: &[String], name: &str) -> Vec<String> {

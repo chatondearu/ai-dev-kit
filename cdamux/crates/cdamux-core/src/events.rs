@@ -144,6 +144,10 @@ pub fn emit_msg(m: &Message) {
     if let Some(r) = &m.r#ref {
         item["ref"] = json!(r);
     }
+    // An elevate ask is answerable by a human only (#663): clients surface it as such.
+    if m.kind == "elevate" {
+        item["needs_human"] = json!(true);
+    }
     emit(item);
 }
 

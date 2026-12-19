@@ -170,12 +170,17 @@ pub fn sender_bound(unread: &[Message], line: &Message, max: u32) -> Option<Stri
     }) {
         return Some(format!("repeats unread {} (same kind and text)", last.id));
     }
-    let capped = max > 0 && line.to != from && !matches!(line.kind.as_str(), "ask" | "error");
+    let capped = max > 0 && line.to != from && !matches!(line.kind.as_str(), "ask" | "elevate" | "error");
     (capped && mine.len() >= max as usize)
         .then(|| format!("{} unread lines from {from} already (max {max})", mine.len()))
 }
 
-const KINDS: &[&str] = &["report", "ask", "done", "error", "relay", "answer"];
+const KINDS: &[&str] = &["report", "ask", "elevate", "done", "error", "relay", "answer"];
+
+/// `ask` and `elevate` both block their sender until answered.
+pub(crate) fn is_ask_kind(kind: &str) -> bool {
+    matches!(kind, "ask" | "elevate")
+}
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum MsgError {
@@ -429,8 +434,12 @@ fn write_cursor(path: &Path, offset: u64) -> io::Result<()> {
 /// Append one message line (O_APPEND). Rejects lines over [`MAX_MSG_BYTES`].
 /// Returns the byte offset just past the appended line.
 pub fn append_message(msg: &Message) -> Result<u64, MsgError> {
+    append_message_max(msg, MAX_MSG_BYTES)
+}
+
+fn append_message_max(msg: &Message, max: usize) -> Result<u64, MsgError> {
     let line = serde_json::to_string(msg).map_err(|e| MsgError::Io(e.to_string()))?;
-    if line.len() > MAX_MSG_BYTES {
+    if line.len() > max {
         return Err(MsgError::TooLarge);
     }
     let path = inbox_path(&msg.to)?;
@@ -559,9 +568,12 @@ pub fn agent_parent_id(agent_id: &str) -> Option<String> {
 /// message id answers that ask only (`msg answer`); any other one (no `ref`, or a `--ref`
 /// path) from the asked agent answers every ask the worker sent it up to then (TUI /
 /// tailnet reply, or an orchestrator replying with `relay`; it also lifts `blocked`).
+/// An `elevate` ask is the exception (#663): only an `answer` naming its id counts.
 pub fn ask_answered(ask: &Message, worker_msgs: &[Message]) -> bool {
+    let elevate = ask.kind == "elevate";
     worker_msgs.iter().any(|ans| {
-        (ans.kind == "answer" || ans.kind == "relay")
+        (ans.kind == "answer" || (ans.kind == "relay" && !elevate))
+            && (!elevate || ans.r#ref.as_deref() == Some(ask.id.as_str()))
             && match ans.r#ref.as_deref().filter(|r| r.starts_with("m-")) {
                 Some(r) => r == ask.id,
                 None => ans.from == ask.to && ans.ts >= ask.ts,
@@ -579,7 +591,7 @@ pub fn has_pending_ask(worker_id: &str, parent_id: &str) -> bool {
     };
     parent_msgs
         .iter()
-        .any(|ask| ask.kind == "ask" && ask.from == worker_id && !ask_answered(ask, &worker_msgs))
+        .any(|ask| is_ask_kind(&ask.kind) && ask.from == worker_id && !ask_answered(ask, &worker_msgs))
 }
 
 /// The inbox line with this message id, wherever it was delivered.
@@ -642,7 +654,7 @@ fn set_status(id: &str, status: &str) -> Result<(), MsgError> {
 fn apply_kind_status(kind: &str, from: &str, to: &str) -> Result<(), MsgError> {
     match kind {
         // Sticky: an ask never turns a finished `done`/`error` back into `blocked`.
-        "ask" => {
+        "ask" | "elevate" => {
             crate::state::state_append_sticky(StateKind::Agents, from, &json!({ "status": "blocked" }))
                 .map_err(|e| MsgError::Io(e.to_string()))?;
             rearm_blocked_alert(from)?;
@@ -807,13 +819,42 @@ pub fn msg_send(
     r#ref: Option<&str>,
     idle_override: Option<Option<u32>>,
 ) -> Result<SendOutcome, MsgError> {
+    msg_send_inner(from, to_raw, kind, text, r#ref, idle_override, None)
+}
+
+/// [`msg_send`] with the human side's privilege. `human_max` is `Some(line cap)` only for
+/// `msg answer` (a human, outside any agent): it may answer an `elevate` ask, which no
+/// agent can (#663), and its line may exceed [`MAX_MSG_BYTES`] up to that cap.
+pub(crate) fn msg_send_inner(
+    from: &str,
+    to_raw: &str,
+    kind: &str,
+    text: &str,
+    r#ref: Option<&str>,
+    idle_override: Option<Option<u32>>,
+    human_max: Option<usize>,
+) -> Result<SendOutcome, MsgError> {
     if !valid_kind(kind) {
         return Err(MsgError::Invalid(format!(
             "kind must be one of {}",
             KINDS.join("|")
         )));
     }
-    check_text(text)?;
+    let max = human_max.unwrap_or(MAX_MSG_BYTES);
+    check_text_max(text, max)?;
+    if kind == "elevate" {
+        crate::elevate::ElevateRequest::parse(text)?;
+    }
+    if human_max.is_none() && matches!(kind, "answer" | "relay") {
+        if let Some(ask) = r#ref.filter(|r| r.starts_with("m-")).map(find_message).transpose()?.flatten() {
+            if ask.kind == "elevate" {
+                return Err(MsgError::Invalid(format!(
+                    "elevate ask {} is answered by a human only (cdamux msg answer, outside any agent)",
+                    ask.id
+                )));
+            }
+        }
+    }
     if !valid_state_id(from) {
         return Err(MsgError::Invalid(format!("invalid from id '{from}'")));
     }
@@ -830,7 +871,7 @@ pub fn msg_send(
     };
     // Size check before side-effects.
     let line = serde_json::to_string(&msg).map_err(|e| MsgError::Io(e.to_string()))?;
-    if line.len() > MAX_MSG_BYTES {
+    if line.len() > max {
         return Err(MsgError::TooLarge);
     }
     // Per-sender bound before any side effect: a refused line changes nothing.
@@ -851,7 +892,7 @@ pub fn msg_send(
                 .and_then(|t| t.as_u64())
                 .map_or(0, |since| msg.ts.saturating_sub(since))
         });
-    append_message(&msg)?;
+    append_message_max(&msg, max)?;
     apply_kind_status(kind, from, &to)?;
     let (role, _) = agent_role_and_host(&to)?;
     let from_orchestrator =
@@ -898,7 +939,11 @@ fn journaled(kind: &str, from_orchestrator: impl FnOnce() -> bool) -> bool {
 /// Non-empty, at most [`MAX_MSG_BYTES`], and free of control characters other than `\n` /
 /// `\t` (an ESC would drive a terminal that prints the inbox).
 pub(crate) fn check_text(s: &str) -> Result<(), MsgError> {
-    if s.len() > MAX_MSG_BYTES {
+    check_text_max(s, MAX_MSG_BYTES)
+}
+
+fn check_text_max(s: &str, max: usize) -> Result<(), MsgError> {
+    if s.len() > max {
         return Err(MsgError::TooLarge);
     }
     if s.trim().is_empty() || s.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {

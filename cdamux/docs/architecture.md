@@ -156,8 +156,8 @@ install) and the known gaps: [client-parity.md](client-parity.md).
 
 ### Inbox messages (ADR-011 §4)
 
-`cdamux msg send --to <id|host|name> --kind report|ask|done|error|relay|answer [--ref path] "text"`
-appends one JSON line to `$CDAMUX_HOME/inbox/<to>.jsonl` (`id`, `ts`, `from`, `to`,
+`cdamux msg send --to <id|host|name> --kind report|ask|elevate|done|error|relay|answer [--ref path] "text"`
+(`elevate`: one admin action a human approves, see [elevate.md](elevate.md)) appends one JSON line to `$CDAMUX_HOME/inbox/<to>.jsonl` (`id`, `ts`, `from`, `to`,
 `kind`, `text`, optional `ref`). `from` defaults to `$CDAMUX_AGENT_ID`. Target may be
 an agent id, tmux host, or worker `name` (slice 2).
 

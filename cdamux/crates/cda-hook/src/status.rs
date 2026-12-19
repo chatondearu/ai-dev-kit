@@ -151,7 +151,7 @@ impl Hook {
         let pending = if turn_end { ledger::read_unread_messages(id) } else { Vec::new() };
         let last_kind = if ev == "Stop" && owner { ledger::read_agent_field(id, "turn_kind") } else { None };
         let owner_turn = matches!(last_kind.as_deref(), Some("human" | "say"));
-        let urgent = |m: &Value| m["kind"] == "ask" || m["kind"] == "error";
+        let urgent = |m: &Value| m["kind"] == "ask" || m["kind"] == "elevate" || m["kind"] == "error";
         let held = !pending.is_empty()
             && if owner_turn { !pending.iter().any(urgent) } else { !ledger::inbox_due(id, &pending) };
         if held {

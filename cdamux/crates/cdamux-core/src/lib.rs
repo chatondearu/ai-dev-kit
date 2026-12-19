@@ -20,6 +20,7 @@ mod notes;
 mod issue_ref;
 mod links;
 pub mod log;
+mod elevate;
 mod msg;
 pub mod proj;
 pub mod task;
@@ -186,7 +187,10 @@ pub use msg::{
     valid_kind, wake_once, wake_plan, wake_quiet_secs, wake_text, Delivery, Message, MsgError,
     SendOutcome, WakePlan, DEFAULT_NUDGE_QUIET_SECS, DEFAULT_WAKE_QUIET_SECS, MAX_MSG_BYTES,
 };
-pub use say::{answer_ask, escalate_ask, run_drain_retry, say, say_drain, AnswerResult, SayOutcome, SayResult};
+pub use elevate::{
+    ElevateOutcome, ElevateReply, ElevateRequest, ELEVATE_ANSWER_MAX_BYTES, ELEVATE_OUTPUT_MAX,
+};
+pub use say::{answer_ask, answer_elevate, escalate_ask, run_drain_retry, say, say_drain, AnswerResult, SayOutcome, SayResult};
 pub use wip::WipHandoff;
 pub use sidebar::{
     client_session, default_client, find_sidebar, focus_main_pane, follow_session, spawn_sidebar,

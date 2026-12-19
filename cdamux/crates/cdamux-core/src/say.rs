@@ -5,10 +5,11 @@
 use crate::agent_status::load_reported_status;
 use crate::events::emit;
 use crate::hooklog::hook_log;
+use crate::elevate::{ElevateReply, ELEVATE_ANSWER_MAX_BYTES};
 use crate::msg::{
     agent_role_and_host, ask_answered, check_text, find_message, generate_msg_id,
-    host_presence_hold, inbox_path, msg_send, read_inbox_all, resolve_agent_id, should_paste,
-    MsgError,
+    host_presence_hold, inbox_path, is_ask_kind, msg_send_inner, read_inbox_all,
+    resolve_agent_id, should_paste, Message, MsgError, MAX_MSG_BYTES,
 };
 use crate::paths::cdamux_state_dir;
 use crate::send::send_to_session;
@@ -307,34 +308,56 @@ pub fn answer_ask(ask_id: &str, from: &str, text: &str) -> Result<AnswerResult, 
     if ask.kind != "ask" {
         return Err(MsgError::Invalid(format!("message {ask_id} is a '{}', not an ask", ask.kind)));
     }
-    // Check and answer under one lock: two concurrent answers to one ask cannot both pass.
+    deliver_answer(&ask, &format!("[{from}] {text}"), &format!("[{from}] answered {}'s ask {ask_id}: {text}", ask.from), MAX_MSG_BYTES)
+}
+
+/// Answer one `elevate` ask (#663) with the human side's decision. Only a human outside
+/// any agent may: `caller` is the calling agent (`None` outside one), so an orchestrator
+/// agent is refused here as `msg_send` refuses its `answer` / `relay`. The worker gets the
+/// reply JSON as the whole `text` of the `answer` (with `ref` = the ask id); the asked
+/// agent's inbox gets a `relay` that names the outcome only, never the output.
+pub fn answer_elevate(
+    ask_id: &str,
+    from: &str,
+    caller: Option<&str>,
+    reply: &ElevateReply,
+) -> Result<AnswerResult, MsgError> {
+    check_label(from)?;
+    if let Some(c) = caller {
+        return Err(MsgError::Invalid(format!(
+            "agent {c} cannot answer elevate ask {ask_id}: a human answers, outside any agent"
+        )));
+    }
+    let ask = find_message(ask_id)?.ok_or_else(|| MsgError::NotFound(format!("ask {ask_id}")))?;
+    if ask.kind != "elevate" {
+        return Err(MsgError::Invalid(format!("message {ask_id} is a '{}', not an elevate ask", ask.kind)));
+    }
+    let exit = reply.exit_code.map_or(String::new(), |c| format!(" (exit {c})"));
+    let relay = format!("[{}] answered {}'s elevate ask {ask_id}: {}{exit}", from.trim(), ask.from, reply.outcome.as_str());
+    deliver_answer(&ask, &reply.to_text(), &relay, ELEVATE_ANSWER_MAX_BYTES)
+}
+
+/// Send `body` as the `answer` to `ask`'s sender and `relay` to the asked agent. Checks and
+/// answers under one lock: two concurrent answers to one ask cannot both pass.
+fn deliver_answer(ask: &Message, body: &str, relay: &str, max: usize) -> Result<AnswerResult, MsgError> {
+    let ask_id = ask.id.as_str();
     let out = with_entity_lock(&inbox_path(&ask.from)?, || {
-        let answered = read_inbox_all(&ask.from).map(|msgs| ask_answered(&ask, &msgs));
+        let answered = read_inbox_all(&ask.from).map(|msgs| ask_answered(ask, &msgs));
         Ok(match answered {
             Ok(true) => Err(MsgError::Invalid(format!("ask {ask_id} is already answered"))),
-            Ok(false) => msg_send(
-                &ask.to,
-                &ask.from,
-                "answer",
-                &format!("[{from}] {text}"),
-                Some(ask_id),
-                None,
-            ),
+            Ok(false) => msg_send_inner(&ask.to, &ask.from, "answer", body, Some(ask_id), None, Some(max)),
             Err(e) => Err(e),
         })
     })??;
-    let relay = format!("[{from}] answered {}'s ask {ask_id}: {text}", ask.from);
-    let relayed = msg_send(
-        "human", &ask.to, "relay", &relay, Some(ask_id), None,
-    )
-    .is_ok();
+    let relayed =
+        msg_send_inner("human", &ask.to, "relay", relay, Some(ask_id), None, Some(MAX_MSG_BYTES)).is_ok();
     hook_log(
         "answer",
         &ask.to,
         if relayed { "answered" } else { "relay_failed" },
         json!({ "id": out.message.id, "ask": ask_id, "worker": ask.from }),
     );
-    Ok(AnswerResult { id: out.message.id, ask: ask_id.into(), worker: ask.from, relayed })
+    Ok(AnswerResult { id: out.message.id, ask: ask_id.into(), worker: ask.from.clone(), relayed })
 }
 
 /// `msg escalated`: the asked agent passed this ask on to the maintainer, so the 15 min
@@ -344,7 +367,7 @@ pub fn answer_ask(ask_id: &str, from: &str, text: &str) -> Result<AnswerResult, 
 /// it. Returns the worker id.
 pub fn escalate_ask(ask_id: &str, caller: Option<&str>) -> Result<String, MsgError> {
     let ask = find_message(ask_id)?.ok_or_else(|| MsgError::NotFound(format!("ask {ask_id}")))?;
-    if ask.kind != "ask" {
+    if !is_ask_kind(&ask.kind) {
         return Err(MsgError::Invalid(format!("message {ask_id} is a '{}', not an ask", ask.kind)));
     }
     if caller.is_some_and(|c| c != ask.to) {
@@ -366,7 +389,7 @@ pub fn escalate_ask(ask_id: &str, caller: Option<&str>) -> Result<String, MsgErr
             let after = msgs.iter().position(|m| m.id == ask.id).map_or(msgs.len(), |i| i + 1);
             msgs.split_off(after)
                 .into_iter()
-                .filter(|m| m.kind == "ask" && m.from == ask.from && !ask_answered(m, &answers))
+                .filter(|m| is_ask_kind(&m.kind) && m.from == ask.from && !ask_answered(m, &answers))
                 .last()
         });
         if !matches!(newer, Ok(None)) {
@@ -390,7 +413,7 @@ pub fn escalate_ask(ask_id: &str, caller: Option<&str>) -> Result<String, MsgErr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::msg::{has_pending_ask, MAX_MSG_BYTES};
+    use crate::msg::{has_pending_ask, msg_send};
     use crate::paths::env_lock;
     use crate::state::{state_append, state_set, StateKind};
     use serde_json::Value;

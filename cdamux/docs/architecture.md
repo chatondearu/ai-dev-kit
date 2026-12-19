@@ -369,11 +369,17 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
 - `cdamux digest [--agent <id>]` (ADR-023 rule 4) — the orchestrator's status read, at
   most 1 KB: the rule-2 counts line (it names the unread ask ids), one
   `ask <id> · <worker> · <age> · <text>` line per due ask (unread, or a listed worker's
-  ask with no `answer` / `relay` back), then one `worker <name> · <status> · live|dormant · <age> · last <kind> <age> · PR #<n> <state>`
-  line per recorded worker of the caller. A reaped or killed worker (host cleared) is
-  absent; age is the time since its record was last written; the PR comes from the
-  cached `pr` field (no `gh`). Past the cap whole lines are cut from the end (`… <n> more
-  line(s)`), so the counts line and due asks stay. Reads `agents/` and `inbox/` only: no ack, no reap.
+  ask with no `answer` / `relay` back), then one `worker <name> · <status> · live|dormant · <age> · last <kind> <age> · "<intent>" · PR #<n> <state> · checks <c> · $<cost> · awaiting <ask id>`
+  line per recorded worker of the caller (v2, ADR-029). A reaped or killed worker (host
+  cleared) is absent; age is the time since its record was last written. Intent, PR,
+  checks and cost come from the open task the worker holds (`task.claim` owner = its agent
+  id; each part only when present); without a task the PR comes from the cached `pr`
+  field (no `gh`). `awaiting` names a due ask of that worker. Past the cap whole lines are
+  cut from the end (`… <n> more line(s)`), so the counts line and due asks stay. Reads
+  `agents/`, `inbox/` and the task projection only: no ack, no reap.
+- `cdamux task create|update|edge|claim|steer|plan` (ADR-029) — the write surface of the
+  task graph; see [events.md](events.md) "Task graph". `cdamux proj tasks|board [--json]`
+  and `proj rebuild` read the projections.
 - `cdamux worker reap [--dry-run]` — kills (as `worker kill`) the caller's live workers
   that are finished **and** have nothing left. Status `done`: a branch whose PR is merged
   or closed (`gh pr list --head`), or whose own commits are in the default branch, or no

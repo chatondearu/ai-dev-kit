@@ -256,6 +256,14 @@ cmd_claim() {
     *) die "card $id is '$st', not ready" ;;
   esac
   gi="$(fm_get "$card" github_issue)"
+  # With cdamux and an agent id, the claim is also a task lease in the event log (ADR-029):
+  # exit 3 means another owner holds it. Any other failure never blocks the claim.
+  if command -v cdamux >/dev/null 2>&1 && [ -n "${CDAMUX_AGENT_ID:-}" ]; then
+    local rc=0
+    cdamux task claim --card "$(basename "$card" .md)" --title "$(fm_get "$card" title)" \
+      ${gi:+--github-issue "$gi"} >/dev/null 2>&1 || rc=$?
+    [ "$rc" -ne 3 ] || die "card $id is claimed by another owner"
+  fi
   if [ -n "$gi" ]; then
     need gh
     gh issue comment "$gi" --body "Claimed for implementation." \

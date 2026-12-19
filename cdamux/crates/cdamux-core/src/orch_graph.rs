@@ -194,6 +194,15 @@ pub fn find_orch_graph_for_session_from_cwd(
             Err(e @ OrchGraphError::NotFound(_)) => last_nf = e,
         }
     }
+    // No cache file anywhere up the tree: the graph is a projection of the task events
+    // (ADR-029), read once for the whole walk.
+    if let Some(g) = cdamux_run
+        .filter(|s| !s.is_empty())
+        .and_then(crate::proj::load_run_graph)
+        .filter(|g| Path::new(cwd).ancestors().any(|a| run_repo_matches(&g.repo, a)))
+    {
+        return Ok((g, Some(0)));
+    }
     Err(last_nf)
 }
 

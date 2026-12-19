@@ -1,10 +1,11 @@
-//! `cdamux digest` (ADR-023 rule 4): one ≤ 1 KB read of an orchestrator's workers and
-//! inbox. Reads `agents/` and `inbox/` only (the cached `pr` field, no `gh`); writes
+//! `cdamux digest` (ADR-023 rule 4, v2 ADR-029): one ≤ 1 KB read of an orchestrator's
+//! workers and inbox. Reads `agents/`, `inbox/` and the task projection (no `gh`); writes
 //! nothing: no ack, no reap, no record update.
 
 use crate::msg::{ask_answered, read_inbox_all, read_messages, Message, MsgError};
 use crate::session_chrome::format_age;
 use crate::state::{state_list, StateKind};
+use crate::task::Tasks;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::time::UNIX_EPOCH;
@@ -14,6 +15,9 @@ pub const DIGEST_MAX_BYTES: usize = 1024;
 
 /// Ask ids named on the counts line, as the hooks' `digest_line` (`DIGEST_MAX_IDS`).
 const DIGEST_MAX_IDS: usize = 5;
+
+/// Task title shown as a worker's intent.
+const INTENT_CHARS: usize = 40;
 
 /// Ask text shown on a due-ask line.
 const ASK_PREVIEW_CHARS: usize = 60;
@@ -112,14 +116,18 @@ fn digest_at(caller: &str, live: &HashSet<String>, now: u64) -> Result<String, M
         .iter()
         .map(|w| (w.id.as_str(), read_inbox_all(&w.id).unwrap_or_default()))
         .collect();
-    let asks = all.iter().filter(|m| {
-        m.kind == "ask"
-            && (unread.iter().any(|u| u.id == m.id)
-                || worker_inboxes.get(m.from.as_str()).is_some_and(|inbox| !ask_answered(m, inbox)))
-    });
+    let asks: Vec<&Message> = all
+        .iter()
+        .filter(|m| {
+            m.kind == "ask"
+                && (unread.iter().any(|u| u.id == m.id)
+                    || worker_inboxes.get(m.from.as_str()).is_some_and(|inbox| !ask_answered(m, inbox)))
+        })
+        .collect();
+    let tasks = Tasks::load();
 
     let mut lines = vec![inbox_counts_line(&unread)];
-    lines.extend(asks.map(|m| {
+    lines.extend(asks.iter().map(|m| {
             let text: String = m.text.split_whitespace().collect::<Vec<_>>().join(" ");
             let mut preview: String = text.chars().take(ASK_PREVIEW_CHARS).collect();
             if text.chars().count() > ASK_PREVIEW_CHARS {
@@ -146,8 +154,28 @@ fn digest_at(caller: &str, live: &HashSet<String>, now: u64) -> Result<String, M
         if let Some(m) = all.iter().rev().find(|m| m.from == w.id) {
             line.push_str(&format!(" · last {} {}", m.kind, format_age(now.saturating_sub(m.ts))));
         }
-        if let Some(pr) = &w.pr {
+        // v2 (ADR-029): intent, PR and checks, cost and what the worker waits for come from
+        // the task it holds; the cached `pr` of its record stays the fallback.
+        let task = tasks.owned_by(&w.id);
+        if let Some(t) = task {
+            let intent: String = t.title.chars().take(INTENT_CHARS).collect();
+            line.push_str(&format!(" · \"{intent}\""));
+        }
+        let task_pr = task.and_then(|t| {
+            let n = t.pr?;
+            Some(format!("PR #{n}{}", t.pr_state.as_deref().map_or(String::new(), |s| format!(" {s}"))))
+        });
+        if let Some(pr) = task_pr.as_ref().or(w.pr.as_ref()) {
             line.push_str(&format!(" · {pr}"));
+        }
+        if let Some(c) = task.and_then(|t| t.checks.as_deref()) {
+            line.push_str(&format!(" · checks {c}"));
+        }
+        if let Some(c) = task.and_then(|t| t.cost) {
+            line.push_str(&format!(" · ${c:.2}"));
+        }
+        if let Some(m) = asks.iter().find(|m| m.from == w.id) {
+            line.push_str(&format!(" · awaiting {}", m.id));
         }
         lines.push(line);
     }
@@ -263,14 +291,33 @@ mod tests {
                 "inbox: 2 unread — 1 ask (m-a1), 0 error, 0 done, 1 report\n\
                  ask m-a2 · docs · 10m · ready for review?\n\
                  ask m-a1 · fix-api · 2m · which base branch: main or release?\n\
-                 worker docs · idle · dormant · 2h · last ask 10m\n\
-                 worker fix-api · working · live · 3m · last ask 2m · PR #12 OPEN",
+                 worker docs · idle · dormant · 2h · last ask 10m · awaiting m-a2\n\
+                 worker fix-api · working · live · 3m · last ask 2m · PR #12 OPEN · awaiting m-a1",
                 "got:\n{out}"
             );
             // Writes nothing: no ack, no record change.
             assert_eq!(fs::read_to_string(home.join("inbox/a-orch1.cursor")).unwrap(), format!("{acked}\n"));
             assert!(!home.join("inbox/a-w2.cursor").exists());
             assert_eq!(state_list(StateKind::Agents).iter().find(|(id, ..)| id == "a-w3").unwrap().2["host"], "");
+        });
+    }
+
+    /// v2: a worker's intent, PR, checks and cost come from the task it holds.
+    #[test]
+    fn worker_row_reads_its_task() {
+        use crate::task::{claim, create, update, NewTask};
+        TempHome::with(|home| {
+            agent(home, json!({"id": "a-orch1", "host": "c-orch", "role": "orchestrator"}), 0);
+            agent(home, worker("a-w1", "fix-api", "fix-api", "working"), 60);
+            let id = create(NewTask { title: "Fix the API pagination".into(), ..Default::default() }).unwrap();
+            claim(&id, "a-w1", 600).unwrap();
+            let f = json!({"pr": 12, "pr_state": "OPEN", "checks": "green", "cost": 0.4237});
+            update(&id, f.as_object().unwrap().clone()).unwrap();
+            let out = digest_at("a-orch1", &live(&["fix-api"]), NOW).unwrap();
+            assert!(
+                out.ends_with("· \"Fix the API pagination\" · PR #12 OPEN · checks green · $0.42"),
+                "got:\n{out}"
+            );
         });
     }
 

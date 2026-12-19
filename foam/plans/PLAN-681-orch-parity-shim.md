@@ -13,11 +13,11 @@ Port the remaining bash behaviour into `cdamux run`, `cdamux merge` and `cdamux 
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] | Proposed with this plan; accepted in slice #762; amends ADR-006 and ADR-015, supersedes the ADR-002 poller |
+| [[../decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] | Proposed with this plan; accepted in slice #762; amends ADR-006, supersedes the ADR-002 poller in part, builds on ADR-015 decision 1 |
 | [[../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]] | Review gate fail-closed, one fix hop, verifier rules; review becomes a task kind tiered by diff class (amended in #762) |
-| [[../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]] | `--watch` runs under the global orchestrator (amended in #762) |
-| [[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | Fast lane kept; poller replaced by `--watch`; run lock already amended by ADR-032 |
-| [[../decisions/ADR-024-failure-class-and-tiers|ADR-024]] | Verifier and review failures are `quality`; the loop never raises the tier |
+| [[../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]] | Decision 1 (scope): `--watch` runs under the global orchestrator; not amended |
+| [[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | Fast lane kept; poller superseded in part by `--watch`; run lock already amended by ADR-032 |
+| [[../decisions/ADR-024-failure-class-and-tiers|ADR-024]] | `quality` = verify product failure or grounding verifier failure (§2); a review `changes_requested` is not a class: one fix hop, then `blocked` (ADR-006); the loop never raises the tier |
 | [[../decisions/ADR-032-cdamux-merge-locks-queue|ADR-032]] | Decision 7: the verdict check enters `cdamux merge` in slice #757 |
 | [[../decisions/ADR-029-task-graph|ADR-029]] / [[../decisions/ADR-027-event-log-source-of-truth|ADR-027]] | `task.edge depends`, `task.create kind=review|verify|integrate`, `review.verdict`, `pr` events; single append path |
 | [[../decisions/ADR-028-effect-based-worker-boundary|ADR-028]] | Push and PR only through the worker helpers; pr-fix never merges |
@@ -56,11 +56,11 @@ One PR each. "Blocked by" lists hard dependencies only; numbers of #720–#732 a
 | 5 | #754 | #724, #673 | 18 | `cdamux pr watch`: CI states, mergeable, head poll helper (#744), `pr` events |
 | 6 | #755 | #724, #725, #720 | 22 | pr-fix mode: refusals, trusted feedback, untrusted verify, summary file (#715), never merges |
 | 7 | #756 | #724, #720, #722 | 23 | gate-batch: integration branch, one gate, prefix bisect, canonical paths |
-| 8 | #757 | #750, #751, #754, #730, #731 | — | Ship pipeline in `cdamux run`; verdict check inside `cdamux merge` (#668 Rust side) |
+| 8 | #757 | #750, #751, #754, #730, #731 | — | Ship pipeline in `cdamux run`; verdict check bound to the head sha inside `cdamux merge` (#668 Rust side); owns the head-poll dedupe of #731 and #754 |
 | 9 | #758 | #752, #753, #757, #730 | 24 | `cdamux run --watch` tick under the global orchestrator |
 | 10 | #759 | #757, #731, #677 | 25 | `board reconcile`, progress, disk guard; `.orch/run` logs only |
-| 11 | #760 | #755, #756, #757, #758, #759, #726, #730 | Phase C | Shims for `orch.sh`, `orch-lock-retry.sh`, `merge-lock.sh`, `orch-auto.sh` |
-| 12 | #761 | #760 | §8 | Skills, prompts, routing, rules and cdamux docs call `cdamux` |
+| 11 | #760 | #755, #756, #757, #758, #759, #726, #730 | Phase C | Shims for `orch.sh`, `orch-lock-retry.sh`, `merge-lock.sh`, `orch-auto.sh`, plus `orch-cleanup.sh` (→ `cdamux run cleanup`) and `headless.sh` (→ `cdamux run --mode headless`) |
+| 12 | #761 | #760 | §8 (lands before #764: both edit the `cda-dev` and `cda-kanban` skill text) | Skills, prompts, routing, rules and cdamux docs call `cdamux` |
 | 13 | #762 | #760, #761, #732, #728 | — | End-to-end acceptance, ADR-033 accepted, ADR-006/015/002 changes |
 
 Order when unblocked: 1 ∥ 2 ∥ 3 ∥ 4 ∥ 5 ∥ 6 ∥ 7 (disjoint modules; 3 and 4 touch the task projection read side, rebase on each other), then 8, then 9 ∥ 10, then 11, then 12, then 13. Slices 3, 4 and 5 wait only for #677/#724 and #673; everything else waits for the run core (#724, #725) and for #730/#731 from epic #680. #731 gets an addendum so its rebase port carries the head poll of #744.
@@ -91,6 +91,7 @@ Order when unblocked: 1 ∥ 2 ∥ 3 ∥ 4 ∥ 5 ∥ 6 ∥ 7 (disjoint modules; 3
 | Translated tests hang or fail on macOS | Hard timeout on every stub-agent test (#713), canonical paths (#711, #392) |
 | Frontier cross-repo state unreachable | Waiting, never ready (fail closed) |
 | Stacked PRs (open decision #282) | Waiting only, no auto-rebase; revisit after the decision |
+| Two head polls (#731 port, #754 helper) | #757 (blocked by both) replaces the #731 copy with the #754 helper; no unowned follow-up |
 | Callers outside the repo keep calling the scripts | Shims stay one release; the grep acceptance of #761 covers this repo only, noted in the release note of #762 |
 
 ## Test plan
@@ -112,4 +113,4 @@ Order when unblocked: 1 ∥ 2 ∥ 3 ∥ 4 ∥ 5 ∥ 6 ∥ 7 (disjoint modules; 3
 ## Verification
 
 - [ ] `bash scripts/verify.sh` on every slice
-- [ ] ADR-033 accepted on slice 13; ADR-006, ADR-015 amended; ADR-002 poller superseded
+- [ ] ADR-033 accepted on slice 13; ADR-006 amended; ADR-002 poller superseded in part

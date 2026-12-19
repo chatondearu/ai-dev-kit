@@ -16,5 +16,5 @@ Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 5]] · brief: first
 ## Acceptance
 
 - [ ] Table test with a `gh` stub: green, red, none (with and without the marker), timeout, merged during the watch.
-- [ ] Head poll waits for the pushed sha, refuses on a third sha and on timeout.
+- [ ] Head poll waits for the pushed sha, refuses on a third sha and on timeout; it is exposed as one shared helper that #757 wires into the `cdamux merge` rebase path in place of the #731 copy.
 - [ ] Every transition is a `pr` event with an idempotency key; `bash scripts/verify.sh` green.

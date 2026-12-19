@@ -251,7 +251,7 @@ Event types (payload fields in `data`):
 | `tool.call` | `sig, tool, decision (allow\|deny\|ask), rule?` | `hooks.log tool` (adds the decision; still ids only) |
 | `usage` | `turn_id?, input, cached, output, unit (usd\|tokens\|credits\|acu), amount?, source (result\|hook\|estimate)` | nothing today |
 | `verify.start` / `verify.end` | `level (slice\|pr\|gate), heavy, cmd_ref, rc?, class? (ok\|product\|hostlab\|infra), log_ref?` | `verify.log`, `verify-wait` phase, ADR-020/024 classes |
-| `review.verdict` | `round, verdict (approved\|changes_requested), ref` | `orch-review.*/verdict` |
+| `review.verdict` | `round, verdict (approved\|changes_requested\|skipped), sha (PR head judged), ref` | `orch-review.*/verdict` |
 | `pr` | `action (open\|update\|checks\|mergeable\|merge\|close), number, head?, checks? (green\|red\|none\|timeout), mergeable?, allowlist?` | `done` text, `cdamux link`, `worker-result.json` |
 | `lock` | `name (run\|merge\|heavy\|queue), action (acquire\|release\|wait\|refuse), path, holder` | `.orch/orch.lock`, `merge.lock`, `$CDAMUX_HOME/heavy/` |
 | `queue` | `action (enqueue\|claim\|drop\|drain), job{id, mode, issues[], pr?, requester}` | `.orch/queue/` |

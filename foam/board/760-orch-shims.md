@@ -16,5 +16,6 @@ Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 11]] · brief: firs
 ## Acceptance
 
 - [ ] Every invocation found by grep in `skills/`, `doc/`, `docs/`, `cdamux/prompts/`, `scripts/` maps to a `cdamux` argv in the flag table test.
+- [ ] `orch-cleanup.sh` and `headless.sh` each have a shim (`cdamux run cleanup`, `cdamux run --mode headless`) or a documented replacement; their live callers (`cda-dev/conventions.md:209-210`, `aitools/prompts/bootstrap.md:82`) map in the flag table.
 - [ ] A shared scenario gives the same exit code through the shim and through `cdamux`; without `cdamux` the shim exits 2.
 - [ ] `bash scripts/verify.sh` green; each shim under 40 lines.

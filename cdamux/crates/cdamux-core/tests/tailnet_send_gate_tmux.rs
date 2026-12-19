@@ -45,7 +45,7 @@ fn send_only_reaches_sessions_with_a_cdamux_id() {
         eprintln!("tmux not on PATH: skipped");
         return;
     };
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmux_lab::short_tempdir();
     let root = tmp.path().canonicalize().unwrap();
     let bin = root.join("bin");
     std::fs::create_dir(&bin).unwrap();

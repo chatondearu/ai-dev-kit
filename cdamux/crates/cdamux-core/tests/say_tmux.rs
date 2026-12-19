@@ -48,7 +48,7 @@ fn say_pastes_when_idle_queues_when_busy_and_drains_in_order() {
         eprintln!("tmux not on PATH: skipped");
         return;
     };
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmux_lab::short_tempdir();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let server = tmux_lab::TmuxLab::new(&real_tmux, "say", tmp.path());

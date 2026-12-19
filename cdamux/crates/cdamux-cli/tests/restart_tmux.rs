@@ -44,7 +44,7 @@ fn restart_all_skips_busy_and_restarts_current_session_last() {
         eprintln!("tmux not on PATH: skipped");
         return;
     };
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmux_lab::short_tempdir();
     // Wrapper so every tmux call (ours, the CLI's, the detached child's) hits a private `-L` server.
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();

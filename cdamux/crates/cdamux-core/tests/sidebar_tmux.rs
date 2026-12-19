@@ -62,7 +62,7 @@ fn sidebar_follows_one_client_and_leaves_the_other() {
         eprintln!("tmux not on PATH: skipped");
         return;
     };
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmux_lab::short_tempdir();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let server = tmux_lab::TmuxLab::new(&real_tmux, "sidebar", tmp.path());

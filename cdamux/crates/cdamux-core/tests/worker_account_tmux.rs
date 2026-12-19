@@ -56,7 +56,7 @@ fn worker_runs_on_the_flag_then_inherited_then_default_account() {
         eprintln!("tmux or git not on PATH: skipped");
         return;
     };
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmux_lab::short_tempdir();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let exe = |path: &Path, body: String| {

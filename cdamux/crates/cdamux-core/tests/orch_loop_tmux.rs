@@ -77,7 +77,7 @@ fn orchestrator_loop_spawn_ask_answer_done() {
         return;
     }
 
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmux_lab::short_tempdir();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let server = tmux_lab::TmuxLab::new(&real_tmux, "orch-loop", tmp.path());

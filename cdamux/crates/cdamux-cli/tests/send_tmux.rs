@@ -20,7 +20,7 @@ fn which(cmd: &str) -> Option<String> {
 
 /// Temp dir with a `bin/tmux` wrapper script; `body` is the script after the shebang.
 fn sandbox(body: &str) -> (tempfile::TempDir, String) {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmux_lab::short_tempdir();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let wrapper = bin.join("tmux");

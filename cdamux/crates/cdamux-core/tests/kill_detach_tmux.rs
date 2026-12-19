@@ -48,7 +48,7 @@ fn kill_with_detach_next_keeps_server() {
         return;
     };
 
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmux_lab::short_tempdir();
     let conf = tmp.path().join("tmux.conf");
     std::fs::write(
         &conf,
@@ -139,7 +139,7 @@ fn bare_kill_of_spawned_worker_keeps_server() {
         "XDG_CONFIG_HOME",
         "TMUX",
     ]);
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmux_lab::short_tempdir();
     let conf = tmp.path().join("tmux.conf");
     std::fs::write(
         &conf,

@@ -52,7 +52,7 @@ fn orch_ls_and_capture_on_throwaway_server() {
         return;
     };
 
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmux_lab::short_tempdir();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let argv_log = tmp.path().join("tmux-argv.log");

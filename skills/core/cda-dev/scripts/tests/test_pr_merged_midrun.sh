@@ -1,6 +1,28 @@
 #!/usr/bin/env bash
 # #374: merged mid-run short-circuit + one open-PR step when missing.
 set -euo pipefail
+# Hard timeout: re-run this script as a job in its own process group and kill that group
+# after MIDRUN_TEST_TIMEOUT s, so a regression fails instead of hanging verify (#711).
+if [ -z "${MIDRUN_GUARDED:-}" ]; then
+  export MIDRUN_GUARDED=1
+  set -m
+  bash "$0" "$@" &
+  _job=$!
+  (
+    sleep "${MIDRUN_TEST_TIMEOUT:-120}"
+    printf 'FAIL test_pr_merged_midrun exceeded %ss, killing its process group\n' "${MIDRUN_TEST_TIMEOUT:-120}" >&2
+    # Evidence for the next occurrence: the stuck process tree, before it is killed.
+    ps -axo pid,ppid,pgid,etime,command 2>/dev/null | awk -v g="$_job" 'NR == 1 || $3 == g' >&2 || true
+    kill -TERM -- "-$_job" 2>/dev/null || true
+    sleep 2
+    kill -KILL -- "-$_job" 2>/dev/null || true
+  ) &
+  _dog=$!
+  rc=0
+  wait "$_job" || rc=$?
+  kill -TERM -- "-$_dog" 2>/dev/null || true # the group, so the pending sleep dies too
+  exit "$rc"
+fi
 TROOT="$(cd "$(dirname "$0")" && pwd)"
 SCRIPTS="$(cd "$TROOT/.." && pwd)"
 # shellcheck source=helpers.sh

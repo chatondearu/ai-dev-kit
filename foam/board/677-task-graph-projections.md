@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): task graph, projections and digest v2 on the event log"
-status: ready
+status: in-progress
 priority: P1
 updated: 2026-12-19
 github_issue: 677

@@ -1,0 +1,115 @@
+# PLAN-681 — orch.sh parity (review, frontier, pr-fix, watch) and shim
+
+- **Status**: draft
+- **PRD**: [[../prd/PRD-681-orch-parity-shim|PRD-681]]
+- **GitHub**: [#681](https://github.com/chatondearu/ai-dev-kit/issues/681) — slices #750–#762
+- **Date**: 2026-12-19
+
+## Summary
+
+Port the remaining bash behaviour into `cdamux run`, `cdamux merge` and `cdamux task|pr|board`, then turn the four entry scripts into shims and move every caller to `cdamux`. Design: audit §7 rows 13–18 and 22–25, Phase C of the path, roadmap slice 9.
+
+## Constraints (from ADRs)
+
+| ADR | Constraint |
+| --- | ---------- |
+| [[../decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] | Proposed with this plan; accepted in slice #762; amends ADR-006 and ADR-015, supersedes the ADR-002 poller |
+| [[../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]] | Review gate fail-closed, one fix hop, verifier rules; review becomes a task kind tiered by diff class (amended in #762) |
+| [[../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]] | `--watch` runs under the global orchestrator (amended in #762) |
+| [[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | Fast lane kept; poller replaced by `--watch`; run lock already amended by ADR-032 |
+| [[../decisions/ADR-024-failure-class-and-tiers|ADR-024]] | Verifier and review failures are `quality`; the loop never raises the tier |
+| [[../decisions/ADR-032-cdamux-merge-locks-queue|ADR-032]] | Decision 7: the verdict check enters `cdamux merge` in slice #757 |
+| [[../decisions/ADR-029-task-graph|ADR-029]] / [[../decisions/ADR-027-event-log-source-of-truth|ADR-027]] | `task.edge depends`, `task.create kind=review|verify|integrate`, `review.verdict`, `pr` events; single append path |
+| [[../decisions/ADR-028-effect-based-worker-boundary|ADR-028]] | Push and PR only through the worker helpers; pr-fix never merges |
+| [[../decisions/ADR-016-foam-first-kanban|ADR-016]] | Allowlist and "workers never merge" unchanged; `foam/features/**` stays refused |
+| [[../decisions/ADR-013-mise-alongside-nix-devshell|ADR-013]] | No `nix develop` wrapping in code or tests |
+
+Do not violate accepted ADRs without superseding them.
+
+## Scope
+
+### In scope
+
+- Rows 13–18, 22–25 of audit §7, the Phase C shims and the Phase C text rewrite of §8 (skills, prompts, routing, rules, `cdamux/docs`).
+- Test-first translation of the bash suites named per slice; an end-to-end acceptance through `cdamux` and the shims.
+
+### Out of scope
+
+- Deleting scripts and tests, `doc/` and `docs/` rewrite, skill triage, foam diet (epic #682, [[PLAN-682-orch-removal-docs-sweep|PLAN-682]]).
+- Editing `orch.sh` or `lib/*.sh` before the shim slice (#760).
+- Fixing the open bash issues #664, #381, #600, #668 in bash: their Rust behaviour is covered by the slices.
+
+## Technical approach
+
+New in `cdamux-core`: `review.rs` and `grounding.rs` (task kinds on the loop of #724), `frontier.rs` (edges and readiness over the `tasks` projection), `pick.rs` (spec resolution), `pr_watch.rs` (CI, mergeable, head poll helper), `run/pr_fix.rs`, `run/gate_batch.rs`, `run/pipeline.rs` (chains verifier, review, CI, merge), `board.rs` reconcile, `watch.rs`. `cdamux-cli` adds `task pick|frontier`, `pr watch`, `board reconcile`, `run --mode pr-fix`, `run gate-batch`, `run --watch`. The shims are generated from one flag table. Contract kept: file names, env names, exit codes, markers.
+
+## Slices
+
+One PR each. "Blocked by" lists hard dependencies only; numbers of #720–#732 are from [[PLAN-679-cdamux-run-core|PLAN-679]] and [[PLAN-680-cdamux-merge-locks-queue|PLAN-680]], #677/#719 from the task graph and fold plans.
+
+| Slice | Issue | Blocked by | Rows | Tasks |
+| ----- | ----- | ---------- | ---- | ----- |
+| 1 | #750 | #724, #725, #677 | 13 | Review task kind, `review.verdict`, tiered by diff class (50 lines or risk paths), fail closed |
+| 2 | #751 | #724, #725, #677 | 14, 15 | Grounding verifier and integrator task kinds; verifier failure = class `quality` |
+| 3 | #752 | #677, #724, #719 | 16 | Frontier: `Blocked by:` → `task.edge depends`, readiness, cross-repo, `task frontier` |
+| 4 | #753 | #677, #724 | 17 | `cdamux task pick`: PLAN > Agent Brief > card Acceptance (also `Done when`), preflight |
+| 5 | #754 | #724, #673 | 18 | `cdamux pr watch`: CI states, mergeable, head poll helper (#744), `pr` events |
+| 6 | #755 | #724, #725, #720 | 22 | pr-fix mode: refusals, trusted feedback, untrusted verify, summary file (#715), never merges |
+| 7 | #756 | #724, #720, #722 | 23 | gate-batch: integration branch, one gate, prefix bisect, canonical paths |
+| 8 | #757 | #750, #751, #754, #730, #731 | — | Ship pipeline in `cdamux run`; verdict check inside `cdamux merge` (#668 Rust side) |
+| 9 | #758 | #752, #753, #757, #730 | 24 | `cdamux run --watch` tick under the global orchestrator |
+| 10 | #759 | #757, #731, #677 | 25 | `board reconcile`, progress, disk guard; `.orch/run` logs only |
+| 11 | #760 | #755, #756, #757, #758, #759, #726, #730 | Phase C | Shims for `orch.sh`, `orch-lock-retry.sh`, `merge-lock.sh`, `orch-auto.sh` |
+| 12 | #761 | #760 | §8 | Skills, prompts, routing, rules and cdamux docs call `cdamux` |
+| 13 | #762 | #760, #761, #732, #728 | — | End-to-end acceptance, ADR-033 accepted, ADR-006/015/002 changes |
+
+Order when unblocked: 1 ∥ 2 ∥ 3 ∥ 4 ∥ 5 ∥ 6 ∥ 7 (disjoint modules; 3 and 4 touch the task projection read side, rebase on each other), then 8, then 9 ∥ 10, then 11, then 12, then 13. Slices 3, 4 and 5 wait only for #677/#724 and #673; everything else waits for the run core (#724, #725) and for #730/#731 from epic #680. #731 gets an addendum so its rebase port carries the head poll of #744.
+
+## Tasks
+
+- [ ] Slice 1 (#750)
+- [ ] Slice 2 (#751)
+- [ ] Slice 3 (#752)
+- [ ] Slice 4 (#753)
+- [ ] Slice 5 (#754)
+- [ ] Slice 6 (#755)
+- [ ] Slice 7 (#756)
+- [ ] Slice 8 (#757)
+- [ ] Slice 9 (#758)
+- [ ] Slice 10 (#759)
+- [ ] Slice 11 (#760)
+- [ ] Slice 12 (#761)
+- [ ] Slice 13 (#762)
+
+## Risks & mitigations
+
+| Risk | Mitigation |
+| ---- | ---------- |
+| Review tiering lets a risky small diff through | Risk paths override the line count; the path list is config with tests; skipped verdicts are events, so a digest shows what was not reviewed |
+| The pipeline (slice 8) is large | Pre-split point: the verdict check in `cdamux merge` as its own PR |
+| Shim and `cdamux` drift during the release | One flag table feeds both the shim and its test; no copy of old logic |
+| Translated tests hang or fail on macOS | Hard timeout on every stub-agent test (#713), canonical paths (#711, #392) |
+| Frontier cross-repo state unreachable | Waiting, never ready (fail closed) |
+| Stacked PRs (open decision #282) | Waiting only, no auto-rebase; revisit after the decision |
+| Callers outside the repo keep calling the scripts | Shims stay one release; the grep acceptance of #761 covers this repo only, noted in the release note of #762 |
+
+## Test plan
+
+- [ ] Slice 1: review cases of `test_loop.sh`, `test_verify_gate.sh`; diff-class table.
+- [ ] Slice 2: `test_graph.sh` verifier/integrator, `test_integrator_worktree.sh`, `test_graph_plan*.sh`.
+- [ ] Slice 3: `test_frontier.sh`; bash-vs-Rust fixture table.
+- [ ] Slice 4: `test_resolve_context.sh`, card-brief cases; precedence table.
+- [ ] Slice 5: `test_verify_ci.sh`, `test_pr_merged_midrun.sh` (with its timeout).
+- [ ] Slice 6: `test_pr_fix_feedback.sh`, `test_pr_fix_gate.sh`, `test_pr_fix_graph_finish.sh`.
+- [ ] Slice 7: `test_sprint_gate.sh` on macOS and Linux.
+- [ ] Slice 8: `test_meta_merge.sh` caller cases, end-to-end loop, verdict table.
+- [ ] Slice 9: `test_orch_auto.sh`, five-card fixture, concurrent ticks.
+- [ ] Slice 10: `test_progress.sh`, `test_merge_lock_reconcile.sh`, `test_orch_cleanup.sh`, disk guard.
+- [ ] Slice 11: flag table, same-exit-code scenarios, shim-surface suites.
+- [ ] Slice 12: acceptance grep, command blocks with `--dry-run`.
+- [ ] Slice 13: end-to-end through `cdamux` and the shims.
+
+## Verification
+
+- [ ] `bash scripts/verify.sh` on every slice
+- [ ] ADR-033 accepted on slice 13; ADR-006, ADR-015 amended; ADR-002 poller superseded

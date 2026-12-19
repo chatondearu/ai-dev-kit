@@ -186,22 +186,30 @@ function drawGraph(keep){
   // column = longest path over the shown edges, so every edge points right (no same-column or backward edge)
   const col={},cd=id=>col[id]??=Math.max(-1,...EV.filter(e=>e.t===id).map(e=>cd(e.f)))+1;
   nodes.forEach(t=>cd(t.id));
-  const Z=S.zoom,NW=Z===3?214:Z===2?170:120,NH=Z===3?58:Z===2?24:22,GUT=64,GX=NW+GUT,GY=NH+(Z===3?18:12);
+  const Z=S.zoom,NWMAX=Z===3?214:Z===2?170:120,NWMIN=Z===3?176:Z===2?140:100,NH=Z===3?58:Z===2?24:22,GY=NH+(Z===3?18:12);
+  const body0=body.clientWidth,nc=Math.max(...Object.values(col))+1;
+  // fit != off: narrow the cards (down to NWMIN) so that every rank fits the pane before the whole graph is scaled
+  const squeeze=S.fit!==false&&nc>1,availW=Math.max(300,body0-16);
+  const NW=squeeze?Math.max(NWMIN,Math.min(NWMAX,Math.floor((availW-48-(nc-1)*48)/nc))):NWMAX,GUT=squeeze&&NW<NWMAX?48:64,GX=NW+GUT;
   const lane=t=>LANES.indexOf(t.p);
   // order each (lane,column) group by the mean row of its already-placed dependencies
-  const slot={},cnt={},cols=[...new Set(nodes.map(t=>col[t.id]))].sort((a,b)=>a-b);
+  const slot={},used=new Set(),cols=[...new Set(nodes.map(t=>col[t.id]))].sort((a,b)=>a-b);
   cols.forEach(c=>{const grp={};nodes.filter(t=>col[t.id]===c).forEach(t=>(grp[lane(t)]=grp[lane(t)]||[]).push(t));
     Object.keys(grp).forEach(l=>{
       const bar=t=>{const ds=EV.filter(e=>e.t===t.id&&e.f in slot&&lane(byId[e.f])===+l).map(e=>slot[e.f]);return ds.length?ds.reduce((a,b)=>a+b)/ds.length:1e9};
-      grp[l].sort((a,b)=>bar(a)-bar(b)||a.id.localeCompare(b.id)).forEach(t=>{cnt[l]=cnt[l]||{};
-        slot[t.id]=cnt[l][c]=(cnt[l][c]||0);cnt[l][c]++})})});
+      grp[l].sort((a,b)=>bar(a)-bar(b)||a.id.localeCompare(b.id)).forEach(t=>{
+        // a column-skipping edge would run behind a card of its own row (and look like a frame around it): dodge to another row
+        const longIn=EV.filter(e=>e.t===t.id&&e.f in slot&&lane(byId[e.f])===+l&&col[e.f]<c-1);
+        const hit=s=>longIn.some(e=>slot[e.f]===s&&nodes.some(n=>lane(n)===+l&&col[n.id]>col[e.f]&&col[n.id]<c&&slot[n.id]===s));
+        let s=0;while(used.has(l+':'+c+':'+s)||hit(s))s++;
+        used.add(l+':'+c+':'+s);slot[t.id]=s})})});
   const laneRows={};nodes.forEach(t=>laneRows[lane(t)]=Math.max(laneRows[lane(t)]||0,slot[t.id]+1));
   // one swim-lane per project in both modes (the lane is the parent project of the shown tasks)
   const LBL=34,laneY={},top={},laneH={};let y=10;
   Object.keys(laneRows).sort().forEach(l=>{laneY[l]=y;top[l]=y+LBL;laneH[l]=LBL+laneRows[l]*GY+4;y+=laneH[l]+12});
   const X0=24,pos={};nodes.forEach(t=>pos[t.id]={x:X0+col[t.id]*GX,y:top[lane(t)]+slot[t.id]*GY});
   const W=X0+Math.max(...cols)*GX+NW+24,H=y;
-  const availW=Math.max(300,body.clientWidth-16),availH=Math.max(200,body.clientHeight-16),fk=Math.min(availW/W,availH/H);
+  const availH=Math.max(200,body.clientHeight-16),fk=Math.min(availW/W,availH/H);
   // auto: shrink to the pane but not below KMIN; on: also grow up to 1.4x to use the pane height; off: natural size
   const k=S.fit===false?1:Math.max(KMIN,Math.min(S.fit===true?1.4:1,fk));
   let svg=`<svg width="${W*k}" height="${H*k}" viewBox="0 0 ${W} ${H}" role="img" aria-label="orchestration graph"><defs>`
@@ -215,10 +223,21 @@ function drawGraph(keep){
   const gc={},cc={},step=Math.min(GY-NH,12)/5;
   const gx=g=>{const n=gc[g]=(gc[g]||0)+1;return X0+g*GX+NW+GUT/2+(((n-1)%7)-3)*7}; // centre of the gutter after column g
   const blocked=(y,c1,c2)=>nodes.some(t=>col[t.id]>c1&&col[t.id]<c2&&pos[t.id].y-2<=y&&y<=pos[t.id].y+NH+2);
-  const route=e=>{const a=pos[e.f],b=pos[e.t],ca=col[e.f],cb=col[e.t];
-    const x1=a.x+NW,y1=a.y+NH/2,x2=b.x,y2=b.y+NH/2;
+  // every edge owns a port on each card: outgoing ports sit on the right side, incoming ones on the left, spread by the
+  // other end's row, so no two arrows share an arrowhead
+  const port={};const spread=(key,ends,sel)=>{ends.sort((p,q)=>p.o-q.o).forEach((p,i)=>port[key+p.k]=pos[sel].y+NH*(i+1)/(ends.length+1))};
+  nodes.forEach(t=>{
+    spread('o',EV.filter(e=>e.f===t.id).map(e=>({k:e.f+'>'+e.t,o:pos[e.t].y+(col[e.t]-col[t.id])*1e-3})),t.id);
+    spread('i',EV.filter(e=>e.t===t.id).map(e=>({k:e.f+'>'+e.t,o:pos[e.f].y+(col[t.id]-col[e.f])*1e-3})),t.id)});
+  const ends=[];
+  const route=e=>{const a=pos[e.f],b=pos[e.t],ca=col[e.f],cb=col[e.t],key=e.f+'>'+e.t;
+    const x1=a.x+NW,y1=port['o'+key],x2=b.x,y2=port['i'+key];ends.push({e,x1,y1,x2,y2});
     if(y1===y2&&!blocked(y1,ca,cb))return `M${x1} ${y1}H${x2}`;
     if(cb===ca+1)return `M${x1} ${y1}H${gx(ca)}V${y2}H${x2}`;
+    // column-skipping edge: leave in the first gutter and run along the target row, or run along the source row and
+    // drop in the last gutter, whichever row is free of cards; only then use a row channel
+    if(!blocked(y2,ca,cb))return `M${x1} ${y1}H${gx(ca)}V${y2}H${x2}`;
+    if(!blocked(y1,ca,cb))return `M${x1} ${y1}H${gx(cb-1)}V${y2}H${x2}`;
     const ya=chan.reduce((p,c)=>Math.abs(c-y1)+Math.abs(c-y2)<Math.abs(p-y1)+Math.abs(p-y2)?c:p);
     const n=cc[ya]=(cc[ya]||0)+1,yc=ya+(((n-1)%5)-2)*step;
     return `M${x1} ${y1}H${gx(ca)}V${yc}H${gx(cb-1)}V${y2}H${x2}`};
@@ -231,6 +250,14 @@ function drawGraph(keep){
     const cls=`edge ${e.k==='aggregates'?'agg':''} ${touch?'hot':dimN(e.f)||dimN(e.t)?'dim':''}`;
     (touch?hot:cold).push(`<path class="${cls}" d="${route(e)}" marker-end="url(#${touch?'arh':'ar'})"/>`)});
   svg+=cold.join('')+hot.join('');
+  // regression guard: ranks run left→right, every edge starts and ends on a card port, no two cards overlap, no shared port
+  const on=(p,x,y)=>p&&Math.abs(x-p.x)<.01&&y>=p.y&&y<=p.y+NH,bad=[],pk=new Set();
+  ends.forEach(({e,x1,y1,x2,y2})=>{const k=e.f+'>'+e.t;
+    if(!(col[e.f]<col[e.t]))bad.push('rank '+k);
+    if(!on(pos[e.t],x2,y2)||!on({x:pos[e.f].x+NW,y:pos[e.f].y},x1,y1))bad.push('port '+k);
+    ['o'+e.f+'@'+y1.toFixed(1),'i'+e.t+'@'+y2.toFixed(1)].forEach(p=>{if(pk.has(p))bad.push('shared '+p);pk.add(p)})});
+  nodes.forEach((t,i)=>nodes.slice(i+1).forEach(u=>{if(pos[t.id].x===pos[u.id].x&&pos[t.id].y===pos[u.id].y)bad.push('overlap '+t.id+' '+u.id)}));
+  document.body.dataset.graphCheck=bad.length?'FAIL '+bad.join(', '):'ok '+ends.length+' edges';
   const chars=Math.floor((NW-16)/7.3),cut=(x,n)=>x.length>n?x.slice(0,n-1)+'…':x;
   nodes.forEach(t=>{const p=pos[t.id],[ic,col2]=ST[t.st];const c=`var(${col2})`;
     const isRoot=roots.has(t.id),isNear=near.has(t.id),attn=isAttn(t);
@@ -256,7 +283,9 @@ function drawGraph(keep){
   else if(roots.size){ // centre the viewport on the focused session's nodes
     const rs=[...roots].map(id=>pos[id]).filter(Boolean);
     if(rs.length){const x0=Math.min(...rs.map(r=>r.x)),x1=Math.max(...rs.map(r=>r.x+NW)),y0=Math.min(...rs.map(r=>r.y)),y1=Math.max(...rs.map(r=>r.y+NH));
-      body.scrollLeft=((x0+x1)/2)*k+8-body.clientWidth/2;body.scrollTop=((y0+y1)/2)*k+8-body.clientHeight/2}}
+      // centre the cluster when it fits the pane; otherwise start at its left/top edge so no card is clipped on that side
+      const at=(lo,hi,len)=>hi-lo<=len-32?(lo+hi)/2-len/2:lo-16;
+      body.scrollLeft=at(x0*k+8,x1*k+8,body.clientWidth);body.scrollTop=at(y0*k+8,y1*k+8,body.clientHeight)}}
   else{body.scrollLeft=0;body.scrollTop=0}
   info();
 }

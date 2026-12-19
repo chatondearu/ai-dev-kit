@@ -17,4 +17,5 @@ Plan: [[../plans/PLAN-680-cdamux-merge-locks-queue|PLAN-680 § Slice 3]] · brie
 
 - [ ] Translated `test_meta_merge`, `test_merge_lock_rebase`, `test_merge_lock_reconcile`, `test_merge_freshness` cases pass.
 - [ ] Same exit code and refusal text as `merge-lock.sh` on a shared scenario table; lock held → 75.
+- [ ] No review-verdict check here: `lib/meta.sh` stays the caller that gates on review until epic #681 (ADR-032 decision 7).
 - [ ] `foam/features/**` never auto-merged; `bash scripts/verify.sh` green.

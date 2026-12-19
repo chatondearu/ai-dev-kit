@@ -13,12 +13,13 @@ One lock module (run, merge), the job queue with a drain command, and `cdamux me
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-032-cdamux-merge-locks-queue|ADR-032]] | Proposed with this plan; accepted in slice #732; supersedes ADR-002 for the run lock and the queue |
+| [[../decisions/ADR-032-cdamux-merge-locks-queue|ADR-032]] | Proposed with this plan; accepted in slice #732; supersedes ADR-020 decision 4 and its 2026-12-11 queue amendment in part, amends the ADR-002 run lock (same semantics) |
+| [[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | "One run at a time (`flock`)" kept; it has no queue (the queue is the ADR-020 amendment) |
 | [[../decisions/ADR-016-foam-first-kanban|ADR-016]] | Accepted in slice #732 with `cdamux merge` as the merger; allowlist and "workers never merge" unchanged |
-| [[../decisions/ADR-031-cdamux-run|ADR-031]] | `cdamux run` exists (slice #724) before it can hold a lock |
+| [[../decisions/ADR-031-cdamux-run|ADR-031]] | `cdamux run` exists (slice #724) before it can exit 75 on a held lock (wired in slice #730, not in the lock module) |
 | [[../decisions/ADR-027-event-log-source-of-truth|ADR-027]] | `lock`, `queue`, `pr` events through the single append path; `locks` projection on the fold of #719 |
-| [[../decisions/ADR-020-orch-run-liveness|ADR-020]] | Decision 4 (queue on exit 75, amended 2026-12-11) ported; the rest superseded by ADR-031 |
-| [[../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]] | A merge refuses when the verify or review gate is not green |
+| [[../decisions/ADR-020-orch-run-liveness|ADR-020]] | Decision 4 (queue on exit 75, amended 2026-12-11) and the exit-75 notices ported here; the rest is split by ADR-031 |
+| [[../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]] | The review gate stays in bash (`lib/meta.sh:69` checks the verdict before calling the merge) until epic #681; `cdamux merge` refuses on allowlist, CI and lock only (ADR-032 decision 7) |
 | [[../decisions/ADR-013-mise-alongside-nix-devshell|ADR-013]] | No `nix develop` wrapping in code or tests |
 
 Do not violate accepted ADRs without superseding them.
@@ -45,12 +46,12 @@ One PR each. "Blocked by" lists only hard dependencies. #724 (`cdamux run`), #71
 
 | Slice | Issue | Blocked by | Row | Tasks |
 | ----- | ----- | ---------- | --- | ----- |
-| 1 | #729 | #724 | 19 | Lock module (run, merge); `cdamux run` exits 75; `lock` events; shared files with bash |
-| 2 | #730 | #729, #719 | 20 | Queue + drain; `cdamux run --queue`, `run drain`; `locks` projection; requester lines |
+| 1 | #729 | #673 | 19 | Lock module (run, merge) with `lock` events, shared files with bash; tested without `cdamux run` (bash holder vs Rust holder). The exit-75 wiring of `cdamux run` moves to slice 2 |
+| 2 | #730 | #729, #719, #724 | 20 | `cdamux run` exits 75 with the holder's run id and the ADR-020 notices; queue + drain; `cdamux run --queue`, `run drain`; `locks` projection; requester lines |
 | 3 | #731 | #729 | 21 | `cdamux merge`: gate, allowlist, merge lock, refuse-when-behind, #718 rebase port, reconcile, exit 0/1/2/75 |
-| 4 | #732 | #730, #731, #728 | — | Contention acceptance; ADR-032 and ADR-016 accepted; ADR-002 superseded; docs |
+| 4 | #732 | #730, #731, #728 | — | Contention acceptance; ADR-032 and ADR-016 accepted; ADR-020 queue superseded in part, ADR-002 noted amended; docs |
 
-Order when unblocked: 1, then 2 ∥ 3, then 4. Nothing can start now: slice 1 waits for `cdamux run` (#724, deep in epic #679); slice 3 can start as soon as #729 merges.
+Order when unblocked: 1, then 2 ∥ 3, then 4. Slice 1 waits only for the log (#673); slice 3 starts as soon as #729 merges, without waiting for `cdamux run`. Slice 2 is the one that waits for #724 (deep in epic #679).
 
 ## Tasks
 
@@ -80,4 +81,4 @@ Order when unblocked: 1, then 2 ∥ 3, then 4. Nothing can start now: slice 1 wa
 ## Verification
 
 - [ ] `bash scripts/verify.sh` on every slice
-- [ ] ADR-032 and ADR-016 accepted on slice 4; ADR-002 marked superseded in part
+- [ ] ADR-032 and ADR-016 accepted on slice 4; ADR-020 marked superseded in part (queue), ADR-002 noted as amended

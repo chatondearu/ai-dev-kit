@@ -13,13 +13,13 @@ The loop that turns an issue into a verified PR lives only in bash (`orch.sh`, `
 
 - [ ] `cdamux run --repo R --issue N` takes one issue from a worktree to an opened PR: implement, verify, fix, open the PR. No review gate, no CI wait, no merge.
 - [ ] Verify resolution is byte-compatible with `lib/verify.sh`, with levels, untrusted allowlist, failure class and heavy slots (ADR-026 kept).
-- [ ] Failure class decides the next step (ADR-020, ADR-024 §2); steer is an event; one watchdog replaces two timers; tiers and clients resolve per role; launch goes through the adapters.
+- [ ] Failure class decides the next step (ADR-024 §2); steer is an event; one watchdog replaces two timers; tiers and clients resolve per role; launch goes through the adapters.
 - [ ] Each ported row ships with the bash test of the same feature translated to Rust.
 - [ ] `orch.sh` keeps shipping, untouched, until epic #681.
 
 ## Non-goals
 
-- Review gate, grounding verifier, integrator, frontier, fast-lane brief, PR watch, pr-fix, gate-batch, `--watch`, reconcile (epic #681, rows 13–18, 22–25).
+- Review gate, grounding verifier (and its failure class), integrator, frontier, fast-lane brief, PR watch, pr-fix, gate-batch, `--watch`, reconcile (epic #681, rows 13–18, 22–25).
 - Run lock, job queue and merge (epic #680).
 - Deleting or shimming `orch.sh` and its libraries (epics #681, #682).
 - New tier table content, new retry policy, new thresholds: ported as they are.
@@ -39,7 +39,9 @@ The loop that turns an issue into a verified PR lives only in bash (`orch.sh`, `
 
 - [ ] Decisions of [[../decisions/ADR-031-cdamux-run|ADR-031]] hold as written.
 - [ ] Verify precedence: `ORCH_VERIFY` > AGENTS.md levels > `.cda/verify.toml` > heuristics > fail closed.
-- [ ] Loop exit codes 0 / 4 / 5 / 6 / 7 and their reasons are the bash ones; `agent.exit.class` ∈ `ok|infra|quality|steered|silent|killed`.
+- [ ] Loop exit codes 0 / 4 / 5 / 6 / 7 and their reasons are the bash ones; `agent.exit.class` ∈ `ok|infra|quality|steered|silent|killed`; `verify.end.class` ∈ `ok|product|hostlab` (no shared word with the agent `infra`).
+- [ ] A second steer stops the run (`steered twice; parent decides`, rc 4), as `lib/graph.sh` does; unchanged behaviour.
+- [ ] Heartbeat (`ORCH_HEARTBEAT_SECS`, default 300) and `kind=error` blocked notices ported unchanged (ADR-031 §9).
 - [ ] Contract names kept: `ORCH_*` env, `.orch/run/<wid>.steer`, `tiers.tsv`, `$CDAMUX_HOME/heavy/` slot files.
 
 ### Non-functional

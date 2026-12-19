@@ -3,7 +3,7 @@
 - **Status**: proposed
 - **Date**: 2026-12-19
 - **Tags**: #architecture #cdamux #autonomy
-- **Supersedes**: [[ADR-020-orch-run-liveness|ADR-020]] (two silence timers, liveness) and [[ADR-024-failure-class-and-tiers|ADR-024]] §6 (steer file channel). Keeps ADR-024 §2–§5 and [[ADR-026-heavy-verify-lock|ADR-026]]. The run lock of [[ADR-002-orch-auto-and-fast-lane|ADR-002]] is superseded in [[ADR-032-cdamux-merge-locks-queue|ADR-032]].
+- **Supersedes in part**: [[ADR-020-orch-run-liveness|ADR-020]] — decision 3 and the silence amendments (2026-12-15, 2026-12-19) are replaced by §6; decision 5 (heartbeat) and the 2026-12-07 `kind=error` notices are ported unchanged (§9); decision 4 and the 2026-12-11 queue amendment go to [[ADR-032-cdamux-merge-locks-queue|ADR-032]]; decisions 1–2 are untouched. Supersedes [[ADR-024-failure-class-and-tiers|ADR-024]] §6 only as to the channel (steer file → event); its one-steer limit is kept (§5). Keeps ADR-024 §2–§5 and [[ADR-026-heavy-verify-lock|ADR-026]].
 
 ## Context
 
@@ -16,11 +16,12 @@ Planned 2026-12-19 from owner decision 7 and audit §7 rows 5–12:
 1. **`cdamux run --repo R --issue N`** runs one issue from a worktree to an opened PR: implement, verify, fix, open PR. No review gate, no CI wait, no merge (those are epics #681 and #680). `orch.sh` stays the shipping engine until epic #681.
 2. **A run is a task.** The loop appends `task.*`, `agent.*`, `verify.*` and `run.*` events first, then acts; `runs/<id>.json` is a projection cache.
 3. **Verify** resolves as today (`ORCH_VERIFY` > AGENTS.md levels > `.cda/verify.toml` > heuristics > fail closed) through `cdamux verify`, with levels `slice|pr|gate`, an untrusted allowlist and a failure class on `verify.end`. Heavy slots keep their files (ADR-026) and add `lock{heavy}` events.
-4. **Failure class decides** (ADR-024 §2 kept): `infra` stops, `quality` retries once at the same tier, host-lab verify is blocked. The loop never raises the tier; the parent chooses. `agent.exit.class` ∈ `ok|infra|quality|steered|silent|killed`.
-5. **Steer is an event** (`task.steer`, supersedes ADR-024 §6): consumed only while an implement or fix agent runs, once per run, same tier, `## Correction` section. `.orch/run/<wid>.steer` stays as a watched shim.
+4. **Failure class decides** (ADR-024 §2 kept). Two vocabularies, no shared word: an agent that exits non-zero without `.orch/agent-ok` is `agent.exit.class=infra` (stop, rc 4); a product verify failure is `quality` (one retry at the same tier, then stop); a verify failure of class `hostlab` (the bash classes lab-up, lab-down, compose, containers) is blocked, rc 5, not retried. The loop never raises the tier; the parent chooses. `agent.exit.class` ∈ `ok|infra|quality|steered|silent|killed`; `verify.end.class` ∈ `ok|product|hostlab`. A failed grounding verifier is not handled here: it belongs to epic #681 (audit §7 row 14), where ADR-024's "verifier failed → quality" is ported.
+5. **Steer is an event** (`task.steer`, supersedes ADR-024 §6): consumed only while an implement or fix agent runs, once per run, same tier, `## Correction` section. A second steer stops the run with `steered twice; parent decides`, rc 4, as `lib/graph.sh` does today (ADR-024 §6); it is not ignored. `.orch/run/<wid>.steer` stays as a watched shim.
 6. **One watchdog** (supersedes ADR-020): activity is any of `tool.call` events, pane or log bytes, worktree edits; per-phase thresholds in one table, used by the loop and `stuck.rs`; a heavy-slot wait pauses the clock.
 7. **Tier and client per role** resolve in Rust (`--tier`, `--tier-<role>`, `--client-<role>`; env names kept); launch goes through the adapter.
 8. **Contract kept** through the transition: `ORCH_*` env names, loop exit codes 0/4/5/6/7, `tiers.tsv`, `$CDAMUX_HOME/heavy/`.
+9. **Heartbeat and blocked notices ported unchanged** (ADR-020 decision 5 and the 2026-12-07 amendment): a print-mode run with `CDAMUX_AGENT_ID` set sends its parent a `kind=report` every `ORCH_HEARTBEAT_SECS` (default 300) naming the phase; `blocked` and `error` end notices stay `kind=error`. No parent, no heartbeat. Slice #724.
 
 ## Alternatives considered
 

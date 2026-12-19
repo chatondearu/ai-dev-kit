@@ -15,7 +15,7 @@ The only path that writes the default branch, the per-repo run lock and the job 
 - [ ] A held lock queues the job for the holder; the drain is a command (`cdamux run drain`), not a daemon; requesters still get their lines.
 - [ ] `cdamux merge <repo> <n>` is the one command that writes `main`: ADR-016 allowlist on PR files and worktree diff, merge lock, refuse when behind or rebase as `merge-lock.sh` does, exit 0/1/2/75.
 - [ ] Tests are ported first; the behaviour of #717 / PR #718 (auto-rebase of a clean BEHIND PR, merged in bash) is part of the port, not new design.
-- [ ] ADR-016 accepted with `cdamux merge` as the merger; ADR-002 superseded for the run lock and the queue.
+- [ ] ADR-016 accepted with `cdamux merge` as the merger; ADR-020 decision 4 and its 2026-12-11 queue amendment ported (superseded in part); ADR-002 "one run at a time" amended, not superseded.
 
 ## Non-goals
 
@@ -38,6 +38,7 @@ The only path that writes the default branch, the per-repo run lock and the job 
 ### Functional
 
 - [ ] Decisions of [[../decisions/ADR-032-cdamux-merge-locks-queue|ADR-032]] hold as written.
+- [ ] Review before merge stays with the bash caller until epic #681 (ADR-032 decision 7); `cdamux merge` is not a review gate.
 - [ ] Exit codes: run lock held 75; merge 0 merged, 1 refused, 2 usage, 75 merge lock held.
 - [ ] Contract kept: `.orch/orch.lock` (+ `.run`), `.orch/merge.lock`, `.orch/queue/` layout, `orch: allow-no-checks` marker, `ORCH_MERGE_LOCK_WAIT`, `ORCH_QUEUE_ENV_KEYS` allowlist.
 - [ ] A bash holder and a Rust holder exclude each other, and drain each other's queue.
@@ -50,7 +51,7 @@ The only path that writes the default branch, the per-repo run lock and the job 
 
 ## Related project memory
 
-- ADRs: [[../decisions/ADR-032-cdamux-merge-locks-queue|ADR-032]], [[../decisions/ADR-016-foam-first-kanban|ADR-016]], [[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]], [[../decisions/ADR-027-event-log-source-of-truth|ADR-027]], [[../decisions/ADR-031-cdamux-run|ADR-031]]
+- ADRs: [[../decisions/ADR-032-cdamux-merge-locks-queue|ADR-032]], [[../decisions/ADR-016-foam-first-kanban|ADR-016]], [[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]], [[../decisions/ADR-020-orch-run-liveness|ADR-020]] (decision 4, amendment 2026-12-11), [[../decisions/ADR-027-event-log-source-of-truth|ADR-027]], [[../decisions/ADR-031-cdamux-run|ADR-031]]
 - PRDs: [[PRD-679-cdamux-run-core|PRD-679]], [[PRD-549-orch-lock-queue|PRD-549]]
 - Research: [[../research/system-audit-2026-12-18|system-audit-2026-12-18]]
 

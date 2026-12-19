@@ -98,7 +98,7 @@ does not raise the tier. An agent crash stops at once (`infra: …`, rc 4). A re
 verify or a failed grounding check retries once at the same tier, then stops
 (`quality: …; parent decides the next tier`, rc 4). The parent sets `ORCH_TIER`
 on the next run, including `xxl`. A `graph implement` or `graph fix` phase with no new worker-log or
-pane bytes for `ORCH_SILENT_GRAPH_SECS` (default 900) is `blocked` with one parent
+pane bytes and no file edited in the worktree for `ORCH_SILENT_GRAPH_SECS` (default 900) is `blocked` with one parent
 `kind=report` and does not start another fix hop. Worker Agents and graph nodes
 under `$CDAMUX_HOME` show the tier of the latest run.
 

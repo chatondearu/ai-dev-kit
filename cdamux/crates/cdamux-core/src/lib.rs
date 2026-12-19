@@ -200,7 +200,10 @@ pub use spawn::{
     SpawnError, SpawnExtra, SpawnOutcome,
 };
 pub use account::{account_add, account_list_lines, find_hooks_script, resolve_account, with_account, Account};
-pub use tiers::{launch_flags, with_launch_flags, Launch};
+pub use tiers::{
+    agent_tier, escalate, launch_flags, resolve_tier, tier_rank, with_launch_flags, Escalation,
+    Launch, TIERS,
+};
 pub use worker::{
     compose_worker_first_prompt, count_live_workers, ensure_orch_run, kill_worker, list_workers,
     peek_worker, reap_verdict, reap_workers, KilledAgent, ReapItem,

@@ -6,22 +6,39 @@ set -euo pipefail
 if [ -z "${MIDRUN_GUARDED:-}" ]; then
   export MIDRUN_GUARDED=1
   set -m
+  # Pids of $1 and all its descendants (ps columns pid ppid pgid etime command on stdin):
+  # setsid / tmux children (queue.sh drain waiter) leave the job's group but not its ppid chain.
+  _tree() {
+    ps -axo pid,ppid,pgid,etime,command 2>/dev/null | awk -v root="$1" '
+      NR > 1 { line[$1] = $0; par[$1] = $2 }
+      END {
+        seen[root] = 1
+        do { added = 0
+          for (p in par) if (!(p in seen) && (par[p] in seen)) { seen[p] = 1; added = 1 }
+        } while (added)
+        for (p in seen) if (p in line) print line[p]
+      }'
+  }
+  _kill_tree() { _tree "$_job" | awk '{ print $1 }' | while read -r p; do kill "-$1" "$p" 2>/dev/null || true; done; }
   bash "$0" "$@" &
   _job=$!
   (
     sleep "${MIDRUN_TEST_TIMEOUT:-120}"
-    printf 'FAIL test_pr_merged_midrun exceeded %ss, killing its process group\n' "${MIDRUN_TEST_TIMEOUT:-120}" >&2
-    # Evidence for the next occurrence: the stuck process tree, before it is killed.
-    ps -axo pid,ppid,pgid,etime,command 2>/dev/null | awk -v g="$_job" 'NR == 1 || $3 == g' >&2 || true
+    printf 'FAIL test_pr_merged_midrun exceeded %ss, killing its process tree\n' "${MIDRUN_TEST_TIMEOUT:-120}" >&2
+    # Evidence for the next occurrence: the stuck tree (pid ppid pgid etime command), before the kill.
+    _tree "$_job" >&2 || true
+    _kill_tree TERM
     kill -TERM -- "-$_job" 2>/dev/null || true
     sleep 2
+    _kill_tree KILL
     kill -KILL -- "-$_job" 2>/dev/null || true
   ) &
   _dog=$!
+  # Ctrl-C or an outer kill of verify.sh must stop the test and the watchdog too.
+  trap 'kill -TERM -- "-$_job" "-$_dog" 2>/dev/null || true' INT TERM EXIT
   rc=0
   wait "$_job" || rc=$?
-  kill -TERM -- "-$_dog" 2>/dev/null || true # the group, so the pending sleep dies too
-  exit "$rc"
+  exit "$rc" # the EXIT trap also kills the watchdog group, so its pending sleep dies
 fi
 TROOT="$(cd "$(dirname "$0")" && pwd)"
 SCRIPTS="$(cd "$TROOT/.." && pwd)"

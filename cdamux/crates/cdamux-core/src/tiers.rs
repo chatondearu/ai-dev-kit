@@ -31,6 +31,77 @@ fn tier_row<'a>(table: &'a str, cli: &str, tier: &str) -> Option<&'a str> {
         .filter(|f| !f.is_empty())
 }
 
+/// The tier table: `ORCH_TIERS_FILE` when set (replaces the kit table), else the kit table.
+fn tier_table() -> Result<String, String> {
+    match std::env::var("ORCH_TIERS_FILE") {
+        Ok(f) if !f.is_empty() => std::fs::read_to_string(&f)
+            .map_err(|e| format!("tiers file not readable: {f}: {e}")),
+        _ => Ok(KIT_TIERS.to_string()),
+    }
+}
+
+/// Tiers from lowest to highest, as `orch_tier_rank` in `lib/agents.sh`.
+pub const TIERS: [&str; 4] = ["small", "medium", "large", "xxl"];
+
+/// Position of `tier` in [`TIERS`]; `None` for any other value.
+pub fn tier_rank(tier: &str) -> Option<usize> {
+    TIERS.iter().position(|t| *t == tier)
+}
+
+/// Tier of `role`, first set wins: `explicit` (`--tier`), `ORCH_TIER` (set by the parent,
+/// ADR-024), `role_flag` (`--tier-<role>`), `ORCH_TIER_<ROLE>`, then the default
+/// (`integrator` small, every other role medium). Not validated: an unknown tier has no
+/// table row. Mirrors `orch_tier_for_role` in `lib/agents.sh`.
+pub fn resolve_tier(role: &str, explicit: Option<&str>, role_flag: Option<&str>) -> String {
+    let set = |v: Option<String>| v.filter(|v| !v.is_empty());
+    let role_var = format!("ORCH_TIER_{}", role.to_uppercase().replace('-', "_"));
+    set(explicit.map(str::to_string))
+        .or_else(|| set(std::env::var("ORCH_TIER").ok()))
+        .or_else(|| set(role_flag.map(str::to_string)))
+        .or_else(|| set(std::env::var(role_var).ok()))
+        .unwrap_or_else(|| (if role == "integrator" { "small" } else { "medium" }).to_string())
+}
+
+/// One step up from a tier, bounded by a ceiling (default `large`, as `ORCH_TIER_MAX`).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Escalation {
+    Raised(&'static str),
+    AtCeiling,
+    /// The current tier is not one of [`TIERS`].
+    NotApplicable,
+}
+
+pub fn escalate(current: &str, max: Option<&str>) -> Escalation {
+    let Some(rank) = tier_rank(current) else { return Escalation::NotApplicable };
+    let max_rank = max.and_then(tier_rank).unwrap_or(2);
+    if rank < max_rank { Escalation::Raised(TIERS[rank + 1]) } else { Escalation::AtCeiling }
+}
+
+/// Tier and flags of agent `command` run as `role`: `("pinned", "")` when the command picks
+/// its own model, else the resolved tier and its table row (empty, with a warning on
+/// stderr, when the table has none). `Err`: unreadable table. Mirrors `orch_agent_tier`;
+/// the first word of `command` names the cli, by basename.
+pub fn agent_tier(
+    command: &str,
+    role: &str,
+    explicit: Option<&str>,
+    role_flag: Option<&str>,
+) -> Result<(String, String), String> {
+    let words: Vec<&str> = command.split_whitespace().collect();
+    if words.iter().any(|w| *w == "--model" || *w == "-m" || w.starts_with("--model=")) {
+        return Ok(("pinned".into(), String::new()));
+    }
+    let tier = resolve_tier(role, explicit, role_flag);
+    let cli = words.first().map_or("", |w| w.rsplit('/').next().unwrap_or(w));
+    let cli = normalize_client_name(cli);
+    let table = tier_table()?;
+    let flags = tier_row(&table, cli, &tier).unwrap_or_else(|| {
+        eprintln!("orch: warn: no tier row for {cli}/{tier}; running it without model flags");
+        ""
+    });
+    Ok((tier, flags.to_string()))
+}
+
 /// Flags for `client`: the tier's row of `ORCH_TIERS_FILE` (else the kit table, as
 /// orch.sh), or `--model <id>` (`-m` for opencode and codex). `Err`: unreadable table, no row for
 /// this client and tier, or a model id that is not a plain id (it is typed into a shell).
@@ -47,11 +118,7 @@ pub fn launch_flags(client: &str, launch: Launch<'_>) -> Result<String, String> 
             Ok(format!("{opt} {m}"))
         }
         Launch::Tier(t) => {
-            let table = match std::env::var("ORCH_TIERS_FILE") {
-                Ok(f) if !f.is_empty() => std::fs::read_to_string(&f)
-                    .map_err(|e| format!("tiers file not readable: {f}: {e}"))?,
-                _ => KIT_TIERS.to_string(),
-            };
+            let table = tier_table()?;
             tier_row(&table, cli, t)
                 .map(str::to_string)
                 .ok_or_else(|| format!("no tier '{t}' for {cli} in the tier table"))
@@ -126,6 +193,46 @@ mod tests {
         assert_eq!(medium.unwrap(), "--model haiku");
         assert!(large.is_err());
         assert!(missing.unwrap_err().contains("not readable"));
+    }
+
+    #[test]
+    fn tier_precedence_default_clamp_escalate() {
+        let _g = crate::paths::env_lock();
+        for v in ["ORCH_TIER", "ORCH_TIER_PR_FIX", "ORCH_TIER_WORKER", "ORCH_TIERS_FILE"] {
+            std::env::remove_var(v);
+        }
+        assert_eq!(resolve_tier("worker", None, None), "medium");
+        assert_eq!(resolve_tier("integrator", None, None), "small");
+        assert_eq!(resolve_tier("reviewer", None, None), "medium");
+        // --tier-<role> beats the default; ORCH_TIER_<ROLE> too, a flag beats its env.
+        assert_eq!(resolve_tier("worker", None, Some("large")), "large");
+        std::env::set_var("ORCH_TIER_PR_FIX", "large");
+        assert_eq!(resolve_tier("pr-fix", None, None), "large");
+        std::env::set_var("ORCH_TIER_WORKER", "xxl");
+        assert_eq!(resolve_tier("worker", None, Some("small")), "small");
+        // The current tier (--tier / ORCH_TIER) beats any role tier.
+        assert_eq!(resolve_tier("worker", Some("small"), Some("large")), "small");
+        std::env::set_var("ORCH_TIER", "large");
+        std::env::set_var("ORCH_TIER_WORKER", "small");
+        assert_eq!(resolve_tier("worker", None, Some("xxl")), "large");
+        assert_eq!(resolve_tier("worker", Some("medium"), None), "medium");
+        for v in ["ORCH_TIER", "ORCH_TIER_PR_FIX", "ORCH_TIER_WORKER"] {
+            std::env::remove_var(v);
+        }
+        assert_eq!(tier_rank("xxl"), Some(3));
+        assert_eq!(tier_rank("huge"), None);
+        assert_eq!(escalate("medium", Some("xxl")), Escalation::Raised("large"));
+        assert_eq!(escalate("large", Some("large")), Escalation::AtCeiling);
+        assert_eq!(escalate("medium", None), Escalation::Raised("large"));
+        assert_eq!(escalate("large", Some("bogus")), Escalation::AtCeiling);
+        assert_eq!(escalate("huge", None), Escalation::NotApplicable);
+        // A pinned model gets no flags; the others get their table row.
+        assert_eq!(agent_tier("codex -m gpt-x", "worker", None, None).unwrap(), ("pinned".into(), String::new()));
+        assert_eq!(
+            agent_tier("/usr/bin/claude -p", "worker", Some("large"), None).unwrap(),
+            ("large".into(), "--model opus --effort high".into())
+        );
+        assert_eq!(agent_tier("custom-stub", "worker", None, None).unwrap(), ("medium".into(), String::new()));
     }
 
     #[test]

@@ -212,6 +212,11 @@ enum Commands {
         #[command(subcommand)]
         command: WorktreeCommands,
     },
+    /// Model/effort tier of a role (same rules as `lib/agents.sh`, ADR-024).
+    Tier {
+        #[command(subcommand)]
+        command: TierCommands,
+    },
     /// Claude accounts: one config dir per login (PRD-513).
     Account {
         #[command(subcommand)]
@@ -735,6 +740,34 @@ Safe to repeat; a label already pointing to another dir is refused.")]
 }
 
 #[derive(Subcommand)]
+enum TierCommands {
+    /// Print `<tier><TAB><flags>` of an agent command run as a role (`orch_agent_tier`).
+    #[command(after_help = "Tier: --tier > ORCH_TIER > --tier-<role> > ORCH_TIER_<ROLE> > default \
+(integrator small, others medium). A command with --model / -m prints `pinned`.\n\
+Exit 1: tier table not readable.")]
+    Resolve {
+        /// Agent command; its first word (basename) names the cli.
+        #[arg(long)]
+        command: String,
+        #[arg(long, default_value = "worker")]
+        role: String,
+        /// Current tier; beats every role tier.
+        #[arg(long)]
+        tier: Option<String>,
+        #[arg(long)]
+        tier_worker: Option<String>,
+        #[arg(long)]
+        tier_reviewer: Option<String>,
+        #[arg(long)]
+        tier_verifier: Option<String>,
+        #[arg(long)]
+        tier_integrator: Option<String>,
+        #[arg(long)]
+        tier_pr_fix: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
 enum WorktreeCommands {
     /// List linked worktrees (`git worktree list`).
     List {
@@ -908,6 +941,37 @@ fn main() -> ExitCode {
         },
         Some(Commands::Worktree { command }) => match command {
             WorktreeCommands::List { path } => cmd_worktree_list(path),
+        },
+        Some(Commands::Tier { command }) => match command {
+            TierCommands::Resolve {
+                command,
+                role,
+                tier,
+                tier_worker,
+                tier_reviewer,
+                tier_verifier,
+                tier_integrator,
+                tier_pr_fix,
+            } => {
+                let role_flag = match role.as_str() {
+                    "worker" => tier_worker,
+                    "reviewer" => tier_reviewer,
+                    "verifier" => tier_verifier,
+                    "integrator" => tier_integrator,
+                    "pr-fix" => tier_pr_fix,
+                    _ => None,
+                };
+                match cdamux_core::agent_tier(&command, &role, tier.as_deref(), role_flag.as_deref()) {
+                    Ok((t, flags)) => {
+                        println!("{t}\t{flags}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => {
+                        eprintln!("orch: {e}");
+                        ExitCode::from(1)
+                    }
+                }
+            }
         },
         Some(Commands::Account { command }) => match command {
             AccountCommands::Add { label, dir } => cmd_account_add(&label, &dir),

@@ -39,9 +39,12 @@ only OWNER/MEMBER/COLLABORATOR text. Do not fetch PR comments or reviews yoursel
 - Address each item: fix, commit, push (steps 3-4). Never resolve review threads.
 - An item that conflicts with the plan, an ADR or a product decision: do not apply it;
   stop BLOCKED and say why.
-- Then post **one** summary comment with `gh pr comment {{PR}} --body-file <file>`. Its first
-  line must be `<!-- orch:pr-fix-summary -->` (orch ignores comments carrying it). Then one line
-  per item: its number and the commit sha that fixed it, or why it was not addressed.
+- Then post **one** summary comment: Write the body to `{{WORKTREE}}/.orch/pr-fix-summary.md`,
+  then run `gh pr comment {{PR}} --body-file {{WORKTREE}}/.orch/pr-fix-summary.md`. Write only
+  inside the worktree: a body file under `/tmp` or any other dir is denied (ADR-019), and that
+  denial blocks the run. Its first line must be `<!-- orch:pr-fix-summary -->` (orch ignores
+  comments carrying it). Then one line per item: its number and the commit sha that fixed it,
+  or why it was not addressed.
 
 ## Denied commands
 A denied command is an escalation: stop BLOCKED, never work around it. One exception

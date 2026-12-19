@@ -110,6 +110,19 @@ for bad in UNTRUSTED-REVIEW SUPERSEDED-REVIEW RESOLVED-THREAD UNTRUSTED-THREAD O
   if [[ "$P" == *"$bad"* ]]; then FAILS=$((FAILS + 1)); printf 'FAIL %s leaked into the prompt\n' "$bad" >&2; else PASSES=$((PASSES + 1)); fi
 done
 
+echo "# summary comment body file sits where the worker settings allow a write (ADR-019)"
+WT="$(cd "$R" && pwd -P)"/.orch/worktrees/pr-51*
+WT="$(cd $WT && pwd -P)"
+assert_contains "$P" "--body-file $WT/.orch/pr-fix-summary.md" "prompt names a body file inside the worktree"
+(
+  source "$SCRIPTS/lib/agents.sh"
+  S="$(orch_render_settings feat/x main "$WT" "" /h/cda-hook <"$ORCH_SETTINGS_TEMPLATE")"
+  # A leading "/" in Edit(//abs/**) marks an absolute path: the rule must be a prefix of the file.
+  rule="$(jq -r '.permissions.allow[] | select(startswith("Edit(//"))' <<<"$S" | head -1)"
+  prefix="${rule#Edit(/}"; prefix="${prefix%\*\*)}"
+  case "$WT/.orch/pr-fix-summary.md" in "$prefix"*) exit 0;; *) exit 1;; esac
+) && PASSES=$((PASSES + 1)) || { FAILS=$((FAILS + 1)); echo "FAIL settings do not allow Write of the summary file" >&2; }
+
 echo "# trusted feedback + green CI -> agent still runs"
 GH_STUB_CHECKS="$GREEN" run_pr_fix 52
 assert_agent ran "green CI with feedback runs the agent"

@@ -296,7 +296,11 @@ guard); their git never leaves the sandbox and they publish with `cdamux worker 
 amendment 2026-12-08). On macOS, `grok` (Grok Build) workers run whole-process under the
 cdamux OS sandbox (`cdamux worker sandbox-run`: Seatbelt profile, a CONNECT proxy allowing
 Grok's own domains, a broker for `cdamux msg` / the helpers / status hooks, the owner's
-dedicated key in `$CDAMUX_HOME/keys/grok`; amendment 2026-12-08 (c)); `cursor` stays the
+dedicated key in `$CDAMUX_HOME/keys/grok`; amendment 2026-12-08 (c)); `--guard=sandbox`
+also runs on Linux under bubblewrap (user namespaces required: spawn probes
+`bwrap --unshare-user --ro-bind / / true` and refuses naming the fix, e.g.
+`kernel.apparmor_restrict_unprivileged_userns=0` on Ubuntu 24.04; the proxy is reached through
+a loopback forwarder, never `--share-net`); `cursor` stays the
 legacy `cursor-agent`. Any other client (or orch.sh with an `ORCH_AGENT` other than the
 `claude` on PATH, Codex included) is
 refused unless `--unguarded`, `[agents.<id>] unguarded = true` or `ORCH_UNGUARDED=1`. An

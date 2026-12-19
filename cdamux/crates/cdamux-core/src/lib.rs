@@ -55,6 +55,8 @@ pub use worker_optin::{check_config, ConfigCheck};
 pub mod sandbox_proxy;
 pub mod sandbox_profile;
 pub mod sandbox_broker;
+pub mod sandbox_bwrap;
+pub mod sandbox_fwd;
 pub mod worker_sandbox;
 pub mod boundary;
 mod tiers;

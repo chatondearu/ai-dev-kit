@@ -575,10 +575,19 @@ enum WorkerCommands {
     Fetch,
     /// Pane command of a sandboxed worker (Grok Build): run `argv` under the cdamux OS
     /// sandbox rendered for tmux session `host` (proxy, broker, Seatbelt; ADR-019 amendment
-    /// 2026-12-08 (c)). macOS only.
+    /// 2026-12-08 (c)). macOS (Seatbelt) and Linux (bubblewrap).
     #[command(hide = true)]
     SandboxRun {
         host: String,
+        #[arg(last = true, required = true)]
+        argv: Vec<String>,
+    },
+    /// Inside a Linux sandbox (bubblewrap): listen on each loopback `--fwd <port>=<socket>`,
+    /// relaying to the supervisor's Unix socket, then run `argv`. Fails closed.
+    #[command(hide = true)]
+    SandboxFwd {
+        #[arg(long = "fwd")]
+        fwd: Vec<String>,
         #[arg(last = true, required = true)]
         argv: Vec<String>,
     },
@@ -1395,6 +1404,13 @@ fn main() -> ExitCode {
                     }
                 }
             }
+            WorkerCommands::SandboxFwd { fwd, argv } => match cdamux_core::sandbox_fwd::run_forwarder(&fwd, &argv) {
+                Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
+                Err(e) => {
+                    eprintln!("worker sandbox-fwd: {e}");
+                    ExitCode::from(1)
+                }
+            },
             WorkerCommands::BrokerHook { script } => {
                 let Some(sock) = std::env::var_os("CDAMUX_BROKER").filter(|s| !s.is_empty()) else {
                     eprintln!("worker broker-hook: no CDAMUX_BROKER");

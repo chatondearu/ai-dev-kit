@@ -1,9 +1,9 @@
 //! Client-agnostic worker boundary (ADR-028, slice 1 of #674): one [`BoundaryPlan`] per worker
-//! (read set, write set, network allowlist, broker socket), rendered per OS. Today only the
-//! macOS Seatbelt renderer exists ([`BoundaryPlan::seatbelt`]); `--guard=sandbox` applies it
-//! to every client at spawn, `--guard=text` (the default) leaves the text guard as it was.
+//! (read set, write set, network allowlist, broker socket), rendered per OS: macOS Seatbelt
+//! ([`BoundaryPlan::seatbelt`]) and Linux bubblewrap ([`BoundaryPlan::bwrap`]); `--guard=sandbox`
+//! applies it to every client at spawn, `--guard=text` (the default) leaves the text guard as it was.
 
-use crate::sandbox_profile::{seatbelt_profile, SandboxSpec};
+use crate::sandbox_profile::{canonical, seatbelt_profile, SandboxSpec};
 use std::path::{Path, PathBuf};
 
 /// `worker spawn --guard`: which boundary a worker runs under.
@@ -80,7 +80,66 @@ impl BoundaryPlan {
     pub fn seatbelt(&self) -> Option<String> {
         seatbelt_profile(&self.spec)
     }
+
+    /// Loopback ports the client reaches: the CONNECT proxy and the local services.
+    pub fn loopback_ports(&self) -> Vec<u16> {
+        let mut ports: Vec<u16> = std::iter::once(self.spec.proxy_port).chain(self.spec.loopback_ports.iter().copied()).filter(|p| *p != 0).collect();
+        ports.sort_unstable();
+        ports.dedup();
+        ports
+    }
+
+    /// Unix socket relaying loopback `port` out of the Linux namespace (next to the broker's).
+    pub fn fwd_socket(&self, port: u16) -> PathBuf {
+        self.broker.parent().unwrap_or(Path::new("/")).join("fwd").join(format!("{port}.sock"))
+    }
+
+    /// The Linux bubblewrap argv (without the `bwrap` program), running `argv` through the
+    /// loopback forwarder (`<cdamux> worker sandbox-fwd`, [`crate::sandbox_fwd`]). Same read set,
+    /// write set, network ports and broker socket as [`Self::seatbelt`]; `--unshare-all` with no
+    /// `--share-net`, so the only way out is the forwarded ports and the broker socket. Secrets
+    /// are absent from the mount namespace (only the read set is bound); those inside a bound
+    /// root are masked. Later mounts win, hence the order: reads, writes, read-only paths under
+    /// them, masks.
+    pub fn bwrap(&self, cdamux: &Path, argv: &[String]) -> Vec<String> {
+        let s = |p: &Path| p.to_string_lossy().into_owned();
+        let mut a: Vec<String> = ["--die-with-parent", "--unshare-all", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
+            .map(String::from)
+            .to_vec();
+        let mut bind = |flag: &str, p: &Path| a.extend([flag.to_string(), s(p), s(p)]);
+        let roots: Vec<PathBuf> = LINUX_SYSTEM_READ.iter().map(PathBuf::from).chain(self.spec.readable.iter().map(|p| canonical(p))).collect();
+        for r in &roots {
+            bind("--ro-bind-try", r);
+        }
+        let writable: Vec<PathBuf> = self.write_set().map(canonical).collect();
+        for w in &writable {
+            bind("--bind-try", w);
+        }
+        for r in &self.spec.read_only {
+            bind("--ro-bind-try", &canonical(r));
+        }
+        for d in self.spec.denied.iter().map(|d| canonical(d)).filter(|d| d.exists() && roots.iter().chain(&writable).any(|r| d.starts_with(r))) {
+            if d.is_dir() {
+                a.extend(["--tmpfs".into(), s(&d)]);
+            } else {
+                a.extend(["--ro-bind".into(), "/dev/null".into(), s(&d)]);
+            }
+        }
+        // The worktree is the first writable dir (`sandbox_spec`).
+        a.extend(["--chdir".into(), s(writable.first().map_or(Path::new("/"), PathBuf::as_path))]);
+        a.extend(["--".into(), s(cdamux), "worker".into(), "sandbox-fwd".into()]);
+        for p in self.loopback_ports() {
+            a.extend(["--fwd".into(), format!("{p}={}", s(&self.fwd_socket(p)))]);
+        }
+        a.push("--".into());
+        a.extend(argv.iter().cloned());
+        a
+    }
 }
+
+/// System roots a Linux client reads (missing ones are skipped by `--ro-bind-try`): the
+/// FHS dirs, `/etc` (certificates, resolver, passwd) and the Nix store.
+pub const LINUX_SYSTEM_READ: [&str; 8] = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc", "/nix"];
 
 #[cfg(test)]
 mod tests {
@@ -140,6 +199,57 @@ mod tests {
         let (plan, _) = plan("claude", true);
         assert!(plan.any_host && plan.domains.is_empty());
         assert!(!plan.seatbelt().unwrap().contains("(remote ip \"*"));
+    }
+
+    /// The argv of every client: the plan differs per client only in the proxy's allowlist, which
+    /// the argv does not carry, so one golden covers them (proxy port 4242).
+    fn golden(argv: &[&str]) -> Vec<String> {
+        let mut v: Vec<String> = ["--die-with-parent", "--unshare-all", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
+            .map(String::from)
+            .to_vec();
+        for r in LINUX_SYSTEM_READ.iter().chain(&["/state/sandbox/host/home", "/state/sandbox/host/tmp", "/state/sandbox/host/guard", "/state/sandbox/host/run", "/work/tree"]) {
+            v.extend(["--ro-bind-try".into(), r.to_string(), r.to_string()]);
+        }
+        for w in ["/work/tree", "/state/sandbox/host/home", "/state/sandbox/host/tmp", "/state/client-home"] {
+            v.extend(["--bind-try".into(), w.to_string(), w.to_string()]);
+        }
+        v.extend(["--chdir", "/work/tree", "--", "/bin/cdamux", "worker", "sandbox-fwd", "--fwd", "4242=/state/sandbox/host/run/fwd/4242.sock", "--"].map(String::from));
+        v.extend(argv.iter().map(|s| s.to_string()));
+        v
+    }
+
+    #[test]
+    fn bwrap_argv_is_the_same_golden_for_every_client_with_and_without_web() {
+        let argv: Vec<String> = ["claude", "--flag"].map(String::from).to_vec();
+        for client in CLIENTS {
+            for web in [false, true] {
+                let (mut plan, _) = plan(client, web);
+                // Drop what `sandbox_spec` adds from the host's `$HOME` (fluffmind, secrets).
+                plan.spec.readable.truncate(5);
+                plan.spec.writable.truncate(4);
+                plan.spec.denied.clear();
+                plan.spec.loopback_ports.clear();
+                let got = plan.bwrap(Path::new("/bin/cdamux"), &argv);
+                assert_eq!(got, golden(&["claude", "--flag"]), "{client} web={web}");
+                assert!(!got.iter().any(|a| a == "--share-net" || a.contains("github") || a == "/home"), "{client}: {got:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn bwrap_masks_existing_secrets_inside_a_bound_root_only() {
+        let t = tempfile::tempdir().unwrap();
+        let (cargo, outside) = (t.path().join(".cargo"), t.path().join(".ssh"));
+        std::fs::create_dir_all(&cargo).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(cargo.join("credentials.toml"), "x").unwrap();
+        let (mut plan, _) = plan("claude", false);
+        plan.spec.readable.push(cargo.clone());
+        plan.spec.denied = vec![cargo.join("credentials.toml"), cargo.join("missing"), outside, PathBuf::from("/nonexistent")];
+        let a = plan.bwrap(Path::new("/bin/cdamux"), &[]);
+        let secret = canonical(&cargo.join("credentials.toml")).to_string_lossy().into_owned();
+        assert!(a.windows(3).any(|w| w == ["--ro-bind", "/dev/null", secret.as_str()]), "{a:?}");
+        assert_eq!(a.iter().filter(|x| *x == "--ro-bind").count(), 1, "missing and unbound paths are not masked: {a:?}");
     }
 
     #[test]

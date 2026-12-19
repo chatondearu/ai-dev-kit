@@ -4,7 +4,7 @@ status: backlog
 priority: P1
 updated: 2026-12-18
 github_issue: 688
-blocked_by: [685, 686, 687]
+blocked_by: [685, 686, 687, 741]
 ---
 
 ## Goal

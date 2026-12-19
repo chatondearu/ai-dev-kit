@@ -4,7 +4,7 @@
 - **PRD**: [[../prd/PRD-cdamux-single-source-of-truth|PRD]]
 - **Epic plan**: [[PLAN-674-effect-based-boundary|PLAN-674 § Slice 4]]
 - **Card**: [[../board/688-boundary-default-flip-delete-guard|688]] · **GitHub**: [#688](https://github.com/chatondearu/ai-dev-kit/issues/688)
-- **Blocked by**: #685 (merged), #686, #687
+- **Blocked by**: #685 (merged), #686, #687, #741 (live checks of the native flags)
 - **Date**: 2026-12-19
 
 ## Summary
@@ -17,7 +17,7 @@ Make `--guard=sandbox` the default for every client, keep `--guard=text` as a on
 | --- | ---------- |
 | [[../decisions/ADR-028-effect-based-worker-boundary\|ADR-028]] | Text guard off by default; `codex_guard.rs`, `agy_hook.rs` guard logic, `--unguarded` deleted |
 | [[../decisions/ADR-019-worker-permission-boundary\|ADR-019]] | Superseded in #689, not here; "no relay, tailnet token" stays true |
-| [[../decisions/ADR-029-task-graph\|ADR-029]] | Deny decisions go to the event log once #673 is merged: `tool.call` with decision and rule id, no bodies; a `hooks.log` line until then |
+| [[../decisions/ADR-027-event-log-source-of-truth\|ADR-027]] | Deny decisions are `tool.call` events (ADR-028 § 5) journaled through the event log once #673 is merged: decision and rule id, no bodies; a `hooks.log` line until then (ADR-029 covers `task.*` only, not these) |
 
 ## Scope
 
@@ -27,7 +27,7 @@ Make `--guard=sandbox` the default for every client, keep `--guard=text` as a on
 - Delete `--unguarded` (CLI flag, `[agents.<id>] unguarded`, `effective_unguarded`, `worker_boundary_refusal` text, agent-doc field handling for restore of old docs: ignore the field on read).
 - Delete `codex_guard.rs` and the `agy_hook.rs` guard logic.
 - Delete the `push_guard.rs` text grammar and its fixtures; rewrite as sandbox tests (a macOS escape test already exists from #685: extend, do not duplicate) what still guards a behaviour.
-- Deny decisions as `tool.call` events (append path of #673 if merged, else `hooks.log`).
+- Deny decisions as `tool.call` events (append path of #673 if merged, else `hooks.log`). Adapter-side refusal cleanup stays with [#697](https://github.com/chatondearu/ai-dev-kit/issues/697) (`worker_boundary_refusal` and `GUARDED_CLIENTS` move to the adapter): coordinate the order, whichever merges second rebases, and do not delete `worker_boundary_refusal` twice.
 
 ### Out of scope
 

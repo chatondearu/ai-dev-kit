@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): BoundaryPlan and Seatbelt profile for every client (--guard=text stays default)"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-19
 github_issue: 685

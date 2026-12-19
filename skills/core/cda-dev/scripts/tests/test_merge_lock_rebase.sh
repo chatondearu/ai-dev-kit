@@ -66,7 +66,10 @@ case "\$*" in
     else echo '[{"name":"ci","state":"SUCCESS","bucket":"pass"}]'; fi ;;
   *"pr view"*baseRefName*) echo develop ;;
   *"pr view"*headRefName*) cat "$STUB/pr-\$3" ;;
-  *"pr view"*headRefOid*) git --git-dir="$ORIGIN" rev-parse "refs/heads/\$(cat "$STUB/pr-\$3")" ;;
+  *"pr view"*headRefOid*)
+    n="\$(cat "$STUB/lag" 2>/dev/null || echo 0)"
+    if [ "\$n" -gt 0 ]; then echo \$((n - 1)) >"$STUB/lag"; cat "$STUB/stale"
+    else git --git-dir="$ORIGIN" rev-parse "refs/heads/\$(cat "$STUB/pr-\$3")"; fi ;;
   *"pr view"*isCrossRepository*) [ -e "$STUB/fork" ] && echo true || echo false ;;
   *"pr view"*)
     n="\$(cat "$STUB/unknown" 2>/dev/null || echo 0)"
@@ -183,6 +186,27 @@ echo 1 >"$STUB/unknown"
 ORCH_MERGEABLE_WAIT=20 run_merge 7
 assert_eq "$rc" "0" "UNKNOWN then MERGEABLE merged: $out"
 assert_eq "$(cat "$STUB/unknown")" "0" "mergeable was polled again"
+
+echo "# behind + GitHub lags on headRefOid after the push: polled until the new sha, then merges"
+pr_branch 10 feat/r r.txt r
+sibling_push s.txt s
+remote_head feat/r >"$STUB/stale"
+echo 2 >"$STUB/lag"
+ORCH_MERGE_REBASE_POLL=0.1 run_merge 10
+assert_eq "$rc" "0" "lagging headRefOid merged: $out"
+assert_eq "$(cat "$STUB/lag")" "0" "headRefOid was polled past the stale answers"
+
+echo "# behind + headRefOid never shows the rebased sha: refused after the bound, no merge"
+pr_branch 11 feat/t t.txt t
+sibling_push u.txt u
+remote_head feat/t >"$STUB/stale"
+echo 1000 >"$STUB/lag"
+ORCH_MERGE_REBASE_WAIT=1 ORCH_MERGE_REBASE_POLL=0.1 run_merge 11
+assert_eq "$rc" "1" "stale headRefOid refused"
+assert_contains "$out" "GitHub still shows head" "stale head reason"
+grep -q "pr merge" "$STUB/gh.log" && { FAILS=$((FAILS + 1)); echo "FAIL merged on a stale head" >&2; } || PASSES=$((PASSES + 1))
+assert_no_temp_worktree "stale head"
+echo 0 >"$STUB/lag"
 
 echo "# behind + head moved during verify: leased update refused, no merge"
 pr_branch 8 feat/m m.txt m

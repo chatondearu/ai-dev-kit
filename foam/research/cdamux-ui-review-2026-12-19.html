@@ -26,8 +26,8 @@ kbd{border:1px solid var(--line);padding:0 4px;border-radius:2px;color:var(--war
 #graph{padding:8px}
 svg text{font:12px ui-monospace,Menlo,monospace;fill:var(--text)}
 .node{cursor:pointer}.node rect{fill:var(--panel);stroke-width:1.2}
-.node.dim{opacity:.35}.node.sel rect{stroke-width:2.5}
-.edge{fill:none;stroke:#4a5163;stroke-width:1.2}.edge.hot{stroke:var(--accent);stroke-width:2}
+.node.dim{opacity:.28}.edge.dim{opacity:.18}.node.sel rect{stroke-width:2.5}
+.edge{fill:none;stroke:#5a6278;stroke-width:1.3}.edge.hot{stroke:var(--accent);stroke-width:2}
 .edge.agg{stroke-dasharray:none;stroke-width:3}.edge.step{stroke-dasharray:2 4}
 .lane{fill:none;stroke:var(--line);stroke-dasharray:3 5}.lanelbl{fill:var(--proj)!important;font-weight:700}
 pre.pane{margin:0;padding:8px 12px;white-space:pre-wrap}
@@ -103,7 +103,9 @@ const FLEET=[
  {k:'sess',id:'fluff-open',label:'  ● open-cmd',badge:'#88 ✗',cls:'bad'},
 ];
 // ---------- state ----------
-const S={sel:2,tab:'graph',mode:'focus',pin:null,filter:'all',zoom:3,app:'fluffmind',custom:'code {dir}',gsel:null};
+const S={sel:2,tab:'graph',mode:'focus',pin:null,filter:'all',zoom:3,fit:null,app:'fluffmind',custom:'code {dir}',gsel:null};
+// optional deep link for screenshots: #global&sel=3&zoom=2&fit=1
+new URLSearchParams(location.hash.slice(1)).forEach((v,k)=>{if(k==='global')S.mode='global';else if(k==='sel')S.sel=+v;else if(k==='zoom')S.zoom=+v;else if(k==='fit')S.fit=v==='1'});
 const $=s=>document.querySelector(s);
 const isAttn=t=>t.ask||t.stuck||t.st==='blocked'||t.st==='failed'||t.prs==='bad';
 const money=n=>'$'+n.toFixed(2);
@@ -143,39 +145,70 @@ function levels(){
 function visible(t,L){if(!(t.id in L))return false;
   if(S.filter==='active')return t.st==='running'||t.st==='review'||isAttn(t);
   if(S.filter==='attention')return isAttn(t);return true}
-const W=[0,0,0,0];
-function drawGraph(){
-  const L=levels(),roots=S.mode==='focus'?focusRoots():[];
-  const nodes=T.filter(t=>visible(t,L)||(S.mode==='focus'&&roots.includes(t.id)));
-  const NW=S.zoom===3?210:S.zoom===2?170:90,NH=S.zoom===3?50:S.zoom===2?24:22,GX=NW+44,GY=NH+14;
-  const lane=t=>S.mode==='global'?['kit','neo','fluff'].indexOf(t.p):0;
+const LANES=['kit','neo','fluff'];
+const esc=x=>String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+// Session-centred sets: roots = tasks of the focused row, near = their direct neighbours.
+function focusSets(){const f=curSess();
+  if(S.mode==='focus')return{roots:new Set(focusRoots()),near:new Set()};
+  if(!S.pin&&f.k==='orch')return{roots:new Set(),near:new Set()};
+  const roots=new Set(focusRoots()),near=new Set();
+  E.forEach(e=>{if(roots.has(e.f)&&!roots.has(e.t))near.add(e.t);if(roots.has(e.t)&&!roots.has(e.f))near.add(e.f)});
+  return{roots,near}}
+function drawGraph(keep){
+  const body=$('#body'),sx=body.scrollLeft,sy=body.scrollTop;
+  const L=levels(),{roots,near}=focusSets(),glob=S.mode==='global',dimOn=glob&&roots.size>0;
+  const nodes=T.filter(t=>visible(t,L)||roots.has(t.id));
+  const NW=S.zoom===3?210:S.zoom===2?170:120,NH=S.zoom===3?50:S.zoom===2?24:22,GX=NW+56,GY=NH+(S.zoom===3?16:10);
+  const lane=t=>glob?LANES.indexOf(t.p):0;
   const minL=Math.min(0,...nodes.map(t=>L[t.id]));
-  const slot={},laneMax={};
-  nodes.sort((a,b)=>a.id.localeCompare(b.id)).forEach(t=>{const k=lane(t)+':'+L[t.id];slot[t.id]=slot[k]=(slot[k]||0);slot[k]++;laneMax[lane(t)]=Math.max(laneMax[lane(t)]||0,slot[k])});
-  const top={};let y=30;Object.keys(laneMax).sort().forEach(l=>{top[l]=y;y+=laneMax[l]*GY+24});
+  // order each (lane,column) group by the mean row of its already-placed dependencies
+  const slot={},cnt={},cols=[...new Set(nodes.map(t=>L[t.id]))].sort((a,b)=>a-b);
+  cols.forEach(c=>{const grp={};nodes.filter(t=>L[t.id]===c).forEach(t=>(grp[lane(t)]=grp[lane(t)]||[]).push(t));
+    Object.keys(grp).forEach(l=>{
+      const bar=t=>{const ds=E.filter(e=>e.t===t.id&&e.f in slot&&lane(byId[e.f])===+l).map(e=>slot[e.f]);return ds.length?ds.reduce((a,b)=>a+b)/ds.length:1e9};
+      grp[l].sort((a,b)=>bar(a)-bar(b)||a.id.localeCompare(b.id)).forEach(t=>{cnt[l]=cnt[l]||{};
+        slot[t.id]=cnt[l][c]=(cnt[l][c]||0);cnt[l][c]++})})});
+  const laneRows={};nodes.forEach(t=>laneRows[lane(t)]=Math.max(laneRows[lane(t)]||0,slot[t.id]+1));
+  const top={};let y=glob?34:12;Object.keys(laneRows).sort().forEach(l=>{top[l]=y;y+=laneRows[l]*GY+(glob?34:0)});
   const pos={};nodes.forEach(t=>pos[t.id]={x:20+(L[t.id]-minL)*GX,y:top[lane(t)]+slot[t.id]*GY});
-  const maxX=Math.max(...nodes.map(t=>pos[t.id].x))+NW+30;
-  const hotIds=new Set(roots);
-  let svg=`<svg width="${maxX}" height="${y+10}" role="img" aria-label="orchestration graph">`;
-  if(S.mode==='global')Object.keys(laneMax).forEach(l=>{const n=['kit','neo','fluff'][l];
-    svg+=`<rect class="lane" x="6" y="${top[l]-18}" width="${maxX-12}" height="${laneMax[l]*GY+22}"/><text class="lanelbl" x="14" y="${top[l]-6}">${PN[n]}</text>`});
+  const W=Math.max(...nodes.map(t=>pos[t.id].x))+NW+24,H=y+8;
+  const avail=Math.max(300,body.clientWidth-16),fit=S.fit===null?W*0.6<=avail:S.fit;
+  const k=fit?Math.min(1,avail/W):1;
+  let svg=`<svg width="${W*k}" height="${H*k}" viewBox="0 0 ${W} ${H}" role="img" aria-label="orchestration graph"><defs>`
+   +`<marker id="ar" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8z" fill="#7b8294"/></marker>`
+   +`<marker id="arh" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8z" fill="#7aa2f7"/></marker></defs>`;
+  if(glob)Object.keys(laneRows).forEach(l=>{
+    svg+=`<rect class="lane" x="6" y="${top[l]-20}" width="${W-12}" height="${laneRows[l]*GY+26}" rx="4"/><text class="lanelbl" x="14" y="${top[l]-6}">${PN[LANES[l]]}</text>`});
+  // edges first, under the nodes; curves leave/enter horizontally so they never run along a node row
+  const cold=[],hot=[];
   E.forEach(e=>{const a=pos[e.f],b=pos[e.t];if(!a||!b)return;
-    const x1=a.x+NW,y1=a.y+NH/2,x2=b.x,y2=b.y+NH/2,xm=(x1+x2)/2;
-    const hot=hotIds.has(e.f)||hotIds.has(e.t)||(S.gsel&&(S.gsel===e.f||S.gsel===e.t));
-    svg+=`<path class="edge ${e.k==='aggregates'?'agg':''} ${hot?'hot':''}" d="M${x1} ${y1}H${xm}V${y2}H${x2-6}" marker-end="url(#ar)"/>`});
+    const x1=a.x+NW,y1=a.y+NH/2,x2=b.x-2,y2=b.y+NH/2,dx=Math.max(24,(x2-x1)/2);
+    const touch=roots.has(e.f)||roots.has(e.t)||(S.gsel&&(S.gsel===e.f||S.gsel===e.t));
+    const cls=`edge ${e.k==='aggregates'?'agg':''} ${touch?'hot':dimOn?'dim':''}`;
+    const d=`M${x1} ${y1}C${x1+dx} ${y1} ${x2-dx} ${y2} ${x2} ${y2}`;
+    (touch?hot:cold).push(`<path class="${cls}" d="${d}" marker-end="url(#${touch?'arh':'ar'})"/>`)});
+  svg+=cold.join('')+hot.join('');
+  const chars=Math.floor((NW-16)/7.3),cut=(x,n)=>x.length>n?x.slice(0,n-1)+'…':x;
   nodes.forEach(t=>{const p=pos[t.id],[ic,col]=ST[t.st];const c=`var(${col})`;
-    const attn=isAttn(t),stroke=attn?'var(--warn)':hotIds.has(t.id)?'var(--accent)':'#3a4152';
-    const dim=S.mode==='focus'&&!hotIds.has(t.id)?'':'';
+    const isRoot=roots.has(t.id),isNear=near.has(t.id),attn=isAttn(t);
+    const stroke=attn?'var(--warn)':isRoot?'var(--accent)':isNear?'#5b7bc4':'#3a4152';
+    const dim=dimOn&&!isRoot&&!isNear;
     const prc=t.prs==='ok'?'✓':t.prs==='bad'?'✗':'…';
     const l2=[ic+' '+t.ag,t.pr?t.pr+prc:'',t.cost?money(t.cost):'',t.ask?'◆ask '+t.ask:'',t.stuck?'⚠'+t.stuck:'',t.age!=='-'?t.age:''].filter(Boolean).join(' ');
-    svg+=`<g class="node ${S.gsel===t.id?'sel':''} ${dim}" data-id="${t.id}" transform="translate(${p.x},${p.y})"><title>${t.n} · ${t.card}</title>
+    svg+=`<g class="node ${S.gsel===t.id?'sel':''} ${dim?'dim':''}" data-id="${t.id}" transform="translate(${p.x},${p.y})"><title>${esc(t.n+' · '+t.card)}</title>
      <rect width="${NW}" height="${NH}" rx="3" stroke="${stroke}"/>
-     <text x="8" y="16" style="fill:${c}">${ic} <tspan style="fill:var(--text)">${t.id} ${t.n.slice(0,S.zoom===1?9:24)}</tspan></text>
-     ${S.zoom===3?`<text x="8" y="36" style="fill:var(--muted)">${l2.slice(0,32)}</text>`:''}</g>`});
-  svg+=`<defs><marker id="ar" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0L8 4L0 8z" fill="#7b8294"/></marker></defs></svg>`;
-  $('#body').querySelector('#graph')||$('#body').insertAdjacentHTML('afterbegin','<div id="graph"></div>');
+     <text x="8" y="${S.zoom===3?18:NH/2+4}" style="fill:${c}">${ic} <tspan style="fill:var(--text)">${esc(cut(t.id+' '+t.n,chars-2))}</tspan></text>
+     ${S.zoom===3?`<text x="8" y="38" style="fill:var(--muted)">${cut(l2,chars)}</text>`:''}</g>`});
+  svg+='</svg>';
+  body.querySelector('#graph')||body.insertAdjacentHTML('afterbegin','<div id="graph"></div>');
   $('#graph').innerHTML=svg;
-  $('#graph').querySelectorAll('.node').forEach(n=>{n.onclick=()=>{S.gsel=n.dataset.id;drawGraph();info()};n.ondblclick=()=>toast('Enter → tmux switch-client to session of '+n.dataset.id)});
+  $('#graph').querySelectorAll('.node').forEach(n=>{n.onclick=()=>{S.gsel=n.dataset.id;drawGraph(true);info()};n.ondblclick=()=>toast('Enter → tmux switch-client to session of '+n.dataset.id)});
+  if(keep){body.scrollLeft=sx;body.scrollTop=sy}
+  else if(roots.size){ // centre the viewport on the focused session's nodes
+    const rs=[...roots].map(id=>pos[id]).filter(Boolean);
+    if(rs.length){const x0=Math.min(...rs.map(r=>r.x)),x1=Math.max(...rs.map(r=>r.x+NW)),y0=Math.min(...rs.map(r=>r.y)),y1=Math.max(...rs.map(r=>r.y+NH));
+      body.scrollLeft=((x0+x1)/2)*k+8-body.clientWidth/2;body.scrollTop=((y0+y1)/2)*k+8-body.clientHeight/2}}
+  else{body.scrollLeft=0;body.scrollTop=0}
   info();
 }
 function info(){const t=byId[S.gsel];$('#composer').innerHTML=t?`${t.id} ${t.n} · ${t.st} · <a class="lnk" id="ocard">e open card</a> · ${t.pr?`<a class="lnk" onclick="toast('gh pr view ${t.pr} --web')">o PR ${t.pr}</a> · `:''}${t.ask?'<a class="lnk" onclick="toast(\'composer ← ask of '+t.id+'\')">a answer</a> · ':''}<span class="muted">r events</span>`:'<span class="muted">click a node · Enter jump to session · e open card in '+S.app+'</span>';
@@ -186,9 +219,10 @@ function gtools(){
    <span class="muted">${S.mode==='focus'?'root: '+(S.pin?'📌 pinned':f.label.trim()):'all projects'}</span>
    <button id="pin" class="${S.pin?'on':''}">p pin</button>
    <span class="muted">filter</span>${['all','active','attention'].map(x=>`<button data-f="${x}" class="${S.filter===x?'on':''}">${x}</button>`).join('')}
-   <span class="muted">zoom</span>${[1,2,3].map(z=>`<button data-z="${z}" class="${S.zoom===z?'on':''}">${z}</button>`).join('')}`;
+   <button data-fit class="${S.fit?'on':''}" title="auto / fit to pane / natural size">fit ${S.fit===null?'auto':S.fit?'on':'off'}</button><span class="muted">zoom</span>${[1,2,3].map(z=>`<button data-z="${z}" class="${S.zoom===z?'on':''}">${z}</button>`).join('')}`;
   document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{S.mode=b.dataset.m;render()});
   document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{S.filter=b.dataset.f;render()});
+  $('[data-fit]').onclick=()=>{S.fit=S.fit===null?true:S.fit?false:null;render()};
   document.querySelectorAll('[data-z]').forEach(b=>b.onclick=()=>{S.zoom=+b.dataset.z;render()});
   $('#pin').onclick=togglePin}
 function togglePin(){S.pin=S.pin?null:focusRoots();render()}

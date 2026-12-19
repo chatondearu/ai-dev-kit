@@ -104,7 +104,7 @@ fn orchestrator_loop_spawn_ask_answer_done() {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
-    tmux_lab::hermetic(tmp.path());
+    let _env = tmux_lab::hermetic(tmp.path());
     std::env::set_var("CDAMUX_HOME", tmp.path().join("cdamux"));
     std::env::set_var("CLAUDE_CONFIG_DIR", tmp.path().join("claude"));
     common::trust_claude(&tmp.path().join("claude"), &repo);

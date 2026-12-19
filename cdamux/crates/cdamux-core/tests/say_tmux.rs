@@ -60,7 +60,7 @@ fn say_pastes_when_idle_queues_when_busy_and_drains_in_order() {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
-    tmux_lab::hermetic(tmp.path());
+    let _env = tmux_lab::hermetic(tmp.path());
     std::env::set_var("CDAMUX_HOME", tmp.path().join("cdamux"));
     std::env::remove_var("TMUX");
     std::env::set_var("CDAMUX_WAKE_PRESENCE_SECS", PRESENCE.to_string());

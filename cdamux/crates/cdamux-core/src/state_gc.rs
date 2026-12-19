@@ -324,6 +324,25 @@ pub struct FixturePurgePlan {
     pub runs: Vec<String>,
 }
 
+impl FixturePurgePlan {
+    /// Stable id of the listed set (FNV-1a over the sorted ids), so `--yes` can refuse a
+    /// plan that changed since the owner read it.
+    pub fn fingerprint(&self) -> String {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        let tagged = self
+            .agents
+            .iter()
+            .map(|id| ("a", id))
+            .chain(self.runs.iter().map(|id| ("r", id)));
+        for (tag, id) in tagged {
+            for b in tag.bytes().chain(id.bytes()).chain([0]) {
+                h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        format!("{h:016x}")
+    }
+}
+
 /// Whether `path` points into a temp or fixture directory: `/tmp`, `/private/var/folders`,
 /// `$TMPDIR`, `*/fixtures/*` or `*/target/*`.
 pub fn is_fixture_path(path: &str) -> bool {
@@ -354,12 +373,20 @@ fn record_is_fixture(value: &Value) -> bool {
 /// is one of those runs. Read-only: print this and wait for the owner's OK before
 /// [`apply_fixture_purge`].
 ///
+/// A record whose host (agent) or session (run) is live is never listed: a real session
+/// can run from a `/tmp` or `target/` path.
+///
 /// Shortcut: the owner's "id appears in no real run" marker is not applied, because
 /// retention GC archives real runs, so a missing run does not prove a fixture.
-pub fn plan_fixture_purge() -> FixturePurgePlan {
+pub fn plan_fixture_purge(host_alive: &dyn Fn(&str) -> bool) -> FixturePurgePlan {
     let mut plan = FixturePurgePlan::default();
     for (id, _, value) in state_list(StateKind::Runs) {
-        if record_is_fixture(&value) {
+        let live = value
+            .get("session")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .is_some_and(|s| !s.is_empty() && host_alive(s));
+        if record_is_fixture(&value) && !live {
             plan.runs.push(id);
         }
     }
@@ -368,6 +395,9 @@ pub fn plan_fixture_purge() -> FixturePurgePlan {
             .get("run")
             .and_then(|v| v.as_str())
             .is_some_and(|r| plan.runs.iter().any(|x| x == r));
+        if !agent_has_no_host(&value, host_alive) {
+            continue;
+        }
         if record_is_fixture(&value) || in_fixture_run {
             plan.agents.push(id);
         }
@@ -427,9 +457,17 @@ mod tests {
             run("r-fix", "/tmp/x");
             run("r-real", "/cda/dev/real");
 
-            let plan = plan_fixture_purge();
+            agent("a-fixlive", serde_json::json!({"repo": "/tmp/live", "host": "live-sess"}));
+            let alive = |h: &str| h == "live-sess";
+            let plan = plan_fixture_purge(&alive);
+            // The live-host agent in a /tmp repo is not listed.
             assert_eq!(plan.agents, ["a-fix01", "a-fix02", "a-fix03"]);
             assert_eq!(plan.runs, ["r-fix"]);
+            let before = plan.fingerprint();
+            agent("a-fix04", serde_json::json!({"repo": "/tmp/new"}));
+            assert_ne!(plan_fixture_purge(&alive).fingerprint(), before);
+            std::fs::remove_file(home.join("agents/a-fix04.json")).unwrap();
+            assert_eq!(plan_fixture_purge(&alive).fingerprint(), before);
             // Listing changes nothing.
             assert!(home.join("agents/a-fix01.json").is_file());
 

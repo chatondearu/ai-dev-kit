@@ -73,7 +73,7 @@ fn sidebar_follows_one_client_and_leaves_the_other() {
     let _env = env_lock();
     std::env::set_var("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
     std::env::set_var("TMUX_TMPDIR", tmp.path());
-    tmux_lab::hermetic(tmp.path());
+    let _env = tmux_lab::hermetic(tmp.path());
     std::env::remove_var("TMUX");
     std::env::remove_var("TMUX_PANE");
 

@@ -76,7 +76,7 @@ fn orch_new_sets_role_run_and_boot_prompt() {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
-    tmux_lab::hermetic(tmp.path());
+    let _env = tmux_lab::hermetic(tmp.path());
     let home = tmp.path().join("cdamux");
     std::env::set_var("CDAMUX_HOME", &home);
     std::env::remove_var("TMUX");
@@ -173,7 +173,7 @@ fn orch_new_global_sets_scope_and_reuses_live() {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
-    tmux_lab::hermetic(tmp.path());
+    let _env = tmux_lab::hermetic(tmp.path());
     let home = tmp.path().join("cdamux");
     std::env::set_var("CDAMUX_HOME", &home);
     std::env::remove_var("TMUX");
@@ -282,7 +282,7 @@ fn orch_new_child_under_global_then_worker_msg() {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
-    tmux_lab::hermetic(tmp.path());
+    let _env = tmux_lab::hermetic(tmp.path());
     let home = tmp.path().join("cdamux");
     std::env::set_var("CDAMUX_HOME", &home);
     std::env::remove_var("TMUX");

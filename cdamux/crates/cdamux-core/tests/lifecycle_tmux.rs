@@ -86,7 +86,7 @@ fn spawned_session_keeps_the_ssh_agent() {
         .map(|k| (k, std::env::var_os(k)));
     std::env::set_var("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
     std::env::set_var("TMUX_TMPDIR", tmp.path());
-    tmux_lab::hermetic(tmp.path());
+    let _env = tmux_lab::hermetic(tmp.path());
     std::env::set_var("CDAMUX_HOME", tmp.path().join("state"));
     std::env::remove_var("SSH_AUTH_SOCK");
     std::env::remove_var("TMUX");
@@ -144,7 +144,7 @@ fn home_propagation_cap_and_permanent_kill() {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
-    tmux_lab::hermetic(tmp.path());
+    let _env = tmux_lab::hermetic(tmp.path());
     let home = tmp.path().join("state home");
     std::env::set_var("CDAMUX_HOME", &home);
     std::env::remove_var("TMUX");
@@ -313,7 +313,7 @@ fn orch_new_refuses_a_second_live_orchestrator_and_clears_stale_host_claims() {
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
-    tmux_lab::hermetic(tmp.path());
+    let _env = tmux_lab::hermetic(tmp.path());
     std::env::set_var("CDAMUX_HOME", tmp.path().join("cdamux"));
     std::env::remove_var("TMUX");
     // Keep a server up so has-session answers.

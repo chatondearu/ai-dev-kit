@@ -129,8 +129,10 @@ cdamux state gc --sweep-orphans            # finalize dead-host working/running,
 
 Test leftovers (#675): `cdamux state purge-fixtures` lists agents and runs whose `cwd` /
 `repo` is under `/tmp`, `/private/var/folders`, `$TMPDIR`, `*/fixtures/*` or `*/target/*`
-(and agents of such a run), and changes nothing. After the owner reads the list,
-`cdamux state purge-fixtures --yes` archives them under `$CDAMUX_HOME/archive/`.
+(and agents of such a run), and changes nothing. Records with a live tmux host or session
+are never listed. The list ends with a plan id; after the owner reads it,
+`cdamux state purge-fixtures --yes --plan <id>` archives them under `$CDAMUX_HOME/archive/`,
+and refuses when the set changed since the listing.
 State files are written tmp + rename (`<file>.tmp.<pid>.<n>`). New agent ids skip any
 id that already has `agents/<id>.json` or `inbox/<id>.jsonl`.
 `orch.sh` / `graph-node.sh` publish run + nodes and one Agent per worker through

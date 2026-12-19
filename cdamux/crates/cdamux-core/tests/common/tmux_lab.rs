@@ -90,8 +90,17 @@ impl Drop for TmuxLab {
 /// otherwise resolves the real `claude`). The same file unsets `PROMPT_COMMAND`:
 /// NixOS `/etc/bashrc` (sourced from `/etc/profile`) installs a direnv hook that
 /// loads the repo `.envrc` and blocks the pane on `mise trust` before any prompt.
+///
+/// Bind the result (`let _env = hermetic(..)`): dropping it restores the previous values.
 #[allow(dead_code)]
-pub fn hermetic(home: &Path) {
+#[must_use]
+pub fn hermetic(home: &Path) -> EnvRestore {
+    let restore = EnvRestore(
+        ["SHELL", "HOME", "XDG_CONFIG_HOME", "CDAMUX_HOME"]
+            .into_iter()
+            .map(|k| (k, std::env::var_os(k)))
+            .collect(),
+    );
     std::env::set_var("SHELL", "/bin/sh");
     std::env::set_var("HOME", home);
     let xdg = home.join("config");
@@ -104,6 +113,21 @@ pub fn hermetic(home: &Path) {
         profile.push_str(&format!("export PATH={}\n", sh_quote(&path)));
     }
     std::fs::write(home.join(".profile"), profile).unwrap();
+    restore
+}
+
+/// Puts the environment variables changed by [`hermetic`] back on drop.
+pub struct EnvRestore(Vec<(&'static str, Option<std::ffi::OsString>)>);
+
+impl Drop for EnvRestore {
+    fn drop(&mut self) {
+        for (k, v) in self.0.drain(..) {
+            match v {
+                Some(v) => std::env::set_var(k, v),
+                None => std::env::remove_var(k),
+            }
+        }
+    }
 }
 
 fn find_socket(tmpdir: &Path, name: &str) -> Option<PathBuf> {

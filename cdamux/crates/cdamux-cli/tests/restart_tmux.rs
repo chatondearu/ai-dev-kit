@@ -55,7 +55,7 @@ fn restart_all_skips_busy_and_restarts_current_session_last() {
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::env::set_var("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
     std::env::set_var("TMUX_TMPDIR", tmp.path());
-    tmux_lab::hermetic(tmp.path());
+    let _env = tmux_lab::hermetic(tmp.path());
     std::env::set_var("HOME", tmp.path());
     // No claude transcripts to read: restore cannot tell a never-started id, so it resumes.
     std::env::remove_var("CLAUDE_CONFIG_DIR");

@@ -260,7 +260,7 @@ fn ends_without_newline(path: &Path) -> io::Result<bool> {
 }
 
 /// Highest `seq` written so far: the live tail, else the newest sealed segment.
-fn last_seq(dir: &Path) -> u64 {
+pub(crate) fn last_seq(dir: &Path) -> u64 {
     last_seq_of(&live_path(dir))
         .or_else(|| sealed_segments(dir).iter().rev().find_map(|p| last_seq_of(p)))
         .unwrap_or(0)
@@ -390,7 +390,10 @@ pub fn append_guarded_at(
 }
 
 /// Append to `$CDAMUX_HOME/log`.
-pub fn append(ev: NewEvent) -> io::Result<Appended> {
+pub fn append(mut ev: NewEvent) -> io::Result<Appended> {
+    if ev.kind == "usage" {
+        crate::usage::estimate(&mut ev.data, &crate::usage::PriceTable::load());
+    }
     append_at(&log_dir()?, ev, now_ms(), SEAL_BYTES)
 }
 

@@ -22,6 +22,7 @@ mod links;
 pub mod lock;
 pub mod log;
 mod elevate;
+pub mod usage;
 mod msg;
 pub mod proj;
 pub mod task;

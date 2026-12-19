@@ -208,14 +208,6 @@ case "${ORCH_TIER_MAX:-large}" in small|medium|large|xxl) ;; *)
   exit 2 ;;
 esac
 
-# Project opt-in: AGENTS.md line `orch: allow-no-checks` (repos without Actions).
-orch_apply_agents_orch_flags() {
-  local agents="${ORCH_REPO}/AGENTS.md"
-  [ -f "$agents" ] || return 0
-  if grep -Eiq '^[[:space:]]*orch:[[:space:]]*allow-no-checks\b' "$agents"; then
-    export ORCH_ALLOW_NO_CHECKS=1
-  fi
-}
 orch_apply_agents_orch_flags
 
 # GitHub author associations allowed to write the worker contract (brief, body markers).

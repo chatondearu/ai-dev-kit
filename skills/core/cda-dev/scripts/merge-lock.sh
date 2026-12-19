@@ -6,7 +6,8 @@
 # `gh pr merge --rebase --match-head-commit <head>`. A PR head that lacks origin/<base>
 # after the fetch is rebased here (temp worktree, light verify, leased push, wait for
 # green CI and MERGEABLE on the new head); a conflict, a red verify, red/missing CI or
-# no push rights refuse. CI "none" needs ORCH_ALLOW_NO_CHECKS=1.
+# no push rights refuse. CI "none" needs ORCH_ALLOW_NO_CHECKS=1 or `orch: allow-no-checks`
+# in the repo's AGENTS.md.
 # ORCH_MERGE_REBASE_VERIFY=<cmd> overrides the light verify (none|0 = skip; default: the
 # repo's verify-slice; docs-only diffs skip it). ORCH_MERGE_REBASE_WAIT=<s> bounds the wait
 # for GitHub to see the new head (default 60).
@@ -28,7 +29,7 @@ while [ $# -gt 0 ]; do
     --repo) REPO="$2"; shift 2 ;;
     merge) MERGE_PR="${2:-}"; shift 2 || shift; break ;;
     --) shift; break ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
     *) echo "merge-lock: unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -38,6 +39,8 @@ if [ -z "$MERGE_PR" ] && [ $# -eq 0 ]; then
 fi
 ORCH_REPO="$(orch_repo_root "$REPO")"
 cd "$ORCH_REPO"
+# `orch: allow-no-checks` in the checkout's AGENTS.md, like orch.sh.
+orch_apply_agents_orch_flags
 # gh resolves the repo from DIR, never an inherited GH_REPO.
 export GH_REPO=""
 

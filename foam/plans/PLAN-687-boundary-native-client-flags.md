@@ -6,7 +6,7 @@
 - **Card**: [[../board/687-boundary-native-client-flags|687]] · **GitHub**: [#687](https://github.com/chatondearu/ai-dev-kit/issues/687)
 - **Follow-up**: [[../board/741-boundary-native-flags-live-checks|741]] · [#741](https://github.com/chatondearu/ai-dev-kit/issues/741) (live per-client checks, owner-run)
 - **Blocked by**: #685 (merged, PR #710)
-- **Merge order**: #686 first, then #687 rebases (both edit `worker.rs` and `client-parity.md`), then #741
+- **Merge order**: #686 first, then #687 rebases (both edit `worker.rs` and `client-parity.md`), #741 later, in the final QA (PLAN-674)
 - **Date**: 2026-12-19
 
 ## Summary

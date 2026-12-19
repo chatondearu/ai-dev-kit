@@ -13,7 +13,7 @@ Render the `BoundaryPlan` with bubblewrap and detect user-namespace support at s
 
 Plan: [[../plans/PLAN-686-boundary-bwrap-linux|PLAN-686]] · epic [[../plans/PLAN-674-effect-based-boundary|PLAN-674 § Slice 2]]
 
-Owner decision (2026-12-19): implement and unit-test on macOS (argv goldens, no live bwrap); the PR body ends with the one command to run on neo-nix; merge after that live check passes.
+Owner decision (2026-12-19): implement and unit-test on macOS (argv goldens, no live bwrap); the PR body ends with the one command to run on neo-nix; the live check moved to the final QA at plan end (owner decision 2026-12-19, PLAN-674) and no longer gates the merge.
 
 ## Acceptance
 

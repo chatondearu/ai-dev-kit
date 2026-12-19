@@ -35,7 +35,7 @@ Status values: `proposed` | `accepted` | `deprecated` | `superseded`.
 | [[ADR-027-event-log-source-of-truth|ADR-027]] | The event log is the source of truth (supersedes ADR-011 §2, §4) | proposed | #architecture #cdamux #resilience |
 | [[ADR-028-effect-based-worker-boundary|ADR-028]] | Effect-based, client-agnostic worker boundary (supersedes ADR-019) | proposed | #security #cdamux #autonomy |
 | [[ADR-029-task-graph|ADR-029]] | The task graph lives in the event log (supersedes ADR-005 §2, §4) | proposed | #architecture #cdamux #autonomy |
-| [[ADR-030-agent-adapters|ADR-030]] | Agent adapters: one trait per client, ACP first (amends ADR-010 §1, ADR-011 §1, ADR-024 §3) | proposed | #architecture #cdamux #autonomy #cost |
+| [[ADR-030-agent-adapters|ADR-030]] | Agent adapters: one trait per client, ACP first (amends ADR-010 §2.4 and §7, ADR-011 §1, ADR-024 §3) | proposed | #architecture #cdamux #autonomy #cost |
 
 ## Template
 

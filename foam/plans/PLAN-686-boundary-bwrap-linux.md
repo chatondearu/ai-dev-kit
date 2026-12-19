@@ -19,7 +19,7 @@
 | [[../decisions/ADR-019-worker-permission-boundary\|ADR-019]] | "No relay, tailnet token" rules stay true; text guard stays the default until #688 |
 | [[../decisions/ADR-017-worktree-build-cache-cleanup\|ADR-017]] | Build caches stay in the write set |
 
-Owner decision (comment on #686, 2026-12-19): implement and unit-test on macOS, asserting the rendered bwrap argv; no live bwrap in tests. The PR body ends with the single command the owner runs on a Linux host (neo-nix) for the live check (about 5 min). Merge only after that check passes.
+Owner decision (comment on #686, 2026-12-19): implement and unit-test on macOS, asserting the rendered bwrap argv; no live bwrap in tests. The PR body ends with the single command the owner runs on a Linux host (neo-nix) for the live check (about 5 min). Owner decision 2026-12-19 (later): that live check (#746 § Owner command checks) moves to the final QA at plan end ([[PLAN-674-effect-based-boundary|PLAN-674 § Final QA at plan end]]); it no longer gates the merge.
 
 ## Scope
 
@@ -73,7 +73,7 @@ If the forwarder cannot start, `sandbox-run` fails closed (no worker), never fal
 ## Test plan
 
 - [ ] `cargo test -p cdamux-core --lib boundary` green on macOS (argv goldens, detection parser).
-- [ ] Linux live check by the owner (not run by the worker): one command in the PR body.
+- [ ] Linux live check by the owner (not run by the worker): one command in the PR body; run in the final QA (PLAN-674).
 
 ## Verification
 

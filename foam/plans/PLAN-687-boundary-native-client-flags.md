@@ -52,7 +52,7 @@ Live checks with real client binaries and logins (#741); default flip and guard 
 
 | Risk | Mitigation |
 | ---- | ---------- |
-| A rendered flag fails nested | Behind `--guard=sandbox` (not default); #741 verifies live and unwires failures before #688 flips the default |
+| A rendered flag fails nested | Behind `--guard=sandbox` (not default); #741 verifies live in the final QA (PLAN-674) and unwires failures; #688 does not wait for it |
 | Deny patterns reintroduce text-guard false positives | Patterns match effects (destructive git, secret paths), not command spelling; kept to about 15 |
 | Conflicts with #686 | #686 merges first; this PR rebases |
 

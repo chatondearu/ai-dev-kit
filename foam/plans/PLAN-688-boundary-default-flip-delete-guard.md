@@ -4,7 +4,7 @@
 - **PRD**: [[../prd/PRD-cdamux-single-source-of-truth|PRD]]
 - **Epic plan**: [[PLAN-674-effect-based-boundary|PLAN-674 § Slice 4]]
 - **Card**: [[../board/688-boundary-default-flip-delete-guard|688]] · **GitHub**: [#688](https://github.com/chatondearu/ai-dev-kit/issues/688)
-- **Blocked by**: #685 (merged), #686, #687, #741 (live checks of the native flags)
+- **Blocked by**: #685 (merged), #686, #687. Not gated on #741: live checks run in the final QA ([[PLAN-674-effect-based-boundary|PLAN-674 § Final QA at plan end]], owner decision 2026-12-19)
 - **Date**: 2026-12-19
 
 ## Summary
@@ -58,7 +58,7 @@ Scope of `--guard=text` once the `push_guard.rs` grammar is deleted. Recommended
 
 | Risk | Mitigation |
 | ---- | ---------- |
-| A sandbox misconfiguration blocks all clients at once | Flip only after #686 and #687 are live-checked; `--guard=text` as escape for one release |
+| A sandbox misconfiguration blocks all clients at once | Flip after #686 and #687 merge (live checks wait for the final QA, PLAN-674); `--guard=text` as escape for one release |
 | Linux host without user namespaces cannot run any worker | #686 detection gives an actionable `ask`; `--guard=text` remains |
 | Old agent docs carry `unguarded: true` | Field ignored on read; test restores one |
 

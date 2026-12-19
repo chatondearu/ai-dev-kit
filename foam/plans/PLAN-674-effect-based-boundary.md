@@ -59,6 +59,15 @@ Slice 4 open point: scope of the one-release `--guard=text` once the `push_guard
 - [ ] Slice 4 (#688)
 - [ ] Slice 5 (#689)
 
+## Final QA at plan end
+
+Owner decision 2026-12-19: the neo-nix live checks no longer gate any slice. They run once, owner-run on neo-nix, after the last slice of the improvement plan merges. #688 is not blocked by #741.
+
+- [ ] #746 § Owner command checks (Linux bwrap live check, #686).
+- [ ] #741 live per-client checks of the native flags (fill `client-parity.md`, unwire failures).
+
+A failed check reopens its slice; `--guard=text` stays the escape for one release (ADR-028).
+
 ## Risks & mitigations
 
 | Risk | Mitigation |

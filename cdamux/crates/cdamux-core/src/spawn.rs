@@ -125,6 +125,9 @@ pub struct SpawnExtra<'a> {
     /// Worker spawned with `--planner` (may run `gh issue create`): stored as
     /// `planner: true` so restore keeps it (ADR-019 amendment 2026-12-11).
     pub planner: bool,
+    /// Worker spawned with `--guard=sandbox`: stored as `sandbox: true` so restore keeps the
+    /// OS sandbox around the client (ADR-028).
+    pub sandbox: bool,
     /// Claude account label (PRD-513): stored as `account` so restore and the child
     /// workers of this agent keep it.
     pub account: Option<&'a str>,
@@ -413,7 +416,7 @@ fn write_agent_state(
     if let Some(b) = extra.branch {
         value.as_object_mut().map(|m| m.insert("branch".into(), serde_json::Value::String(b.into())));
     }
-    for (key, on) in [("web", extra.web), ("unguarded", extra.unguarded), ("planner", extra.planner)] {
+    for (key, on) in [("web", extra.web), ("unguarded", extra.unguarded), ("planner", extra.planner), ("sandbox", extra.sandbox)] {
         if on {
             value.as_object_mut().map(|m| m.insert(key.into(), serde_json::Value::Bool(true)));
         }

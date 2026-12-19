@@ -51,6 +51,7 @@ pub mod sandbox_proxy;
 pub mod sandbox_profile;
 pub mod sandbox_broker;
 pub mod worker_sandbox;
+pub mod boundary;
 mod tiers;
 mod tailnet_api;
 mod tmux;

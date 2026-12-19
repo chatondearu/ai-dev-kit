@@ -306,6 +306,18 @@ command prompts in the pane. "Yes, don't ask again" there writes a settings file
 repo's other workers read too. Only the per-spawn flag does this; `[agents.claude]
 unguarded = true` is ignored, and `cdamux restore` keeps the flag.
 
+`cdamux worker spawn --guard=sandbox` (ADR-028, macOS only for now) runs any of claude,
+codex, cursor, grok, opencode and antigravity inside that same OS sandbox, whatever its own
+guard: one `BoundaryPlan` (read set, write set, network allowlist, broker socket) rendered
+to a Seatbelt profile. Writes stay in the worktree, its git dirs, the worker's sandbox dir
+and the build temp dirs; the network is the CONNECT proxy (the client's own domains, or any
+host with `--web`) and the broker, so git over the network stays behind `cdamux worker
+push|fetch|pr-create`. The client's dedicated key is read from `$CDAMUX_HOME/keys/<client>`
+when present. `--guard=text` is the default and changes nothing; the flag is recorded on the
+agent, so `cdamux restore` keeps the sandbox. Not combinable with `--unguarded` or
+`--account` yet; Claude, Codex and Cursor keep their text guard inside as a second layer
+(Codex runs with `--sandbox danger-full-access`: its own Seatbelt cannot nest).
+
 The spawn branch of a `cdamux worker spawn` worker (Claude, Codex, Grok, Cursor) is pinned
 on its agent doc. `cdamux restore` and `restart` refuse the worker when the record has no
 branch, which includes every worker spawned before the pin (spawn a new one), or when

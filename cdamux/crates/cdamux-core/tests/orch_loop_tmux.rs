@@ -160,6 +160,7 @@ fn orchestrator_loop_spawn_ask_answer_done() {
         launch: None,
         web: false,
         unguarded: false,
+        guard: Default::default(),
         planner: false,
         account: None,
         from_wip: false,

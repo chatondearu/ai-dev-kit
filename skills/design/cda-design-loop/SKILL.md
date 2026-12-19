@@ -68,3 +68,4 @@ Full Must / Should / Anti-slop checklist and severity rules: [reference.md](refe
 | `cda-design` (bold mode) | Creative build without brand; loop still needs a short brief |
 | `cda-design` (audit mode) | Checklist pass inside or after loop (Vercel Web Interface Guidelines) |
 | `cda-prototype` | **Before** commit-to-one-design; not inside the loop |
+| `cda-design-principles` | Book-grounded principle, severity and findings template for each critique finding |

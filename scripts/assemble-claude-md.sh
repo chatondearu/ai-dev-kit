@@ -56,7 +56,10 @@ main() {
   assemble > "$OUTPUT"
   log "wrote $OUTPUT"
   # Always-injected budget (#676): every session pays these bytes before the first prompt.
-  size="$(wc -c < "$OUTPUT" | tr -d ' ')"
+  # Bash builtins only: the install test runs with a restricted PATH (no wc/tr).
+  local LC_ALL=C text
+  text="$(<"$OUTPUT")"
+  size="${#text}" # bytes under LC_ALL=C; trailing newlines stripped, negligible
   if [ "$size" -gt "$MAX_BYTES" ]; then
     log "assemble-claude-md: $OUTPUT is $size bytes, over the $MAX_BYTES budget"
     exit 1

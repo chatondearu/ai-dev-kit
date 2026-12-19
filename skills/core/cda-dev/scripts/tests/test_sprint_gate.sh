@@ -80,7 +80,7 @@ run_gate() {
 # Fail when a recorded verify-gate toplevel is outside $1/.orch/worktrees/.
 assert_wt_inside() {
   local repo="$1" file="$2" line root
-  root="$(cd "$repo" && pwd -P)"
+  root="$(cd "$repo" && pwd)"
   if [ ! -s "$file" ]; then
     FAILS=$((FAILS + 1))
     printf 'FAIL worktree path was not recorded (%s)\n' "$file" >&2
@@ -180,7 +180,7 @@ EOF
 chmod +x "$DBIN/df"
 set +e
 env -u ORCH_MIN_FREE_GIB \
-  PATH="$DBIN:$_ORIG_PATH" GATE_LOG="$DGATE" GATE_REPO="$(cd "$D" && pwd -P)" \
+  PATH="$DBIN:$_ORIG_PATH" GATE_LOG="$DGATE" GATE_REPO="$(cd "$D" && pwd)" \
   ORCH_RUN_ID=inside1 ORCH_TMUX=0 ORCH_PROGRESS=0 ORCH_GRAPH=0 \
   bash "$SCRIPTS/orch.sh" --repo "$D" --gate-batch 1 >"$TMP/out" 2>"$TMP/inside.err"
 rc_in=$?

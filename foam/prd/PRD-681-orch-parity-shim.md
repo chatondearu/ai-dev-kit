@@ -15,7 +15,7 @@ After epics #679 and #680, `cdamux run` implements, verifies and opens a PR, and
 - [ ] Frontier gating, spec resolution (`cdamux task pick`), CI watch (`cdamux pr watch`), pr-fix mode, gate-batch and `--watch` exist in Rust with the bash tests translated.
 - [ ] `cdamux run --repo R --issue N` ships a PR end to end (verifier, review, CI, meta merge) and `cdamux merge` refuses a PR without an approved verdict.
 - [ ] Board reconcile, progress and the disk guard no longer need bash; `.orch/run` keeps logs only.
-- [ ] `orch.sh`, `orch-lock-retry.sh`, `merge-lock.sh` and `orch-auto.sh` are flag-mapping shims kept for one release; skills, prompts and rules call `cdamux`.
+- [ ] `orch.sh`, `orch-lock-retry.sh`, `merge-lock.sh`, `orch-auto.sh`, `orch-cleanup.sh` and `headless.sh` are flag-mapping shims kept for one release; skills, prompts and rules call `cdamux`.
 
 ## Non-goals
 
@@ -39,7 +39,7 @@ After epics #679 and #680, `cdamux run` implements, verifies and opens a PR, and
 
 - [ ] Decisions of [[../decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] hold as written.
 - [ ] Contract kept through the shim release: `ORCH_*` env names, `.orch/run/<wid>.steer`, `.orch/merge.lock`, exit codes 0/4/5/6/7/75, `orch: allow-no-checks`, `tiers.tsv`.
-- [ ] Verdict, verifier and review failures use the failure classes of ADR-024 (`quality`, never a tier raise).
+- [ ] Verify product failures and grounding verifier failures use the class `quality` of ADR-024 (never a tier raise). A review `changes_requested` is not a class: one fix hop, then `blocked: review: changes_requested` (ADR-006). A `review.verdict` is bound to the PR head sha; a verdict for an older sha is stale.
 - [ ] A shim is fail-closed when `cdamux` is missing; it never falls back to old logic.
 
 ### Non-functional
@@ -58,12 +58,12 @@ After epics #679 and #680, `cdamux run` implements, verifies and opens a PR, and
 ## Open questions
 
 1. Whether the slice 8 pipeline PR must split the verdict check of `cdamux merge`: planned default is one PR, split above about 1 500 lines.
-2. Whether `headless.sh` needs its own shim: planned default is yes if `test_headless.sh` shows a caller; settled in slice #760.
+2. `headless.sh` and `orch-cleanup.sh` have live callers (`cda-dev/conventions.md:209-210`, `aitools/prompts/bootstrap.md:82`): each gets a shim (`cdamux run --mode headless`, `cdamux run cleanup`) in slice #760; a different replacement is settled there.
 
 ## Success metrics
 
 - The end-to-end acceptance run (slice #762) gives the same exit codes and `proj tasks` through `cdamux` and through the shims.
-- `grep` for the four script names outside the shims returns nothing in skills, prompts, rules and `cdamux/`.
+- `grep` for the six script names (the four entry scripts, `orch-cleanup.sh`, `headless.sh`) outside the shims returns nothing in skills, prompts, rules and `cdamux/`.
 
 ## Implementation pointer
 

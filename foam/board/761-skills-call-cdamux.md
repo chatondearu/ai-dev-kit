@@ -15,6 +15,6 @@ Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 12]] · brief: firs
 
 ## Acceptance
 
-- [ ] The grep for the four script names over `skills`, `cdamux/prompts`, `cdamux/crates`, `rules`, `AGENTS.md`, `claude` matches only the shims, their tests and a "kept for one release" note.
+- [ ] The grep for the six script names (`orch.sh`, `orch-lock-retry`, `merge-lock.sh`, `orch-auto`, `orch-cleanup`, `headless.sh`) over `skills`, `cdamux/prompts`, `cdamux/crates`, `rules`, `AGENTS.md`, `claude`, `aitools` matches only the shims, their tests and a "kept for one release" note; `skills/core/cda-dev/conventions.md:209-210` and `aitools/prompts/bootstrap.md:82` call `cdamux run cleanup`.
 - [ ] Every command block runs with `--dry-run` or `--help`; kiss routing tests pass; `claude/CLAUDE.md` regenerated under its cap.
 - [ ] `bash scripts/verify.sh` green.

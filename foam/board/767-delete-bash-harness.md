@@ -15,6 +15,6 @@ Plan: [[../plans/PLAN-682-orch-removal-docs-sweep|PLAN-682 § Slice 5]] · brief
 
 ## Acceptance
 
-- [ ] The listed scripts and `tests/` are gone; the grep for the four names is empty outside `doc/`, `docs/`, foam history and ADRs.
+- [ ] The listed scripts and `tests/` are gone; the grep for the six names (`orch.sh`, `orch-lock-retry`, `merge-lock.sh`, `orch-auto`, `orch-cleanup`, `headless.sh`) is empty outside `doc/`, `docs/`, foam history and ADRs.
 - [ ] `cdamux run --dry-run` and `cdamux merge` still find prompts and `tiers.tsv`.
 - [ ] `install.sh` into a temp `HOME` and `scripts/doctor.sh` pass; `bash scripts/verify.sh` green.

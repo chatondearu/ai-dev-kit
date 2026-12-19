@@ -9,12 +9,12 @@ blocked_by: [760, 761, 732, 728]
 
 ## Goal
 
-Close epic #681: one end-to-end acceptance through `cdamux` and the shims, ADR-033 accepted, ADR-006 and ADR-015 amended, ADR-002 poller superseded. Slice 13.
+Close epic #681: one end-to-end acceptance through `cdamux` and the shims, ADR-033 accepted, ADR-006 amended, ADR-002 poller superseded in part. Slice 13.
 
 Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 13]] · brief: first comment of the issue
 
 ## Acceptance
 
 - [ ] The acceptance run passes on macOS and Linux fixtures, through `cdamux` and through the shims.
-- [ ] ADR-033 `accepted`; ADR-006, ADR-015 amended; ADR-002 superseded in part; indexes updated.
+- [ ] ADR-033 `accepted`; ADR-006 amended; ADR-002 superseded in part; indexes updated.
 - [ ] The #681 card is `done`; `bash scripts/verify.sh` green.

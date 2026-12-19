@@ -171,6 +171,7 @@ are produced today.
 | ---------- | ------ |
 | `msg.rs` `append_message` (every inbox, every kind, `report` included) | `msg` (`idem: msg:<id>`), `msg.ack` on `msg read --ack` (`idem: msg.ack:<id>`) |
 | every `v: 1` feed item (`events::emit`) | `msg`; `status` → `agent.status`, or `agent.turn` when `tool_only`; `reply` → `agent.turn`; `lifecycle` → `agent.spawn`, `agent.archive`, or `agent.exit` (`kill` / `dismiss` carry `class: killed`); `human`, `delivered`, `board.card`, `board.scope` unchanged |
+| `lock.rs` `acquire_run` / `acquire_merge` (not wired to a command yet, #730) | `lock` `{name: run\|merge, action: acquire\|release\|wait\|refuse, path, holder}`; `run` = the holder's run id; `holder` = the `/proc` scan line, empty when none. Same files as `orch.sh`: `.orch/orch.lock` (+ `.run`, or `.orch/orch.lock.d/{pid,run}` without `flock(1)`), `.orch/merge.lock` |
 | `orch.sh` `lib/log.sh` | `run.start`, `run.end`, `agent.spawn` (once per agent), `agent.status` (once per phase and run) |
 
 ## Hook log (`$CDAMUX_HOME/logs/hooks.log`)

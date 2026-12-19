@@ -18,6 +18,7 @@ mod markdown;
 mod notes;
 mod issue_ref;
 mod links;
+pub mod lock;
 pub mod log;
 mod msg;
 mod orch;

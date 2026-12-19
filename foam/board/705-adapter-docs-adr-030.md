@@ -1,6 +1,6 @@
 ---
 title: "docs(cdamux): ADR-030 accepted, client-parity and events docs per adapter"
-status: ready
+status: backlog
 priority: P3
 updated: 2026-12-19
 github_issue: 705
@@ -9,7 +9,7 @@ blocked_by: [702, 703, 704]
 
 ## Goal
 
-ADR-030 accepted, ADR-010/011/024 amended, client-parity and events docs per adapter. Slice 10 of epic #678.
+ADR-030 accepted, ADR-010 (§2.4, §7), ADR-011 (§1), ADR-024 (§3) amended, client-parity and events docs per adapter. Slice 10 of epic #678.
 
 Plan: [[../plans/PLAN-678-agent-adapter-acp|PLAN-678 § Slice 10]] · fast lane brief: the issue comment
 

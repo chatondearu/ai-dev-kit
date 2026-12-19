@@ -98,7 +98,7 @@ _rebase_publish() {
 }
 
 _rebase_publish_in() {
-  local pr="$1" head="$2" base="$3" old="$4" wt="$5" cur start=$SECONDS wait="${ORCH_MERGE_REBASE_WAIT:-60}"
+  local pr="$1" head="$2" base="$3" old="$4" wt="$5" cur start wait="${ORCH_MERGE_REBASE_WAIT:-60}"
   local err="$ORCH_REPO/.orch/merge-rebase-git.err" st
   git worktree add -q --detach "$wt" "$old" 9>&- || { refuse "cannot add a worktree on $head"; return 1; }
   if ! git -C "$wt" rebase -q "origin/$base" >"$err" 2>&1 9>&-; then
@@ -121,11 +121,14 @@ _rebase_publish_in() {
   NEW_OID="$(git -C "$wt" rev-parse HEAD)" || { refuse "cannot read the rebased head"; return 1; }
   git -C "$wt" push -q --force-with-lease="refs/heads/$head:$old" origin "HEAD:refs/heads/$head" 9>&- \
     || { refuse "the leased update of $head failed (head moved, or no write access)"; return 1; }
+  # GitHub lags on headRefOid after a push: poll for the pushed sha. The clock starts
+  # here, not before the rebase + verify (a long verify would eat the whole bound).
+  start=$SECONDS
   while :; do
     cur="$(gh pr view "$pr" --json headRefOid -q .headRefOid 2>/dev/null 9>&-)" || cur=""
     [ "$cur" = "$NEW_OID" ] && break
     (( SECONDS - start < wait )) || { refuse "GitHub still shows head ${cur:-unknown}, not the rebased $NEW_OID"; return 1; }
-    sleep 2
+    sleep "${ORCH_MERGE_REBASE_POLL:-1}"
   done
   # The push re-triggers CI: merge only on green (or none with ORCH_ALLOW_NO_CHECKS=1).
   st="$(orch_pr_checks_watch "$pr" 9>&-)" \

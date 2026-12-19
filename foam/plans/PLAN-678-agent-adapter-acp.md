@@ -86,7 +86,7 @@ Order when unblocked: 1 ∥ 2, then 3 ∥ 4 ∥ 5, then 6, then 7 ∥ 8 ∥ 9, t
 | ---- | ---------- |
 | Slice 1 conflicts with #685–#688 rewriting `worker.rs` boundary code | Slice 1 touches no boundary function; slice 3 waits for #688 |
 | Slice 1 ports `spawn.rs` while #685 wires `spawn.rs` | Merge order is not fixed: the later PR rebases onto the earlier one and re-runs the golden tests |
-| #688 needs #686 (Linux host live check): slices 3 and 6–10 wait on it | Schedule #686 early; slices 1, 2, 4 and 5 do not depend on it |
+| #688 needs #686 merged (its Linux live check is in the final QA, PLAN-674): slices 3 and 6–10 wait on it | Schedule #686 early; slices 1, 2, 4 and 5 do not depend on it |
 | Vendor stream schemas drift (Grok `streaming-json` is undocumented, `claude agents --json` unstable) | Parsers ignore unknown fields; fixtures captured from the real CLI; prefer ACP where it exists |
 | ACP spec and agents move quickly | Pin the protocol version in `initialize`; the fake ACP agent is the contract test |
 | No ACP-capable CLI installed on the host | Slice 6 live check names the CLI it used; otherwise the fake agent plus a documented manual check |

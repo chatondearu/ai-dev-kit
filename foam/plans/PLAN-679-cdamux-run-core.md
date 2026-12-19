@@ -13,12 +13,12 @@
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-031-cdamux-run|ADR-031]] | Proposed with this plan; supersedes ADR-020 and ADR-024 §6, accepted in slice #728 |
+| [[../decisions/ADR-031-cdamux-run|ADR-031]] | Proposed with this plan; supersedes ADR-020 in part (decision 3, silence amendments; heartbeat ported in #724, queue to ADR-032) and the ADR-024 §6 channel; accepted in slice #728 |
 | [[../decisions/ADR-027-event-log-source-of-truth|ADR-027]] | Every fact is appended through `cdamux log append`, fail-open; needs #673 |
 | [[../decisions/ADR-029-task-graph|ADR-029]] | A run is a task (`task.create`, `task.update`, `task.steer`); needs #677 |
 | [[../decisions/ADR-028-effect-based-worker-boundary|ADR-028]] | Launch wraps the cdamux sandbox; push and PR only through the worker helpers |
 | [[../decisions/ADR-030-agent-adapters|ADR-030]] | No `match` on a client name; launch and tier flags come from the adapter |
-| [[../decisions/ADR-024-failure-class-and-tiers|ADR-024]] | §2 classes and §3 tier table kept; the loop never raises the tier; §6 steer channel superseded |
+| [[../decisions/ADR-024-failure-class-and-tiers|ADR-024]] | §2 classes and §3 tier table kept; the loop never raises the tier; §6 steer channel superseded, one-steer-then-stop limit kept. Grounding-verifier class is epic #681 |
 | [[../decisions/ADR-026-heavy-verify-lock|ADR-026]] | Kept: same slot files, events added |
 | [[../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]] | Verify fails closed when no command resolves |
 | [[../decisions/ADR-013-mise-alongside-nix-devshell|ADR-013]] | No `nix develop` wrapping in code or tests |
@@ -55,10 +55,10 @@ One PR each. Numbers are GitHub issues; "Blocked by" lists only hard dependencie
 | 2 | #721 | none | 11 | Tier resolution `--tier` > `--tier-<role>` > default; `cdamux tier resolve` |
 | 3 | #722 | #720 | 8 | Heavy slots as `lock` events, same slot files, shared with bash |
 | 4 | #723 | #721, #697 | 12 | Client per role, trust preflight, settings, tmux runner through the adapter |
-| 5 | #724 | #720, #723, #677 | 5 | `cdamux run --repo R --issue N`: loop, worktree, context, open PR, `run.*` events |
-| 6 | #725 | #724 | 7 | Failure class drives the loop; `agent.exit.class` |
-| 7 | #726 | #724 | 9 | `task.steer` consumed by the loop; `.steer` file shim |
-| 8 | #727 | #725 | 10 | One watchdog over `tool.call`, pane bytes, worktree edits |
+| 5 | #724 | #720, #723, #677 | 5 | `cdamux run --repo R --issue N`: loop, worktree, context, open PR, `run.*` events, heartbeat. Two PRs on the issue: (a) worktree + context, (b) loop + open PR |
+| 6 | #725 | #724 | 7 | Failure class drives the loop (agent `infra`/`quality`, verify `product`/`hostlab`); `agent.exit.class`. Grounding verifier excluded (epic #681) |
+| 7 | #726 | #724 | 9 | `task.steer` consumed by the loop, second steer stops rc 4; `.steer` file shim |
+| 8 | #727 | #722, #725 | 10 | One watchdog over `tool.call`, pane bytes, worktree edits; heavy wait pauses the clock (needs #722 slot events) |
 | 9 | #728 | #722, #726, #727 | — | End-to-end acceptance; ADR-031 accepted; docs |
 
 Order when unblocked: 2 ∥ 1, then 3 ∥ 4, then 5, then 6 ∥ 7, then 8, then 9. Only slice 2 (#721) can start now; slice 1 (#720) waits for #673; slice 4 (#723) waits for #697 (itself behind #688). #721 and #695 both touch `tiers.rs`: the later PR rebases onto the earlier one and re-runs the golden tests.
@@ -82,7 +82,7 @@ Order when unblocked: 2 ∥ 1, then 3 ∥ 4, then 5, then 6 ∥ 7, then 8, then 
 | The loop is the core (risk H): behaviour drifts from bash | Translate `test_loop.sh`, `test_graph.sh`, `test_agents.sh` case by case; list the cases in each PR |
 | Verify precedence must stay byte-compatible | Step-by-step precedence test; `lib/verify.sh` untouched so both can be run on one repo and compared |
 | Two engines share slot files and run state during the transition | Same file names and formats; cross-engine tests (bash holds, Rust waits, and the reverse) |
-| #723 and #724 pass 1 500 lines | Split by row (preflight/settings vs runner; loop vs worktree/context), asked to the maintainer |
+| #723 and #724 pass 1 500 lines | #724 is pre-split (worktree + context, then loop + open PR); #723 splits preflight/settings vs runner if it passes the limit, asked to the maintainer |
 | Slice 4 waits behind #697 → #688 → #686 (Linux host live check) | Slices 1–3 do not depend on it; schedule #686 early |
 | Watchdog thresholds wrong for print-mode clients (#522, #669) | Three activity signals, any counts; tests for each signal alone |
 | Steer written during verify hits a relaunch | Window rule ported from `lib/graph.sh`, tested |
@@ -99,4 +99,4 @@ Order when unblocked: 2 ∥ 1, then 3 ∥ 4, then 5, then 6 ∥ 7, then 8, then 
 ## Verification
 
 - [ ] `bash scripts/verify.sh` on every slice
-- [ ] ADR-031 accepted on slice 9; ADR-020 and ADR-024 §6 marked superseded
+- [ ] ADR-031 accepted on slice 9; ADR-020 marked superseded in part (per-decision table), ADR-024 §6 channel marked superseded

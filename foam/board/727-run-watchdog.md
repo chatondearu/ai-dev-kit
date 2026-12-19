@@ -4,7 +4,7 @@ status: backlog
 priority: P2
 updated: 2026-12-19
 github_issue: 727
-blocked_by: [725]
+blocked_by: [722, 725]
 ---
 
 ## Goal

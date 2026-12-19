@@ -15,6 +15,7 @@ Plan: [[../plans/PLAN-679-cdamux-run-core|PLAN-679 § Slice 6]] · brief: the is
 
 ## Acceptance
 
-- [ ] Table test maps (agent rc, marker, verify class, verifier verdict) to loop rc and class like bash.
-- [ ] Crashed agent: `infra`, rc 4, one attempt; red product verify: one retry then stop; host-lab: blocked, rc 5.
+- [ ] Table test maps (agent rc, marker, verify class `product|hostlab`) to loop rc and class like bash.
+- [ ] Crashed agent: `infra`, rc 4, one attempt; red product verify: one retry then stop; verify class `hostlab`: blocked, rc 5.
+- [ ] No grounding-verifier handling here: it is epic #681 (audit §7 row 14).
 - [ ] `bash scripts/verify.sh` green.

@@ -4,7 +4,7 @@ status: backlog
 priority: P2
 updated: 2026-12-19
 github_issue: 730
-blocked_by: [729, 719]
+blocked_by: [729, 719, 724]
 ---
 
 ## Goal
@@ -15,6 +15,7 @@ Plan: [[../plans/PLAN-680-cdamux-merge-locks-queue|PLAN-680 § Slice 2]] · brie
 
 ## Acceptance
 
+- [ ] `cdamux run` against a held run lock (bash or Rust holder) exits 75 with the holder's run id and the ADR-020 `lock held by run <id>` notice.
 - [ ] Translated `test_lock_queue.sh` and `test_lock_retry.sh` cases pass.
 - [ ] Bash-queued job drained by a Rust holder and the reverse; `proj locks` rebuilds from an empty cache.
 - [ ] `bash scripts/verify.sh` green; `lib/queue.sh` and `orch-lock-retry.sh` not modified.

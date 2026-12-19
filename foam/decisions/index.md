@@ -36,8 +36,8 @@ Status values: `proposed` | `accepted` | `deprecated` | `superseded`.
 | [[ADR-028-effect-based-worker-boundary|ADR-028]] | Effect-based, client-agnostic worker boundary (supersedes ADR-019) | proposed | #security #cdamux #autonomy |
 | [[ADR-029-task-graph|ADR-029]] | The task graph lives in the event log (supersedes ADR-005 §2, §4) | proposed | #architecture #cdamux #autonomy |
 | [[ADR-030-agent-adapters|ADR-030]] | Agent adapters: one trait per client, ACP first (amends ADR-010 §2.4 and §7, ADR-011 §1, ADR-024 §3) | proposed | #architecture #cdamux #autonomy #cost |
-| [[ADR-031-cdamux-run|ADR-031]] | `cdamux run`: the worker loop moves to Rust (supersedes ADR-020 and ADR-024 §6) | proposed | #architecture #cdamux #autonomy |
-| [[ADR-032-cdamux-merge-locks-queue|ADR-032]] | `cdamux merge`, run lock and job queue (supersedes ADR-002 run lock and queue; accepts ADR-016) | proposed | #architecture #cdamux #autonomy #security |
+| [[ADR-031-cdamux-run|ADR-031]] | `cdamux run`: the worker loop moves to Rust (supersedes ADR-020 in part and ADR-024 §6 channel) | proposed | #architecture #cdamux #autonomy |
+| [[ADR-032-cdamux-merge-locks-queue|ADR-032]] | `cdamux merge`, run lock and job queue (supersedes ADR-020 queue in part, amends ADR-002 run lock; accepts ADR-016) | proposed | #architecture #cdamux #autonomy #security |
 
 ## Template
 

@@ -3,8 +3,9 @@
 - **Status**: proposed
 - **Date**: 2026-12-19
 - **Tags**: #architecture #cdamux #autonomy #security
-- **Supersedes**: [[ADR-002-orch-auto-and-fast-lane|ADR-002]] for the run lock and the queue (its fast-lane part is untouched). Amends [[ADR-020-orch-run-liveness|ADR-020]] decision 4 (queue on exit 75): kept, ported.
-- **Accepts**: [[ADR-016-foam-first-kanban|ADR-016]] with `cdamux merge` as the merger, at the end of epic #680.
+- **Supersedes in part**: [[ADR-020-orch-run-liveness|ADR-020]] decision 4 and its amendment 2026-12-11 (exit 75 and the `.orch/queue/` job queue): kept and ported; the wait + one retry stays as the enqueue-failure fallback.
+- **Amends**: [[ADR-002-orch-auto-and-fast-lane|ADR-002]] "one run at a time (`flock`)": same semantics, the implementation moves to the Rust lock module. ADR-002 has no queue; its fast-lane part is untouched.
+- **Accepts**: [[ADR-016-foam-first-kanban|ADR-016]] with `cdamux merge` as the merger, at the end of epic #680. Until then ADR-016 stays `proposed` and review is enforced as in decision 7.
 
 ## Context
 
@@ -15,11 +16,12 @@ The only path that writes the default branch (`merge-lock.sh`, `lib/meta.sh`), t
 Planned 2026-12-19 from audit §7 rows 19–21:
 
 1. **One lock module** for run and merge locks, on the same files as today (`.orch/orch.lock` + `.run`, `.orch/merge.lock`), flock semantics, owner-pid fallback, no inherited fds. Every transition is a `lock` event. A bash holder and a Rust holder exclude each other.
-2. **`cdamux run` exits 75** when the run lock is held, with the holder's run id.
+2. **`cdamux run` exits 75** when the run lock is held, with the holder's run id and the ADR-020 decision 4 notice (`lock held by run <id>`).
 3. **Queue on 75, drain as a command.** A held lock queues the job (`queue` events; `.orch/queue/` stays as cache, same layout). `cdamux run drain` claims by rename, requeues stale claims, spawns into the holder's pool and relays the job's lines to its requester. No detached waiter; the scheduler calls the drain (bounded 14 400 s).
 4. **`cdamux merge <repo> <n>`** is the only command that writes the default branch: ADR-016 allowlist checked on the GitHub PR files **and** the worktree diff, `gh pr merge --rebase --match-head-commit`, `rebaseMergeAllowed`, CI `none` only with the `allow-no-checks` marker, a PR behind the default branch rebased as `merge-lock.sh` does since #718 (or refused with `--no-rebase`), one board reconcile after the lock is released. Exit 0 merged, 1 refused, 2 usage, 75 lock held. Workers never merge.
 5. **Test first.** The bash suites of lock, queue and merge are translated before the code; a shared scenario table must give `merge-lock.sh` and `cdamux merge` the same exit code and refusal text.
 6. **No new policy.** The allowlist, timeouts and env names are ported as they are.
+7. **Who enforces review before a merge.** Until epic #681 moves the review gate to Rust, `cdamux merge` checks the allowlist, the CI state and the lock, not the review verdict: the caller (`orch.sh` through `lib/meta.sh`, which checks the verdict before calling the merge) must have passed the review gate, as today. An orchestrator never calls `cdamux merge` on an unreviewed PR. Epic #681 adds the verdict check inside `cdamux merge`; the rule is the same once ADR-016 is accepted.
 
 ## Alternatives considered
 
@@ -34,7 +36,7 @@ Planned 2026-12-19 from audit §7 rows 19–21:
 
 - **Positive**: one merger, one lock module, merges and queue visible as events; ADR-016 can be accepted.
 - **Negative**: the merge port is risk H; file contracts must stay frozen until the bash scripts are gone (epic #682).
-- **Constraint**: needs `cdamux run` (#724), the fold framework (#719) and the log (#673).
+- **Constraint**: needs the log (#673) for the lock module and merge; the fold framework (#719) for the queue; `cdamux run` (#724) only for the exit-75 wiring and the drain.
 
 ## References
 

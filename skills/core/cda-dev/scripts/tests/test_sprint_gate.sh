@@ -5,7 +5,8 @@ TROOT="$(cd "$(dirname "$0")" && pwd)"
 SCRIPTS="$(cd "$TROOT/.." && pwd)"
 source "$TROOT/helpers.sh"
 
-TMP="$(mktemp -d)"
+# Physical path: macOS mktemp returns /var/... while git reports /private/var/...
+TMP="$(cd "$(mktemp -d)" && pwd -P)"
 _ORIG_PATH="$PATH"
 STUB_BASH="$(command -v bash)"
 trap 'PATH="$_ORIG_PATH"; rm -rf "$TMP"' EXIT

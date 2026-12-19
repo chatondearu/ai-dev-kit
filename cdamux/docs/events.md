@@ -185,7 +185,7 @@ GitHub. An edge `from → to` of type `depends` means `from` waits for `to`.
 | Command | Effect |
 | ------- | ------ |
 | `task create --title T [--github-issue N] [--card SLUG] [--run R] [--body\|--body-file]` | `task.create` (prints the id); each `Blocked by: #n` line of the body becomes a `depends` edge, once, here |
-| `task update ID [--status --title --message --pr --pr-state --checks --cost]` | `task.update` (merge) |
+| `task update ID\|--card SLUG [--status --title --message --pr --pr-state --checks --cost]` | `task.update` (merge); `--card` targets the open task of a foam card (exit 1 when none); `foam-board.sh set-status <id> done` calls it with `--status done` (fail-open), which lifts the `Blocked by:` gates on that card's issue |
 | `task edge FROM TO [--type depends]` | `task.edge` |
 | `task claim ID\|--card SLUG --title T [--owner] [--lease-secs 3600]` | `task.claim` with a lease, decided under the append lock; exit 3 when another owner holds a live lease. `--card` claims the open task of a foam card, creating it first; `foam-board.sh claim` calls it when `cdamux` and `$CDAMUX_AGENT_ID` are present |
 | `task steer ID TEXT` | `task.steer` |

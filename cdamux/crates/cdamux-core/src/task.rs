@@ -132,10 +132,18 @@ impl Tasks {
     }
 
     /// An edge end is a task id, or `#<n>` (a `Blocked by:` ref) naming the task whose
-    /// `github_issue` is `n`.
+    /// `github_issue` is `n`. `task plan` sub-tasks carry the issue too (they have a `key`):
+    /// the issue-level task, without a `key`, wins over them.
     fn resolve(&self, r: &str) -> Option<&Task> {
         match r.strip_prefix('#').map(str::parse::<u64>) {
-            Some(Ok(n)) => self.tasks.values().find(|t| t.github_issue == Some(n)),
+            Some(Ok(n)) => {
+                let mut of_issue = self.tasks.values().filter(|t| t.github_issue == Some(n));
+                let first = of_issue.next()?;
+                if first.key.is_none() {
+                    return Some(first);
+                }
+                of_issue.find(|t| t.key.is_none()).or(Some(first))
+            }
             _ => self.tasks.get(r),
         }
     }
@@ -156,9 +164,17 @@ impl Tasks {
         !self.blockers(id).is_empty()
     }
 
-    /// Task held by `agent` (a worker id) that is not terminal, newest first.
+    /// Task held by `agent` (a worker id) under a live lease, not terminal, newest first.
     pub fn owned_by(&self, agent: &str) -> Option<&Task> {
-        self.tasks.values().rev().find(|t| t.owner.as_deref() == Some(agent) && !is_terminal(&t.status))
+        let now = log::now_millis();
+        self.tasks.values().rev().find(|t| {
+            t.owner.as_deref() == Some(agent) && !is_terminal(&t.status) && t.lease_until.is_some_and(|l| l > now)
+        })
+    }
+
+    /// Id of the open task of foam card `card`.
+    pub fn open_for_card(&self, card: &str) -> Option<&str> {
+        self.tasks.values().find(|t| t.card.as_deref() == Some(card) && !is_terminal(&t.status)).map(|t| t.id.as_str())
     }
 
     /// JSON of the `tasks` projection: each task gains `blocked_by` (its open blockers).
@@ -518,6 +534,34 @@ mod tests {
             assert_eq!(t.blockers(&task), vec![blocker.as_str()], "#999 names no task: gates nothing");
             update(&blocker, Map::from_iter([("status".into(), json!("done"))])).unwrap();
             assert!(!Tasks::load().is_blocked(&task));
+        });
+    }
+
+    #[test]
+    fn finishing_a_card_task_lifts_the_gate_and_the_issue_ref_prefers_the_issue_task() {
+        TempHome::with(|_| {
+            // A plan sub-task also carries the issue: `#677` must still name the card task.
+            plan(r#"{"issue": 677, "tasks": [{"id": "a", "paths": ["x/"], "prompt": "sub"}]}"#, None, None).unwrap();
+            let card = claim_card("677-x", "Task graph", Some(677), "a-w1", 600).unwrap();
+            let waiter = create(NewTask { title: "next".into(), body: Some("Blocked by: #677".into()), ..NewTask::default() }).unwrap();
+            let t = Tasks::load();
+            assert_eq!(t.blockers(&waiter), vec![card.as_str()]);
+            assert_eq!(t.open_for_card("677-x"), Some(card.as_str()));
+
+            update(&card, Map::from_iter([("status".into(), json!("done"))])).unwrap();
+            let t = Tasks::load();
+            assert!(!t.is_blocked(&waiter));
+            assert_eq!(t.open_for_card("677-x"), None);
+        });
+    }
+
+    #[test]
+    fn a_lapsed_lease_no_longer_owns_the_task() {
+        TempHome::with(|_| {
+            claim_card("677-x", "Task graph", None, "a-w1", 600).unwrap();
+            assert!(Tasks::load().owned_by("a-w1").is_some());
+            let id = claim_card("677-y", "Other", None, "a-w2", 0).unwrap();
+            assert!(Tasks::load().owned_by("a-w2").is_none(), "lease of 0 s is already lapsed: {id}");
         });
     }
 

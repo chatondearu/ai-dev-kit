@@ -297,7 +297,10 @@ fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<St
     // `--guard=sandbox` is recorded: a restored worker keeps its sandbox.
     let sandbox = flag("sandbox");
     let refusal = if sandbox {
-        crate::worker::sandbox_refusal(client, unguarded).or_else(|| crate::worker::sandbox_setup_refusal(client, &cmd))
+        // Spawn judges the flag only (a configured opt-in does not contradict the sandbox).
+        crate::worker::sandbox_refusal(client, flag("unguarded"))
+            .or_else(|| crate::worker::sandbox_account_refusal(true, account.as_ref()))
+            .or_else(|| crate::worker::sandbox_setup_refusal(client, &cmd))
     } else {
         crate::worker::worker_boundary_refusal(client, web, unguarded).or_else(|| crate::worker::client_setup_refusal(client, &cmd))
     };

@@ -43,7 +43,7 @@ Generalise the Grok sandbox profile builder into a `BoundaryPlan` rendered per O
 | ----- | ----- | ---------- | ----- |
 | 1 | #685 | none | `BoundaryPlan` + Seatbelt renderer; wire spawn for claude, codex, grok, cursor, opencode, antigravity behind `--guard=sandbox`; text guard stays default |
 | 2 | #686 | 1 | bwrap renderer; spawn detection of user namespaces (needs a Linux host) |
-| 3 | #687 | 1 | Native flags stacked inside, per client after live checks; deny patterns; report / commit-message paths in the write set |
+| 3 | #687 | 1 | Native flags stacked inside, per client, live checks in the final QA (#741); deny patterns; report / commit-message paths in the write set |
 | 4 | #688 | 1–3 | Default flip; delete guard code, `--unguarded`, obsolete fixtures; add sandbox tests; close #667, #615 |
 | 5 | #689 | 4 | `cdamux/docs/client-parity.md:123-125`, ADR-028 accepted, ADR-019 superseded |
 

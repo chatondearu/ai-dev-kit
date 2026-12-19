@@ -83,7 +83,7 @@ Order when unblocked: 2 ∥ 1, then 3 ∥ 4, then 5, then 6 ∥ 7, then 8, then 
 | Verify precedence must stay byte-compatible | Step-by-step precedence test; `lib/verify.sh` untouched so both can be run on one repo and compared |
 | Two engines share slot files and run state during the transition | Same file names and formats; cross-engine tests (bash holds, Rust waits, and the reverse) |
 | #723 and #724 pass 1 500 lines | #724 is pre-split (worktree + context, then loop + open PR); #723 splits preflight/settings vs runner if it passes the limit, asked to the maintainer |
-| Slice 4 waits behind #697 → #688 → #686 (Linux host live check) | Slices 1–3 do not depend on it; schedule #686 early |
+| Slice 4 waits behind #697 → #688 → #686 merged (Linux live check is in the final QA, PLAN-674) | Slices 1–3 do not depend on it; schedule #686 early |
 | Watchdog thresholds wrong for print-mode clients (#522, #669) | Three activity signals, any counts; tests for each signal alone |
 | Steer written during verify hits a relaunch | Window rule ported from `lib/graph.sh`, tested |
 

@@ -65,7 +65,7 @@ If the forwarder cannot start, `sandbox-run` fails closed (no worker), never fal
 
 | Risk | Mitigation |
 | ---- | ---------- |
-| Golden argv diverges from a real bwrap run | Owner's live check before merge; argv built from `write_set()` so it cannot drift from the Seatbelt plan |
+| Golden argv diverges from a real bwrap run | Owner's live check in the final QA at plan end (PLAN-674); argv built from `write_set()` so it cannot drift from the Seatbelt plan |
 | Ubuntu 24.04 AppArmor blocks user namespaces | Detection message names `kernel.apparmor_restrict_unprivileged_userns=0` |
 | Proxy reachable only on loopback | Decided above: Unix-socket relay plus in-sandbox forwarder; fail closed if it cannot start |
 | Merge conflicts with #687 (both edit `worker.rs` and `client-parity.md`) | #686 merges first; #687 rebases on it |

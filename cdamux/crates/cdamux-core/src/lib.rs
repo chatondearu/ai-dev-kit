@@ -47,6 +47,8 @@ mod wip;
 mod worktree;
 mod worktree_clean;
 mod worker;
+mod worker_archive;
+pub use worker_archive::{agent_record_any, archived_agents, remove_worktree, RemovedWorktree};
 pub mod worker_git;
 mod worker_optin;
 pub use worker_optin::{check_config, ConfigCheck};

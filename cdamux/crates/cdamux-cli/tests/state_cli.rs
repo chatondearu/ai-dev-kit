@@ -280,3 +280,47 @@ fn state_gc_aborts_when_tmux_unavailable() {
         "agent must remain when gc aborts on tmux failure"
     );
 }
+
+#[test]
+fn kill_archive_keeps_record_and_events_readable_and_clean_worktree_refuses() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let bin = env!("CARGO_BIN_EXE_cdamux");
+    let run = |args: &[&str]| {
+        Command::new(bin)
+            .args(args)
+            .env("CDAMUX_HOME", &home)
+            .env_remove("CDAMUX_AGENT_ID")
+            .env_remove("TMUX")
+            .output()
+            .expect("spawn cdamux")
+    };
+    let gone = tmp.path().join("gone");
+    let doc = format!(
+        r#"{{"id":"a-arch1","role":"worker","status":"done","name":"w","cwd":"{}"}}"#,
+        gone.display()
+    );
+    assert!(run(&["state", "set", "agents", "a-arch1", &doc]).status.success());
+
+    let before = run(&["events", "--agent", "a-arch1", "--archived"]);
+    assert_eq!(before.status.code(), Some(1), "not archived yet");
+
+    let kill = run(&["worker", "kill", "a-arch1", "--archive"]);
+    assert!(kill.status.success(), "{}", String::from_utf8_lossy(&kill.stderr));
+    assert!(!home.join("agents/a-arch1.json").exists());
+    assert!(home.join("archive/agents/a-arch1.json").is_file());
+
+    let ls = run(&["archive", "ls", "--json"]);
+    let rows: serde_json::Value = serde_json::from_slice(&ls.stdout).unwrap();
+    assert_eq!(rows[0]["id"], "a-arch1");
+    let ev = run(&["events", "--agent", "a-arch1", "--archived", "--json"]);
+    assert!(ev.status.success());
+    assert!(String::from_utf8_lossy(&ev.stdout).contains(r#""event":"archive""#));
+
+    // The record is archived and the worktree path is gone: refused, one stderr line, JSON on stdout.
+    let clean = run(&["worker", "clean", "a-arch1", "--worktree", "--json"]);
+    assert_eq!(clean.status.code(), Some(1));
+    assert_eq!(String::from_utf8_lossy(&clean.stderr).lines().count(), 1);
+    let out: serde_json::Value = serde_json::from_slice(&clean.stdout).unwrap();
+    assert_eq!((out["removed"].as_bool(), out["id"].as_str()), (Some(false), Some("a-arch1")));
+}

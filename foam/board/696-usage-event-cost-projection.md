@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): usage event, price table and cost projection"
-status: ready
+status: in-progress
 priority: P1
 updated: 2026-12-19
 github_issue: 696

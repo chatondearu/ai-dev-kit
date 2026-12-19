@@ -319,6 +319,13 @@ Exit: the command's code; 1 when refused (no command, not allowlisted when untru
         #[command(subcommand)]
         command: LogCommands,
     },
+    /// Cost report from the `usage` events of the log: tokens and amount per unit.
+    Cost(CostArgs),
+    /// Projections folded from the event log; caches under `$CDAMUX_HOME/proj/` are rebuildable.
+    Proj {
+        #[command(subcommand)]
+        command: ProjCommands,
+    },
     /// One ≤ 1 KB read for an orchestrator (ADR-023 rule 4): due asks, unread counts by
     /// kind, one line per recorded worker (status, live|dormant, age, last message, PR).
     /// Reads `agents/` and `inbox/` only; acks and writes nothing.
@@ -752,6 +759,25 @@ enum EventsCommands {
         /// Agent id; no-op unless its role is `orchestrator`.
         agent: String,
     },
+}
+
+#[derive(clap::Args)]
+struct CostArgs {
+    /// Only days on or after this UTC date (`YYYY-MM-DD`).
+    #[arg(long)]
+    since: Option<String>,
+    /// Group by `agent` (default), `task` or `day`.
+    #[arg(long, default_value = "agent")]
+    by: String,
+    /// One JSON array instead of the table.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Subcommand)]
+enum ProjCommands {
+    /// Fold new `usage` events into `proj/cost.json` and print the report (same as `cdamux cost`).
+    Cost(CostArgs),
 }
 
 #[derive(Subcommand)]
@@ -1200,6 +1226,7 @@ fn main() -> ExitCode {
                 }
             }
         },
+        Some(Commands::Cost(a) | Commands::Proj { command: ProjCommands::Cost(a) }) => cmd_cost(&a),
         Some(Commands::Digest { agent }) => {
             let id = match resolve_self_agent_id(agent.as_deref()) {
                 Ok(id) => id,
@@ -2150,6 +2177,31 @@ fn cmd_events_reply(agent: &str) -> ExitCode {
     // Fail-open: a turn-end hook must never fail on the feed.
     if let Err(e) = cdamux_core::record_reply(agent, &payload) {
         eprintln!("events reply: {e}");
+    }
+    ExitCode::SUCCESS
+}
+
+fn cmd_cost(a: &CostArgs) -> ExitCode {
+    use cdamux_core::proj::{self, By};
+    let Some(by) = By::parse(&a.by) else {
+        eprintln!("cost: --by must be agent, task or day");
+        return ExitCode::from(2);
+    };
+    let Some(home) = cdamux_core::cdamux_home() else {
+        eprintln!("cost: CDAMUX_HOME / XDG_STATE_HOME / HOME unset");
+        return ExitCode::FAILURE;
+    };
+    let groups = proj::refresh_cost(&home).group(a.since.as_deref(), by);
+    if a.json {
+        match proj::rows_json(&groups, by) {
+            Ok(j) => println!("{j}"),
+            Err(e) => {
+                eprintln!("cost: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        print!("{}", proj::render(&groups, by));
     }
     ExitCode::SUCCESS
 }

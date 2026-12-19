@@ -20,6 +20,8 @@ mod notes;
 mod issue_ref;
 mod links;
 pub mod log;
+pub mod proj;
+pub mod usage;
 mod msg;
 mod orch;
 mod orch_graph;

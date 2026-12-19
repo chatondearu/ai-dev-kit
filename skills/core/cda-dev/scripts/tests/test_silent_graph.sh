@@ -267,6 +267,44 @@ assert_contains "$grow_out" "graph fix" "growing log stays in graph fix"
 if [[ "$grow_out" == *"silent graph"* ]]; then saw_silent=yes; else saw_silent=no; fi
 assert_eq "$saw_silent" "no" "growing log does not trip the watchdog"
 
+# Regression (run 20261218T235203Z #673): `claude -p` prints only when it exits, so
+# a working fix agent leaves the log and pane at 0 new bytes. Edits in its worktree
+# are the only sign of life and must reset the clock.
+cat >"$FAKE/edit-agent" <<'EOF'
+#!/usr/bin/env bash
+nfile="${ORCH_REPO}/.orch/run/edit-count"
+mkdir -p "$(dirname "$nfile")"
+n=0
+[ -f "$nfile" ] && n="$(cat "$nfile")"
+n=$((n + 1))
+printf '%s\n' "$n" >"$nfile"
+if [ "$n" -eq 1 ]; then
+  exit 0
+fi
+i=0
+while [ "$i" -lt 6 ]; do
+  printf 'edit %s\n' "$i" >"$PWD/edited-$i.txt"
+  "$ORCH_EPOCH_MS_CMD" seen
+  "$ORCH_EPOCH_MS_CMD" advance 500
+  i=$((i + 1))
+done
+exit 0
+EOF
+chmod +x "$FAKE/edit-agent"
+edit_wt="$TMP/edit-wt"
+mkdir -p "$edit_wt"
+export ORCH_WORKER_ID=463 ORCH_MAX_ITER=2 ORCH_AGENT="$FAKE/edit-agent" \
+  ORCH_VERIFY='f="$ORCH_REPO/.orch/run/ecount"; n=0; [ -f "$f" ] && n=$(cat "$f"); n=$((n+1)); mkdir -p "$(dirname "$f")"; printf "%s\n" "$n" >"$f"; [ "$n" -ge 2 ]' \
+  ORCH_RUN_ID="run-edit" ORCH_SILENT_GRAPH_SECS=0.8
+: >"$inbox"
+set +e
+edit_out="$(orch_loop_worker "$edit_wt" "$PROMPT" 2>&1)"
+edit_rc=$?
+set -e
+assert_eq "$edit_rc" "0" "worktree edits with a silent log let the fix phase finish"
+if [[ "$edit_out" == *"silent graph"* ]]; then saw_silent=yes; else saw_silent=no; fi
+assert_eq "$saw_silent" "no" "worktree edits are not silence"
+
 # Verify with no output is not watched: a product failure still schedules graph fix.
 cat >"$FAKE/ok-agent" <<'EOF'
 #!/usr/bin/env bash

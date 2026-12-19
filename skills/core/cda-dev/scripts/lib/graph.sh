@@ -314,6 +314,18 @@ orch_graph_activity_bytes() {
   printf '%s %s\n' "$n" "$pane"
 }
 
+# 0 when a file under worktree $1 changed after marker $2, then moves the marker to
+# now. `claude -p` prints nothing until it exits, so a working agent adds no log or
+# pane bytes: its edits are the only sign of life (#673, run 20261218T235203Z).
+orch_graph_worktree_active() {
+  local wt="$1" mark="$2" hit
+  [ -d "$wt" ] || return 1
+  hit="$(find "$wt" \( -name .git -o -name node_modules -o -name target \) -prune \
+    -o -type f -newer "$mark" -print -quit 2>/dev/null || true)"
+  [ -n "$hit" ] || return 1
+  touch "$mark"
+}
+
 # One parent kind=error for this implement/fix iteration. A second call in the
 # same iteration does not send again (ADR-020). Sets ORCH_SILENT_REASON.
 orch_graph_silence_report() {
@@ -368,7 +380,7 @@ orch_graph_stop_agent() {
 orch_graph_watch_agent() {
   local wt="$1" prompt="$2" phase="$3" iter="$4" max="$5"
   local wid="${ORCH_WORKER_ID:-worker}"
-  local bound log rcfile pid start now elapsed bound_ms poll steer
+  local bound log rcfile mark pid start now elapsed bound_ms poll steer
   local agent_rc=0 base_log=0 base_pane=0 log_b=0 pane_b=0
 
   # Cleared unless this call expires or consumes a steer. Callers must not
@@ -392,6 +404,8 @@ orch_graph_watch_agent() {
   mkdir -p "$(dirname "$log")"
   touch "$log"
   rcfile="$(mktemp "${TMPDIR:-/tmp}/orch-silent-rc.XXXXXX")"
+  mark="$rcfile.mark"
+  touch "$mark"
   bound_ms="$(awk -v s="$bound" 'BEGIN { ms = int(s * 1000 + 0.5); if (ms < 1) ms = 1; print ms }')"
   # Short bounds (tests) need a faster sample than a 900s production wait.
   if [ "$bound_ms" -lt 2000 ]; then
@@ -443,7 +457,7 @@ orch_graph_watch_agent() {
       rm -f "$steer"
       if [ -n "$ORCH_STEER_TEXT" ]; then
         orch_graph_stop_agent "$pid" "$wid"
-        rm -f "$rcfile"
+        rm -f "$rcfile" "$mark"
         return 7
       fi
     fi
@@ -459,9 +473,14 @@ orch_graph_watch_agent() {
       if [ -s "$rcfile" ] || ! orch_child_running "$pid"; then
         break
       fi
+      # Quiet log and pane, but the agent is editing the worktree: not silent.
+      if orch_graph_worktree_active "$wt" "$mark"; then
+        start="$(orch_epoch_ms)"
+        continue
+      fi
       orch_graph_silence_report "$wid" "$phase" "$iter" "$bound" "$max"
       orch_graph_stop_agent "$pid" "$wid"
-      rm -f "$rcfile"
+      rm -f "$rcfile" "$mark"
       return 6
     fi
     sleep "$poll"
@@ -470,7 +489,7 @@ orch_graph_watch_agent() {
   if [ -s "$rcfile" ]; then
     agent_rc="$(cat "$rcfile")"
   fi
-  rm -f "$rcfile"
+  rm -f "$rcfile" "$mark"
   case "$agent_rc" in ''|*[!0-9]*) agent_rc=1 ;; esac
   return "$agent_rc"
 }

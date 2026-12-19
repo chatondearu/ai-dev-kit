@@ -59,7 +59,7 @@ fn send_only_reaches_sessions_with_a_cdamux_id() {
     let _restore = EnvRestore(["PATH", "TMUX_TMPDIR", "TMUX", "SHELL", "HOME", "XDG_CONFIG_HOME"].iter().map(|k| (*k, std::env::var_os(k))).collect());
     std::env::set_var("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
     std::env::set_var("TMUX_TMPDIR", &root);
-    tmux_lab::hermetic(&root);
+    let _env = tmux_lab::hermetic(&root);
     std::env::remove_var("TMUX");
 
     tmux(&["new-session", "-d", "-s", "plain", "--", "/bin/sh"]);

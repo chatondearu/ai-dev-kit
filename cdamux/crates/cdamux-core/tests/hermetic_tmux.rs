@@ -104,7 +104,7 @@ fn pane_claude_resolves_inside_the_stub_dir() {
     );
     std::env::set_var("PATH", &path);
     std::env::set_var("TMUX_TMPDIR", tmp.path());
-    tmux_lab::hermetic(tmp.path());
+    let _env = tmux_lab::hermetic(tmp.path());
     std::env::remove_var("TMUX");
     // Login shells skip NixOS path setup when this is already set, so the pane
     // would keep the parent PATH and the assertion would not see a rebuilt one.

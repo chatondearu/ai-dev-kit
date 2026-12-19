@@ -95,7 +95,7 @@ fn worker_runs_on_the_flag_then_inherited_then_default_account() {
     common::use_test_cda_hook();
     std::env::set_var("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
     std::env::set_var("TMUX_TMPDIR", tmp.path());
-    tmux_lab::hermetic(tmp.path());
+    let _env = tmux_lab::hermetic(tmp.path());
     std::env::set_var("CDAMUX_HOME", tmp.path().join("cdamux"));
     std::env::remove_var("TMUX");
 

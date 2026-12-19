@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cdamux UI prototype 2026-12-19</title>
+<!-- Throwaway prototype (foam/research/cdamux-ui-review-2026-12-19.md). Fake data, no dependencies. -->
+<style>
+:root{--bg:#0f1115;--panel:#14171d;--line:#2a2f3a;--text:#d6dae3;--muted:#7b8294;--accent:#7aa2f7;--ok:#9ece6a;--warn:#e0af68;--bad:#f7768e;--sel:#232a3a;--proj:#bb9af7}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.35 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;height:100vh;display:flex;flex-direction:column}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--line);padding:1px 8px;cursor:pointer;border-radius:2px}
+button:hover{border-color:var(--accent)}button.on{background:var(--sel);border-color:var(--accent);color:var(--accent)}
+kbd{border:1px solid var(--line);padding:0 4px;border-radius:2px;color:var(--warn)}
+.muted{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.proj{color:var(--proj)}
+#tabs{display:flex;gap:6px;padding:4px 8px;border-bottom:1px solid var(--line)}
+#main{flex:1;display:flex;min-height:0}
+#tree{width:340px;min-width:260px;border-right:1px solid var(--line);overflow:auto;padding:4px 0;flex-shrink:0}
+.row{padding:1px 10px;white-space:pre;cursor:pointer;display:flex;justify-content:space-between;gap:8px}
+.row:hover{background:#1a1e27}.row.sel{background:var(--sel);box-shadow:inset 2px 0 var(--accent)}
+.row .r{color:var(--muted)}
+#side{flex:1;display:flex;flex-direction:column;min-width:0}
+#sidetabs{display:flex;gap:6px;padding:4px 8px;border-bottom:1px solid var(--line);align-items:center;flex-wrap:wrap}
+#body{flex:1;min-height:0;overflow:auto;position:relative}
+#gtools{display:flex;gap:6px;align-items:center;padding:4px 8px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+#graph{padding:8px}
+svg text{font:12px ui-monospace,Menlo,monospace;fill:var(--text)}
+.node{cursor:pointer}.node rect{fill:var(--panel);stroke-width:1.2}
+.node.dim{opacity:.35}.node.sel rect{stroke-width:2.5}
+.edge{fill:none;stroke:#4a5163;stroke-width:1.2}.edge.hot{stroke:var(--accent);stroke-width:2}
+.edge.agg{stroke-dasharray:none;stroke-width:3}.edge.step{stroke-dasharray:2 4}
+.lane{fill:none;stroke:var(--line);stroke-dasharray:3 5}.lanelbl{fill:var(--proj)!important;font-weight:700}
+pre.pane{margin:0;padding:8px 12px;white-space:pre-wrap}
+.chrome{border:1px solid var(--line);margin:8px 12px;padding:6px 10px}
+a.lnk{color:var(--accent);cursor:pointer;text-decoration:underline dotted}
+#composer{border-top:1px solid var(--line);padding:4px 12px;color:var(--muted)}
+#toast{position:absolute;right:12px;bottom:10px;background:#1b2130;border:1px solid var(--accent);padding:6px 10px;max-width:70%;display:none;z-index:5;white-space:pre-wrap}
+#foot{border-top:1px solid var(--line);padding:3px 8px;color:var(--muted);display:flex;gap:12px;flex-wrap:wrap}
+#status{background:#1d3b2a;color:#b9e8c6;padding:2px 8px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+#modal{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:9}
+#modal .box{background:var(--panel);border:1px solid var(--accent);padding:14px 18px;width:min(560px,92vw)}
+#modal label{display:block;margin:6px 0}input[type=text]{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--text);font:inherit;padding:3px 6px}
+@media (max-width:760px){#main{flex-direction:column}#tree{width:auto;max-height:36vh;border-right:0;border-bottom:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<div id="tabs"><button class="on">1 Fleet</button><button id="settingsBtn">, Settings</button>
+  <span class="muted" style="margin-left:auto">prototype · fake data · Board &amp; Foam tabs removed</span></div>
+<div id="main">
+  <div id="tree" aria-label="Fleet"></div>
+  <div id="side">
+    <div id="sidetabs"></div>
+    <div id="gtools"></div>
+    <div id="body"><div id="toast"></div></div>
+    <div id="composer"></div>
+  </div>
+</div>
+<div id="foot"></div>
+<div id="status"></div>
+
+<div id="modal"><div class="box">
+  <div class="proj"><b>Settings</b> · [open]</div><br>
+  <label><input type="radio" name="app" value="fluffmind"> app = <b>fluffmind</b> <span class="muted">(default)</span></label>
+  <label><input type="radio" name="app" value="system"> app = <b>system</b> <span class="muted">(open / xdg-open)</span></label>
+  <label><input type="radio" name="app" value="custom"> app = <b>custom</b></label>
+  <label class="muted">custom_command <input id="custom" type="text" value="code {dir}"></label>
+  <div class="muted" id="argv" style="margin-top:8px"></div><br>
+  <button id="closeSet">Esc close</button>
+</div></div>
+
+<script>
+// ---------- fake data ----------
+const ST={pending:['○','--muted'],ready:['◔','--accent'],running:['●','--ok'],blocked:['⊘','--bad'],review:['◐','--warn'],done:['✓','--muted'],failed:['✗','--bad']};
+const REPO={kit:'/cda/dev/ai-dev-kit',neo:'/cda/dev/neomind',fluff:'/cda/dev/fluffmind'};
+const PN={kit:'ai-dev-kit',neo:'neomind',fluff:'fluffmind'};
+const T=[
+ {id:'#673',n:'event log v2',p:'kit',st:'done',ag:'claude/m',pr:'#701',prs:'ok',cost:3.1,age:'2h',s:'kit-eventlog',card:'foam/board/673-event-log-v2.md',deps:[]},
+ {id:'#677',n:'task graph proj.',p:'kit',st:'running',ag:'claude/l',pr:'#718',prs:'wait',cost:2.4,age:'41m',s:'kit-taskgraph',card:'foam/board/677-task-graph.md',deps:['#673']},
+ {id:'#724',n:'heartbeat port',p:'kit',st:'running',ag:'codex/m',cost:0.9,age:'18m',ask:'4m',s:'kit-heartbeat',card:'foam/board/724-heartbeat.md',deps:['#677']},
+ {id:'#720',n:'run core loop',p:'kit',st:'pending',ag:'-',cost:0,age:'-',card:'foam/board/720-run-core.md',deps:['#677','#724']},
+ {id:'#725',n:'verify levels',p:'kit',st:'pending',ag:'-',cost:0,age:'-',card:'foam/board/725-verify.md',deps:['#720']},
+ {id:'#679',n:'integrate run-core',p:'kit',st:'pending',ag:'-',cost:0,age:'-',card:'foam/prd/PRD-679-cdamux-run-core.md',deps:[],agg:['#720','#725']},
+ {id:'#ui',n:'cdamux UI review',p:'kit',st:'running',ag:'claude/m',cost:1.2,age:'25m',s:'kit-uireview',card:'foam/research/cdamux-ui-review-2026-12-19.md',deps:[]},
+ {id:'#open',n:'cdamux open_path',p:'kit',st:'pending',ag:'-',cost:0,age:'-',card:'foam/plans/PLAN-open-path.md',deps:['#ui','#f1']},
+ {id:'#412',n:'board api',p:'neo',st:'review',ag:'claude/m',pr:'#412',prs:'wait',cost:4.6,age:'1h10',s:'neo-boardapi',card:'foam/board/412-board-api.md',deps:[]},
+ {id:'#413',n:'review #412',p:'neo',st:'pending',ag:'-',cost:0,age:'-',card:'foam/board/413-review.md',deps:['#412']},
+ {id:'#398',n:'console tile',p:'neo',st:'running',ag:'cursor/m',cost:2.2,age:'1h50',stuck:'15m',s:'neo-tile',card:'foam/board/398-tile.md',deps:[]},
+ {id:'#f1',n:'fluffmind open <path>',p:'fluff',st:'running',ag:'claude/m',pr:'#88',prs:'bad',cost:1.7,age:'33m',s:'fluff-open',card:'foam/board/f1-open-cmd.md',deps:[]},
+];
+const byId=Object.fromEntries(T.map(t=>[t.id,t]));
+const E=[];T.forEach(t=>{(t.deps||[]).forEach(d=>E.push({f:d,t:t.id,k:'depends'}));(t.agg||[]).forEach(d=>E.push({f:d,t:t.id,k:'aggregates'}))});
+const FLEET=[
+ {k:'orch',id:'orch',label:'◆ orch-global',r:'orchestrator'},
+ {k:'proj',id:'kit',label:'ai-dev-kit',proj:1},
+ {k:'sess',id:'kit-uireview',label:'  ● ui-review',badge:'claude/m 25m'},
+ {k:'sess',id:'kit-heartbeat',label:'  ● heartbeat',badge:'◆ ask 4m',cls:'warn'},
+ {k:'sess',id:'kit-taskgraph',label:'  ● task-graph',badge:'#718 …'},
+ {k:'sess',id:'kit-eventlog',label:'  ✓ event-log',badge:'#701 ✓',cls:'ok'},
+ {k:'proj',id:'neo',label:'neomind',proj:1},
+ {k:'sess',id:'neo-boardapi',label:'  ◐ board-api',badge:'#412 …'},
+ {k:'sess',id:'neo-tile',label:'  ● console-tile',badge:'⚠ stuck 15m',cls:'bad'},
+ {k:'proj',id:'fluff',label:'fluffmind',proj:1},
+ {k:'sess',id:'fluff-open',label:'  ● open-cmd',badge:'#88 ✗',cls:'bad'},
+];
+// ---------- state ----------
+const S={sel:2,tab:'graph',mode:'focus',pin:null,filter:'all',zoom:3,app:'fluffmind',custom:'code {dir}',gsel:null};
+const $=s=>document.querySelector(s);
+const isAttn=t=>t.ask||t.stuck||t.st==='blocked'||t.st==='failed'||t.prs==='bad';
+const money=n=>'$'+n.toFixed(2);
+// ---------- open externally ----------
+function argv(path,dir){
+  const abs=path.startsWith('/')?path:REPO.kit+'/'+path;
+  if(S.app==='fluffmind')return ['fluffmind','open',abs];
+  if(S.app==='system')return ['open',abs];
+  return S.custom.replace('{path}',abs).replace('{dir}',abs.replace(/\/[^/]*$/,'')).split(/\s+/);
+}
+function openExt(path){
+  const a=argv(path);
+  const note=S.app==='fluffmind'?'\n(needs Fluffmind F1: positional path; until then: open -a Fluffmind)':'';
+  toast('→ '+a.join(' ')+note);
+}
+function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',4200)}
+// ---------- Fleet ----------
+function curSess(){return FLEET[S.sel]}
+function drawTree(){
+  $('#tree').innerHTML=FLEET.map((f,i)=>`<div class="row ${i===S.sel?'sel':''}" data-i="${i}"><span class="${f.proj?'proj':''}">${f.label}</span><span class="r ${f.cls||''}">${f.r||f.badge||''}</span></div>`).join('')
+   +`<div class="muted" style="padding:8px 10px">○ idle ● working ◆ needs ⊘ blocked ✓ done</div>`;
+  document.querySelectorAll('.row').forEach(r=>r.onclick=()=>{S.sel=+r.dataset.i;render()});
+}
+// ---------- graph ----------
+function depthOf(id,m={}){if(id in m)return m[id];const t=byId[id];const ds=[...(t.deps||[]),...(t.agg||[])];return m[id]=ds.length?1+Math.max(...ds.map(d=>depthOf(d,m))):0}
+function focusRoots(){const f=curSess();
+  if(S.pin)return S.pin;
+  if(f.k==='sess')return T.filter(t=>t.s===f.id).map(t=>t.id);
+  if(f.k==='proj')return T.filter(t=>t.p===f.id).map(t=>t.id);
+  return T.filter(t=>t.st!=='done').map(t=>t.id)}
+function levels(){
+  if(S.mode==='global'){const m={};T.forEach(t=>depthOf(t.id,m));return m}
+  const L={};const roots=focusRoots();roots.forEach(r=>L[r]=0);
+  const walk=(start,dir,max)=>{let fr=start,lv=0;while(fr.length&&Math.abs(lv)<max){lv+=dir;const nx=[];
+    fr.forEach(id=>E.forEach(e=>{const a=dir<0?e.t:e.f,b=dir<0?e.f:e.t;if(a===id&&!(b in L)){L[b]=lv;nx.push(b)}}));fr=nx}};
+  walk(roots,-1,2);walk(roots,1,3);return L}
+function visible(t,L){if(!(t.id in L))return false;
+  if(S.filter==='active')return t.st==='running'||t.st==='review'||isAttn(t);
+  if(S.filter==='attention')return isAttn(t);return true}
+const W=[0,0,0,0];
+function drawGraph(){
+  const L=levels(),roots=S.mode==='focus'?focusRoots():[];
+  const nodes=T.filter(t=>visible(t,L)||(S.mode==='focus'&&roots.includes(t.id)));
+  const NW=S.zoom===3?210:S.zoom===2?170:90,NH=S.zoom===3?50:S.zoom===2?24:22,GX=NW+44,GY=NH+14;
+  const lane=t=>S.mode==='global'?['kit','neo','fluff'].indexOf(t.p):0;
+  const minL=Math.min(0,...nodes.map(t=>L[t.id]));
+  const slot={},laneMax={};
+  nodes.sort((a,b)=>a.id.localeCompare(b.id)).forEach(t=>{const k=lane(t)+':'+L[t.id];slot[t.id]=slot[k]=(slot[k]||0);slot[k]++;laneMax[lane(t)]=Math.max(laneMax[lane(t)]||0,slot[k])});
+  const top={};let y=30;Object.keys(laneMax).sort().forEach(l=>{top[l]=y;y+=laneMax[l]*GY+24});
+  const pos={};nodes.forEach(t=>pos[t.id]={x:20+(L[t.id]-minL)*GX,y:top[lane(t)]+slot[t.id]*GY});
+  const maxX=Math.max(...nodes.map(t=>pos[t.id].x))+NW+30;
+  const hotIds=new Set(roots);
+  let svg=`<svg width="${maxX}" height="${y+10}" role="img" aria-label="orchestration graph">`;
+  if(S.mode==='global')Object.keys(laneMax).forEach(l=>{const n=['kit','neo','fluff'][l];
+    svg+=`<rect class="lane" x="6" y="${top[l]-18}" width="${maxX-12}" height="${laneMax[l]*GY+22}"/><text class="lanelbl" x="14" y="${top[l]-6}">${PN[n]}</text>`});
+  E.forEach(e=>{const a=pos[e.f],b=pos[e.t];if(!a||!b)return;
+    const x1=a.x+NW,y1=a.y+NH/2,x2=b.x,y2=b.y+NH/2,xm=(x1+x2)/2;
+    const hot=hotIds.has(e.f)||hotIds.has(e.t)||(S.gsel&&(S.gsel===e.f||S.gsel===e.t));
+    svg+=`<path class="edge ${e.k==='aggregates'?'agg':''} ${hot?'hot':''}" d="M${x1} ${y1}H${xm}V${y2}H${x2-6}" marker-end="url(#ar)"/>`});
+  nodes.forEach(t=>{const p=pos[t.id],[ic,col]=ST[t.st];const c=`var(${col})`;
+    const attn=isAttn(t),stroke=attn?'var(--warn)':hotIds.has(t.id)?'var(--accent)':'#3a4152';
+    const dim=S.mode==='focus'&&!hotIds.has(t.id)?'':'';
+    const prc=t.prs==='ok'?'✓':t.prs==='bad'?'✗':'…';
+    const l2=[ic+' '+t.ag,t.pr?t.pr+prc:'',t.cost?money(t.cost):'',t.ask?'◆ask '+t.ask:'',t.stuck?'⚠'+t.stuck:'',t.age!=='-'?t.age:''].filter(Boolean).join(' ');
+    svg+=`<g class="node ${S.gsel===t.id?'sel':''} ${dim}" data-id="${t.id}" transform="translate(${p.x},${p.y})"><title>${t.n} · ${t.card}</title>
+     <rect width="${NW}" height="${NH}" rx="3" stroke="${stroke}"/>
+     <text x="8" y="16" style="fill:${c}">${ic} <tspan style="fill:var(--text)">${t.id} ${t.n.slice(0,S.zoom===1?9:24)}</tspan></text>
+     ${S.zoom===3?`<text x="8" y="36" style="fill:var(--muted)">${l2.slice(0,32)}</text>`:''}</g>`});
+  svg+=`<defs><marker id="ar" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0L8 4L0 8z" fill="#7b8294"/></marker></defs></svg>`;
+  $('#body').querySelector('#graph')||$('#body').insertAdjacentHTML('afterbegin','<div id="graph"></div>');
+  $('#graph').innerHTML=svg;
+  $('#graph').querySelectorAll('.node').forEach(n=>{n.onclick=()=>{S.gsel=n.dataset.id;drawGraph();info()};n.ondblclick=()=>toast('Enter → tmux switch-client to session of '+n.dataset.id)});
+  info();
+}
+function info(){const t=byId[S.gsel];$('#composer').innerHTML=t?`${t.id} ${t.n} · ${t.st} · <a class="lnk" id="ocard">e open card</a> · ${t.pr?`<a class="lnk" onclick="toast('gh pr view ${t.pr} --web')">o PR ${t.pr}</a> · `:''}${t.ask?'<a class="lnk" onclick="toast(\'composer ← ask of '+t.id+'\')">a answer</a> · ':''}<span class="muted">r events</span>`:'<span class="muted">click a node · Enter jump to session · e open card in '+S.app+'</span>';
+  const o=$('#ocard');if(o)o.onclick=()=>openExt(t.card)}
+function gtools(){
+  const f=curSess();
+  $('#gtools').innerHTML=`<button data-m="focus" class="${S.mode==='focus'?'on':''}">focus</button><button data-m="global" class="${S.mode==='global'?'on':''}">global</button>
+   <span class="muted">${S.mode==='focus'?'root: '+(S.pin?'📌 pinned':f.label.trim()):'all projects'}</span>
+   <button id="pin" class="${S.pin?'on':''}">p pin</button>
+   <span class="muted">filter</span>${['all','active','attention'].map(x=>`<button data-f="${x}" class="${S.filter===x?'on':''}">${x}</button>`).join('')}
+   <span class="muted">zoom</span>${[1,2,3].map(z=>`<button data-z="${z}" class="${S.zoom===z?'on':''}">${z}</button>`).join('')}`;
+  document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{S.mode=b.dataset.m;render()});
+  document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{S.filter=b.dataset.f;render()});
+  document.querySelectorAll('[data-z]').forEach(b=>b.onclick=()=>{S.zoom=+b.dataset.z;render()});
+  $('#pin').onclick=togglePin}
+function togglePin(){S.pin=S.pin?null:focusRoots();render()}
+// ---------- other sidecar tabs ----------
+function preview(){
+  const f=curSess(),t=T.find(x=>x.s===f.id)||{};
+  const L=(p,l)=>`<a class="lnk" data-open="${p}">${l}</a>`;
+  return `<div class="chrome"><div><b class="proj">${f.label.trim()}</b> <span class="muted">${f.r||''}</span></div>
+   <div class="muted">repo ${PN[t.p||'kit']} · branch worker/${f.id} · agent ${t.ag||'-'} · up ${t.age||'-'} · tasks ${T.filter(x=>x.s===f.id).length}</div>
+   <div>open: ${L('foam','foam/')} · ${L('foam/board','board/')} · ${t.card?L(t.card,t.card.split('/').pop()):''} ${t.pr?`· <a class="lnk" onclick="toast('gh pr view ${t.pr} --web')">PR ${t.pr}</a>`:''}
+   <span class="muted"> → ${S.app}</span></div></div>
+   <pre class="pane">$ claude
+● Reading foam/plans/PLAN-679-cdamux-run-core.md …
+● Edit(cdamux/crates/cdamux-core/src/run.rs)
+  ⎿ 42 lines added
+● Bash(cargo test -p cdamux-core run::)
+  ⎿ test result: ok. 17 passed
+> <span class="muted">(preview = tmux capture-pane tail, fake)</span></pre>`}
+function review(){const t=T.find(x=>x.s===curSess().id);
+  return `<pre class="pane">Review (kept small)\n${t&&t.pr?`PR ${t.pr}  checks ${t.prs==='ok'?'green':t.prs==='bad'?'red':'pending'}`:'no PR yet'}\n\nCtrl+R  hunk review (send hunks to the agent)\nBadges also live on the Fleet row and the Preview chrome.</pre>`}
+function side(){
+  $('#sidetabs').innerHTML=['preview','graph','review'].map((x,i)=>`<button data-t="${x}" class="${S.tab===x?'on':''}">${['Preview','Graph','Review'][i]}</button>`).join('')+`<span class="muted">Tab cycles · Foam &amp; Board removed</span>`;
+  document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;render()});
+}
+// ---------- render ----------
+function render(){
+  drawTree();side();
+  const g=S.tab==='graph';$('#gtools').style.display=g?'flex':'none';
+  const body=$('#body');[...body.children].forEach(c=>{if(c.id!=='toast')c.remove()});
+  if(g){gtools();drawGraph()}
+  else{body.insertAdjacentHTML('afterbegin',S.tab==='preview'?preview():review());
+    body.querySelectorAll('[data-open]').forEach(a=>a.onclick=()=>openExt(a.dataset.open));info()}
+  const run=T.filter(t=>t.st==='running'||t.st==='review').length,asks=T.filter(t=>t.ask).length,bad=T.filter(t=>t.stuck||t.prs==='bad').length;
+  const cost=T.reduce((a,t)=>a+t.cost,0);
+  $('#status').innerHTML=`<span>[cdamux] 0:fleet* 1:orch-global 2:ui-review</span><span>${run} working · <span style="color:#ffd37a">${asks} ask</span> · ${bad} attention · 5 PRs · ${money(cost)} today</span><span>12:41</span>`;
+  $('#foot').innerHTML=['<span><kbd>j/k</kbd> move</span>','<span><kbd>Tab</kbd> tabs</span>','<span><kbd>v</kbd> focus/global</span>','<span><kbd>p</kbd> pin</span>','<span><kbd>e</kbd> foam/ → '+S.app+'</span>','<span><kbd>E</kbd> board/</span>','<span><kbd>1 2 3</kbd> zoom</span>','<span><kbd>f</kbd> filter</span>','<span><kbd>,</kbd> settings</span>'].join('');
+}
+// ---------- settings ----------
+function drawSet(){document.querySelectorAll('[name=app]').forEach(r=>r.checked=r.value===S.app);
+  $('#argv').textContent='argv: '+argv('foam/board/673-event-log-v2.md').join(' ')}
+function setModal(on){$('#modal').style.display=on?'flex':'none';if(on)drawSet()}
+document.querySelectorAll('[name=app]').forEach(r=>r.onchange=()=>{S.app=r.value;drawSet();render()});
+$('#custom').oninput=e=>{S.custom=e.target.value;drawSet()};
+$('#settingsBtn').onclick=()=>setModal(true);$('#closeSet').onclick=()=>{setModal(false);render()};
+// ---------- keys ----------
+addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT')return;
+  if($('#modal').style.display==='flex'){if(e.key==='Escape'){setModal(false);render()}return}
+  const k=e.key,n=FLEET.length;
+  if(k==='j'||k==='ArrowDown'){do{S.sel=(S.sel+1)%n}while(false);render();e.preventDefault()}
+  else if(k==='k'||k==='ArrowUp'){S.sel=(S.sel+n-1)%n;render();e.preventDefault()}
+  else if(k==='Tab'){const o=['preview','graph','review'];S.tab=o[(o.indexOf(S.tab)+1)%3];render();e.preventDefault()}
+  else if(k==='v'){S.mode=S.mode==='focus'?'global':'focus';S.tab='graph';render()}
+  else if(k==='g'){S.tab='graph';render()}
+  else if(k==='p'){togglePin()}
+  else if(k==='f'){const o=['all','active','attention'];S.filter=o[(o.indexOf(S.filter)+1)%3];render()}
+  else if(k==='e'){const t=T.find(x=>x.s===curSess().id);openExt(S.gsel&&byId[S.gsel]&&S.tab==='graph'?byId[S.gsel].card:'foam')}
+  else if(k==='E'){openExt('foam/board')}
+  else if(k==='1'||k==='2'||k==='3'){S.zoom=+k;render()}
+  else if(k===','){setModal(true)}
+});
+render();
+</script>
+</body>
+</html>

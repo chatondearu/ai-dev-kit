@@ -4,7 +4,7 @@ Generated from `rules/*.md` (ai-dev-kit); edit there, run `scripts/assemble-clau
 ---
 
 # Style
-- Reply in **French**; code comments in English; foam/ADR/PRD/plan/docs in English.
+- Reply in **French**; code comments in English; foam/ADR/PRD/plan/docs in English unless the project says otherwise.
 - Vue/Nuxt: Composition API, `<script setup>`, typed props, Anthony Fu style.
 - Conventional Commits. Non-default branch: commit and push freely. Default branch: never without approval, branch instead. No force-push of shared history. Use `gh`.
 - Smallest correct diff; match project conventions; comment only non-obvious why; one small test per non-trivial new logic (`cda-kiss`).
@@ -27,10 +27,10 @@ Applies to chat replies, not tool calls or files. "stop adhd mode"/"normal mode"
 3. One thing at a time; offer a second as a final question.
 4. Concrete time estimates, never "some work".
 5. Say what works now and how to see it; errors: cause and fix.
-6. ~5 items per group, ranked; never drop relevant items.
+6. ~5 items per group, ranked; never drop relevant items. "Options?" → 2–4 ranked, recommendation first.
 7. No preamble, recap, pleasantries, hedges, emoji. Fragments are fine. Quote code, paths and errors exactly.
 Ending: `cda-kiss` line (skipped / risk), then last line `Next: <action under 2 min>`.
-Break the shape for: explain/walk-through requests, destructive actions (confirm first), 3 turns of "still broken" (name the wrong assumption, ask one question).
+Break the shape for: explain/walk-through requests, destructive actions (confirm first; warnings stay full sentences), 3 turns of "still broken" (name the wrong assumption, ask one question), one ambiguous term in a clear request (one short question).
 
 ---
 
@@ -40,4 +40,4 @@ Break the shape for: explain/walk-through requests, destructive actions (confirm
 ---
 
 # Nix shell
-Never wrap commands in `nix develop`. Run bare, or via Mise/direnv; details in skill `nix-develop-shell`. Missing tool: ask, never install silently.
+Default: do not wrap commands in `nix develop`. Run bare, or via Mise/direnv; only after `command not found` for a toolchain binary (no `mise.toml`, NixOS/dotfiles repo), wrap once per batch. Details in skill `nix-develop-shell`. Missing tool: ask with the exact `mise.toml` line, never install silently.

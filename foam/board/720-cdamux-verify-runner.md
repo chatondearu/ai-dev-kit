@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): cdamux verify — level resolution, untrusted allowlist and failure class on verify events"
-status: backlog
+status: ready
 priority: P2
 updated: 2026-12-19
 github_issue: 720

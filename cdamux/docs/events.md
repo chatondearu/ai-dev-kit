@@ -127,8 +127,9 @@ Every writer appends through one path, `cdamux log append`; the `v: 1` feed abov
 unchanged and every item it carries is also appended here (mapped, see below).
 Status of the migration: the appender, the journaling of every `msg` kind and `msg.ack`,
 and the `orch.sh` writer (`run.start`, `run.end`, `agent.spawn`, `agent.status`) are in;
-the `proj` fold, its snapshots and the cache writers, `task.*` commands and `events --v1`
-are not (the `v: 1` file is still the feed, so there is nothing to map back yet).
+the `task.*` commands and the `tasks` / `board` projections (below) are in; the `proj`
+snapshot fold, the `agents/` / `inbox/` cache writers and `events --v1` are not (the `v: 1`
+file is still the feed, so there is nothing to map back yet).
 
 ```bash
 cdamux log append --type run.start --run r1 --client orch.sh \
@@ -172,6 +173,32 @@ are produced today.
 | `msg.rs` `append_message` (every inbox, every kind, `report` included) | `msg` (`idem: msg:<id>`), `msg.ack` on `msg read --ack` (`idem: msg.ack:<id>`) |
 | every `v: 1` feed item (`events::emit`) | `msg`; `status` → `agent.status`, or `agent.turn` when `tool_only`; `reply` → `agent.turn`; `lifecycle` → `agent.spawn`, `agent.archive`, or `agent.exit` (`kill` / `dismiss` carry `class: killed`); `human`, `delivered`, `board.card`, `board.scope` unchanged |
 | `orch.sh` `lib/log.sh` | `run.start`, `run.end`, `agent.spawn` (once per agent), `agent.status` (once per phase and run) |
+| `cdamux task ...` (`task.rs`) | `task.create`, `task.update`, `task.edge`, `task.claim`, `task.steer` |
+
+An `answer` `msg` also carries `reply_to` (the ask it closes, copied from `ref`).
+
+### Task graph (ADR-029)
+
+A task id is a ULID; `github_issue` and `card` are attributes, so a task exists without
+GitHub. An edge `from → to` of type `depends` means `from` waits for `to`.
+
+| Command | Effect |
+| ------- | ------ |
+| `task create --title T [--github-issue N] [--card SLUG] [--run R] [--body\|--body-file]` | `task.create` (prints the id); each `Blocked by: #n` line of the body becomes a `depends` edge, once, here |
+| `task update ID [--status --title --message --pr --pr-state --checks --cost]` | `task.update` (merge) |
+| `task edge FROM TO [--type depends]` | `task.edge` |
+| `task claim ID\|--card SLUG --title T [--owner] [--lease-secs 3600]` | `task.claim` with a lease, decided under the append lock; exit 3 when another owner holds a live lease. `--card` claims the open task of a foam card, creating it first; `foam-board.sh claim` calls it when `cdamux` and `$CDAMUX_AGENT_ID` are present |
+| `task steer ID TEXT` | `task.steer` |
+| `task plan FILE [--run R]` | one `task.create` per plan task, one `depends` edge per `deps[]` entry; a bad plan (unknown dep, cycle) writes nothing; a retry with the same `--run` reuses its tasks |
+
+Projections (folds of the log, never stores): `cdamux proj tasks [--json]` lists tasks with
+`blocked_by`, the non-terminal tasks they wait for (a `#n` ref that names no task gates
+nothing: it could never become terminal). `cdamux proj board [--json]` joins tasks and the
+latest `board.card` per card (git stays the cross-machine truth for cards, ADR-021); a task
+without a card is in `ready`, `in-progress`, `done`, or `backlog` while blocked. The Fleet
+graph tab falls back to the projection of a run (`tasks` of that `run`) when
+`runs/<run_id>.json` is absent; `cdamux proj rebuild` writes the missing `runs/*.json`
+(same shape, never overwriting a file). `cdamux digest` reads the same projection.
 
 ## Hook log (`$CDAMUX_HOME/logs/hooks.log`)
 

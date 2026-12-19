@@ -21,6 +21,8 @@ mod issue_ref;
 mod links;
 pub mod log;
 mod msg;
+pub mod proj;
+pub mod task;
 mod orch;
 mod orch_graph;
 mod orch_graph_layout;

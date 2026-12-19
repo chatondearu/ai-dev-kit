@@ -319,9 +319,20 @@ Exit: the command's code; 1 when refused (no command, not allowlisted when untru
         #[command(subcommand)]
         command: LogCommands,
     },
+    /// Task graph (ADR-029): tasks and edges are `task.*` events in the log.
+    Task {
+        #[command(subcommand)]
+        command: TaskCommands,
+    },
+    /// Read a projection of the event log (ADR-027): `tasks` or `board`. Writes nothing.
+    Proj {
+        #[command(subcommand)]
+        command: ProjCommands,
+    },
     /// One ≤ 1 KB read for an orchestrator (ADR-023 rule 4): due asks, unread counts by
-    /// kind, one line per recorded worker (status, live|dormant, age, last message, PR).
-    /// Reads `agents/` and `inbox/` only; acks and writes nothing.
+    /// kind, one line per recorded worker (status, live|dormant, age, last message, intent,
+    /// PR + checks, cost, awaiting ask). Reads `agents/`, `inbox/` and the task projection;
+    /// acks and writes nothing.
     Digest {
         /// Orchestrator agent id (default: `$CDAMUX_AGENT_ID`).
         #[arg(long)]
@@ -787,6 +798,106 @@ enum LogCommands {
 }
 
 #[derive(Subcommand)]
+enum TaskCommands {
+    /// Create a task; prints its ULID. `Blocked by: #n` lines of `--body` / `--body-file`
+    /// become `depends` edges, once, now.
+    Create {
+        #[arg(long)]
+        title: String,
+        #[arg(long)]
+        github_issue: Option<u64>,
+        /// Foam card slug.
+        #[arg(long)]
+        card: Option<String>,
+        #[arg(long)]
+        run: Option<String>,
+        #[arg(long)]
+        repo: Option<String>,
+        #[arg(long)]
+        parent: Option<String>,
+        #[arg(long, conflicts_with = "body_file")]
+        body: Option<String>,
+        #[arg(long)]
+        body_file: Option<String>,
+    },
+    /// Merge fields into a task: `--status`, `--title`, `--message`, `--pr`, `--pr-state`,
+    /// `--checks`, `--cost`.
+    Update {
+        id: String,
+        #[arg(long)]
+        status: Option<String>,
+        #[arg(long)]
+        title: Option<String>,
+        #[arg(long)]
+        message: Option<String>,
+        #[arg(long)]
+        pr: Option<u64>,
+        #[arg(long)]
+        pr_state: Option<String>,
+        #[arg(long)]
+        checks: Option<String>,
+        #[arg(long)]
+        cost: Option<f64>,
+    },
+    /// Add an edge `FROM → TO` (`depends`: FROM waits for TO).
+    Edge {
+        from: String,
+        to: String,
+        #[arg(long = "type", default_value = "depends")]
+        kind: String,
+    },
+    /// Claim a task with a lease, or with `--card` the open task of a foam card (created on
+    /// first claim). Exit 3: another owner holds a live lease. Exit 1: unknown or finished
+    /// task, or the log is not writable.
+    Claim {
+        #[arg(required_unless_present = "card", conflicts_with = "card")]
+        id: Option<String>,
+        /// Foam card slug (file name without `.md`).
+        #[arg(long, requires = "title")]
+        card: Option<String>,
+        /// Title of the task made for `--card`.
+        #[arg(long)]
+        title: Option<String>,
+        #[arg(long)]
+        github_issue: Option<u64>,
+        /// Owner agent id (default: `$CDAMUX_AGENT_ID`).
+        #[arg(long)]
+        owner: Option<String>,
+        /// Lease length in seconds.
+        #[arg(long, default_value_t = 3600)]
+        lease_secs: u64,
+    },
+    /// Attach a steering note to a task.
+    Steer { id: String, text: Vec<String> },
+    /// Create the tasks and `depends` edges of a graph-plan file (`deps[]`); prints
+    /// `<plan id> <task id>` per task. A bad plan writes nothing.
+    Plan {
+        file: String,
+        /// Run id; a retry with the same run reuses its tasks.
+        #[arg(long)]
+        run: Option<String>,
+        #[arg(long)]
+        repo: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum ProjCommands {
+    /// The task graph: tasks (status, blockers) and edges.
+    Tasks {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Board rows: tasks joined with `board.card` events.
+    Board {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Write the `runs/<id>.json` cache for runs that have tasks and no file yet.
+    Rebuild,
+}
+
+#[derive(Subcommand)]
 enum AccountCommands {
     /// Prepare a Claude account dir and register its label under `[agents.claude.accounts]`.
     #[command(after_help = "Links skills/, CLAUDE.md, settings.json and agents/ from the primary config dir \
@@ -1216,6 +1327,8 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Some(Commands::Task { command }) => cmd_task(command),
+        Some(Commands::Proj { command }) => cmd_proj(command),
         Some(Commands::Log {
             command: LogCommands::Append { kind, data, idem, task, run, repo, cause, client, agent },
         }) => cmd_log_append(kind, data, idem, [task, run, repo, cause], client, agent),
@@ -2194,6 +2307,104 @@ fn cmd_log_append(
     match log::append(ev) {
         Ok(a) => println!("{}", a.seq),
         Err(e) => eprintln!("log append: not written: {e}"),
+    }
+    ExitCode::SUCCESS
+}
+
+/// `cdamux task ...`: a write surface, so an I/O error is exit 1 (unlike `log append`).
+fn cmd_task(command: TaskCommands) -> ExitCode {
+    use cdamux_core::task;
+    use serde_json::{Map, Value};
+    let result: std::io::Result<()> = (|| {
+        match command {
+            TaskCommands::Create { title, github_issue, card, run, repo, parent, body, body_file } => {
+                let body = match body_file {
+                    Some(f) => Some(std::fs::read_to_string(f)?),
+                    None => body,
+                };
+                let id = task::create(task::NewTask { title, github_issue, card, run, repo, parent, body, ..Default::default() })?;
+                println!("{id}");
+            }
+            TaskCommands::Update { id, status, title, message, pr, pr_state, checks, cost } => {
+                let mut f = Map::new();
+                for (k, v) in [
+                    ("status", status.map(Value::from)),
+                    ("title", title.map(Value::from)),
+                    ("message", message.map(Value::from)),
+                    ("pr", pr.map(Value::from)),
+                    ("pr_state", pr_state.map(Value::from)),
+                    ("checks", checks.map(Value::from)),
+                    ("cost", cost.map(Value::from)),
+                ] {
+                    if let Some(v) = v {
+                        f.insert(k.into(), v);
+                    }
+                }
+                task::update(&id, f)?;
+            }
+            TaskCommands::Edge { from, to, kind } => task::edge(&from, &to, &kind, None)?,
+            TaskCommands::Claim { id, card, title, github_issue, owner, lease_secs } => {
+                let owner = owner
+                    .or_else(|| std::env::var("CDAMUX_AGENT_ID").ok().filter(|v| !v.is_empty()))
+                    .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "no --owner and $CDAMUX_AGENT_ID is unset"))?;
+                match (id, card) {
+                    (Some(id), _) => task::claim(&id, &owner, lease_secs)?,
+                    (None, Some(card)) => {
+                        let title = title.unwrap_or_default();
+                        println!("{}", task::claim_card(&card, &title, github_issue, &owner, lease_secs)?);
+                    }
+                    (None, None) => unreachable!("clap requires an id or --card"),
+                }
+            }
+            TaskCommands::Steer { id, text } => task::steer(&id, &text.join(" "))?,
+            TaskCommands::Plan { file, run, repo } => {
+                for (key, id) in task::plan(&std::fs::read_to_string(file)?, run.as_deref(), repo.as_deref())? {
+                    println!("{key} {id}");
+                }
+            }
+        }
+        Ok(())
+    })();
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("task: {e}");
+            ExitCode::from(match e.kind() {
+                std::io::ErrorKind::InvalidInput => 2,
+                std::io::ErrorKind::AlreadyExists => 3,
+                _ => 1,
+            })
+        }
+    }
+}
+
+fn cmd_proj(command: ProjCommands) -> ExitCode {
+    use cdamux_core::{log, proj, task::Tasks};
+    let events = || log::log_dir().map(|d| log::read_since(&d, 0)).unwrap_or_default();
+    match command {
+        ProjCommands::Tasks { json } => {
+            let t = Tasks::fold(&events());
+            if json {
+                println!("{}", t.to_json());
+            } else {
+                t.to_lines().iter().for_each(|l| println!("{l}"));
+            }
+        }
+        ProjCommands::Board { json } => {
+            let rows = proj::board(&events());
+            if json {
+                println!("{}", serde_json::to_string(&rows).unwrap_or_default());
+            } else {
+                proj::board_lines(&rows).iter().for_each(|l| println!("{l}"));
+            }
+        }
+        ProjCommands::Rebuild => match proj::rebuild_runs_cache() {
+            Ok(n) => println!("{n} run file(s) written"),
+            Err(e) => {
+                eprintln!("proj: {e}");
+                return ExitCode::from(1);
+            }
+        },
     }
     ExitCode::SUCCESS
 }

@@ -1,6 +1,7 @@
 //! Shared configuration and domain types for cdamux.
 
 mod account;
+pub mod adapter;
 mod agent_status;
 mod agents_util;
 mod board_index;

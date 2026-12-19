@@ -69,7 +69,7 @@ Order when unblocked: 1 ∥ 2, then 3 ∥ 4 ∥ 5, then 6, then 7 ∥ 8 ∥ 9, t
 
 ## Tasks
 
-- [ ] Slice 1 (#695)
+- [x] Slice 1 (#695)
 - [ ] Slice 2 (#696)
 - [ ] Slice 3 (#697)
 - [ ] Slice 4 (#699)

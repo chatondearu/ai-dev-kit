@@ -117,22 +117,14 @@ fn claude_transcript_exists(roots: &[PathBuf], id: &str) -> Option<bool> {
 pub fn resume_command(agents: &AgentsConfig, agent: &str, id: &str) -> Option<String> {
     let product = normalize_client_name(agent);
     let entry = agent_entry(agents, product)?;
-    let template = match &entry.resume {
-        Some(t) => t.clone(),
+    let resumed = match &entry.resume {
+        Some(t) => t.replace("{id}", id),
         None => {
             let cmd = resolve_agent_command(agents, product).ok()?;
-            match product {
-                "claude" => format!("{cmd} --resume {{id}}"),
-                "cursor" => format!("{cmd} --resume={{id}}"),
-                "opencode" => format!("{cmd} --session {{id}}"),
-                "antigravity" => format!("{cmd} --conversation {{id}}"),
-                "codex" => format!("{cmd} resume {{id}}"),
-                "grok" => format!("{cmd} --resume {{id}}"),
-                _ => return None,
-            }
+            crate::adapter::get(product)?.resume(&cmd, id)?
         }
     };
-    (!template.trim().is_empty()).then(|| template.replace("{id}", id))
+    (!resumed.trim().is_empty()).then_some(resumed)
 }
 
 /// The id is typed into a shell: accept only plain id characters (uuids, `ses_…`).
@@ -167,7 +159,7 @@ fn plan(
         },
         Some(id) => match resume_command(agents, &rec.agent, id) {
             Some(_)
-                if normalize_client_name(&rec.agent) == "claude"
+                if crate::adapter::capabilities(normalize_client_name(&rec.agent)).preassigned_session_id
                     && claude_transcript_exists(claude_roots, id) == Some(false) =>
             {
                 Plan::Relaunch(fresh)
@@ -288,8 +280,8 @@ fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<St
     };
     let with_account = |cmd: String| crate::account::with_account(&cmd, account.as_ref());
     if rec.role != "worker" {
-        let cursor = normalize_client_name(&rec.agent) == "cursor";
-        return Ok(with_account(if cursor { format!("{cmd} --trust") } else { cmd }));
+        let trust = crate::adapter::capabilities(normalize_client_name(&rec.agent)).trust_on_restore;
+        return Ok(with_account(if trust { format!("{cmd} --trust") } else { cmd }));
     }
     let client = normalize_client_name(&rec.agent);
     let configured = agent_entry(agents, client).is_some_and(|e| e.unguarded);

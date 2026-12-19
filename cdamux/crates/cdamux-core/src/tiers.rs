@@ -19,6 +19,15 @@ pub enum Launch<'a> {
     Model(&'a str),
 }
 
+/// Flags of `tier` for product client `cli`: its row of `ORCH_TIERS_FILE` (else the kit
+/// table, as orch.sh). `Err`: unreadable table, or no row for this client and tier.
+pub(crate) fn tier_flags(cli: &str, tier: &str) -> Result<String, String> {
+    let table = tier_table()?;
+    tier_row(&table, cli, tier)
+        .map(str::to_string)
+        .ok_or_else(|| format!("no tier '{tier}' for {cli} in the tier table"))
+}
+
 fn tier_row<'a>(table: &'a str, cli: &str, tier: &str) -> Option<&'a str> {
     table
         .lines()
@@ -107,6 +116,7 @@ pub fn agent_tier(
 /// this client and tier, or a model id that is not a plain id (it is typed into a shell).
 pub fn launch_flags(client: &str, launch: Launch<'_>) -> Result<String, String> {
     let cli = normalize_client_name(client);
+    let adapter = crate::adapter::get(cli);
     match launch {
         Launch::Model(m) => {
             let plain = m.starts_with(|c: char| c.is_ascii_alphanumeric())
@@ -114,15 +124,13 @@ pub fn launch_flags(client: &str, launch: Launch<'_>) -> Result<String, String> 
             if !plain {
                 return Err(format!("invalid model id '{m}'"));
             }
-            let opt = if matches!(cli, "opencode" | "codex") { "-m" } else { "--model" };
+            let opt = adapter.map_or("--model", |a| a.model_opt());
             Ok(format!("{opt} {m}"))
         }
-        Launch::Tier(t) => {
-            let table = tier_table()?;
-            tier_row(&table, cli, t)
-                .map(str::to_string)
-                .ok_or_else(|| format!("no tier '{t}' for {cli} in the tier table"))
-        }
+        Launch::Tier(t) => match adapter {
+            Some(a) => a.tier_flags(t),
+            None => Err(format!("no tier '{t}' for {cli} in the tier table")),
+        },
     }
 }
 

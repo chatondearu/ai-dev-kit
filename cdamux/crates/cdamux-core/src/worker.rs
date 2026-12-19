@@ -172,11 +172,9 @@ pub fn with_first_prompt(
     if prompt.map(str::trim).filter(|s| !s.is_empty()).is_none() {
         return (command.to_string(), false);
     }
-    let arg = |file: &Path| format!("\"$(cat {})\"", shell_single_quote(&file.to_string_lossy()));
-    match (normalize_client_name(client), prompt_file) {
-        ("opencode", Some(f)) => (format!("{command} --prompt {}", arg(f)), false),
-        ("claude" | "cursor" | "codex" | "grok", Some(f)) => (format!("{command} {}", arg(f)), false),
-        ("antigravity", Some(f)) => (format!("{command} -i {}", arg(f)), false),
+    let spec = crate::adapter::SpawnSpec { command, prompt_file, ..Default::default() };
+    match crate::adapter::get(normalize_client_name(client)).map(|a| a.spawn(&spec)) {
+        Some(launch) if launch != command => (launch, false),
         _ => (command.to_string(), true),
     }
 }

@@ -70,6 +70,19 @@ Gaps: card `inbox-handover-non-claude`.
 | `--tier` / `--model` (`tiers.rs` :46) | yes `--model` (+ effort) | yes `--model` | yes `-m` (rows unverified) | yes `-m` (rows unverified) | yes effort only (unverified) |
 | Restore keeps the boundary (`restore.rs` `guarded`); spawn branch pinned on the agent doc (`branch`): refused when the record has none (spawn a new worker) or `HEAD` is on another branch (switch it back). Also applies to `grok` | yes, pinned | same refusal rule (opted in: `--trust` + guard file), pinned | same refusal rule | yes (re-renders `CODEX_HOME`, `codex resume {id}`), pinned | same refusal rule |
 
+### `--guard=sandbox` on Linux (bubblewrap, ADR-028, #686)
+
+Same `BoundaryPlan` as Seatbelt, rendered by `BoundaryPlan::bwrap()`: `--die-with-parent
+--unshare-all` (no `--share-net`), the read set `--ro-bind-try`, the write set `--bind-try`, the
+broker socket through the bound run dir. The CONNECT proxy and the local credential service are
+loopback TCP ports, empty in the new namespace: the supervisor relays each to a Unix socket
+(`run/fwd/<port>.sock`) and `cdamux worker sandbox-fwd` listens on `127.0.0.1:<port>` inside
+before starting the client (fails closed). Spawn probes `bwrap --unshare-user --ro-bind / / true`
+and refuses with the fix (`kernel.apparmor_restrict_unprivileged_userns=0` on Ubuntu 24.04) when
+it fails. Known gap vs Seatbelt: a read-only path that does not exist yet (e.g. `.claude/` in the
+worktree) can still be created by the client; bwrap cannot deny the creation of a missing path.
+Native client flags: #687. Live check: owner command in the PR.
+
 ### `grok` (Grok Build) — cdamux OS sandbox (ADR-019 amendment 2026-12-08 (c))
 
 A new agent id: `cursor` stays outside the boundary (`unguarded = true` runs it with

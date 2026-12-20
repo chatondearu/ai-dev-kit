@@ -3,7 +3,8 @@
 //! line. No process spawning here (#701): the caller hands over the agent's stdout and stdin.
 //!
 //! Mapping: `session/update` `tool_call` / `tool_call_update` → `tool.call`; `usage_update` →
-//! `usage` (`source: result`); the prompt `stopReason` → `agent.turn` (`phase: end`) then
+//! one `usage` per turn (`source: result`, the last update of the turn, emitted just before
+//! `agent.turn`); the prompt `stopReason` → `agent.turn` (`phase: end`) then
 //! `agent.exit`. `plan`, `subagent_update`, `compaction_update` and any unknown update kind are
 //! ignored. A pipe closed before the turn ends gives `agent.exit` with `class: infra`.
 
@@ -105,6 +106,10 @@ struct Turn<'a> {
     emit: &'a mut dyn FnMut(NewEvent),
     /// `toolCallId` → decision, stamped on the later `tool.call` events of that call.
     decisions: Vec<(String, &'static str)>,
+    /// Last `usage_update` of the turn: the values are cumulative, so only the last counts.
+    usage: Option<Value>,
+    /// `session/load` is replaying history: its updates are past turns, not events.
+    replaying: bool,
 }
 
 impl Turn<'_> {
@@ -131,9 +136,16 @@ impl Turn<'_> {
         self.event("tool.call", d);
     }
 
+    /// Emit the turn's one `usage` event, if the agent reported any.
+    fn flush_usage(&mut self) {
+        if let Some(update) = self.usage.take() {
+            self.usage_event(&update);
+        }
+    }
+
     /// `usage_update`: the cost when the agent reports one, else the context tokens used
     /// (or per-kind token counts when it adds them).
-    fn usage(&mut self, update: &Value) {
+    fn usage_event(&mut self, update: &Value) {
         let n = |k: &str| update[k].as_u64().unwrap_or(0);
         let (input, output) = match update.get("inputTokens") {
             Some(_) => (n("inputTokens"), n("outputTokens")),
@@ -149,10 +161,13 @@ impl Turn<'_> {
     }
 
     fn session_update(&mut self, params: &Value) {
+        if self.replaying {
+            return;
+        }
         let update = &params["update"];
         match update["sessionUpdate"].as_str() {
             Some("tool_call" | "tool_call_update") => self.tool_call(update),
-            Some("usage_update") => self.usage(update),
+            Some("usage_update") => self.usage = Some(update.clone()),
             // plan, subagent_update, compaction_update, message chunks, unknown kinds.
             _ => {}
         }
@@ -265,12 +280,13 @@ pub fn run_turn<R: BufRead, W: Write>(
     emit: &mut dyn FnMut(NewEvent),
 ) -> Outcome {
     let mut rpc = Rpc { reader, writer, next_id: 1 };
-    let mut turn = Turn { cfg, emit, decisions: Vec::new() };
+    let mut turn = Turn { cfg, emit, decisions: Vec::new(), usage: None, replaying: false };
     let mut session_id = match session {
         Session::Load(id) => Some(id.clone()),
         Session::New => None,
     };
     let result = drive(&mut rpc, &mut turn, session, prompt, &mut session_id);
+    turn.flush_usage();
     let (class, data) = match result {
         Ok(stop) => {
             turn.event("agent.turn", json!({ "phase": "end", "stop_reason": stop }));
@@ -316,7 +332,10 @@ fn drive<R: BufRead, W: Write>(
         Session::Load(sid) => ("session/load", json!({ "sessionId": sid, "cwd": cwd, "mcpServers": [] })),
     };
     let id = rpc.request(method, params)?;
-    let res = rpc.wait(id, turn)?.map_err(Failure::Rpc)?;
+    turn.replaying = matches!(session, Session::Load(_));
+    let res = rpc.wait(id, turn);
+    turn.replaying = false;
+    let res = res?.map_err(Failure::Rpc)?;
     if let Some(sid) = res["sessionId"].as_str() {
         *session_id = Some(sid.to_string());
     }
@@ -365,6 +384,7 @@ mod tests {
     /// ends plus the thread yielding the requests it saw and the permission answers.
     fn fake_agent(
         script: Vec<Step>,
+        replay: Vec<Value>,
         stop: &'static str,
     ) -> (BufReader<UnixStream>, UnixStream, std::thread::JoinHandle<(Vec<Value>, Vec<Value>)>) {
         let (client, agent) = UnixStream::pair().unwrap();
@@ -385,6 +405,12 @@ mod tests {
                 match req["method"].as_str() {
                     Some("initialize") => reply(&mut out, id, json!({ "protocolVersion": 1 })),
                     Some("session/new") => reply(&mut out, id, json!({ "sessionId": "s1" })),
+                    Some("session/load") => {
+                        for n in &replay {
+                            writeln!(out, "{n}").unwrap();
+                        }
+                        reply(&mut out, id, json!({}));
+                    }
                     Some("session/prompt") => {
                         for step in &script {
                             match step {
@@ -417,9 +443,18 @@ mod tests {
     }
 
     fn run(script: Vec<Step>, stop: &'static str) -> (Vec<NewEvent>, Outcome, (Vec<Value>, Vec<Value>)) {
-        let (r, w, agent) = fake_agent(script, stop);
+        run_in(&Session::New, vec![], script, stop)
+    }
+
+    fn run_in(
+        session: &Session,
+        replay: Vec<Value>,
+        script: Vec<Step>,
+        stop: &'static str,
+    ) -> (Vec<NewEvent>, Outcome, (Vec<Value>, Vec<Value>)) {
+        let (r, w, agent) = fake_agent(script, replay, stop);
         let mut events = Vec::new();
-        let out = run_turn(r, w, &cfg(), &Session::New, "go", &mut |e| events.push(e));
+        let out = run_turn(r, w, &cfg(), session, "go", &mut |e| events.push(e));
         (events, out, agent.join().unwrap())
     }
 
@@ -466,6 +501,33 @@ mod tests {
         assert_eq!(methods, ["initialize", "session/new", "session/prompt"]);
         assert_eq!(seen[0]["params"]["protocolVersion"], PROTOCOL_VERSION);
         assert_eq!(seen[2]["params"]["sessionId"], "s1");
+    }
+
+    #[test]
+    fn one_usage_per_turn_the_last_update() {
+        let script = vec![
+            update(json!({ "sessionUpdate": "usage_update", "used": 10, "size": 9, "cost": { "amount": 0.1 } })),
+            update(json!({ "sessionUpdate": "usage_update", "used": 30, "size": 9, "cost": { "amount": 0.3 } })),
+        ];
+        let (events, _, _) = run(script, "end_turn");
+        assert_eq!(kinds(&events), ["usage", "agent.turn", "agent.exit"]);
+        assert_eq!(events[0].data["amount"], 0.3);
+    }
+
+    #[test]
+    fn session_load_replay_is_not_emitted() {
+        let note = |u: Value| json!({ "jsonrpc": "2.0", "method": "session/update",
+            "params": { "sessionId": "s1", "update": u } });
+        let replay = vec![
+            note(json!({ "sessionUpdate": "tool_call", "toolCallId": "old", "status": "completed" })),
+            note(json!({ "sessionUpdate": "usage_update", "used": 99, "size": 9, "cost": { "amount": 9.0 } })),
+        ];
+        let script = vec![update(json!({ "sessionUpdate": "tool_call", "toolCallId": "new", "status": "pending" }))];
+        let (events, out, (seen, _)) = run_in(&Session::Load("s1".into()), replay, script, "end_turn");
+        assert_eq!(kinds(&events), ["tool.call", "agent.turn", "agent.exit"]);
+        assert_eq!(events[0].data["id"], "new");
+        assert_eq!(out.class, "done");
+        assert_eq!(seen[1]["method"], "session/load");
     }
 
     #[test]

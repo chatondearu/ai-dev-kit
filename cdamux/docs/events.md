@@ -270,8 +270,9 @@ spawn the agent (#701); tested against a fake ACP agent.
 | ----------- | ----- |
 | `session/update` `tool_call`, `tool_call_update` | `tool.call` `{id, title?, kind?, status?, decision?}`; `status` is `pending`, `in_progress`, `completed` or `failed` |
 | `session/request_permission` | `tool.call` `{id, status: permission, decision: allow\|deny}`; `decision` also rides on the later `tool.call` events of that call |
-| `session/update` `usage_update` | `usage` with `source: result`: `unit: usd` + `amount` when the update carries a cost, else `unit: tokens` with `input` = `used` |
+| `session/update` `usage_update` | one `usage` per turn, from the last update of the turn, emitted just before `agent.turn` (updates are cumulative, so only the last counts), with `source: result`: `unit: usd` + `amount` when the update carries a cost, else `unit: tokens` with `input` = `used` |
 | prompt `stopReason` | `agent.turn` `{phase: end, stop_reason}`, then `agent.exit` `{class, stop_reason, session_id}`: `end_turn` → `done`, `cancelled` → `killed`, anything else → `failed` |
+| `session/load` replay (updates before the load response) | nothing: past turns are not re-emitted |
 | pipe closed before the turn ends | `agent.exit` `{class: infra}` |
 
 **Permission policy.** A request is allowed when it names at least one path (`locations[].path`,

@@ -74,6 +74,7 @@ mod tailnet_api;
 mod tmux;
 pub mod trust;
 pub mod heavy;
+pub mod gate_batch;
 pub mod launch;
 pub mod grounding;
 pub mod run_loop;

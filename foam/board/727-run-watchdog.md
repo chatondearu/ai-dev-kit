@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): one silent-worker watchdog over tool.call, pane bytes and worktree edits"
-status: backlog
+status: ready
 priority: P2
-updated: 2026-12-19
+updated: 2026-12-20
 github_issue: 727
 blocked_by: [722, 725]
 ---

@@ -6,9 +6,15 @@ use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Output, Stdio};
+use std::sync::Mutex;
 use tempfile::{tempdir, TempDir};
 
 const BIN: &str = env!("CARGO_BIN_EXE_cda-hook");
+
+/// Held while a fake `rtk` is written and while a child is forked. A fork made between the
+/// write and its close keeps the file open for writing until its exec, and the hook's own
+/// exec of that script then fails with ETXTBSY: the rewrite comes back `None`.
+static FORK: Mutex<()> = Mutex::new(());
 
 struct Env {
     d: TempDir,
@@ -24,8 +30,11 @@ impl Env {
         let rtk = p.join("bin/rtk");
         let fake = "#!/bin/sh\n[ -n \"$FAKE_SLEEP\" ] && exec sleep \"$FAKE_SLEEP\"\n\
                     printf '%s' \"${FAKE_OUT-rtk $2}\"\nexit \"${FAKE_RC-3}\"\n";
-        fs::write(&rtk, fake).unwrap();
-        fs::set_permissions(&rtk, fs::Permissions::from_mode(0o755)).unwrap();
+        {
+            let _fork = FORK.lock().unwrap_or_else(|e| e.into_inner());
+            fs::write(&rtk, fake).unwrap();
+            fs::set_permissions(&rtk, fs::Permissions::from_mode(0o755)).unwrap();
+        }
         let rules = json!({"permissions": {
             "allow": ["Bash(cargo *)", "Bash(git commit *)", "Bash(git show *)", "Bash(git rm *)", "Bash(uv run pytest*)"],
             "deny": ["Bash(cargo install *)", "Bash(cargo publish*)"],
@@ -37,6 +46,7 @@ impl Env {
     /// The hook on `command`; `extra` overrides the environment.
     fn run(&self, command: &str, extra: &[(&str, &str)]) -> Output {
         let p = self.d.path().to_str().unwrap();
+        let fork = FORK.lock().unwrap_or_else(|e| e.into_inner());
         let mut child = Command::new(BIN)
             .args(["push-guard", "feat/a", "main"])
             .args([format!("{p}/wt"), String::new()])
@@ -51,6 +61,7 @@ impl Env {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
+        drop(fork);
         let input = json!({"tool_name": "Bash", "cwd": format!("{p}/wt"), "tool_input": {"command": command}});
         child.stdin.take().unwrap().write_all(input.to_string().as_bytes()).unwrap();
         child.wait_with_output().unwrap()
@@ -294,6 +305,7 @@ fn rtk_needs_both_guard_arguments() {
     let e = Env::new();
     let p = e.d.path().to_str().unwrap();
     for arg in [format!("--cdamux-home={p}/cdamux"), format!("--settings={p}/settings.json")] {
+        let fork = FORK.lock().unwrap_or_else(|e| e.into_inner());
         let mut child = Command::new(BIN)
             .args(["push-guard", "feat/a", "main", &format!("{p}/wt"), "", &arg])
             .env("HOME", format!("{p}/home"))
@@ -301,6 +313,7 @@ fn rtk_needs_both_guard_arguments() {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
+        drop(fork);
         let input = json!({"tool_name": "Bash", "cwd": format!("{p}/wt"), "tool_input": {"command": "rtk cargo test"}});
         child.stdin.take().unwrap().write_all(input.to_string().as_bytes()).unwrap();
         let out = child.wait_with_output().unwrap();

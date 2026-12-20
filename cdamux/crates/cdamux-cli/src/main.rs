@@ -287,6 +287,11 @@ Exit: 0 merged, 1 refused, 2 usage, 75 lock still held after ORCH_MERGE_LOCK_WAI
         #[arg(last = true)]
         cmd: Vec<String>,
     },
+    /// PR watch: CI, mergeable and merged state as `pr` events.
+    Pr {
+        #[command(subcommand)]
+        command: PrCommands,
+    },
     /// Claude accounts: one config dir per login (PRD-513).
     Account {
         #[command(subcommand)]
@@ -1220,6 +1225,48 @@ fn cmd_merge(mut target: Vec<String>, repo: Option<String>, no_rebase: bool, all
     ExitCode::from(merge::run_merge(&dir, pr, Opts { paths, no_rebase }))
 }
 
+fn cmd_pr_watch(mut target: Vec<String>, repo: Option<String>, timeout: Option<f64>) -> ExitCode {
+    use cdamux_core::pr_watch::{WatchEnv, Watcher};
+    let Some(pr) = target.pop().and_then(|p| p.trim_start_matches('#').parse::<u64>().ok()) else {
+        eprintln!("pr watch: need '<pr>' (or '<repo> <pr>')");
+        return ExitCode::from(2);
+    };
+    let dir = cdamux_core::merge::repo_root(&std::path::PathBuf::from(target.pop().or(repo).unwrap_or_else(|| ".".into())));
+    let mut env = WatchEnv::read(&dir);
+    if let Some(t) = timeout.filter(|t| *t >= 0.0) {
+        env.timeout = std::time::Duration::from_secs_f64(t);
+    }
+    let out = Watcher::new(&dir, pr, env).watch();
+    if let cdamux_core::pr_watch::Outcome::Ci { mergeable: Some(m), .. } = &out {
+        eprintln!("orch: PR #{pr} mergeable={m}");
+    }
+    println!("{}", out.word());
+    ExitCode::from(u8::from(!out.is_done()))
+}
+
+#[derive(Subcommand)]
+enum PrCommands {
+    /// Watch a PR: CI to a verdict, then mergeable; ends early when it is merged or closed.
+    #[command(
+        after_help = "Prints one word: green (CI green, PR OPEN and MERGEABLE), red, none, timeout, merged \
+(by the maintainer, done) or closed. Env as lib/ci.sh: ORCH_CI_TIMEOUT (1800 s), ORCH_CI_POLL (5 s), \
+ORCH_CI_NO_CHECKS_GRACE (60 s), ORCH_MERGEABLE_WAIT (60 s), ORCH_ALLOW_NO_CHECKS=1 or `orch: allow-no-checks` \
+in AGENTS.md (`none` is green only then). Every transition is a `pr` event with an idempotency key.\n\
+Exit: 0 green and mergeable, or merged; 1 otherwise; 2 usage."
+    )]
+    Watch {
+        /// `<pr>`, or `<repo> <pr>` (repo: default `--repo`, else the current directory).
+        #[arg(num_args = 0..=2)]
+        target: Vec<String>,
+        /// Repository (default: current directory).
+        #[arg(long)]
+        repo: Option<String>,
+        /// Bound of the CI watch in seconds (default ORCH_CI_TIMEOUT; 0 = one look).
+        #[arg(long)]
+        timeout: Option<f64>,
+    },
+}
+
 #[derive(Subcommand)]
 enum WorktreeCommands {
     /// List linked worktrees (`git worktree list`).
@@ -1450,6 +1497,9 @@ fn main() -> ExitCode {
         Some(Commands::Run { repo, issue, dry_run }) => cmd_run(repo, &issue, dry_run),
         Some(Commands::Merge { target, repo, no_rebase, allow_paths, cmd }) => {
             cmd_merge(target, repo, no_rebase, &allow_paths, &cmd)
+        }
+        Some(Commands::Pr { command: PrCommands::Watch { target, repo, timeout } }) => {
+            cmd_pr_watch(target, repo, timeout)
         }
         Some(Commands::Account { command }) => match command {
             AccountCommands::Add { label, dir } => cmd_account_add(&label, &dir),

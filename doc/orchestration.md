@@ -201,6 +201,26 @@ Events (fail-open): `pr{action: merge|update|checks|mergeable|allowlist, number,
 allowlist}` (the successful `merge` carries the idempotency key `pr.merge:<repo>#<n>:<sha>`)
 and `lock{name: merge, action: acquire|wait|refuse|release}`.
 
+**`cdamux pr watch`** ([PLAN-681](../foam/plans/PLAN-681-orch-parity-shim.md) slice 5,
+[#754](https://github.com/chatondearu/ai-dev-kit/issues/754)) is `orch_pr_checks_watch`,
+`orch_pr_mergeable` and the merged check of `lib/ci.sh` in Rust, with the same env names and
+timings. `cdamux pr watch <repo> <n>` (or `--repo R <n>`; `--timeout S` overrides
+`ORCH_CI_TIMEOUT`, `0` is one look) polls CI every `ORCH_CI_POLL` (5 s) up to
+`ORCH_CI_TIMEOUT` (1800 s), keeps "no checks reported" pending for `ORCH_CI_NO_CHECKS_GRACE`
+(60 s) so a fresh push can register its checks, then on green asks the mergeable state
+(UNKNOWN re-asked up to `ORCH_MERGEABLE_WAIT`, 60 s). It prints one word on stdout: `green`,
+`red`, `none` (no checks; green only with `ORCH_ALLOW_NO_CHECKS=1` or `orch: allow-no-checks`
+in the checkout's AGENTS.md), `timeout` (not a red CI), `merged` or `closed`. A PR merged by
+the maintainer during the watch ends it as done (exit 0), a failed lookup never counts as
+merged. Exit 0 for `green` on an OPEN, MERGEABLE PR or `merged`, 1 otherwise, 2 usage.
+Events (fail-open): `pr{action: checks|mergeable|state, number, head}`, one per transition,
+each with the idempotency key `pr.<action>:<repo>#<n>:<head>:<state>`, so a re-run of the
+same head appends nothing. `cdamux_core::pr_watch::wait_head` is the shared `headRefOid` poll
+(waits for the pushed sha, refuses on a third sha and at the bound, which starts at the call,
+right after the leased push; `ORCH_MERGE_REBASE_WAIT` / `ORCH_MERGE_REBASE_POLL`); `cdamux
+merge` still carries its own copy until [#757](https://github.com/chatondearu/ai-dev-kit/issues/757)
+swaps it for the helper.
+
 Before each graph iteration, before PR lookup, and before each review round it
 checks the branch PR state (`gh pr list --state all`): **MERGED** → `done`
 (`merged by maintainer`), no further pushes. Lookup accepts OPEN or MERGED.

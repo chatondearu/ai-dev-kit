@@ -25,6 +25,7 @@ mod links;
 pub mod lock;
 pub mod log;
 pub mod merge;
+pub mod pr_watch;
 mod elevate;
 pub mod usage;
 mod msg;

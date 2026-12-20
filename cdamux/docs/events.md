@@ -260,6 +260,22 @@ Claude (`stream-json`), in stream order:
 `agent.exit.class` (ADR-024): `ok` for `success`, `quality` for `error_max_turns`, `infra`
 for anything else. `user` lines (tool results) produce no event.
 
+Codex (`codex exec --json`; the stream session is its `thread_id`):
+
+| Line | Events |
+| ---- | ------ |
+| `thread.started` | `agent.turn` `{phase: start, session_id}` |
+| `item.completed` `agent_message` | `agent.turn` `{phase: end, turn_id, text, truncated}` |
+| `item.completed` `command_execution`, `file_change`, `mcp_tool_call`, `web_search` | one `tool.call` `{tool: shell\|apply_patch\|mcp:<server>.<tool>\|web_search, decision: allow}` |
+| `turn.completed` | one `usage` `{unit: tokens, source: result}` (`input` is `input_tokens` minus `cached_input_tokens`), then `agent.exit` `{class: ok}` |
+| `turn.failed` | `agent.exit` `{class: infra, error}` |
+
+The stream names no model: the tokens are priced as `gpt-5-codex` in `prices.tsv`, so the
+log turns the `usage` into `unit: usd`, `source: estimate`. Reasoning items, `item.started`,
+`error` lines and unknown item types produce no event. Interactive workers keep
+`codex resume <id>`; the native `--sandbox workspace-write` stays off the launch line until
+the nesting live check (#741), the launch line keeps `--sandbox danger-full-access` and `-a never`.
+
 ### ACP client events (ADR-030)
 
 `cdamux_core::acp::run_turn` drives one prompt turn of an ACP agent over stdio (protocol

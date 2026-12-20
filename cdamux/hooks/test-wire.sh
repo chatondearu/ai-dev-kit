@@ -33,7 +33,8 @@ claude_cmds='[.hooks[][].hooks[]? | (.command // empty)]'
 cursor_cmds='[.hooks[][].command]'
 n() { jq --arg m "$2" "$3 | map(select(contains(\$m))) | length" "$1"; }
 # cdamux commands (containing /cdamux/hooks/) that still name node or a .js hook
-nodeish() { jq "$2 | map(select(contains(\"/cdamux/hooks/\") and test(\"node|\\\\.js\"))) | length" "$1"; }
+# (the random mktemp prefix is stripped first: `tmp.jsXXXX` would match `\.js`)
+nodeish() { jq --arg t "$tmp" "$2 | map(select(contains(\"/cdamux/hooks/\") and (sub(\$t; \"\") | test(\"node|\\\\.js\")))) | length" "$1"; }
 
 # existing config: kiss + foreign + an old node-era cdamux entry in each file
 K="/kit/skills/quality/cda-kiss/hooks/activate.js" OLD="node \"/old/kit/cdamux/hooks/claude-subagent.js\""

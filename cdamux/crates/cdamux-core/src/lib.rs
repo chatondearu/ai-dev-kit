@@ -14,6 +14,7 @@ mod daemon;
 mod diff;
 mod digest;
 mod events;
+pub mod fold;
 mod foam;
 mod home_migrate;
 mod hooklog;

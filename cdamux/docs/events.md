@@ -128,9 +128,9 @@ unchanged and every item it carries is also appended here (mapped, see below).
 Status of the migration: the appender, the journaling of every `msg` kind and `msg.ack`,
 and the `orch.sh` writer (`run.start`, `run.end`, `agent.spawn`, `agent.status`) are in;
 the `task.*` commands, the `tasks` / `board` projections and the `usage` event with the
-`cost` projection (below) are in; the `proj` snapshot fold, the `agents/` / `inbox/` cache
-writers and `events --v1` are not (the `v: 1` file is still the feed, so there is nothing
-to map back yet).
+`cost` projection (below) are in; so are the `proj` snapshot fold, the `agents/` / `inbox/` /
+`runs/` cache writers and `events --v1` (below). The `v: 1` file is still the default feed
+of `cdamux events`; `--v1` reads the same feed from the log.
 
 ```bash
 cdamux log append --type run.start --run r1 --client orch.sh \
@@ -144,7 +144,8 @@ on stderr and exits 0. Exit 2 is a usage error (bad `--type`, `--data` not a JSO
 
 Layout: `log/events.jsonl` (live, `O_APPEND`, one `write(2)` per line), sealed
 `log/events.<first-seq, 9 digits>.jsonl`, `log/events.lock` (held by the appender only),
-`log/idem.jsonl` (idempotency keys of the retention window, rebuilt from the segments when
+`log/idem/<00-ff>.jsonl` (idempotency keys of the retention window, one file per key-hash
+bucket so an append reads 1/256 of them; rebuilt from the segments when `idem/` is
 missing). A segment seals at 8 MiB or at the first append of a new UTC day. Retention is
 30 days **and** coverage: a sealed segment is kept while `proj/snapshot.json`'s cursor
 (absent = 0) is older than its last `seq`, while it holds the `task.create` of a task with
@@ -201,6 +202,25 @@ without a card is in `ready`, `in-progress`, `done`, or `backlog` while blocked.
 graph tab falls back to the projection of a run (`tasks` of that `run`) when
 `runs/<run_id>.json` is absent; `cdamux proj rebuild` writes the missing `runs/*.json`
 (same shape, never overwriting a file). `cdamux digest` reads the same projection.
+
+### Snapshot, caches and the v1 view (ADR-027 decisions 2, 3, 4, 6)
+
+`cdamux proj` (no subcommand) folds the events after `proj/snapshot.json`'s cursor, rewrites
+the snapshot and writes the cache files that are **missing**: `agents/<id>.json`,
+`runs/<id>.json` (a node per agent of the run; runs that own tasks come from `proj rebuild`),
+`inbox/<id>.jsonl` plus `inbox/<id>.cursor` (byte offset past the last `msg.ack`ed line).
+An existing file is never overwritten: live writers hold richer records than the log. Delete
+`proj/`, `agents/`, `inbox/`, `runs/` and the same files come back. The snapshot holds
+`cursor`, `writers` (last `seq` per `actor.client`, else `actor.agent`), `agents`, `inbox`
+and `runs`; a snapshot ahead of the log (reset home) is dropped. Any reader of the fold
+(`refresh`) writes a snapshot only after 500 newly folded events, so retention (which
+honours its cursor) moves forward without a write per read.
+
+`cdamux events --v1 [--follow] [--since SEQ] [--agent ID] [--orchestrators] [--json]` prints
+the `v: 1` items rebuilt from the log (the inverse of the mapping above): `cursor` is the
+event `seq`, so cursors have gaps for types v1 never carried (`task.*`, `usage`, …). Like
+the file feed it carries only orchestrator inboxes (no `report`, no message to a worker).
+`--since` ahead of the log or older than the oldest retained `seq` exits 3.
 
 ### `usage` and cost (ADR-030)
 

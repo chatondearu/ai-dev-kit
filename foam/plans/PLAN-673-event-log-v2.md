@@ -39,9 +39,9 @@ Journal `v: 2` under `$CDAMUX_HOME/log/`, one `cdamux log append` path, `proj/sn
 - [x] Appender + `cdamux log append` CLI with idempotency; concurrency test (`log.rs`, `tests/log_cli.rs`).
 - [x] Event envelope and types (audit §5.1 table) as Rust enums; unknown types ignored.
 - [x] Segment sealing (8 MiB or UTC day) and retention (30 d + coverage).
-- [ ] `proj` fold + snapshot (500 events and per writer) + cache writers for `agents/`, `inbox/`, `runs/`. **Not in this PR** (follow-up slice): retention already honours `proj/snapshot.json`'s cursor, absent = keep everything.
+- [x] `proj` fold + snapshot (500 events and per writer) + cache writers for `agents/`, `inbox/`, `runs/` (`fold.rs`, #719). Retention honours `proj/snapshot.json`'s cursor, absent = keep everything. `idem` is bucketed (`log/idem/<xx>.jsonl`) so an append reads 1/256 of the keys.
 - [x] Migrate Rust writers; journal `report` and worker inbox lines. `events::emit` mirrors every `v: 1` item into the log (`log::from_v1`); `append_message` journals every kind and inbox, `msg read --ack` journals `msg.ack`.
-- [ ] `events --v1` view and fixtures. **Not in this PR**: the `v: 1` file stays the feed until `proj` can feed it.
+- [x] `events --v1` view and fixtures (`fold::V1View`, #719). The `v: 1` file stays the default feed of `cdamux events`.
 - [x] `lib/log.sh` in orch.sh for `cdamux state` / `msg` call sites (`run.start`, `run.end`, `agent.spawn`, `agent.status`; `msg` is journaled by the Rust path).
 - [x] Update `cdamux/docs/events.md`.
 
@@ -56,8 +56,8 @@ Journal `v: 2` under `$CDAMUX_HOME/log/`, one `cdamux log append` path, `proj/sn
 ## Test plan
 
 - [ ] N concurrent appenders: strictly increasing `seq`, no duplicate `idem`.
-- [ ] Delete `proj/` and caches, rebuild, compare with fixtures.
-- [ ] Retention never removes a segment holding an open `task.create`.
+- [x] Delete `proj/` and caches, rebuild, compare with fixtures.
+- [x] Retention never removes a segment holding an open `task.create`.
 - [ ] An `orch.sh` dry run leaves `run.start` / `agent.spawn` / `msg` events.
 
 ## Verification

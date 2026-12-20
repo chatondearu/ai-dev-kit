@@ -2,9 +2,61 @@
 
 What each supported client gets from cdamux and the kit, with the code that implements
 it and the client mechanism used. Audit of 2026-12-07 (owner: "no functional gap between
-the CLIs"). Clients: `claude` (Claude Code), `cursor` (`cursor-agent`, `agent`), `grok` (Grok Build), `opencode`,
-`codex` (OpenAI Codex CLI), `antigravity` (`agy`). Product names:
+the CLIs"), reorganised per adapter by ADR-030 (#705). Clients: `claude` (Claude Code),
+`cursor` (`cursor-agent`, `agent`), `grok` (Grok Build), `opencode`, `codex` (OpenAI Codex
+CLI), `antigravity` (`agy`), `factory` (Factory `droid`), `gemini` (Gemini CLI), `acp` (any
+Agent Client Protocol CLI), `pi` (configured slot only). Product names:
 `crates/cdamux-core/src/client_name.rs`.
+
+## Adapters at a glance (ADR-030)
+
+One row per adapter: `crates/cdamux-core/src/adapter/<client>.rs`, registered in `ADAPTERS`
+(`adapter/mod.rs`), looked up with `adapter::get(<product name>)`. Cells name what the
+adapter itself provides; the sections below detail each client.
+
+| Adapter | Spawn (first prompt) | Resume | Hooks | Stream (`parse`, print mode) | Native sandbox flag | Usage unit |
+| ------- | -------------------- | ------ | ----- | ---------------------------- | ------------------- | ---------- |
+| `claude` | positional, pre-assigned `--session-id` | `--resume {id}` | `cdamux-hooks wire claude` (`SessionStart`, `Stop`, `PreToolUse`, …) | `-p --output-format stream-json` | `sandbox.enabled` (rendered, not written: #741) | `usd`, `source: result` |
+| `cursor` | positional | `--resume={id}` | `cdamux-hooks wire cursor` | none | none | none |
+| `grok` | positional | `--resume {id}` | rendered `home/hooks/cdamux.json` | none | none (`--sandbox off`, cdamux sandbox only) | none |
+| `opencode` | `--prompt` | `--session {id}` | plugin `opencode-subagent.js` + guard plugin | none | none | none |
+| `codex` | positional | `resume {id}` | `cdamux-hooks wire codex` | `exec --json` | `--sandbox workspace-write` (rendered, not on the line: #741) | `tokens` → `usd`, `source: estimate` |
+| `antigravity` | `-i` | `--conversation {id}` | named hook `cdamux` | none | none | none |
+| `factory` | `droid exec -o stream-json --auto <tier>` | `droid -s {id}` | not rendered yet | `-o stream-json` | `sandbox.mode` (not typed: #741) | `credits`, `source: result` |
+| `gemini` | `-i` | `--resume {id}` | `SessionStart`, `BeforeTool`, `AfterTool`, `SessionEnd` (rendered, not written: #741) | `-p … --output-format stream-json` | `--sandbox` (on the line under `--guard=sandbox`) | `tokens` → `usd`, `source: estimate` |
+| `acp` | `cdamux acp run` bridge (`session/prompt`) | not in v1 | none (stream only) | `session/update` | none (generic plan) | `usd` or `tokens`, `source: result` |
+| `pi` | none | none | none | none | none | none |
+
+The trait (`AgentAdapter`) is: `name`, `config` (the `[agents.<name>]` slot), `capabilities`
+(`Caps`), `model_opt`, `session_id_arg`, `prompt_arg`, `resume`, `spawn`, `parse` (one
+print-mode line → events), `hook` (one hook payload → events), `detect` (version / key
+check: why a worker cannot run now), `sandbox` (launch command under the cdamux sandbox
+with native flags stacked inside), `tier_flags` and `print_cmd`. Every method but `name`
+and `config` has a neutral default, so an adapter only fills in what its client has. The
+`match` sites on a client name and the per-client guard list are gone (ADR-030 decision 1, #697).
+`usage` has no method of its own: `parse` returns the `usage` event with the rest of the
+turn (`docs/events.md`, `usage` and cost).
+
+### Add a client
+
+1. **Name.** Add the product name to `client_name.rs` (`normalize`, the known list, aliases);
+   it is persisted, so an existing name never changes (ADR-011 §1).
+2. **Slot.** Add `pub <name>: Option<AgentEntry>` to `AgentsConfig` (`lib.rs`) and its default.
+   A client with no fixed name needs none: use `client = "acp"` in a free `[agents.<name>]`
+   block (see `acp` below).
+3. **Adapter.** Create `adapter/<name>.rs` with `pub struct <Name>;` and `impl AgentAdapter`:
+   `name`, `config` and, as the client allows, `prompt_arg`, `resume`, `print_cmd`, `parse`,
+   `hook`, `detect`, `sandbox`. Register it in `ADAPTERS` (and its `mod`) in `adapter/mod.rs`.
+4. **Tiers.** Add `<client><TAB><tier><TAB><flags>` rows (`small`, `medium`, `large`, `xxl`)
+   to `skills/core/cda-dev/config/tiers.tsv`; mark unverified rows as such.
+5. **Tests.** A golden test of `spawn`, `resume` and `tier_flags`, and a fixture stream
+   through `parse` giving the expected `agent.turn`, `tool.call`, `usage`, `agent.exit`
+   (unknown lines must give no event).
+6. **Docs.** One row in the table above and a section below; a client that reports tokens
+   only gets its model into `prices.tsv` (`docs/events.md`).
+
+A client that speaks ACP needs none of this: write `[agents.<name>] client = "acp"`,
+`command = "<cli> <acp args>"`.
 
 Legend: **yes** supported · **partial** works with a documented limit · **no** missing ·
 n/a the client has no such mechanism.
@@ -171,6 +223,23 @@ under the sandbox) is an `ask` to the maintainer.
 | Usage | `usage.factory_credits` (also under `result.usage`) → `unit: credits`, `source: result` |
 | Sandbox | `--guard=sandbox` only; native `sandbox.mode` is not typed until #741; dedicated key in `$CDAMUX_HOME/keys/factory` (`FACTORY_API_KEY`); domains `*.factory.ai`, `api.workos.com` (inferred) |
 | Hooks | not rendered yet: reuse of the Claude renderer needs a live `droid` to confirm its settings path |
+
+### `gemini` (Gemini CLI) — adapter, #704 (ADR-030)
+
+New persisted client name `gemini` (alias `gemini-cli`), additive to ADR-011 §1; Antigravity
+keeps its own slot. Fixture-tested; the live run (one worker turn, the stacked sandbox) is
+owned by #741 and needs `gemini` on the host. ACP stays the fallback for a Gemini CLI too old
+for the hooks or `stream-json`.
+
+| Feature | gemini |
+| ------- | ------ |
+| Spawn / resume | `gemini -i "$(cat <prompt file>)"`; resume `gemini --resume {id}` |
+| Tiers | `-m gemini-2.5-flash` (small, medium), `-m gemini-2.5-pro` (large, xxl); unverified |
+| Print mode | `gemini -p "$(cat f)" --output-format stream-json <tier flags>` |
+| Stream | `init` → `agent.turn` (start), assistant `message` → `agent.turn` (end), `tool_use` → `tool.call`, `tool_result` → `tool.call` (`phase: result`), `result` → `usage` + `agent.exit` |
+| Hooks | `SessionStart` → `agent.status` working, `SessionEnd` → idle, `BeforeTool` / `AfterTool` → `tool.call` with the broker's `decision`; settings block rendered and tested, not written into Gemini's settings until the live check (#741) |
+| Usage | `result.stats` tokens (`input_tokens` minus `cached`) → `unit: tokens`, `source: result`; the log prices it as `usd`, `source: estimate` when the model is in `prices.tsv` |
+| Sandbox | `--guard=sandbox`: the cdamux sandbox with ` -- gemini --sandbox` and `GEMINI_SANDBOX=docker\|podman\|sandbox-exec` from `CDAMUX_GEMINI_SANDBOX` (default `docker`) |
 
 ### Native client sandbox flags — `--guard=sandbox`, rendered only (#687)
 

@@ -1,6 +1,6 @@
 # PLAN-678 — AgentAdapter trait, ACP adapter and usage capture
 
-- **Status**: draft
+- **Status**: done
 - **PRD**: [[../prd/PRD-678-agent-adapter-acp|PRD-678]]
 - **GitHub**: [#678](https://github.com/chatondearu/ai-dev-kit/issues/678) — slices #695–#705
 - **Date**: 2026-12-19
@@ -70,15 +70,15 @@ Order when unblocked: 1 ∥ 2, then 3 ∥ 4 ∥ 5, then 6, then 7 ∥ 8 ∥ 9, t
 ## Tasks
 
 - [x] Slice 1 (#695)
-- [ ] Slice 2 (#696)
-- [ ] Slice 3 (#697)
-- [ ] Slice 4 (#699)
-- [ ] Slice 5 (#700)
+- [x] Slice 2 (#696)
+- [x] Slice 3 (#697)
+- [x] Slice 4 (#699)
+- [x] Slice 5 (#700)
 - [x] Slice 6 (#701)
-- [ ] Slice 7 (#702)
+- [x] Slice 7 (#702)
 - [x] Slice 8 (#703): adapter, fixture, tiers; live `droid` turn is an `ask` to the maintainer
-- [ ] Slice 9 (#704)
-- [ ] Slice 10 (#705)
+- [x] Slice 9 (#704): live `gemini` check owned by #741
+- [x] Slice 10 (#705)
 
 ## Risks & mitigations
 
@@ -104,4 +104,4 @@ Order when unblocked: 1 ∥ 2, then 3 ∥ 4 ∥ 5, then 6, then 7 ∥ 8 ∥ 9, t
 ## Verification
 
 - [ ] `bash scripts/verify.sh` on every slice
-- [ ] ADR-030 accepted on slice 10; ADR-010 §2.4 and §7, ADR-011 §1, ADR-024 §3 marked amended
+- [x] ADR-030 accepted on slice 10; ADR-010 §2.4 and §7 marked amended (ADR-011 §1 and ADR-024 §3 unchanged)

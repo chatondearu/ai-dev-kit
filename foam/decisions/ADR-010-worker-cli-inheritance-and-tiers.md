@@ -142,6 +142,7 @@ set `tier`, and that is where its worker starts.
 
 ## Amendments
 
+- 2026-12-20 — [[ADR-030-agent-adapters|ADR-030]]: amends §2.4 and §7. The client candidates are the adapter registry (`adapter::get`, keyed by the persisted product name), which adds `factory`, `gemini` and the generic `acp`; the tier table (§7) is read through `AgentAdapter::tier_flags`, with `factory` and `gemini` rows and a fourth tier `xxl`. Existing rows are unchanged.
 - 2026-12-20 — [[ADR-028-effect-based-worker-boundary|ADR-028]]: no CLI is refused for lack of a text guard; every client runs inside the cdamux sandbox (`--guard=sandbox`, the default).
 
 ## References

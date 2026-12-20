@@ -296,6 +296,29 @@ log turns the `usage` into `unit: usd`, `source: estimate`. Reasoning items, `it
 `codex resume <id>`; the native `--sandbox workspace-write` stays off the launch line until
 the nesting live check (#741), the launch line keeps `--sandbox danger-full-access` and `-a never`.
 
+Factory (`droid exec -o stream-json`):
+
+| Line | Events |
+| ---- | ------ |
+| `system`, `message` | `agent.turn` |
+| `tool_call` | `tool.call` `{decision: allow}` |
+| `tool_result` with `isError` | `tool.call` `{decision: error}` |
+| `completion` | one `usage` `{unit: credits, amount: usage.factory_credits, source: result}`, then `agent.exit` |
+
+Gemini (`gemini -p … --output-format stream-json`):
+
+| Line | Events |
+| ---- | ------ |
+| `init` | `agent.turn` `{phase: start, session_id, model}` |
+| `message` (assistant) | `agent.turn` `{phase: end, text, truncated}` |
+| `tool_use` | `tool.call` `{tool, tool_use_id, decision: allow}` |
+| `tool_result` | `tool.call` `{tool_use_id, phase: result, status}` |
+| `result` | one `usage` `{unit: tokens, source: result}` from `stats` (`input` is `input_tokens` minus `cached`; priced as `usd`, `source: estimate` when the model is in `prices.tsv`), then `agent.exit` `{class: ok\|infra, status, duration_ms, tool_calls}` |
+
+Gemini hooks (`SessionStart`, `SessionEnd`, `BeforeTool`, `AfterTool`) map to `agent.status`
+and `tool.call` `{phase: before|after, decision}`; the usage of every adapter lands in the
+same `cost` projection, one unit apart.
+
 ### ACP client events (ADR-030)
 
 `cdamux_core::acp` drives an ACP agent over stdio (protocol version 1, `PROTOCOL_VERSION`)

@@ -1,6 +1,6 @@
 ---
 title: "fix(cdamux): child project orchestrator asks its parent, and digest and peek see child orchestrators"
-status: ready
+status: in-progress
 priority: P1
 updated: 2026-12-20
 github_issue: 788

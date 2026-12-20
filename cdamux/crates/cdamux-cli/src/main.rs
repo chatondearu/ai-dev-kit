@@ -245,6 +245,20 @@ Exit: the command's code; 1 when refused (no command, not allowlisted when untru
         #[arg(long)]
         log: Option<String>,
     },
+    /// Run one issue from a worktree to a pull request (ADR-031; slice 5a: plan only).
+    #[command(after_help = "Slice 5a resolves the worktree, branch and run context; `--dry-run` prints them \
+and spawns nothing. The loop and the PR step land with slice 5b; orch.sh stays the shipping engine.")]
+    Run {
+        /// Repository (default: current directory).
+        #[arg(long)]
+        repo: Option<String>,
+        /// Issue number, or the slug of a foam card.
+        #[arg(long)]
+        issue: String,
+        /// Print the resolved plan and exit.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Merge a PR under the per-repo merge lock, or run a command under it (ADR-032).
     #[command(
         after_help = "Same rules, exit codes and refusal text as `merge-lock.sh merge`: rebase merges only, \
@@ -1126,6 +1140,26 @@ enum VerifyCommands {
     },
 }
 
+fn cmd_run(repo: Option<String>, issue: &str, dry_run: bool) -> ExitCode {
+    use cdamux_core::run_prep;
+    if !dry_run {
+        eprintln!("run: the loop is not wired yet (slice 5b of #679); use orch.sh, or --dry-run to see the plan");
+        return ExitCode::from(2);
+    }
+    let dir = repo.map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("."));
+    let root = std::fs::canonicalize(&dir).unwrap_or(dir);
+    let ctx = run_prep::resolve_context(&root, issue, "");
+    let slug = format!("issue-{issue}");
+    println!("repo: {}", root.display());
+    println!("issue: {issue}");
+    println!("branch: feat/{issue}-{slug}");
+    println!("worktree: {}", run_prep::worktree_path(&root, issue, &slug).display());
+    println!("prd: {}", ctx.prd_path);
+    println!("epic: {}", ctx.epic);
+    println!("constraints: {}", ctx.constraints);
+    ExitCode::SUCCESS
+}
+
 fn cmd_verify(
     repo: Option<String>,
     level: VerifyLevel,
@@ -1409,6 +1443,7 @@ fn main() -> ExitCode {
         Some(Commands::Verify { command: None, level, repo, trust, print, log }) => {
             cmd_verify(repo, level, trust, print, log)
         }
+        Some(Commands::Run { repo, issue, dry_run }) => cmd_run(repo, &issue, dry_run),
         Some(Commands::Merge { target, repo, no_rebase, allow_paths, cmd }) => {
             cmd_merge(target, repo, no_rebase, &allow_paths, &cmd)
         }

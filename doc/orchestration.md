@@ -254,6 +254,18 @@ issue's `## Parent` / `Part of #N`, ADR list). Without `--dry-run` it exits 2: t
 same rules as `orch_worktree_add` / `orch_worktree_bootstrap` / `orch_disk_guard` and
 `orch_resolve_context` / `orch_render_prompt`.
 
+**`cdamux task pick <id>... [--repo R] [--wt W] [--base REF] [--check]`** ([PLAN-681](../foam/plans/PLAN-681-orch-parity-shim.md)
+slice 4, the Rust side of #664) resolves the spec of each issue number or card slug once.
+Precedence: a `foam/plans/PLAN-<id>-*.md` or a plan linked from the card (`[[../plans/PLAN-051-x]]`,
+whatever its number), then the latest `## Agent Brief` comment of an OWNER/MEMBER/COLLABORATOR
+(numeric ids only), then a `ready` card with `## Acceptance` or `## Done when`. Card text is read
+from `--base` (default `HEAD`), never from the working tree (ADR-006). It prints `spec_ref`
+(the plan path, or `.orch/brief.md`), `lane` (`full` for a plan, else `fast`) and `source`; with
+`--wt` it also writes `<W>/.orch/brief.md` and `<W>/.orch/spec.json`. `--check` writes nothing and
+lists, per id, each missing piece with its fix; exit 1 when any id has no spec. `cdamux run
+--dry-run` prints the same `spec_ref` and `lane`, and exits 1 with the missing pieces when there
+is none. `orch.sh` keeps its own copy until the shims of epic #682.
+
 A run appends `verify.start` and `verify.end` to the event log (fail-open): `level`,
 `heavy`, `cmd_ref` (where the command came from: `env:ORCH_VERIFY`, `AGENTS.md:verify-pr`,
 `.cda/verify.toml:gate`, `AGENTS.md:verify`, `heuristic`, `allow-no-verify`), `cmd` (only

@@ -1038,6 +1038,26 @@ enum TaskCommands {
         #[arg(long, default_value_t = 3600)]
         lease_secs: u64,
     },
+    /// Resolve the spec of each issue (a number or a foam card slug) once: PLAN > `## Agent Brief`
+    /// comment of an OWNER/MEMBER/COLLABORATOR > ready card with `## Acceptance` or `## Done when`.
+    /// Prints `spec_ref`, `lane` and `source`; with `--wt` also writes `<wt>/.orch/brief.md` and
+    /// `<wt>/.orch/spec.json`. `--check` only reports what is missing, with the fix, per id
+    /// (exit 1 when any id is not ready).
+    Pick {
+        #[arg(required = true)]
+        ids: Vec<String>,
+        #[arg(long)]
+        repo: Option<String>,
+        /// Worktree of the run (plans are searched here first; the files are written here).
+        #[arg(long)]
+        wt: Option<String>,
+        /// Ref a card is read from (merged text only, ADR-006).
+        #[arg(long, default_value = "HEAD")]
+        base: String,
+        /// Preflight: write nothing.
+        #[arg(long)]
+        check: bool,
+    },
     /// Attach a steering note to a task.
     Steer { id: String, text: Vec<String> },
     /// Create the tasks and `depends` edges of a graph-plan file (`deps[]`); prints
@@ -1146,8 +1166,7 @@ fn cmd_run(repo: Option<String>, issue: &str, dry_run: bool) -> ExitCode {
         eprintln!("run: the loop is not wired yet (slice 5b of #679); use orch.sh, or --dry-run to see the plan");
         return ExitCode::from(2);
     }
-    let dir = repo.map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("."));
-    let root = std::fs::canonicalize(&dir).unwrap_or(dir);
+    let root = repo_dir(repo);
     let ctx = run_prep::resolve_context(&root, issue, "");
     let slug = format!("issue-{issue}");
     println!("repo: {}", root.display());
@@ -1157,7 +1176,19 @@ fn cmd_run(repo: Option<String>, issue: &str, dry_run: bool) -> ExitCode {
     println!("prd: {}", ctx.prd_path);
     println!("epic: {}", ctx.epic);
     println!("constraints: {}", ctx.constraints);
-    ExitCode::SUCCESS
+    // Same resolution as `cdamux task pick`, written once by the real run (slice 5b).
+    match pick_spec(&root, None, issue, "HEAD") {
+        Ok(s) => {
+            println!("spec_ref: {}", s.spec_ref);
+            println!("lane: {}", s.lane.as_str());
+            ExitCode::SUCCESS
+        }
+        Err(pieces) => {
+            eprintln!("run: issue {issue} has no spec:");
+            pieces.iter().for_each(|p| eprintln!("  - {p}"));
+            ExitCode::from(1)
+        }
+    }
 }
 
 fn cmd_verify(
@@ -2710,9 +2741,25 @@ fn cmd_adapter_ingest(client: &str, agent: &str, task: Option<&str>) -> ExitCode
     }
 }
 
+fn repo_dir(repo: Option<String>) -> std::path::PathBuf {
+    let dir = repo.map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("."));
+    std::fs::canonicalize(&dir).unwrap_or(dir)
+}
+
+/// Spec of `id` (`task pick`, `run`): comments are read for issue numbers only.
+fn pick_spec(
+    repo: &std::path::Path,
+    wt: Option<&std::path::Path>,
+    id: &str,
+    base: &str,
+) -> Result<cdamux_core::task_pick::Spec, Vec<String>> {
+    let comments = (!id.is_empty() && id.chars().all(|c| c.is_ascii_digit())).then(|| cdamux_core::task_pick::gh_comments(repo, id));
+    cdamux_core::task_pick::pick(repo, wt, id, base, comments)
+}
+
 /// `cdamux task ...`: a write surface, so an I/O error is exit 1 (unlike `log append`).
 fn cmd_task(command: TaskCommands) -> ExitCode {
-    use cdamux_core::task;
+    use cdamux_core::{task, task_pick};
     use serde_json::{Map, Value};
     let result: std::io::Result<()> = (|| {
         match command {
@@ -2760,6 +2807,30 @@ fn cmd_task(command: TaskCommands) -> ExitCode {
                         println!("{}", task::claim_card(&card, &title, github_issue, &owner, lease_secs)?);
                     }
                     (None, None) => unreachable!("clap requires an id or --card"),
+                }
+            }
+            TaskCommands::Pick { ids, repo, wt, base, check } => {
+                let repo = repo_dir(repo);
+                let wt = wt.map(std::path::PathBuf::from);
+                let mut missing = false;
+                for id in &ids {
+                    match pick_spec(&repo, wt.as_deref(), id, &base) {
+                        Ok(s) if check => println!("ok {id}: {} ({}, {})", s.spec_ref, s.lane.as_str(), s.source.as_str()),
+                        Ok(s) => {
+                            if let Some(wt) = &wt {
+                                task_pick::write_spec(wt, &s)?;
+                            }
+                            println!("spec_ref: {}\nlane: {}\nsource: {}", s.spec_ref, s.lane.as_str(), s.source.as_str());
+                        }
+                        Err(pieces) => {
+                            missing = true;
+                            println!("missing {id}:");
+                            pieces.iter().for_each(|p| println!("  - {p}"));
+                        }
+                    }
+                }
+                if missing {
+                    return Err(std::io::Error::other("not ready: see the missing pieces above"));
                 }
             }
             TaskCommands::Steer { id, text } => task::steer(&id, &text.join(" "))?,

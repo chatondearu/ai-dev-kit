@@ -305,7 +305,7 @@ mergeable gate, `gh pr merge --rebase --match-head-commit`; a PR behind origin/<
 (ORCH_MERGE_REBASE_VERIFY), pushed with a lease and merged once CI is green (ORCH_ALLOW_NO_CHECKS=1 or \
 `orch: allow-no-checks` accepts no checks). By default only ADR-016 foam paths merge (not foam/features/**); \
 --allow-paths any merges any PR. The review verdict is not checked here.\n\
-After a successful merge the lock is released, then `foam-board.sh reconcile --pr` runs once (a failing \
+After a successful merge the lock is released, then `cdamux board reconcile --pr` runs once (a failing \
 reconcile stays exit 0; ORCH_BOARD_RECONCILE=0 skips it).\n\
 Exit: 0 merged, 1 refused, 2 usage, 75 lock still held after ORCH_MERGE_LOCK_WAIT; with `-- CMD`, CMD's status."
     )]
@@ -505,6 +505,19 @@ enum BoardCommands {
         /// `global` (default), `project:<name>`, `orch:<id>`, or `session:<id>`.
         #[arg(long)]
         scope: Option<String>,
+    },
+    /// Cards whose PR merged: report them (default), mark them done in the work tree, or land
+    /// one foam-only commit through a PR under the merge lock (ADR-016 §3b). Idempotent.
+    Reconcile {
+        /// Mark the drifted cards done in the work tree.
+        #[arg(long, conflicts_with = "pr")]
+        write: bool,
+        /// One commit of status lines on a `board/reconcile-*` branch, a PR, merged under the lock.
+        #[arg(long)]
+        pr: bool,
+        /// Repo to reconcile (default: the current directory).
+        #[arg(long)]
+        repo: Option<PathBuf>,
     },
 }
 
@@ -1145,6 +1158,8 @@ enum ProjCommands {
         #[arg(long)]
         json: bool,
     },
+    /// Worker progress: phase and message per task, from the `tasks` projection.
+    Progress,
     /// Board rows: tasks joined with `board.card` events.
     Board {
         #[arg(long)]
@@ -3370,6 +3385,11 @@ fn cmd_proj(command: Option<ProjCommands>) -> ExitCode {
                 t.to_lines().iter().for_each(|l| println!("{l}"));
             }
         }
+        ProjCommands::Progress => {
+            let t = Tasks::fold(&events());
+            let open: Vec<&cdamux_core::task::Task> = t.tasks.values().filter(|t| !cdamux_core::task::is_terminal(&t.status)).collect();
+            cdamux_core::progress::board_lines(&open, '⠋').iter().for_each(|l| println!("{l}"));
+        }
         ProjCommands::Board { json } => {
             let rows = proj::board(&events());
             if json {
@@ -4069,6 +4089,21 @@ fn cmd_board(command: Option<BoardCommands>) -> ExitCode {
         None => cmd_board_cat(),
         Some(BoardCommands::Refresh { pull }) => cmd_board_refresh(pull),
         Some(BoardCommands::Snapshot { scope }) => cmd_board_snapshot(scope),
+        Some(BoardCommands::Reconcile { write, pr, repo }) => {
+            use cdamux_core::board_reconcile::{run, Mode};
+            let mode = if pr { Mode::Pr } else if write { Mode::Write } else { Mode::Report };
+            let dir = repo.unwrap_or_else(|| PathBuf::from("."));
+            match run(&dir, mode) {
+                Ok(lines) => {
+                    lines.iter().for_each(|l| println!("{l}"));
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("board: {e}");
+                    ExitCode::from(1)
+                }
+            }
+        }
     }
 }
 
@@ -4163,7 +4198,7 @@ fn cmd_board_refresh(pull: bool) -> ExitCode {
                         .map(|d| format!("{} ({} PR #{})", d.slug, d.status, d.pr))
                         .collect();
                     eprintln!(
-                        "board: {}: {} card(s) still open with a merged PR: {}; fix: `foam-board.sh reconcile --pr` in {}",
+                        "board: {}: {} card(s) still open with a merged PR: {}; fix: `cdamux board reconcile --pr` in {}",
                         p.name,
                         cards.len(),
                         cards.join(", "),

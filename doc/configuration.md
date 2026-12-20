@@ -137,7 +137,7 @@ would also allow `/path/to/projects-other`.
 | `ORCH_VERIFY` | unset | Override verify command for every role (`worker`, `pr`, `gate`). Allowlisted under pr-fix. A level the allowlist rejects falls through to an allowlisted legacy command (`bash scripts/check.sh`, `bash scripts/verify.sh`). A `heavy` / `heavy:` prefix is not part of that check: an allowlisted command keeps its marker |
 | `ORCH_FRONTIER` | `auto` | `0` disables Blocked-by gating |
 | `ORCH_FORCE_CLEAN` | off | Remove worktrees after success |
-| `ORCH_BOARD_RECONCILE` | `1` | At run start, after an ADR-016 self-merge, after `merge-lock.sh merge` releases the lock, and at run end, `foam-board.sh reconcile --pr` moves cards whose PR merged to `done` via a foam-only self-merged PR; `0` = off ([ADR-016](../foam/decisions/ADR-016-foam-first-kanban.md) §3b) |
+| `ORCH_BOARD_RECONCILE` | `1` | At run start, after an ADR-016 self-merge, after `merge-lock.sh merge` or `cdamux merge` releases the lock (`cdamux merge` runs `cdamux board reconcile --pr`), and at run end, `foam-board.sh reconcile --pr` moves cards whose PR merged to `done` via a foam-only self-merged PR; `0` = off ([ADR-016](../foam/decisions/ADR-016-foam-first-kanban.md) §3b) |
 | `ORCH_MIN_FREE_GIB` | `40` | Refuse to create a worktree below this free space (plus the checkout size) on `.orch/`'s filesystem, or when `df` fails; `0` = off. At the end of a run orch.sh frees build dirs of finished `.orch/worktrees` with `cdamux worker clean` when cdamux is on PATH ([ADR-017](../foam/decisions/ADR-017-worktree-build-cache-cleanup.md)) |
 | `ORCH_REPO` | cwd / `--repo` | Target git tree (required in systemd env) |
 | `ORCH_FOAM_BOARD` | discovered | Path to `foam-board.sh` for orch-auto Ready listing |

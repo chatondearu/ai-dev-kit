@@ -172,6 +172,7 @@ a fork PR or no write access is refused. The maintainer
 runs it, or names the PR and the cdamux orchestrator runs it (ADR-016 amendment
 2026-12-07): never a worker spawned to merge, never a merge nobody ordered. After that
 merge succeeds and the lock is released, `orch_board_reconcile` runs once
+(`cdamux merge`: `cdamux board reconcile --pr`)
 (`ORCH_BOARD_RECONCILE=0` or a repo without `foam/board` skips it). A reconcile
 failure does not change the merge exit status. `merge-lock.sh -- CMD` only holds
 the lock. Every `gh` call of
@@ -203,8 +204,23 @@ the rebase `cdamux merge` does itself is verified and CI-watched under the lock,
 only behind still merges on the verdict of its old head. `--allow-paths any` is the maintainer's
 hand merge and reads no verdict.
 `cdamux merge --repo R -- CMD...` runs CMD in the repo under the lock and exits with its
-status. After a merge, and after the lock is released, one `foam-board.sh reconcile --pr`
+status. After a merge, and after the lock is released, one `cdamux board reconcile --pr`
 runs (a failure stays exit 0; refusals, a held lock and `-- CMD` do not reconcile).
+
+**`cdamux board reconcile`** ([PLAN-681](../foam/plans/PLAN-681-orch-parity-shim.md) slice 10,
+[#759](https://github.com/chatondearu/ai-dev-kit/issues/759)) is `foam-board.sh reconcile`
+in Rust, with the drift rule of the live board: an `in-progress|in-review` card whose PR
+merged into the default branch on or after its `updated` day (head `feat/<id>-issue-<id>`, or
+the PR closes the card's `github_issue`). No flag reports (`drift<TAB>card<TAB>status<TAB>PR #n`),
+`--write` marks the cards `done` in the work tree, `--pr` takes the merge lock, cuts a temp
+worktree of `origin/<default>`, makes **one commit** of `status`/`updated` lines (refused unless the
+diff is that and nothing else, under `foam/board/`), opens a `board/reconcile-*` PR, merges it
+when its checks are green and closes the cards' issues. Checks not green: the PR stays open and
+the next run lands it (a stale one, behind the default branch, is closed). Once the cards are
+`done` there is no drift, so a second run is a no-op. Card format, `ORCH_*` names and the `.steer`
+path are unchanged; `.orch/run` keeps the worker logs and `.steer` files only: worker phase,
+message, agent (`cli|model|effort|tier`) and phase history come from the `tasks` projection
+(`cdamux proj tasks`, `cdamux proj progress`).
 Events (fail-open): `pr{action: merge|update|checks|mergeable|allowlist|verdict, number, head,
 allowlist}` (`verdict` = the review check: `ok`, and the `state` it found) (the successful `merge` carries the idempotency key `pr.merge:<repo>#<n>:<sha>`)
 and `lock{name: merge, action: acquire|wait|refuse|release}`.

@@ -51,6 +51,32 @@ pub struct Task {
     pub cost: Option<f64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub steer: Vec<String>,
+    /// Progress phase (`pending|worktree|agent|verify|review|ci|done|blocked|error`); the
+    /// `progress` module draws it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+    /// One entry per phase change, newest last, at most [`MAX_PHASES`].
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub phases: Vec<PhaseMark>,
+    /// What the worker runs: replaced as a set by an update that names any of them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cli: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tier: Option<String>,
+}
+
+/// Phase history kept per task.
+pub const MAX_PHASES: usize = 40;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PhaseMark {
+    pub phase: String,
+    /// Epoch seconds of the event that entered the phase.
+    pub started_at: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -86,13 +112,13 @@ impl Tasks {
                         t.run = v["run"].as_str().map(str::to_string);
                         t.repo = v["repo"].as_str().map(str::to_string);
                         t.parent = d["parent"].as_str().map(str::to_string);
-                        t.apply(d);
+                        t.apply(d, ts);
                         t
                     });
                 }
                 "task.update" => {
                     if let Some(t) = id_of(v).and_then(|id| out.tasks.get_mut(id)) {
-                        t.apply(d);
+                        t.apply(d, ts);
                     }
                 }
                 "task.claim" => {
@@ -222,9 +248,19 @@ impl Tasks {
 }
 
 impl Task {
-    /// Merge the attributes a `task.create` / `task.update` payload names.
-    fn apply(&mut self, d: &Value) {
+    /// Merge the attributes a `task.create` / `task.update` payload names; `ts` is the event
+    /// time in epoch ms.
+    fn apply(&mut self, d: &Value, ts: u64) {
         let s = |k: &str| d[k].as_str().map(str::to_string);
+        if let Some(phase) = s("phase") {
+            self.enter_phase(&phase, ts / 1000);
+        }
+        // `pending` (a new run) cleared the agent above; an update naming any of the four
+        // replaces the set, and an empty value drops that field.
+        if ["cli", "model", "effort", "tier"].iter().any(|k| d.get(*k).is_some()) {
+            let field = |k: &str| s(k).filter(|v| !v.is_empty());
+            (self.cli, self.model, self.effort, self.tier) = (field("cli"), field("model"), field("effort"), field("tier"));
+        }
         if let Some(v) = s("title") {
             self.title = v;
         }
@@ -245,6 +281,22 @@ impl Task {
         if let Some(v) = d["cost"].as_f64() {
             self.cost = Some(v);
         }
+    }
+}
+
+impl Task {
+    /// One history entry per phase change; `pending` starts a new run: history and agent reset.
+    fn enter_phase(&mut self, phase: &str, secs: u64) {
+        if phase == "pending" {
+            self.phases.clear();
+            (self.cli, self.model, self.effort, self.tier) = (None, None, None, None);
+        }
+        if self.phases.last().is_none_or(|m| m.phase != phase) {
+            self.phases.push(PhaseMark { phase: phase.to_string(), started_at: secs });
+            let extra = self.phases.len().saturating_sub(MAX_PHASES);
+            self.phases.drain(..extra);
+        }
+        self.phase = Some(phase.to_string());
     }
 }
 

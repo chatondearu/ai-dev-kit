@@ -16,7 +16,6 @@ use crate::run_review::{merge_allowed, pr_verdict};
 use crate::verify::{self, Level, VerifyEnv};
 use serde_json::{json, Value};
 use std::fs;
-use std::os::fd::AsFd;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -74,7 +73,7 @@ impl Env {
 
 /// `orch: allow-no-checks` in the checkout's AGENTS.md (`orch_apply_agents_orch_flags`),
 /// never read from a PR tree.
-fn agents_allow_no_checks(repo: &Path) -> bool {
+pub(crate) fn agents_allow_no_checks(repo: &Path) -> bool {
     let Ok(text) = fs::read_to_string(repo.join("AGENTS.md")) else { return false };
     text.lines().any(|l| {
         let l = l.trim_start();
@@ -182,19 +181,19 @@ fn nap(d: Duration) -> Result<(), Stop> {
     }
 }
 
-struct Out {
-    ok: bool,
-    stdout: String,
-    stderr: String,
+pub(crate) struct Out {
+    pub(crate) ok: bool,
+    pub(crate) stdout: String,
+    pub(crate) stderr: String,
 }
 
 impl Out {
-    fn line(&self) -> &str {
+    pub(crate) fn line(&self) -> &str {
         self.stdout.trim()
     }
 }
 
-fn run_in(dir: &Path, prog: &str, args: &[&str]) -> Out {
+pub(crate) fn run_in(dir: &Path, prog: &str, args: &[&str]) -> Out {
     let out = Command::new(prog)
         .args(args)
         .current_dir(dir)
@@ -232,7 +231,7 @@ pub fn repo_root(dir: &Path) -> PathBuf {
 // --- CI and mergeable (`lib/ci.sh`) ----------------------------------------------------
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
-enum Checks {
+pub(crate) enum Checks {
     Green,
     Red,
     None,
@@ -251,7 +250,7 @@ impl Checks {
 }
 
 /// `_orch_pr_checks_classify` on the JSON of `gh pr checks --json name,state,bucket`.
-fn classify_checks(json: &str, allow_none: bool) -> Checks {
+pub(crate) fn classify_checks(json: &str, allow_none: bool) -> Checks {
     let Ok(Value::Array(items)) = serde_json::from_str::<Value>(json) else { return Checks::Pending };
     if items.is_empty() {
         return if allow_none { Checks::Green } else { Checks::None };
@@ -588,47 +587,23 @@ impl Merger {
 
 // --- reconcile (`orch_board_reconcile`) --------------------------------------------------
 
-/// `foam-board.sh` of the cda-kanban skill: `ORCH_FOAM_BOARD`, the kit next to `ORCH_ROOT`
-/// or in the repo, else an installed copy.
-fn foam_board_path(repo: &Path) -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let rel = "cda-kanban/scripts/foam-board.sh";
-    let mut cands: Vec<PathBuf> = vec![];
-    cands.extend(std::env::var_os("ORCH_FOAM_BOARD").map(PathBuf::from));
-    cands.extend(std::env::var_os("ORCH_ROOT").map(|r| PathBuf::from(r).join("../..").join(rel)));
-    cands.push(repo.join("skills/core").join(rel));
-    for sub in [".claude/skills", ".cursor/skills"] {
-        cands.extend(home.iter().map(|h| h.join(sub).join(rel)));
-    }
-    cands.into_iter().find(|c| c.is_file())
-}
-
-/// Board truth (ADR-016 §3b): cards whose PR merged move to done through one foam-only PR.
-/// Never fails the merge. Off with `ORCH_BOARD_RECONCILE=0` or without `foam/board`.
+/// Board truth (ADR-016 §3b): cards whose PR merged move to done through one foam-only PR
+/// (`board_reconcile`, which takes the merge lock this caller has released). Never fails the
+/// merge. Off with `ORCH_BOARD_RECONCILE=0` or without `foam/board`.
 fn board_reconcile(repo: &Path) {
     if std::env::var("ORCH_BOARD_RECONCILE").is_ok_and(|v| v == "0") || !repo.join("foam/board").is_dir() {
         return;
     }
-    let Some(fb) = foam_board_path(repo) else {
-        eprintln!("orch: board reconcile skipped (foam-board.sh not found)");
-        return;
-    };
-    let ran = Command::new("bash")
-        .arg(&fb)
-        .args(["reconcile", "--pr"])
-        .current_dir(repo)
-        .stdin(Stdio::null())
-        // The helper's stdout is diagnostics here: keep ours for the merge result.
-        .stdout(std::io::stderr().as_fd().try_clone_to_owned().map_or_else(|_| Stdio::null(), Stdio::from))
-        .status();
-    if !ran.is_ok_and(|s| s.success()) {
-        eprintln!("orch: board reconcile failed; run `foam-board.sh reconcile --pr` in {}", repo.display());
+    match crate::board_reconcile::run(repo, crate::board_reconcile::Mode::Pr) {
+        // Diagnostics here: stdout stays the merge result.
+        Ok(lines) => lines.iter().for_each(|l| eprintln!("{l}")),
+        Err(e) => eprintln!("orch: board reconcile failed ({e}); run `cdamux board reconcile --pr` in {}", repo.display()),
     }
 }
 
 // --- entry points ------------------------------------------------------------------------
 
-fn take_lock(repo: &Path) -> Result<lock::Lock, u8> {
+pub(crate) fn take_lock(repo: &Path) -> Result<lock::Lock, u8> {
     let run = std::env::var("ORCH_RUN_ID").unwrap_or_default();
     lock::acquire_merge(repo, &run, lock::merge_wait_from_env()).map_err(|e| {
         if !matches!(e, LockError::MergeTimeout { .. }) {

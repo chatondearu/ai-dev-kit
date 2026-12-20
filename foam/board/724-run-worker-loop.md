@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): cdamux run --repo R --issue N — worker loop from worktree to PR (no review, no merge)"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-20
 github_issue: 724

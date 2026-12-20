@@ -263,6 +263,22 @@ gets one retry at the same tier, then stops with `quality: ...; parent decides t
 tier`, rc 4. A `hostlab` verify failure is blocked, rc 5, no fix hop. The loop never raises
 the tier. The loop is not wired into `cdamux run` yet.
 
+The grounding verifier and the integrator (slice 2 of #681, `cdamux-core::grounding`) are task
+kinds of that loop, ported from `orch_graph_verifier_pass` and `orch_integrator_agent_run`:
+
+- `kind=verify` is a child of the issue task. It passes only when the verifier agent exits 0
+  and leaves `.orch/verifier-ok`; markers of an earlier pass are removed first. A failure is
+  class `quality`: the loop retries once at the same tier with `.orch/verifier-fail` (the
+  quoted hunk) appended to the prompt, then stops rc 4. It never raises the tier.
+- A missing `verifier.md` or `integrator.md` blocks (fail closed, rc 5), also for the
+  integrator, which the bash script skipped silently.
+- `kind=integrate` waits for its issue tasks (`depends`) and aggregates them (`aggregates`,
+  which does not gate). It runs on a detached worktree of HEAD
+  (`.orch/worktrees/integrator-<run>`), so it cannot move or push the default branch; its
+  report and `integrator-ok` are copied to `<repo>/.orch`. Its tier is `small` unless set.
+- Waivers are the bash ones: `ORCH_GRAPH_VERIFY=0|off` skips the verifier;
+  `ORCH_GRAPH_INTEGRATOR=off`, or `auto` (default) with a single issue, skips the integrator.
+
 A run appends `verify.start` and `verify.end` to the event log (fail-open): `level`,
 `heavy`, `cmd_ref` (where the command came from: `env:ORCH_VERIFY`, `AGENTS.md:verify-pr`,
 `.cda/verify.toml:gate`, `AGENTS.md:verify`, `heuristic`, `allow-no-verify`), `cmd` (only

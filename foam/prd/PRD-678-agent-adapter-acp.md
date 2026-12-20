@@ -1,6 +1,6 @@
 # PRD-678 — AgentAdapter trait, ACP adapter and usage capture
 
-- **Status**: review
+- **Status**: shipped
 - **GitHub**: [#678](https://github.com/chatondearu/ai-dev-kit/issues/678)
 - **Date**: 2026-12-19
 - **Tags**: #product #cdamux

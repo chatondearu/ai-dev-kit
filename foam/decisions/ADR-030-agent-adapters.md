@@ -1,9 +1,9 @@
 # ADR-030 — Agent adapters: one trait per client, ACP first
 
-- **Status**: proposed
+- **Status**: accepted (2026-12-20, slices #695-#704 shipped)
 - **Date**: 2026-12-19
 - **Tags**: #architecture #cdamux #autonomy #cost
-- **Amends**: [[ADR-010-worker-cli-inheritance-and-tiers|ADR-010]] §2.4 (client candidates) and §7 (tier table), [[ADR-011-cdamux-unified-state-model|ADR-011]] §1 (product names), [[ADR-024-failure-class-and-tiers|ADR-024]] §3 (tiers table consumed through the trait; factory and gemini rows added, existing rows unchanged)
+- **Amends**: [[ADR-010-worker-cli-inheritance-and-tiers|ADR-010]] §2.4 (client candidates) and §7 (tier table). [[ADR-011-cdamux-unified-state-model|ADR-011]] §1 (new names `factory`, `gemini`, `acp` are additive, existing names unchanged) and [[ADR-024-failure-class-and-tiers|ADR-024]] §3 (factory and gemini rows added, existing rows unchanged) are not amended.
 
 ## Context
 

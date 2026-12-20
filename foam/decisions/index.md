@@ -35,7 +35,7 @@ Status values: `proposed` | `accepted` | `deprecated` | `superseded`.
 | [[ADR-027-event-log-source-of-truth|ADR-027]] | The event log is the source of truth (supersedes ADR-011 §2, §4) | proposed | #architecture #cdamux #resilience |
 | [[ADR-028-effect-based-worker-boundary|ADR-028]] | Effect-based, client-agnostic worker boundary (supersedes ADR-019) | proposed | #security #cdamux #autonomy |
 | [[ADR-029-task-graph|ADR-029]] | The task graph lives in the event log (supersedes ADR-005 §2, §4) | proposed | #architecture #cdamux #autonomy |
-| [[ADR-030-agent-adapters|ADR-030]] | Agent adapters: one trait per client, ACP first (amends ADR-010 §2.4 and §7, ADR-011 §1, ADR-024 §3) | proposed | #architecture #cdamux #autonomy #cost |
+| [[ADR-030-agent-adapters|ADR-030]] | Agent adapters: one trait per client, ACP first (amends ADR-010 §2.4 and §7) | accepted | #architecture #cdamux #autonomy #cost |
 | [[ADR-031-cdamux-run|ADR-031]] | `cdamux run`: the worker loop moves to Rust (supersedes ADR-020 in part and ADR-024 §6 channel) | proposed | #architecture #cdamux #autonomy |
 | [[ADR-032-cdamux-merge-locks-queue|ADR-032]] | `cdamux merge`, run lock and job queue (supersedes ADR-020 queue in part, amends ADR-002 run lock; accepts ADR-016) | proposed | #architecture #cdamux #autonomy #security |
 | [[ADR-033-cdamux-run-parity-shim|ADR-033]] | `cdamux run` parity: review task kind, frontier, `--watch`, bash shims (amends ADR-006 and ADR-015, supersedes the ADR-002 poller) | proposed | #architecture #cdamux #autonomy |

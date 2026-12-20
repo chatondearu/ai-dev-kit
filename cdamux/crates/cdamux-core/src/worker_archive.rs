@@ -132,6 +132,8 @@ mod tests {
 
     /// `<tmp>/main` cloned from a bare `<tmp>/origin`, plus worktree `<tmp>/wt` on `feat`.
     fn fixture(tmp: &Path) -> (PathBuf, PathBuf) {
+        // macOS tempdirs sit behind a symlink (/var -> /private/var); git reports the real path.
+        let tmp = &tmp.canonicalize().unwrap();
         let (origin, main, wt) = (tmp.join("origin"), tmp.join("main"), tmp.join("wt"));
         git(tmp, &["init", "-q", "--bare", "-b", "main", origin.to_str().unwrap()]);
         git(tmp, &["clone", "-q", origin.to_str().unwrap(), main.to_str().unwrap()]);

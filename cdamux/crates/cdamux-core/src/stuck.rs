@@ -42,6 +42,12 @@ pub fn stuck_quiet_mins() -> u32 {
     knob("CDAMUX_STUCK_QUIET_MINS", |c| c.stuck_quiet_mins, DEFAULT_STUCK_QUIET_MINS)
 }
 
+/// The pane-quiet bound in seconds, read from the shared threshold table
+/// ([`crate::watchdog::silent_ms`]) so the run loop and this rule share one definition.
+pub fn quiet_secs() -> u64 {
+    crate::watchdog::silent_ms(crate::watchdog::Phase::Interactive).map_or(0, |ms| ms / 1000)
+}
+
 /// Mean gap between repeated calls above which the run is a poll, not a loop: a worker
 /// re-running `gh pr checks --watch` past Claude's 2 min Bash timeout repeats one call
 /// every ~2 min for as long as CI runs.
@@ -117,7 +123,7 @@ fn tail_sig(text: &str) -> String {
 /// Pane-tail clocks live in `logs/stuck-tails.json` (one entry per scanned worker), not
 /// on the record, so a tick never bumps a record's age. Returns the alerted worker ids.
 pub fn alert_stuck(now: u64, tail: impl Fn(&str) -> Option<String>) -> Vec<String> {
-    let (calls, quiet) = (stuck_repeat_calls(), stuck_quiet_mins());
+    let (calls, quiet) = (stuck_repeat_calls(), quiet_secs());
     let Some(logs) = crate::paths::cdamux_state_dir("logs") else {
         return Vec::new();
     };
@@ -130,7 +136,7 @@ pub fn alert_stuck(now: u64, tail: impl Fn(&str) -> Option<String>) -> Vec<Strin
     };
     let max_gap = stuck_repeat_max_gap_secs();
     // A run counts while its last call is younger than the quiet window.
-    let recent = 60 * u64::from(if quiet > 0 { quiet } else { DEFAULT_STUCK_QUIET_MINS });
+    let recent = if quiet > 0 { quiet } else { 60 * u64::from(DEFAULT_STUCK_QUIET_MINS) };
     let clocks_path = logs.join("stuck-tails.json");
     let old: HashMap<String, (String, u64)> = std::fs::read(&clocks_path)
         .ok()
@@ -156,9 +162,9 @@ pub fn alert_stuck(now: u64, tail: impl Fn(&str) -> Option<String>) -> Vec<Strin
         {
             let sig = tail_sig(&text);
             let since = old.get(&id).filter(|(s, _)| *s == sig).map_or(now, |&(_, ts)| ts);
-            let mins = now.saturating_sub(since) / 60;
-            if why.is_none() && mins >= u64::from(quiet) {
-                why = Some((since, format!("pane unchanged for {mins} min while its turn runs")));
+            let secs = now.saturating_sub(since);
+            if why.is_none() && secs >= quiet {
+                why = Some((since, format!("pane unchanged for {} min while its turn runs", secs / 60)));
             }
             clocks.insert(id.clone(), (sig, since));
         }

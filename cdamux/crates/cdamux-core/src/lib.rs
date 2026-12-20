@@ -79,6 +79,7 @@ pub mod run_loop;
 pub mod run_prep;
 pub mod task_pick;
 pub mod verify;
+pub mod watchdog;
 mod capture;
 
 use serde::{Deserialize, Serialize};
@@ -286,6 +287,9 @@ pub struct Config {
     /// Machine-wide orchestrator policy (ADR-015 / PRD-357).
     #[serde(default)]
     pub orchestrator: OrchestratorConfig,
+    /// `cdamux run` knobs: `[run.watchdog]` silence bounds (PLAN-679 slice 8).
+    #[serde(default, skip_serializing_if = "watchdog::RunConfig::is_default")]
+    pub run: watchdog::RunConfig,
     /// Per-project worker allowlist opt-ins (ADR-019 amendment 2026-12-10).
     #[serde(default, skip_serializing_if = "WorkerConfig::is_empty")]
     pub worker: WorkerConfig,
@@ -325,6 +329,7 @@ impl Default for Config {
             worktrees: WorktreesConfig::default(),
             state: StateConfig::default(),
             orchestrator: OrchestratorConfig::default(),
+            run: watchdog::RunConfig::default(),
             worker: WorkerConfig::default(),
         }
     }

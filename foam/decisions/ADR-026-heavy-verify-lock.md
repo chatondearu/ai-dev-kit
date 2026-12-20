@@ -1,6 +1,6 @@
 # ADR-026 — Host-wide lock for heavy verify steps
 
-- **Status**: accepted
+- **Status**: accepted (kept by [[ADR-031-cdamux-run|ADR-031]]: same slot files, `lock{heavy}` events added)
 - **Date**: 2026-12-15
 - **Tags**: #architecture #tooling
 

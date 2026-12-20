@@ -1,10 +1,10 @@
 ---
 title: "epic(cdamux): cdamux run core — port the orch.sh worker loop"
-status: backlog
+status: in-progress
 priority: P2
-updated: 2026-12-19
+updated: 2026-12-20
 github_issue: 679
-blocked_by: [677, 678]
+blocked_by: []
 ---
 
 ## Goal
@@ -14,4 +14,5 @@ blocked_by: [677, 678]
 ## Acceptance
 
 - [x] Planned 2026-12-19 into slices #720–#728 in dependency order #721, #720, #722, #723, #724, #725, #726, #727, #728: [[../plans/PLAN-679-cdamux-run-core|PLAN-679]] · [[../prd/PRD-679-cdamux-run-core|PRD-679]] · ADR-031 (proposed).
-- [ ] All slices merged; epic closed.
+- [x] Slices #720–#727 and #880 merged; #728 (end-to-end acceptance, ADR-031 accepted, `cdamux/docs/run.md`) in review.
+- [ ] #728 merged; epic closed by the maintainer.

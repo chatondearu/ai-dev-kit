@@ -1,9 +1,21 @@
 # ADR-020 — orch run liveness: visible runs, no host-lab fix loop
 
-- **Status**: accepted
+- **Status**: superseded in part by ADR-031
 - **Date**: 2026-12-03
 - **Tags**: #architecture #tooling #autonomy #cdamux
 - **Amends**: [[ADR-011-cdamux-unified-state-model|ADR-011]] §3 (hang display) and §5 (parent messages)
+- **Superseded in part by**: [[ADR-031-cdamux-run|ADR-031]] (accepted 2026-12-20) and [[ADR-032-cdamux-merge-locks-queue|ADR-032]]. Per decision:
+
+| Decision | Owner now | Note |
+| -------- | --------- | ---- |
+| 1 push guard replaceable | ADR-020 (untouched; already superseded by ADR-019 amendment 2026-12-10) | |
+| 2 host lab is not a product bug | ADR-020 (untouched) | `cdamux run` applies it as `verify.end.class=hostlab`, rc 5 (ADR-031 §4); the `orch.sh` rule stays until epic #681 |
+| 3 silent graph phase | ADR-031 §6, watchdog (#727) | replaced, with the 2026-12-15 (heavy wait) and 2026-12-19 (worktree edit) amendments; one table of thresholds, `[run.watchdog]` / `ORCH_SILENT_GRAPH_SECS` |
+| 4 exit 75 waits, then one retry | ADR-032 (#730) | replaced with the 2026-12-11 queue amendment; ADR-032 is still `proposed` until epic #680 closes |
+| 5 heartbeat | ADR-031 §9, ported in #724 | unchanged behaviour: `ORCH_HEARTBEAT_SECS`, default 300 |
+| 2026-12-07 amendment, `kind=error` blocked notices | ADR-031 §9, ported in #724 | unchanged: `blocked` and `error` end notices stay `kind=error` |
+
+`orch.sh` keeps running decisions 3 and 4 as written until epic #681 retires it; they bind `orch.sh`, not `cdamux run`.
 
 ## Context
 

@@ -1089,6 +1089,19 @@ enum TaskCommands {
     },
     /// Attach a steering note to a task.
     Steer { id: String, text: Vec<String> },
+    /// Pending tasks as `ready <n>`, `waiting <n> <blocker>` or `cyclic <n>` (`<n>` is the
+    /// issue number, else the task id). Blockers no task answers to are read through `gh`;
+    /// when it cannot answer, the task waits as `missing:<ref>`.
+    Frontier {
+        /// Repo directory gh runs in.
+        #[arg(long)]
+        repo: Option<String>,
+        /// `owner/repo` of the repo under dispatch, for `#n` refs.
+        #[arg(long)]
+        gh_repo: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Create the tasks and `depends` edges of a graph-plan file (`deps[]`); prints
     /// `<plan id> <task id>` per task. A bad plan writes nothing.
     Plan {
@@ -2997,6 +3010,32 @@ fn cmd_task(command: TaskCommands) -> ExitCode {
                 }
             }
             TaskCommands::Steer { id, text } => task::steer(&id, &text.join(" "))?,
+            TaskCommands::Frontier { repo, gh_repo, json } => {
+                let dir = repo_dir(repo);
+                let t = task::Tasks::load();
+                let rows = task::frontier_report(&t, &|r| task::gh_ref_state(r, gh_repo.as_deref(), &dir));
+                let label = |id: &str| t.tasks[id].github_issue.map_or_else(|| id.to_string(), |n| n.to_string());
+                if json {
+                    let v: Vec<Value> = rows
+                        .iter()
+                        .map(|(id, g)| {
+                            let mut o = serde_json::to_value(g).unwrap_or_default();
+                            o["id"] = Value::from(id.as_str());
+                            o["issue"] = Value::from(t.tasks[id].github_issue);
+                            o
+                        })
+                        .collect();
+                    println!("{}", Value::from(v));
+                } else {
+                    for (id, g) in &rows {
+                        match g {
+                            task::Gate::Ready => println!("ready {}", label(id)),
+                            task::Gate::Waiting(r) => println!("waiting {} {r}", label(id)),
+                            task::Gate::Cyclic => println!("cyclic {}", label(id)),
+                        }
+                    }
+                }
+            }
             TaskCommands::Plan { file, run, repo } => {
                 for (key, id) in task::plan(&std::fs::read_to_string(file)?, run.as_deref(), repo.as_deref())? {
                     println!("{key} {id}");

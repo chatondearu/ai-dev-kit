@@ -1,6 +1,6 @@
 ---
 title: "docs(cdamux): ADR-031 accepted, cdamux run docs and end-to-end acceptance"
-status: backlog
+status: ready
 priority: P2
 updated: 2026-12-19
 github_issue: 728

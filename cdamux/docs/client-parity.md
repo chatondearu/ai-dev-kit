@@ -165,7 +165,7 @@ under the sandbox) is an `ask` to the maintainer.
 
 | Feature | factory |
 | ------- | ------- |
-| Spawn / resume | `droid exec -o stream-json "$(cat <prompt file>)"`; resume `droid -s {id}`; no `-w` (cdamux owns the worktree) |
+| Spawn / resume | `droid exec -o stream-json --auto <tier> "$(cat <prompt file>)"` (tier flags go after `exec`, interactive and print alike); resume `droid -s {id}`; no `-w` (cdamux owns the worktree) |
 | Tiers | `--auto low` / `medium` / `high` / `high` (`tiers.tsv`: small, medium, large, xxl); unverified |
 | Stream | `system` → `agent.turn`, `message` → `agent.turn`, `tool_call` → `tool.call`, `tool_result` with `isError` → `tool.call` (`decision: error`), `completion` → `usage` + `agent.exit` |
 | Usage | `usage.factory_credits` (also under `result.usage`) → `unit: credits`, `source: result` |

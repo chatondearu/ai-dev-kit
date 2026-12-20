@@ -15,6 +15,6 @@ Plan: [[../plans/PLAN-678-agent-adapter-acp|PLAN-678 § Slice 8]] · fast lane b
 
 ## Acceptance
 
-- [ ] The Factory fixture yields the expected events and one `credits` `usage`.
-- [ ] `worker spawn --tier medium` on a `factory` entry builds the expected command (golden).
+- [x] The Factory fixture yields the expected events and one `credits` `usage`.
+- [x] `worker spawn --tier medium` on a `factory` entry builds the expected command (golden).
 - [ ] Live turn on a host with `droid`, else an `ask`; `bash scripts/verify.sh` green.

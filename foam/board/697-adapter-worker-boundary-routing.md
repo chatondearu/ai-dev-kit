@@ -1,8 +1,8 @@
 ---
 title: "refactor(cdamux): worker boundary and setup refusal go through the adapter, GUARDED_CLIENTS deleted"
-status: backlog
+status: ready
 priority: P2
-updated: 2026-12-19
+updated: 2026-12-20
 github_issue: 697
 blocked_by: [688, 695]
 ---

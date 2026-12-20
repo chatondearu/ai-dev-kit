@@ -107,6 +107,11 @@ command = "codex"
 [agents.grok]
 command = "grok"
 
+# Factory `droid` (ADR-030). Workers run under the cdamux OS sandbox with the dedicated key
+# in $CDAMUX_HOME/keys/factory; spawn types `droid exec -o stream-json`, tiers add `--auto`.
+# [agents.factory]
+# command = "droid"
+
 [ui]
 # dashboard = full TUI (future)
 # pick      = minimal picker, exit after switch-client

@@ -629,6 +629,9 @@ pub struct AgentsConfig {
     /// 2026-12-08 (c)).
     #[serde(default)]
     pub grok: Option<AgentEntry>,
+    /// Factory `droid` (ADR-030).
+    #[serde(default)]
+    pub factory: Option<AgentEntry>,
 }
 
 /// Claude: the default client of a spawn that names no agent.
@@ -647,6 +650,7 @@ impl Default for AgentsConfig {
             antigravity: None,
             codex: None,
             grok: None,
+            factory: None,
         }
     }
 }

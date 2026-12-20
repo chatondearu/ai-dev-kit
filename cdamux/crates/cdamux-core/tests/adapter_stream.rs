@@ -45,6 +45,32 @@ fn unknown_types_and_missing_usage_parse_without_a_usage_event() {
 }
 
 #[test]
+fn factory_fixture_yields_events_and_one_credits_usage() {
+    let factory = adapter::get("factory").unwrap();
+    let events = stream::parse_stream(factory, include_str!("fixtures/factory-stream.jsonl"));
+    let decision = |p: &stream::Parsed| p.data["decision"].as_str().or(p.data["class"].as_str()).map(String::from);
+    let got: Vec<_> = events.iter().map(|p| (p.kind, decision(p))).collect();
+    let k = |t, d: Option<&str>| (t, d.map(String::from));
+    assert_eq!(
+        got,
+        vec![
+            k("agent.turn", None),
+            k("agent.turn", None),
+            k("tool.call", Some("allow")),
+            k("tool.call", Some("allow")),
+            k("tool.call", Some("error")),
+            k("usage", None),
+            k("agent.exit", Some("ok")),
+        ]
+    );
+    let usage: Vec<_> = events.iter().filter(|p| p.kind == "usage").collect();
+    assert_eq!(usage.len(), 1);
+    let u = &usage[0].data;
+    assert_eq!((u["unit"].as_str(), u["amount"].as_f64(), u["source"].as_str()), (Some("credits"), Some(1.5), Some("result")));
+    assert_eq!((u["input"].as_u64(), u["cached"].as_u64(), u["output"].as_u64()), (Some(12), Some(500), Some(34)));
+}
+
+#[test]
 fn ingesting_twice_appends_nothing_the_second_time() {
     let home = std::env::temp_dir().join(format!("cdamux-ingest-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);

@@ -834,6 +834,7 @@ mod tests {
             antigravity: entry("agy", None),
             codex: entry("codex", None),
             grok: entry("grok", None),
+            factory: entry("droid", None),
         }
     }
 

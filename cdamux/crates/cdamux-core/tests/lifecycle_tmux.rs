@@ -160,6 +160,7 @@ fn home_propagation_cap_and_permanent_kill() {
         antigravity: None,
         codex: None,
         grok: None,
+        factory: None,
     };
     let wt_root = tmp.path().join("wts");
     let spawn = |caller: &str, name: &str, cap: u32, agent: Option<&str>| {
@@ -336,6 +337,7 @@ fn orch_new_refuses_a_second_live_orchestrator_and_clears_stale_host_claims() {
         antigravity: None,
         codex: None,
         grok: None,
+        factory: None,
     };
     let req = OrchNewRequest {
         path: &proj,

@@ -497,18 +497,19 @@ rv() {
   echo $?
   set -e
 }
-assert_eq "$(rv)" "1" "stdout 'REVIEW: approved' without verdict file fails closed"
+assert_eq "$(rv)" "3" "stdout 'REVIEW: approved' without verdict file is a review error"
 assert_eq "$(STUB_VERDICT=approved rv)" "0" "verdict file approved passes"
 assert_eq "$(STUB_VERDICT=changes_requested rv)" "1" "verdict file changes_requested fails"
-assert_eq "$(STUB_VERDICT=approved STUB_RC=1 rv)" "1" "a crashed reviewer fails closed even with an approved file"
+assert_eq "$(STUB_VERDICT=error rv)" "3" "verdict file error is a review error"
+assert_eq "$(STUB_VERDICT=approved STUB_RC=1 rv)" "3" "a crashed reviewer is a review error even with an approved file"
 echo approved >"$TMP_REV/rd/verdict"
-assert_eq "$(rv)" "1" "a stale verdict file is cleared before the review"
-assert_eq "$(STUB_PLANT=1 rv)" "1" "code under review writing the old fixed path cannot approve"
+assert_eq "$(rv)" "3" "a stale verdict file is cleared before the review"
+assert_eq "$(STUB_PLANT=1 rv)" "3" "code under review writing the old fixed path cannot approve"
 set +e
 ORCH_REVIEW_DIR= ORCH_AGENT="$FAKE/reviewer" STUB_VERDICT=approved orch_review_run "$TMP_REV" "$TMP_REV/r.log" 2>/dev/null
 rc_novf=$?
 set -e
-assert_eq "$rc_novf" "1" "no review dir fails closed"
+assert_eq "$rc_novf" "3" "no review dir is a review error"
 assert_contains "$(cat "$TMP_REV/r.log")" "tier=large dir= REVIEW" "reviewer keeps the parent tier and hides the review dir"
 rm -rf "$TMP_REV"
 

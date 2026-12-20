@@ -92,24 +92,27 @@ orch_loop_worker() { orch_graph_worker "$@"; }
 # a mktemp dir outside the worktree, passed through the environment and hidden from
 # the agent's own environment). The verdict (`approved` | `changes_requested`) is read
 # only from that file, never from stdout, where the reviewed diff itself can print a
-# verdict line (M14). No file, or a reviewer that exited non-zero (M11), → 1.
+# verdict line (M14). Returns 0 approved, 1 changes_requested, 3 review error: verdict
+# `error`, no or unreadable verdict, a non-zero reviewer exit (M11) or no review dir.
+# The gate never runs a fix iteration on 3 (ADR-006 amendment 2026-12-20).
 orch_review_run() {
   local wt="$1" rlog="$2" dir="${ORCH_REVIEW_DIR:-}" vfile verdict rc
   [ -n "$dir" ] && [ -f "$dir/prompt.md" ] \
-    || { printf 'orch review: no review dir (ORCH_REVIEW_DIR); failing closed\n' >&2; return 1; }
+    || { printf 'orch review: no review dir (ORCH_REVIEW_DIR); failing closed\n' >&2; return 3; }
   vfile="$dir/verdict"
   rm -f "$vfile" 2>/dev/null || true
   ORCH_REVIEW_DIR= ORCH_ROLE=reviewer orch_agent_run "$wt" "$dir/prompt.md" 2>&1 | tee "$rlog" >&2
   rc="${PIPESTATUS[0]}"
   if [ "$rc" -ne 0 ]; then
-    printf 'orch review: reviewer exited %s; treating as changes_requested\n' "$rc" >&2
-    return 1
+    printf 'orch review: reviewer exited %s; review error\n' "$rc" >&2
+    return 3
   fi
   verdict="$(tr -d '[:space:]' <"$vfile" 2>/dev/null || true)"
   case "$verdict" in
     approved) return 0 ;;
     changes_requested) return 1 ;;
-    *) printf 'orch review: no verdict written; treating as changes_requested\n' >&2; return 1 ;;
+    error) return 3 ;;
+    *) printf 'orch review: no verdict written; review error\n' >&2; return 3 ;;
   esac
 }
 

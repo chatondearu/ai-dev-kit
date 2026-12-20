@@ -328,7 +328,8 @@ orch_ready_done_merged() {
 }
 
 # Independent review gate (ADR-006) shared by ready-pickup and pr-fix: reviewer.md in a
-# fresh agent context; changes_requested → exactly one fix iteration, one re-review.
+# fresh agent context; changes_requested → exactly one fix iteration, one re-review;
+# a review error (no verdict, `error`) → blocked at once, no fix iteration.
 # Args: worktree, worker prompt, worker env (for the fix iteration), then KEY=VALUE pairs
 # for reviewer.md. 0 = approved, 1 = blocked (reason in ORCH_REVIEW_FAIL), 2 = the PR
 # was merged by the maintainer mid-review (ready-pickup only).
@@ -360,6 +361,11 @@ orch_review_gate() {
       || review_rc=$?
     rm -rf "$review_dir"
     [ "$review_rc" -ne 0 ] || return 0
+    # A reviewer that could not finish is not a code verdict: no fix iteration, blocked.
+    if [ "$review_rc" -eq 3 ]; then
+      ORCH_REVIEW_FAIL="review: error — reviewer wrote no verdict (see $review_log)"
+      return 1
+    fi
     if [ "$round" -eq 2 ]; then
       ORCH_REVIEW_FAIL="review: changes_requested (see $review_log)"
       return 1

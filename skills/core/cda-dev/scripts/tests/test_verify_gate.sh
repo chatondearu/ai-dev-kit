@@ -202,6 +202,18 @@ else
   PASSES=$((PASSES + 1))
 fi
 
+echo "# 3b2. review error -> blocked at once, no fix iteration (ADR-006 amendment 2026-12-20)"
+R2E="$TMP/r2e"; mkdir -p "$R2E"; mk_repo "$R2E" 1
+set +e
+out_err="$(STUB_REVIEW_VERDICTS="error" bash "$SCRIPTS/orch.sh" --repo "$R2E" --mode ready-pickup --issue 1 2>&1)"
+rc_err=$?
+set -e
+assert_eq "$rc_err" "1" "review error -> exit nonzero"
+assert_contains "$out_err" "blocked: issue 1 review: error — reviewer wrote no verdict" "blocked with the error reason"
+if [[ "$out_err" == *"review fix iteration"* ]]; then saw_fix=yes; else saw_fix=no; fi
+assert_eq "$saw_fix" "no" "review error runs no fix iteration"
+assert_eq "$(cat "$(orch_worktree_path "$R2E" 1 issue-1)/.orch/review-count")" "1" "review error -> exactly one review"
+
 echo "# 3c. changes_requested then approved -> done"
 R3="$TMP/r3"; mkdir -p "$R3"; mk_repo "$R3" 1
 set +e

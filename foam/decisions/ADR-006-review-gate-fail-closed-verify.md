@@ -25,8 +25,8 @@ lazy worker is caught by nobody before the operator opens the PR.
 1. **Independent review gate** in `orch_ready_pickup_one` (after the worker
    loop and once the PR exists): render `prompts/reviewer.md` into a fresh
    prompt and run it in a fresh agent call. The reviewer ends with
-   `REVIEW: approved` or `REVIEW: changes_requested` (no verdict = changes
-   requested). `changes_requested` → exactly **one** worker fix iteration whose
+   `REVIEW: approved` or `REVIEW: changes_requested` (no verdict = review error,
+   amended 2026-12-20). `changes_requested` → exactly **one** worker fix iteration whose
    prompt carries the findings → one re-review → still `changes_requested` →
    status `blocked`, reason `review: changes_requested`. No new mode, no knob.
 2. **`ORCH_GRAPH_VERIFY` defaults to `1`**: the grounding verifier is part of
@@ -127,3 +127,10 @@ lazy worker is caught by nobody before the operator opens the PR.
   `ORCH_TIER` is kept). `pr-fix` runs the same
   gate (one fix iteration, one re-review). Harness test stubs write
   the `Verdict file:` path from the prompt instead of printing `REVIEW: approved`.
+- **2026-12-20** (#785), decision 1: no verdict is a review error, not
+  `changes_requested`. The verdict file may hold `error` (a verify or test command
+  was denied or cannot run); `error`, a missing or unreadable verdict file and a
+  non-zero reviewer exit make `orch_review_run` return 3. The gate then runs **no**
+  fix iteration and blocks with `review: error — reviewer wrote no verdict (see
+  <log>)`. Still fail closed: never approved, never mergeable. The one-fix loop
+  stays for `changes_requested`.

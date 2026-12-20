@@ -1,6 +1,6 @@
 ---
 title: "fix(cdamux): wire steer and watchdog into cdamux run, ignore a stale merged PR on rerun"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-20
 github_issue: 880

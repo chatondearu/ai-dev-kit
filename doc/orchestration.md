@@ -246,6 +246,14 @@ when `--trust` is not given. `--print` prints the three `verify[...]:` lines.
 `<W>/.orch/worker-prompt-retry.md` as `orch_verify_retry_prompt` (`--verifier`:
 `orch_verifier_retry_prompt`) and prints its path.
 
+**`cdamux run --repo R --issue N --dry-run`** ([PLAN-679](../foam/plans/PLAN-679-cdamux-run-core.md)
+slice 5a) prints the branch (`feat/<N>-issue-<N>`), the worktree
+(`<R>/.orch/worktrees/<N>-issue-<N>`) and the run context (PRD under `foam/prd/`, epic from the
+issue's `## Parent` / `Part of #N`, ADR list). Without `--dry-run` it exits 2: the loop is slice
+5b, and `orch.sh` stays the shipping engine. The module `cdamux-core::run_prep` carries the
+same rules as `orch_worktree_add` / `orch_worktree_bootstrap` / `orch_disk_guard` and
+`orch_resolve_context` / `orch_render_prompt`.
+
 A run appends `verify.start` and `verify.end` to the event log (fail-open): `level`,
 `heavy`, `cmd_ref` (where the command came from: `env:ORCH_VERIFY`, `AGENTS.md:verify-pr`,
 `.cda/verify.toml:gate`, `AGENTS.md:verify`, `heuristic`, `allow-no-verify`), `cmd` (only

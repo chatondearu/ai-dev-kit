@@ -298,7 +298,7 @@ fn compose(req: &LaunchReq<'_>, flags: &str) -> Result<(String, bool), String> {
                 if let Some(why) = crate::worker::sandbox_refusal(client) {
                     return Err(format!("orch: {why}; set ORCH_UNGUARDED=1 to run it without a boundary"));
                 }
-                let cmd = crate::worker::with_sandbox_guard(&wrapped, client, req.host, req.cwd, req.web, None)
+                let cmd = crate::worker::with_sandbox_guard(&wrapped, client, req.host, req.cwd, req.web, None, &[])
                     .ok_or_else(crate::worker::permission_settings_error)?;
                 (cmd, true)
             }

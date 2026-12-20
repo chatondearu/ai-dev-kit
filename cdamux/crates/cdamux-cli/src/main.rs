@@ -247,14 +247,28 @@ Exit: the command's code; 1 when refused (no command, not allowlisted when untru
     },
     /// Run one issue from a worktree to a pull request (ADR-031; slice 5a: plan only).
     #[command(after_help = "Slice 5a resolves the worktree, branch and run context; `--dry-run` prints them \
-and spawns nothing. The loop and the PR step land with slice 5b; orch.sh stays the shipping engine.")]
+and spawns nothing. The loop and the PR step land with slice 5b; orch.sh stays the shipping engine.\n\
+`--mode pr-fix --pr N` fixes an open same-repo PR: it refuses a fork, a head on the default branch, a merged or \
+closed PR and a diverged head; feeds the agent only the trusted change requests (quoted data); verifies the tree \
+as untrusted (allowlisted commands only); pushes through the worker helpers and posts the summary the agent wrote \
+to `<worktree>/.orch/pr-fix-summary.md`. It never merges. Exit 0 done, 1 blocked, 2 usage. The agent is `--agent` \
+or `$ORCH_AGENT` (shell command, prompt on stdin).")]
     Run {
         /// Repository (default: current directory).
         #[arg(long)]
         repo: Option<String>,
         /// Issue number, or the slug of a foam card.
+        #[arg(long, required_unless_present = "mode")]
+        issue: Option<String>,
+        /// `pr-fix`: fix the PR given by `--pr`.
+        #[arg(long, value_parser = ["pr-fix"], requires = "pr", conflicts_with = "issue")]
+        mode: Option<String>,
+        /// Pull request number (`--mode pr-fix`).
+        #[arg(long, requires = "mode")]
+        pr: Option<u64>,
+        /// Agent command of the run (default `$ORCH_AGENT`).
         #[arg(long)]
-        issue: String,
+        agent: Option<String>,
         /// Print the resolved plan and exit.
         #[arg(long)]
         dry_run: bool,
@@ -1169,8 +1183,35 @@ enum VerifyCommands {
     },
 }
 
-fn cmd_run(repo: Option<String>, issue: &str, dry_run: bool) -> ExitCode {
+fn cmd_run_pr_fix(repo: Option<String>, pr: u64, agent: Option<String>) -> ExitCode {
+    use cdamux_core::{run_pr_fix, run_pr_fix_host::GhHost};
+    let dir = repo.map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("."));
+    let root = std::fs::canonicalize(&dir).unwrap_or(dir);
+    let Some(agent) = agent.or_else(|| std::env::var("ORCH_AGENT").ok()).filter(|a| !a.trim().is_empty()) else {
+        eprintln!("run: --mode pr-fix needs an agent command (--agent or ORCH_AGENT)");
+        return ExitCode::from(2);
+    };
+    let max_iter = std::env::var("ORCH_MAX_ITER").ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(3);
+    let out = run_pr_fix::run(&GhHost::new(root, agent), pr, max_iter);
+    if out.rc == 0 {
+        println!("{}", out.message);
+    } else {
+        eprintln!("{}", out.message);
+    }
+    ExitCode::from(u8::try_from(out.rc).unwrap_or(1))
+}
+
+fn cmd_run(repo: Option<String>, issue: Option<String>, mode: Option<String>, pr: Option<u64>, agent: Option<String>, dry_run: bool) -> ExitCode {
     use cdamux_core::run_prep;
+    if let (Some(_), Some(pr)) = (mode, pr) {
+        if dry_run {
+            eprintln!("run: --dry-run does not apply to --mode pr-fix");
+            return ExitCode::from(2);
+        }
+        return cmd_run_pr_fix(repo, pr, agent);
+    }
+    let issue = issue.unwrap_or_default();
+    let issue = issue.as_str();
     if !dry_run {
         eprintln!("run: the loop is not wired yet (slice 5b of #679); use orch.sh, or --dry-run to see the plan");
         return ExitCode::from(2);
@@ -1525,7 +1566,7 @@ fn main() -> ExitCode {
         Some(Commands::Verify { command: None, level, repo, trust, print, log }) => {
             cmd_verify(repo, level, trust, print, log)
         }
-        Some(Commands::Run { repo, issue, dry_run }) => cmd_run(repo, &issue, dry_run),
+        Some(Commands::Run { repo, issue, mode, pr, agent, dry_run }) => cmd_run(repo, issue, mode, pr, agent, dry_run),
         Some(Commands::Merge { target, repo, no_rebase, allow_paths, cmd }) => {
             cmd_merge(target, repo, no_rebase, &allow_paths, &cmd)
         }

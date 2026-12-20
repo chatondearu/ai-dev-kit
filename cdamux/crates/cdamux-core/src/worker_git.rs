@@ -44,18 +44,24 @@ pub fn worker_git_record(host: &str, wt: &Path) -> Option<WorkerGitRecord> {
     if let Some(rec) = load_worker_git_record(host) {
         return Some(rec);
     }
+    let rec = read_git_record(wt)?;
+    crate::paths::create_private_dir(file.parent()?).ok()?;
+    crate::state::write_atomic(&file, serde_json::to_string(&rec).ok()?.as_bytes()).ok()?;
+    Some(rec)
+}
+
+/// The record of linked worktree `wt` as it is now, not persisted (a run that owns the
+/// worktree before any agent touches it, `cdamux run --mode pr-fix`).
+pub fn read_git_record(wt: &Path) -> Option<WorkerGitRecord> {
     let pointer = fs::read_to_string(wt.join(".git")).ok()?;
     let gitdir = wt.join(pointer.trim().strip_prefix("gitdir: ")?);
     let common = fs::read_to_string(gitdir.join("commondir")).ok().map(|c| gitdir.join(c.trim()))?;
-    let rec = WorkerGitRecord {
+    Some(WorkerGitRecord {
         branch: crate::worktree::current_branch(wt).filter(|b| b != "HEAD")?,
         gitdir,
         common: common.canonicalize().ok()?,
         ssh_auth_sock: crate::spawn::ssh_auth_sock(),
-    };
-    crate::paths::create_private_dir(file.parent()?).ok()?;
-    crate::state::write_atomic(&file, serde_json::to_string(&rec).ok()?.as_bytes()).ok()?;
-    Some(rec)
+    })
 }
 
 /// The spawn record of worker session `host`, if any.
@@ -103,7 +109,7 @@ fn local_key_ok(key: &str) -> bool {
 }
 
 /// A plain branch name (same rule as the push guard's `guard_refs`).
-fn plain_branch(b: &str) -> bool {
+pub fn plain_branch(b: &str) -> bool {
     !b.is_empty()
         && b.chars().all(|c| c.is_ascii_alphanumeric() || "._/@+-".contains(c))
         && !b.starts_with(['-', '+', '.', '/'])
@@ -372,6 +378,26 @@ pub(crate) fn push_impl(repo: &WorkerRepo, lease: bool, allow_local: bool) -> Re
         Ok(text)
     } else {
         Err(text.trim().to_string())
+    }
+}
+
+/// `git rev-parse --verify <rev>` in the pinned worktree (hardened git: the worktree's own
+/// config and hooks never run).
+pub fn rev_parse(repo: &WorkerRepo, rev: &str) -> Result<String, String> {
+    run(hardened_git(repo, None).args(["rev-parse", "--verify", "--quiet", rev])).map(|s| s.trim().to_string())
+}
+
+/// `git merge-base --is-ancestor <ancestor> <rev>`, hardened like [`rev_parse`].
+pub fn is_ancestor(repo: &WorkerRepo, ancestor: &str, rev: &str) -> Result<bool, String> {
+    let out = hardened_git(repo, None)
+        .args(["merge-base", "--is-ancestor", ancestor, rev])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot run git: {e}"))?;
+    match out.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => Err(String::from_utf8_lossy(&out.stderr).trim().to_string()),
     }
 }
 

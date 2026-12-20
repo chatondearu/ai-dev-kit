@@ -76,6 +76,8 @@ pub mod trust;
 pub mod heavy;
 pub mod launch;
 pub mod run_loop;
+pub mod run_pr_fix;
+pub mod run_pr_fix_host;
 pub mod run_prep;
 pub mod run_steer;
 pub mod task_pick;

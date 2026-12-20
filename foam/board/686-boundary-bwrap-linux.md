@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): Linux bubblewrap renderer and spawn detection for the boundary plan"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-19
+updated: 2026-12-20
 github_issue: 686
 blocked_by: [685]
 ---

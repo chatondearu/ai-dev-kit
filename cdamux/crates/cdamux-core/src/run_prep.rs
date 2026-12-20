@@ -91,6 +91,7 @@ pub fn disk_check(avail_kib: Option<u64>, min_gib: u64, checkout_kib: u64, dir: 
     if min_gib == 0 {
         return Ok(());
     }
+    let dir = &canonical_dir(dir);
     let Some(avail) = avail_kib else {
         return Err(format!(
             "disk guard: cannot read free space on {} (df failed); refusing to create a worktree (ORCH_MIN_FREE_GIB=0 turns the guard off)",
@@ -108,20 +109,36 @@ pub fn disk_check(avail_kib: Option<u64>, min_gib: u64, checkout_kib: u64, dir: 
     ))
 }
 
+/// `dir` with its nearest existing ancestor made canonical (macOS `/tmp` and `/var` are
+/// symlinks): the path `df` is asked about and the refusal names. Nothing exists: unchanged.
+pub fn canonical_dir(dir: &Path) -> PathBuf {
+    let mut tail = Vec::new();
+    let mut d = dir;
+    loop {
+        if let Ok(real) = d.canonicalize() {
+            return tail.iter().rev().fold(real, |p, n| p.join(n));
+        }
+        match (d.file_name(), d.parent()) {
+            (Some(name), Some(parent)) => {
+                tail.push(name);
+                d = parent;
+            }
+            _ => return dir.to_path_buf(),
+        }
+    }
+}
+
 /// Free KiB on the filesystem of `dir` (nearest existing ancestor), from `df -Pk`.
 pub fn free_kib(dir: &Path) -> Option<u64> {
-    let mut d = dir;
+    let mut d = canonical_dir(dir);
     while !d.is_dir() {
-        d = d.parent()?;
+        d = d.parent()?.to_path_buf();
     }
-    let out = Command::new("df").arg("-Pk").arg(d).stderr(Stdio::null()).output().ok()?;
+    let out = Command::new("df").arg("-Pk").arg(&d).stderr(Stdio::null()).output().ok()?;
     if !out.status.success() {
         return None;
     }
-    let text = String::from_utf8_lossy(&out.stdout);
-    let cols: Vec<&str> = text.lines().nth(1)?.split_whitespace().collect();
-    let i = cols.iter().skip(1).position(|c| c.ends_with('%'))?;
-    cols[i].parse().ok()
+    crate::worktree_clean::parse_df_avail_kib(&String::from_utf8_lossy(&out.stdout))
 }
 
 /// KiB a checkout of `repo`'s HEAD writes (tracked blob sizes).
@@ -334,5 +351,38 @@ mod tests {
         // 1 GiB + 512 KiB free: enough alone, not with a 2 MiB checkout.
         assert!(disk_check(Some(1_049_088), 1, 0, d).is_ok());
         assert!(disk_check(Some(1_049_088), 1, 2048, d).unwrap_err().contains("MiB for the checkout"));
+    }
+
+    /// `df -Pk` of macOS (a volume name with spaces) and of Linux, floor of 40 GiB.
+    #[test]
+    fn disk_guard_refuses_below_the_floor_on_macos_and_linux_df_output() {
+        let mac = "Filesystem 1024-blocks Used Available Capacity Mounted on\n\
+                   /dev/disk3s5 971350180 800000000 41943040 96% /System/Volumes/Data\n";
+        let mac_spaced = "Filesystem 1024-blocks Used Available Capacity Mounted on\n\
+                          map auto home 0 0 0 100% /System/Volumes/Data/home\n";
+        let linux = "Filesystem     1024-blocks      Used Available Capacity Mounted on\n\
+                     /dev/nvme0n1p2   488245288 460000000  10485760      98% /\n";
+        let d = Path::new("/x");
+        let avail = |df| crate::worktree_clean::parse_df_avail_kib(df);
+        assert!(disk_check(avail(mac), 40, 0, d).is_ok(), "exactly 40 GiB free passes");
+        assert!(disk_check(avail(mac), 40, 1, d).is_err(), "the checkout counts on top of the floor");
+        for df in [mac_spaced, linux] {
+            let err = disk_check(avail(df), 40, 0, d).unwrap_err();
+            assert!(err.contains("low disk"), "{err}");
+        }
+        assert!(disk_check(avail("garbage"), 40, 0, d).unwrap_err().contains("cannot read free space"));
+    }
+
+    #[test]
+    fn disk_guard_names_the_canonical_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().canonicalize().unwrap();
+        std::os::unix::fs::symlink(&real, tmp.path().join("link")).unwrap();
+        let want = real.join("wt/new");
+        assert_eq!(canonical_dir(&tmp.path().join("link/wt/new")), want, "symlink and missing tail");
+        assert_eq!(canonical_dir(Path::new("")), Path::new(""), "nothing exists: unchanged");
+        let err = disk_check(Some(1), 40, 0, &tmp.path().join("link/wt/new")).unwrap_err();
+        assert!(err.contains(&want.display().to_string()), "{err}");
+        assert!(free_kib(&tmp.path().join("link/wt/new")).is_some(), "df runs on the existing ancestor");
     }
 }

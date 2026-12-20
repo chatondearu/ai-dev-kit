@@ -105,7 +105,7 @@ pub struct BoardDrift {
 
 /// Merged PR as `gh pr list --state merged` reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct MergedPr {
+pub(crate) struct MergedPr {
     number: u32,
     head: String,
     /// `mergedAt` day (YYYY-MM-DD).
@@ -234,7 +234,7 @@ fn scan_project(project: &Project, remotes: &[String], opts: &RefreshOptions) ->
 /// into the default branch (`merged` holds only those) on or after its `updated` day,
 /// whose head is `feat/<id>-issue-<id>` (id = github_issue, else slug) or which closes
 /// its github_issue in this repository.
-fn board_drift(cards: &[BoardCard], merged: &[MergedPr]) -> Vec<BoardDrift> {
+pub(crate) fn board_drift(cards: &[BoardCard], merged: &[MergedPr]) -> Vec<BoardDrift> {
     cards
         .iter()
         .filter(|c| matches!(c.status.as_str(), "in-progress" | "in-review"))
@@ -607,18 +607,18 @@ fn gh_json(repo: &Path, args: &[&str]) -> Option<String> {
 
 /// Best-effort; a failure means no drift is reported (never a write).
 fn gh_merged_prs(repo: &Path) -> Vec<MergedPr> {
-    let Some(meta) = gh_json(repo, &["repo", "view", "--json", "nameWithOwner,defaultBranchRef"]) else {
-        return Vec::new();
-    };
-    let Ok(meta) = serde_json::from_str::<serde_json::Value>(&meta) else {
-        return Vec::new();
-    };
-    let (Some(slug), Some(default)) = (
-        meta.get("nameWithOwner").and_then(|v| v.as_str()),
-        meta.pointer("/defaultBranchRef/name").and_then(|v| v.as_str()),
-    ) else {
-        return Vec::new();
-    };
+    gh_default_and_merged(repo).map(|(_, prs)| prs).unwrap_or_default()
+}
+
+/// Default branch and the PRs merged into it; `None` on any gh/json error, so a caller that
+/// writes (board reconcile) never acts on a partial list.
+pub(crate) fn gh_default_and_merged(repo: &Path) -> Option<(String, Vec<MergedPr>)> {
+    let meta = gh_json(repo, &["repo", "view", "--json", "nameWithOwner,defaultBranchRef"])?;
+    let meta = serde_json::from_str::<serde_json::Value>(&meta).ok()?;
+    let (slug, default) = (
+        meta.get("nameWithOwner").and_then(|v| v.as_str())?,
+        meta.pointer("/defaultBranchRef/name").and_then(|v| v.as_str())?,
+    );
     let args = [
         "pr",
         "list",
@@ -631,9 +631,8 @@ fn gh_merged_prs(repo: &Path) -> Vec<MergedPr> {
         "--json",
         "number,headRefName,baseRefName,mergedAt,closingIssuesReferences",
     ];
-    gh_json(repo, &args)
-        .map(|j| parse_merged_prs(&j, default, slug))
-        .unwrap_or_default()
+    let prs = gh_json(repo, &args).map(|j| parse_merged_prs(&j, default, slug))?;
+    Some((default.to_string(), prs))
 }
 
 fn now_secs() -> u64 {

@@ -65,7 +65,7 @@ $CDAMUX_HOME/
 `cdamux board`. Beamy names/paths/`beamysoftware/*` remotes are omitted;
 missing foam is a skip entry and refresh still exits 0. Read-only: an in-progress or
 in-review card whose PR is merged is listed under the project's `drift` and on stderr
-with the fix (`foam-board.sh reconcile --pr`); refresh never commits (ADR-016 §3b).
+with the fix (`cdamux board reconcile --pr`); refresh never commits (ADR-016 §3b).
 
 Writers use `cdamux state set|get|append` and `cdamux msg send|read` (private JSON).
 `cdamux state gc` archives then removes `done`/`error` agents and finished runs

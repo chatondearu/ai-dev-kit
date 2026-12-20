@@ -706,34 +706,44 @@ fn a_hand_merge_with_allow_paths_any_reads_no_verdict() {
 
 // --- test_merge_lock_reconcile.sh ------------------------------------------------------
 
-/// Records the reconcile invocation and whether this process can take the merge lock.
-fn reconcile_stub(lab: &Lab, log: &Path) -> PathBuf {
-    let stub = lab.stub().join("foam-board.sh");
+/// The reconcile is native (`cdamux board reconcile --pr`); its first gh call is
+/// `repo view --json nameWithOwner`. A wrapper around the lab `gh` records that call and whether
+/// this process can take the merge lock, then answers it (or fails with `STUB_RECONCILE_RC`).
+fn reconcile_stub(lab: &Lab, log: &Path) {
+    let gh = lab.stub().join("gh");
+    std::fs::rename(&gh, lab.stub().join("gh.real")).unwrap();
     let body = format!(
         r#"#!/usr/bin/env bash
-printf '%s\n' "$*" >>"{log}"
-if perl -MFcntl=:flock -e 'open(my $f, ">>", $ARGV[0]) or die; exit(flock($f, LOCK_EX | LOCK_NB) ? 0 : 1)' "{lock}"; then
-  echo lock-free >>"{log}"
-else
-  echo lock-held >>"{log}"
-fi
-exit "${{STUB_RECONCILE_RC:-0}}"
+case "$*" in
+  *nameWithOwner*)
+    echo "reconcile --pr" >>"{log}"
+    if perl -MFcntl=:flock -e 'open(my $f, ">>", $ARGV[0]) or die; exit(flock($f, LOCK_EX | LOCK_NB) ? 0 : 1)' "{lock}"; then
+      echo lock-free >>"{log}"
+    else
+      echo lock-held >>"{log}"
+    fi
+    [ "${{STUB_RECONCILE_RC:-0}}" = 0 ] || exit "$STUB_RECONCILE_RC"
+    echo '{{"nameWithOwner":"o/r","defaultBranchRef":{{"name":"develop"}}}}' ;;
+  *) exec "{real}" "$@" ;;
+esac
 "#,
         log = log.display(),
-        lock = lab.repo().join(".orch/merge.lock").display()
+        lock = lab.repo().join(".orch/merge.lock").display(),
+        real = lab.stub().join("gh.real").display()
     );
-    std::fs::write(&stub, body).unwrap();
-    stub
+    std::fs::write(&gh, body).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-fn reconcile_lab() -> (Lab, PathBuf, PathBuf) {
+fn reconcile_lab() -> (Lab, PathBuf) {
     let lab = Lab::new();
     std::fs::create_dir_all(lab.repo().join("foam/board")).unwrap();
     let log = lab.tmp.path().join("reconcile.log");
     std::fs::write(&log, "").unwrap();
-    let stub = reconcile_stub(&lab, &log);
+    reconcile_stub(&lab, &log);
     lab.pr_branch(1, "feat/m", &[("m.txt", "m")]);
-    (lab, log, stub)
+    (lab, log)
 }
 
 fn read(p: &Path) -> String {
@@ -745,8 +755,8 @@ fn a_successful_merge_reconciles_once_after_the_lock_is_released() {
     if !have("perl") {
         return;
     }
-    let (lab, log, stub) = reconcile_lab();
-    let r = lab.merge_with(1, &["--allow-paths", "any"], &[("ORCH_BOARD_RECONCILE", "1"), ("ORCH_FOAM_BOARD", stub.to_str().unwrap())]);
+    let (lab, log) = reconcile_lab();
+    let r = lab.merge_with(1, &["--allow-paths", "any"], &[("ORCH_BOARD_RECONCILE", "1")]);
     assert_eq!(r.rc, 0, "{}", r.out);
     assert_eq!(read(&log), "reconcile --pr\nlock-free\n");
 }
@@ -756,8 +766,8 @@ fn a_refused_merge_a_cmd_and_a_held_lock_do_not_reconcile() {
     if !have("perl") {
         return;
     }
-    let (lab, log, stub) = reconcile_lab();
-    let env = [("ORCH_BOARD_RECONCILE", "1"), ("ORCH_FOAM_BOARD", stub.to_str().unwrap())];
+    let (lab, log) = reconcile_lab();
+    let env = [("ORCH_BOARD_RECONCILE", "1")];
     lab.pr_branch(2, "feat/behind", &[("old.txt", "old")]);
     lab.sibling_push("newer.txt", "newer");
     lab.flag("fork");
@@ -772,7 +782,7 @@ fn a_refused_merge_a_cmd_and_a_held_lock_do_not_reconcile() {
     assert_eq!(read(&log), "", "-- CMD does not reconcile");
 
     let holder = lab.hold_lock();
-    let r = lab.merge_with(1, &["--allow-paths", "any"], &[("ORCH_MERGE_LOCK_WAIT", "1"), env[0], env[1]]);
+    let r = lab.merge_with(1, &["--allow-paths", "any"], &[("ORCH_MERGE_LOCK_WAIT", "1"), env[0]]);
     kill(holder);
     assert_eq!(r.rc, 75, "{}", r.out);
     assert!(r.out.contains("still held"), "{}", r.out);
@@ -784,12 +794,8 @@ fn a_failing_reconcile_is_a_warning_the_merge_stays_exit_0() {
     if !have("perl") {
         return;
     }
-    let (lab, log, stub) = reconcile_lab();
-    let r = lab.merge_with(
-        1,
-        &["--allow-paths", "any"],
-        &[("ORCH_BOARD_RECONCILE", "1"), ("ORCH_FOAM_BOARD", stub.to_str().unwrap()), ("STUB_RECONCILE_RC", "1")],
-    );
+    let (lab, log) = reconcile_lab();
+    let r = lab.merge_with(1, &["--allow-paths", "any"], &[("ORCH_BOARD_RECONCILE", "1"), ("STUB_RECONCILE_RC", "1")]);
     assert_eq!(r.rc, 0, "{}", r.out);
     assert!(r.out.contains("board reconcile failed"), "{}", r.out);
     assert_eq!(read(&log), "reconcile --pr\nlock-free\n", "ran once after the release");
@@ -800,13 +806,13 @@ fn reconcile_is_off_with_the_env_or_without_a_board() {
     if !have("perl") {
         return;
     }
-    let (lab, log, stub) = reconcile_lab();
-    let r = lab.merge_with(1, &["--allow-paths", "any"], &[("ORCH_BOARD_RECONCILE", "0"), ("ORCH_FOAM_BOARD", stub.to_str().unwrap())]);
+    let (lab, log) = reconcile_lab();
+    let r = lab.merge_with(1, &["--allow-paths", "any"], &[("ORCH_BOARD_RECONCILE", "0")]);
     assert_eq!(r.rc, 0, "{}", r.out);
     assert_eq!(read(&log), "", "ORCH_BOARD_RECONCILE=0 skips");
     std::fs::remove_dir_all(lab.repo().join("foam/board")).unwrap();
     lab.pr_branch(3, "feat/n", &[("n.txt", "n")]);
-    let r = lab.merge_with(3, &["--allow-paths", "any"], &[("ORCH_BOARD_RECONCILE", "1"), ("ORCH_FOAM_BOARD", stub.to_str().unwrap())]);
+    let r = lab.merge_with(3, &["--allow-paths", "any"], &[("ORCH_BOARD_RECONCILE", "1")]);
     assert_eq!(r.rc, 0, "{}", r.out);
     assert_eq!(read(&log), "", "no foam/board skips");
 }

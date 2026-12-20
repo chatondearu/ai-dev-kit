@@ -1802,7 +1802,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
     // Resolve the command before any side effect: an unknown agent leaves nothing behind.
     let base_cmd = resolve_agent_command(req.agents, &agent)?;
     // An `acp` block runs the command it names: the block's own name is no executable.
-    if client == "acp" && req.agents.custom.get(&agent).is_none_or(|e| e.command.trim().is_empty()) {
+    if client == "acp" && crate::spawn::agent_entry(req.agents, &agent).is_none_or(|e| e.command.trim().is_empty()) {
         return Err(WorkerError::Other(format!("[agents.{agent}] needs a `command` (the ACP CLI, e.g. \"gemini --acp\")")));
     }
     if let Some(why) = setup_refusal(&client, &base_cmd) {
@@ -1886,7 +1886,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
     // Pinned now, before the worker runs: restore refuses any other branch.
     let branch = own_branch(&spawn_path);
     let rendered = if sandbox {
-        let domains = req.agents.custom.get(&agent).map(|e| e.domains.as_slice()).unwrap_or_default();
+        let domains = crate::spawn::agent_entry(req.agents, &agent).map(|e| e.domains.as_slice()).unwrap_or_default();
         with_sandbox_guard(&base_cmd, &client, &host, &spawn_path, req.web, account.as_ref(), domains)
     } else {
         with_worker_permissions_as(&base_cmd, &client, &host, &spawn_path, (req.web, req.planner))

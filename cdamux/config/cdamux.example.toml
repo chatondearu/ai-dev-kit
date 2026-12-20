@@ -109,7 +109,8 @@ command = "grok"
 
 # Any ACP CLI (Agent Client Protocol over stdio) from one block, no Rust change per CLI
 # (ADR-030): `client = "acp"`, the block name is what `--agent` takes. The worker runs under
-# the cdamux OS sandbox; `domains` limits the hosts it reaches (omit: any host).
+# the cdamux OS sandbox; `domains` limits the hosts it reaches (omit: any host). `gemini` is
+# also a native slot: `client = "acp"` on it picks ACP over the native adapter.
 # [agents.gemini]
 # client  = "acp"
 # command = "gemini --acp"

@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): sandbox by default, delete the text guard and --unguarded"
-status: in-review
+status: done
 priority: P1
 updated: 2026-12-20
 github_issue: 688

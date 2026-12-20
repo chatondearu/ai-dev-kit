@@ -1062,7 +1062,7 @@ pub(crate) fn cursor_sandbox(req: &crate::adapter::BoundaryReq<'_>) -> Option<St
 /// sandbox setting ([`crate::client_sandbox::factory_settings`]) is not typed until the live
 /// check (#741), so the outer profile is the boundary.
 pub(crate) fn factory_sandbox(req: &crate::adapter::BoundaryReq<'_>) -> Option<String> {
-    with_native_sandbox(req, "factory", |_, _, _| Some((req.command.to_string(), "")))
+    with_native_sandbox(req, "factory", |_, _, _| Some((req.command.to_string(), String::new())))
 }
 
 /// Codex under the sandbox: its own `CODEX_HOME` ([`with_codex_boundary`]).
@@ -1080,7 +1080,7 @@ pub(crate) fn codex_sandbox(req: &crate::adapter::BoundaryReq<'_>) -> Option<Str
 /// An ACP CLI under the sandbox: its own command, no native flags (ADR-028: the sandbox judges
 /// effects). The `cdamux acp run` bridge stays outside it and drives this command's stdio.
 pub(crate) fn acp_sandbox(req: &crate::adapter::BoundaryReq<'_>) -> Option<String> {
-    with_native_sandbox(req, "acp", |_, _, _| Some((req.command.to_string(), "")))
+    with_native_sandbox(req, "acp", |_, _, _| Some((req.command.to_string(), String::new())))
 }
 
 /// Gemini under the sandbox: its own `--sandbox` stacked inside (ADR-028 decision 2). The
@@ -2590,7 +2590,7 @@ r user_tmp cat {user_tmp}
         let (prev_hook, prev_mode) = (std::env::var_os("CDA_HOOK"), std::env::var_os("CDAMUX_GEMINI_SANDBOX"));
         // Any absolute file outside the temp dirs stands in for `cda-hook`.
         std::env::set_var("CDA_HOOK", std::env::current_exe().unwrap());
-        let req = crate::adapter::BoundaryReq { command: "gemini", host: "c-gm", worktree: wt.path(), web: false, account: None };
+        let req = crate::adapter::BoundaryReq { command: "gemini", host: "c-gm", worktree: wt.path(), web: false, account: None, domains: &[] };
         let spec_env = || -> Vec<(String, String)> {
             let spec: crate::worker_sandbox::SandboxRun =
                 serde_json::from_str(&std::fs::read_to_string(home.path().join("sandbox/c-gm/spec.json")).unwrap()).unwrap();

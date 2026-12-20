@@ -175,10 +175,12 @@ pub struct ReviewCtx<'a> {
     pub parent: Option<&'a str>,
     pub issue: u64,
     pub title: &'a str,
+    /// The PR under review: `cdamux merge` finds the verdict by it.
+    pub pr: Option<u64>,
 }
 
 fn emit_verdict(ctx: &ReviewCtx, task: &str, verdict: Verdict, sha: &str, round: u32, reason: &str) {
-    let data = json!({"verdict": verdict.as_str(), "sha": sha, "round": round, "reason": reason, "issue": ctx.issue});
+    let data = json!({"verdict": verdict.as_str(), "sha": sha, "round": round, "reason": reason, "issue": ctx.issue, "pr": ctx.pr});
     let mut ev = NewEvent::new("review.verdict", data).client("cdamux-run");
     ev.task = Some(task.to_string());
     ev.run = ctx.run.map(str::to_string);
@@ -209,7 +211,8 @@ pub fn gate(
     extra.insert("tier".into(), json!(resolve_tier("reviewer", None, None)));
     let created = task::create(NewTask {
         title: format!("review #{}: {}", ctx.issue, ctx.title),
-        github_issue: Some(ctx.issue),
+        // 0 is a foam-only slug: no GitHub issue.
+        github_issue: Some(ctx.issue).filter(|n| *n > 0),
         run: ctx.run.map(str::to_string),
         repo: Some(ctx.repo.display().to_string()),
         parent: ctx.parent.map(str::to_string),
@@ -255,6 +258,39 @@ pub fn gate(
 pub fn current_verdict(events: &[Value], task: &str, head: &str) -> Option<Verdict> {
     let last = events.iter().rev().find(|e| e["type"] == "review.verdict" && e["task"] == task)?;
     (last["data"]["sha"] == head).then(|| Verdict::parse(last["data"]["verdict"].as_str()?)).flatten()
+}
+
+/// How the recorded review of a PR stands against its head.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PrVerdict {
+    /// The latest verdict of the PR judged this head.
+    Current(Verdict),
+    /// The latest verdict judged another sha (a push or a rebase since).
+    Stale { judged: String },
+    Missing,
+}
+
+/// The latest `review.verdict` of `pr` in `repo` against `head`.
+pub fn pr_verdict(events: &[Value], repo: &str, pr: u64, head: &str) -> PrVerdict {
+    let last = events.iter().rev().find(|e| e["type"] == "review.verdict" && e["repo"] == repo && e["data"]["pr"] == pr);
+    let Some(last) = last else { return PrVerdict::Missing };
+    match last["data"]["sha"].as_str() {
+        Some(sha) if sha != head => PrVerdict::Stale { judged: sha.to_string() },
+        Some(_) => last["data"]["verdict"].as_str().and_then(Verdict::parse).map_or(PrVerdict::Missing, PrVerdict::Current),
+        None => PrVerdict::Missing,
+    }
+}
+
+/// `cdamux merge` rule (ADR-033 decision 6): `approved` and `skipped` for the head allow the
+/// merge; everything else refuses, with the reason.
+pub fn merge_allowed(v: &PrVerdict, pr: u64, head: &str) -> Result<(), String> {
+    let short = |s: &str| s.get(..7).unwrap_or(s).to_string();
+    match v {
+        PrVerdict::Current(Verdict::Approved | Verdict::Skipped) => Ok(()),
+        PrVerdict::Current(other) => Err(format!("review verdict of PR #{pr} is {}", other.as_str())),
+        PrVerdict::Stale { judged } => Err(format!("review verdict of PR #{pr} is stale (judged {}, head is {})", short(judged), short(head))),
+        PrVerdict::Missing => Err(format!("no review verdict for PR #{pr}")),
+    }
 }
 
 /// The reviewer prompt, from `reviewer.md`. A missing or unreadable template fails closed.
@@ -354,7 +390,38 @@ mod tests {
     }
 
     fn ctx() -> ReviewCtx<'static> {
-        ReviewCtx { repo: Path::new("/r"), run: Some("r-1"), parent: None, issue: 750, title: "review kind" }
+        ReviewCtx { repo: Path::new("/r"), run: Some("r-1"), parent: None, issue: 750, title: "review kind", pr: Some(9) }
+    }
+
+    /// The verdict table of `cdamux merge`: approved and skipped for the head pass; the
+    /// rest refuse, with the reason.
+    #[test]
+    fn merge_verdict_table() {
+        let ev = |pr: u64, verdict: &str, sha: &str| {
+            json!({"type": "review.verdict", "repo": "/r", "data": {"verdict": verdict, "sha": sha, "pr": pr}})
+        };
+        let head = "aaaaaaa1111";
+        let at = |log: &[Value]| {
+            let v = pr_verdict(log, "/r", 9, head);
+            merge_allowed(&v, 9, head)
+        };
+        assert_eq!(at(&[ev(9, "approved", head)]), Ok(()));
+        assert_eq!(at(&[ev(9, "skipped", head)]), Ok(()));
+        assert_eq!(at(&[ev(9, "changes_requested", head)]), Err("review verdict of PR #9 is changes_requested".into()));
+        assert_eq!(at(&[ev(9, "error", head)]), Err("review verdict of PR #9 is error".into()));
+        assert_eq!(at(&[]), Err("no review verdict for PR #9".into()));
+        // Another PR, or another repo, is not this PR's verdict.
+        assert_eq!(at(&[ev(8, "approved", head)]), Err("no review verdict for PR #9".into()));
+        let other_repo = json!({"type": "review.verdict", "repo": "/x", "data": {"verdict": "approved", "sha": head, "pr": 9}});
+        assert_eq!(at(&[other_repo]), Err("no review verdict for PR #9".into()));
+        // A push or a rebase moved the head: the approval is stale.
+        assert_eq!(
+            at(&[ev(9, "approved", "bbbbbbb2222")]),
+            Err("review verdict of PR #9 is stale (judged bbbbbbb, head is aaaaaaa)".into())
+        );
+        // The latest verdict wins: a fix hop and a new approval clear an earlier request.
+        assert_eq!(at(&[ev(9, "changes_requested", "bbbbbbb2222"), ev(9, "approved", head)]), Ok(()));
+        assert!(at(&[ev(9, "approved", head), ev(9, "changes_requested", head)]).is_err());
     }
 
     /// Drive the gate: `verdicts` are the reviewer's answers in order, `heads` the shas

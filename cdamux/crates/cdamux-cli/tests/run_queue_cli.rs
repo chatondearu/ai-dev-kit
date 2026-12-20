@@ -103,6 +103,33 @@ fn a_second_run_exits_75_naming_the_orch_sh_holder_and_starts_nothing() {
     assert!(jobs(&lab.repo()).is_empty(), "no --queue: nothing queued");
 }
 
+/// The ship pipeline merges and cleans up, so an issue run takes the run lock like pr-fix:
+/// exit 75 on a held lock, or a `ready-pickup` job with `--queue`.
+#[test]
+fn an_issue_run_exits_75_on_a_held_lock_and_queues_a_ready_pickup_job() {
+    if !have("bash") {
+        return;
+    }
+    let lab = Lab::new();
+    let mut holder = lab.bash_holder("bash-run");
+    let repo = lab.repo();
+    let r = repo.to_str().unwrap();
+    let held = lab.cdamux(&["run", "--repo", r, "--issue", "42", "--agent", "true"]);
+    assert_eq!(held.status.code(), Some(75), "{}", stderr(&held));
+    assert!(stderr(&held).contains("orch: lock held by run bash-run ("), "{}", stderr(&held));
+    assert!(jobs(&repo).is_empty(), "no --queue: nothing queued");
+
+    let out = lab.cdamux(&["run", "--queue", "--repo", r, "--issue", "42", "--agent", "true"]);
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(stdout(&out).starts_with("queued for run bash-run (job "), "{}", stdout(&out));
+    let queued = jobs(&repo);
+    assert_eq!(queued.len(), 1);
+    let job: Value = serde_json::from_str(&std::fs::read_to_string(repo.join(".orch/queue").join(&queued[0])).unwrap()).unwrap();
+    assert_eq!((job["mode"].as_str(), job["issues"][0].as_str(), job["env"]["ORCH_AGENT"].as_str()), (Some("ready-pickup"), Some("42"), Some("true")));
+}
+
 #[test]
 fn queue_flag_queues_for_the_holder_and_a_drain_runs_the_job() {
     if !have("bash") || !have("jq") {

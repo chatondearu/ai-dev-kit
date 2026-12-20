@@ -74,7 +74,7 @@ Order when unblocked: 1 ∥ 2 ∥ 3 ∥ 4 ∥ 5 ∥ 6 ∥ 7 (disjoint modules; 3
 - [ ] Slice 5 (#754)
 - [ ] Slice 6 (#755)
 - [ ] Slice 7 (#756)
-- [ ] Slice 8 (#757)
+- [x] Slice 8 (#757)
 - [ ] Slice 9 (#758)
 - [ ] Slice 10 (#759)
 - [ ] Slice 11 (#760)
@@ -103,7 +103,7 @@ Order when unblocked: 1 ∥ 2 ∥ 3 ∥ 4 ∥ 5 ∥ 6 ∥ 7 (disjoint modules; 3
 - [ ] Slice 5: `test_verify_ci.sh`, `test_pr_merged_midrun.sh` (with its timeout).
 - [ ] Slice 6: `test_pr_fix_feedback.sh`, `test_pr_fix_gate.sh`, `test_pr_fix_graph_finish.sh`.
 - [ ] Slice 7: `test_sprint_gate.sh` on macOS and Linux.
-- [ ] Slice 8: `test_meta_merge.sh` caller cases, end-to-end loop, verdict table.
+- [x] Slice 8: `test_meta_merge.sh` caller cases, end-to-end loop, verdict table.
 - [ ] Slice 9: `test_orch_auto.sh`, five-card fixture, concurrent ticks.
 - [ ] Slice 10: `test_progress.sh`, `test_merge_lock_reconcile.sh`, `test_orch_cleanup.sh`, disk guard.
 - [ ] Slice 11: flag table, same-exit-code scenarios, shim-surface suites.

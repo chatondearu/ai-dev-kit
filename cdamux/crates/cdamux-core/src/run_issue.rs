@@ -2,11 +2,14 @@
 //! one issue from a worktree to a pull request. Prepare (worktree, context, prompt), the
 //! implement/fix + verify loop of [`crate::run_loop`], one bounded "open the PR" agent step when
 //! the green loop left none, `run.*` and `task.*` events, the heartbeat and the end notice to
-//! the parent. No review gate, no CI wait, no merge: [`Host`] has no merge method. The agent,
-//! verify and `gh` sit behind [`Host`], so the state machine is tested with a stub host.
+//! the parent. With a [`Host::ship`] pipeline the run goes on from the PR through verifier,
+//! review, CI watch and a meta merge ([`crate::run_ship`], #757); [`Host`] itself has no merge
+//! method. The agent, verify and `gh` sit behind [`Host`], so the state machine is tested with
+//! a stub host.
 
 use crate::log::{emit, NewEvent};
 use crate::run_loop::{self, agent_class, AgentEnd, ExitClass, Outcome, VerifyEnd, RC_DONE};
+use crate::run_ship::{self, Ship};
 use crate::task::{self, NewTask};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
@@ -56,6 +59,11 @@ pub trait Host {
     fn agent_exit(&self, wt: &Path, rc: i32, class: ExitClass);
     /// Slice verify of the worktree.
     fn verify(&self, wt: &Path) -> VerifyEnd;
+    /// The ship pipeline of an opened PR (verifier, review, CI, meta merge); `None` ends the
+    /// run at the PR, as before #757.
+    fn ship(&self) -> Option<&dyn Ship> {
+        None
+    }
 }
 
 /// `(kind, text)` to the parent; a no-op without a parent.
@@ -188,7 +196,7 @@ pub fn execute(host: &dyn Host, cfg: &Cfg) -> Report {
     };
     let heartbeat = cfg.heartbeat.map(|d| Heartbeat::start(d, Arc::clone(&phase), cfg.issue.clone(), Arc::clone(&cfg.notify)));
 
-    let mut report = body(host, cfg, &update, &set_phase);
+    let mut report = body(host, cfg, &update, &set_phase, task_id.as_deref());
     report.task = task_id.clone();
 
     // The heartbeat stops before the run-end line, so a short run sends none on its way out.
@@ -207,7 +215,7 @@ pub fn execute(host: &dyn Host, cfg: &Cfg) -> Report {
     report
 }
 
-fn body(host: &dyn Host, cfg: &Cfg, update: &dyn Fn(&[(&str, Value)]), set_phase: &dyn Fn(&str)) -> Report {
+fn body(host: &dyn Host, cfg: &Cfg, update: &dyn Fn(&[(&str, Value)]), set_phase: &dyn Fn(&str), task: Option<&str>) -> Report {
     let prep = match host.prepare() {
         Ok(p) => p,
         Err(e) => return blocked(1, &format!("cannot prepare issue {}: {e}", cfg.issue)),
@@ -236,10 +244,24 @@ fn body(host: &dyn Host, cfg: &Cfg, update: &dyn Fn(&[(&str, Value)]), set_phase
     }
     let done = |pr: Pr| {
         if pr.state == "MERGED" {
-            Report { rc: 0, message: format!("done: {MERGED_REASON}"), pr: Some(pr.number), task: None }
-        } else {
-            Report { rc: 0, message: format!("done: PR #{} open", pr.number), pr: Some(pr.number), task: None }
+            return Report { rc: 0, message: format!("done: {MERGED_REASON}"), pr: Some(pr.number), task: None };
         }
+        let Some(ship) = host.ship() else {
+            return Report { rc: 0, message: format!("done: PR #{} open", pr.number), pr: Some(pr.number), task: None };
+        };
+        set_phase("ship");
+        update(&[("message", json!(format!("ship PR #{}", pr.number)))]);
+        let cx = run_ship::Ctx {
+            run: Some(&cfg.run),
+            parent: task,
+            issue: cfg.issue.parse().unwrap_or(0),
+            title: &prep.title,
+            pr: pr.number,
+            wt: &prep.wt,
+            verifier: run_ship::verifier_on(),
+        };
+        let s = run_ship::ship(ship, &cx);
+        Report { rc: s.rc, message: s.message, pr: Some(pr.number), task: None }
     };
     if out.reason == MERGED_REASON {
         return Report { rc: 0, message: format!("done: {MERGED_REASON}"), pr: None, task: None };

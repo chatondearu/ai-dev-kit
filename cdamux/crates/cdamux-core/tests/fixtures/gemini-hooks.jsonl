@@ -1,0 +1,6 @@
+{"hook_event_name":"SessionStart","session_id":"g-sess-1","source":"startup"}
+{"hook_event_name":"BeforeTool","session_id":"g-sess-1","tool_name":"run_shell_command","tool_use_id":"t1","tool_input":{"command":"ls"}}
+{"hook_event_name":"BeforeTool","session_id":"g-sess-1","tool_name":"run_shell_command","tool_use_id":"t2","tool_input":{"command":"rm -rf /"},"decision":"deny"}
+{"hook_event_name":"AfterTool","session_id":"g-sess-1","tool_name":"run_shell_command","tool_use_id":"t1","tool_response":{"output":"a"}}
+{"hook_event_name":"Notification","session_id":"g-sess-1"}
+{"hook_event_name":"SessionEnd","session_id":"g-sess-1","reason":"exit"}

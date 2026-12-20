@@ -637,6 +637,9 @@ pub struct AgentsConfig {
     /// Factory `droid` (ADR-030).
     #[serde(default)]
     pub factory: Option<AgentEntry>,
+    /// Gemini CLI (`gemini`), native adapter (ADR-030); Antigravity keeps its own slot.
+    #[serde(default)]
+    pub gemini: Option<AgentEntry>,
     /// Any other `[agents.<name>]` block: a generic client (`client = "acp"`, ADR-030) run
     /// from its `command`, no Rust change per CLI.
     #[serde(flatten)]
@@ -661,6 +664,7 @@ impl Default for AgentsConfig {
             grok: None,
             custom: Default::default(),
             factory: None,
+            gemini: None,
         }
     }
 }

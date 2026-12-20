@@ -589,7 +589,7 @@ fn apply_pane_split(session_name: &str, layout: PaneLayout) -> Result<(), SpawnE
 }
 
 /// Agent slots of `AgentsConfig`, sorted like [`configured_agent_ids`].
-pub const AGENT_IDS: [&str; 8] = ["antigravity", "claude", "codex", "cursor", "factory", "grok", "opencode", "pi"];
+pub const AGENT_IDS: [&str; 9] = ["antigravity", "claude", "codex", "cursor", "factory", "gemini", "grok", "opencode", "pi"];
 
 /// `[agents.<id>]` exists and is not `enabled = false` (ADR-022).
 pub fn agent_enabled(agents: &AgentsConfig, id: &str) -> bool {
@@ -769,6 +769,7 @@ mod tests {
             grok: None,
             custom: Default::default(),
             factory: None,
+            gemini: None,
         };
         assert_eq!(resolve_agent_command(&agents, "agent").unwrap(), "cursor-agent");
         assert_eq!(resolve_agent_command(&agents, "cursor-agent").unwrap(), "cursor-agent");
@@ -776,6 +777,7 @@ mod tests {
         assert!(resolve_agent_command(&agents, "grok").is_err());
         let with_grok = AgentsConfig {
             grok: Some(AgentEntry { command: "grok".into(), ..Default::default() }),
+            gemini: None,
             ..agents
         };
         assert_eq!(resolve_agent_command(&with_grok, "grok").unwrap(), "grok");
@@ -797,6 +799,7 @@ mod tests {
             grok: None,
             custom: Default::default(),
             factory: None,
+            gemini: None,
         };
         assert_eq!(resolve_agent_command(&agents, "agy").unwrap(), "agy");
         assert_eq!(resolve_agent_command(&agents, "antigravity").unwrap(), "agy");
@@ -903,6 +906,7 @@ mod tests {
             grok: None,
             custom: Default::default(),
             factory: None,
+            gemini: None,
         };
         assert_eq!(resolve_agent_command(&agents, "claude").unwrap(), "claude");
     }

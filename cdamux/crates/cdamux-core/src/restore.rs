@@ -836,6 +836,7 @@ mod tests {
             grok: entry("grok", None),
             custom: Default::default(),
             factory: entry("droid", None),
+            gemini: None,
         }
     }
 

@@ -1,6 +1,6 @@
 ---
 title: "fix(cda-dev): review gate counts a reviewer denied verify as changes_requested"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-20
 github_issue: 785

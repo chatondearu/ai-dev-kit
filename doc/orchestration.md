@@ -254,6 +254,16 @@ issue's `## Parent` / `Part of #N`, ADR list). Without `--dry-run` it exits 2: t
 same rules as `orch_worktree_add` / `orch_worktree_bootstrap` / `orch_disk_guard` and
 `orch_resolve_context` / `orch_render_prompt`.
 
+**Steer** ([PLAN-679](../foam/plans/PLAN-679-cdamux-run-core.md) slice 7; supersedes ADR-024 §6):
+`cdamux task steer <task> "text"` appends `task.steer`. The module `cdamux-core::run_steer` is what
+the loop calls: `take_at` consumes the oldest pending steer of the task while an implement or fix
+agent runs and appends `task.steer.ack` (`steer`, `consumed_by`, `idem` per steer, so a retried
+read consumes nothing twice); `drop_pending_at` marks steers written outside that window
+`consumed_by: dropped`. `SteerBudget` relaunches once at the same tier with a `## Correction`
+section (≤ 2 KB) and stops the run on the second steer (`steered twice; parent decides`, rc 4);
+`agent.exit.class` is `steered`, loop rc 7. `shim_scan` turns a new `.orch/run/<wid>.steer` file
+into one `task.steer` event (`via: file`) and removes it. The loop wiring lands with slice 5b.
+
 A run appends `verify.start` and `verify.end` to the event log (fail-open): `level`,
 `heavy`, `cmd_ref` (where the command came from: `env:ORCH_VERIFY`, `AGENTS.md:verify-pr`,
 `.cda/verify.toml:gate`, `AGENTS.md:verify`, `heuristic`, `allow-no-verify`), `cmd` (only

@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): design system aligned with the 2026-12-19 UI prototype (DESIGN.md, theme roles, badge)"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-20
 github_issue: 786

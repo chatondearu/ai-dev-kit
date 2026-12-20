@@ -16,6 +16,7 @@ A child project orchestrator (`cdamux orch new --child`) asked the owner questio
 | --- | ---------- |
 | [[../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]] | Depth ≤ 2; a child reports to its parent with `cdamux msg` (`report` / `done` / `ask`). This plan applies that rule to owner questions. |
 | [[../decisions/ADR-009-cdamux-session-restore-registry|ADR-009]] (amendment 2026-12-07) | `restart --fresh` first prompt = boot prompt + handoff; the child rule must survive it. |
+| [[../decisions/ADR-023-owner-presence-aware-delivery|ADR-023]] rule 4 | `digest` lists the caller's workers; child orchestrator rows extend it (amendment task below). |
 | [[../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] / [[../decisions/ADR-004-cdamux|ADR-004]] | cdamux owns agent records and messages; no new message kind. |
 
 ## Scope
@@ -30,7 +31,6 @@ A child project orchestrator (`cdamux orch new --child`) asked the owner questio
 ### Out of scope
 
 - An orch→human ask card for a root orchestrator (no CLI yet; Fil text stays).
-- `digest` v2 fields (#677): if #677 lands first, add the child row in its projection instead.
 - Splitting the skill (#769).
 
 ## Ordering with #769
@@ -41,15 +41,20 @@ A child project orchestrator (`cdamux orch new --child`) asked the owner questio
 
 ### 1. Skill rule
 
-- § Global, "If you are that project orchestrator": add the rule as the first bullet: owner questions go to the parent as `cdamux msg send --to <parent id> --kind ask "…"` (one ask per decision, batched); never only in the pane. The parent answers or escalates to the human (its own Fil text round).
-- § Talking to the maintainer: "The question round is plain Fil text" applies to an orchestrator **without** a parent; replace "there is no orch→human ask CLI yet — do not fake one with `cdamux msg send --kind ask` to yourself" with "a root orchestrator has no ask CLI to the human; a child sends `--kind ask` to its parent, never to itself".
+Contradictions to remove, each ending as "parent → `--kind ask` to the parent; no parent → Fil text" (without them the Acceptance "no contradicting line left" fails):
+
+- `SKILL.md` 102-105 (§ Global, "If you are that project orchestrator"): already says the parent hears from you via `ask`. Sharpen that bullet: owner questions are those asks, `cdamux msg send --to <parent id> --kind ask "…"`, one per decision, batched, never only in the pane. No new bullet. The parent answers or escalates to the human (its own Fil text round).
+- `SKILL.md` 288-290 (§ Asks, step 3): "ask the maintainer in plain Fil text" holds for a root; a child escalates to its parent with `--kind ask`.
+- `SKILL.md` 478-483 (§ Talking to the maintainer): scope "The question round is plain Fil text" to an orchestrator **without** a parent; replace "there is no orch→human ask CLI yet — do not fake one with `cdamux msg send --kind ask` to yourself" with "a root orchestrator has no ask CLI to the human; a child sends `--kind ask` to its parent, never to itself".
+- `cdamux/prompts/orch-boot.md:7-8` and `cdamux/crates/cda-hook/src/kiss.rs:44` (see § 2).
 - § Rotate this conversation: a child's handoff names its parent id and its open asks to the parent.
-- How a child knows its parent: the boot prompt names it (step 2); fallback `cdamux state get agents <own id>` field `parent` (check the exact read command at implementation).
+
+A child knows its parent from the boot line (§ 2), which names it.
 
 ### 2. Boot prompt and handoff
 
 - `cdamux-core/src/orch.rs`: `orch_boot_prompt_for(global)` returns a `&'static str`. Add a child variant: for a record with `parent`, the project prompt plus one line, built at run time: `You are a child project orchestrator of <parent id>: questions for the owner go to it as cdamux msg send --to <parent id> --kind ask "…", never only as text in this pane.` The static `orch-boot.md` line becomes "Questions to the maintainer (no parent) are Fil text, never host AskQuestion." so the two never contradict.
-- Call sites: `orch new --child` (paste of the boot prompt in `orch.rs`) and `restore.rs::fresh_start` (rotation), both through one helper `orch_boot_prompt_for_agent(id)` that reads `scope` and `parent` from the record.
+- Call sites differ in where the parent is known, so one helper reading the record cannot serve both. In `orch new --child` (`orch.rs:325-326`) the boot prompt is built and written before spawn (`orch.rs:341`), and the agent id resolves only at `orch.rs:352`: take the parent from `req.parent_agent_id`. In `restore.rs::fresh_start` (`restore.rs:368`) read `parent` from the record by agent id. Both call one pure builder `orch_boot_prompt_child(parent_id) -> String` (project prompt + child line); root and global keep `orch_boot_prompt_for`.
 - `fresh_start` rotation preamble: no change beyond the boot prompt it already prepends (the child line rides in it).
 - kiss `ORCH_ROUTING` (`cda-hook/src/kiss.rs:41-44`) says "one question round in Fil text" to every orchestrator, children included (`spawn.rs` sets `CDA_ROLE=orchestrator` for any orchestrator pane). Append "(child orchestrator: `--kind ask` to your parent)" and refresh `tests/fixtures/kiss_golden.json`. Keep the line short (session-start budget).
 
@@ -60,15 +65,16 @@ A child project orchestrator (`cdamux orch new --child`) asked the owner questio
 
 ### 4. `cdamux worker peek`
 
-- `worker.rs::peek_worker` uses `find_worker_doc(key, Some(caller))`, which requires `role == worker`. Give `peek_worker` its own lookup that also accepts `role == orchestrator` with `parent == caller`. Do not widen `find_worker_doc`: kill and other callers keep their rules (`kill_worker` has `--orchestrator`).
+- `worker.rs::find_worker_doc(key, parent)` requires `role == worker`. Add a `role` parameter: existing callers pass `worker` (kill and others keep their rules; `kill_worker` has `--orchestrator`), `peek_worker` also accepts `orchestrator`. `parent == caller` stays. No second lookup in `peek_worker`.
 
 ## Tasks
 
-- [ ] Skill: rule in § Global, § Talking to the maintainer reconciled, § Rotate child line.
-- [ ] `orch-boot.md` line scoped to "no parent"; child line built in `orch.rs`; helper used by `orch new --child` and `fresh_start`.
+- [ ] Skill: sharpen the § Global bullet (`SKILL.md` 102-105); reconcile § Asks step 3 (288-290) and § Talking to the maintainer (478-483); § Rotate child line.
+- [ ] `orch-boot.md` line scoped to "no parent"; child line built in `orch.rs` by `orch_boot_prompt_child(parent_id)`: parent from `req.parent_agent_id` at `orch new --child`, from the record in `fresh_start`.
 - [ ] kiss `ORCH_ROUTING` child clause + golden fixture refresh.
 - [ ] `digest.rs`: child orchestrator rows and their due asks.
-- [ ] `worker.rs`: `peek_worker` accepts a child orchestrator of the caller.
+- [ ] `worker.rs`: `find_worker_doc` gets a `role` param; `peek_worker` accepts a child orchestrator of the caller.
+- [ ] ADR-023 rule 4: one-line amendment "digest also lists the caller's child orchestrators as `orch` rows".
 - [ ] Card 769 `blocked_by` gets 788; comment on #769 (done at planning, see below).
 - [ ] Update `cdamux/docs` digest/peek line if one lists "workers only".
 
@@ -77,7 +83,6 @@ A child project orchestrator (`cdamux orch new --child`) asked the owner questio
 | Risk | Mitigation |
 | ---- | ---------- |
 | #769 moves the sections being edited | 769 blocked by 788; comment on #769 names the rule to carry. |
-| #677 rewrites `digest` | Small diff in `caller_workers`; rebase onto v2 if it lands first. |
 | Child line not in the prompt after `restart --fresh` | Test on `fresh_start` with a child record. |
 | Widening peek lets an orchestrator read any orchestrator | Lookup keeps `parent == caller`; test the refusal. |
 

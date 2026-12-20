@@ -151,15 +151,17 @@ impl Tasks {
         }
     }
 
-    /// Non-terminal tasks that `id` waits for. A ref no task answers to gates nothing: it
-    /// could never become terminal.
+    /// Non-terminal tasks that `id` waits for. A same-repo ref no task answers to gates
+    /// nothing: it could never become terminal. A cross-repo ref (`owner/repo#n`) is never a
+    /// task here, so it gates until [`frontier_report`] sees it closed (fail closed).
     pub fn blockers(&self, id: &str) -> Vec<&str> {
         self.edges
             .iter()
             .filter(|e| e.kind == "depends" && e.from == id)
-            .filter_map(|e| self.resolve(&e.to))
-            .filter(|t| !is_terminal(&t.status))
-            .map(|t| t.id.as_str())
+            .filter_map(|e| match self.resolve(&e.to) {
+                Some(t) => (!is_terminal(&t.status)).then_some(t.id.as_str()),
+                None => is_cross_ref(&e.to).then_some(e.to.as_str()),
+            })
             .collect()
     }
 
@@ -246,7 +248,27 @@ impl Task {
     }
 }
 
-/// `#<n>` refs of every `Blocked by:` line of `text` (a bullet or `**` prefix is fine).
+/// `owner/repo#<n>`: an issue of another repo.
+fn is_cross_ref(r: &str) -> bool {
+    r.contains('/') && r.contains('#')
+}
+
+fn is_name_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')
+}
+
+/// The `owner/repo` glued to the `#` that ends `before`, if any.
+fn repo_before(before: &str) -> Option<&str> {
+    let start = before.rfind(|c: char| !(is_name_char(c) || c == '/')).map_or(0, |i| i + 1);
+    let tail = &before[start..];
+    let (owner, repo) = tail.rsplit_once('/')?;
+    let o = owner.rfind(|c: char| !is_name_char(c)).map_or(0, |i| i + 1);
+    (o < owner.len() && !repo.is_empty()).then(|| &tail[o..])
+}
+
+/// Refs of every `Blocked by:` line of `text` (a bullet or `**` prefix is fine): `#<n>` for
+/// the repo under dispatch, `owner/repo#<n>` kept whole for another repo (the grammar of
+/// `lib/frontier.sh`).
 pub fn parse_blocked_by(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for line in text.lines() {
@@ -254,12 +276,15 @@ pub fn parse_blocked_by(text: &str) -> Vec<String> {
         if !l.to_ascii_lowercase().starts_with("blocked by:") {
             continue;
         }
-        let mut rest = &l["blocked by:".len()..];
-        while let Some(i) = rest.find('#') {
-            rest = &rest[i + 1..];
-            let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-            if !digits.is_empty() && !out.iter().any(|r| r[1..] == digits) {
-                out.push(format!("#{digits}"));
+        let rest = &l["blocked by:".len()..];
+        for (i, _) in rest.match_indices('#') {
+            let digits: String = rest[i + 1..].chars().take_while(char::is_ascii_digit).collect();
+            if digits.is_empty() {
+                continue;
+            }
+            let tok = format!("{}#{digits}", repo_before(&rest[..i]).unwrap_or(""));
+            if !out.contains(&tok) {
+                out.push(tok);
             }
         }
     }
@@ -478,6 +503,109 @@ pub fn frontier(t: &Tasks) -> HashSet<&str> {
         .collect()
 }
 
+/// What `gh` says of an issue. Anything it cannot answer is `Missing`, so a flaky network
+/// never clears a gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefState {
+    Open,
+    Closed,
+    Missing,
+}
+
+/// Where a pending task stands in `cdamux task frontier`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "gate", content = "reason", rename_all = "lowercase")]
+pub enum Gate {
+    Ready,
+    /// The first blocker not done, worded as in `lib/frontier.sh`: `15`, `owner/repo#15`,
+    /// or `missing:<ref>` when it cannot be resolved.
+    Waiting(String),
+    /// On a `depends` cycle: it can never become ready.
+    Cyclic,
+}
+
+impl Tasks {
+    /// Tasks that sit on a `depends` cycle (resolved edges only).
+    fn cyclic(&self) -> HashSet<&str> {
+        let next = |id: &str| -> Vec<&str> {
+            self.edges
+                .iter()
+                .filter(|e| e.kind == "depends" && e.from == id)
+                .filter_map(|e| self.resolve(&e.to).map(|t| t.id.as_str()))
+                .collect()
+        };
+        self.tasks
+            .keys()
+            .map(String::as_str)
+            .filter(|start| {
+                let (mut seen, mut stack) = (HashSet::new(), next(start));
+                while let Some(n) = stack.pop() {
+                    if n == *start {
+                        return true;
+                    }
+                    if seen.insert(n) {
+                        stack.extend(next(n));
+                    }
+                }
+                false
+            })
+            .collect()
+    }
+}
+
+/// Gate of every pending, unclaimed task, by issue number then id. `ext` answers for the refs no task
+/// answers to (`#n` of the repo under dispatch, `owner/repo#n`): the only network use.
+pub fn frontier_report(t: &Tasks, ext: &dyn Fn(&str) -> RefState) -> Vec<(String, Gate)> {
+    let cyclic = t.cyclic();
+    let mut pending: Vec<&Task> = t.tasks.values().filter(|x| x.status == "pending" && x.owner.is_none()).collect();
+    pending.sort_by(|a, b| (a.github_issue, &a.id).cmp(&(b.github_issue, &b.id)));
+    pending
+        .into_iter()
+        .map(|x| {
+            if cyclic.contains(x.id.as_str()) {
+                return (x.id.clone(), Gate::Cyclic);
+            }
+            let held = t.edges.iter().filter(|e| e.kind == "depends" && e.from == x.id).find_map(|e| {
+                let token = e.to.strip_prefix('#').unwrap_or(&e.to);
+                match t.resolve(&e.to) {
+                    Some(b) => (!is_terminal(&b.status)).then(|| token.to_string()),
+                    None if e.to.starts_with('#') || is_cross_ref(&e.to) => match ext(&e.to) {
+                        RefState::Closed => None,
+                        RefState::Open => Some(token.to_string()),
+                        RefState::Missing => Some(format!("missing:{token}")),
+                    },
+                    None => None,
+                }
+            });
+            (x.id.clone(), held.map_or(Gate::Ready, Gate::Waiting))
+        })
+        .collect()
+}
+
+/// State of `r` (`#n` or `owner/repo#n`) through `gh`. `slug` is the `owner/repo` of the
+/// repo under dispatch; without it gh resolves the repo of `dir`.
+pub fn gh_ref_state(r: &str, slug: Option<&str>, dir: &std::path::Path) -> RefState {
+    let (target, num) = match r.rsplit_once('#') {
+        Some((t, n)) if !t.is_empty() => (Some(t), n),
+        Some((_, n)) => (slug, n),
+        None => return RefState::Missing,
+    };
+    let mut cmd = std::process::Command::new("gh");
+    cmd.current_dir(dir).env_remove("GH_REPO").args(["issue", "view", num]);
+    if let Some(t) = target {
+        cmd.args(["--repo", t]);
+    }
+    let out = cmd.args(["--json", "state", "-q", ".state"]).stdin(std::process::Stdio::null()).output();
+    match out {
+        Ok(o) if o.status.success() => match String::from_utf8_lossy(&o.stdout).trim() {
+            "CLOSED" => RefState::Closed,
+            "OPEN" => RefState::Open,
+            _ => RefState::Missing,
+        },
+        _ => RefState::Missing,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -537,6 +665,104 @@ mod tests {
             assert_eq!(t.blockers(&task), vec![blocker.as_str()], "#999 names no task: gates nothing");
             update(&blocker, Map::from_iter([("status".into(), json!("done"))])).unwrap();
             assert!(!Tasks::load().is_blocked(&task));
+        });
+    }
+
+    #[test]
+    fn parser_matches_the_frontier_sh_grammar() {
+        let p = parse_blocked_by;
+        assert_eq!(p("Blocked by: #12, #15"), ["#12", "#15"]);
+        assert_eq!(p("blocked by: #7"), ["#7"]);
+        assert_eq!(p("Blocked by: #12 (ADR-004 must land; see PR 3)"), ["#12"]);
+        assert_eq!(p("## Q\nsomething\nBlocked by: #3 #4\nmore"), ["#3", "#4"]);
+        assert!(p("no dependency here").is_empty());
+        assert_eq!(p("Blocked by: #5, #5"), ["#5"]);
+        assert_eq!(p("Blocked by: owner/other-repo#614, #401"), ["owner/other-repo#614", "#401"]);
+        assert_eq!(p("Blocked by: owner/repo#5, owner/repo#5, #5"), ["owner/repo#5", "#5"]);
+    }
+
+    /// Stub of `gh`: #12 and owner/kit#15 closed, #15 and owner/kit#16 open, the rest unreachable.
+    fn stub(r: &str) -> RefState {
+        match r {
+            "#12" | "owner/kit#15" => RefState::Closed,
+            "#15" | "owner/kit#16" => RefState::Open,
+            _ => RefState::Missing,
+        }
+    }
+
+    fn gates(t: &Tasks) -> Vec<(Option<u64>, Gate)> {
+        frontier_report(t, &stub).into_iter().map(|(id, g)| (t.tasks[&id].github_issue, g)).collect()
+    }
+
+    #[test]
+    fn frontier_waits_releases_and_fails_closed_on_cross_repo() {
+        TempHome::with(|_| {
+            let mk = |n: u64, body: &str| {
+                create(NewTask { title: format!("t{n}"), github_issue: Some(n), body: Some(body.into()), ..NewTask::default() }).unwrap()
+            };
+            let a = mk(20, "Blocked by: #12");
+            mk(21, "Blocked by: #15");
+            mk(22, "Goal");
+            mk(30, "Blocked by: owner/kit#15");
+            mk(31, "Blocked by: owner/kit#16");
+            mk(32, "Blocked by: owner/missing#9");
+            mk(33, "Blocked by: owner/kit#15, #15");
+            let w = |s: &str| Gate::Waiting(s.into());
+            assert_eq!(
+                gates(&Tasks::load()),
+                [
+                    (Some(20), Gate::Ready),
+                    (Some(21), w("15")),
+                    (Some(22), Gate::Ready),
+                    (Some(30), Gate::Ready),
+                    (Some(31), w("owner/kit#16")),
+                    (Some(32), w("missing:owner/missing#9")),
+                    (Some(33), w("15")),
+                ]
+            );
+            // Without gh answers, a cross-repo blocker still gates the scheduler's view.
+            let t = Tasks::load();
+            assert_eq!(t.blockers(&t.tasks.values().find(|x| x.github_issue == Some(30)).unwrap().id), ["owner/kit#15"]);
+            assert!(frontier(&t).len() < t.tasks.len());
+            update(&a, Map::from_iter([("status".into(), json!("done"))])).unwrap();
+            assert!(!gates(&Tasks::load()).iter().any(|(n, _)| *n == Some(20)), "done tasks leave the frontier");
+        });
+    }
+
+    #[test]
+    fn a_task_waits_for_a_done_blocker_to_be_done_not_just_started() {
+        TempHome::with(|_| {
+            let b = create(NewTask { title: "b".into(), github_issue: Some(1), ..NewTask::default() }).unwrap();
+            create(NewTask { title: "w".into(), github_issue: Some(2), body: Some("Blocked by: #1".into()), ..NewTask::default() }).unwrap();
+            claim(&b, "a-w1", 600).unwrap();
+            assert_eq!(gates(&Tasks::load()), [(Some(2), Gate::Waiting("1".into()))], "running is not done");
+            update(&b, Map::from_iter([("status".into(), json!("done"))])).unwrap();
+            assert_eq!(gates(&Tasks::load()), [(Some(2), Gate::Ready)]);
+        });
+    }
+
+    #[test]
+    fn a_dependency_cycle_is_reported_and_never_ready() {
+        TempHome::with(|_| {
+            let a = create(NewTask { title: "a".into(), github_issue: Some(1), ..NewTask::default() }).unwrap();
+            let b = create(NewTask { title: "b".into(), github_issue: Some(2), body: Some("Blocked by: #1".into()), ..NewTask::default() }).unwrap();
+            create(NewTask { title: "c".into(), github_issue: Some(3), body: Some("Blocked by: #2".into()), ..NewTask::default() }).unwrap();
+            edge(&a, &b, "depends", None).unwrap();
+            assert_eq!(
+                gates(&Tasks::load()),
+                [(Some(1), Gate::Cyclic), (Some(2), Gate::Cyclic), (Some(3), Gate::Waiting("2".into()))]
+            );
+        });
+    }
+
+    #[test]
+    fn edges_rebuild_from_the_log() {
+        TempHome::with(|_| {
+            create(NewTask { title: "w".into(), github_issue: Some(2), body: Some("Blocked by: owner/kit#16, #1".into()), ..NewTask::default() }).unwrap();
+            let t = Tasks::load();
+            let from_log = Tasks::fold(&log::read_since(&log::log_dir().unwrap(), 0));
+            assert_eq!(t.edges, from_log.edges);
+            assert_eq!(t.edges.iter().map(|e| e.to.as_str()).collect::<Vec<_>>(), ["owner/kit#16", "#1"]);
         });
     }
 

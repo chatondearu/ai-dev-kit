@@ -21,6 +21,7 @@ mod issue_ref;
 mod links;
 pub mod lock;
 pub mod log;
+pub mod merge;
 mod elevate;
 pub mod usage;
 mod msg;

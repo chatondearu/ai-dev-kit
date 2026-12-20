@@ -1,0 +1,723 @@
+//! `cdamux merge` (PLAN-680 slice 3, ADR-032): the one command that writes the default
+//! branch. Same semantics, exit codes and refusal text as `merge-lock.sh merge` (rebase
+//! merges only, mergeable gate, `--match-head-commit`, auto-rebase of a PR head that lacks
+//! `origin/<base>`), plus the ADR-016 meta allowlist of `lib/meta.sh` on the PR files and on
+//! the fetched head's diff. The review verdict is not checked here (it stays in the bash
+//! caller until epic #681, ADR-032 decision 7).
+//!
+//! Exit codes: 0 merged, 1 refused, 2 usage, 75 merge lock held. Every gh/git call runs in
+//! the repo root with `GH_REPO` cleared, so gh never resolves another repo.
+
+use crate::lock::{self, LockError, EXIT_LOCK_HELD};
+use crate::log::{emit, NewEvent};
+use crate::verify::{self, Level, VerifyEnv};
+use serde_json::{json, Value};
+use std::fs;
+use std::os::fd::AsFd;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+pub const EXIT_REFUSED: u8 = 1;
+pub const EXIT_USAGE: u8 = 2;
+
+/// Which PR paths may be merged: the ADR-016 foam allowlist (default), or anything (a
+/// maintainer merging a code PR by hand, as `merge-lock.sh merge` does).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Paths {
+    Foam,
+    Any,
+}
+
+#[derive(Clone, Debug)]
+pub struct Opts {
+    pub paths: Paths,
+    /// Refuse a PR that is behind `origin/<base>` instead of rebasing it.
+    pub no_rebase: bool,
+}
+
+/// Knobs `merge-lock.sh` / `lib/ci.sh` read from the environment, read once.
+#[derive(Clone, Debug)]
+struct Env {
+    rebase_wait: Duration,
+    rebase_poll: Duration,
+    rebase_verify: String,
+    mergeable_wait: Duration,
+    mergeable_poll: Duration,
+    ci_timeout: Duration,
+    ci_poll: Duration,
+    ci_no_checks_grace: Duration,
+    allow_no_checks: bool,
+}
+
+impl Env {
+    fn read(repo: &Path) -> Self {
+        let var = |k: &str| std::env::var(k).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+        let secs = |k: &str, d: f64| Duration::from_secs_f64(var(k).and_then(|v| v.parse::<f64>().ok()).filter(|v| *v >= 0.0).unwrap_or(d));
+        Self {
+            rebase_wait: secs("ORCH_MERGE_REBASE_WAIT", 60.0),
+            rebase_poll: secs("ORCH_MERGE_REBASE_POLL", 1.0),
+            rebase_verify: var("ORCH_MERGE_REBASE_VERIFY").unwrap_or_default(),
+            mergeable_wait: secs("ORCH_MERGEABLE_WAIT", 60.0),
+            mergeable_poll: secs("ORCH_MERGEABLE_POLL", 5.0),
+            ci_timeout: secs("ORCH_CI_TIMEOUT", 1800.0),
+            ci_poll: secs("ORCH_CI_POLL", 5.0),
+            ci_no_checks_grace: secs("ORCH_CI_NO_CHECKS_GRACE", 60.0),
+            allow_no_checks: var("ORCH_ALLOW_NO_CHECKS").as_deref() == Some("1") || agents_allow_no_checks(repo),
+        }
+    }
+}
+
+/// `orch: allow-no-checks` in the checkout's AGENTS.md (`orch_apply_agents_orch_flags`),
+/// never read from a PR tree.
+fn agents_allow_no_checks(repo: &Path) -> bool {
+    let Ok(text) = fs::read_to_string(repo.join("AGENTS.md")) else { return false };
+    text.lines().any(|l| {
+        let l = l.trim_start();
+        let Some(rest) = l.get(..5).filter(|h| h.eq_ignore_ascii_case("orch:")).map(|_| l[5..].trim_start()) else {
+            return false;
+        };
+        rest.get(..15).is_some_and(|h| h.eq_ignore_ascii_case("allow-no-checks"))
+            && !rest[15..].starts_with(|c: char| c.is_alphanumeric() || c == '_')
+    })
+}
+
+// --- ADR-016 allowlist (`lib/meta.sh`) -------------------------------------------------
+
+/// True for an ADR-016 allowlist path; `foam/features/**` is a product catalog, never.
+pub fn path_allowed(p: &str) -> bool {
+    let p = p.strip_prefix("./").unwrap_or(p);
+    let under = |dir: &str| p == dir || p.strip_prefix(dir).is_some_and(|r| r.starts_with('/'));
+    if p.is_empty() || under("foam/features") {
+        return false;
+    }
+    under("prd") || under("plans") || under("foam")
+}
+
+/// At least one path, and every one allowlisted (empty fails closed).
+pub fn paths_allowlisted<S: AsRef<str>>(paths: &[S]) -> bool {
+    let mut any = false;
+    for p in paths.iter().map(AsRef::as_ref).filter(|p| !p.is_empty()) {
+        any = true;
+        if !path_allowed(p) {
+            return false;
+        }
+    }
+    any
+}
+
+// --- process helpers -------------------------------------------------------------------
+
+static SIGNAL: AtomicI32 = AtomicI32::new(0);
+
+extern "C" fn on_signal(sig: libc::c_int) {
+    SIGNAL.store(sig, Ordering::SeqCst);
+}
+
+/// Catch INT/TERM so the temp worktree is removed (the merge lock is a flock: the kernel
+/// drops it with the process). The handler only sets a flag, checked by [`nap`] and between
+/// steps.
+fn install_signal_flag() {
+    for sig in [libc::SIGINT, libc::SIGTERM] {
+        // SAFETY: the handler only stores into an atomic.
+        unsafe { libc::signal(sig, on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t) };
+    }
+}
+
+/// Why a merge stopped: a refusal reason (exit 1), or a caught signal (exit 128 + signal).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Stop {
+    Refuse(String),
+    Signal(i32),
+}
+
+impl From<String> for Stop {
+    fn from(s: String) -> Self {
+        Stop::Refuse(s)
+    }
+}
+
+fn refuse<T>(reason: impl Into<String>) -> Result<T, Stop> {
+    Err(Stop::Refuse(reason.into()))
+}
+
+fn check_signal() -> Result<(), Stop> {
+    match SIGNAL.load(Ordering::SeqCst) {
+        0 => Ok(()),
+        s => Err(Stop::Signal(s)),
+    }
+}
+
+/// Sleep `d` in short slices so a signal ends the wait within 100 ms.
+fn nap(d: Duration) -> Result<(), Stop> {
+    let end = Instant::now() + d;
+    loop {
+        check_signal()?;
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Ok(());
+        }
+        std::thread::sleep(left.min(Duration::from_millis(100)));
+    }
+}
+
+struct Out {
+    ok: bool,
+    stdout: String,
+    stderr: String,
+}
+
+impl Out {
+    fn line(&self) -> &str {
+        self.stdout.trim()
+    }
+}
+
+fn run_in(dir: &Path, prog: &str, args: &[&str]) -> Out {
+    let out = Command::new(prog)
+        .args(args)
+        .current_dir(dir)
+        .env("GH_REPO", "")
+        .env("GH_PROMPT_DISABLED", "1")
+        .stdin(Stdio::null())
+        .output();
+    match out {
+        Ok(o) => Out {
+            ok: o.status.success(),
+            stdout: String::from_utf8_lossy(&o.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&o.stderr).into_owned(),
+        },
+        Err(e) => Out { ok: false, stdout: String::new(), stderr: format!("{prog}: {e}") },
+    }
+}
+
+/// Main checkout of `dir` (`orch_repo_root`): a linked worktree resolves to its main one.
+pub fn repo_root(dir: &Path) -> PathBuf {
+    let top = run_in(dir, "git", &["rev-parse", "--show-toplevel"]);
+    if !top.ok {
+        return fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    }
+    let top = PathBuf::from(top.line());
+    let abs = |what: &str| {
+        let p = PathBuf::from(run_in(&top, "git", &["rev-parse", what]).line());
+        fs::canonicalize(if p.is_absolute() { p.clone() } else { top.join(p) }).ok()
+    };
+    match (abs("--git-common-dir"), abs("--git-dir")) {
+        (Some(common), Some(git)) if common != git => common.parent().map(Path::to_path_buf).unwrap_or(top),
+        _ => top,
+    }
+}
+
+// --- CI and mergeable (`lib/ci.sh`) ----------------------------------------------------
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum Checks {
+    Green,
+    Red,
+    None,
+    Pending,
+}
+
+impl Checks {
+    fn as_str(self) -> &'static str {
+        match self {
+            Checks::Green => "green",
+            Checks::Red => "red",
+            Checks::None => "none",
+            Checks::Pending => "pending",
+        }
+    }
+}
+
+/// `_orch_pr_checks_classify` on the JSON of `gh pr checks --json name,state,bucket`.
+fn classify_checks(json: &str, allow_none: bool) -> Checks {
+    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(json) else { return Checks::Pending };
+    if items.is_empty() {
+        return if allow_none { Checks::Green } else { Checks::None };
+    }
+    let field = |i: &Value, k: &str| i[k].as_str().unwrap_or("").to_string();
+    if items.iter().any(|i| field(i, "bucket") == "fail" || field(i, "state") == "FAILURE") {
+        return Checks::Red;
+    }
+    let pending = |i: &Value| {
+        field(i, "bucket") == "pending" || ["PENDING", "IN_PROGRESS", "QUEUED"].contains(&field(i, "state").as_str())
+    };
+    if items.iter().any(pending) {
+        return Checks::Pending;
+    }
+    if items.iter().all(|i| field(i, "bucket") == "pass") { Checks::Green } else { Checks::Pending }
+}
+
+// --- the merge -------------------------------------------------------------------------
+
+pub struct Merger {
+    repo: PathBuf,
+    pr: u64,
+    opts: Opts,
+    env: Env,
+}
+
+/// Temp worktree of the rebase; removed on drop, also on an early return.
+struct TempWt {
+    repo: PathBuf,
+    path: PathBuf,
+}
+
+impl Drop for TempWt {
+    fn drop(&mut self) {
+        let p = self.path.display().to_string();
+        let _ = run_in(&self.repo, "git", &["worktree", "remove", "--force", &p]);
+        let _ = fs::remove_dir_all(&self.path);
+        let _ = run_in(&self.repo, "git", &["worktree", "prune"]);
+    }
+}
+
+/// True when every path is docs (no code to verify); no path is true.
+fn docs_only(paths: &str) -> bool {
+    paths.lines().all(|p| p.is_empty() || p.ends_with(".md") || ["doc/", "docs/", "foam/"].iter().any(|d| p.starts_with(d)))
+}
+
+impl Merger {
+    /// `repo` is any directory of the repo; it resolves to the main checkout.
+    pub fn new(repo: &Path, pr: u64, opts: Opts) -> Self {
+        let repo = repo_root(repo);
+        let env = Env::read(&repo);
+        Self { repo, pr, opts, env }
+    }
+
+    pub fn repo(&self) -> &Path {
+        &self.repo
+    }
+
+    fn gh(&self, args: &[&str]) -> Out {
+        run_in(&self.repo, "gh", args)
+    }
+
+    fn git(&self, args: &[&str]) -> Out {
+        run_in(&self.repo, "git", args)
+    }
+
+    fn pr_event(&self, action: &str, head: &str, extra: Value) {
+        let mut data = json!({"action": action, "number": self.pr, "head": head,
+            "allowlist": self.opts.paths == Paths::Foam});
+        if let (Some(d), Some(e)) = (data.as_object_mut(), extra.as_object()) {
+            d.extend(e.clone());
+        }
+        let mut ev = NewEvent::new("pr", data);
+        ev.run = std::env::var("ORCH_RUN_ID").ok().filter(|r| !r.is_empty());
+        ev.repo = Some(self.repo.display().to_string());
+        if action == "merge" && extra["ok"] == json!(true) {
+            ev = ev.idem(format!("pr.merge:{}#{}:{head}", self.repo.display(), self.pr));
+        }
+        emit(ev.client("cdamux-merge"));
+    }
+
+    /// Merge the PR; the caller holds the merge lock. `Ok` carries the merged head.
+    pub fn merge(&self) -> Result<String, Stop> {
+        let n = self.pr.to_string();
+        let view = |field: &str| self.gh(&["pr", "view", &n, "--json", field, "-q", &format!(".{field}")]);
+        let (head, base) = (view("headRefName").line().to_string(), view("baseRefName").line().to_string());
+        if head.is_empty() || base.is_empty() {
+            return refuse("PR metadata unreadable");
+        }
+        if head == base {
+            return refuse(format!("head is the base branch {base}"));
+        }
+        let allowed = self.gh(&["repo", "view", "--json", "rebaseMergeAllowed", "-q", ".rebaseMergeAllowed"]);
+        if allowed.line() != "true" {
+            let seen = if allowed.line().is_empty() { "unreadable" } else { allowed.line() };
+            return refuse(format!("the repo does not allow rebase merges (rebaseMergeAllowed={seen})"));
+        }
+        if !self.git(&["fetch", "-q", "origin", &base, &head]).ok {
+            return refuse(format!("git fetch origin {base} {head} failed"));
+        }
+        let rev = self.git(&["rev-parse", &format!("origin/{head}")]);
+        if !rev.ok {
+            return refuse(format!("cannot read origin/{head}"));
+        }
+        let mut oid = rev.line().to_string();
+        if self.opts.paths == Paths::Foam {
+            self.gate_allowlist(&base, &oid)?;
+        }
+        if !self.git(&["merge-base", "--is-ancestor", &format!("origin/{base}"), &oid]).ok {
+            if self.opts.no_rebase {
+                return refuse(format!("behind origin/{base} and --no-rebase is set: the author rebases"));
+            }
+            let new = self.rebase_publish(&head, &base, &oid)?;
+            self.pr_event("update", &new, json!({"from": oid}));
+            oid = new;
+        }
+        let (m, ok) = self.mergeable()?;
+        self.pr_event("mergeable", &oid, json!({"mergeable": m, "ok": ok}));
+        if !ok {
+            return refuse(format!("not mergeable (mergeable={m})"));
+        }
+        let merged = self.gh(&["pr", "merge", &n, "--rebase", "--match-head-commit", &oid]);
+        if !merged.ok {
+            let why = merged.stderr.lines().last().unwrap_or("").trim().to_string();
+            self.pr_event("merge", &oid, json!({"ok": false, "reason": why}));
+            return refuse(if why.is_empty() {
+                "gh pr merge --rebase failed".to_string()
+            } else {
+                format!("gh pr merge --rebase failed: {why}")
+            });
+        }
+        self.pr_event("merge", &oid, json!({"ok": true}));
+        eprintln!("merge-lock: merged PR #{n} ({head} at {oid}, --rebase)");
+        Ok(oid)
+    }
+
+    /// ADR-016: the GitHub PR files and the diff of the fetched head must both be inside
+    /// the allowlist. A rename's old path counts (`--no-renames`, `rename from`).
+    fn gate_allowlist(&self, base: &str, oid: &str) -> Result<(), Stop> {
+        let n = self.pr.to_string();
+        let names = self.gh(&["pr", "diff", &n, "--name-only", "--color=never"]);
+        let patch = self.gh(&["pr", "diff", &n, "--color=never"]);
+        if !names.ok {
+            return refuse("could not list the PR files");
+        }
+        let pr_paths: Vec<String> = names
+            .stdout
+            .lines()
+            .map(str::to_string)
+            .chain(patch.stdout.lines().filter_map(|l| l.strip_prefix("rename from ").map(str::to_string)))
+            .filter(|l| !l.is_empty())
+            .collect();
+        if !paths_allowlisted(&pr_paths) {
+            self.pr_event("allowlist", oid, json!({"ok": false, "scope": "pr"}));
+            return refuse("PR diff outside ADR-016 allowlist (merge with --allow-paths any to bypass)");
+        }
+        let mb = self.git(&["merge-base", &format!("origin/{base}"), oid]);
+        let local = if mb.ok { self.git(&["diff", "--name-only", "--no-renames", mb.line(), oid]) } else { mb };
+        let local_paths: Vec<&str> = local.stdout.lines().collect();
+        if !local.ok || !paths_allowlisted(&local_paths) {
+            self.pr_event("allowlist", oid, json!({"ok": false, "scope": "head"}));
+            return refuse("worktree diff outside ADR-016 allowlist (merge with --allow-paths any to bypass)");
+        }
+        self.pr_event("allowlist", oid, json!({"ok": true}));
+        Ok(())
+    }
+
+    /// `orch_pr_mergeable`: GitHub computes it lazily, so UNKNOWN is re-asked until
+    /// `ORCH_MERGEABLE_WAIT`. `(state, true)` only for an OPEN, MERGEABLE PR.
+    fn mergeable(&self) -> Result<(String, bool), Stop> {
+        let n = self.pr.to_string();
+        let start = Instant::now();
+        loop {
+            let v = self.gh(&["pr", "view", &n, "--json", "mergeable,state"]);
+            if !v.ok {
+                return Ok(("UNKNOWN".into(), false));
+            }
+            let j: Value = serde_json::from_str(&v.stdout).unwrap_or(Value::Null);
+            let m = j["mergeable"].as_str().filter(|m| !m.is_empty()).unwrap_or("UNKNOWN").to_string();
+            let open = j["state"].as_str().is_none_or(|s| s.is_empty() || s == "OPEN");
+            if m == "UNKNOWN" && start.elapsed() < self.env.mergeable_wait {
+                nap(self.env.mergeable_poll)?;
+                continue;
+            }
+            return Ok((m.clone(), open && m == "MERGEABLE"));
+        }
+    }
+
+    /// `orch_pr_checks_watch`: green | red | none | timeout (a timeout is not a red CI).
+    fn checks_watch(&self) -> Result<Checks, Stop> {
+        let n = self.pr.to_string();
+        let start = Instant::now();
+        loop {
+            let v = self.gh(&["pr", "checks", &n, "--json", "name,state,bucket"]);
+            let elapsed = start.elapsed();
+            let json = if !v.ok && v.stdout.trim().is_empty() && v.stderr.contains("no checks reported")
+                && (elapsed >= self.env.ci_no_checks_grace || elapsed >= self.env.ci_timeout)
+            {
+                "[]".to_string()
+            } else {
+                v.stdout.trim().to_string()
+            };
+            let st = if json.is_empty() { Checks::Pending } else { classify_checks(&json, self.env.allow_no_checks) };
+            match st {
+                Checks::Green | Checks::Red => return Ok(st),
+                Checks::None => {
+                    eprintln!("orch: PR #{n} has no checks; set ORCH_ALLOW_NO_CHECKS=1 or add CI (see doc/configuration.md)");
+                    return Ok(st);
+                }
+                Checks::Pending if elapsed >= self.env.ci_timeout => {
+                    return Err(Stop::Refuse("timeout".into()));
+                }
+                Checks::Pending => nap(self.env.ci_poll)?,
+            }
+        }
+    }
+
+    /// Rebase the PR head on `origin/<base>` in a temp worktree, publish it with a lease and
+    /// wait for CI on the new head. Returns the new head sha.
+    fn rebase_publish(&self, head: &str, base: &str, old: &str) -> Result<String, Stop> {
+        let n = self.pr.to_string();
+        let cross = self.gh(&["pr", "view", &n, "--json", "isCrossRepository", "-q", ".isCrossRepository"]);
+        if cross.line() == "true" {
+            return refuse(format!("behind origin/{base} and the PR comes from a fork: no write access, the author rebases"));
+        }
+        let orch = self.repo.join(".orch");
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+        let path = orch.join(format!("merge-rebase.{}{nanos}", std::process::id()));
+        if fs::create_dir_all(&orch).and_then(|()| fs::create_dir(&path)).is_err() {
+            return refuse("cannot create a temp worktree");
+        }
+        let wt = TempWt { repo: self.repo.clone(), path };
+        eprintln!("merge-lock: PR #{n} is behind origin/{base}; rebasing in {}", wt.path.display());
+        self.rebase_in(&wt.path, head, base, old)
+    }
+
+    fn rebase_in(&self, wt: &Path, head: &str, base: &str, old: &str) -> Result<String, Stop> {
+        let n = self.pr.to_string();
+        let wts = wt.display().to_string();
+        if !self.git(&["worktree", "add", "-q", "--detach", &wts, old]).ok {
+            return refuse(format!("cannot add a worktree on {head}"));
+        }
+        let rebased = run_in(wt, "git", &["rebase", "-q", &format!("origin/{base}")]);
+        if !rebased.ok {
+            let conflict = !run_in(wt, "git", &["diff", "--name-only", "--diff-filter=U"]).line().is_empty();
+            let _ = run_in(wt, "git", &["rebase", "--abort"]);
+            return refuse(if conflict {
+                format!("behind origin/{base} and the rebase conflicts: the worker rebases by hand")
+            } else {
+                format!("rebase on origin/{base} failed (not a conflict): {}", rebased.stderr.lines().last().unwrap_or("").trim())
+            });
+        }
+        check_signal()?;
+        let diff = run_in(wt, "git", &["diff", "--name-only", "--no-renames", &format!("origin/{base}"), "HEAD"]);
+        if docs_only(&diff.stdout) {
+            eprintln!("merge-lock: docs-only diff, verify skipped");
+        } else if !self.rebase_verify(wt)? {
+            let log = self.repo.join(".orch/merge-rebase-verify.log");
+            return refuse(format!("verify failed after rebase on origin/{base} (log: {})", log.display()));
+        }
+        let new = run_in(wt, "git", &["rev-parse", "HEAD"]);
+        if !new.ok {
+            return refuse("cannot read the rebased head");
+        }
+        let new = new.line().to_string();
+        let lease = format!("--force-with-lease=refs/heads/{head}:{old}");
+        let pushed = run_in(wt, "git", &["push", "-q", &lease, "origin", &format!("HEAD:refs/heads/{head}")]);
+        if !pushed.ok {
+            return refuse(format!("the leased update of {head} failed (head moved, or no write access)"));
+        }
+        // GitHub lags on headRefOid after a push: poll for the pushed sha. The bound starts
+        // here, not before the rebase + verify (a long verify would eat all of it). A third
+        // sha is the author pushing meanwhile; it keeps the same refusal.
+        let start = Instant::now();
+        loop {
+            let cur = self.gh(&["pr", "view", &n, "--json", "headRefOid", "-q", ".headRefOid"]);
+            let cur = cur.line();
+            if cur == new {
+                break;
+            }
+            let third = !cur.is_empty() && cur != old;
+            if third || start.elapsed() >= self.env.rebase_wait {
+                let seen = if cur.is_empty() { "unknown" } else { cur };
+                return refuse(format!("GitHub still shows head {seen}, not the rebased {new}"));
+            }
+            nap(self.env.rebase_poll)?;
+        }
+        // The push re-triggers CI: merge only on green (or none with allow-no-checks).
+        let st = match self.checks_watch() {
+            Ok(st) => st,
+            Err(Stop::Refuse(r)) => {
+                return refuse(format!("checks {r} on the rebased head {new}"));
+            }
+            Err(e) => return Err(e),
+        };
+        self.pr_event("checks", &new, json!({"state": st.as_str()}));
+        if st != Checks::Green {
+            return refuse(format!("checks {} on the rebased head {new}", st.as_str()));
+        }
+        Ok(new)
+    }
+
+    /// Light verify of the rebased tree: `ORCH_MERGE_REBASE_VERIFY` (`none`|`0` skips), else
+    /// the repo's slice verify. Output goes to a log, its tail is shown on failure.
+    fn rebase_verify(&self, wt: &Path) -> Result<bool, Stop> {
+        let log = self.repo.join(".orch/merge-rebase-verify.log");
+        let cmd = self.env.rebase_verify.as_str();
+        let ok = match cmd {
+            "none" | "0" => return Ok(true),
+            "" => verify::run(wt, Level::Slice, &VerifyEnv::from_env(), &log).is_ok_and(|r| r.rc == 0),
+            cmd => {
+                let file = fs::File::create(&log).map_err(|e| format!("cannot write {}: {e}", log.display()))?;
+                let mut child = Command::new("bash")
+                    .args(["-euo", "pipefail", "-c", cmd])
+                    .current_dir(wt)
+                    .stdin(Stdio::null())
+                    .stdout(file.try_clone().map_err(|e| e.to_string())?)
+                    .stderr(file)
+                    .spawn()
+                    .map_err(|e| format!("cannot run the verify: {e}"))?;
+                loop {
+                    if let Err(sig) = check_signal() {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Err(sig);
+                    }
+                    match child.try_wait() {
+                        Ok(Some(st)) => break st.success(),
+                        Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+                        Err(_) => break false,
+                    }
+                }
+            }
+        };
+        check_signal()?;
+        if !ok {
+            let text = fs::read_to_string(&log).unwrap_or_default();
+            let lines: Vec<&str> = text.lines().collect();
+            eprintln!("{}", lines[lines.len().saturating_sub(20)..].join("\n"));
+        }
+        Ok(ok)
+    }
+}
+
+// --- reconcile (`orch_board_reconcile`) --------------------------------------------------
+
+/// `foam-board.sh` of the cda-kanban skill: `ORCH_FOAM_BOARD`, the kit next to `ORCH_ROOT`
+/// or in the repo, else an installed copy.
+fn foam_board_path(repo: &Path) -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let rel = "cda-kanban/scripts/foam-board.sh";
+    let mut cands: Vec<PathBuf> = vec![];
+    cands.extend(std::env::var_os("ORCH_FOAM_BOARD").map(PathBuf::from));
+    cands.extend(std::env::var_os("ORCH_ROOT").map(|r| PathBuf::from(r).join("../..").join(rel)));
+    cands.push(repo.join("skills/core").join(rel));
+    for sub in [".claude/skills", ".cursor/skills"] {
+        cands.extend(home.iter().map(|h| h.join(sub).join(rel)));
+    }
+    cands.into_iter().find(|c| c.is_file())
+}
+
+/// Board truth (ADR-016 §3b): cards whose PR merged move to done through one foam-only PR.
+/// Never fails the merge. Off with `ORCH_BOARD_RECONCILE=0` or without `foam/board`.
+fn board_reconcile(repo: &Path) {
+    if std::env::var("ORCH_BOARD_RECONCILE").is_ok_and(|v| v == "0") || !repo.join("foam/board").is_dir() {
+        return;
+    }
+    let Some(fb) = foam_board_path(repo) else {
+        eprintln!("orch: board reconcile skipped (foam-board.sh not found)");
+        return;
+    };
+    let ran = Command::new("bash")
+        .arg(&fb)
+        .args(["reconcile", "--pr"])
+        .current_dir(repo)
+        .stdin(Stdio::null())
+        // The helper's stdout is diagnostics here: keep ours for the merge result.
+        .stdout(std::io::stderr().as_fd().try_clone_to_owned().map_or_else(|_| Stdio::null(), Stdio::from))
+        .status();
+    if !ran.is_ok_and(|s| s.success()) {
+        eprintln!("orch: board reconcile failed; run `foam-board.sh reconcile --pr` in {}", repo.display());
+    }
+}
+
+// --- entry points ------------------------------------------------------------------------
+
+fn take_lock(repo: &Path) -> Result<lock::Lock, u8> {
+    let run = std::env::var("ORCH_RUN_ID").unwrap_or_default();
+    lock::acquire_merge(repo, &run, lock::merge_wait_from_env()).map_err(|e| {
+        if !matches!(e, LockError::MergeTimeout { .. }) {
+            eprintln!("merge-lock: {e}");
+            return EXIT_REFUSED;
+        }
+        eprintln!("merge-lock: {}/.orch/merge.lock still held (ORCH_MERGE_LOCK_WAIT)", repo.display());
+        EXIT_LOCK_HELD
+    })
+}
+
+/// `merge-lock.sh merge PR`: exit code of the whole command.
+pub fn run_merge(dir: &Path, pr: u64, opts: Opts) -> u8 {
+    install_signal_flag();
+    let m = Merger::new(dir, pr, opts);
+    let mut lock = match take_lock(m.repo()) {
+        Ok(l) => l,
+        Err(code) => return code,
+    };
+    let res = m.merge();
+    // Released before the reconcile: that foam-only PR takes this same lock.
+    lock.release();
+    match res {
+        Ok(_) => {
+            board_reconcile(m.repo());
+            0
+        }
+        Err(Stop::Refuse(why)) => {
+            eprintln!("merge-lock: PR #{pr} not merged: {why}");
+            EXIT_REFUSED
+        }
+        Err(Stop::Signal(sig)) => u8::try_from(128 + sig).unwrap_or(EXIT_REFUSED),
+    }
+}
+
+/// `merge-lock.sh -- CMD...`: run CMD in the repo root under the merge lock; its status.
+pub fn run_locked(dir: &Path, cmd: &[String]) -> u8 {
+    let repo = repo_root(dir);
+    let Some((prog, args)) = cmd.split_first() else { return EXIT_USAGE };
+    let _lock = match take_lock(&repo) {
+        Ok(l) => l,
+        Err(code) => return code,
+    };
+    match Command::new(prog).args(args).current_dir(&repo).status() {
+        Ok(st) => {
+            use std::os::unix::process::ExitStatusExt;
+            u8::try_from(st.code().unwrap_or_else(|| 128 + st.signal().unwrap_or(0))).unwrap_or(EXIT_REFUSED)
+        }
+        Err(e) => {
+            eprintln!("merge-lock: {prog}: {e}");
+            if e.kind() == std::io::ErrorKind::NotFound { 127 } else { 126 }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allowlist_matches_the_adr_016_prefixes() {
+        for ok in ["prd/PRD-403.md", "plans/PLAN-406.md", "foam/decisions/ADR-016.md", "foam/board/406.md", "foam/index.md", "foam/architecture/notes.md", "./foam/board/1.md"] {
+            assert!(path_allowed(ok), "{ok}");
+        }
+        for no in ["doc/orchestration.md", "README.md", "skills/core/cda-dev/SKILL.md", "foam/features/shipped.md", "foam/features/index.md", "foam/features", "cdamux/crates/cdamux-cli/src/main.rs", "install.sh", "foamy/x.md", "prdx/x.md", ""] {
+            assert!(!path_allowed(no), "{no}");
+        }
+        assert!(paths_allowlisted(&["prd/x.md", "foam/board/c.md"]));
+        assert!(!paths_allowlisted(&["prd/x.md", "skills/x.sh"]), "mixed list fails closed");
+        assert!(!paths_allowlisted::<&str>(&[]), "empty list fails closed");
+    }
+
+    #[test]
+    fn checks_classify_like_lib_ci() {
+        let c = |j: &str, allow| classify_checks(j, allow);
+        assert_eq!(c("[]", false), Checks::None);
+        assert_eq!(c("[]", true), Checks::Green);
+        assert_eq!(c(r#"[{"state":"SUCCESS","bucket":"pass"}]"#, false), Checks::Green);
+        assert_eq!(c(r#"[{"state":"FAILURE","bucket":"fail"},{"state":"PENDING","bucket":"pending"}]"#, false), Checks::Red);
+        assert_eq!(c(r#"[{"state":"QUEUED","bucket":"pending"}]"#, false), Checks::Pending);
+        assert_eq!(c("not json", false), Checks::Pending);
+    }
+
+    #[test]
+    fn agents_flag_is_a_line_start_word() {
+        let d = tempfile::tempdir().unwrap();
+        let w = |s: &str| fs::write(d.path().join("AGENTS.md"), s).unwrap();
+        assert!(!agents_allow_no_checks(d.path()));
+        w("x\n  orch: allow-no-checks\n");
+        assert!(agents_allow_no_checks(d.path()));
+        w("see orch: allow-no-checks\n");
+        assert!(!agents_allow_no_checks(d.path()));
+        w("orch: allow-no-checksx\n"); // grep's \b: a word character after the flag does not match
+        assert!(!agents_allow_no_checks(d.path()));
+    }
+
+    #[test]
+    fn docs_only_paths() {
+        assert!(docs_only("doc/a.md\nfoam/x\nREADME.md\n"));
+        assert!(!docs_only("doc/a.md\nsrc/a.rs\n"));
+    }
+}

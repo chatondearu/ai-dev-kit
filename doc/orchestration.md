@@ -176,6 +176,31 @@ merge succeeds and the lock is released, `orch_board_reconcile` runs once
 failure does not change the merge exit status. `merge-lock.sh -- CMD` only holds
 the lock. Every `gh` call of
 the merge path runs in the worktree (or `--repo`), never an inherited `GH_REPO`.
+
+**`cdamux merge`** ([PLAN-680](../foam/plans/PLAN-680-cdamux-merge-locks-queue.md) slice 3,
+[ADR-032](../foam/decisions/ADR-032-cdamux-merge-locks-queue.md)) is `merge-lock.sh merge`
+and the ADR-016 meta gate in Rust; the bash files stay the shipping engine until the shim.
+`cdamux merge <repo> <n>` (or `--repo R <n>`, repo defaults to the current directory;
+a linked worktree resolves to its main checkout) takes `.orch/merge.lock`, then applies
+the rules above with the same exit codes (0 merged, 1 refused, 2 usage, 75 lock held after
+`ORCH_MERGE_LOCK_WAIT`) and the same refusal text,
+`merge-lock: PR #N not merged: <reason>`. It also refuses unless the PR files (`gh pr diff`,
+a rename's old path included) **and** the diff of the fetched head are inside the ADR-016
+allowlist (`foam/**` except `foam/features/**`, `prd/`, `plans/`), before anything is
+rebased. `--allow-paths any` lifts that gate for a maintainer merging a code PR by hand
+(`merge-lock.sh merge` has no gate); `--no-rebase` refuses a PR behind `origin/<base>`
+instead of rebasing it. After the leased push the head poll (`ORCH_MERGE_REBASE_WAIT`,
+step `ORCH_MERGE_REBASE_POLL`, default 1 s) waits for the pushed sha and refuses at once
+when GitHub shows a third one. CI is watched on the rebased head only, as in bash; a PR
+that is not behind is merged on `MERGEABLE`. The review verdict is not checked: the bash
+caller still enforces it (`lib/meta.sh`, [#757](https://github.com/chatondearu/ai-dev-kit/issues/757)).
+`cdamux merge --repo R -- CMD...` runs CMD in the repo under the lock and exits with its
+status. After a merge, and after the lock is released, one `foam-board.sh reconcile --pr`
+runs (a failure stays exit 0; refusals, a held lock and `-- CMD` do not reconcile).
+Events (fail-open): `pr{action: merge|update|checks|mergeable|allowlist, number, head,
+allowlist}` (the successful `merge` carries the idempotency key `pr.merge:<repo>#<n>:<sha>`)
+and `lock{name: merge, action: acquire|wait|refuse|release}`.
+
 Before each graph iteration, before PR lookup, and before each review round it
 checks the branch PR state (`gh pr list --state all`): **MERGED** → `done`
 (`merged by maintainer`), no further pushes. Lookup accepts OPEN or MERGED.

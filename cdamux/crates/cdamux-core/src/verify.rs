@@ -437,6 +437,12 @@ pub struct Ran {
 /// untrusted and not allowlisted) or not runnable; nothing ran and no event is written.
 /// The event appends are fail-open.
 pub fn run(dir: &Path, level: Level, env: &VerifyEnv, log: &Path) -> Result<Ran, String> {
+    run_with(dir, level, env, log, true)
+}
+
+/// [`run`] with the output of the command going to `log` only (`echo` false), for a caller
+/// whose own stdout is a contract.
+pub fn run_with(dir: &Path, level: Level, env: &VerifyEnv, log: &Path, echo: bool) -> Result<Ran, String> {
     let found = resolve(dir, level, env)?;
     let heavy = is_heavy(level, &found.cmd);
     let exec = if heavy { heavy_strip(&found.cmd) } else { found.cmd.clone() };
@@ -470,7 +476,7 @@ pub fn run(dir: &Path, level: Level, env: &VerifyEnv, log: &Path) -> Result<Ran,
         ev.cause = start.as_ref().map(|s| s.id.clone());
         emit(ev);
     };
-    match exec_logged(dir, &exec, log) {
+    match exec_logged(dir, &exec, log, echo) {
         Ok(rc) => {
             let failure = if rc == 0 {
                 "product"
@@ -499,9 +505,9 @@ pub fn run(dir: &Path, level: Level, env: &VerifyEnv, log: &Path) -> Result<Ran,
     }
 }
 
-/// Run `cmd` in `dir`, copying stdout and stderr to ours and to `log`; the exit code
-/// (`128 + signal` when killed).
-fn exec_logged(dir: &Path, cmd: &str, log: &Path) -> std::io::Result<i32> {
+/// Run `cmd` in `dir`, copying stdout and stderr to `log` and, with `echo`, to ours; the exit
+/// code (`128 + signal` when killed).
+fn exec_logged(dir: &Path, cmd: &str, log: &Path, echo: bool) -> std::io::Result<i32> {
     if let Some(parent) = log.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -527,11 +533,11 @@ fn exec_logged(dir: &Path, cmd: &str, log: &Path) -> std::io::Result<i32> {
     }
     let out = child.stdout.take().map(|s| {
         let log = Arc::clone(&file);
-        std::thread::spawn(move || pump(s, std::io::stdout(), log))
+        std::thread::spawn(move || if echo { pump(s, std::io::stdout(), log) } else { pump(s, std::io::sink(), log) })
     });
     let err = child.stderr.take().map(|s| {
         let log = Arc::clone(&file);
-        std::thread::spawn(move || pump(s, std::io::stderr(), log))
+        std::thread::spawn(move || if echo { pump(s, std::io::stderr(), log) } else { pump(s, std::io::sink(), log) })
     });
     let status = child.wait()?;
     for t in [out, err].into_iter().flatten() {

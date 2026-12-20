@@ -246,14 +246,20 @@ Exit: the command's code; 1 when refused (no command, not allowlisted when untru
         log: Option<String>,
     },
     /// Run one issue from a worktree to a pull request (ADR-031; slice 5a: plan only).
-    #[command(after_help = "Slice 5a resolves the worktree, branch and run context; `--dry-run` prints them \
+    #[command(
+        args_conflicts_with_subcommands = true,
+        subcommand_negates_reqs = true,
+        after_help = "Slice 5a resolves the worktree, branch and run context; `--dry-run` prints them \
 and spawns nothing. The loop and the PR step land with slice 5b; orch.sh stays the shipping engine.\n\
 `--mode pr-fix --pr N` fixes an open same-repo PR: it refuses a fork, a head on the default branch, a merged or \
 closed PR and a diverged head; feeds the agent only the trusted change requests (quoted data); verifies the tree \
 as untrusted (allowlisted commands only); pushes through the worker helpers and posts the summary the agent wrote \
 to `<worktree>/.orch/pr-fix-summary.md`. It never merges. Exit 0 done, 1 blocked, 2 usage. The agent is `--agent` \
-or `$ORCH_AGENT` (shell command, prompt on stdin).")]
+or `$ORCH_AGENT` (shell command, prompt on stdin)."
+    )]
     Run {
+        #[command(subcommand)]
+        command: Option<RunCommands>,
         /// Repository (default: current directory).
         #[arg(long)]
         repo: Option<String>,
@@ -1158,6 +1164,30 @@ Exit 1: tier table not readable.")]
     },
 }
 
+#[derive(Subcommand)]
+enum RunCommands {
+    /// One verify gate for a batch of open PRs, bisected by prefix on red (`lib/sprint-gate.sh`).
+    #[command(after_help = "Merges the PR heads, in the order given, into integration/<run id> in a throwaway \
+worktree under <repo>/.orch/worktrees, runs the gate once under a heavy slot, and on red checks the base, \
+then the base plus each PR in turn. Never writes the default branch or a PR branch.\n\
+Stdout: `integration: <branch>` then `verdict PR #<n> pass|fail|unknown`.\n\
+Exit: 0 all pass, 1 a PR or the base failed, 2 usage, 3 merge conflict (stderr `conflict: PR #a #b`).")]
+    GateBatch {
+        /// Repository (default: current directory).
+        #[arg(long)]
+        repo: Option<String>,
+        /// Run id naming the branch (default: ORCH_RUN_ID, else a timestamp and the pid).
+        #[arg(long)]
+        run_id: Option<String>,
+        /// Print the plan and exit; nothing is merged or verified.
+        #[arg(long)]
+        dry_run: bool,
+        /// PR numbers, in merge order.
+        #[arg(required = true)]
+        prs: Vec<u64>,
+    },
+}
+
 #[derive(Clone, Copy, clap::ValueEnum)]
 enum VerifyLevel {
     Slice,
@@ -1199,6 +1229,33 @@ fn cmd_run_pr_fix(repo: Option<String>, pr: u64, agent: Option<String>) -> ExitC
         eprintln!("{}", out.message);
     }
     ExitCode::from(u8::try_from(out.rc).unwrap_or(1))
+}
+
+fn cmd_gate_batch(repo: Option<String>, run_id: Option<String>, dry_run: bool, prs: &[u64]) -> ExitCode {
+    use cdamux_core::gate_batch;
+    let dir = std::path::PathBuf::from(repo.unwrap_or_else(|| ".".into()));
+    let run_id = run_id.or_else(|| std::env::var("ORCH_RUN_ID").ok().filter(|v| !v.is_empty())).unwrap_or_else(|| {
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        format!("{secs}-{}", std::process::id())
+    });
+    if dry_run {
+        return match gate_batch::branch_of(&run_id) {
+            Ok(branch) => {
+                let list: Vec<String> = prs.iter().map(u64::to_string).collect();
+                println!("gate-batch branch={branch} prs={}", list.join(" "));
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::from(gate_batch::EXIT_USAGE)
+            }
+        };
+    }
+    let head = gate_batch::gh_head(&dir);
+    let rep = gate_batch::run(&dir, prs, &run_id, &cdamux_core::verify::VerifyEnv::from_env(), &head);
+    rep.out.iter().for_each(|l| println!("{l}"));
+    rep.err.iter().for_each(|l| eprintln!("{l}"));
+    ExitCode::from(rep.code)
 }
 
 fn cmd_run(repo: Option<String>, issue: Option<String>, mode: Option<String>, pr: Option<u64>, agent: Option<String>, dry_run: bool) -> ExitCode {
@@ -1566,7 +1623,12 @@ fn main() -> ExitCode {
         Some(Commands::Verify { command: None, level, repo, trust, print, log }) => {
             cmd_verify(repo, level, trust, print, log)
         }
-        Some(Commands::Run { repo, issue, mode, pr, agent, dry_run }) => cmd_run(repo, issue, mode, pr, agent, dry_run),
+        Some(Commands::Run { command: Some(RunCommands::GateBatch { repo, run_id, dry_run, prs }), .. }) => {
+            cmd_gate_batch(repo, run_id, dry_run, &prs)
+        }
+        Some(Commands::Run { command: None, repo, issue, mode, pr, agent, dry_run }) => {
+            cmd_run(repo, issue, mode, pr, agent, dry_run)
+        }
         Some(Commands::Merge { target, repo, no_rebase, allow_paths, cmd }) => {
             cmd_merge(target, repo, no_rebase, &allow_paths, &cmd)
         }

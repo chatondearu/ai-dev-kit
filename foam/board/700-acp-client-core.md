@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): ACP client core, session lifecycle and updates mapped to log events"
-status: ready
+status: in-progress
 priority: P2
 updated: 2026-12-20
 github_issue: 700

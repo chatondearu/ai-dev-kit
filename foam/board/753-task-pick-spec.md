@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): cdamux task pick — fast-lane brief, card Acceptance and PLAN lookup resolved once as spec_ref"
-status: in-review
+status: done
 priority: P2
 updated: 2026-12-20
 github_issue: 753

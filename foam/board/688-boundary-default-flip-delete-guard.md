@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): sandbox by default, delete the text guard and --unguarded"
-status: backlog
+status: ready
 priority: P1
-updated: 2026-12-18
+updated: 2026-12-20
 github_issue: 688
 blocked_by: [685, 686, 687]
 ---

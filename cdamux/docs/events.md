@@ -174,7 +174,8 @@ are produced today.
 | ---------- | ------ |
 | `msg.rs` `append_message` (every inbox, every kind, `report` included) | `msg` (`idem: msg:<id>`), `msg.ack` on `msg read --ack` (`idem: msg.ack:<id>`) |
 | every `v: 1` feed item (`events::emit`) | `msg`; `status` → `agent.status`, or `agent.turn` when `tool_only`; `reply` → `agent.turn`; `lifecycle` → `agent.spawn`, `agent.archive`, or `agent.exit` (`kill` / `dismiss` carry `class: killed`); `human`, `delivered`, `board.card`, `board.scope` unchanged |
-| `lock.rs` `acquire_run` / `acquire_merge` (not wired to a command yet, #730) | `lock` `{name: run\|merge, action: acquire\|release\|wait\|refuse, path, holder}`; `run` = the holder's run id; `holder` = the `/proc` scan line, empty when none. Same files as `orch.sh`: `.orch/orch.lock` (+ `.run`, or `.orch/orch.lock.d/{pid,run}` without `flock(1)`), `.orch/merge.lock` |
+| `lock.rs` `acquire_run` (`cdamux run`, `cdamux run drain`) / `acquire_merge` (`cdamux merge`) | `lock` `{name: run\|merge, action: acquire\|release\|wait\|refuse, path, holder}`; `run` = the holder's run id; `holder` = the `/proc` scan line, empty when none. Same files as `orch.sh`: `.orch/orch.lock` (+ `.run`, or `.orch/orch.lock.d/{pid,run}` without `flock(1)`), `.orch/merge.lock` |
+| `queue.rs` (`cdamux run --queue`, the holder's drain) | `queue` `{action: enqueue\|claim\|drop\|drain, job: {id, mode, issues[], pr, requester}}` with `repo`: `enqueue` = a job written (or a dead run's claim requeued, `requeued_from`); `claim` = a holder took it (`run` = that run); `drop` = it left without running (rejected to `bad/`, every id owned elsewhere or held by an open blocker; `reason`); `drain` = its last worker ended. An `orch.sh` writer logs none: its jobs appear at their `claim` |
 | `orch.sh` `lib/log.sh` | `run.start`, `run.end`, `agent.spawn` (once per agent), `agent.status` (once per phase and run) |
 | `cdamux task ...` (`task.rs`) | `task.create`, `task.update`, `task.edge`, `task.claim`, `task.steer` |
 
@@ -204,6 +205,11 @@ without a card is in `ready`, `in-progress`, `done`, or `backlog` while blocked.
 graph tab falls back to the projection of a run (`tasks` of that `run`) when
 `runs/<run_id>.json` is absent; `cdamux proj rebuild` writes the missing `runs/*.json`
 (same shape, never overwriting a file). `cdamux digest` reads the same projection.
+`cdamux proj locks [--json]` is the fold of `lock` and `queue` per repo (`locks` in
+`proj/snapshot.json`): the run and merge holders (`acquire` until `release`) and every queued or
+claimed job. `.orch/orch.lock*` and `.orch/queue/` are its cache: delete `proj/` and the next
+call folds the log to the same holders and jobs. A holder killed with SIGKILL writes no
+`release`: it shows until the next `acquire` of that lock.
 
 ### Snapshot, caches and the v1 view (ADR-027 decisions 2, 3, 4, 6)
 

@@ -1,9 +1,8 @@
-// OpenCode worker plugin (ADR-019 amendment 2026-12-08 (d)), rendered by cdamux into
+// OpenCode worker plugin (ADR-019 amendment 2026-12-08 (d), ADR-028), rendered by cdamux into
 // $CDAMUX_HOME/sandbox/<host>/guard/opencode-plugin/ (readable, not writable in the sandbox)
 // and loaded through the worker's OPENCODE_CONFIG `plugins`. The cdamux OS sandbox confines
-// writes, reads and network; this plugin adds the command allowlist and the status hooks:
-// - shell: every call spawns the worker guard (`cda-hook codex-guard`: the Claude allowlist +
-//   push guard); a guard that fails, times out or is missing denies the call;
+// writes, reads and network, so shell, edit and patch calls are not judged by their text; this
+// plugin only gates the tool set and feeds the status hooks:
 // - webfetch / websearch: only with --web; any tool not listed below (MCP, unknown): denied;
 // - session events: the cdamux status hooks, through the sandbox broker.
 // UNVERIFIED against a live OpenCode (docs and `dev` source of 2026-12-08, v2.4.6): the
@@ -11,44 +10,16 @@
 // a throw in `execute.before` rejecting the call, the event and payload field names.
 import { spawnSync } from 'node:child_process';
 
-const GUARD = __GUARD_ARGV__;
 const CDAMUX = __CDAMUX__;
 const WEB = __WEB__;
-const SHELL = new Set(['shell', 'bash']);
 const WEB_TOOLS = new Set(['webfetch', 'websearch']);
-// Built-in tools the sandbox confines (reads, sub-agents that load this same plugin).
-const ALLOWED = new Set(['read', 'glob', 'grep', 'list', 'question', 'skill', 'subagent', 'task', 'todowrite', 'todoread']);
-// Writes go through the guard too (worktree only, Fluffmind mapped folder: ADR-019 amendment
-// 2026-12-16). Arg names UNVERIFIED (OpenCode `filePath` / `patchText`): a call naming no
-// path or patch is denied.
-const WRITE = new Set(['edit', 'write']);
-const PATCH = new Set(['patch', 'apply_patch']);
+// Built-in tools the sandbox confines: reads, shell, writes, sub-agents that load this same plugin.
+const ALLOWED = new Set(['read', 'glob', 'grep', 'list', 'question', 'skill', 'subagent', 'task', 'todowrite', 'todoread',
+  'shell', 'bash', 'edit', 'write', 'patch', 'apply_patch']);
 
-// The worker guard's verdict on a Claude-shaped call: null when it exits 0.
-function guard(toolName, toolInput, cwd) {
-  const input = JSON.stringify({ tool_name: toolName, tool_input: toolInput, cwd: String(cwd || process.cwd()) });
-  const r = spawnSync(GUARD[0], GUARD.slice(1), { input, encoding: 'utf8', timeout: 30000 });
-  return r.status === 0 ? null : String(r.stderr || r.stdout || r.error || 'worker guard failed').trim();
-}
-
-// Why the call of `tool` with `args` (working dir `cwd`) may not run, or null.
-export function reason(tool, args, cwd) {
+// Why the call of `tool` may not run, or null.
+export function reason(tool) {
   const name = String(tool ?? '').toLowerCase();
-  if (SHELL.has(name)) {
-    const command = args?.command;
-    if (typeof command !== 'string' || !command.trim()) return 'no command in the shell call';
-    return guard('Bash', { command, workdir: args?.workdir ?? args?.cwd }, cwd);
-  }
-  if (WRITE.has(name)) {
-    const file = args?.filePath ?? args?.file_path ?? args?.path;
-    if (typeof file !== 'string' || !file) return `no file path in the ${name} call`;
-    return guard('Write', { file_path: file }, cwd);
-  }
-  if (PATCH.has(name)) {
-    const patch = args?.patchText ?? args?.patch ?? args?.input;
-    if (typeof patch !== 'string' || !patch.trim()) return `no patch in the ${name} call`;
-    return guard('apply_patch', { command: patch }, cwd);
-  }
   if (WEB_TOOLS.has(name)) return WEB ? null : `${name} needs --web`;
   return ALLOWED.has(name) ? null : `${name || 'this tool'} is not available to workers`;
 }
@@ -83,7 +54,7 @@ export default {
   id: 'cdamux-worker-guard',
   async setup(ctx) {
     ctx.tool.hook('execute.before', async (event) => {
-      const why = reason(event?.tool ?? event?.name ?? event?.toolID, event?.input ?? event?.args, event?.cwd);
+      const why = reason(event?.tool ?? event?.name ?? event?.toolID);
       if (why) throw new Error(`cdamux worker guard: ${why}`);
     });
     const stop = new AbortController();
@@ -99,7 +70,7 @@ export default {
           if (call) status(...call);
         }
       } catch {
-        // Status is best effort; the guard above does not depend on it.
+        // Status is best effort; the tool gate above does not depend on it.
       }
     })();
     return () => stop.abort();

@@ -83,7 +83,7 @@ fn from_wip_refuses_early_then_hands_the_work_over() {
     assert!(run(&["state", "set", "agents", "a-orch9", orch]).status.success());
 
     let refused = |args: &[&str], why: &str| {
-        let out = run(&[&["worker", "spawn", "w", "--from-wip"], args].concat());
+        let out = run(&[&["worker", "spawn", "w", "--from-wip", "--guard=text"], args].concat());
         let err = String::from_utf8_lossy(&out.stderr).into_owned();
         assert!(!out.status.success() && err.contains(why), "{args:?}: {err}");
         assert_eq!(git(&repo, &["branch", "--format=%(refname:short)"]), "main\n", "{args:?}");
@@ -95,10 +95,13 @@ fn from_wip_refuses_early_then_hands_the_work_over() {
     std::fs::write(repo.join("file"), "two\n").unwrap();
     std::fs::write(repo.join("new"), "n\n").unwrap();
     refused(&["--here"], "drop --here");
-    refused(&["--agent", "cursor", "--unguarded"], "Claude-only");
+    refused(&["--agent", "cursor"], "Claude-only");
+    // The sandbox (the default) cannot read the patch under $CDAMUX_HOME.
+    let out = run(&["worker", "spawn", "w", "--from-wip"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--from-wip needs --guard=text"), "{out:?}");
 
     let status = git(&repo, &["status", "--porcelain"]);
-    let out = run(&["worker", "spawn", "w", "--from-wip"]);
+    let out = run(&["worker", "spawn", "w", "--from-wip", "--guard=text"]);
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(out.status.success(), "{stdout}{}", String::from_utf8_lossy(&out.stderr));
     assert!(stdout.contains("wip: 2 file(s) from "), "{stdout}");

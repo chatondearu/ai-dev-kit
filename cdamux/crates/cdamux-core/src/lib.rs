@@ -628,8 +628,7 @@ pub struct AgentsConfig {
     pub grok: Option<AgentEntry>,
 }
 
-/// Claude: the only client whose workers get the full ADR-019 boundary, so a spawn that
-/// names no agent never lands on an unguarded one (amendment 2026-12-07).
+/// Claude: the default client of a spawn that names no agent.
 fn default_agent() -> String {
     "claude".to_string()
 }
@@ -662,11 +661,6 @@ pub struct AgentEntry {
     /// and restore still resolve it (ADR-022). Written only when `false`.
     #[serde(default = "enabled_default", skip_serializing_if = "is_enabled_default")]
     pub enabled: bool,
-    /// `true` lets workers of this kind run without the ADR-019 boundary when cdamux has
-    /// none for it (same as `worker spawn --unguarded`; amendment 2026-12-07). Written only
-    /// when `true`.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub unguarded: bool,
     /// `[agents.claude.accounts]`: label → Claude config dir (`~` expanded), PRD-513. A
     /// worker started with `--account <label>` runs with `CLAUDE_CONFIG_DIR=<dir>`.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -683,7 +677,6 @@ impl Default for AgentEntry {
             command: String::new(),
             resume: None,
             enabled: true,
-            unguarded: false,
             accounts: Default::default(),
             default_account: None,
         }
@@ -1085,9 +1078,8 @@ editor = "nvim"
         let raw = "schema_version = 1\n[agents]\ndefault = \"cursor\"\n[agents.opencode]\nunguarded = true\n";
         let cfg: Config = toml::from_str(raw).unwrap();
         assert_eq!(cfg.agents.default, "cursor");
-        assert!(cfg.agents.opencode.as_ref().is_some_and(|e| e.unguarded && e.enabled));
-        let entry = AgentEntry { command: "x".into(), resume: None, enabled: true, ..AgentEntry::default() };
-        assert!(!toml::to_string(&entry).unwrap().contains("unguarded"), "written only when true");
+        // The removed `unguarded` key of an old config is ignored on read, not an error.
+        assert!(cfg.agents.opencode.as_ref().is_some_and(|e| e.enabled));
     }
 
     #[test]

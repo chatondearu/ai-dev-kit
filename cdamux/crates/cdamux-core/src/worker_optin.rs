@@ -126,25 +126,19 @@ pub fn check_config(cfg: &crate::Config, project: Option<&Path>, extra: &[String
 }
 
 /// Rendered Claude worker settings with the opted-in `prefixes` (two allow rules each, and
-/// passed to the guard) and, when `unguarded`, without the guard hook. Unchanged otherwise.
-pub(crate) fn customize_settings(settings: String, prefixes: &[String], unguarded: bool) -> Option<String> {
-    if prefixes.is_empty() && !unguarded {
+/// passed to the guard). Unchanged without prefixes.
+pub(crate) fn customize_settings(settings: String, prefixes: &[String]) -> Option<String> {
+    if prefixes.is_empty() {
         return Some(settings);
     }
     let mut v: Value = serde_json::from_str(&settings).ok()?;
     let allow = v["permissions"]["allow"].as_array_mut()?;
     allow.extend(prefixes.iter().flat_map(|p| [json!(format!("Bash({p})")), json!(format!("Bash({p} *)"))]));
-    if unguarded {
-        // `rm *` is safe only with the guard narrowing it to untracked worktree files.
-        allow.retain(|r| r != "Bash(rm *)");
-        v.as_object_mut()?.remove("hooks");
-    } else {
-        // Validated prefixes hold no quote.
-        let args: String = prefixes.iter().map(|p| format!(" '--allow={p}'")).collect();
-        let command = &mut v["hooks"]["PreToolUse"][0]["hooks"][0]["command"];
-        let with_args = command.as_str()?.strip_suffix(" || exit 2").map(|c| format!("{c}{args} || exit 2"))?;
-        *command = json!(with_args);
-    }
+    // Validated prefixes hold no quote.
+    let args: String = prefixes.iter().map(|p| format!(" '--allow={p}'")).collect();
+    let command = &mut v["hooks"]["PreToolUse"][0]["hooks"][0]["command"];
+    let with_args = command.as_str()?.strip_suffix(" || exit 2").map(|c| format!("{c}{args} || exit 2"))?;
+    *command = json!(with_args);
     serde_json::to_string_pretty(&v).ok()
 }
 
@@ -208,12 +202,12 @@ mod tests {
     }
 
     #[test]
-    fn settings_take_prefixes_and_drop_the_hook_when_unguarded() {
+    fn settings_take_the_opted_in_prefixes() {
         let base = crate::worker::worker_settings_json("feat/a", "main", "/w/t", "/k", "/h/cda-hook", false).unwrap();
-        assert_eq!(customize_settings(base.clone(), &[], false).as_ref(), Some(&base));
+        assert_eq!(customize_settings(base.clone(), &[]).as_ref(), Some(&base));
 
         let prefixes = ["pnpm exec dotenvx".to_string()];
-        let v: Value = serde_json::from_str(&customize_settings(base.clone(), &prefixes, false).unwrap()).unwrap();
+        let v: Value = serde_json::from_str(&customize_settings(base, &prefixes).unwrap()).unwrap();
         let allow = v["permissions"]["allow"].as_array().unwrap();
         assert!(allow.contains(&json!("Bash(pnpm exec dotenvx)")));
         assert!(allow.contains(&json!("Bash(pnpm exec dotenvx *)")));
@@ -221,15 +215,5 @@ mod tests {
             v["hooks"]["PreToolUse"][0]["hooks"][0]["command"],
             "'/h/cda-hook' push-guard 'feat/a' 'main' '/w/t' '/k' '--allow=pnpm exec dotenvx' || exit 2"
         );
-
-        let before: Value = serde_json::from_str(&base).unwrap();
-        let free: Value = serde_json::from_str(&customize_settings(base, &[], true).unwrap()).unwrap();
-        assert!(free.get("hooks").is_none(), "{free}");
-        assert_eq!(free["permissions"]["deny"], before["permissions"]["deny"], "deny rules stay");
-        let rm = json!("Bash(rm *)");
-        assert!(before["permissions"]["allow"].as_array().unwrap().contains(&rm));
-        let mut kept = before["permissions"]["allow"].as_array().unwrap().clone();
-        kept.retain(|r| *r != rm);
-        assert_eq!(free["permissions"]["allow"], json!(kept), "allow rules stay, but rm * (guarded only)");
     }
 }

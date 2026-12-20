@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): one silent-worker watchdog over tool.call, pane bytes and worktree edits"
-status: in-review
+status: done
 priority: P2
 updated: 2026-12-20
 github_issue: 727

@@ -74,7 +74,7 @@ Order when unblocked: 1 ∥ 2, then 3 ∥ 4 ∥ 5, then 6, then 7 ∥ 8 ∥ 9, t
 - [ ] Slice 3 (#697)
 - [ ] Slice 4 (#699)
 - [ ] Slice 5 (#700)
-- [ ] Slice 6 (#701)
+- [x] Slice 6 (#701)
 - [ ] Slice 7 (#702)
 - [ ] Slice 8 (#703)
 - [ ] Slice 9 (#704)

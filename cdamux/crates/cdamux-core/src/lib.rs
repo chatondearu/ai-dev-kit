@@ -2,6 +2,7 @@
 
 mod account;
 pub mod acp;
+pub mod acp_run;
 pub mod adapter;
 mod client_sandbox;
 mod agent_status;
@@ -629,6 +630,10 @@ pub struct AgentsConfig {
     /// 2026-12-08 (c)).
     #[serde(default)]
     pub grok: Option<AgentEntry>,
+    /// Any other `[agents.<name>]` block: a generic client (`client = "acp"`, ADR-030) run
+    /// from its `command`, no Rust change per CLI.
+    #[serde(flatten)]
+    pub custom: std::collections::BTreeMap<String, AgentEntry>,
 }
 
 /// Claude: the default client of a spawn that names no agent.
@@ -647,12 +652,21 @@ impl Default for AgentsConfig {
             antigravity: None,
             codex: None,
             grok: None,
+            custom: Default::default(),
         }
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentEntry {
+    /// Generic client of a custom `[agents.<name>]` block: `"acp"` (ADR-030). Unset on the
+    /// built-in slots, whose name is their client.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<String>,
+    /// Hosts a sandboxed `acp` worker reaches (`*.domain` or `host`). Empty: any host, the
+    /// writes stay confined to the worktree.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub domains: Vec<String>,
     /// When empty, spawn uses the agent id as the executable name (ccmux parity).
     #[serde(default)]
     pub command: String,
@@ -677,6 +691,8 @@ pub struct AgentEntry {
 impl Default for AgentEntry {
     fn default() -> Self {
         Self {
+            client: None,
+            domains: Vec::new(),
             command: String::new(),
             resume: None,
             enabled: true,

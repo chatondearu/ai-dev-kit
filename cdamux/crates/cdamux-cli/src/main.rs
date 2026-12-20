@@ -361,6 +361,11 @@ Exit: 0 merged, 1 refused, 2 usage, 75 lock still held after ORCH_MERGE_LOCK_WAI
         #[command(subcommand)]
         command: AdapterCommands,
     },
+    /// ACP workers (ADR-030).
+    Acp {
+        #[command(subcommand)]
+        command: AcpCommands,
+    },
     /// Task graph (ADR-029): tasks and edges are `task.*` events in the log.
     Task {
         #[command(subcommand)]
@@ -918,6 +923,30 @@ enum AdapterCommands {
         agent: String,
         #[arg(long)]
         task: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum AcpCommands {
+    /// Pane bridge of an `acp` worker: run the ACP CLI after `--`, print a minimal transcript,
+    /// and turn each line typed into the pane (wake lines) into a `session/prompt` turn.
+    /// Appends `tool.call`, `usage`, `agent.turn` and `agent.exit` events to the log. Exit 0
+    /// when the last turn ended by itself, 1 otherwise, 2 without a command.
+    Run {
+        /// File holding the first prompt.
+        #[arg(long)]
+        prompt_file: Option<PathBuf>,
+        /// Resume this agent session (`session/load`).
+        #[arg(long)]
+        session: Option<String>,
+        /// Actor agent id (default: `$CDAMUX_AGENT_ID`).
+        #[arg(long)]
+        agent: Option<String>,
+        #[arg(long)]
+        task: Option<String>,
+        /// Agent command and arguments.
+        #[arg(last = true, required = true)]
+        argv: Vec<String>,
     },
 }
 
@@ -1480,6 +1509,13 @@ fn main() -> ExitCode {
         }
         Some(Commands::Adapter { command: AdapterCommands::Ingest { client, agent, task } }) => {
             cmd_adapter_ingest(&client, &agent, task.as_deref())
+        }
+        Some(Commands::Acp { command: AcpCommands::Run { prompt_file, session, agent, task, argv } }) => {
+            let cwd = std::env::current_dir().unwrap_or_default();
+            let agent = agent.or_else(|| std::env::var("CDAMUX_AGENT_ID").ok().filter(|v| !v.is_empty()));
+            // Permission requests are answered inside the worktree only (the sandbox is the boundary).
+            let cfg = cdamux_core::acp::AcpConfig { write_set: vec![cwd.clone()], cwd, agent, task };
+            ExitCode::from(cdamux_core::acp_run::run(&cdamux_core::acp_run::RunOpts { argv, prompt_file, session, cfg }) as u8)
         }
         Some(Commands::Task { command }) => cmd_task(command),
         Some(Commands::Proj { command }) => cmd_proj(command),

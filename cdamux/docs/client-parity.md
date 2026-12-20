@@ -107,6 +107,20 @@ A new agent id. `cursor` runs inside the same sandbox with `--trust` and, unless
 | Status hooks | rendered `home/hooks/cdamux.json` → broker → `cda-hook status` / `session-start` (`sessionId`); plain sessions: `cdamux-hooks wire grok` (`$GROK_HOME/hooks/cdamux.json`) |
 | Not verified live | `--disable-web-search` help text checked on grok 2.0.15 (drops search and fetch). A live sandboxed `grok` fetching a page was not run |
 
+### `acp` — any Agent Client Protocol CLI (ADR-030)
+
+| Feature | acp |
+| ------- | --- |
+| Config | free `[agents.<name>] client = "acp"`, `command = "<cli> <acp args>"`, optional `domains` |
+| Spawn | `<cdamux> acp run --prompt-file <file> -- <cdamux> worker sandbox-run <host> -- <command>` (`adapter/acp.rs`, `acp_run.rs`); the bridge is outside the sandbox, the CLI inside |
+| Delivery | a wake line (ADR-018) typed into the pane is read by the bridge and sent as one `session/prompt` turn; no hook hand-over |
+| Boundary | the generic `--guard=sandbox` plan, no native flags; network: `domains`, else any host; no dedicated key file |
+| Permission requests | allowed inside the worktree, denied elsewhere or without a path (`docs/events.md`) |
+| Events | `tool.call`, `usage`, `agent.turn` per turn; `agent.exit` when the agent ends |
+| Capabilities | `loadSession`, `fork`, `resume`, `image` of the `initialize` response, stored as `acp` on the agent record |
+| Restore, `--tier`, `--account` | not in v1 |
+| Live check | see the PR of #701 |
+
 ### `opencode` (v2) — cdamux OS sandbox (ADR-019 amendment 2026-12-08 (d), ADR-028)
 
 `with_opencode_boundary` (reached through `AgentAdapter::sandbox`; its version and key

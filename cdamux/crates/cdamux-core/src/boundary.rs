@@ -36,7 +36,8 @@ pub struct ClientFacts {
     pub key_env: &'static str,
 }
 
-/// Network facts of the clients a `--guard=sandbox` worker can run (the six of ADR-028).
+/// Network facts of the clients a `--guard=sandbox` worker can run (the six of ADR-028, and
+/// the generic `acp`).
 pub fn client_facts(client: &str) -> Option<ClientFacts> {
     use crate::worker_sandbox as ws;
     Some(match client {
@@ -49,6 +50,8 @@ pub fn client_facts(client: &str) -> Option<ClientFacts> {
         "grok" => ClientFacts { domains: &ws::GROK_DOMAINS, key_env: "XAI_API_KEY" },
         "opencode" => ClientFacts { domains: &ws::OPENCODE_DOMAINS, key_env: "ANTHROPIC_API_KEY" },
         "antigravity" => ClientFacts { domains: &ws::AGY_DOMAINS, key_env: "GEMINI_API_KEY" },
+        // Any ACP CLI: its hosts come from `[agents.<name>] domains`, no dedicated key.
+        "acp" => ClientFacts { domains: &[], key_env: "" },
         _ => return None,
     })
 }

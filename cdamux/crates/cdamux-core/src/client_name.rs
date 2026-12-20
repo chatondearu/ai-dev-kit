@@ -1,5 +1,5 @@
-//! Product client names (ADR-011 §1): persist `claude|cursor|opencode|codex|antigravity|grok`
-//! only. `grok` is Grok Build, the Cursor CLI's successor (ADR-019 amendment 2026-12-08 (c));
+//! Product client names (ADR-011 §1): persist `claude|cursor|opencode|codex|antigravity|grok|acp`
+//! only (`acp` is the generic client of ADR-030, additive). `grok` is Grok Build, the Cursor CLI's successor (ADR-019 amendment 2026-12-08 (c));
 //! `cursor` stays the legacy `cursor-agent`.
 
 /// Map a binary / alias / product id to the persisted product name.
@@ -20,7 +20,7 @@ pub fn normalize_client_name(raw: &str) -> &str {
 pub fn is_product_client(name: &str) -> bool {
     matches!(
         normalize_client_name(name),
-        "claude" | "cursor" | "opencode" | "codex" | "antigravity" | "grok"
+        "claude" | "cursor" | "opencode" | "codex" | "antigravity" | "grok" | "acp"
     )
 }
 
@@ -50,6 +50,7 @@ mod tests {
         assert!(is_product_client("agent"));
         assert!(is_product_client("grok"));
         assert!(is_product_client("agy"));
+        assert!(is_product_client("acp"));
         assert!(!is_product_client("shell"));
     }
 }

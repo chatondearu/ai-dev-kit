@@ -1002,8 +1002,9 @@ pub(crate) fn with_sandbox_guard(
     worktree: &Path,
     web: bool,
     account: Option<&crate::account::Account>,
+    domains: &[String],
 ) -> Option<String> {
-    let req = crate::adapter::BoundaryReq { command, host, worktree, web, account };
+    let req = crate::adapter::BoundaryReq { command, host, worktree, web, account, domains };
     crate::adapter::get(normalize_client_name(client))?.sandbox(&req)
 }
 
@@ -1025,7 +1026,9 @@ fn with_native_sandbox(
 ) -> Option<String> {
     use crate::worker_sandbox as ws;
     let facts = crate::boundary::client_facts(client)?;
-    let base = sandbox_base(req.host, req.worktree, req.web)?;
+    // A generic client that names no host reaches any host (the writes stay confined).
+    let any_host = facts.domains.is_empty() && req.domains.is_empty();
+    let base = sandbox_base(req.host, req.worktree, req.web || any_host)?;
     let settings = cdamux_state_dir("settings")?.join(format!("{}.json", req.host));
     let mut extra = NativeBoundary { readable: vec![settings.clone()], ..Default::default() };
     let (inner, flags) = native(&base, &settings, &mut extra)?;
@@ -1033,10 +1036,13 @@ fn with_native_sandbox(
     run.writable.extend(extra.writable);
     run.readable.extend(extra.readable.into_iter().filter(|p| p.exists()));
     run.client = client.into();
-    run.domains = facts.domains.iter().map(|d| d.to_string()).collect();
+    run.domains = match req.domains {
+        [] => facts.domains.iter().map(|d| d.to_string()).collect(),
+        named => named.to_vec(),
+    };
     run.env.extend(extra.env);
     // The dedicated key, when the owner provided one (else the client logs in by itself).
-    run.key_file = cdamux_state_dir("keys").map(|d| d.join(client)).filter(|p| p.is_file());
+    run.key_file = cdamux_state_dir("keys").map(|d| d.join(client)).filter(|p| p.is_file() && !facts.key_env.is_empty());
     run.key_env = run.key_file.is_some().then(|| facts.key_env.to_string());
     run.read_only = ws::guard_read_only(&run.worktree);
     sandbox_launch(&dir, &run, req.host, &inner, flags)
@@ -1062,6 +1068,12 @@ pub(crate) fn codex_sandbox(req: &crate::adapter::BoundaryReq<'_>) -> Option<Str
         // Its own Seatbelt cannot nest inside this one: the outer profile is the boundary.
         Some((inner, " --sandbox danger-full-access"))
     })
+}
+
+/// An ACP CLI under the sandbox: its own command, no native flags (ADR-028: the sandbox judges
+/// effects). The `cdamux acp run` bridge stays outside it and drives this command's stdio.
+pub(crate) fn acp_sandbox(req: &crate::adapter::BoundaryReq<'_>) -> Option<String> {
+    with_native_sandbox(req, "acp", |_, _, _| Some((req.command.to_string(), "")))
 }
 
 /// Claude under the sandbox: its rendered settings (shell rules, deny patterns, scratch writes).
@@ -1127,7 +1139,7 @@ pub fn worker_preamble(parent: &str) -> String {
 }
 
 /// cdamux's own absolute path (what a Codex worker types, ADR-019 amendment 2026-12-08).
-fn cdamux_exe() -> String {
+pub(crate) fn cdamux_exe() -> String {
     std::env::current_exe()
         .and_then(|p| p.canonicalize())
         .map(|p| p.to_string_lossy().into_owned())
@@ -1674,17 +1686,14 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         .ok_or(WorkerError::NoHost)?
         .to_string();
 
-    let client = req
+    // `agent` names the `[agents.<name>]` block (a custom one runs the generic `acp` client);
+    // `client` is what runs.
+    let agent = req
         .agent
-        .map(normalize_client_name)
         .map(str::to_string)
-        .or_else(|| {
-            caller
-                .get("client")
-                .and_then(|c| c.as_str())
-                .map(|c| normalize_client_name(c).to_string())
-        })
-        .unwrap_or_else(|| normalize_client_name(&req.agents.default).to_string());
+        .or_else(|| caller.get("client").and_then(|c| c.as_str()).map(str::to_string))
+        .unwrap_or_else(|| req.agents.default.clone());
+    let client = crate::spawn::client_of(req.agents, &agent).to_string();
 
     // Fail closed, before any side effect. `--guard=sandbox` (the default) is the boundary for
     // every supported client; the text guard is Claude-only, opt-in for one release (ADR-028).
@@ -1772,7 +1781,11 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
             .map_err(WorkerError::Other)?;
     }
     // Resolve the command before any side effect: an unknown agent leaves nothing behind.
-    let base_cmd = resolve_agent_command(req.agents, &client)?;
+    let base_cmd = resolve_agent_command(req.agents, &agent)?;
+    // An `acp` block runs the command it names: the block's own name is no executable.
+    if client == "acp" && req.agents.custom.get(&agent).is_none_or(|e| e.command.trim().is_empty()) {
+        return Err(WorkerError::Other(format!("[agents.{agent}] needs a `command` (the ACP CLI, e.g. \"gemini --acp\")")));
+    }
     if let Some(why) = setup_refusal(&client, &base_cmd) {
         return Err(WorkerError::Other(why));
     }
@@ -1854,7 +1867,8 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
     // Pinned now, before the worker runs: restore refuses any other branch.
     let branch = own_branch(&spawn_path);
     let rendered = if sandbox {
-        with_sandbox_guard(&base_cmd, &client, &host, &spawn_path, req.web, account.as_ref())
+        let domains = req.agents.custom.get(&agent).map(|e| e.domains.as_slice()).unwrap_or_default();
+        with_sandbox_guard(&base_cmd, &client, &host, &spawn_path, req.web, account.as_ref(), domains)
     } else {
         with_worker_permissions_as(&base_cmd, &client, &host, &spawn_path, (req.web, req.planner))
     };
@@ -2427,7 +2441,9 @@ mod tests {
         std::fs::create_dir_all(cdh.join("keys")).unwrap();
         std::fs::write(cdh.join("keys").join(client), format!("{}\n", key.unwrap_or("test-key"))).unwrap();
         // A real key is only checked as present: it never goes on a command line.
-        let key_check = if key.is_some() { format!("test -n \"${key_env}\"") } else { format!("test \"${key_env}\" = test-key") };
+        let key_check = if key_env.is_empty() {
+            "true".to_string() // no dedicated key (the generic `acp` client)
+        } else if key.is_some() { format!("test -n \"${key_env}\"") } else { format!("test \"${key_env}\" = test-key") };
         std::fs::create_dir(&main).unwrap();
         let git = |dir: &Path, args: &[&str]| {
             assert!(Command::new("git")
@@ -2560,7 +2576,7 @@ r user_tmp cat {user_tmp}
         ] {
             // Short: the broker socket path must fit SUN_LEN.
             let host = format!("c-{}", &client[..2]);
-            let render = |wt: &Path| with_sandbox_guard(client, client, &host, wt, false, None);
+            let render = |wt: &Path| with_sandbox_guard(client, client, &host, wt, false, None, &[]);
             let Some(e) = run_sandbox_escapes(client, &host, key_env, None, render, |_| String::new()) else { return };
             let cmd = e.cmd.clone().unwrap_or_else(|| panic!("{client} renders on macOS"));
             assert!(cmd.contains(&format!(" worker sandbox-run {host} -- ")), "{client}: {cmd}");
@@ -2574,6 +2590,30 @@ r user_tmp cat {user_tmp}
             assert_eq!(spec.client, client);
             assert!(!spec.domains.is_empty() && spec.domains.iter().all(|d| !d.contains("github")), "{client}: {:?}", spec.domains);
         }
+    }
+
+    /// An `acp` worker (ADR-030) runs its command under the same sandbox: no write outside the
+    /// worktree, the network limited to the hosts its block names (or any host when it names
+    /// none, as `--web`), the bridge's stdio untouched.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn acp_worker_escapes_fail_under_the_cdamux_sandbox() {
+        let _g = crate::paths::env_lock();
+        let hosts = vec!["api.example.com".to_string()];
+        let render = |wt: &Path| with_sandbox_guard("gemini --acp", "acp", "c-ac", wt, false, None, &hosts);
+        let Some(e) = run_sandbox_escapes("acp", "c-ac", "", None, render, |_| String::new()) else { return };
+        let cmd = e.cmd.clone().expect("acp renders on macOS");
+        assert!(cmd.contains(" worker sandbox-run c-ac -- gemini --acp"), "{cmd}");
+        e.check(&[], &[]);
+        let spec_path = e.cdh.join("sandbox").join("c-ac").join("spec.json");
+        let spec: crate::worker_sandbox::SandboxRun = serde_json::from_str(&std::fs::read_to_string(spec_path).unwrap()).unwrap();
+        assert_eq!((spec.domains, spec.web, spec.key_env), (hosts, false, None));
+    }
+
+    #[test]
+    fn an_acp_block_naming_no_host_reaches_any_host_and_is_not_refused_for_lack_of_facts() {
+        assert!(crate::boundary::client_facts("acp").is_some_and(|f| f.domains.is_empty() && f.key_env.is_empty()));
+        assert_eq!(sandbox_refusal("acp").filter(|w| w.contains("no boundary plan")), None);
     }
 
     /// OpenCode is rendered but refused (ADR-019 amendment 2026-12-08 (d)): the same escapes

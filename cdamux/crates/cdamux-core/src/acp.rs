@@ -1,6 +1,7 @@
 //! ACP client core (ADR-030): drive an Agent Client Protocol agent over stdio through one
 //! prompt turn and map what it reports to v2 log events. JSON-RPC 2.0, one JSON object per
-//! line. No process spawning here (#701): the caller hands over the agent's stdout and stdin.
+//! line. No process spawning here (the bridge in `acp_run` does that): the caller hands over
+//! the agent's stdout and stdin.
 //!
 //! Mapping: `session/update` `tool_call` / `tool_call_update` → `tool.call`; `usage_update` →
 //! one `usage` per turn (`source: result`, the last update of the turn, emitted just before
@@ -101,9 +102,20 @@ fn option_of(options: &Value, kinds: &[&str]) -> Option<String> {
         .map(str::to_string)
 }
 
+fn new_event(cfg: &AcpConfig, kind: &str, data: Value) -> NewEvent {
+    let mut ev = NewEvent::new(kind, data).client("acp");
+    if let Some(a) = &cfg.agent {
+        ev = ev.actor_agent(a);
+    }
+    ev.task = cfg.task.clone();
+    ev
+}
+
 struct Turn<'a> {
     cfg: &'a AcpConfig,
     emit: &'a mut dyn FnMut(NewEvent),
+    /// Minimal transcript for a human: agent text and the title of each new tool call.
+    show: &'a mut dyn FnMut(&str),
     /// `toolCallId` → decision, stamped on the later `tool.call` events of that call.
     decisions: Vec<(String, &'static str)>,
     /// Last `usage_update` of the turn: the values are cumulative, so only the last counts.
@@ -114,16 +126,15 @@ struct Turn<'a> {
 
 impl Turn<'_> {
     fn event(&mut self, kind: &str, data: Value) {
-        let mut ev = NewEvent::new(kind, data).client("acp");
-        if let Some(a) = &self.cfg.agent {
-            ev = ev.actor_agent(a);
-        }
-        ev.task = self.cfg.task.clone();
-        (self.emit)(ev);
+        (self.emit)(new_event(self.cfg, kind, data));
     }
 
     fn tool_call(&mut self, update: &Value) {
         let Some(id) = update["toolCallId"].as_str() else { return };
+        if update["sessionUpdate"] == "tool_call" {
+            let title = update["title"].as_str().unwrap_or(id);
+            (self.show)(&format!("\n[tool] {title}\n"));
+        }
         let mut d = json!({ "id": id });
         for (key, field) in [("title", "title"), ("kind", "kind"), ("status", "status")] {
             if let Some(v) = update.get(key).filter(|v| !v.is_null()) {
@@ -168,7 +179,12 @@ impl Turn<'_> {
         match update["sessionUpdate"].as_str() {
             Some("tool_call" | "tool_call_update") => self.tool_call(update),
             Some("usage_update") => self.usage = Some(update.clone()),
-            // plan, subagent_update, compaction_update, message chunks, unknown kinds.
+            Some("agent_message_chunk") => {
+                if let Some(text) = update["content"]["text"].as_str() {
+                    (self.show)(text);
+                }
+            }
+            // plan, subagent_update, compaction_update, thought chunks, unknown kinds.
             _ => {}
         }
     }
@@ -268,44 +284,38 @@ fn class_of(stop_reason: &str) -> &'static str {
     }
 }
 
-/// Run one prompt turn: `initialize`, `session/new|load`, `session/prompt`, then the end of
-/// the turn. Every event goes through `emit`, in the order the agent reported it. Never
-/// hangs on a closed pipe: that ends the turn with `agent.exit` `class: infra`.
-pub fn run_turn<R: BufRead, W: Write>(
-    reader: R,
-    writer: W,
-    cfg: &AcpConfig,
-    session: &Session,
-    prompt: &str,
-    emit: &mut dyn FnMut(NewEvent),
-) -> Outcome {
-    let mut rpc = Rpc { reader, writer, next_id: 1 };
-    let mut turn = Turn { cfg, emit, decisions: Vec::new(), usage: None, replaying: false };
-    let mut session_id = match session {
-        Session::Load(id) => Some(id.clone()),
-        Session::New => None,
-    };
-    let result = drive(&mut rpc, &mut turn, session, prompt, &mut session_id);
-    turn.flush_usage();
-    let (class, data) = match result {
-        Ok(stop) => {
-            turn.event("agent.turn", json!({ "phase": "end", "stop_reason": stop }));
-            (class_of(&stop), json!({ "stop_reason": stop }))
-        }
-        Err(Failure::Rpc(e)) => ("failed", json!({ "error": e })),
-        Err(Failure::Gone) => ("infra", json!({ "reason": "pipe closed before the turn ended" })),
-    };
-    let mut data = data;
-    data["class"] = json!(class);
-    if let Some(id) = &session_id {
-        data["session_id"] = json!(id);
-    }
-    turn.event("agent.exit", data);
-    Outcome { session_id, class }
+/// What the agent says it can do, from its `initialize` response.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+pub struct AgentCaps {
+    /// `session/load`: a session can be resumed by id.
+    pub load_session: bool,
+    /// `session/fork` (unstable ACP session capability).
+    pub fork: bool,
+    /// `session/resume` (unstable ACP session capability).
+    pub resume: bool,
+    /// Prompts may carry images.
+    pub image: bool,
 }
 
-enum Failure {
+impl AgentCaps {
+    /// Read `agentCapabilities` of an `initialize` result; absent means no capability.
+    pub fn from_initialize(result: &Value) -> Self {
+        let c = &result["agentCapabilities"];
+        let has = |v: &Value| !v.is_null() && *v != json!(false);
+        Self {
+            load_session: c["loadSession"] == true,
+            fork: has(&c["sessionCapabilities"]["fork"]),
+            resume: has(&c["sessionCapabilities"]["resume"]),
+            image: c["promptCapabilities"]["image"] == true,
+        }
+    }
+}
+
+/// Why a turn cannot go on.
+pub enum Failure {
+    /// The agent answered a request with a JSON-RPC error.
     Rpc(Value),
+    /// The pipe closed or a write failed.
     Gone,
 }
 
@@ -315,38 +325,117 @@ impl From<Gone> for Failure {
     }
 }
 
-/// The three requests of a turn; returns the prompt's `stopReason`.
-fn drive<R: BufRead, W: Write>(
-    rpc: &mut Rpc<R, W>,
-    turn: &mut Turn<'_>,
-    session: &Session,
-    prompt: &str,
-    session_id: &mut Option<String>,
-) -> Result<String, Failure> {
-    let cwd = turn.cfg.cwd.to_string_lossy().into_owned();
-    let id = rpc.request("initialize", json!({ "protocolVersion": PROTOCOL_VERSION, "clientCapabilities": {} }))?;
-    rpc.wait(id, turn)?.map_err(Failure::Rpc)?;
+/// An initialized ACP session: one agent process, any number of prompt turns.
+pub struct Conn<R, W> {
+    rpc: Rpc<R, W>,
+    pub session_id: Option<String>,
+    pub caps: AgentCaps,
+}
 
-    let (method, params) = match session {
-        Session::New => ("session/new", json!({ "cwd": cwd, "mcpServers": [] })),
-        Session::Load(sid) => ("session/load", json!({ "sessionId": sid, "cwd": cwd, "mcpServers": [] })),
-    };
-    let id = rpc.request(method, params)?;
-    turn.replaying = matches!(session, Session::Load(_));
-    let res = rpc.wait(id, turn);
-    turn.replaying = false;
-    let res = res?.map_err(Failure::Rpc)?;
-    if let Some(sid) = res["sessionId"].as_str() {
-        *session_id = Some(sid.to_string());
+impl<R: BufRead, W: Write> Conn<R, W> {
+    /// `initialize`, then `session/new` or `session/load`.
+    pub fn open(
+        reader: R,
+        writer: W,
+        cfg: &AcpConfig,
+        session: &Session,
+        emit: &mut dyn FnMut(NewEvent),
+        show: &mut dyn FnMut(&str),
+    ) -> Result<Self, Failure> {
+        let mut rpc = Rpc { reader, writer, next_id: 1 };
+        let mut turn = Turn { cfg, emit, show, decisions: Vec::new(), usage: None, replaying: false };
+        let cwd = cfg.cwd.to_string_lossy().into_owned();
+        let id = rpc.request("initialize", json!({ "protocolVersion": PROTOCOL_VERSION, "clientCapabilities": {} }))?;
+        let caps = AgentCaps::from_initialize(&rpc.wait(id, &mut turn)?.map_err(Failure::Rpc)?);
+
+        let (method, params, mut session_id) = match session {
+            Session::New => ("session/new", json!({ "cwd": cwd, "mcpServers": [] }), None),
+            Session::Load(sid) => {
+                ("session/load", json!({ "sessionId": sid, "cwd": cwd, "mcpServers": [] }), Some(sid.clone()))
+            }
+        };
+        let id = rpc.request(method, params)?;
+        turn.replaying = matches!(session, Session::Load(_));
+        let res = rpc.wait(id, &mut turn);
+        turn.replaying = false;
+        let res = res?.map_err(Failure::Rpc)?;
+        if let Some(sid) = res["sessionId"].as_str() {
+            session_id = Some(sid.to_string());
+        }
+        Ok(Self { rpc, session_id, caps })
     }
 
-    let sid = session_id.clone().unwrap_or_default();
-    let id = rpc.request(
-        "session/prompt",
-        json!({ "sessionId": sid, "prompt": [{ "type": "text", "text": prompt }] }),
-    )?;
-    let res = rpc.wait(id, turn)?.map_err(Failure::Rpc)?;
-    Ok(res["stopReason"].as_str().unwrap_or("end_turn").to_string())
+    /// One `session/prompt` turn; returns its `stopReason`. Emits the turn's `tool.call`s, its
+    /// one `usage` and, when the agent answered, `agent.turn` (`phase: end`). The final
+    /// `agent.exit` is [`exit`]'s: it belongs to the agent's end, not to a turn.
+    pub fn prompt(
+        &mut self,
+        cfg: &AcpConfig,
+        prompt: &str,
+        emit: &mut dyn FnMut(NewEvent),
+        show: &mut dyn FnMut(&str),
+    ) -> Result<String, Failure> {
+        let mut turn = Turn { cfg, emit, show, decisions: Vec::new(), usage: None, replaying: false };
+        let sid = self.session_id.clone().unwrap_or_default();
+        let params = json!({ "sessionId": sid, "prompt": [{ "type": "text", "text": prompt }] });
+        let result = match self.rpc.request("session/prompt", params) {
+            Ok(id) => self.rpc.wait(id, &mut turn).map_err(Failure::from).and_then(|r| r.map_err(Failure::Rpc)),
+            Err(g) => Err(g.into()),
+        };
+        turn.flush_usage();
+        let stop = result?["stopReason"].as_str().unwrap_or("end_turn").to_string();
+        turn.event("agent.turn", json!({ "phase": "end", "stop_reason": stop }));
+        Ok(stop)
+    }
+}
+
+/// Emit the final `agent.exit` for how the last turn (or the opening) ended; returns its class.
+pub fn exit(
+    cfg: &AcpConfig,
+    session_id: Option<&str>,
+    result: &Result<String, Failure>,
+    emit: &mut dyn FnMut(NewEvent),
+) -> &'static str {
+    let (class, mut data) = match result {
+        Ok(stop) => (class_of(stop), json!({ "stop_reason": stop })),
+        Err(Failure::Rpc(e)) => ("failed", json!({ "error": e })),
+        Err(Failure::Gone) => ("infra", json!({ "reason": "pipe closed before the turn ended" })),
+    };
+    data["class"] = json!(class);
+    if let Some(id) = session_id {
+        data["session_id"] = json!(id);
+    }
+    emit(new_event(cfg, "agent.exit", data));
+    class
+}
+
+/// Run one prompt turn: `initialize`, `session/new|load`, `session/prompt`, then the end of
+/// the agent (`agent.exit`). Every event goes through `emit`, in the order the agent reported
+/// it. Never hangs on a closed pipe: that ends the turn with `agent.exit` `class: infra`.
+pub fn run_turn<R: BufRead, W: Write>(
+    reader: R,
+    writer: W,
+    cfg: &AcpConfig,
+    session: &Session,
+    prompt: &str,
+    emit: &mut dyn FnMut(NewEvent),
+) -> Outcome {
+    let mut quiet = |_: &str| {};
+    let (session_id, result) = match Conn::open(reader, writer, cfg, session, emit, &mut quiet) {
+        Ok(mut conn) => {
+            let result = conn.prompt(cfg, prompt, emit, &mut quiet);
+            (conn.session_id, result)
+        }
+        Err(f) => (
+            match session {
+                Session::Load(id) => Some(id.clone()),
+                Session::New => None,
+            },
+            Err(f),
+        ),
+    };
+    let class = exit(cfg, session_id.as_deref(), &result, emit);
+    Outcome { session_id, class }
 }
 
 #[cfg(test)]
@@ -564,6 +653,16 @@ mod tests {
         assert_eq!(events[0].data["amount"], 0.25);
         assert_eq!(out.class, "killed");
         assert_eq!(run(vec![], "refusal").1.class, "failed");
+    }
+
+    #[test]
+    fn capabilities_come_from_the_initialize_response() {
+        let caps = |v: Value| AgentCaps::from_initialize(&v);
+        assert_eq!(caps(json!({ "protocolVersion": 1 })), AgentCaps::default());
+        let full = caps(json!({ "agentCapabilities": { "loadSession": true,
+            "promptCapabilities": { "image": true }, "sessionCapabilities": { "fork": {}, "resume": {} } } }));
+        assert_eq!(full, AgentCaps { load_session: true, fork: true, resume: true, image: true });
+        assert!(!caps(json!({ "agentCapabilities": { "loadSession": false } })).load_session);
     }
 
     #[test]

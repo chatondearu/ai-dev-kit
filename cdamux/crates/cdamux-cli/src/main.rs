@@ -245,6 +245,34 @@ Exit: the command's code; 1 when refused (no command, not allowlisted when untru
         #[arg(long)]
         log: Option<String>,
     },
+    /// Merge a PR under the per-repo merge lock, or run a command under it (ADR-032).
+    #[command(
+        after_help = "Same rules, exit codes and refusal text as `merge-lock.sh merge`: rebase merges only, \
+mergeable gate, `gh pr merge --rebase --match-head-commit`; a PR behind origin/<base> is rebased, verified \
+(ORCH_MERGE_REBASE_VERIFY), pushed with a lease and merged once CI is green (ORCH_ALLOW_NO_CHECKS=1 or \
+`orch: allow-no-checks` accepts no checks). By default only ADR-016 foam paths merge (not foam/features/**); \
+--allow-paths any merges any PR. The review verdict is not checked here.\n\
+After a successful merge the lock is released, then `foam-board.sh reconcile --pr` runs once (a failing \
+reconcile stays exit 0; ORCH_BOARD_RECONCILE=0 skips it).\n\
+Exit: 0 merged, 1 refused, 2 usage, 75 lock still held after ORCH_MERGE_LOCK_WAIT; with `-- CMD`, CMD's status."
+    )]
+    Merge {
+        /// `<pr>`, or `<repo> <pr>` (repo: default `--repo`, else the current directory).
+        #[arg(num_args = 0..=2)]
+        target: Vec<String>,
+        /// Repository (default: current directory).
+        #[arg(long)]
+        repo: Option<String>,
+        /// Refuse a PR behind origin/<base> instead of rebasing it.
+        #[arg(long)]
+        no_rebase: bool,
+        /// Paths a PR may touch: ADR-016 `foam` allowlist (default) or `any`.
+        #[arg(long, value_parser = ["foam", "any"], default_value = "foam")]
+        allow_paths: String,
+        /// Run CMD in the repo under the merge lock instead of merging.
+        #[arg(last = true)]
+        cmd: Vec<String>,
+    },
     /// Claude accounts: one config dir per login (PRD-513).
     Account {
         #[command(subcommand)]
@@ -1087,6 +1115,22 @@ fn cmd_verify(
     }
 }
 
+fn cmd_merge(mut target: Vec<String>, repo: Option<String>, no_rebase: bool, allow_paths: &str, cmd: &[String]) -> ExitCode {
+    use cdamux_core::merge::{self, Opts, Paths};
+    let usage = || {
+        eprintln!("merge-lock: need '<pr>' (or '<repo> <pr>') or -- CMD");
+        ExitCode::from(merge::EXIT_USAGE)
+    };
+    let pr = if cmd.is_empty() { target.pop() } else { None };
+    let dir = std::path::PathBuf::from(target.pop().or(repo).unwrap_or_else(|| ".".into()));
+    if !cmd.is_empty() {
+        return ExitCode::from(merge::run_locked(&dir, cmd));
+    }
+    let Some(pr) = pr.and_then(|p| p.trim_start_matches('#').parse::<u64>().ok()) else { return usage() };
+    let paths = if allow_paths == "any" { Paths::Any } else { Paths::Foam };
+    ExitCode::from(merge::run_merge(&dir, pr, Opts { paths, no_rebase }))
+}
+
 #[derive(Subcommand)]
 enum WorktreeCommands {
     /// List linked worktrees (`git worktree list`).
@@ -1313,6 +1357,9 @@ fn main() -> ExitCode {
         },
         Some(Commands::Verify { command: None, level, repo, trust, print, log }) => {
             cmd_verify(repo, level, trust, print, log)
+        }
+        Some(Commands::Merge { target, repo, no_rebase, allow_paths, cmd }) => {
+            cmd_merge(target, repo, no_rebase, &allow_paths, &cmd)
         }
         Some(Commands::Account { command }) => match command {
             AccountCommands::Add { label, dir } => cmd_account_add(&label, &dir),

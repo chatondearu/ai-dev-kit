@@ -1,0 +1,108 @@
+# `cdamux run` — one issue from a worktree to an open PR
+
+[ADR-031](../../foam/decisions/ADR-031-cdamux-run.md), epic #679 ([PLAN-679](../../foam/plans/PLAN-679-cdamux-run-core.md)).
+`cdamux run` is the Rust port of the worker loop of `orch.sh`. It stops at "open the PR":
+no review gate, no CI wait, no merge. `orch.sh` stays the shipping engine until epic #681
+(see [What stays in `orch.sh`](#what-stays-in-orchsh)).
+
+```bash
+cdamux run --repo R --issue N            # one issue: worktree → implement → verify → fix → open PR
+cdamux run --repo R --issue N --dry-run  # print the resolved plan, spawn nothing
+cdamux run --repo R --mode pr-fix --pr N # fix an open same-repo PR (epic #681)
+cdamux run drain [--repo R]              # run the jobs queued behind the run lock (ADR-032)
+```
+
+## Flags
+
+| Flag | Meaning |
+| ---- | ------- |
+| `--repo R` | Repository (default: current directory). |
+| `--issue N` | Issue number, or the slug of a foam card. Required unless `--mode`. |
+| `--agent CMD` | Agent command of the run (a shell command, prompt on stdin); default `$ORCH_AGENT`, then the client resolution of [`client-parity.md`](client-parity.md). |
+| `--dry-run` | Print repo, branch, worktree, PRD, epic, constraints, `max_iter`, client, tier, the `verify` lines and `spec_ref`/`lane`; write nothing. Exit 1 when the issue has no spec. |
+| `--mode pr-fix --pr N` | Fix open PR `N` instead of an issue. `--mode` conflicts with `--issue`, `--pr` needs `--mode`. |
+| `--queue` | Run lock held: queue the job for the holder instead of exiting 75 (`--mode pr-fix`, ADR-032). |
+| `--max-parallel N` | Workers the lock holder runs at once for queued jobs (default 3). |
+
+Environment (names kept from `orch.sh`): `ORCH_AGENT`, `ORCH_MAX_ITER` (loop cap, default 10),
+`ORCH_VERIFY` (verify command override), `ORCH_SILENT_GRAPH_SECS` (silence bound, seconds, a fraction
+in tests), `ORCH_HEARTBEAT_SECS` (default 300, only with `CDAMUX_AGENT_ID`), `ORCH_UNGUARDED=1`,
+`ORCH_MIN_FREE_GIB`, `ORCH_WORKER_PROMPT`, `ORCH_RUN_ID`. `[run.watchdog]` in `config.toml` sets the
+silence bound per phase when `ORCH_SILENT_GRAPH_SECS` is unset (default 900 s).
+
+## The loop
+
+1. Worktree `.orch/worktrees/<issue>-issue-<issue>` on branch `feat/<issue>-issue-<issue>`, from
+   `origin/<default>`; the spec is resolved once as `spec_ref` (`cdamux task pick`).
+2. **implement** (hop 1), then **verify** at level `slice` (and `pr` once green, when declared).
+3. Verify `product` failure: one **fix** hop at the same tier with the tail of the failed log, then
+   stop. `hostlab` failure: blocked, never retried. The loop never raises the tier.
+4. Green loop: if no PR exists for the head, one agent step opens it through the worker helpers
+   (`cdamux worker push`, `cdamux worker pr-create`). A PR merged mid-run ends the run as done.
+
+## Exit codes
+
+| rc | Meaning | `agent.exit.class` / `verify.end.class` | Message on stderr |
+| -- | ------- | ---------------------------------------- | ----------------- |
+| 0 | Done: a PR is open (or merged by the maintainer mid-run) | `ok` | `done: PR #N open` |
+| 1 | Iteration cap reached, or no PR after the open-PR step | — | `no PR for branch …` |
+| 2 | Usage: no client resolved, bad flag | — | `run: …` |
+| 4 | Stopped: agent crash (`infra`), second failed verify (`quality`), or a second steer | `infra`, `product`, `steered` | `blocked: infra: agent exited N`, `blocked: quality: verify failed; parent decides the next tier`, `blocked: steered twice; parent decides` |
+| 5 | Blocked by the host lab (daemon, compose, containers, lab up/down) | verify `hostlab` | `blocked: …` |
+| 6 | Silent agent stopped by the watchdog; the next hop is skipped | `silent` | `silent implement 1/10 (900s)` |
+| 75 | Run lock held by another run (`orch.sh` or `cdamux`); no worker started | — | `orch: lock held by run <id> (<path>)` |
+
+Exit 75, `--queue` and `--max-parallel` apply to the locked paths (`--mode pr-fix`, `run drain`) today;
+`--issue` does not take the run lock yet (epic #680). Rc 7 is the `orch.sh` loop code of an agent stopped
+by a steer; `cdamux run` ends a steered run with 4 and never exits 7 (`run_steer::RC_STEERED` is kept for
+the `.steer` shim only).
+
+## Steer
+
+`cdamux task steer <task-id> <text>` appends `task.steer`. The loop consumes it only while an
+implement or fix agent runs: the agent is stopped (`agent.exit` class `steered`) and relaunched
+once, same tier, with the text under a `## Correction` section of the prompt. It is not an iteration.
+A second steer stops the run with rc 4 (`steered twice; parent decides`). A steer that lands outside
+a hop is dropped (`task.steer.ack`, `consumed_by: dropped`). The `.orch/run/<wid>.steer` file stays
+a watched shim: it becomes one `task.steer` event and is removed.
+
+## Silence
+
+One watchdog for the loop and the interactive `stuck` rule. Any of these resets the clock: a
+`tool.call` event of the run, bytes in the agent log or pane, a file edited in the worktree. A heavy
+slot wait pauses it. Verify is not watched.
+
+## Events written
+
+Every fact is appended to the log first (`cdamux log`, fail-open), then acted on; `runs/<id>.json`
+and `cdamux proj tasks` are projections that `cdamux proj rebuild` recreates from the log alone.
+See [`events.md`](events.md) for the payloads.
+
+| Step | Events |
+| ---- | ------ |
+| Start | `run.start {mode: run, issues}`, `task.create {kind: issue, branch}` |
+| Each hop | `agent.spawn`, `tool.call`*, `agent.exit {rc, class}` |
+| Each verify | `lock {name: heavy}` (heavy command only), `verify.start`, `verify.end {rc, class, log_ref}` |
+| Steer | `task.steer`, `task.steer.ack {steer, consumed_by}` |
+| Progress and end | `task.update` (phase message, `status`, `pr`), `run.end {status: ok\|blocked}` |
+
+\* only for clients whose adapter streams tool calls.
+
+With `CDAMUX_AGENT_ID` set the run also sends its parent a `kind=report` heartbeat every
+`ORCH_HEARTBEAT_SECS` naming the phase, and an end notice: `done`, or `error` for a blocked run.
+
+## What stays in `orch.sh`
+
+Everything after "open the PR", and the shell entry points until the shims of epics #681 and #682:
+review gate and verifier, integrator and task fan-out, frontier, fast lane, PR watch, `gate-batch`,
+`--watch`, reconcile, and the `doc/` operator flow. `orch.sh` and `cdamux run` share the contract
+(`ORCH_*` names, exit codes, `tiers.tsv`, `$CDAMUX_HOME/heavy/`, `.orch/orch.lock`), so either can be
+used on one repo.
+
+## Tests
+
+`crates/cdamux-cli/tests/run_cli.rs` walks the binary on a fixture repo (bare origin, stub agent,
+stub `gh`): success with a fix hop and the open-PR step, failing verify (rc 4), host-lab (rc 5),
+steer and second steer (rc 4), silent agent (rc 6), crashing agent (rc 4), stale merged PR, `--dry-run`.
+Each failing case checks that the fold of the log equals the run caches. `run_queue_cli.rs` covers
+rc 75, `--queue`, `--max-parallel` and `run drain`; `pr_fix_cli.rs` covers `--mode pr-fix --pr`.

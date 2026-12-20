@@ -1,6 +1,6 @@
 # PLAN-679 — `cdamux run` core: port the orch.sh worker loop
 
-- **Status**: draft
+- **Status**: shipped
 - **PRD**: [[../prd/PRD-679-cdamux-run-core|PRD-679]]
 - **GitHub**: [#679](https://github.com/chatondearu/ai-dev-kit/issues/679) — slices #720–#728
 - **Date**: 2026-12-19
@@ -13,7 +13,7 @@
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-031-cdamux-run|ADR-031]] | Proposed with this plan; supersedes ADR-020 in part (decision 3, silence amendments; heartbeat ported in #724, queue to ADR-032) and the ADR-024 §6 channel; accepted in slice #728 |
+| [[../decisions/ADR-031-cdamux-run|ADR-031]] | Accepted in slice #728 (2026-12-20); supersedes ADR-020 in part (decision 3, silence amendments; heartbeat ported in #724, queue to ADR-032) and the ADR-024 §6 channel |
 | [[../decisions/ADR-027-event-log-source-of-truth|ADR-027]] | Every fact is appended through `cdamux log append`, fail-open; needs #673 |
 | [[../decisions/ADR-029-task-graph|ADR-029]] | A run is a task (`task.create`, `task.update`, `task.steer`); needs #677 |
 | [[../decisions/ADR-028-effect-based-worker-boundary|ADR-028]] | Launch wraps the cdamux sandbox; push and PR only through the worker helpers |
@@ -65,15 +65,16 @@ Order when unblocked: 2 ∥ 1, then 3 ∥ 4, then 5, then 6 ∥ 7, then 8, then 
 
 ## Tasks
 
-- [ ] Slice 1 (#720)
-- [ ] Slice 2 (#721)
-- [ ] Slice 3 (#722)
-- [ ] Slice 4 (#723)
-- [ ] Slice 5 (#724)
-- [ ] Slice 6 (#725)
-- [ ] Slice 7 (#726)
-- [ ] Slice 8 (#727)
-- [ ] Slice 9 (#728)
+- [x] Slice 1 (#720)
+- [x] Slice 2 (#721)
+- [x] Slice 3 (#722)
+- [x] Slice 4 (#723)
+- [x] Slice 5 (#724)
+- [x] Slice 6 (#725)
+- [x] Slice 7 (#726)
+- [x] Slice 8 (#727)
+- [x] Slice 9 (#728)
+- [x] Follow-up #880: steer and watchdog wired into `cdamux run`, stale merged PR ignored on rerun
 
 ## Risks & mitigations
 
@@ -89,14 +90,14 @@ Order when unblocked: 2 ∥ 1, then 3 ∥ 4, then 5, then 6 ∥ 7, then 8, then 
 
 ## Test plan
 
-- [ ] Slice 1: precedence table test; fail-closed; untrusted allowlist; class table from `test_verify_infra.sh`.
-- [ ] Slice 2: tier cases of `test_agents.sh`; CLI output equals the bash functions on every tier row.
-- [ ] Slice 3: `test_heavy_lock.sh` cases; bash holder vs Rust waiter and the reverse.
-- [ ] Slice 4: `test_agents.sh` launch cases; throwaway tmux server for the runner.
-- [ ] Slices 5–8: `test_loop.sh`, `test_graph.sh`, `test_pr_merged_midrun.sh`, `test_silent_graph.sh` cases with a stub agent.
-- [ ] Slice 9: end-to-end on a fixture repo: success, failing verify, host-lab, steer, silent.
+- [x] Slice 1: precedence table test; fail-closed; untrusted allowlist; class table from `test_verify_infra.sh`.
+- [x] Slice 2: tier cases of `test_agents.sh`; CLI output equals the bash functions on every tier row.
+- [x] Slice 3: `test_heavy_lock.sh` cases; bash holder vs Rust waiter and the reverse.
+- [x] Slice 4: `test_agents.sh` launch cases; throwaway tmux server for the runner.
+- [x] Slices 5–8: `test_loop.sh`, `test_graph.sh`, `test_pr_merged_midrun.sh`, `test_silent_graph.sh` cases with a stub agent.
+- [x] Slice 9: end-to-end on a fixture repo (`cdamux-cli/tests/run_cli.rs`): success, failing verify, host-lab, steer, second steer, silent, crash; the fold of the log equals the run caches.
 
 ## Verification
 
-- [ ] `bash scripts/verify.sh` on every slice
-- [ ] ADR-031 accepted on slice 9; ADR-020 marked superseded in part (per-decision table), ADR-024 §6 channel marked superseded
+- [x] `bash scripts/verify.sh` on every slice
+- [x] ADR-031 accepted on slice 9; ADR-020 marked superseded in part (per-decision table), ADR-024 §6 channel marked superseded

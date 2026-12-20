@@ -112,7 +112,7 @@ fn queue_flag_queues_for_the_holder_and_a_drain_runs_the_job() {
     let mut holder = lab.bash_holder("bash-run");
     let repo = lab.repo();
     let r = repo.to_str().unwrap();
-    let out = lab.cdamux(&["run", "--queue", "--repo", r, "--mode", "pr-fix", "--pr", "58", "--agent", "true"]);
+    let out = lab.cdamux(&["run", "--queue", "--max-parallel", "1", "--repo", r, "--mode", "pr-fix", "--pr", "58", "--agent", "true"]);
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
     assert!(stdout(&out).starts_with("queued for run bash-run (job "), "{}", stdout(&out));
     let queued = jobs(&repo);
@@ -140,7 +140,7 @@ fn queue_flag_queues_for_the_holder_and_a_drain_runs_the_job() {
     // the gh stub), reports it and leaves the queue empty.
     holder.kill().unwrap();
     holder.wait().unwrap();
-    let drained = lab.cdamux(&["run", "drain", "--repo", r]);
+    let drained = lab.cdamux(&["run", "drain", "--max-parallel", "1", "--repo", r]);
     assert_eq!(drained.status.code(), Some(0), "{}", stderr(&drained));
     assert!(stderr(&drained).contains("orch: queue: started #pr-58"), "{}", stderr(&drained));
     assert!(stdout(&drained).contains("summary #pr-58 blocked"), "{}", stdout(&drained));

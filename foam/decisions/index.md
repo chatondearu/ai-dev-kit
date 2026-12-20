@@ -25,18 +25,18 @@ Status values: `proposed` | `accepted` | `deprecated` | `superseded`.
 | [[ADR-017-worktree-build-cache-cleanup|ADR-017]] | Free build caches of finished worktrees; disk guard at spawn | accepted | #tooling #cdamux #disk |
 | [[ADR-018-message-delivery-wake-line|ADR-018]] | Message delivery: wake line and hook hand-over, never a pasted body | accepted | #architecture #cdamux #security |
 | [[ADR-019-worker-permission-boundary|ADR-019]] | Worker permission boundary: dontAsk + allowlist + push guard, no relay, tailnet token | accepted | #security #tooling #cdamux #autonomy |
-| [[ADR-020-orch-run-liveness|ADR-020]] | orch run liveness: visible runs, no host-lab fix loop | accepted | #architecture #tooling #autonomy #cdamux |
+| [[ADR-020-orch-run-liveness|ADR-020]] | orch run liveness: visible runs, no host-lab fix loop | superseded in part by ADR-031 (3, 5) and ADR-032 (4) | #architecture #tooling #autonomy #cdamux |
 | [[ADR-021-cdamux-live-board|ADR-021]] | Live Board is a projection, not a second kanban | accepted | #architecture #cdamux #foam |
 | [[ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] | Fleet TUI: two top tabs, agent availability in `[agents.<id>]` | proposed | #architecture #cdamux #ux |
 | [[ADR-023-owner-presence-aware-delivery|ADR-023]] | Owner-presence-aware delivery and digest-first wakes | accepted | #architecture #cdamux #cost |
-| [[ADR-024-failure-class-and-tiers|ADR-024]] | Failure class decides the next tier; the parent chooses | accepted | #architecture #tooling #autonomy #cost |
+| [[ADR-024-failure-class-and-tiers|ADR-024]] | Failure class decides the next tier; the parent chooses | accepted (§6 channel superseded by ADR-031; §2, §3 kept) | #architecture #tooling #autonomy #cost |
 | [[ADR-025-foam-holds-prd-and-plans|ADR-025]] | foam is the project memory: PRDs and plans under `foam/` | accepted | #architecture #tooling #foam |
-| [[ADR-026-heavy-verify-lock|ADR-026]] | Host-wide lock for heavy verify steps | accepted | #architecture #tooling |
+| [[ADR-026-heavy-verify-lock|ADR-026]] | Host-wide lock for heavy verify steps | accepted (kept by ADR-031) | #architecture #tooling |
 | [[ADR-027-event-log-source-of-truth|ADR-027]] | The event log is the source of truth (supersedes ADR-011 §2, §4) | proposed | #architecture #cdamux #resilience |
 | [[ADR-028-effect-based-worker-boundary|ADR-028]] | Effect-based, client-agnostic worker boundary (supersedes ADR-019) | proposed | #security #cdamux #autonomy |
 | [[ADR-029-task-graph|ADR-029]] | The task graph lives in the event log (supersedes ADR-005 §2, §4) | proposed | #architecture #cdamux #autonomy |
 | [[ADR-030-agent-adapters|ADR-030]] | Agent adapters: one trait per client, ACP first (amends ADR-010 §2.4 and §7) | accepted | #architecture #cdamux #autonomy #cost |
-| [[ADR-031-cdamux-run|ADR-031]] | `cdamux run`: the worker loop moves to Rust (supersedes ADR-020 in part and ADR-024 §6 channel) | proposed | #architecture #cdamux #autonomy |
+| [[ADR-031-cdamux-run|ADR-031]] | `cdamux run`: the worker loop moves to Rust (supersedes ADR-020 in part and ADR-024 §6 channel) | accepted | #architecture #cdamux #autonomy |
 | [[ADR-032-cdamux-merge-locks-queue|ADR-032]] | `cdamux merge`, run lock and job queue (supersedes ADR-020 queue in part, amends ADR-002 run lock; accepts ADR-016) | proposed | #architecture #cdamux #autonomy #security |
 | [[ADR-033-cdamux-run-parity-shim|ADR-033]] | `cdamux run` parity: review task kind, frontier, `--watch`, bash shims (amends ADR-006 and ADR-015, supersedes the ADR-002 poller) | proposed | #architecture #cdamux #autonomy |
 

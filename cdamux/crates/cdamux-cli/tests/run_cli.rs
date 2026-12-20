@@ -54,10 +54,12 @@ impl Lab {
             ),
         );
         // Hop N writes feature.txt only from hop STUB_FIX_AT on; the open-PR prompt makes the "PR".
+        // STUB_STEER=k: the first k hops write a steer for the run's task, then hang until the loop
+        // stops them. STUB_SILENT=1: the first hop hangs with no output and no edit.
         write_exec(
             &bin.join("stub-agent"),
             &format!(
-                "#!/usr/bin/env bash\nlab={0}\nmkdir -p \"$lab/prompts\"\nn=$(( $(ls \"$lab/prompts\" | wc -l) + 1 ))\ncat >\"$lab/prompts/$n\"\ncase \"$(cat \"$lab/prompts/$n\")\" in\n  *\"open a pull request\"*) touch \"$lab/pr-opened\"; exit 0 ;;\nesac\n[ \"$n\" -ge \"${{STUB_FIX_AT:-1}}\" ] && echo ok >feature.txt\nexit 0\n",
+                "#!/usr/bin/env bash\nlab={0}\nmkdir -p \"$lab/prompts\"\nn=$(( $(ls \"$lab/prompts\" | wc -l) + 1 ))\ncat >\"$lab/prompts/$n\"\ncase \"$(cat \"$lab/prompts/$n\")\" in\n  *\"open a pull request\"*) touch \"$lab/pr-opened\"; exit 0 ;;\nesac\nif [ \"$n\" -le \"${{STUB_STEER:-0}}\" ]; then\n  id=$(grep '\"type\":\"task.create\"' \"$CDAMUX_HOME/log/events.jsonl\" | head -1 | grep -o '\"task\":\"[^\"]*\"' | head -1 | cut -d'\"' -f4)\n  \"$CDAMUX_BIN\" task steer \"$id\" \"use the other API\"\n  sleep 60\nfi\n[ -n \"${{STUB_SILENT:-}}\" ] && [ \"$n\" -eq 1 ] && sleep 60\n[ \"$n\" -ge \"${{STUB_FIX_AT:-1}}\" ] && echo ok >feature.txt\nexit 0\n",
                 root.display()
             ),
         );
@@ -98,6 +100,7 @@ impl Lab {
             .env("HOME", self.root())
             .env("XDG_CONFIG_HOME", self.root().join("xdg"))
             .env("CDAMUX_HOME", self.home())
+            .env("CDAMUX_BIN", env!("CARGO_BIN_EXE_cdamux"))
             .env("ORCH_AGENT", self.root().join("bin/stub-agent"))
             .env("ORCH_UNGUARDED", "1")
             .env("ORCH_MIN_FREE_GIB", "0")
@@ -139,6 +142,29 @@ impl Lab {
         assert!(out.status.success(), "{}", text(&out.stderr));
         text(&out.stdout)
     }
+
+    fn verify_classes(&self) -> Vec<String> {
+        self.events().iter().filter(|e| e["type"] == "verify.end").map(|e| e["data"]["class"].as_str().unwrap().to_string()).collect()
+    }
+
+    fn agent_exit_classes(&self) -> Vec<String> {
+        self.events().iter().filter(|e| e["type"] == "agent.exit").map(|e| e["data"]["class"].as_str().unwrap().to_string()).collect()
+    }
+
+    /// The same `proj tasks` comes back from the log alone once every cache is gone; returns it.
+    fn fold_equals_caches(&self) -> String {
+        let before = self.tasks_json();
+        let rebuilt = self.cdamux(&["proj", "rebuild"], &[]);
+        assert!(rebuilt.status.success(), "{}", text(&rebuilt.stderr));
+        assert!(std::fs::read_dir(self.home().join("runs")).unwrap().flatten().count() >= 1, "the run JSON cache is a projection");
+        for entry in std::fs::read_dir(self.home()).unwrap().flatten() {
+            if entry.file_name() != "log" {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+        assert_eq!(self.tasks_json(), before);
+        before
+    }
 }
 
 #[test]
@@ -167,18 +193,68 @@ fn a_fix_hop_and_the_open_pr_step_end_with_a_branch_a_green_verify_and_a_pr() {
     let verify_classes: Vec<String> = lab.events().iter().filter(|e| e["type"] == "verify.end").map(|e| e["data"]["class"].as_str().unwrap().to_string()).collect();
     assert_eq!(verify_classes, ["product", "ok"]);
 
-    // The same `proj tasks` comes back from the log alone once every cache is gone.
-    let before = lab.tasks_json();
+    let before = lab.fold_equals_caches();
     assert!(before.contains("\"done\"") && before.contains("card-1"), "{before}");
-    let rebuilt = lab.cdamux(&["proj", "rebuild"], &[]);
-    assert!(rebuilt.status.success(), "{}", text(&rebuilt.stderr));
-    assert!(std::fs::read_dir(lab.home().join("runs")).unwrap().flatten().count() >= 1, "the run JSON cache is a projection");
-    for entry in std::fs::read_dir(lab.home()).unwrap().flatten() {
-        if entry.file_name() != "log" {
-            let _ = std::fs::remove_dir_all(entry.path());
-        }
-    }
-    assert_eq!(lab.tasks_json(), before);
+}
+
+#[test]
+fn a_host_lab_verify_failure_is_blocked_rc_5_and_never_retried() {
+    let lab = Lab::new();
+    let out = lab.run(&[("ORCH_VERIFY", "echo 'Cannot connect to the Docker daemon' >&2; exit 1")]);
+    assert_eq!(out.status.code(), Some(5), "{}", text(&out.stderr));
+    assert_eq!(lab.prompts().len(), 1, "no fix hop, no open-PR step");
+    assert_eq!(lab.verify_classes(), ["hostlab"]);
+    assert_eq!(lab.agent_exit_classes(), ["ok"]);
+    lab.fold_equals_caches();
+}
+
+#[test]
+fn a_steer_is_consumed_once_and_the_agent_relaunches_with_a_correction() {
+    let lab = Lab::new();
+    let out = lab.run(&[("STUB_STEER", "1")]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let prompts = lab.prompts();
+    assert_eq!(prompts.len(), 3, "steered hop, relaunch, open-pr");
+    assert!(prompts[1].contains("## Correction") && prompts[1].contains("use the other API"), "{}", prompts[1]);
+    assert_eq!(lab.agent_exit_classes()[0], "steered");
+    let kinds = lab.kinds();
+    assert_eq!(kinds.iter().filter(|k| *k == "task.steer").count(), 1);
+    assert_eq!(kinds.iter().filter(|k| *k == "task.steer.ack").count(), 1, "consumed once");
+    lab.fold_equals_caches();
+}
+
+#[test]
+fn a_second_steer_stops_the_run_with_rc_4() {
+    let lab = Lab::new();
+    let out = lab.run(&[("STUB_STEER", "2")]);
+    assert_eq!(out.status.code(), Some(4), "{}", text(&out.stderr));
+    assert!(text(&out.stderr).contains("steered twice; parent decides"), "{}", text(&out.stderr));
+    assert_eq!(lab.prompts().len(), 2, "no open-PR step");
+    assert_eq!(lab.agent_exit_classes(), ["steered", "steered"]);
+    lab.fold_equals_caches();
+}
+
+#[test]
+fn a_silent_agent_is_stopped_at_the_threshold_with_rc_6() {
+    let lab = Lab::new();
+    let out = lab.run(&[("STUB_SILENT", "1"), ("ORCH_SILENT_GRAPH_SECS", "3")]);
+    assert_eq!(out.status.code(), Some(6), "{}", text(&out.stderr));
+    assert!(text(&out.stderr).contains("silent implement 1/10"), "{}", text(&out.stderr));
+    assert_eq!(lab.prompts().len(), 1, "the next hop is skipped");
+    assert_eq!(lab.agent_exit_classes(), ["silent"]);
+    assert!(lab.verify_classes().is_empty(), "a silent agent is not verified");
+    lab.fold_equals_caches();
+}
+
+#[test]
+fn a_crashing_agent_is_infra_rc_4() {
+    let lab = Lab::new();
+    let crash = lab.root().join("bin/crash-agent");
+    write_exec(&crash, "#!/usr/bin/env bash\ncat >/dev/null\nexit 3\n");
+    let out = lab.run(&[("ORCH_AGENT", crash.to_str().unwrap())]);
+    assert_eq!(out.status.code(), Some(4), "{}", text(&out.stderr));
+    assert!(text(&out.stderr).contains("blocked: infra: agent exited 3"), "{}", text(&out.stderr));
+    assert_eq!(lab.agent_exit_classes(), ["infra"]);
 }
 
 #[test]

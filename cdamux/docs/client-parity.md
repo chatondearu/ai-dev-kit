@@ -308,6 +308,8 @@ said on stderr), the trust preflight, an `agent.spawn` event, then the agent: th
 `spawn` line in a tmux session through the replay runner (`Mode::Interactive`, the line
 `worker spawn` types), or the print-mode line inline (`Mode::Print`) or in a pane
 (`Mode::PrintInPane`). `orch.sh` keeps `lib/agents.sh` until the shims of epic #682.
+`cdamux run` ([`run.md`](run.md)) is the caller: it launches each hop through the adapter of
+the resolved client, so the rows above are the clients it can drive.
 
 Card `cdamux-agent-codex`: slot, resume default, Settings row and doctor landed with the
 Codex boundary (amendment 2026-12-08); the session id still comes from the `SessionStart`

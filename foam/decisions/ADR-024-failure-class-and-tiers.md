@@ -58,7 +58,12 @@ expensive one.
 5. **Same rule for every CLI** the table knows: claude, cursor, grok, opencode,
    codex, antigravity. The class is a harness string. The tier name is what
    crosses CLIs. Flags stay in the table.
-6. **The parent steers a live print-mode run.** This is a new parent→worker
+6. *superseded by ADR-031 (channel only, §5 there): the steer is a `task.steer`
+   event (`cdamux task steer`) and `.orch/run/<worker-id>.steer` stays a watched
+   shim. The one-steer limit, the `## Correction` effect, the window and rc 4
+   below are kept; `cdamux run` never exits 7. Points 2 and 3 (classes, tier
+   table) are kept by ADR-031 §4.*
+   **The parent steers a live print-mode run.** This is a new parent→worker
    control contract. It reverses the earlier rule in `cda-orchestrator` that a
    print-mode `orch.sh` worker reads no messages.
    - **Channel:** a non-empty file `<repo>/.orch/run/<worker-id>.steer`

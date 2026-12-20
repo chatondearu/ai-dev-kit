@@ -252,7 +252,8 @@ Exit: the command's code; 1 when refused (no command, not allowlisted when untru
         after_help = "`--issue N`: worktree and branch from origin/<default>, the implement/verify/fix loop \
 (ORCH_MAX_ITER, default 10), one agent step to open the PR when the green loop left none (through the worker \
 helpers), run.* and task.* events, and with CDAMUX_AGENT_ID a heartbeat (ORCH_HEARTBEAT_SECS, default 300) and a \
-done/error notice to the parent. No review, no CI wait, no merge. Exit 0 done, 1 cap or no PR, 4 stopped, 5 blocked. \
+done/error notice to the parent. No review, no CI wait, no merge. Exit 0 done, 1 cap or no PR, 4 stopped, 5 blocked, \
+6 silent agent. See cdamux/docs/run.md. \
 `--dry-run` prints the plan (context, client, tier, verify command) and spawns nothing; orch.sh stays the shipping \
 engine.\n\
 `--mode pr-fix --pr N` fixes an open same-repo PR: it refuses a fork, a head on the default branch, a merged or \

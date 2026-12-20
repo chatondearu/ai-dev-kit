@@ -397,7 +397,7 @@ mod tests {
             if let Some(s) = self.summary {
                 std::fs::write(wt.join(SUMMARY_FILE), s).unwrap();
             }
-            AgentEnd { rc: 0, agent_ok: false }
+            AgentEnd { rc: 0, agent_ok: false, silent: None }
         }
         fn agent_exit(&self, _: &Path, _: i32, _: run_loop::ExitClass) {}
         fn verify(&self, _: &Path) -> VerifyEnd {

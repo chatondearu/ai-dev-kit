@@ -245,12 +245,16 @@ Exit: the command's code; 1 when refused (no command, not allowlisted when untru
         #[arg(long)]
         log: Option<String>,
     },
-    /// Run one issue from a worktree to a pull request (ADR-031; slice 5a: plan only).
+    /// Run one issue from a worktree to a pull request (ADR-031).
     #[command(
         args_conflicts_with_subcommands = true,
         subcommand_negates_reqs = true,
-        after_help = "Slice 5a resolves the worktree, branch and run context; `--dry-run` prints them \
-and spawns nothing. The loop and the PR step land with slice 5b; orch.sh stays the shipping engine.\n\
+        after_help = "`--issue N`: worktree and branch from origin/<default>, the implement/verify/fix loop \
+(ORCH_MAX_ITER, default 10), one agent step to open the PR when the green loop left none (through the worker \
+helpers), run.* and task.* events, and with CDAMUX_AGENT_ID a heartbeat (ORCH_HEARTBEAT_SECS, default 300) and a \
+done/error notice to the parent. No review, no CI wait, no merge. Exit 0 done, 1 cap or no PR, 4 stopped, 5 blocked. \
+`--dry-run` prints the plan (context, client, tier, verify command) and spawns nothing; orch.sh stays the shipping \
+engine.\n\
 `--mode pr-fix --pr N` fixes an open same-repo PR: it refuses a fork, a head on the default branch, a merged or \
 closed PR and a diverged head; feeds the agent only the trusted change requests (quoted data); verifies the tree \
 as untrusted (allowlisted commands only); pushes through the worker helpers and posts the summary the agent wrote \
@@ -1280,35 +1284,96 @@ fn cmd_run(repo: Option<String>, issue: Option<String>, mode: Option<String>, pr
         }
         return cmd_run_pr_fix(repo, pr, agent);
     }
+    use cdamux_core::{run_issue, run_issue_host};
     let issue = issue.unwrap_or_default();
     let issue = issue.as_str();
-    if !dry_run {
-        eprintln!("run: the loop is not wired yet (slice 5b of #679); use orch.sh, or --dry-run to see the plan");
-        return ExitCode::from(2);
-    }
     let root = repo_dir(repo);
-    let ctx = run_prep::resolve_context(&root, issue, "");
-    let slug = format!("issue-{issue}");
-    println!("repo: {}", root.display());
-    println!("issue: {issue}");
-    println!("branch: feat/{issue}-{slug}");
-    println!("worktree: {}", run_prep::worktree_path(&root, issue, &slug).display());
-    println!("prd: {}", ctx.prd_path);
-    println!("epic: {}", ctx.epic);
-    println!("constraints: {}", ctx.constraints);
-    // Same resolution as `cdamux task pick`, written once by the real run (slice 5b).
-    match pick_spec(&root, None, issue, "HEAD") {
-        Ok(s) => {
-            println!("spec_ref: {}", s.spec_ref);
-            println!("lane: {}", s.lane.as_str());
-            ExitCode::SUCCESS
+    let agents = cdamux_core::load_config().map(|c| c.agents).unwrap_or_default();
+    let client = run_issue_host::worker_client(&agents, agent.as_deref());
+    let max_iter = std::env::var("ORCH_MAX_ITER").ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(10);
+    if dry_run {
+        let ctx = run_prep::resolve_context(&root, issue, "");
+        let slug = run_issue_host::slug_of(issue);
+        println!("repo: {}", root.display());
+        println!("issue: {issue}");
+        println!("branch: {}", run_issue_host::branch_of(issue));
+        println!("worktree: {}", run_prep::worktree_path(&root, issue, &slug).display());
+        println!("prd: {}", ctx.prd_path);
+        println!("epic: {}", ctx.epic);
+        println!("constraints: {}", ctx.constraints);
+        println!("max_iter: {max_iter}");
+        match &client {
+            Ok(c) => {
+                let pinned = c.command.split_whitespace().any(|w| w == "--model" || w == "-m" || w.starts_with("--model="));
+                println!("client: {} ({})", c.client, c.source.as_str());
+                println!("tier: {}", if pinned { "pinned".to_string() } else { cdamux_core::resolve_tier("worker", None, None) });
+            }
+            Err(e) => println!("client: unresolved ({e})"),
         }
-        Err(pieces) => {
-            eprintln!("run: issue {issue} has no spec:");
-            pieces.iter().for_each(|p| eprintln!("  - {p}"));
-            ExitCode::from(1)
+        // `verify print` as the real run reads it; the worktree does not exist yet.
+        for l in cdamux_core::verify::print_lines(&root, &cdamux_core::verify::VerifyEnv::from_env()) {
+            println!("verify: {l}");
         }
+        // Same resolution as `cdamux task pick`, written once by the real run.
+        return match pick_spec(&root, None, issue, "HEAD") {
+            Ok(s) => {
+                println!("spec_ref: {}", s.spec_ref);
+                println!("lane: {}", s.lane.as_str());
+                ExitCode::SUCCESS
+            }
+            Err(pieces) => {
+                eprintln!("run: issue {issue} has no spec:");
+                pieces.iter().for_each(|p| eprintln!("  - {p}"));
+                ExitCode::from(1)
+            }
+        };
     }
+
+    let client = match client {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("run: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let run = std::env::var("ORCH_RUN_ID")
+        .ok()
+        .filter(|r| !r.is_empty())
+        .or_else(cdamux_core::generate_run_id)
+        .unwrap_or_else(|| "r-run".into());
+    // `verify.*` and `agent.exit` events read the run from here.
+    std::env::set_var("ORCH_RUN_ID", &run);
+    let base = run_issue_host::base_ref(&root);
+    // A parent gets the heartbeat and the end notice (ADR-020 decision 5); none without one.
+    let parent = std::env::var("CDAMUX_AGENT_ID").ok().filter(|p| !p.is_empty());
+    let notify: run_issue::Notify = {
+        let (parent, from) = (parent.clone(), run.clone());
+        std::sync::Arc::new(move |kind, text| {
+            if let Some(p) = &parent {
+                if let Err(e) = cdamux_core::msg_send(&from, p, kind, text, None, None) {
+                    eprintln!("run: cannot tell {p}: {e}");
+                }
+            }
+        })
+    };
+    let cfg = run_issue::Cfg {
+        repo: root.clone(),
+        issue: issue.to_string(),
+        branch: run_issue_host::branch_of(issue),
+        default_branch: base.0.clone(),
+        run: run.clone(),
+        max_iter,
+        heartbeat: parent.is_some().then(|| run_issue::heartbeat_period(std::env::var("ORCH_HEARTBEAT_SECS").ok().as_deref())),
+        notify,
+    };
+    let host = run_issue_host::RunHost::new(root, issue, &run, base, client, agents);
+    let report = run_issue::execute(&host, &cfg);
+    if report.rc == 0 {
+        println!("{}", report.message);
+    } else {
+        eprintln!("{}", report.message);
+    }
+    ExitCode::from(u8::try_from(report.rc).unwrap_or(1))
 }
 
 fn cmd_verify(

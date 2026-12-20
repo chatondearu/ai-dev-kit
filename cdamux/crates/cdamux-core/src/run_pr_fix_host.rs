@@ -82,13 +82,13 @@ fn allow_no_checks(repo: &Path) -> bool {
     })
 }
 
-/// The pr-fix prompt: `ORCH_PR_FIX_PROMPT`, else the kit's `cda-dev` prompt in the repo, else
-/// in the Claude config dir the kit is installed to.
-fn template_candidates(repo: &Path) -> Vec<PathBuf> {
-    let mut c: Vec<PathBuf> = std::env::var_os("ORCH_PR_FIX_PROMPT").map(PathBuf::from).into_iter().collect();
-    c.push(repo.join("skills/core/cda-dev/prompts/pr-fix.md"));
+/// A `cda-dev` prompt (`file`): the `env` override, else the kit's prompt in the repo, else in
+/// the Claude config dir the kit is installed to.
+pub(crate) fn template_candidates(repo: &Path, env: &str, file: &str) -> Vec<PathBuf> {
+    let mut c: Vec<PathBuf> = std::env::var_os(env).map(PathBuf::from).into_iter().collect();
+    c.push(repo.join("skills/core/cda-dev/prompts").join(file));
     let cfg = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude")));
-    c.extend(cfg.map(|d| d.join("skills/cda-dev/prompts/pr-fix.md")));
+    c.extend(cfg.map(|d| d.join("skills/cda-dev/prompts").join(file)));
     c
 }
 
@@ -175,7 +175,7 @@ impl Host for GhHost {
     }
 
     fn prompt_template(&self) -> Result<String, String> {
-        let tried = template_candidates(&self.repo);
+        let tried = template_candidates(&self.repo, "ORCH_PR_FIX_PROMPT", "pr-fix.md");
         tried
             .iter()
             .find_map(|p| std::fs::read_to_string(p).ok())

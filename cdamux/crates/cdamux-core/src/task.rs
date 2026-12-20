@@ -18,6 +18,9 @@ pub struct Task {
     pub id: String,
     pub title: String,
     pub status: String,
+    /// `verify`, `integrate` or `review`; none for an issue task.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub github_issue: Option<u64>,
     /// Id of the task inside the `task plan` file that created it.
@@ -226,7 +229,7 @@ impl Task {
         if let Some(v) = s("status") {
             self.status = v;
         }
-        for (field, key) in [(&mut self.card, "card"), (&mut self.key, "key"), (&mut self.message, "message"), (&mut self.checks, "checks"), (&mut self.pr_state, "pr_state")] {
+        for (field, key) in [(&mut self.card, "card"), (&mut self.kind, "kind"), (&mut self.key, "key"), (&mut self.message, "message"), (&mut self.checks, "checks"), (&mut self.pr_state, "pr_state")] {
             if let Some(v) = s(key) {
                 *field = Some(v);
             }

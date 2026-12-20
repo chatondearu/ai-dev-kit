@@ -1,7 +1,7 @@
 # ADR-031 — `cdamux run`: the worker loop moves to Rust
 
-- **Status**: proposed
-- **Date**: 2026-12-19
+- **Status**: accepted
+- **Date**: 2026-12-19 (accepted 2026-12-20, slice #728 of epic #679: end-to-end acceptance in `cdamux/crates/cdamux-cli/tests/run_cli.rs`)
 - **Tags**: #architecture #cdamux #autonomy
 - **Supersedes in part**: [[ADR-020-orch-run-liveness|ADR-020]] — decision 3 and the silence amendments (2026-12-15, 2026-12-19) are replaced by §6; decision 5 (heartbeat) and the 2026-12-07 `kind=error` notices are ported unchanged (§9); decision 4 and the 2026-12-11 queue amendment go to [[ADR-032-cdamux-merge-locks-queue|ADR-032]]; decisions 1–2 are untouched. Supersedes [[ADR-024-failure-class-and-tiers|ADR-024]] §6 only as to the channel (steer file → event); its one-steer limit is kept (§5). Keeps ADR-024 §2–§5 and [[ADR-026-heavy-verify-lock|ADR-026]].
 
@@ -22,6 +22,13 @@ Planned 2026-12-19 from owner decision 7 and audit §7 rows 5–12:
 7. **Tier and client per role** resolve in Rust (`--tier`, `--tier-<role>`, `--client-<role>`; env names kept); launch goes through the adapter.
 8. **Contract kept** through the transition: `ORCH_*` env names, loop exit codes 0/4/5/6/7, `tiers.tsv`, `$CDAMUX_HOME/heavy/`.
 9. **Heartbeat and blocked notices ported unchanged** (ADR-020 decision 5 and the 2026-12-07 amendment): a print-mode run with `CDAMUX_AGENT_ID` set sends its parent a `kind=report` every `ORCH_HEARTBEAT_SECS` (default 300) naming the phase; `blocked` and `error` end notices stay `kind=error`. No parent, no heartbeat. Slice #724.
+
+## Acceptance notes (2026-12-20)
+
+- Decision 5: `cdamux run` ends a steered run with rc 4; rc 7 stays the `orch.sh` loop code and `run_steer::RC_STEERED` serves the `.steer` shim only.
+- Decision 1: the single-issue path does not take the run lock yet; the lock, queue and `--queue` are [[ADR-032-cdamux-merge-locks-queue|ADR-032]] (epic #680). The change to [[ADR-002-orch-auto-and-fast-lane|ADR-002]]'s one-run-per-repo rule is stated there.
+- [[ADR-024-failure-class-and-tiers|ADR-024]] §2 (classes) and §3 (tier table) and [[ADR-026-heavy-verify-lock|ADR-026]] are kept unchanged.
+- Operator reference: `cdamux/docs/run.md`.
 
 ## Alternatives considered
 

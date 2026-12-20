@@ -1,6 +1,6 @@
 # PRD-679 — `cdamux run` core: port the orch.sh worker loop
 
-- **Status**: review
+- **Status**: shipped (slices #720–#728 and #880; ADR-031 accepted 2026-12-20)
 - **GitHub**: [#679](https://github.com/chatondearu/ai-dev-kit/issues/679)
 - **Date**: 2026-12-19
 - **Tags**: #product #cdamux #autonomy

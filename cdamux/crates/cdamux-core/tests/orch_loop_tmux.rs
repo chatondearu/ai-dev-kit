@@ -121,6 +121,7 @@ fn orchestrator_loop_spawn_ask_answer_done() {
         antigravity: None,
         codex: None,
         grok: None,
+        gemini: None,
     };
 
     // Hop 1: orch new → orchestrator agent with role + run.

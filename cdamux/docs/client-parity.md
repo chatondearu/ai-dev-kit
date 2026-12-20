@@ -154,7 +154,7 @@ cdamux one is **not** claimed: every result is a live check owned by #741.
 | codex | `--sandbox workspace-write` | `codex_flags()` → `--sandbox workspace-write`; not on the launch line (it stays `--sandbox danger-full-access` under the outer profile) | 2026-12-19 | live check pending (#741) |
 | claude | `sandbox.enabled` | `claude_settings()` → `{"sandbox":{"enabled":true}}` in the settings file; not written yet | 2026-12-19 | live check pending (#741) |
 | factory (droid) | `sandbox.mode` (audit §5.2; value unverified) | `factory_settings()` → `{"sandbox":{"mode":"workspace-write"}}`; no spawn path until #703 | 2026-12-19 | live check pending (#741) |
-| gemini | `--sandbox` | `gemini_flags()` → `--sandbox`; no Gemini CLI spawn path (`antigravity` is `agy`) | 2026-12-19 | live check pending (#741) |
+| gemini | `--sandbox` | `gemini_flags()` → `--sandbox`; on the launch line under `--guard=sandbox` (`gemini_sandbox`, #704): ` -- gemini --sandbox` with `GEMINI_SANDBOX=docker\|podman\|sandbox-exec` from `CDAMUX_GEMINI_SANDBOX=docker\|podman\|seatbelt` (default `docker`) | 2026-12-20 | live check pending (#741, and `gemini` on the host) |
 
 Wired for Claude under `--guard=sandbox` (`with_sandbox_guard`): 15 extra `deny` patterns
 (`DENY_PATTERNS`: network tools, remote shells, wide `rm` / `chmod`, raw disks, `gh api`,

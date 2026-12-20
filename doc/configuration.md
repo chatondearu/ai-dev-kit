@@ -309,7 +309,7 @@ runs the text guard: with an `ORCH_AGENT` other than the `claude` on PATH (Codex
 it needs `ORCH_UNGUARDED=1` (follow-up: orch.sh leaves the text guard).
 
 `cdamux worker spawn --guard=sandbox` (ADR-028; the default since #688) runs any of claude,
-codex, cursor, grok, opencode and antigravity inside that same OS sandbox, whatever its own
+codex, cursor, gemini, grok, opencode and antigravity inside that same OS sandbox, whatever its own
 guard: one `BoundaryPlan` (read set, write set, network allowlist, broker socket) rendered
 to a Seatbelt profile (macOS) or bubblewrap (Linux). Writes stay in the worktree, its git
 dirs, the worker's sandbox dir and the build temp dirs; the network is the CONNECT proxy

@@ -629,6 +629,9 @@ pub struct AgentsConfig {
     /// 2026-12-08 (c)).
     #[serde(default)]
     pub grok: Option<AgentEntry>,
+    /// Gemini CLI (`gemini`), native adapter (ADR-030); Antigravity keeps its own slot.
+    #[serde(default)]
+    pub gemini: Option<AgentEntry>,
 }
 
 /// Claude: the default client of a spawn that names no agent.
@@ -647,6 +650,7 @@ impl Default for AgentsConfig {
             antigravity: None,
             codex: None,
             grok: None,
+            gemini: None,
         }
     }
 }

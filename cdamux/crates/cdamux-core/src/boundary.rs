@@ -48,7 +48,7 @@ pub fn client_facts(client: &str) -> Option<ClientFacts> {
         "cursor" => ClientFacts { domains: &["*.cursor.sh", "*.cursor.com"], key_env: "CURSOR_API_KEY" },
         "grok" => ClientFacts { domains: &ws::GROK_DOMAINS, key_env: "XAI_API_KEY" },
         "opencode" => ClientFacts { domains: &ws::OPENCODE_DOMAINS, key_env: "ANTHROPIC_API_KEY" },
-        "antigravity" => ClientFacts { domains: &ws::AGY_DOMAINS, key_env: "GEMINI_API_KEY" },
+        "antigravity" | "gemini" => ClientFacts { domains: &ws::AGY_DOMAINS, key_env: "GEMINI_API_KEY" },
         _ => return None,
     })
 }

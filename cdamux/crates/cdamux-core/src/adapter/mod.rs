@@ -8,6 +8,7 @@ mod antigravity;
 mod claude;
 mod codex;
 mod cursor;
+pub mod gemini;
 mod grok;
 mod opencode;
 mod pi;
@@ -85,6 +86,10 @@ pub trait AgentAdapter: Sync {
     fn parse(&self, _line: &str) -> Vec<stream::Parsed> {
         Vec::new()
     }
+    /// Events of one hook payload (JSON on the hook's stdin); an unknown event gives none.
+    fn hook(&self, _payload: &str) -> Vec<stream::Parsed> {
+        Vec::new()
+    }
     /// Why a worker of this client cannot run now (version, dedicated key), or `None`.
     fn detect(&self, _command: &str) -> Option<String> {
         None
@@ -136,11 +141,12 @@ pub(crate) fn file_arg(file: &Path) -> String {
     format!("\"$(cat {})\"", crate::worker::shell_single_quote(&file.to_string_lossy()))
 }
 
-static ADAPTERS: [&dyn AgentAdapter; 7] = [
+static ADAPTERS: [&dyn AgentAdapter; 8] = [
     &antigravity::Antigravity,
     &claude::Claude,
     &codex::Codex,
     &cursor::Cursor,
+    &gemini::Gemini,
     &grok::Grok,
     &opencode::Opencode,
     &pi::Pi,
@@ -175,6 +181,7 @@ mod tests {
             ("opencode", format!("c --prompt {word}"), Some("c --session i1"), Some("-m anthropic/claude-sonnet-5-5 --variant low")),
             ("codex", format!("c {word}"), Some("c resume i1"), Some("-m gpt-6-luna -c model_reasoning_effort=medium")),
             ("antigravity", format!("c -i {word}"), Some("c --conversation i1"), Some("--effort low")),
+            ("gemini", format!("c -i {word}"), Some("c --resume i1"), Some("-m gemini-2.5-flash")),
             ("grok", format!("c {word}"), Some("c --resume i1"), Some("--model composer-2.5")),
             ("pi", "c".to_string(), None, None),
         ];
@@ -189,14 +196,14 @@ mod tests {
         }
         assert_eq!(golden_len, ADAPTERS.len());
         // Model option and capabilities.
-        for (client, opt) in [("claude", "--model"), ("opencode", "-m"), ("codex", "-m"), ("grok", "--model")] {
+        for (client, opt) in [("claude", "--model"), ("opencode", "-m"), ("codex", "-m"), ("gemini", "--model"),("grok", "--model")] {
             assert_eq!(get(client).unwrap().model_opt(), opt, "{client}");
         }
         assert!(capabilities("claude").preassigned_session_id && !capabilities("cursor").preassigned_session_id);
         assert!(capabilities("cursor").trust_on_restore && !capabilities("claude").trust_on_restore);
         assert_eq!(capabilities("shell"), Caps::default());
         // Own-branch rules: claude, codex, cursor and (macOS) grok.
-        for (client, rules) in [("claude", true), ("codex", true), ("cursor", true), ("grok", cfg!(target_os = "macos")), ("opencode", false), ("antigravity", false), ("pi", false)] {
+        for (client, rules) in [("claude", true), ("codex", true), ("cursor", true), ("grok", cfg!(target_os = "macos")), ("opencode", false), ("antigravity", false), ("gemini", false), ("pi", false)] {
             assert_eq!(capabilities(client).own_branch_rules, rules, "{client}");
         }
         assert!(get("shell").is_none() && get("agy").is_none());

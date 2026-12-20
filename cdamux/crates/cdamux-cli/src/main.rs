@@ -3203,7 +3203,7 @@ pub(crate) fn doctor_agent_lines(cfg: &cdamux_core::Config) -> Vec<String> {
             configured_agent_ids(&cfg.agents).join(", ")
         ),
     ];
-    for id in ["cursor", "opencode", "claude", "pi", "antigravity", "codex", "grok"] {
+    for id in ["cursor", "opencode", "claude", "pi", "antigravity", "codex", "grok", "gemini"] {
         // A disabled kind (ADR-022) is optional: its absence never fails doctor.
         let configured = agent_enabled(&cfg.agents, id);
         let exe = agent_executable_name(&cfg.agents, id);
@@ -4038,7 +4038,7 @@ fn spawn_with_path_and_agent(
             Ok(c) => c,
             Err(SpawnError::UnknownAgent(a)) => {
                 return Err(format!(
-                    "unknown agent '{a}' — add [agents.{a}] in config (cursor, opencode, claude, pi, antigravity, codex, grok)"
+                    "unknown agent '{a}' — add [agents.{a}] in config (cursor, opencode, claude, pi, antigravity, codex, grok, gemini)"
                 ));
             }
             Err(e) => return Err(e.to_string()),

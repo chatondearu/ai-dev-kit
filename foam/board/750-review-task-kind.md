@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): review as a task kind — reviewer child task, review.verdict event, tiered by diff class"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-20
 github_issue: 750

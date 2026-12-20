@@ -39,8 +39,8 @@ pub struct Ingested {
 
 /// Append the events of `input` to the log. The `idem` key is
 /// `ingest:<agent>:<stream session>:<line>:<event key>`, so a second ingest of the same
-/// stream appends nothing. The stream session is the `session_id` (Codex: `thread_id`) of the first line that
-/// carries one, so two runs of one agent never collide.
+/// stream appends nothing. The stream session is the `session_id` (Codex: `thread_id`) of
+/// the first line that carries one, so two runs of one agent never collide.
 pub fn ingest(
     adapter: &dyn AgentAdapter,
     agent: &str,

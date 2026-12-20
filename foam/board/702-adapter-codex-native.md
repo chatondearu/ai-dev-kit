@@ -15,6 +15,11 @@ Plan: [[../plans/PLAN-678-agent-adapter-acp|PLAN-678 § Slice 7]] · fast lane b
 
 ## Acceptance
 
-- [ ] The Codex fixture yields the expected events and one token `usage` with an estimated `amount`.
-- [ ] `turn.failed` yields `agent.exit` with a failure class.
-- [ ] Spawn command carries the stacked sandbox flags (golden); `bash scripts/verify.sh` green.
+- [x] The Codex fixture yields the expected events and one token `usage` with an estimated `amount`.
+- [x] `turn.failed` yields `agent.exit` with a failure class.
+- [x] Spawn command carries Codex's own flags inside the cdamux sandbox (golden in `sandbox_guard_escapes_fail_for_every_client`: `-a never … --sandbox danger-full-access`); `bash scripts/verify.sh` green.
+
+## Scope decisions (review of #702)
+
+- `--sandbox workspace-write` stays off the launch line until the nesting live check (#741): Codex's Seatbelt cannot nest inside the cdamux one, so the outer profile is the boundary and the line keeps `danger-full-access`.
+- `resume` stays `codex resume <id>` (golden in `adapter::tests`): workers are interactive panes, and `exec resume` is the headless form, which the `exec --json` stream parser does not drive.

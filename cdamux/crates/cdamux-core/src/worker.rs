@@ -2564,6 +2564,10 @@ r user_tmp cat {user_tmp}
             let Some(e) = run_sandbox_escapes(client, &host, key_env, None, render, |_| String::new()) else { return };
             let cmd = e.cmd.clone().unwrap_or_else(|| panic!("{client} renders on macOS"));
             assert!(cmd.contains(&format!(" worker sandbox-run {host} -- ")), "{client}: {cmd}");
+            if client == "codex" {
+                // Golden: Codex's own flags stacked inside the cdamux sandbox (#702; `workspace-write` waits for #741).
+                assert!(cmd.ends_with(" -a never --dangerously-bypass-hook-trust --sandbox danger-full-access"), "{cmd}");
+            }
             e.check(&[], &[]);
             let spec: crate::worker_sandbox::SandboxRun =
                 serde_json::from_str(&std::fs::read_to_string(e.cdh.join("sandbox").join(&host).join("spec.json")).unwrap()).unwrap();

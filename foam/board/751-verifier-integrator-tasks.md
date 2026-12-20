@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): grounding verifier and integrator as task kinds, verifier failure feeds the quality class"
-status: backlog
+status: ready
 priority: P2
-updated: 2026-12-19
+updated: 2026-12-20
 github_issue: 751
 blocked_by: [724, 725, 677]
 ---

@@ -18,5 +18,6 @@ Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 1]] · brief: first
 - [ ] Approved, changes_requested then approved, and changes_requested twice end done, done after one fix hop, and blocked `review: changes_requested`, with `review.verdict` events.
 - [ ] A 12-line docs diff skips the independent reviewer; a 60-line diff and a one-line `cdamux/crates` diff run it.
 - [ ] Every `review.verdict` carries the PR head `sha`; a verdict for an older sha is stale and counts as missing.
+- [ ] A missing or stale verdict yields an `error` verdict: blocked, no fix hop (#785 replaces the old rule "no verdict = changes_requested"; update the #750 brief to match).
 - [ ] The reviewer runs at tier `medium` unless a parent set `ORCH_TIER` (ADR-024 §4).
 - [ ] A missing template blocks (fail closed); `bash scripts/verify.sh` green.

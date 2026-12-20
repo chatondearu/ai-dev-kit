@@ -4,6 +4,7 @@
 - **PRD**: none (one PR; source: [`cdamux-ui-review-2026-12-19.md` §7](../research/cdamux-ui-review-2026-12-19.md))
 - **GitHub**: [#786](https://github.com/chatondearu/ai-dev-kit/issues/786)
 - **Date**: 2026-12-20
+- **Why a plan for one PR**: the card Acceptance is the contract (#764). This plan only holds the token values, the call-site list and the test detail that do not fit a card; it adds no requirement.
 
 ## Summary
 
@@ -74,11 +75,11 @@ tests on `theme.rs`, not goldens.
 | ---- | ---------- |
 | Prototype colours read worse on a light terminal | Out of scope: the prototype is dark-only, as is today's TUI. `DESIGN.md` names it |
 | Slices A–E add widgets with raw colours again | A unit test (below) fails on any `Color::` outside `theme.rs` |
-| 256-colour mapping makes `sel` and `panel` collide | Unit test: the 256 indexes of `bg`, `panel`, `sel` and `line` are distinct |
+| 256-colour mapping makes surfaces collide | Plain `nearest_256` gives bg 233, panel 234, sel 236, line 236. `sel` (a background) and `line` (a foreground) may share an index; the test only requires `bg`, `panel` and `sel` to be distinct |
 
 ## Test plan
 
-- [ ] `theme.rs` unit tests: each role's truecolor value equals the prototype hex. `nearest_256` gives known pairs (pure red → 196, `#7aa2f7` → a blue in the cube). The 256 indexes of `bg panel sel line` are distinct.
+- [ ] `theme.rs` unit tests: each role's truecolor value equals the prototype hex. `nearest_256` gives known pairs (pure red → 196, `#7aa2f7` → a blue in the cube). The 256 indexes of `bg panel sel` are distinct (`line` may equal `sel`, see Risks).
 - [ ] Guard test: scanning `crates/cdamux-cli/src/**/*.rs` (except `theme.rs` and tests) finds no `Color::`.
 - [ ] The existing golden snapshots pass unchanged (`cargo test` in `cdamux/`).
 

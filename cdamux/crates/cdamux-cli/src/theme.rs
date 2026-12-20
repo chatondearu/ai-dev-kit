@@ -4,7 +4,8 @@
 //! function, never a raw `Color`. Truecolor terminals get the exact RGB; others get the nearest
 //! xterm-256 index, decided once at start-up.
 
-// The full role set is the design contract; not every role has a call site yet.
+// The full role set is the design contract; not every role has a call site yet, and `badge()` is
+// for new widgets (the PR/issue badges keep their text, so they stay plain spans).
 #![allow(dead_code)]
 
 use ratatui::style::{Color, Modifier, Style};

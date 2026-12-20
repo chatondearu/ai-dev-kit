@@ -18,7 +18,7 @@ Owner decisions of 2026-12-18:
 2. **Everything else is a projection**: `fold(snapshot, events[cursor..])`. `agents/`, `runs/`, `inbox/` and `proj/` are rebuildable caches.
 3. **`inbox/*.jsonl` stays as a cache projection** of `msg` / `msg.ack`, so the waker and hooks keep working unchanged. Every `msg` kind, including `report` and worker inboxes, is journaled. Wake policy is unchanged and computed from the projection.
 4. **Retention 30 days plus coverage of open tasks.** A segment is never deleted while the snapshot cursor is older than its last `seq` or while it holds the `task.create` of a non-terminal task. **Snapshot every 500 folded events and per writer.** An expired cursor still exits 3.
-5. **Idempotency** by `idem` key kept in `idem.jsonl` for the retention window.
+5. **Idempotency** by `idem` key kept in `log/idem/` (bucketed by key hash) for the retention window.
 6. A `cdamux events --v1` view keeps neomind's v1 feed working for two releases.
 
 ## Alternatives considered

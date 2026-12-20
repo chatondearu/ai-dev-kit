@@ -1,6 +1,6 @@
 //! Event log v2 (ADR-027): one append path for every writer. Journal `v: 2` under
 //! `$CDAMUX_HOME/log/`: a live segment, sealed segments named by their first `seq`, the
-//! append lock and `idem.jsonl`. Writers are fail-open (500 ms lock budget). Readers never
+//! append lock and `idem/` (one file per key-hash bucket). Writers are fail-open (500 ms lock budget). Readers never
 //! lock; a torn line is skipped and the next writer starts on its own line.
 
 use crate::paths::{cdamux_home, create_private_dir, private_file_options};
@@ -189,8 +189,16 @@ fn live_path(dir: &Path) -> PathBuf {
     dir.join("events.jsonl")
 }
 
-fn idem_path(dir: &Path) -> PathBuf {
-    dir.join("idem.jsonl")
+/// Buckets of the idempotency index: a lookup reads one file, ~1/256 of the keys.
+const IDEM_BUCKETS: u64 = 256;
+
+fn idem_dir(dir: &Path) -> PathBuf {
+    dir.join("idem")
+}
+
+fn idem_path(dir: &Path, key: &str) -> PathBuf {
+    let h = key.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    idem_dir(dir).join(format!("{:02x}.jsonl", h % IDEM_BUCKETS))
 }
 
 /// Sealed segments, oldest first (names embed the first `seq`, zero padded).
@@ -266,31 +274,43 @@ pub(crate) fn last_seq(dir: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-/// Keys of `idem.jsonl` as `(key, seq, id)`; rebuilt from the segments when the file is
-/// missing so a lost cache never lets a retry append twice.
+/// Lowest `seq` still retained: the head of the oldest sealed segment, else of the live one.
+pub(crate) fn first_seq(dir: &Path) -> Option<u64> {
+    sealed_segments(dir)
+        .first()
+        .and_then(|p| lines_of(p).first().and_then(seq_of))
+        .or_else(|| lines_of(&live_path(dir)).first().and_then(seq_of))
+}
+
+/// `(seq, id)` of the event that `key` named; the index is rebuilt from the segments when
+/// `idem/` is missing so a lost cache never lets a retry append twice.
 fn idem_lookup(dir: &Path, key: &str) -> Option<(u64, String)> {
-    let path = idem_path(dir);
-    if !path.exists() {
+    if !idem_dir(dir).is_dir() {
         rebuild_idem(dir);
     }
-    std::fs::read_to_string(&path).ok()?.lines().find_map(|l| {
+    std::fs::read_to_string(idem_path(dir, key)).ok()?.lines().find_map(|l| {
         let v: Value = serde_json::from_str(l).ok()?;
         (v.get("k")?.as_str()? == key).then(|| (v["seq"].as_u64().unwrap_or(0), v["id"].as_str().unwrap_or("").to_string()))
     })
 }
 
 fn rebuild_idem(dir: &Path) {
-    let mut out = String::new();
+    let mut out: std::collections::BTreeMap<PathBuf, String> = std::collections::BTreeMap::new();
     let segs = sealed_segments(dir).into_iter().chain([live_path(dir)]);
     for seg in segs {
         for v in lines_of(&seg) {
             if let Some(k) = v.get("idem").and_then(Value::as_str) {
-                out.push_str(&json!({"k": k, "seq": v["seq"], "id": v["id"], "ts": v["ts"]}).to_string());
-                out.push('\n');
+                let text = out.entry(idem_path(dir, k)).or_default();
+                text.push_str(&json!({"k": k, "seq": v["seq"], "id": v["id"], "ts": v["ts"]}).to_string());
+                text.push('\n');
             }
         }
     }
-    let _ = crate::state::write_atomic(&idem_path(dir), out.as_bytes());
+    // The (possibly empty) directory marks the index as built.
+    let _ = create_private_dir(&idem_dir(dir));
+    for (path, text) in out {
+        let _ = crate::state::write_atomic(&path, text.as_bytes());
+    }
 }
 
 /// Seal the live segment when it is full or its last event is from an earlier UTC day.
@@ -381,7 +401,9 @@ pub fn append_guarded_at(
     private_file_options().append(true).open(&live)?.write_all(line.as_bytes())?;
     if let Some(key) = ev.idem {
         let rec = format!("{}\n", json!({"k": key, "seq": seq, "id": id, "ts": now}));
-        let _ = private_file_options().append(true).open(idem_path(dir)).and_then(|mut f| f.write_all(rec.as_bytes()));
+        let _ = create_private_dir(&idem_dir(dir))
+            .and_then(|()| private_file_options().append(true).open(idem_path(dir, &key)))
+            .and_then(|mut f| f.write_all(rec.as_bytes()));
     }
     if sealed {
         let _ = retain_at(dir, now, RETENTION_DAYS, snapshot_cursor(dir));
@@ -472,14 +494,15 @@ pub fn retain_at(dir: &Path, now: u64, days: u64, snapshot_cursor: u64) -> io::R
             removed += 1;
         }
     }
-    if let Ok(text) = std::fs::read_to_string(idem_path(dir)) {
+    for path in std::fs::read_dir(idem_dir(dir)).into_iter().flatten().flatten().map(|e| e.path()) {
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
         let kept: String = text
             .lines()
             .filter(|l| serde_json::from_str::<Value>(l).ok().and_then(|v| v["ts"].as_u64()).is_none_or(|ts| ts >= cutoff))
             .flat_map(|l| [l, "\n"])
             .collect();
         if kept.len() != text.len() {
-            crate::state::write_atomic(&idem_path(dir), kept.as_bytes())?;
+            crate::state::write_atomic(&path, kept.as_bytes())?;
         }
     }
     Ok(removed)
@@ -521,7 +544,7 @@ pub fn from_v1(item: &Value) -> Option<NewEvent> {
             NewEvent::new("msg", d).idem(format!("msg:{}", s("id")?))
         }
         "status" if item["tool_only"] == true => {
-            let mut d = copy(&["turn_id", "tool_only", "parent"]);
+            let mut d = copy(&["turn_id", "tool_only", "parent", "status"]);
             d["phase"] = json!("end");
             NewEvent::new("agent.turn", d).actor_agent(s("agent")?)
         }
@@ -652,7 +675,7 @@ mod tests {
         let b = append_at(&log, ev("msg").idem("msg:m-1"), 2, SEAL_BYTES).unwrap();
         assert!(!a.duplicate && b.duplicate);
         assert_eq!((a.seq, &a.id), (b.seq, &b.id));
-        std::fs::remove_file(idem_path(&log)).unwrap();
+        std::fs::remove_dir_all(idem_dir(&log)).unwrap();
         assert!(append_at(&log, ev("msg").idem("msg:m-1"), 3, SEAL_BYTES).unwrap().duplicate);
         assert_eq!(read_since(&log, 0).len(), 1);
     }
@@ -738,5 +761,51 @@ mod tests {
         assert_eq!(from_v1(&json!({"type":"lifecycle","event":"spawn","agent":"a"})).unwrap().kind, "agent.spawn");
         assert_eq!(from_v1(&json!({"type":"lifecycle","event":"kill","agent":"a"})).unwrap().data["class"], "killed");
         assert!(from_v1(&json!({"type":"unheard-of"})).is_none());
+    }
+
+    #[test]
+    fn an_idem_lookup_reads_its_own_bucket_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("log");
+        let first = append_at(&log, ev("msg").idem("k-0"), 1, SEAL_BYTES).unwrap();
+        // Decoys of the same key in every other bucket: a lookup that scanned them would
+        // report a duplicate, and its cost would grow with the whole index.
+        let own = idem_path(&log, "k-new");
+        let decoy = format!("{}\n", json!({"k": "k-new", "seq": 99, "id": "x", "ts": 1}));
+        for n in 0..IDEM_BUCKETS {
+            let p = idem_dir(&log).join(format!("{n:02x}.jsonl"));
+            if p != own {
+                std::fs::write(&p, decoy.repeat(1000)).unwrap();
+            }
+        }
+        let b = append_at(&log, ev("msg").idem("k-new"), 2, SEAL_BYTES).unwrap();
+        assert!(!b.duplicate && b.seq == first.seq + 1);
+        assert!(append_at(&log, ev("msg").idem("k-new"), 3, SEAL_BYTES).unwrap().duplicate);
+    }
+
+    #[test]
+    fn a_cursor_reader_sees_every_seq_once_across_sealing() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("log");
+        let writers: Vec<_> = (0..4)
+            .map(|_| {
+                let log = log.clone();
+                // Tiny seal size: nearly every append seals the live segment.
+                std::thread::spawn(move || (0..60).for_each(|_| drop(append_at(&log, ev("msg"), 1_000, 512).unwrap())))
+            })
+            .collect();
+        let mut seen: Vec<u64> = Vec::new();
+        let mut cursor = 0;
+        while !(writers.iter().all(|w| w.is_finished()) && cursor == 240) {
+            for v in read_since(&log, cursor) {
+                let s = seq_of(&v).unwrap();
+                assert_eq!(s, cursor + 1, "a seq was skipped after {cursor}");
+                seen.push(s);
+                cursor = s;
+            }
+        }
+        assert_eq!(seen, (1..=240).collect::<Vec<u64>>());
+        assert!(!sealed_segments(&log).is_empty());
+        assert_eq!(first_seq(&log), Some(1));
     }
 }

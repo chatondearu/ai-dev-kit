@@ -359,6 +359,9 @@ Exit: 0 merged, 1 refused, 2 usage, 75 lock still held after ORCH_MERGE_LOCK_WAI
         /// One JSON object per line (default: a short human line).
         #[arg(long)]
         json: bool,
+        /// Read the `v: 1` feed as a view of the event log (cursor = event `seq`) instead of `events.jsonl`.
+        #[arg(long)]
+        v1: bool,
     },
     /// Archived agent records (`worker kill --archive`, dismiss, `state gc`).
     Archive {
@@ -387,10 +390,11 @@ Exit: 0 merged, 1 refused, 2 usage, 75 lock still held after ORCH_MERGE_LOCK_WAI
     },
     /// Cost report from the `usage` events of the log: tokens and amount per unit.
     Cost(CostArgs),
-    /// Read a projection of the event log (ADR-027): `tasks`, `board` or `cost`. Writes nothing.
+    /// Fold the event log (ADR-027). Bare: update `proj/snapshot.json` and write the missing
+    /// `agents/`, `inbox/` and `runs/` cache files. Subcommands read a projection: `tasks`, `board`, `cost`.
     Proj {
         #[command(subcommand)]
-        command: ProjCommands,
+        command: Option<ProjCommands>,
     },
     /// One ≤ 1 KB read for an orchestrator (ADR-023 rule 4): due asks, unread counts by
     /// kind, one line per recorded worker (status, live|dormant, age, last message, intent,
@@ -1569,6 +1573,7 @@ fn main() -> ExitCode {
             orchestrators,
             archived,
             json,
+            v1,
         }) => {
             if let (true, Some(id)) = (archived, &agent) {
                 if !cdamux_core::archived_agents().iter().any(|(a, _)| a == id) {
@@ -1576,7 +1581,7 @@ fn main() -> ExitCode {
                     return ExitCode::from(1);
                 }
             }
-            cmd_events(follow, &since, cdamux_core::EventFilter { agent, orchestrators }, json)
+            cmd_events(follow, &since, cdamux_core::EventFilter { agent, orchestrators }, json, v1)
         }
         Some(Commands::Archive { command: ArchiveCommands::Ls { json } }) => {
             let rows = cdamux_core::archived_agents();
@@ -2567,7 +2572,7 @@ fn event_line(v: &serde_json::Value, json: bool) -> String {
     format!("{} {} {who} {text}", f("cursor"), f("type")).trim_end().to_string()
 }
 
-fn cmd_events(follow: bool, since: &str, filter: cdamux_core::EventFilter, json: bool) -> ExitCode {
+fn cmd_events(follow: bool, since: &str, filter: cdamux_core::EventFilter, json: bool, v1: bool) -> ExitCode {
     let failed = |e: cdamux_core::EventsError| {
         if e.is_cursor_refused() {
             eprintln!("events: cursor refused: {e}");
@@ -2577,18 +2582,23 @@ fn cmd_events(follow: bool, since: &str, filter: cdamux_core::EventFilter, json:
             ExitCode::from(1)
         }
     };
-    let mut tail = match cdamux_core::parse_cursor(since) {
-        Ok(c) => match cdamux_core::EventTail::new(c) {
-            Ok(t) => t,
-            Err(e) => return failed(e),
-        },
-        Err(e) => {
-            eprintln!("events: {e}");
-            return ExitCode::from(2);
-        }
-    };
+    let mut poll: Box<dyn FnMut() -> Result<Vec<serde_json::Value>, cdamux_core::EventsError>> =
+        match cdamux_core::parse_cursor(since) {
+            Ok(c) if v1 => match cdamux_core::fold::V1View::new(c) {
+                Ok(mut view) => Box::new(move || view.poll()),
+                Err(e) => return failed(e),
+            },
+            Ok(c) => match cdamux_core::EventTail::new(c) {
+                Ok(mut tail) => Box::new(move || tail.poll()),
+                Err(e) => return failed(e),
+            },
+            Err(e) => {
+                eprintln!("events: {e}");
+                return ExitCode::from(2);
+            }
+        };
     loop {
-        let items = match tail.poll() {
+        let items = match poll() {
             Ok(items) => items,
             Err(e) => return failed(e),
         };
@@ -2784,8 +2794,26 @@ fn cmd_task(command: TaskCommands) -> ExitCode {
     }
 }
 
-fn cmd_proj(command: ProjCommands) -> ExitCode {
-    use cdamux_core::{log, proj, task::Tasks};
+fn cmd_proj(command: Option<ProjCommands>) -> ExitCode {
+    use cdamux_core::{fold, log, proj, task::Tasks};
+    let Some(command) = command else {
+        let Some(home) = cdamux_home() else {
+            eprintln!("proj: cannot resolve CDAMUX_HOME (set CDAMUX_HOME, XDG_STATE_HOME, or HOME)");
+            return ExitCode::from(1);
+        };
+        let snap = fold::refresh(&home, true);
+        let runs = proj::rebuild_runs_cache();
+        return match (fold::write_caches(&snap, &home), runs) {
+            (Ok(n), Ok(r)) => {
+                println!("folded to seq {}; {} cache file(s) written", snap.cursor, n + r);
+                ExitCode::SUCCESS
+            }
+            (Err(e), _) | (_, Err(e)) => {
+                eprintln!("proj: {e}");
+                ExitCode::from(1)
+            }
+        };
+    };
     let events = || log::log_dir().map(|d| log::read_since(&d, 0)).unwrap_or_default();
     match command {
         ProjCommands::Tasks { json } => {

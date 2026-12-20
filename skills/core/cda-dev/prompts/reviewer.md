@@ -55,8 +55,12 @@ Verdict file: {{VERDICT_FILE}}
 
 ```bash
 printf 'approved\n' >'{{VERDICT_FILE}}'           # or
-printf 'changes_requested\n' >'{{VERDICT_FILE}}'
+printf 'changes_requested\n' >'{{VERDICT_FILE}}'  # or
+printf 'error\n' >'{{VERDICT_FILE}}'
 ```
+
+`error` is for a review you could not finish: a verify or test command was denied
+or cannot run. Name that command in your findings. It is not a code verdict.
 
 Print the findings in this shape, ending with the same verdict for humans:
 
@@ -77,10 +81,16 @@ REVIEW: changes_requested
 
 The harness gives the worker **one** fix iteration with your findings, then
 re-runs you once; a second `changes_requested` blocks the issue for a human. A
-missing or unreadable verdict file counts as `changes_requested`. If blocked by product ambiguity, say
+verdict `error`, or a missing or unreadable verdict file, is a review error: the
+issue is blocked at once, with no fix iteration. If blocked by product ambiguity, say
 so in the findings and request changes — do not rubber-stamp.
 
-A denied command that only **reads** (`cat`, `grep`, `ls`, `head`, `tail`, `wc`, `find`,
+Run verify as the repo's `verify:` command from `AGENTS.md`, typed alone from the
+worktree root, and tests as `cargo test --manifest-path <crate>/Cargo.toml`. Never
+prefix `cd … &&` and never pipe: read long output from the tool result itself.
+
+A denied verify or test command: write `error` to the verdict file and name the
+command in your findings. Another denied command that only **reads** (`cat`, `grep`, `ls`, `head`, `tail`, `wc`, `find`,
 `sed -n`, `git log|show|diff|status`) is not a blocker (ADR-019 amendment 2026-12-11):
 read with the Read, Grep or Glob tool, or one plain command per call, and name the denial
 in your findings. Any other denial (write, network, push, `gh`) is an escalation: stop.

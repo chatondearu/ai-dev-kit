@@ -147,7 +147,8 @@ the failed verify output or verifier findings) → PR exists → **independent r
 `reviewer.md` agent at tier `large`, verdict read from a file in a `mktemp -d` dir
 outside the worktree and `.orch/`, never from stdout;
 `changes_requested` gives the worker one fix iteration, then re-review once, then
-`blocked`) → CI green + `MERGEABLE` → `done`. `pr-fix` runs the same review gate.
+`blocked`; a verdict `error`, no verdict or a failed reviewer blocks at once with
+`review: error`, no fix iteration) → CI green + `MERGEABLE` → `done`. `pr-fix` runs the same review gate.
 
 Ready-pickup fetches the repo's default branch (resolved from `origin`, never
 assumed `main`) and cuts every worktree from `origin/<default>`, so a plan merged

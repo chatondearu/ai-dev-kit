@@ -55,8 +55,8 @@ struct Worker {
     orch: bool,
 }
 
-/// Recorded workers and child orchestrators of `caller`. A reaped or killed worker has its `host` cleared
-/// (`state_finalize`): it is not a member any more and is left out.
+/// Recorded workers and child orchestrators of `caller`. A reaped or killed worker has its
+/// `host` cleared (`state_finalize`): it is not a member any more and is left out.
 fn caller_workers(caller: &str, live: &HashSet<String>, now: u64) -> Vec<Worker> {
     let mut rows: Vec<Worker> = state_list(StateKind::Agents)
         .into_iter()

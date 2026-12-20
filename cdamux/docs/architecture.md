@@ -372,7 +372,9 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   most 1 KB: the rule-2 counts line (it names the unread ask ids), one
   `ask <id> · <worker> · <age> · <text>` line per due ask (unread, or a listed worker's
   ask with no `answer` / `relay` back), then one `worker <name> · <status> · live|dormant · <age> · last <kind> <age> · "<intent>" · PR #<n> <state> · checks <c> · $<cost> · awaiting <ask id>`
-  line per recorded worker of the caller (v2, ADR-029). A reaped or killed worker (host
+  line per recorded worker of the caller (v2, ADR-029), and the same line shaped
+  `orch <name> · …` per child orchestrator of the caller; a child orchestrator's asks are
+  due asks like a worker's (#788). A reaped or killed worker (host
   cleared) is absent; age is the time since its record was last written. Intent, PR,
   checks and cost come from the open task the worker holds (`task.claim` owner = its agent
   id; each part only when present); without a task the PR comes from the cached `pr`
@@ -419,7 +421,8 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   (`$CDAMUX_HOME/logs/worker-clean.log`); `logs/worker-clean.lock` keeps one pass at a time. Spawn refuses when the worktree
   filesystem has less than `[worktrees].min_free_gib` free plus the checkout size
   (default 40, `0` = off) or when `df` cannot be read (ADR-017).
-- `cdamux worker peek <name> [--lines N]` — last N pane lines.
+- `cdamux worker peek <name> [--lines N]` — last N pane lines; also reads a child
+  orchestrator of the caller (#788).
 - `cdamux worker kill <name> [--subtree] [--orchestrator] [--force]` — permanent kill (see the
   kill table above): inside an agent only the caller's own workers, and only `done` /
   `idle` / `error` ones (Q23, every `--subtree` target too); `--force` adds `blocked`

@@ -157,8 +157,8 @@ pub use home_migrate::{
 pub use paths::{cdamux_home, explicit_cdamux_home, cdamux_state_dir, env_lock, TempHome};
 pub use orch::{
     agent_scope_is_global, find_live_global_orchestrator, global_orch_cwd, orch_boot_prompt,
-    orch_boot_prompt_child, orch_boot_prompt_for, orch_boot_prompt_global, spawn_orchestrator, OrchError, OrchNewRequest,
-    OrchNewResult, ORCHESTRATOR_SKILL, ORCH_SCOPE_GLOBAL,
+    orch_boot_prompt_child, orch_boot_prompt_for, orch_boot_prompt_global, spawn_orchestrator,
+    OrchError, OrchNewRequest, OrchNewResult, ORCHESTRATOR_SKILL, ORCH_SCOPE_GLOBAL,
 };
 pub use orch::{list_orchestrators, orch_scope_of_agent, OrchEntry, ORCH_SCOPE_PROJECT};
 pub use capture::{capture_session, CaptureError, PaneCapture, CAPTURE_MAX_LINES};

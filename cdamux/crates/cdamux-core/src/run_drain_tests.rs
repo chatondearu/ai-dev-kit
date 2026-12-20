@@ -157,6 +157,34 @@ fn the_holder_drains_jobs_while_its_own_work_runs_and_lines_go_to_the_requester(
     assert!(!q.holder_alive(), "holder mark removed with the lock");
 }
 
+/// Like [`Fake`], but it can only run `pr-fix` (what `cdamux run` runs until slice 5b of #679).
+struct PrFixOnly;
+
+impl Spawner for PrFixOnly {
+    fn spawn(&self, job: &Job, id: &str) -> io::Result<Child> {
+        Fake.spawn(job, id)
+    }
+
+    fn modes(&self) -> &'static [&'static str] {
+        &["pr-fix"]
+    }
+}
+
+#[test]
+fn a_job_this_holder_cannot_run_stays_queued_for_an_orch_sh_holder() {
+    let _home = TempHome::new();
+    fast_poll();
+    let repo = tempfile::tempdir().unwrap();
+    let q = queue(repo.path());
+    let issue = q.enqueue(&spec("ready-pickup", "", "a-i", &["5"])).unwrap();
+    let pr = q.enqueue(&spec("pr-fix", "58", "a-i", &[])).unwrap();
+    assert_eq!(drain_once(repo.path(), "run-d", &PrFixOnly, 3), Ok(DrainEnd::Done));
+    assert!(q.find(&pr).is_none(), "the pr-fix job ran");
+    let left = q.find(&issue).expect("the issue job was not claimed");
+    assert_eq!(left, q.dir().join(format!("{issue}.json")), "still queued, not claimed");
+    assert_eq!(kinds("a-i", "worker #5"), "", "no line for a job nobody ran");
+}
+
 #[test]
 fn a_drain_requeues_a_dead_runs_claim_and_runs_it() {
     let _home = TempHome::new();

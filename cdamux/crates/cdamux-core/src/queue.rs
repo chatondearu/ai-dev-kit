@@ -215,11 +215,22 @@ pub struct Queue {
     repo: PathBuf,
     dir: PathBuf,
     send: SendFn,
+    modes: Option<&'static [&'static str]>,
 }
 
 impl Queue {
     pub fn new(repo: &Path) -> Self {
-        Self { repo: repo.to_path_buf(), dir: repo.join(".orch/queue"), send: DEFAULT_SEND }
+        Self { repo: repo.to_path_buf(), dir: repo.join(".orch/queue"), send: DEFAULT_SEND, modes: None }
+    }
+
+    /// Only claim jobs of these modes; the others stay queued for a holder that can run them
+    /// (an `orch.sh` holder runs every mode, `cdamux run` only `pr-fix` until slice 5b of #679).
+    pub fn set_modes(&mut self, modes: &'static [&'static str]) {
+        self.modes = Some(modes);
+    }
+
+    fn accepts(&self, mode: &str) -> bool {
+        self.modes.is_none_or(|m| m.contains(&mode))
     }
 
     pub fn with_sender(mut self, send: SendFn) -> Self {
@@ -418,6 +429,9 @@ impl Queue {
                     continue;
                 }
             };
+            if !self.accepts(&job.mode) {
+                continue;
+            }
             let Some(claimed) = self.claim(&f, run) else { continue };
             self.emit("claim", job.summary(), Some(run), json!({}));
             let mut owned = self.owned_ids(&claimed, own, run);
@@ -501,9 +515,9 @@ impl Queue {
         self.say(&job.requester, "report", &format!("job {} finished in run {run}", job.id));
     }
 
-    /// Job files still queued or claimed by `run` (a job enqueued after the last drain).
+    /// Runnable job files still queued or claimed by `run` (a job enqueued after the last drain).
     pub fn pending_after(&self, run: &str) -> usize {
-        self.list().iter().filter(|l| l.claimed_by.as_deref().is_none_or(|r| r == run)).count()
+        self.list().iter().filter(|l| self.accepts(&l.job.mode) && l.claimed_by.as_deref().is_none_or(|r| r == run)).count()
     }
 }
 

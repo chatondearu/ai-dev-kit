@@ -534,8 +534,10 @@ cdamux proj locks [--json]                                           # holders a
   pass) waits for `cdamux run drain`. `--job <id>` is the waiter for the scheduler: it loops
   while the job exists, waits while a holder or a worker is alive, drains when the lock is free,
   and after `ORCH_QUEUE_WAIT_SECS` with neither tells the requester once and exits 1.
-- Only `--mode pr-fix` runs a worker today; `--issue` keeps its slice 5b message, so a queued
-  issue job ends `blocked` until the loop is wired.
+- Only `--mode pr-fix` runs a worker today (`--issue` is slice 5b of #679): a `cdamux run`
+  holder claims `pr-fix` jobs only and leaves a `ready-pickup` job queued for an `orch.sh`
+  holder or `orch.sh --mode drain`. A job enqueued just before the holder releases gets one more
+  pass, so none is stranded.
 
 ## AFK poller (`orch-auto`)
 

@@ -81,6 +81,7 @@ maintainer's disk twice in one week. Node projects pile up `node_modules`, `.nux
 
 - 2026-11-23 — owner decisions Q12, Q13 and audit L8: registry-scoped candidates, disk
   guard counts the checkout and fails closed, crash handler (items 2, 5, 6).
+- 2026-12-20 — [[ADR-028-effect-based-worker-boundary|ADR-028]]: the worker sandbox write set includes the build caches.
 
 ## References
 

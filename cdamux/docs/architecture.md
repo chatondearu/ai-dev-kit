@@ -306,7 +306,7 @@ until a turn end) and answers a worker's ask with `cdamux msg answer`: see
 
 Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
 
-- `cdamux worker spawn <name> [--agent X] [--prompt-file f] [--here] [--repo <path|project>] [--web] [--planner] [--unguarded] [--from-wip] [--tier T | --model ID]`
+- `cdamux worker spawn <name> [--agent X] [--prompt-file f] [--here] [--repo <path|project>] [--web] [--planner] [--guard sandbox|text] [--from-wip] [--tier T | --model ID]`
   — tmux host with `role=worker`, `parent` = caller id, `run` = caller's long-lived run
   (minted if missing). Default: new git worktree `<root>/<run>/<name>` + branch
   `worker/<run>/<name>`, with `<root>` = `[worktrees].root` or `$CDAMUX_HOME/worktrees`
@@ -329,20 +329,17 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   (ADR-019 amendments 2026-12-07 / 12-08 / 12-14). Claude adds `WebSearch` and `WebFetch` to
   the rendered `allow`. Codex sets live web search and sandbox network. Grok (macOS) drops
   `--disable-web-search`, allows `WebFetch(*)`, and opens the proxy to any host name. Cursor
-  needs `--unguarded`: the process gets `GROK_WEB_FETCH=1` and `--allow` for `WebFetch(*)`
-  and `WebSearch`; without the flag it gets `--disable-web-search` and `GROK_WEB_FETCH=0`,
-  and the hook still denies tools named `*web*`. Refused for other clients. Grok on Linux is
-  refused (no sandbox). `--planner` (Claude only) lets the worker run `gh issue create`, records
+  gets `GROK_WEB_FETCH=1` and `--allow` for `WebFetch(*)` and `WebSearch`; without `--web`
+  it gets `--disable-web-search` and `GROK_WEB_FETCH=0`. Refused for other clients.
+  `--planner` (Claude only) lets the worker run `gh issue create`, records
   `planner: true` on the agent (restore keeps it; ADR-019 amendment 2026-12-11 (b)). A
   `cda-hook` that does not refuse `rm -rf` (older than cdamux) costs the worker its `rm` and
-  by-path `foam-board.sh` rules. Any client but Claude (cursor, opencode, codex,
-  antigravity) has no
-  ADR-019 boundary and is refused before any side effect unless `--unguarded` or
-  `[agents.<id>] unguarded = true`; the opt-in is recorded as `unguarded: true` (restore
-  keeps it), and an opted-in Cursor worker still gets the best-effort hook guard. On a
-  Claude worker the `--unguarded` flag (not the config line) drops the guard hook and
-  launches with `--permission-mode default`. `[worker.projects."<main checkout>"] allow`
-  adds command prefixes to that project's Claude workers (ADR-019 amendment 2026-12-10).
+  by-path `foam-board.sh` rules. Every client (claude, cursor, opencode, codex, grok,
+  antigravity) runs inside the cdamux sandbox by default (`--guard=sandbox`, ADR-028):
+  no client is refused for lack of a guard and `--unguarded` is gone (an old `unguarded`
+  key in config or on an agent record is ignored). `--guard=text` keeps the ADR-019 text
+  guard for one release, Claude only. `[worker.projects."<main checkout>"] allow`
+  adds command prefixes to that project's `--guard=text` Claude workers (ADR-019 amendment 2026-12-10).
   Matrix: `docs/client-parity.md`.
   `--from-wip` (Claude only, not with `--here`) hands the target checkout's uncommitted
   work to the worker: tracked changes and untracked files against its `HEAD`, ignored

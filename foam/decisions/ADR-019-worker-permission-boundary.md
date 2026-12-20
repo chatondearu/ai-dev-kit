@@ -1,6 +1,6 @@
 # ADR-019 — Worker permission boundary
 
-- **Status**: accepted
+- **Status**: superseded by [[ADR-028-effect-based-worker-boundary|ADR-028]] (the text guard and `--unguarded`; "escalation, never relay" and the tailnet token rule stay true, see ADR-028). The text below is kept as history.
 - **Date**: 2026-11-23
 - **Tags**: #security #tooling #cdamux #autonomy
 

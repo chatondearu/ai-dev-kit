@@ -286,8 +286,11 @@ log|diff|show|ls-tree|hash-object` (no `-w`). No web tool by default: `cdamux wo
 drops `--disable-web-search`, allows `WebFetch`, and opens the proxy to any host name.
 Cursor's process gets `GROK_WEB_FETCH=1` and `--allow` for
 `WebFetch(*)` and `WebSearch` (not written to `~/.grok` or `~/.cursor/cli-config.json`);
-without the flag it gets `--disable-web-search` and `GROK_WEB_FETCH=0`. Claude workers get
-this boundary; Codex workers get the same allowlist through their own `CODEX_HOME`
+without the flag it gets `--disable-web-search` and `GROK_WEB_FETCH=0`. The allowlist above
+is the `--guard=text` form (Claude only, one release; ADR-019, superseded by ADR-028). The
+text-guard history that follows (Codex `CODEX_HOME`, Grok, Antigravity) is kept for the
+amendments; the default is `--guard=sandbox`, described below. Codex workers got the same
+allowlist through their own `CODEX_HOME`
 (`$CDAMUX_HOME/codex/<session>`: OS sandbox profile with workspace-only writes, secret
 dirs unreadable, no network or web search without `--web`, a fail-closed `PreToolUse`
 guard); their git never leaves the sandbox and they publish with `cdamux worker push`,
@@ -300,10 +303,10 @@ also runs on Linux under bubblewrap (user namespaces required: spawn probes
 `bwrap --unshare-user --ro-bind / / true` and refuses naming the fix, e.g.
 `kernel.apparmor_restrict_unprivileged_userns=0` on Ubuntu 24.04; the proxy is reached through
 a loopback forwarder, never `--share-net`); `cursor` stays the
-legacy `cursor-agent`. Any other client (or orch.sh with an `ORCH_AGENT` other than the
-`claude` on PATH, Codex included) still
-needs `ORCH_UNGUARDED=1`. `cdamux worker spawn --unguarded` and `[agents.<id>] unguarded`
-are gone (ADR-028, #688): an old `unguarded` key in `config.toml` is ignored.
+legacy `cursor-agent`. `cdamux worker spawn --unguarded` and `[agents.<id>] unguarded`
+are gone (ADR-028, #688): an old `unguarded` key in `config.toml` is ignored. orch.sh still
+runs the text guard: with an `ORCH_AGENT` other than the `claude` on PATH (Codex included)
+it needs `ORCH_UNGUARDED=1` (follow-up: orch.sh leaves the text guard).
 
 `cdamux worker spawn --guard=sandbox` (ADR-028; the default since #688) runs any of claude,
 codex, cursor, grok, opencode and antigravity inside that same OS sandbox, whatever its own

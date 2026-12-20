@@ -1,6 +1,6 @@
 # PLAN-674 — Effect-based, client-agnostic worker boundary
 
-- **Status**: draft
+- **Status**: done (slices 1 to 5 shipped; the owner-run final QA below stays open on #746 and #741)
 - **PRD**: [[../prd/PRD-cdamux-single-source-of-truth|PRD]]
 - **GitHub**: [#674](https://github.com/chatondearu/ai-dev-kit/issues/674)
 - **Date**: 2026-12-18
@@ -54,10 +54,10 @@ Slice 4 open point: scope of the one-release `--guard=text` once the `push_guard
 ## Tasks
 
 - [x] Slice 1 (#685)
-- [ ] Slice 2 (#686)
-- [ ] Slice 3 (#687)
-- [ ] Slice 4 (#688)
-- [ ] Slice 5 (#689)
+- [x] Slice 2 (#686)
+- [x] Slice 3 (#687)
+- [x] Slice 4 (#688)
+- [x] Slice 5 (#689)
 
 ## Final QA at plan end
 

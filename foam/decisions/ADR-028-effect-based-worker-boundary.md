@@ -1,6 +1,6 @@
 # ADR-028 — Effect-based, client-agnostic worker boundary
 
-- **Status**: proposed
+- **Status**: accepted
 - **Date**: 2026-12-18
 - **Tags**: #security #cdamux #autonomy
 - **Supersedes**: [[ADR-019-worker-permission-boundary|ADR-019]] (text guard, `--unguarded`)
@@ -20,6 +20,13 @@ Owner decisions of 2026-12-18:
 4. **The text guard is off by default.** `--guard=text` remains for one release; `codex_guard.rs`, the `agy_hook.rs` guard logic and `--unguarded` are deleted. About 15 deny patterns remain for clients that take deny rules.
 5. **Deny decisions are `tool.call` events** with `decision` and `rule` (ids only, no bodies), journaled through [[ADR-027-event-log-source-of-truth|ADR-027]].
 6. Risk tiers T0 / T1 / T2 select the sandbox plan (audit §5.2); the reviewer rule (independent review above 50 changed lines or on risk paths) is implemented by `cdamux run`, not here.
+
+## Rules of ADR-019 that stay true
+
+ADR-019 is superseded for the text guard and `--unguarded` only. These rules keep holding and are not reopened here:
+
+- **Escalation, never relay**: a denied command or a permission prompt goes to the maintainer; the orchestrator never relays an approval and never runs the command itself.
+- **No tailnet API without a token**: `CDAMUX_TAILNET_TOKEN`, else the minted `<config dir>/tailnet-token`.
 
 ## Alternatives considered
 

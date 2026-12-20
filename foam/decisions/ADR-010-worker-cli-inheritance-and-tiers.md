@@ -140,6 +140,10 @@ set `tier`, and that is where its worker starts.
   `--tier` / `--model` (amendment 2026-12-07). `orch.sh` does not read
   that command; it still picks small/medium/large from `tiers.tsv`.
 
+## Amendments
+
+- 2026-12-20 — [[ADR-028-effect-based-worker-boundary|ADR-028]]: no CLI is refused for lack of a text guard; every client runs inside the cdamux sandbox (`--guard=sandbox`, the default).
+
 ## References
 
 - [[../archive/plans/PLAN-207-worker-cli-inheritance|PLAN-207]], issue

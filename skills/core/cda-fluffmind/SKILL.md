@@ -104,12 +104,12 @@ Never report a change as done unless the command exited `0`.
 
 ## Guard and cdamux workers
 
-`cda-hook` (cdamux workers; kit ADR-019, amendment 2026-12-16) refuses Edit / Write /
-apply_patch and shell writes (`>`, `>>`, `tee`, `mv`, `rm`, `cp` into, `git add|rm|mv`)
-under the mapped folder, with a message naming this skill. Reads stay allowed. It is a
-convenience, not the boundary: the shell check is rough, other programs and people are
-unguarded, and Cursor's hook is not a boundary. The boundary is the repo's
-`mapped-folder` PR check.
+Under `--guard=text` (Claude workers only, ADR-028 keeps it one release), `cda-hook` (kit
+ADR-019, amendment 2026-12-16) refuses Edit / Write / apply_patch and shell writes (`>`,
+`>>`, `tee`, `mv`, `rm`, `cp` into, `git add|rm|mv`) under the mapped folder, with a
+message naming this skill. Reads stay allowed. The default sandbox (`--guard=sandbox`) has
+no such check, and other programs and people never had one. It is a convenience, not the
+boundary: the boundary is the repo's `mapped-folder` PR check.
 
 A cdamux worker may run `fluffmind note …`, `fluffmind outbox list`, `fluffmind outbox
 retry` and `fluffmind agent status`, each as one plain line (text through `--file`).

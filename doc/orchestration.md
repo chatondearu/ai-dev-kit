@@ -266,13 +266,44 @@ when `--trust` is not given. `--print` prints the three `verify[...]:` lines.
 `<W>/.orch/worker-prompt-retry.md` as `orch_verify_retry_prompt` (`--verifier`:
 `orch_verifier_retry_prompt`) and prints its path.
 
-**`cdamux run --repo R --issue N --dry-run`** ([PLAN-679](../foam/plans/PLAN-679-cdamux-run-core.md)
-slice 5a) prints the branch (`feat/<N>-issue-<N>`), the worktree
-(`<R>/.orch/worktrees/<N>-issue-<N>`) and the run context (PRD under `foam/prd/`, epic from the
-issue's `## Parent` / `Part of #N`, ADR list). Without `--dry-run` it exits 2: the loop is slice
-5b, and `orch.sh` stays the shipping engine. The module `cdamux-core::run_prep` carries the
-same rules as `orch_worktree_add` / `orch_worktree_bootstrap` / `orch_disk_guard` and
-`orch_resolve_context` / `orch_render_prompt`.
+**`cdamux run --repo R --issue N [--agent CMD] [--dry-run]`** ([PLAN-679](../foam/plans/PLAN-679-cdamux-run-core.md)
+slices 5a and 5b) runs one issue from a worktree to a pull request: implement, verify, fix, open
+the PR. No review gate, no CI wait, no merge (`run_issue::Host` has no merge method); `orch.sh`
+stays the shipping engine until the shims of epic #682.
+
+`--dry-run` prints the branch (`feat/<N>-issue-<N>`), the worktree
+(`<R>/.orch/worktrees/<N>-issue-<N>`), the run context (PRD under `foam/prd/`, epic from the
+issue's `## Parent` / `Part of #N`, ADR list), `max_iter`, the worker client and tier, the
+`verify print` lines, and the spec (`spec_ref`, `lane`). It spawns nothing and writes nothing.
+The module `cdamux-core::run_prep` carries the same rules as `orch_worktree_add` /
+`orch_worktree_bootstrap` / `orch_disk_guard` and `orch_resolve_context` / `orch_render_prompt`.
+
+The real run (`cdamux-core::run_issue`, host `run_issue_host`) does, in order:
+
+1. `run.start` (`mode: run`, `issues`) and `task.create` (`kind: issue`, `github_issue`, `run`),
+   then `task.update` `running`; the run id is `ORCH_RUN_ID` or a new `r-…`, exported so the
+   `verify.*` and `agent.exit` events carry it.
+2. Worktree and branch from `origin/<default>` (fetched once, best effort), the spec of
+   `cdamux task pick` (written to `.orch/`), the run context and `prompts/worker.md` rendered to
+   `.orch/worker-prompt.md` (`ORCH_WORKER_PROMPT` overrides the template).
+3. The loop of `run_loop` (`ORCH_MAX_ITER`, default 10): per hop `agent.spawn` (phase `implement`,
+   then `fix` with the retry prompt of the failed verify log), slice verify (`verify.start/end`; then
+   the `pr` level when declared and `ORCH_VERIFY` is unset), `agent.exit`, and `task.update` with
+   the phase. Before each hop the PR of the branch is looked up: MERGED ends the run `done: merged
+   by maintainer`. Exit codes are the loop's: 0 done, 1 cap reached, 4 infra or a second product
+   miss, 5 host lab (6 silent and 7 steered stay reserved, see below).
+4. A green loop with no PR gets one bounded agent step (`.orch/open-pr-prompt.md`): commit, then
+   `cdamux worker push` and `cdamux worker pr-create` (ADR-028; the run itself never pushes). No PR
+   afterwards is `blocked: no PR for branch …`, rc 1.
+5. `task.update` (`done` or `blocked`, `pr`), `run.end` (`ok` or `blocked`), and one notice to the
+   parent: `kind=done`, or `kind=error` when blocked (ADR-031 §9).
+
+With `CDAMUX_AGENT_ID` set (the parent) the run also sends a `kind=report` every
+`ORCH_HEARTBEAT_SECS` (default 300, a positive number) reading `heartbeat phase=<phase> age=<n>s
+issues=<N>`; the first one waits a full period and the timer stops before the end notice. No parent,
+no heartbeat. The agent is `--agent`, else `ORCH_AGENT_WORKER` / `ORCH_AGENT`, else the parent's
+client, else the first CLI on `PATH`; it runs through `launch::launch` (tier, boundary, trust
+preflight; `ORCH_GUARD=text|sandbox`, `ORCH_UNGUARDED=1`).
 
 The failure class of the loop (slice 6, `cdamux-core::run_loop`, ADR-024 §2) ports
 `orch_graph_worker` and `orch_loop_failure_kind`. Every agent end appends `agent.exit` with
@@ -281,7 +312,7 @@ steer and watchdog slices). A non-zero exit without `.orch/agent-ok` is `infra`:
 stops at once, reason `infra: agent exited <rc>`, rc 4, no retry. A `product` verify failure
 gets one retry at the same tier, then stops with `quality: ...; parent decides the next
 tier`, rc 4. A `hostlab` verify failure is blocked, rc 5, no fix hop. The loop never raises
-the tier. The loop is not wired into `cdamux run` for issues yet; `--mode pr-fix` uses it.
+the tier. `cdamux run --issue` and `--mode pr-fix` both use it.
 
 **`cdamux run --repo R --mode pr-fix --pr N --agent CMD`** ([PLAN-681](../foam/plans/PLAN-681-orch-parity-shim.md)
 slice 6, `cdamux-core::run_pr_fix`, row 22 of the audit) ports `orch.sh --mode pr-fix`. Before any
@@ -321,7 +352,9 @@ read consumes nothing twice); `drop_pending_at` marks steers written outside tha
 `consumed_by: dropped`. `SteerBudget` relaunches once at the same tier with a `## Correction`
 section (≤ 2 KB) and stops the run on the second steer (`steered twice; parent decides`, rc 4);
 `agent.exit.class` is `steered`, loop rc 7. `shim_scan` turns a new `.orch/run/<wid>.steer` file
-into one `task.steer` event (`via: file`) and removes it. The loop wiring lands with slice 5b.
+into one `task.steer` event (`via: file`) and removes it. `cdamux run --issue` does not poll steers
+yet: `launch::launch` runs the agent to its end, so a steer (and the silence watchdog, rc 6) needs
+the launcher to hand back a child to watch first.
 
 The grounding verifier and the integrator (slice 2 of #681, `cdamux-core::grounding`) are task
 kinds of that loop, ported from `orch_graph_verifier_pass` and `orch_integrator_agent_run`:

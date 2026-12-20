@@ -97,12 +97,27 @@ pub fn emit_agent_exit(repo: &Path, rc: i32, class: ExitClass) {
 /// failure is blocked.
 pub fn run(
     max_iter: u32,
+    agent: impl FnMut(u32) -> AgentEnd,
+    verify: impl FnMut() -> VerifyEnd,
+    on_exit: impl FnMut(i32, ExitClass),
+) -> Outcome {
+    run_with(max_iter, |_| None, agent, verify, on_exit)
+}
+
+/// [`run`] with `before(iter)` asked ahead of every hop: `Some(outcome)` ends the loop there
+/// (the maintainer merged mid-run, #374).
+pub fn run_with(
+    max_iter: u32,
+    mut before: impl FnMut(u32) -> Option<Outcome>,
     mut agent: impl FnMut(u32) -> AgentEnd,
     mut verify: impl FnMut() -> VerifyEnd,
     mut on_exit: impl FnMut(i32, ExitClass),
 ) -> Outcome {
     let mut quality_retries = 0;
     for i in 1..=max_iter {
+        if let Some(done) = before(i) {
+            return done;
+        }
         let end = agent(i);
         // Silence is blocked once (ADR-020): no verify, no next hop, the parent decides.
         if let Some(reason) = end.silent {

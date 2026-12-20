@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): cdamux merge — ADR-016 allowlist gate, merge lock, refuse-when-behind and auto-rebase port"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-20
 github_issue: 731

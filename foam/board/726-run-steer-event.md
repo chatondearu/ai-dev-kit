@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): steer as a task.steer event consumed by the run loop, .steer file shim"
-status: in-review
+status: done
 priority: P2
 updated: 2026-12-20
 github_issue: 726

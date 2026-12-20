@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): native Codex adapter, exec --json parse, token cost and stacked sandbox flags"
-status: backlog
+status: ready
 priority: P2
-updated: 2026-12-19
+updated: 2026-12-20
 github_issue: 702
 blocked_by: [699, 697]
 ---

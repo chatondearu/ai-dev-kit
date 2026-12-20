@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 pub const WAIT_SECS: u64 = 14_400;
 
 fn env_secs(key: &str, default: f64) -> Duration {
-    let v = std::env::var(key).ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| *v > 0.0);
+    let v = std::env::var(key).ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| *v > 0.0 && *v < 1e9);
     Duration::from_secs_f64(v.unwrap_or(default))
 }
 
@@ -29,6 +29,11 @@ pub fn poll_interval() -> Duration {
 /// Starts the worker of one queued id.
 pub trait Spawner: Sync {
     fn spawn(&self, job: &Job, id: &str) -> io::Result<Child>;
+
+    /// Job modes this spawner can run; the others stay queued.
+    fn modes(&self) -> &'static [&'static str] {
+        &["ready-pickup", "pr-fix"]
+    }
 }
 
 /// The real spawner: a child `cdamux run` for the id, told it runs under the holder's lock.
@@ -53,6 +58,12 @@ impl Spawner for ExeSpawner {
         }
         c.envs(&job.env);
         c.stdin(Stdio::null()).spawn()
+    }
+
+    // `cdamux run --issue` is slice 5b of #679: an issue job waits for an `orch.sh` holder
+    // instead of being claimed and ended `blocked`.
+    fn modes(&self) -> &'static [&'static str] {
+        &["pr-fix"]
     }
 }
 
@@ -146,25 +157,37 @@ impl Holder {
 
     /// Run `work` (the holder's own job) while queued jobs drain into the pool, drain what is
     /// left, then release the lock. A job still queued afterwards waits for `cdamux run drain`.
-    pub fn run<T>(mut self, spawner: &dyn Spawner, own_ids: Vec<String>, max_parallel: usize, held: HeldFn, work: impl FnOnce() -> T) -> T {
+    pub fn run<T>(self, spawner: &dyn Spawner, own_ids: Vec<String>, max_parallel: usize, held: HeldFn, work: impl FnOnce() -> T) -> T {
+        let (mut work, mut out) = (Some(work), None);
+        self.pass(spawner, own_ids, max_parallel, held, &mut || out = work.take().map(|w| w()));
+        out.expect("the holder's work ran once")
+    }
+
+    // Not generic: the final pass below calls it again.
+    fn pass(mut self, spawner: &dyn Spawner, own_ids: Vec<String>, max_parallel: usize, held: HeldFn, work: &mut dyn FnMut()) {
+        self.queue.set_modes(spawner.modes());
         let opts = DrainOpts { run: self.run.clone(), own_ids, max_parallel, poll: poll_interval(), spawner, held };
         let own_done = AtomicBool::new(false);
-        let out = std::thread::scope(|s| {
+        std::thread::scope(|s| {
             // A drain that panics must not lose the holder's own result.
             s.spawn(|| {
                 let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drain(&self.queue, &opts, &own_done)));
             });
             // Set on unwind too: the scope joins the drain, which only ends once it is set.
             let _done = OnDrop(&own_done);
-            work()
+            work();
         });
         self.queue.holder_clear(std::process::id());
         self.lock.release();
+        // A job enqueued after the last pass but before the release would be stranded (no
+        // waiter daemon): take the lock again for one more pass; it ends once nothing runnable is left.
         let left = self.queue.pending_after(&self.run);
         if left > 0 {
-            eprintln!("orch: queue: {left} job(s) left in {}; `cdamux run drain` runs them", self.queue.dir().display());
+            match Holder::acquire(&self.repo, &self.run) {
+                Ok(h) => h.pass(spawner, vec![], max_parallel, held, &mut || ()),
+                Err(_) => eprintln!("orch: queue: {left} job(s) left in {}; `cdamux run drain` runs them", self.queue.dir().display()),
+            }
         }
-        out
     }
 }
 

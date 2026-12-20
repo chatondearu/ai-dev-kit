@@ -85,6 +85,8 @@ rule carries.
    `answer` / `relay` back. Order: the counts line (the same line as rule 2; it
    names the unread ask ids, so a cut never hides one), due asks, workers; past
    1 KB whole lines are cut from the end (amended 2026-12-07, #495 review).
+   Amended 2026-12-20 (#788): the digest also lists the caller's child
+   orchestrators as `orch` rows, and `worker peek` reads them.
 
 Not changed: the inbox files, kinds, size caps, the `done` / `report` holds,
 `msg read --ack`, the events journal, foam as the kanban (ADR-016), the

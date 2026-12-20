@@ -363,7 +363,16 @@ pub fn fresh_start(rec: &SessionRecord, handoff: Option<&Path>) -> Result<FreshS
         }
         None => None,
     };
-    let boot = crate::orch::orch_boot_prompt_for(crate::orch::agent_scope_is_global(id));
+    // `rec.parent` is the tmux fork source; the agent parent lives in the agent record.
+    let agent_parent = state_get(StateKind::Agents, id)
+        .ok()
+        .flatten()
+        .and_then(|v| v.get("parent").and_then(|p| p.as_str()).filter(|p| !p.is_empty()).map(str::to_string));
+    let global = crate::orch::agent_scope_is_global(id);
+    let boot = match agent_parent {
+        Some(parent) if !global => crate::orch::orch_boot_prompt_child(&parent),
+        _ => crate::orch::orch_boot_prompt_for(global).to_string(),
+    };
     let rotation = "You are the same orchestrator on a new conversation (`cdamux restart --fresh`): \
                     same agent id, same workers, same inbox. Nothing from the previous conversation \
                     is in your context.";
@@ -842,6 +851,27 @@ mod tests {
             created_ts: 1,
             updated_ts: 1,
         }
+    }
+
+    /// #788: `restart --fresh` of a child orchestrator keeps the "ask your parent" rule.
+    #[test]
+    fn fresh_start_of_a_child_names_its_parent() {
+        let _g = env_lock();
+        let home = tempfile::tempdir().unwrap();
+        std::env::set_var("CDAMUX_HOME", home.path());
+        state_set(
+            StateKind::Agents,
+            "a-ch1",
+            &serde_json::json!({"id": "a-ch1", "role": "orchestrator", "parent": "a-glob"}),
+        )
+        .unwrap();
+        let mut r = rec("c-ch", "claude", Some("u1"), None);
+        r.cdamux_id = Some("a-ch1".into());
+        r.role = "orchestrator".into();
+        let out = fresh_start(&r, None);
+        std::env::remove_var("CDAMUX_HOME");
+        let p = out.unwrap().prompt;
+        assert!(p.contains("--to a-glob --kind ask"), "{p}");
     }
 
     #[test]

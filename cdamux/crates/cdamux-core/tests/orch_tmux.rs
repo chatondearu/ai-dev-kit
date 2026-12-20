@@ -339,7 +339,11 @@ fn orch_new_child_under_global_then_worker_msg() {
         .join("prompts")
         .join(format!("{}.md", child.host));
     let child_prompt_body = std::fs::read_to_string(&child_prompt).unwrap();
-    assert_eq!(child_prompt_body.trim(), orch_boot_prompt());
+    // #788: the child boot prompt names its parent as the target of owner questions.
+    assert_eq!(
+        child_prompt_body.trim(),
+        cdamux_core::orch_boot_prompt_child(&global.agent_id)
+    );
 
     use cdamux_core::{msg_send, spawn_worker, WorkerSpawnRequest};
     let wt_root = tmp.path().join("wts");

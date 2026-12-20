@@ -41,7 +41,7 @@ pub const ROUTING: &str = "CDA ROUTING — pick the lane before editing:
 pub const ORCH_ROUTING: &str = "CDA ROUTING — you are a cdamux orchestrator: never edit, commit or run verify/tests in a repo;
 every change goes to a worker (skill `cda-orchestrator`);
 exception: `git fetch` / `git pull --ff-only` on this checkout when asked or Ready listing would be stale;
-one question round in Fil text (never host AskQuestion) + GO, then dispatch and end the turn.";
+one question round in Fil text (never host AskQuestion; child orchestrator: `--kind ask` to your parent) + GO, then dispatch and end the turn.";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Host {

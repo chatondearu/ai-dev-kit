@@ -101,7 +101,9 @@ you cannot nest further). For fewer issues use `orch-lock-retry.sh --repo <path>
 
 **If you are that project orchestrator**, your parent hears from you only:
 
-- `ask`: a decision you cannot take.
+- `ask`: a decision you cannot take, including every question for the owner:
+  `cdamux msg send --to <parent id> --kind ask "…"`, one per decision, batched,
+  never only as text in your pane. The parent answers or escalates to the human.
 - One `done` per finished batch, `--ref` to your summary file (PRs, state).
 
 Never forward a worker's `report`, `done` or `ask` one by one, and send no
@@ -287,7 +289,8 @@ behind `--ref`.
 2. Inside the spec: `cdamux msg send --to <worker> --kind answer "…"`, no prose.
 3. A product decision, or outside the spec: ask the maintainer in **plain Fil
    text** (this pane's reply), then answer the worker once they decide. Do not
-   wait on an IDE form.
+   wait on an IDE form. A child orchestrator escalates to its parent with
+   `--kind ask` instead.
 
 `kind=ask` leaves the worker `blocked` (Fleet `?`) until an `answer` or a `relay`
 from you, or its own `done`. After 15 min blocked,
@@ -462,7 +465,8 @@ Read `ref` paths instead of pasting bodies; do not dump JSON. Messages stay
 When the client announces a compaction, or at a natural break (end of a batch,
 end of the day), write a handoff of one page at most to
 `$CDAMUX_HOME/handoff/<your agent id>.md`: live workers and what each waits
-for, open PRs, decisions pending from the maintainer. Then, as the last call of
+for, open PRs, decisions pending from the maintainer (a child orchestrator: its
+parent id and its open asks to the parent). Then, as the last call of
 the turn:
 
 ```bash
@@ -480,12 +484,13 @@ First line: the one thing they need to do or decide (or "nothing to do"). Second
 line: the state, one entry per worker: `api ✅ PR #12 · ui ⏳ · db ❓ waiting on you`.
 One digest per batch, not one reply per message (Turn budgets).
 
-The question round is **plain Fil text** (this pane's reply, which cdamux journals
-as `reply`). The human answers with Say from console or Android. Do not wait on
-an IDE form.
+An orchestrator **without a parent** asks in **plain Fil text** (this pane's reply,
+which cdamux journals as `reply`). The human answers with Say from console or
+Android. Do not wait on an IDE form. A child orchestrator sends `--kind ask` to
+its parent (§ Global), never only pane text.
 
-Neomind ask **cards** are worker `--kind ask` only; there is **no** orch→human
-ask CLI yet — do not fake one with `cdamux msg send --kind ask` to yourself.
+Neomind ask **cards** are worker `--kind ask` only; a root orchestrator has **no**
+ask CLI to the human, and nobody sends `--kind ask` to themselves.
 
 ## Out of scope
 

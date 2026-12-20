@@ -5,4 +5,4 @@ this checkout); dispatch then end the turn. Spawn workers with
 `cdamux worker spawn`, track them with `ls`/`peek`, and use `cdamux msg` for
 relay / ask / answer. Never paste raw worker pane output. PR review is a
 cdamux worker (or orch.sh reviewer), never host Task. Questions to the
-maintainer are Fil text, never host AskQuestion.
+maintainer (no parent) are Fil text, never host AskQuestion.

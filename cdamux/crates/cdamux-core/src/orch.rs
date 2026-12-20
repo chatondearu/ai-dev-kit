@@ -52,6 +52,16 @@ pub fn orch_boot_prompt_for(global: bool) -> &'static str {
     }
 }
 
+/// Boot prompt of a child project orchestrator: the project prompt plus the rule that
+/// owner questions go to its parent as `ask` (#788), not only as pane text.
+pub fn orch_boot_prompt_child(parent_id: &str) -> String {
+    format!(
+        "{}\n\nYou are a child project orchestrator of {parent_id}: questions for the owner go to \
+         it as cdamux msg send --to {parent_id} --kind ask \"…\", never only as text in this pane.",
+        orch_boot_prompt()
+    )
+}
+
 /// `$CDAMUX_HOME/global` — cwd for a global orchestrator (created if missing).
 pub fn global_orch_cwd() -> Result<PathBuf, OrchError> {
     let home = cdamux_home().ok_or(OrchError::NoHome)?;
@@ -322,7 +332,11 @@ pub fn spawn_orchestrator(req: OrchNewRequest<'_>) -> Result<OrchNewResult, Orch
         session_name_for_path(&path)
     };
     let host = unique_session_name(&base_name);
-    let boot = orch_boot_prompt_for(req.global);
+    let boot = match req.parent_agent_id {
+        Some(parent) if !req.global => orch_boot_prompt_child(parent),
+        _ => orch_boot_prompt_for(req.global).to_string(),
+    };
+    let boot = boot.as_str();
     let prompt_file = write_first_prompt(&host, boot);
     let (launch_cmd, paste_after) = with_first_prompt(
         &base_cmd,
@@ -414,6 +428,15 @@ mod tests {
     fn prompt_for_selects_global() {
         assert_eq!(orch_boot_prompt_for(false), orch_boot_prompt());
         assert_eq!(orch_boot_prompt_for(true), orch_boot_prompt_global());
+    }
+
+    #[test]
+    fn child_prompt_asks_the_parent_and_root_stays_fil_text() {
+        let child = orch_boot_prompt_child("a-glob");
+        assert!(child.contains("--to a-glob --kind ask"), "{child}");
+        assert!(child.starts_with(orch_boot_prompt()), "{child}");
+        let root = orch_boot_prompt();
+        assert!(root.contains("Fil text") && !root.contains("--kind ask"), "{root}");
     }
 
     #[test]

@@ -251,6 +251,16 @@ out_t="$(ORCH_AGENT="$FAKE2/aid-stub" ORCH_ROLE=integrator orch_agent_run "$FAKE
 assert_eq "$out_t" "aid=unset" "no worker id: agent does not inherit orch's id"
 unset CDAMUX_AGENT_ID
 
+# CARGO_INCREMENTAL=0 for the agent unless set; orch's own env is left alone.
+printf '#!%s\necho "ci=${CARGO_INCREMENTAL-unset}"\n' "$STUB_BASH" >"$FAKE2/ci-stub"
+chmod +x "$FAKE2/ci-stub"
+unset CARGO_INCREMENTAL
+out_t="$(ORCH_AGENT="$FAKE2/ci-stub" ORCH_WORKER_ID=8 orch_agent_run "$FAKE" "$PROMPT" 2>/dev/null)"
+assert_eq "$out_t" "ci=0" "agent builds with CARGO_INCREMENTAL=0"
+assert_eq "${CARGO_INCREMENTAL-unset}" "unset" "orch keeps its own CARGO_INCREMENTAL"
+out_t="$(CARGO_INCREMENTAL=1 ORCH_AGENT="$FAKE2/ci-stub" ORCH_WORKER_ID=8 orch_agent_run "$FAKE" "$PROMPT" 2>/dev/null)"
+assert_eq "$out_t" "ci=1" "an explicit CARGO_INCREMENTAL wins"
+
 # ADR-019 worker permissions: no bypass flag; the settings template is rendered per worktree.
 assert_eq "$(grep -c 'dangerously\|--force' "$TROOT/../lib/agents.sh" | tr -d ' ')" "0" "no bypass flag in agents.sh"
 same=no; cmp -s "$ORCH_SETTINGS_TEMPLATE" "$TROOT/../../../../../cdamux/config/worker-settings.json" && same=yes

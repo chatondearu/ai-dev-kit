@@ -2,9 +2,9 @@
 title: "refactor(kit): split cda-orchestrator into an 8 KB body plus references, with a verify size check"
 status: backlog
 priority: P2
-updated: 2026-12-19
+updated: 2026-12-20
 github_issue: 769
-blocked_by: [761, 763]
+blocked_by: [761, 763, 788]
 ---
 
 ## Goal

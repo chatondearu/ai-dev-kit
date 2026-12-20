@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): board reconcile, progress and disk guard in cdamux — .orch/run keeps logs only"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-20
 github_issue: 759

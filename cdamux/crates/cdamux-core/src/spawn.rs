@@ -941,16 +941,16 @@ mod tests {
 
     #[test]
     fn a_free_agents_block_with_client_acp_runs_the_acp_client() {
-        let src = "default = \"claude\"\n[claude]\ncommand = \"c\"\n[gemini]\nclient = \"acp\"\ncommand = \"gemini --acp\"\ndomains = [\"*.googleapis.com\"]\n";
+        let src = "default = \"claude\"\n[claude]\ncommand = \"c\"\n[kimi]\nclient = \"acp\"\ncommand = \"kimi --acp\"\ndomains = [\"*.googleapis.com\"]\n";
         let agents: AgentsConfig = toml::from_str(src).unwrap();
-        assert_eq!(client_of(&agents, "gemini"), "acp");
+        assert_eq!(client_of(&agents, "kimi"), "acp");
         assert_eq!(client_of(&agents, "agent"), "cursor");
-        assert_eq!(resolve_agent_command(&agents, "gemini").unwrap(), "gemini --acp");
+        assert_eq!(resolve_agent_command(&agents, "kimi").unwrap(), "kimi --acp");
         assert!(resolve_agent_command(&agents, "nope").is_err());
         // The picker list stays the built-in slots: an acp block is not a plain session.
         assert_eq!(configured_agent_ids(&agents), ["claude"]);
         let back: AgentsConfig = toml::from_str(&toml::to_string(&agents).unwrap()).unwrap();
-        assert_eq!(back.custom["gemini"].domains, ["*.googleapis.com"]);
-        assert_eq!(back.custom["gemini"].client.as_deref(), Some("acp"));
+        assert_eq!(back.custom["kimi"].domains, ["*.googleapis.com"]);
+        assert_eq!(back.custom["kimi"].client.as_deref(), Some("acp"));
     }
 }

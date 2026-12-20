@@ -51,6 +51,16 @@ pub struct RemovedWorktree {
     pub branch: Option<String>,
 }
 
+/// Canonical form of `p`; a missing tail (a deleted cwd) is kept after its canonical
+/// existing ancestor, so a symlinked prefix (macOS `/var` -> `/private/var`) still matches.
+fn canonical_lossy(p: &Path) -> PathBuf {
+    match (p.canonicalize(), p.parent(), p.file_name()) {
+        (Ok(c), _, _) => c,
+        (Err(_), Some(parent), Some(name)) => canonical_lossy(parent).join(name),
+        _ => p.to_path_buf(),
+    }
+}
+
 /// Remove the linked worktree holding `dir` with a plain `git worktree remove` (never
 /// `--force`, never the branch). Refuses, with one reason, when `dir` is not a linked
 /// worktree, a tmux session runs inside it (`sessions` `None`: tmux unreadable), it has
@@ -72,7 +82,7 @@ pub fn remove_worktree(
     let canon = top.canonicalize().unwrap_or_else(|_| top.clone());
     if let Some((name, _)) = sessions
         .iter()
-        .find(|(_, p)| p.starts_with(&top) || p.canonicalize().is_ok_and(|c| c.starts_with(&canon)))
+        .find(|(_, p)| p.starts_with(&top) || canonical_lossy(p).starts_with(&canon))
     {
         return Err(format!("tmux session '{name}' still runs in the worktree"));
     }

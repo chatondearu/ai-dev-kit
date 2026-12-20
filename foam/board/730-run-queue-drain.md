@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): job queue and drain — cdamux run --queue, run drain, locks projection"
-status: ready
+status: in-progress
 priority: P2
-updated: 2026-12-19
+updated: 2026-12-20
 github_issue: 730
 blocked_by: [729, 719, 724]
 ---

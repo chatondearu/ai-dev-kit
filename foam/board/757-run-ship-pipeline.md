@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): ship pipeline in cdamux run — verifier, review, CI watch, meta merge, verdict check in cdamux merge"
-status: backlog
+status: ready
 priority: P2
-updated: 2026-12-19
+updated: 2026-12-20
 github_issue: 757
 blocked_by: [750, 751, 754, 730, 731]
 ---

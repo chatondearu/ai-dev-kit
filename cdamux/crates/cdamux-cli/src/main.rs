@@ -15,6 +15,7 @@ mod settings_form;
 mod nav;
 mod sidebar;
 mod spawn_modal;
+mod theme;
 #[cfg(test)]
 mod test_render;
 mod tui;

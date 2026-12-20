@@ -6,7 +6,8 @@ use crossterm::terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScree
 use crossterm::ExecutableCommand;
 use ratatui::backend::CrosstermBackend;
 use ratatui::layout::{Constraint, Direction, Layout};
-use ratatui::style::{Color, Modifier, Style};
+use crate::theme;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph};
 use ratatui::Terminal;
@@ -159,7 +160,7 @@ fn draw_review(
         .enumerate()
         .map(|(i, h)| {
             let style = if i == cursor {
-                Style::default().bg(Color::DarkGray)
+                Style::default().bg(theme::sel())
             } else {
                 Style::default()
             };
@@ -174,6 +175,6 @@ fn draw_review(
     f.render_widget(list, chunks[1]);
 
     let help = Paragraph::new("j/k move · Space toggle · a all · Enter send · q quit")
-        .style(Style::default().fg(Color::DarkGray));
+        .style(Style::default().fg(theme::muted()));
     f.render_widget(help, chunks[2]);
 }

@@ -10,7 +10,8 @@ Read this file first when working in `cdamux/` (in-tree until v0 extract).
 4. **ADR**: [`../foam/decisions/ADR-004-cdamux.md`](../foam/decisions/ADR-004-cdamux.md)
 5. **Research matrix**: [`docs/research.md`](docs/research.md) — do not drop competitor rationale
 6. **Architecture**: [`docs/architecture.md`](docs/architecture.md)
-7. **GitHub**: [#40](https://github.com/chatondearu/ai-dev-kit/issues/40) · v2 epic [#58](https://github.com/chatondearu/ai-dev-kit/issues/58)
+7. **TUI design system**: [`DESIGN.md`](DESIGN.md) — colour roles (`theme.rs`), borders, badges; no raw `Color::`
+8. **GitHub**: [#40](https://github.com/chatondearu/ai-dev-kit/issues/40) · v2 epic [#58](https://github.com/chatondearu/ai-dev-kit/issues/58)
 
 Parent kit rules: [`../AGENTS.md`](../AGENTS.md) (foam, kanban, verify scripts for kit — not all apply here).
 

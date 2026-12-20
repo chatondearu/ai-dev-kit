@@ -656,6 +656,11 @@ When `$TMUX` is set (popup or inner session):
   session from the `n` modal switches the client to it; in a popup (no
   `TMUX_PANE`) the dashboard then exits so the popup closes.
 
+## TUI look
+
+Colours come from named roles in `crates/cdamux-cli/src/theme.rs`; the rules (roles, borders, badges, glyphs,
+density) are in [`../DESIGN.md`](../DESIGN.md).
+
 ## API sketch (v0.2)
 
 | Endpoint | Method | Purpose |

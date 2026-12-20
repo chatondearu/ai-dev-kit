@@ -1,7 +1,8 @@
 //! opencode: `--prompt` first prompt, `-m` model option, `--session` resume.
 
-use super::{AgentAdapter, BoundaryReq};
+use super::{words, AgentAdapter, BoundaryReq, PrintCmd};
 use crate::{AgentEntry, AgentsConfig};
+use std::path::Path;
 
 pub struct Opencode;
 
@@ -29,5 +30,8 @@ impl AgentAdapter for Opencode {
     }
     fn resume(&self, command: &str, id: &str) -> Option<String> {
         Some(format!("{command} --session {id}"))
+    }
+    fn print_cmd(&self, command: &str, flags: &str, prompt_file: &Path) -> PrintCmd {
+        PrintCmd::stdin(words(&[command, "run", flags]), prompt_file)
     }
 }

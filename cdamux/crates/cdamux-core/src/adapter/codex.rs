@@ -1,7 +1,8 @@
 //! Codex: positional first prompt, `-m` model option, `resume <id>` subcommand.
 
-use super::{AgentAdapter, BoundaryReq, Caps};
+use super::{words, AgentAdapter, BoundaryReq, Caps, PrintCmd};
 use crate::{AgentEntry, AgentsConfig};
+use std::path::Path;
 
 pub struct Codex;
 
@@ -29,5 +30,9 @@ impl AgentAdapter for Codex {
     }
     fn resume(&self, command: &str, id: &str) -> Option<String> {
         Some(format!("{command} resume {id}"))
+    }
+    /// `exec -` reads the prompt on stdin; writes stay in the worktree.
+    fn print_cmd(&self, command: &str, flags: &str, prompt_file: &Path) -> PrintCmd {
+        PrintCmd::stdin(words(&[command, "exec --sandbox workspace-write", flags, "-"]), prompt_file)
     }
 }

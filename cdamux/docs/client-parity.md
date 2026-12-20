@@ -109,8 +109,9 @@ A new agent id. `cursor` runs inside the same sandbox with `--trust` and, unless
 
 ### `opencode` (v2) — cdamux OS sandbox (ADR-019 amendment 2026-12-08 (d), ADR-028)
 
-`with_opencode_boundary` renders the worker; under `--guard=sandbox` it runs like every
-other client. The owner's live check
+`with_opencode_boundary` (reached through `AgentAdapter::sandbox`; its version and key
+check is `AgentAdapter::detect`) renders the worker; under `--guard=sandbox` it runs like
+every other client. The owner's live check
 (`cargo test -p cdamux-core opencode_live_check -- --ignored --nocapture`) is still the
 way to verify a new opencode version.
 
@@ -126,8 +127,9 @@ way to verify a new opencode version.
 
 ### `antigravity` (`agy`) — cdamux OS sandbox (ADR-019 amendment 2026-12-08 (e), ADR-028)
 
-`with_antigravity_boundary` renders the worker; under `--guard=sandbox` it runs like every
-other client. The owner's live check
+`with_antigravity_boundary` (reached through `AgentAdapter::sandbox`; its version and key
+check is `AgentAdapter::detect`) renders the worker; under `--guard=sandbox` it runs like
+every other client. The owner's live check
 (`cargo test -p cdamux-core antigravity_live_check -- --ignored --nocapture`) is still the
 way to verify a new `agy` version.
 

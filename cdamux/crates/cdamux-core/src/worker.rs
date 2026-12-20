@@ -300,15 +300,6 @@ fn guard_refs(branch: &str, default: &str) -> (String, String) {
     (branch, default)
 }
 
-/// Clients whose workers get a full ADR-019 boundary: Claude (rendered allowlist + push
-/// guard), Codex (own CODEX_HOME: sandbox profile + guard hook, amendment 2026-12-08), and on
-/// macOS Grok Build under the cdamux OS sandbox ([`crate::worker_sandbox`], amendment
-/// 2026-12-08 (c); Linux has no renderer yet: refused).
-#[cfg(target_os = "macos")]
-pub const GUARDED_CLIENTS: [&str; 3] = ["claude", "codex", "grok"];
-#[cfg(not(target_os = "macos"))]
-pub const GUARDED_CLIENTS: [&str; 2] = ["claude", "codex"];
-
 /// The dedicated, low-privilege API key a Grok worker runs with (owner-provided, one line;
 /// readable by the worker through its environment, never by its sandboxed code as a file).
 pub fn grok_key_file() -> Option<PathBuf> {
@@ -316,15 +307,11 @@ pub fn grok_key_file() -> Option<PathBuf> {
 }
 
 /// Why a client cannot run a guarded worker now (version, key), or `None`: Codex needs
-/// hook `onFailure`, Grok Build its covered version and the owner's dedicated API key.
-pub fn client_setup_refusal(client: &str, command: &str) -> Option<String> {
-    setup_refusal(client, command, false)
-}
-
-/// [`client_setup_refusal`] for `--guard=sandbox`, where OpenCode and Antigravity are
-/// sandboxed too (their version and key checks apply).
-pub fn sandbox_setup_refusal(client: &str, command: &str) -> Option<String> {
-    setup_refusal(client, command, true)
+/// hook `onFailure`, Grok Build, OpenCode and Antigravity their covered version and the
+/// owner's dedicated API key ([`crate::adapter::AgentAdapter::detect`]). Only Claude runs
+/// without the sandbox, and it has nothing to detect.
+pub fn setup_refusal(client: &str, command: &str) -> Option<String> {
+    crate::adapter::get(normalize_client_name(client))?.detect(command)
 }
 
 /// Why `--guard=sandbox` cannot run `client`: an OS without a renderer, Linux without working
@@ -351,26 +338,6 @@ pub fn text_guard_refusal(client: &str) -> Option<String> {
     (client != "claude").then(|| format!("--guard=text covers Claude only (ADR-028): run {client} with --guard=sandbox"))
 }
 
-fn setup_refusal(client: &str, command: &str, sandboxed: bool) -> Option<String> {
-    match normalize_client_name(client) {
-        "codex" => codex_version_refusal(command),
-        "grok" => crate::worker_sandbox::grok_version_refusal(command).or_else(|| {
-            let key = grok_key_file()?;
-            (!key.is_file()).then(|| format!("grok worker needs its dedicated API key in {} (one line, 0600)", key.display()))
-        }),
-        // Unguarded opencode workers (opt-in) keep running as before.
-        "opencode" if sandboxed || GUARDED_CLIENTS.contains(&"opencode") => crate::worker_sandbox::opencode_version_refusal(command).or_else(|| {
-            let key = opencode_key_file()?;
-            (!key.is_file()).then(|| format!("opencode worker needs its dedicated Anthropic API key in {} (one line, 0600)", key.display()))
-        }),
-        "antigravity" if sandboxed || GUARDED_CLIENTS.contains(&"antigravity") => crate::worker_sandbox::agy_version_refusal(command).or_else(|| {
-            let key = antigravity_key_file()?;
-            (!key.is_file()).then(|| format!("antigravity worker needs its dedicated Gemini API key in {} (one line, 0600)", key.display()))
-        }),
-        _ => None,
-    }
-}
-
 /// `--guard=sandbox` cannot run on an account yet: its dir is unreadable inside the sandbox.
 pub(crate) fn sandbox_account_refusal(sandbox: bool, account: Option<&crate::account::Account>) -> Option<String> {
     let a = account.filter(|_| sandbox)?;
@@ -392,7 +359,7 @@ fn own_branch(worktree: &Path) -> String {
 /// Clients that get no own-branch rules are not concerned.
 pub(crate) fn spawn_branch_refusal(client: &str, pinned: Option<&str>, worktree: &Path) -> Option<String> {
     let client = normalize_client_name(client);
-    if !GUARDED_CLIENTS.contains(&client) && client != "cursor" {
+    if !crate::adapter::capabilities(client).own_branch_rules {
         return None;
     }
     let Some(pinned) = pinned else {
@@ -941,7 +908,7 @@ fn sandbox_launch(dir: &Path, run: &crate::worker_sandbox::SandboxRun, host: &st
 /// --sandbox off --permission-mode dontAsk --no-auto-update [--disable-web-search]`. `None`
 /// when a file cannot be written, a path cannot go into the profile, or the cdamux binary
 /// lies where the sandbox can write.
-fn with_grok_boundary(command: &str, host: &str, worktree: &Path, web: bool) -> Option<String> {
+pub(crate) fn with_grok_boundary(command: &str, host: &str, worktree: &Path, web: bool) -> Option<String> {
     use crate::worker_sandbox as ws;
     let SandboxBase { dir, home, mut run, .. } = sandbox_base(host, worktree, web)?;
     crate::paths::create_private_dir(&home.join("hooks")).ok()?;
@@ -965,12 +932,12 @@ pub fn opencode_key_file() -> Option<PathBuf> {
 }
 
 /// OpenCode v2 workers (ADR-019 amendment 2026-12-08 (d)), rendered but REFUSED until a live
-/// check passes (not in [`GUARDED_CLIENTS`]): the cdamux OS sandbox, the guard plugin and its
+/// check passes: the cdamux OS sandbox, the guard plugin and its
 /// config under `guard/` (readable, not writable), state under `home/`, and
 /// `<cdamux> worker sandbox-run <host> -- <command> --standalone` (the TUI runs its own
 /// server as a child, inside the sandbox, not the shared background service). `None` as
 /// [`with_grok_boundary`].
-fn with_opencode_boundary(command: &str, host: &str, worktree: &Path, web: bool) -> Option<String> {
+pub(crate) fn with_opencode_boundary(command: &str, host: &str, worktree: &Path, web: bool) -> Option<String> {
     use crate::worker_sandbox as ws;
     let SandboxBase { dir, home, guard_dir, mut run } = sandbox_base(host, worktree, web)?;
     let plugin = guard_dir.join("opencode-plugin");
@@ -998,11 +965,11 @@ pub fn antigravity_key_file() -> Option<PathBuf> {
 }
 
 /// Antigravity CLI workers (ADR-019 amendment 2026-12-08 (e)), rendered but REFUSED until a
-/// live check passes (not in [`GUARDED_CLIENTS`]): the cdamux OS sandbox with `HOME` = the
+/// live check passes: the cdamux OS sandbox with `HOME` = the
 /// worker's `home/` (no variable relocates agy's config), its `settings.json` and named
 /// `cdamux` hook read-only there, and `<cdamux> worker sandbox-run <host> -- <command>`. `None`
 /// as [`with_grok_boundary`].
-fn with_antigravity_boundary(command: &str, host: &str, worktree: &Path, web: bool) -> Option<String> {
+pub(crate) fn with_antigravity_boundary(command: &str, host: &str, worktree: &Path, web: bool) -> Option<String> {
     use crate::worker_sandbox as ws;
     let SandboxBase { dir, home, mut run, .. } = sandbox_base(host, worktree, web)?;
     for d in [home.join(".gemini/antigravity-cli"), home.join(".gemini/config")] {
@@ -1036,54 +1003,79 @@ pub(crate) fn with_sandbox_guard(
     web: bool,
     account: Option<&crate::account::Account>,
 ) -> Option<String> {
+    let req = crate::adapter::BoundaryReq { command, host, worktree, web, account };
+    crate::adapter::get(normalize_client_name(client))?.sandbox(&req)
+}
+
+/// What a client adds to the generic sandbox of [`with_native_sandbox`].
+#[derive(Default)]
+pub(crate) struct NativeBoundary {
+    env: Vec<(String, String)>,
+    /// Files the client reads under `$CDAMUX_HOME` (unreadable as a whole), besides its settings.
+    readable: Vec<PathBuf>,
+    writable: Vec<PathBuf>,
+}
+
+/// The cdamux sandbox of `client` with its native flags stacked inside: `native` returns the
+/// inner command and the flags typed after it, and fills in what the client reads and writes.
+fn with_native_sandbox(
+    req: &crate::adapter::BoundaryReq<'_>,
+    client: &str,
+    native: impl FnOnce(&SandboxBase, &Path, &mut NativeBoundary) -> Option<(String, &'static str)>,
+) -> Option<String> {
     use crate::worker_sandbox as ws;
-    let client = normalize_client_name(client);
-    match client {
-        "grok" => return with_grok_boundary(command, host, worktree, web),
-        "opencode" => return with_opencode_boundary(command, host, worktree, web),
-        "antigravity" => return with_antigravity_boundary(command, host, worktree, web),
-        _ => {}
-    }
     let facts = crate::boundary::client_facts(client)?;
-    let SandboxBase { dir, home, mut run, .. } = sandbox_base(host, worktree, web)?;
-    let settings = cdamux_state_dir("settings")?;
-    // Files the client reads under `$CDAMUX_HOME` (unreadable as a whole): its own settings.
-    let mut readable = vec![settings.join(format!("{host}.json"))];
-    let mut env = Vec::new();
-    let (inner, flags) = match client {
-        "cursor" => {
-            env.push(("GROK_WEB_FETCH".to_string(), if web { "1" } else { "0" }.to_string()));
-            let flags = if web { " --trust --allow 'WebFetch(*)' --allow WebSearch" } else { " --trust --disable-web-search" };
-            (command.to_string(), flags)
-        }
-        "codex" => {
-            let inner = with_codex_boundary(command, host, worktree, web, account)?;
-            let codex = cdamux_state_dir("codex")?;
-            run.writable.extend([codex.join(host), codex.join(format!("{host}.tmp"))]);
-            readable.extend([codex.join(host), codex.join(format!("{host}.tmp")), codex.join(format!("{host}.gitconfig"))]);
-            // Its own Seatbelt cannot nest inside this one: the outer profile is the boundary.
-            (inner, " --sandbox danger-full-access")
-        }
-        _ => {
-            env.push(("CLAUDE_CONFIG_DIR".to_string(), home.to_string_lossy().into_owned()));
-            // Shell rules, deny patterns and the scratch `Write` rules (report, commit message).
-            let write_set = [run.worktree.clone(), dir.join("home"), dir.join("tmp")].into_iter().chain(run.writable.iter().cloned());
-            let write = crate::client_sandbox::write_rules(&dir, write_set.collect::<Vec<_>>().iter().map(PathBuf::as_path));
-            let rendered = crate::client_sandbox::sandbox_settings(&run.worktree.to_string_lossy(), &write, web)?;
-            let file = settings.join(format!("{host}.json"));
-            crate::state::write_atomic(&file, rendered.as_bytes()).ok()?;
-            (format!("{command} --permission-mode dontAsk --settings {}", shell_single_quote(&file.to_string_lossy())), "")
-        }
-    };
-    run.readable.extend(readable.into_iter().filter(|p| p.exists()));
+    let base = sandbox_base(req.host, req.worktree, req.web)?;
+    let settings = cdamux_state_dir("settings")?.join(format!("{}.json", req.host));
+    let mut extra = NativeBoundary { readable: vec![settings.clone()], ..Default::default() };
+    let (inner, flags) = native(&base, &settings, &mut extra)?;
+    let SandboxBase { dir, mut run, .. } = base;
+    run.writable.extend(extra.writable);
+    run.readable.extend(extra.readable.into_iter().filter(|p| p.exists()));
     run.client = client.into();
     run.domains = facts.domains.iter().map(|d| d.to_string()).collect();
-    run.env.extend(env);
+    run.env.extend(extra.env);
     // The dedicated key, when the owner provided one (else the client logs in by itself).
     run.key_file = cdamux_state_dir("keys").map(|d| d.join(client)).filter(|p| p.is_file());
     run.key_env = run.key_file.is_some().then(|| facts.key_env.to_string());
     run.read_only = ws::guard_read_only(&run.worktree);
-    sandbox_launch(&dir, &run, host, &inner, flags)
+    sandbox_launch(&dir, &run, req.host, &inner, flags)
+}
+
+/// Cursor under the sandbox: its own `--trust` and web flags.
+pub(crate) fn cursor_sandbox(req: &crate::adapter::BoundaryReq<'_>) -> Option<String> {
+    let web = req.web;
+    with_native_sandbox(req, "cursor", |_, _, extra| {
+        extra.env.push(("GROK_WEB_FETCH".to_string(), if web { "1" } else { "0" }.to_string()));
+        let flags = if web { " --trust --allow 'WebFetch(*)' --allow WebSearch" } else { " --trust --disable-web-search" };
+        Some((req.command.to_string(), flags))
+    })
+}
+
+/// Codex under the sandbox: its own `CODEX_HOME` ([`with_codex_boundary`]).
+pub(crate) fn codex_sandbox(req: &crate::adapter::BoundaryReq<'_>) -> Option<String> {
+    with_native_sandbox(req, "codex", |_, _, extra| {
+        let inner = with_codex_boundary(req.command, req.host, req.worktree, req.web, req.account)?;
+        let (codex, host) = (cdamux_state_dir("codex")?, req.host);
+        extra.writable.extend([codex.join(host), codex.join(format!("{host}.tmp"))]);
+        extra.readable.extend([codex.join(host), codex.join(format!("{host}.tmp")), codex.join(format!("{host}.gitconfig"))]);
+        // Its own Seatbelt cannot nest inside this one: the outer profile is the boundary.
+        Some((inner, " --sandbox danger-full-access"))
+    })
+}
+
+/// Claude under the sandbox: its rendered settings (shell rules, deny patterns, scratch writes).
+pub(crate) fn claude_sandbox(req: &crate::adapter::BoundaryReq<'_>) -> Option<String> {
+    with_native_sandbox(req, "claude", |base, file, extra| {
+        let SandboxBase { dir, home, run, .. } = base;
+        extra.env.push(("CLAUDE_CONFIG_DIR".to_string(), home.to_string_lossy().into_owned()));
+        // Shell rules, deny patterns and the scratch `Write` rules (report, commit message).
+        let write_set = [run.worktree.clone(), dir.join("home"), dir.join("tmp")].into_iter().chain(run.writable.iter().cloned());
+        let write = crate::client_sandbox::write_rules(dir, write_set.collect::<Vec<_>>().iter().map(PathBuf::as_path));
+        let rendered = crate::client_sandbox::sandbox_settings(&run.worktree.to_string_lossy(), &write, req.web)?;
+        crate::state::write_atomic(file, rendered.as_bytes()).ok()?;
+        Some((format!("{} --permission-mode dontAsk --settings {}", req.command, shell_single_quote(&file.to_string_lossy())), ""))
+    })
 }
 
 /// Write the first prompt under `$CDAMUX_HOME/prompts/<host>.md`; `None` when no home.
@@ -1781,8 +1773,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
     }
     // Resolve the command before any side effect: an unknown agent leaves nothing behind.
     let base_cmd = resolve_agent_command(req.agents, &client)?;
-    let setup = if sandbox { sandbox_setup_refusal(&client, &base_cmd) } else { client_setup_refusal(&client, &base_cmd) };
-    if let Some(why) = setup {
+    if let Some(why) = setup_refusal(&client, &base_cmd) {
         return Err(WorkerError::Other(why));
     }
     let base_cmd = crate::tiers::with_launch_flags(&base_cmd, flags.as_deref());
@@ -2833,6 +2824,13 @@ console.log('plugin ok');
         let old = codex_version_refusal(&fake("old", "codex-cli 0.172.0")).unwrap();
         assert!(old.contains(">= 0.173.0") && old.contains("0.172.0"), "{old}");
         assert!(codex_version_refusal("/nonexistent/codex").is_some(), "no binary: refused");
+        // The adapter is the only route to it: same message, alias normalised, no refusal for
+        // clients without a check.
+        let old_cmd = fake("old2", "codex-cli 0.172.0");
+        assert_eq!(setup_refusal("codex", &old_cmd), codex_version_refusal(&old_cmd));
+        assert_eq!(setup_refusal("claude", "/nonexistent/claude"), None);
+        assert_eq!(setup_refusal("not-a-client", "x"), None);
+        assert!(setup_refusal("agy", "/nonexistent/agy").is_some_and(|w| w.contains("agy")), "alias reaches antigravity");
     }
 
     #[test]

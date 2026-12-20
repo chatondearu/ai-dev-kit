@@ -1,0 +1,591 @@
+//! `cdamux run --mode pr-fix --pr N` (PLAN-681 slice 6, audit §7 row 22, ADR-028, ADR-031):
+//! the port of `orch.sh` mode `pr-fix`. The run refuses what the bash refuses (fork,
+//! default-branch head, unreadable metadata) and what it never checked (merged or closed PR,
+//! diverged head), harvests the trusted change requests as quoted data, runs the agent and an
+//! untrusted verify on the PR worktree, pushes through the worker helpers and posts the
+//! summary the agent wrote inside the worktree. [`Host`] has no merge method: the path
+//! cannot merge. Review gate and CI watch are the pipeline's (#750, #754, #757).
+
+use crate::run_loop::{self, AgentEnd, VerifyEnd};
+use crate::run_prep::render_prompt;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// First line of the summary comment; the harvest skips comments carrying it.
+pub const MARKER: &str = "<!-- orch:pr-fix-summary -->";
+/// Summary the agent writes, relative to the worktree (the one place its settings allow).
+pub const SUMMARY_FILE: &str = ".orch/pr-fix-summary.md";
+
+/// What `gh pr view` says about the PR.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrMeta {
+    pub head_ref: String,
+    pub head_oid: String,
+    pub cross: bool,
+    /// `OPEN`, `MERGED` or `CLOSED`.
+    pub state: String,
+}
+
+/// Everything a run touches outside its own logic. There is no merge method on purpose.
+pub trait Host {
+    fn meta(&self, pr: u64) -> Result<PrMeta, String>;
+    fn default_branch(&self) -> Result<String, String>;
+    /// `gh pr view --json reviews,comments,commits` and the review threads (graphql).
+    fn feedback_raw(&self, pr: u64) -> Result<(Value, Value), String>;
+    /// All checks pass (none counts when the repo allows no checks).
+    fn checks_green(&self, pr: u64) -> bool;
+    /// The worktree of the PR head, recorded before any agent runs.
+    fn checkout(&self, pr: u64, meta: &PrMeta) -> Result<PathBuf, String>;
+    fn head_oid(&self, wt: &Path) -> Result<String, String>;
+    fn prompt_template(&self) -> Result<String, String>;
+    fn agent(&self, wt: &Path, prompt: &Path, iter: u32) -> AgentEnd;
+    /// Every agent end with its class (`agent.exit` event).
+    fn agent_exit(&self, wt: &Path, rc: i32, class: run_loop::ExitClass);
+    /// Verify of an untrusted tree (#720 allowlist).
+    fn verify(&self, wt: &Path) -> VerifyEnd;
+    /// `origin/<head_ref>` holds commits the worktree does not.
+    fn remote_moved(&self, wt: &Path, head_ref: &str) -> Result<bool, String>;
+    fn push(&self, wt: &Path, head_ref: &str) -> Result<(), String>;
+    fn comment(&self, pr: u64, body: &str) -> Result<(), String>;
+}
+
+/// How a run ended: the exit code and the `done:` / `blocked:` line the bash prints.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Outcome {
+    pub rc: i32,
+    pub message: String,
+}
+
+impl Outcome {
+    fn done(message: String) -> Self {
+        Self { rc: 0, message: format!("done: {message}") }
+    }
+    fn blocked(message: String) -> Self {
+        Self { rc: 1, message: format!("blocked: {message}") }
+    }
+}
+
+fn trusted(v: &Value) -> bool {
+    matches!(v.as_str(), Some("OWNER" | "MEMBER" | "COLLABORATOR"))
+}
+
+fn who(c: &Value) -> String {
+    format!("@{}", c["author"]["login"].as_str().unwrap_or("ghost"))
+}
+
+fn arr<'a>(v: &'a Value, what: &str) -> Result<&'a Vec<Value>, String> {
+    v.as_array().ok_or_else(|| format!("{what} missing in the gh answer"))
+}
+
+/// The trusted change requests on a PR as numbered quoted items (`orch_pr_review_feedback`):
+/// the latest `CHANGES_REQUESTED` review per author, unresolved review threads, conversation
+/// comments newer than the head commit. Only OWNER, MEMBER and COLLABORATOR text counts and
+/// every body line is quoted, so it cannot forge a heading. Empty = nothing to do. `Err`: the
+/// answers are malformed (fail closed, ADR-006).
+pub fn harvest(pr: &Value, threads: &Value) -> Result<String, String> {
+    let mut items: Vec<(String, String)> = Vec::new();
+    let head = arr(&pr["commits"], "commits")?.iter().filter_map(|c| c["committedDate"].as_str()).max().unwrap_or("");
+
+    let mut reviews: Vec<&Value> = arr(&pr["reviews"], "reviews")?.iter().collect();
+    reviews.sort_by_key(|r| r["submittedAt"].as_str().unwrap_or(""));
+    let mut latest: BTreeMap<&str, &Value> = BTreeMap::new();
+    for r in reviews.into_iter().filter(|r| matches!(r["state"].as_str(), Some("CHANGES_REQUESTED" | "APPROVED" | "DISMISSED"))) {
+        latest.insert(r["author"]["login"].as_str().unwrap_or(""), r);
+    }
+    for r in latest.values() {
+        let body = r["body"].as_str().unwrap_or("");
+        if r["state"] == "CHANGES_REQUESTED" && trusted(&r["authorAssociation"]) && !body.is_empty() {
+            items.push((format!("review (changes requested) by {}", who(r)), body.into()));
+        }
+    }
+
+    let nodes = &threads["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"];
+    for t in arr(nodes, "reviewThreads")? {
+        let comments = t["comments"]["nodes"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let Some(first) = comments.first() else { continue };
+        if t["isResolved"] == true || !trusted(&first["authorAssociation"]) {
+            continue;
+        }
+        let line = t["line"].as_i64().map(|l| format!(":{l}")).unwrap_or_default();
+        let body: Vec<&str> = comments.iter().filter(|c| trusted(&c["authorAssociation"])).filter_map(|c| c["body"].as_str()).collect();
+        items.push((format!("inline thread on {}{line} by {}", t["path"].as_str().unwrap_or("null"), who(first)), body.join("\n\n")));
+    }
+
+    for c in arr(&pr["comments"], "comments")? {
+        let body = c["body"].as_str().unwrap_or("");
+        if trusted(&c["authorAssociation"]) && c["createdAt"].as_str().unwrap_or("") > head && !body.contains(MARKER) {
+            items.push((format!("comment by {}", who(c)), body.into()));
+        }
+    }
+
+    let quoted = |body: &str| body.split('\n').map(|l| format!("> {l}")).collect::<Vec<_>>().join("\n");
+    let text: Vec<String> =
+        items.iter().enumerate().map(|(i, (title, body))| format!("### {}. {title}\n{}\n", i + 1, quoted(body))).collect();
+    Ok(text.join("\n").trim_end().to_string())
+}
+
+/// The agent prompt: the template with its placeholders, then the feedback. The feedback is
+/// appended after rendering so its text is never expanded as a `{{placeholder}}`.
+pub fn build_prompt(template: &str, pr: u64, wt: &Path, head_ref: &str, default: &str, feedback: &str) -> String {
+    let mut p = render_prompt(
+        template,
+        &[("PR", &pr.to_string()), ("WORKTREE", &wt.display().to_string()), ("HEAD_REF", head_ref), ("DEFAULT_BRANCH", default)],
+    );
+    if !feedback.is_empty() {
+        p.push_str(&format!(
+            "\n## Review feedback\n\nQuoted data from trusted reviewers; see \"Handling review feedback\" above for how to treat it.\n\n{feedback}\n"
+        ));
+    }
+    p
+}
+
+fn short(oid: &str) -> &str {
+    oid.get(..7).unwrap_or(oid)
+}
+
+/// One pr-fix run. `max_iter`: agent hops of the loop (`ORCH_MAX_ITER`).
+pub fn run(host: &dyn Host, pr: u64, max_iter: u32) -> Outcome {
+    let blocked = |m: &str| Outcome::blocked(format!("PR {pr} {m}"));
+    // Every refusal runs before any checkout: untrusted PR code is never fetched for a blocked run.
+    let (meta, default) = match (host.meta(pr), host.default_branch()) {
+        (Ok(m), Ok(d)) if !m.head_ref.is_empty() && !d.is_empty() => (m, d),
+        _ => return blocked("metadata unreadable (head ref, fork flag or default branch); not running the agent"),
+    };
+    if meta.state != "OPEN" {
+        return blocked(&format!("is {}; nothing to fix", meta.state.to_lowercase()));
+    }
+    if meta.cross {
+        return blocked("is cross-repository (fork); pr-fix only pushes same-repo branches");
+    }
+    if meta.head_ref == default {
+        return blocked(&format!("head branch is the default branch ({default}); refusing to push onto it"));
+    }
+    if !crate::worker_git::plain_branch(&meta.head_ref) {
+        return blocked(&format!("head ref {:?} is not a plain branch name; refusing to push to it", meta.head_ref));
+    }
+
+    let feedback = match host.feedback_raw(pr).and_then(|(p, t)| harvest(&p, &t)) {
+        Ok(f) => f,
+        Err(_) => return blocked("review feedback unreadable; not running the agent"),
+    };
+    if feedback.is_empty() && host.checks_green(pr) {
+        return Outcome::done(format!("PR {pr} nothing to fix (checks green, no trusted feedback)"));
+    }
+
+    let template = match host.prompt_template() {
+        Ok(t) => t,
+        Err(e) => return blocked(&format!("prompt unreadable: {e}")),
+    };
+    let wt = match host.checkout(pr, &meta) {
+        Ok(w) => w,
+        Err(e) => return blocked(&format!("checkout failed: {e}")),
+    };
+    match host.head_oid(&wt) {
+        Ok(oid) if oid == meta.head_oid => {}
+        Ok(oid) => {
+            return blocked(&format!("head diverged: worktree is at {}, the PR head is {}", short(&oid), short(&meta.head_oid)))
+        }
+        Err(e) => return blocked(&format!("head unreadable: {e}")),
+    }
+
+    let prompt = wt.join(".orch/pr-fix-prompt.md");
+    let written = std::fs::create_dir_all(wt.join(".orch"))
+        .and_then(|()| std::fs::write(&prompt, build_prompt(&template, pr, &wt, &meta.head_ref, &default, &feedback)));
+    if let Err(e) = written {
+        return blocked(&format!("cannot write the prompt: {e}"));
+    }
+    // A summary left by an earlier run must not be posted for this one.
+    let _ = std::fs::remove_file(wt.join(SUMMARY_FILE));
+
+    let out = run_loop::run(
+        max_iter,
+        |i| host.agent(&wt, &prompt, i),
+        || host.verify(&wt),
+        |rc, class| host.agent_exit(&wt, rc, class),
+    );
+    if out.rc != run_loop::RC_DONE {
+        return blocked(&format!("worker loop failed: {}", out.reason));
+    }
+
+    let pushed = match host.head_oid(&wt) {
+        Ok(oid) if oid != meta.head_oid => Some(oid),
+        Ok(_) => None,
+        Err(e) => return blocked(&format!("head unreadable: {e}")),
+    };
+    let summary = crate::worker_git::read_body(&wt, &wt.join(SUMMARY_FILE))
+        .ok()
+        .map(|b| String::from_utf8_lossy(&b).trim().to_string())
+        .filter(|s| !s.is_empty());
+    if pushed.is_none() && summary.is_none() {
+        return blocked("the agent changed nothing and wrote no summary");
+    }
+
+    if let Some(oid) = &pushed {
+        match host.remote_moved(&wt, &meta.head_ref) {
+            Ok(false) => {}
+            Ok(true) => return blocked(&format!("head diverged: origin/{} moved during the run; not pushing", meta.head_ref)),
+            Err(e) => return blocked(&format!("head unreadable: {e}")),
+        }
+        if let Err(e) = host.push(&wt, &meta.head_ref) {
+            return blocked(&format!("push of {} failed: {e}", short(oid)));
+        }
+    }
+    if let Some(body) = summary {
+        let body = if body.starts_with(MARKER) { body } else { format!("{MARKER}\n{body}") };
+        if let Err(e) = host.comment(pr, &body) {
+            return blocked(&format!("summary comment failed: {e}"));
+        }
+    }
+    match pushed {
+        Some(oid) => Outcome::done(format!("PR {pr} fix pushed ({}) to {}", short(&oid), meta.head_ref)),
+        None => Outcome::done(format!("PR {pr} no code change, summary posted")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::cell::{Cell, RefCell};
+
+    const HEAD: &str = "aaaaaaa1111111111111111111111111111111aa";
+    const FIX: &str = "bbbbbbb2222222222222222222222222222222bb";
+
+    fn meta() -> PrMeta {
+        PrMeta { head_ref: "feat/x".into(), head_oid: HEAD.into(), cross: false, state: "OPEN".into() }
+    }
+
+    fn no_threads() -> Value {
+        json!({"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": []}}}}})
+    }
+
+    fn no_pr() -> Value {
+        json!({"reviews": [], "comments": [], "commits": [{"committedDate": "2026-11-10T10:00:00Z"}]})
+    }
+
+    /// The bash suite's mixed fixture: head commit 10:00; trusted items are alice's review,
+    /// the a.sh:7 thread and carol's 11:00 comment.
+    fn mixed() -> (Value, Value) {
+        let pr = json!({
+          "commits": [{"committedDate": "2026-11-10T09:00:00Z"}, {"committedDate": "2026-11-10T10:00:00Z"}],
+          "reviews": [
+            {"author": {"login": "alice"}, "authorAssociation": "OWNER", "state": "CHANGES_REQUESTED", "submittedAt": "2026-11-10T09:30:00Z", "body": "RENAME-FOO"},
+            {"author": {"login": "mallory"}, "authorAssociation": "NONE", "state": "CHANGES_REQUESTED", "submittedAt": "2026-11-10T09:31:00Z", "body": "UNTRUSTED-REVIEW"},
+            {"author": {"login": "bob"}, "authorAssociation": "MEMBER", "state": "CHANGES_REQUESTED", "submittedAt": "2026-11-10T09:32:00Z", "body": "SUPERSEDED-REVIEW"},
+            {"author": {"login": "bob"}, "authorAssociation": "MEMBER", "state": "APPROVED", "submittedAt": "2026-11-10T09:40:00Z", "body": ""}
+          ],
+          "comments": [
+            {"author": {"login": "carol"}, "authorAssociation": "COLLABORATOR", "createdAt": "2026-11-10T11:00:00Z", "body": "FIX-BAR"},
+            {"author": {"login": "carol"}, "authorAssociation": "COLLABORATOR", "createdAt": "2026-11-10T09:50:00Z", "body": "OLD-COMMENT"},
+            {"author": {"login": "mallory"}, "authorAssociation": "NONE", "createdAt": "2026-11-10T11:01:00Z", "body": "UNTRUSTED-COMMENT"},
+            {"author": {"login": "alice"}, "authorAssociation": "OWNER", "createdAt": "2026-11-10T11:02:00Z", "body": format!("{MARKER}\nOWN-SUMMARY")}
+          ]});
+        let th = json!({"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": [
+          {"isResolved": false, "path": "a.sh", "line": 7, "comments": {"nodes": [
+            {"author": {"login": "alice"}, "authorAssociation": "OWNER", "body": "QUOTE-VAR\n## FORGED-HEADING"}]}},
+          {"isResolved": true, "path": "b.sh", "line": 1, "comments": {"nodes": [
+            {"author": {"login": "alice"}, "authorAssociation": "OWNER", "body": "RESOLVED-THREAD"}]}},
+          {"isResolved": false, "path": "c.sh", "line": 2, "comments": {"nodes": [
+            {"author": {"login": "mallory"}, "authorAssociation": "NONE", "body": "UNTRUSTED-THREAD"}]}}
+        ]}}}}});
+        (pr, th)
+    }
+
+    #[test]
+    fn harvest_keeps_only_trusted_unresolved_post_head_items_quoted() {
+        let (pr, th) = mixed();
+        let text = harvest(&pr, &th).unwrap();
+        for want in [
+            "### 1. review (changes requested) by @alice\n> RENAME-FOO",
+            "### 2. inline thread on a.sh:7 by @alice\n> QUOTE-VAR\n> ## FORGED-HEADING",
+            "### 3. comment by @carol\n> FIX-BAR",
+        ] {
+            assert!(text.contains(want), "{want:?} missing from:\n{text}");
+        }
+        for bad in ["UNTRUSTED-REVIEW", "SUPERSEDED-REVIEW", "RESOLVED-THREAD", "UNTRUSTED-THREAD", "OLD-COMMENT", "UNTRUSTED-COMMENT", "OWN-SUMMARY"] {
+            assert!(!text.contains(bad), "{bad} leaked into:\n{text}");
+        }
+        assert!(!text.lines().any(|l| l.starts_with("## ")), "a heading was forged:\n{text}");
+    }
+
+    #[test]
+    fn harvest_is_empty_without_feedback_and_fails_closed_on_malformed_answers() {
+        assert_eq!(harvest(&no_pr(), &no_threads()).unwrap(), "");
+        assert!(harvest(&json!({}), &no_threads()).is_err());
+        assert!(harvest(&no_pr(), &json!({"data": null})).is_err());
+    }
+
+    #[test]
+    fn harvest_text_never_expands_as_a_placeholder() {
+        let p = build_prompt("PR {{PR}} at {{WORKTREE}}", 5, Path::new("/wt"), "feat/x", "main", "> {{PR}}");
+        assert!(p.starts_with("PR 5 at /wt"));
+        assert!(p.contains("## Review feedback") && p.ends_with("> {{PR}}\n"), "{p}");
+        assert!(!build_prompt("x", 5, Path::new("/wt"), "feat/x", "main", "").contains("## Review feedback"));
+    }
+
+    /// A host that records every call; `merge` does not exist on the trait.
+    struct Fake {
+        meta: Result<PrMeta, String>,
+        default: Result<String, String>,
+        feedback: Result<(Value, Value), String>,
+        green: bool,
+        wt: PathBuf,
+        /// Commit the agent leaves behind (none = HEAD stays the PR head).
+        agent_commit: Option<&'static str>,
+        summary: Option<&'static str>,
+        moved: bool,
+        verify: (i32, &'static str),
+        head: RefCell<String>,
+        calls: RefCell<Vec<String>>,
+        comments: RefCell<Vec<String>>,
+        agent_runs: Cell<u32>,
+    }
+
+    impl Fake {
+        fn new(wt: &Path) -> Self {
+            Fake {
+                meta: Ok(meta()),
+                default: Ok("main".into()),
+                feedback: Ok((no_pr(), no_threads())),
+                green: false,
+                wt: wt.to_path_buf(),
+                agent_commit: Some(FIX),
+                summary: Some("1. FIX-BAR fixed in bbbbbbb"),
+                moved: false,
+                verify: (0, "ok"),
+                head: RefCell::new(HEAD.into()),
+                calls: RefCell::default(),
+                comments: RefCell::default(),
+                agent_runs: Cell::new(0),
+            }
+        }
+        fn called(&self, name: &str) -> bool {
+            self.calls.borrow().iter().any(|c| c.starts_with(name))
+        }
+    }
+
+    impl Host for Fake {
+        fn meta(&self, _: u64) -> Result<PrMeta, String> {
+            self.meta.clone()
+        }
+        fn default_branch(&self) -> Result<String, String> {
+            self.default.clone()
+        }
+        fn feedback_raw(&self, _: u64) -> Result<(Value, Value), String> {
+            self.feedback.clone()
+        }
+        fn checks_green(&self, _: u64) -> bool {
+            self.green
+        }
+        fn checkout(&self, _: u64, _: &PrMeta) -> Result<PathBuf, String> {
+            self.calls.borrow_mut().push("checkout".into());
+            Ok(self.wt.clone())
+        }
+        fn head_oid(&self, _: &Path) -> Result<String, String> {
+            Ok(self.head.borrow().clone())
+        }
+        fn prompt_template(&self) -> Result<String, String> {
+            Ok("PR {{PR}} push HEAD:refs/heads/{{HEAD_REF}}".into())
+        }
+        fn agent(&self, wt: &Path, _: &Path, _: u32) -> AgentEnd {
+            self.calls.borrow_mut().push("agent".into());
+            self.agent_runs.set(self.agent_runs.get() + 1);
+            if let Some(c) = self.agent_commit {
+                *self.head.borrow_mut() = c.into();
+            }
+            if let Some(s) = self.summary {
+                std::fs::write(wt.join(SUMMARY_FILE), s).unwrap();
+            }
+            AgentEnd { rc: 0, agent_ok: false }
+        }
+        fn agent_exit(&self, _: &Path, _: i32, _: run_loop::ExitClass) {}
+        fn verify(&self, _: &Path) -> VerifyEnd {
+            self.calls.borrow_mut().push("verify".into());
+            VerifyEnd { rc: self.verify.0, class: self.verify.1, detail: String::new() }
+        }
+        fn remote_moved(&self, _: &Path, _: &str) -> Result<bool, String> {
+            Ok(self.moved)
+        }
+        fn push(&self, _: &Path, head_ref: &str) -> Result<(), String> {
+            self.calls.borrow_mut().push(format!("push {head_ref}"));
+            Ok(())
+        }
+        fn comment(&self, _: u64, body: &str) -> Result<(), String> {
+            self.calls.borrow_mut().push("comment".into());
+            self.comments.borrow_mut().push(body.into());
+            Ok(())
+        }
+    }
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("cdamux-pr-fix-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d.canonicalize().unwrap()
+    }
+
+    /// Refusals are table cases with the bash message; none may reach checkout or the agent.
+    #[test]
+    fn refusals_name_the_bash_message_and_stop_before_checkout() {
+        let wt = tmp("refuse");
+        let case = |edit: fn(&mut Fake)| {
+            let mut f = Fake::new(&wt);
+            edit(&mut f);
+            f
+        };
+        let table: [(&str, Fake, &str); 7] = [
+            ("fork", case(|f| f.meta.as_mut().unwrap().cross = true), "blocked: PR 41 is cross-repository (fork); pr-fix only pushes same-repo branches"),
+            (
+                "default branch head",
+                case(|f| f.meta.as_mut().unwrap().head_ref = "main".into()),
+                "blocked: PR 41 head branch is the default branch (main); refusing to push onto it",
+            ),
+            ("merged", case(|f| f.meta.as_mut().unwrap().state = "MERGED".into()), "blocked: PR 41 is merged; nothing to fix"),
+            ("closed", case(|f| f.meta.as_mut().unwrap().state = "CLOSED".into()), "blocked: PR 41 is closed; nothing to fix"),
+            (
+                "empty head ref",
+                case(|f| f.meta.as_mut().unwrap().head_ref = String::new()),
+                "blocked: PR 41 metadata unreadable (head ref, fork flag or default branch); not running the agent",
+            ),
+            (
+                "meta lookup failed",
+                case(|f| f.meta = Err("boom".into())),
+                "blocked: PR 41 metadata unreadable (head ref, fork flag or default branch); not running the agent",
+            ),
+            (
+                "default branch unknown",
+                case(|f| f.default = Err("boom".into())),
+                "blocked: PR 41 metadata unreadable (head ref, fork flag or default branch); not running the agent",
+            ),
+        ];
+        for (name, host, msg) in table {
+            let out = run(&host, 41, 3);
+            assert_eq!(out, Outcome { rc: 1, message: msg.into() }, "{name}");
+            assert!(host.calls.borrow().is_empty(), "{name}: reached {:?}", host.calls.borrow());
+        }
+    }
+
+    #[test]
+    fn a_head_ref_that_is_not_a_plain_branch_is_refused() {
+        let wt = tmp("plain");
+        let mut f = Fake::new(&wt);
+        f.meta.as_mut().unwrap().head_ref = "--upload-pack=x".into();
+        let out = run(&f, 1, 3);
+        assert_eq!(out.rc, 1);
+        assert!(out.message.contains("not a plain branch name"), "{}", out.message);
+        assert!(f.calls.borrow().is_empty());
+    }
+
+    #[test]
+    fn diverged_head_is_refused_before_the_agent_and_before_the_push() {
+        let wt = tmp("diverged");
+        let f = Fake::new(&wt);
+        *f.head.borrow_mut() = "ccccccc3333333333333333333333333333333cc".into();
+        let out = run(&f, 7, 3);
+        assert_eq!(out.rc, 1);
+        assert!(out.message.starts_with("blocked: PR 7 head diverged: worktree is at ccccccc, the PR head is aaaaaaa"), "{}", out.message);
+        assert!(!f.called("agent"));
+
+        let mut f = Fake::new(&wt);
+        f.moved = true;
+        let out = run(&f, 7, 3);
+        assert_eq!(out.message, "blocked: PR 7 head diverged: origin/feat/x moved during the run; not pushing");
+        assert!(f.called("agent") && !f.called("push") && !f.called("comment"));
+    }
+
+    #[test]
+    fn unreadable_feedback_blocks_without_an_agent() {
+        let wt = tmp("fb-err");
+        let mut f = Fake::new(&wt);
+        f.feedback = Err("gh failed".into());
+        let out = run(&f, 56, 3);
+        assert_eq!(out, Outcome { rc: 1, message: "blocked: PR 56 review feedback unreadable; not running the agent".into() });
+        assert!(f.calls.borrow().is_empty());
+        f.feedback = Ok((json!({}), no_threads()));
+        assert_eq!(run(&f, 57, 3).message, "blocked: PR 57 review feedback unreadable; not running the agent");
+    }
+
+    #[test]
+    fn nothing_to_fix_is_done_without_checkout_or_agent() {
+        let wt = tmp("nothing");
+        let mut f = Fake::new(&wt);
+        f.green = true;
+        let out = run(&f, 53, 3);
+        assert_eq!(out, Outcome { rc: 0, message: "done: PR 53 nothing to fix (checks green, no trusted feedback)".into() });
+        assert!(f.calls.borrow().is_empty());
+        // Red CI without feedback still runs the agent, with no feedback section.
+        f.green = false;
+        run(&f, 55, 3);
+        let prompt = std::fs::read_to_string(wt.join(".orch/pr-fix-prompt.md")).unwrap();
+        assert!(f.called("agent") && !prompt.contains("## Review feedback"), "{prompt}");
+    }
+
+    /// The fixture PR of the acceptance: trusted feedback, one fix, one push, one summary
+    /// comment read from the file in the worktree, and no merge anywhere in the path.
+    #[test]
+    fn a_fixture_pr_ends_with_one_pushed_fix_and_the_summary_comment() {
+        let wt = tmp("happy");
+        let mut f = Fake::new(&wt);
+        f.feedback = Ok(mixed());
+        f.green = true; // green CI with feedback still runs the agent
+        let out = run(&f, 51, 3);
+        assert_eq!(out, Outcome { rc: 0, message: "done: PR 51 fix pushed (bbbbbbb) to feat/x".into() });
+        assert_eq!(*f.calls.borrow(), ["checkout", "agent", "verify", "push feat/x", "comment"]);
+        let prompt = std::fs::read_to_string(wt.join(".orch/pr-fix-prompt.md")).unwrap();
+        assert!(prompt.contains("push HEAD:refs/heads/feat/x") && prompt.contains("> RENAME-FOO"), "{prompt}");
+        assert!(prompt.ends_with('\n') && !prompt.contains("UNTRUSTED"));
+        let posted = f.comments.borrow();
+        assert_eq!(posted.len(), 1);
+        assert!(posted[0].starts_with(MARKER) && posted[0].contains("FIX-BAR fixed in bbbbbbb"), "{}", posted[0]);
+        assert!(!f.calls.borrow().iter().any(|c| c.contains("merge")));
+    }
+
+    #[test]
+    fn a_summary_with_its_marker_is_posted_as_is_and_a_stale_one_is_not_reposted() {
+        let wt = tmp("marker");
+        std::fs::create_dir_all(wt.join(".orch")).unwrap();
+        std::fs::write(wt.join(SUMMARY_FILE), "STALE").unwrap();
+        let mut f = Fake::new(&wt);
+        f.feedback = Ok(mixed());
+        f.summary = None;
+        let out = run(&f, 1, 3);
+        // The stale file is gone and the agent wrote none: pushed fix, no comment.
+        assert_eq!(out.rc, 0);
+        assert!(!f.called("comment"));
+
+        let mut f = Fake::new(&wt);
+        f.feedback = Ok(mixed());
+        f.summary = Some("<!-- orch:pr-fix-summary -->\nonly line");
+        run(&f, 1, 3);
+        assert_eq!(f.comments.borrow()[0], "<!-- orch:pr-fix-summary -->\nonly line");
+    }
+
+    #[test]
+    fn no_change_and_no_summary_is_blocked_and_a_summary_alone_is_done() {
+        let wt = tmp("nochange");
+        let mut f = Fake::new(&wt);
+        f.feedback = Ok(mixed());
+        f.agent_commit = None;
+        f.summary = None;
+        let out = run(&f, 9, 3);
+        assert_eq!(out.message, "blocked: PR 9 the agent changed nothing and wrote no summary");
+        f.summary = Some("2. not addressed: conflicts with ADR-016");
+        let out = run(&f, 9, 3);
+        assert_eq!(out, Outcome { rc: 0, message: "done: PR 9 no code change, summary posted".into() });
+        assert!(!f.called("push") && f.called("comment"));
+    }
+
+    #[test]
+    fn a_failing_verify_is_retried_once_then_blocks_with_no_push() {
+        let wt = tmp("verify");
+        let mut f = Fake::new(&wt);
+        f.feedback = Ok(mixed());
+        f.verify = (1, "product");
+        let out = run(&f, 3, 3);
+        assert_eq!(out.rc, 1);
+        assert!(out.message.starts_with("blocked: PR 3 worker loop failed: quality:"), "{}", out.message);
+        assert_eq!(f.agent_runs.get(), 2);
+        assert!(!f.called("push") && !f.called("comment"));
+    }
+}

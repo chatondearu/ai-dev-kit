@@ -664,6 +664,23 @@ mod tests {
         assert_eq!(cmd(&d, Level::Gate, &untrusted).unwrap(), "heavy bash scripts/verify.sh");
     }
 
+    /// #381 (bash): comment lines in the AGENTS.md verify block made the untrusted pr-fix
+    /// verify refuse the whole block. The comments are dropped before the allowlist check.
+    #[test]
+    fn untrusted_verify_block_with_comment_lines_resolves() {
+        let untrusted = VerifyEnv { untrusted: true, ..VerifyEnv::default() };
+        let block = "# Agents\n\n## Verify\n\n```bash\n# slice checks first\nbash scripts/verify.sh\n  # trailing note\n```\n";
+        let d = repo(&[("AGENTS.md", block)]);
+        for level in [Level::Slice, Level::Pr] {
+            let r = resolve(d.path(), level, &untrusted).unwrap();
+            assert_eq!((r.cmd.as_str(), r.source.as_str()), ("bash scripts/verify.sh", "AGENTS.md:verify"));
+        }
+        // A real command next to a comment is still refused when it is not allowlisted.
+        let d = repo(&[("AGENTS.md", "## Verify\n\n```bash\n# note\necho a\n```\n")]);
+        let r = resolve(d.path(), Level::Slice, &untrusted).unwrap();
+        assert!(!is_allowed(&r.cmd), "{}", r.cmd);
+    }
+
     #[test]
     fn heavy_marker_forms() {
         assert!(is_heavy(Level::Gate, "echo"));

@@ -16,8 +16,11 @@ pub const RC_STOPPED: i32 = 4;
 /// Loop rc: blocked by the host lab, no fix hop (ADR-020).
 pub const RC_HOSTLAB: i32 = 5;
 
-/// `agent.exit.class`. `Steered`, `Silent` and `Killed` are written by the steer and
-/// watchdog slices; only the enum value and the mapping row live here.
+/// Loop rc: the watchdog stopped a silent agent (ADR-020); blocked, no fix hop.
+pub const RC_SILENT: i32 = crate::watchdog::RC_SILENT;
+
+/// `agent.exit.class`. `Steered` and `Killed` are written by the steer slice and the
+/// kill path; `Silent` by the watchdog ([`crate::watchdog`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExitClass {
     Ok,
@@ -56,6 +59,8 @@ pub struct AgentEnd {
     pub rc: i32,
     /// `.orch/agent-ok` exists in the worktree.
     pub agent_ok: bool,
+    /// The watchdog stopped the agent (not an agent that exited 6): the block reason.
+    pub silent: Option<String>,
 }
 
 /// One verify run: [`crate::verify::Ran`] plus the detailed host-lab class (`lab-up`,
@@ -99,6 +104,11 @@ pub fn run(
     let mut quality_retries = 0;
     for i in 1..=max_iter {
         let end = agent(i);
+        // Silence is blocked once (ADR-020): no verify, no next hop, the parent decides.
+        if let Some(reason) = end.silent {
+            on_exit(end.rc, ExitClass::Silent);
+            return stop(RC_SILENT, reason);
+        }
         let class = agent_class(end.rc, end.agent_ok);
         on_exit(end.rc, class);
         if class == ExitClass::Infra {
@@ -156,7 +166,7 @@ mod tests {
             |i| {
                 hops.set(i);
                 let (rc, agent_ok) = agents[(i as usize - 1).min(agents.len() - 1)];
-                AgentEnd { rc, agent_ok }
+                AgentEnd { rc, agent_ok, silent: None }
             },
             || verifies.next().expect("verify ran more often than the row allows"),
             |rc, class| exits.borrow_mut().push((rc, class)),

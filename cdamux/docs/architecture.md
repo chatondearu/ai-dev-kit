@@ -472,6 +472,15 @@ reminder above and the ADR-020 silent-graph watchdog of `orch.sh` runs (900 s wi
 pane output or log growth → one `report`, issue `blocked`); it watches interactive
 workers, which neither covers.
 
+**One silence detector** (`watchdog.rs`, PLAN-679 slice 8; supersedes the ADR-020 timer for
+`cdamux run`). An implement/fix hop is stopped (kill tree, `agent.exit.class = silent`, loop
+rc 6, no verify and no next hop) when none of three signals moved for the bound: a `tool.call`
+event of the run, log or pane bytes, or a file edited in the worktree (`.git`,
+`node_modules`, `target`, `dist`, `.nuxt`, `.venv` skipped). A heavy-slot wait pauses the
+clock. Bounds, one table (`watchdog::silent_ms`): `[run.watchdog] implement_secs` /
+`fix_secs` (default 900), overridden by `ORCH_SILENT_GRAPH_SECS` (the shim); the interactive
+row is `stuck_quiet_mins` above, which `stuck.rs` reads from the same table.
+
 ### Read-only inspection (#388)
 
 For local consumers (e.g. a bridge calling the CLI with `--json`); no caller scoping,

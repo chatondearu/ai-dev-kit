@@ -241,6 +241,11 @@ after the agent CLI returns, so it is not part of grok's
 that worker's phase is `verify-wait`. A dead holder's pid (or a zombie) frees
 only that pid's directory (`slot-<n>.<pid>`), so a successor that already
 published its own pid is left in place.
+`cdamux verify` takes the same slots (same `slot-<n>.<pid>` files and liveness rules,
+so a bash `orch.sh` run and a Rust verify share one pool) and takes the slot before
+`verify.start`, so start..end times the run, not the queue. Each transition appends
+`lock{name: heavy, action: acquire|wait|release, path, holder}` (`holder` is the pid;
+`wait` once per queue, fail-open).
 ([ADR-026](../foam/decisions/ADR-026-heavy-verify-lock.md))
 
 **Sprint gate.** `orch.sh --gate-batch <PR…>` (not combined with `--mode`)

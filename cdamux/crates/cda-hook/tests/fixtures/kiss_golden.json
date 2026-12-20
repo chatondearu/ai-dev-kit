@@ -110,7 +110,7 @@
       "KISS_MAP": "0",
       "CDA_ROLE": "orchestrator"
      },
-     "expect": "CDA ROUTING — you are a cdamux orchestrator: never edit, commit or run verify/tests in a repo;\nevery change goes to a worker (skill `cda-orchestrator`);\nexception: `git fetch` / `git pull --ff-only` on this checkout when asked or Ready listing would be stale;\none question round in Fil text (never host AskQuestion) + GO, then dispatch and end the turn."
+     "expect": "CDA ROUTING — you are a cdamux orchestrator: never edit, commit or run verify/tests in a repo;\nevery change goes to a worker (skill `cda-orchestrator`);\nexception: `git fetch` / `git pull --ff-only` on this checkout when asked or Ready listing would be stale;\none question round in Fil text (never host AskQuestion; child orchestrator: `--kind ask` to your parent) + GO, then dispatch and end the turn."
     },
     {
      "hook": "mode-tracker",
@@ -411,7 +411,7 @@
       "CURSOR_VERSION": "1",
       "CDA_ROLE": "orchestrator"
      },
-     "expect": "{\"additional_context\":\"CDA ROUTING — you are a cdamux orchestrator: never edit, commit or run verify/tests in a repo;\\nevery change goes to a worker (skill `cda-orchestrator`);\\nexception: `git fetch` / `git pull --ff-only` on this checkout when asked or Ready listing would be stale;\\none question round in Fil text (never host AskQuestion) + GO, then dispatch and end the turn.\"}"
+     "expect": "{\"additional_context\":\"CDA ROUTING — you are a cdamux orchestrator: never edit, commit or run verify/tests in a repo;\\nevery change goes to a worker (skill `cda-orchestrator`);\\nexception: `git fetch` / `git pull --ff-only` on this checkout when asked or Ready listing would be stale;\\none question round in Fil text (never host AskQuestion; child orchestrator: `--kind ask` to your parent) + GO, then dispatch and end the turn.\"}"
     },
     {
      "hook": "subagent",
@@ -641,7 +641,7 @@
      "env": {
       "CDA_ROLE": "orchestrator"
      },
-     "expect": "CDA ROUTING — you are a cdamux orchestrator: never edit, commit or run verify/tests in a repo;\nevery change goes to a worker (skill `cda-orchestrator`);\nexception: `git fetch` / `git pull --ff-only` on this checkout when asked or Ready listing would be stale;\none question round in Fil text (never host AskQuestion) + GO, then dispatch and end the turn."
+     "expect": "CDA ROUTING — you are a cdamux orchestrator: never edit, commit or run verify/tests in a repo;\nevery change goes to a worker (skill `cda-orchestrator`);\nexception: `git fetch` / `git pull --ff-only` on this checkout when asked or Ready listing would be stale;\none question round in Fil text (never host AskQuestion; child orchestrator: `--kind ask` to your parent) + GO, then dispatch and end the turn."
     },
     {
      "hook": "opencode-system",

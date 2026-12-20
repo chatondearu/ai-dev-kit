@@ -1192,10 +1192,14 @@ pub fn ensure_orch_run(
     Ok(run)
 }
 
+/// With `parent`, only its direct children: workers and child orchestrators (#788).
 fn find_worker_doc(key: &str, parent: Option<&str>) -> Result<(String, Value), WorkerError> {
     for (id, _, v) in state_list(StateKind::Agents) {
         if let Some(p) = parent {
-            if v.get("role").and_then(|r| r.as_str()) != Some("worker")
+            if !matches!(
+                v.get("role").and_then(|r| r.as_str()),
+                Some("worker" | "orchestrator")
+            )
                 || v.get("parent").and_then(|x| x.as_str()) != Some(p)
             {
                 continue;
@@ -2920,6 +2924,25 @@ console.log('plugin ok');
         let err = kill_worker(None, "api", false, false, false).unwrap_err().to_string();
         std::env::remove_var("CDAMUX_HOME");
         assert!(err.contains("ambiguous"), "{err}");
+    }
+
+    /// #788: a parent finds its child orchestrator (peek); another caller does not.
+    #[test]
+    fn find_worker_doc_sees_child_orchestrators_of_the_caller_only() {
+        let _g = crate::paths::env_lock();
+        let home = tempfile::tempdir().unwrap();
+        std::env::set_var("CDAMUX_HOME", home.path());
+        state_set(
+            StateKind::Agents,
+            "a-c1",
+            &json!({"id": "a-c1", "role": "orchestrator", "name": "proj", "parent": "a-glob"}),
+        )
+        .unwrap();
+        let own = find_worker_doc("proj", Some("a-glob"));
+        let other = find_worker_doc("proj", Some("a-other"));
+        std::env::remove_var("CDAMUX_HOME");
+        assert_eq!(own.unwrap().0, "a-c1");
+        assert!(matches!(other, Err(WorkerError::NotFound(_))));
     }
 
     #[test]

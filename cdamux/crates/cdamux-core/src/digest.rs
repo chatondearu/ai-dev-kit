@@ -51,16 +51,19 @@ struct Worker {
     /// Seconds since its record was last written (status / turn changes).
     age: Option<u64>,
     pr: Option<String>,
+    /// A child orchestrator (shown as an `orch` row), not a worker (#788).
+    orch: bool,
 }
 
-/// Recorded workers of `caller`. A reaped or killed worker has its `host` cleared
+/// Recorded workers and child orchestrators of `caller`. A reaped or killed worker has its `host` cleared
 /// (`state_finalize`): it is not a member any more and is left out.
 fn caller_workers(caller: &str, live: &HashSet<String>, now: u64) -> Vec<Worker> {
     let mut rows: Vec<Worker> = state_list(StateKind::Agents)
         .into_iter()
         .filter_map(|(id, path, v)| {
             let s = |k: &str| v.get(k).and_then(Value::as_str);
-            if s("role") != Some("worker") || s("parent") != Some(caller) {
+            let role = s("role");
+            if !matches!(role, Some("worker" | "orchestrator")) || s("parent") != Some(caller) {
                 return None;
             }
             let host = s("host").filter(|h| !h.is_empty())?;
@@ -81,6 +84,7 @@ fn caller_workers(caller: &str, live: &HashSet<String>, now: u64) -> Vec<Worker>
                 live: live.contains(host),
                 age,
                 pr,
+                orch: role == Some("orchestrator"),
                 id,
             })
         })
@@ -145,7 +149,8 @@ fn digest_at(caller: &str, live: &HashSet<String>, now: u64) -> Result<String, M
     }
     for w in &workers {
         let mut line = format!(
-            "worker {} · {} · {} · {}",
+            "{} {} · {} · {} · {}",
+            if w.orch { "orch" } else { "worker" },
             w.name,
             w.status,
             if w.live { "live" } else { "dormant" },
@@ -318,6 +323,21 @@ mod tests {
                 out.ends_with("· \"Fix the API pagination\" · PR #12 OPEN · checks green · $0.42"),
                 "got:\n{out}"
             );
+        });
+    }
+
+    /// #788: a child orchestrator is an `orch` row and its unanswered ask is due.
+    #[test]
+    fn child_orchestrator_row_and_due_ask() {
+        TempHome::with(|home| {
+            agent(home, json!({"id": "a-orch1", "host": "c-orch", "role": "orchestrator"}), 0);
+            agent(home, json!({"id": "a-c1", "name": "proj", "host": "proj", "role": "orchestrator", "parent": "a-orch1", "status": "idle"}), 60);
+            agent(home, json!({"id": "a-c2", "name": "alien", "host": "alien", "role": "orchestrator", "parent": "a-orch2", "status": "idle"}), 60);
+            msg("m-a1", "a-c1", "a-orch1", "ask", 30, "merge now?", None);
+            let out = digest_at("a-orch1", &live(&["proj"]), NOW).unwrap();
+            assert!(out.contains("ask m-a1 · proj · 30s · merge now?"), "{out}");
+            assert!(out.contains("orch proj · idle · live · 1m · last ask 30s · awaiting m-a1"), "{out}");
+            assert!(!out.contains("alien"), "{out}");
         });
     }
 

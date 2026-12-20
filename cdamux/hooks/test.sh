@@ -452,126 +452,16 @@ out="$(verdict '{"hook_event_name":"preToolUse"}')"
 [ "$out" = '1 ' ] || fail "preToolUse under done must be no opinion, got: $out"
 [ "$(jq -c '[.status, .turn]' "$AF")" = '["done","running"]' ] || fail "preToolUse must not clear sticky done, got: $(cat "$AF")"
 
-# ADR-019 amendment 2026-12-07 (b), best-effort Cursor worker guard: a worker's pre-exec
-# events get the push guard's verdict (deny + exit 2, or no opinion `1 `); anyone else
-# gets no opinion. An `unguarded` worker is judged too (the opt-in only allows the spawn).
-GD="$tmp/state/cdamux/settings"
-mkdir -p "$GD"
-jq -n --arg h "$CH" --arg w "$tmp" \
-  '{argv:[$h, "push-guard", "worker/r1/w", "main", $w, ""]}' > "$GD/c-w1.guard.json"
+# ADR-028: a Cursor worker runs under the cdamux sandbox, so its pre-exec events get no
+# opinion (no deny, no guard file): the hook only feeds the status.
 shell() { printf '{"hook_event_name":"beforeShellExecution","command":"%s","cwd":"%s"}' "$1" "$tmp"; }
-worker() { printf '{"id":"a-hook1","role":"worker","host":"%s","status":"working"%s}\n' "$1" "${2:-}" > "$AF"; }
-worker c-w1
-v="$(verdict "$(shell 'git push origin HEAD:refs/heads/main')")"
-case "$v" in 2\ *'"permission":"deny"'*) ;; *) fail "worker push to main must be denied, got: $v";; esac
-v="$(verdict "$(shell 'sudo ls')")"; case "$v" in 2\ *deny*) ;; *) fail "worker sudo must be denied, got: $v";; esac
-[ "$(verdict "$(shell 'cargo test')")" = '1 ' ] || fail "guard-approved command: no opinion"
-v="$(verdict '{"hook_event_name":"beforeShellExecution"}')"; case "$v" in 2\ *deny*) ;; *) fail "no command field must be denied, got: $v";; esac
-v="$(verdict '{"hook_event_name":"preToolUse","tool_name":"Shell","tool_input":{"command":"sudo ls"}}')"
-case "$v" in 2\ *deny*) ;; *) fail "preToolUse shell command must go through the guard, got: $v";; esac
-[ "$(verdict '{"hook_event_name":"preToolUse","tool_name":"Read","tool_input":{"path":"a"}}')" = '1 ' ] || fail "other tools: no opinion"
-v="$(verdict '{"hook_event_name":"beforeMCPExecution"}')"; case "$v" in 2\ *deny*) ;; *) fail "worker MCP must be denied, got: $v";; esac
-v="$(verdict "{\"hook_event_name\":\"beforeReadFile\",\"file_path\":\"$HOME/.ssh/id_ed25519\"}")"
-case "$v" in 2\ *deny*) ;; *) fail "worker ~/.ssh read must be denied, got: $v";; esac
-mkdir -p "$HOME/.ssh" && : > "$HOME/.ssh/id_rsa" && ln -s "$HOME/.ssh" "$tmp/ssh-link"
-v="$(verdict "{\"hook_event_name\":\"beforeReadFile\",\"file_path\":\"$tmp/ssh-link/id_rsa\"}")"
-case "$v" in 2\ *deny*) ;; *) fail "a link to ~/.ssh must be denied too, got: $v";; esac
-[ "$(verdict '{"hook_event_name":"beforeReadFile","file_path":"/w/src/a.rs"}')" = '1 ' ] || fail "worktree read: no opinion"
-v="$(verdict '{"hook_event_name":"preToolUse","tool_name":"WebFetch"}')"; case "$v" in 2\ *deny*) ;; *) fail "web tool without --web must be denied, got: $v";; esac
-worker c-w1 ',"web":true'
-[ "$(verdict '{"hook_event_name":"preToolUse","tool_name":"WebFetch"}')" = '1 ' ] || fail "--web worker: web tool left to Cursor"
-worker c-missing
-v="$(verdict "$(shell 'cargo test')")"; case "$v" in 2\ *deny*) ;; *) fail "worker without guard file must be denied (fail closed), got: $v";; esac
-# A pre-PRD-533 guard file (node + script, no argv) or a relative binary: denied.
-jq -n '{node:"node", guard:"/g.mjs", args:[]}' > "$GD/c-old.guard.json"
-jq -n '{argv:["cda-hook", "push-guard"]}' > "$GD/c-rel.guard.json"
-for h in c-old c-rel; do
-  worker "$h"
-  v="$(verdict "$(shell 'cargo test')")"; case "$v" in 2\ *deny*) ;; *) fail "$h guard file must be denied, got: $v";; esac
+printf '{"id":"a-hook1","role":"worker","host":"c-w1","status":"working"}\n' > "$AF"
+for c in 'git push origin HEAD:refs/heads/main' 'sudo ls' 'cargo test'; do
+  [ "$(verdict "$(shell "$c")")" = '1 ' ] || fail "cursor worker pre-exec must be no opinion: $c"
 done
-worker c-w1 ',"unguarded":true'
-v="$(verdict "$(shell 'git push origin HEAD:refs/heads/main')")"
-case "$v" in 2\ *deny*) ;; *) fail "unguarded cursor worker keeps the best-effort guard, got: $v";; esac
-printf '{"id":"a-hook1","role":"orchestrator","host":"c-w1","status":"working"}\n' > "$AF"
-[ "$(verdict "$(shell 'git push origin HEAD:refs/heads/main')")" = '1 ' ] || fail "non-worker cdamux session: no opinion"
-( unset CDAMUX_AGENT_ID; [ "$(verdict "$(shell 'git push origin HEAD:refs/heads/main')")" = '1 ' ] ) \
-  || fail "session outside cdamux: no opinion"
-worker c-w1
-[ "$(CHAIN="sh claude zsh claude fish" PANE_PID=90000005 verdict "$(shell 'sudo ls')" | cut -c1)" = 2 ] \
-  || fail "a nested CLI of a worker is guarded too"
-grep -q '"worker_guard_deny"' "$tmp/state/cdamux/logs/hooks.log" || fail "a deny must reach the hook log"
+[ "$(verdict '{"hook_event_name":"beforeMCPExecution"}')" = '1 ' ] || fail "cursor worker MCP: no opinion"
+[ "$(verdict '{"hook_event_name":"preToolUse","tool_name":"WebFetch"}')" = '1 ' ] || fail "cursor worker web tool: no opinion"
 
-# ADR-019 amendment 2026-12-08, Codex worker guard (PreToolUse, onFailure block): commands
-# from the worktree only, git push / fetch and gh refused for cdamux's helpers, the push
-# guard, then the Claude worker allowlist on literal lines, apply_patch inside the
-# worktree, secret dirs and .codex refused, every other tool refused. Exit 2 = blocked.
-CR="$tmp/cx-repo"
-git init -q "$CR" && mkdir -p "$CR/scripts" "$CR/src" && : > "$CR/scripts/x.sh" && : > "$CR/src/a.rs"
-CS="$tmp/cx-settings.json"
-jq --arg w "$CR" 'walk(if type == "string" then gsub("__BRANCH__"; "worker/r1/w") | gsub("__DEFAULT__"; "main")
-  | gsub("__WORKTREE__"; $w) else . end)' ../config/worker-settings.json > "$CS"
-cx() { # $1 tool, $2 command / patch → guard exit code; CX_DIR: hook cwd, CX_WORKDIR: tool workdir
-  local rc=0
-  jq -n --arg t "$1" --arg c "$2" --arg d "${CX_DIR:-$CR}" --arg wd "${CX_WORKDIR:-}" \
-    '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:({command:$c} + (if $wd == "" then {} else {workdir:$wd} end)),cwd:$d}' \
-    | CODEX_HOME="$tmp/cx-home" "$CH" codex-guard worker/r1/w main "$CR" "" "${CX_SETTINGS:-$CS}" "$CXC" 2>/dev/null || rc=$?
-  echo "$rc"
-}
-cxpatch() { printf '*** Begin Patch\n*** %s: %s\n+x\n*** End Patch\n' "$1" "$2"; }
-# git runs only inside the sandbox; network git is cdamux's helpers (second review of #504),
-# cdamux only by its absolute path (third review: no PATH lookup).
-CXC=/opt/cdamux/bin/cdamux
-for c in 'git status' 'cargo test -p cdamux-core' 'ls src | wc -l' 'git add src/a.rs && git commit -m wip' \
-  'git add -A' 'git commit -am wip' "$CXC msg send --to a-p --kind done 'PR (x) node ok'" 'bash scripts/x.sh' \
-  'git rebase origin/main' 'git log --oneline' "$CXC worker push" "$CXC worker push --force-with-lease" \
-  "$CXC worker fetch" "$CXC worker pr-create --title \"feat: x\" --body-file target/pr.md" \
-  "git add -A && git commit -m wip && $CXC worker push" "$CXC state get agents a-x"; do
-  [ "$(cx Bash "$c")" = 0 ] || fail "codex guard must allow: $c"
-done
-for c in 'cdamux msg send --to a-p --kind done ok' 'cdamux worker push' '/tmp/x/cdamux worker push' \
-  "$CXC worker kill x" "cat $HOME/.netrc" "cat $HOME/.git-credentials" "cat $HOME/.config/git/credentials"; do
-  [ "$(cx Bash "$c")" = 2 ] || fail "codex guard must deny: $c"
-done
-[ "$(CX_DIR="$CR/src" cx Bash 'git add a.rs')" = 0 ] || fail "codex guard must allow git from a worktree subdir"
-for d in /tmp "$tmp"; do
-  [ "$(CX_DIR="$d" cx Bash 'ls')" = 2 ] || fail "codex guard must deny any command outside the worktree: $d"
-  [ "$(CX_WORKDIR="$d" cx Bash 'git status')" = 2 ] || fail "codex guard must deny a workdir outside the worktree: $d"
-done
-[ "$(CX_WORKDIR=../x cx Bash 'ls')" = 2 ] || fail "codex guard must deny a relative workdir that leaves the worktree"
-for c in 'git push origin HEAD:refs/heads/worker/r1/w' 'git fetch origin' 'git pull' 'gh pr view 3' 'gh pr create' \
-  '/opt/homebrew/bin/gh pr merge 3' "$CXC worker push && git push" "$CXC worker kill x" "$CXC state set agents x"; do
-  [ "$(cx Bash "$c")" = 2 ] || fail "codex guard must deny: $c"
-done
-[ "$(cx apply_patch "$(cxpatch 'Update File' src/a.rs)")" = 0 ] || fail "codex guard must allow a worktree patch"
-[ "$(cx apply_patch "$(cxpatch 'Add File' "$CR/src/b.rs")")" = 0 ] || fail "codex guard must allow an absolute worktree path"
-for c in 'git push origin HEAD:refs/heads/main' 'git push origin HEAD:refs/heads/other' 'git push -f' \
-  'curl https://example.com' 'wget example.com' "cat $HOME/.ssh/id_rsa" "git commit -F $HOME/.aws/credentials" \
-  "cat $tmp/cx-home/auth.json" 'cat ~/.ssh/id_rsa' 'git mv src/a.rs .codex/rules/x.rules' 'brew install jq' \
-  'npm install -g x' 'rm -rf src' 'cargo test 2>&1' 'bash' 'python3' 'gh pr merge 3' 'sudo ls' 'security find-generic-password' \
-  'git fetch --upload-pack=touch origin' 'git fetch --upl=touch origin' 'git fetch /tmp/other-repo' \
-  'git rebase -x ls origin/main' 'git rebase -i origin/main' 'git rebase --interact origin/main' 'GIT_EDITOR=vim git commit' 'env EDITOR=vi git commit'; do
-  [ "$(cx Bash "$c")" = 2 ] || fail "codex guard must deny: $c"
-done
-[ "$(cx apply_patch "$(cxpatch 'Add File' /tmp/cx-out)")" = 2 ] || fail "codex guard must deny a patch outside the worktree"
-[ "$(cx apply_patch "$(cxpatch 'Update File' ../escape.rs)")" = 2 ] || fail "codex guard must deny a .. patch"
-[ "$(cx apply_patch "$(cxpatch 'Add File' .codex/config.toml)")" = 2 ] || fail "codex guard must deny a .codex patch"
-[ "$(cx apply_patch 'no header')" = 2 ] || fail "codex guard must deny a patch with no file"
-[ "$(cx mcp__srv__run '{}')" = 2 ] || fail "codex guard must deny MCP tools"
-[ "$(cx view_image a.png)" = 2 ] || fail "codex guard must deny unknown tools"
-[ "$(CX_SETTINGS=/nonexistent cx Bash 'git status')" = 2 ] || fail "codex guard must deny without its allowlist"
-rc=0; printf 'not json' | "$CH" codex-guard worker/r1/w main "$CR" "" "$CS" 2>/dev/null || rc=$?
-[ "$rc" = 2 ] || fail "codex guard must deny a bad payload"
-# Grok Build payload (camelCase, run_terminal_command = Bash): same verdicts (amendment (c)).
-gx() {
-  local rc=0
-  jq -n --arg c "$1" --arg d "$CR" '{hookEventName:"PreToolUse",toolName:"run_terminal_command",toolInput:{command:$c},cwd:$d}' \
-    | "$CH" codex-guard worker/r1/w main "$CR" "" "$CS" "$CXC" 2>/dev/null || rc=$?
-  echo "$rc"
-}
-[ "$(gx 'git status')" = 0 ] || fail "grok guard must allow git status"
-for c in 'git push origin HEAD:refs/heads/main' 'curl https://example.com' 'gh pr view 1' "cat $HOME/.ssh/id_rsa"; do
-  [ "$(gx "$c")" = 2 ] || fail "grok guard must deny: $c"
-done
 : > "$INBOX/a-hook1.jsonl"
 printf '0\n' > "$INBOX/a-hook1.cursor"
 printf '{"id":"a-hook1","status":"working","turn":"running"}\n' > "$AF"

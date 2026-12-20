@@ -55,7 +55,7 @@
 //! Text is not a sandbox: a script the worker writes can still push; branch protection is
 //! the real guard.
 
-use crate::codex_guard::{bash_rules, glob_matches, secret_word};
+use crate::rules::{bash_rules, glob_matches, secret_word};
 use crate::{fluffmind, js, rtk};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;

@@ -7,14 +7,14 @@
 //!   mapping file itself) are refused: notes change through skill `cda-fluffmind`. Reads
 //!   stay allowed.
 //!   A convenience for guarded agents, not the boundary: the shell parse below is rough
-//!   (no `$`, glob or heredoc expansion), other writers are unguarded, and the repo's
+//!   (no `$`, glob or heredoc expansion), other writers are not guarded, and the repo's
 //!   `mapped-folder` PR check is the boundary.
 //! - K5, CLI: a worker runs `fluffmind note …`, `outbox list|retry` and `agent status`;
 //!   `outbox apply|drop`, `agent login` and `--yes` are the user's (ask); `serve`, `mcp`,
 //!   the bare `fluffmind`, `--data-dir` and anything else are refused.
 
-use crate::codex_guard::{patch_files, realish};
 use crate::js;
+use crate::rules::{patch_files, realish};
 use serde_json::Value;
 use std::io::Read;
 use std::path::Path;

@@ -7,7 +7,9 @@
 //! Every path is canonicalised first (macOS temp dirs are symlinks; #711, #392).
 
 use crate::run_prep::{checkout_kib, disk_check, free_kib, git, worktree_path};
+use crate::task::{self, NewTask};
 use crate::verify::{self, Level, VerifyEnv};
+use serde_json::{json, Map};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -53,6 +55,46 @@ pub fn gh_head(repo: &Path) -> impl Fn(u64) -> Result<(String, String), String> 
 pub fn branch_of(run_id: &str) -> Result<String, String> {
     let ok = !run_id.is_empty() && run_id.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
     if ok { Ok(format!("integration/{run_id}")) } else { Err("gate: bad ORCH_RUN_ID".into()) }
+}
+
+/// The `task.*` events of a batch: one `integrate` task on lane `gate`, updated per bisect step.
+/// The event log is fail-open: no task means no events, never a failed gate.
+struct Track(Option<String>);
+
+impl Track {
+    fn new(repo: &Path, run_id: &str, prs: &[u64]) -> Self {
+        let mut extra = Map::new();
+        extra.insert("kind".into(), json!("integrate"));
+        extra.insert("lane".into(), json!("gate"));
+        extra.insert("prs".into(), json!(prs));
+        let list: Vec<String> = prs.iter().map(|p| format!("#{p}")).collect();
+        let t = NewTask {
+            title: format!("gate-batch {}", list.join(" ")),
+            run: Some(run_id.to_string()),
+            repo: Some(repo.display().to_string()),
+            extra,
+            ..NewTask::default()
+        };
+        Track(task::create(t).ok())
+    }
+
+    fn update(&self, status: Option<&str>, message: &str) {
+        let Some(id) = &self.0 else { return };
+        let mut f = Map::new();
+        if let Some(s) = status {
+            f.insert("status".into(), json!(s));
+        }
+        f.insert("message".into(), json!(message));
+        let _ = task::update(id, f);
+    }
+
+    fn finish(&self, res: &Result<u8, Stop>) {
+        match res {
+            Ok(0) => self.update(Some("done"), "gate green"),
+            Ok(_) => self.update(Some("failed"), "gate red"),
+            Err(Stop(_, msg)) => self.update(Some("failed"), msg),
+        }
+    }
 }
 
 fn canonical(p: &Path) -> PathBuf {
@@ -226,7 +268,15 @@ fn go(repo: &Path, prs: &[u64], run_id: &str, env: &VerifyEnv, head: Head, rep: 
     let base = base_sha(&repo)?;
     let heads = prs.iter().map(|&n| resolve_pr(&repo, n, head).map(|o| (n, o))).collect::<Result<Vec<_>, _>>()?;
     let b = Batch { repo: &repo, base, heads, dest: worktree_path(&repo, "gate", run_id), env };
+    let track = Track::new(&repo, run_id, prs);
+    track.update(Some("running"), &format!("merging into {branch}"));
+    let res = gate_run(&b, prs, &branch, &track, rep);
+    track.finish(&res);
+    res
+}
 
+fn gate_run(b: &Batch, prs: &[u64], branch: &str, track: &Track, rep: &mut Report) -> Result<u8, Stop> {
+    let repo = b.repo;
     let (rc, tip) = match b.build(prs) {
         Built::Ready(s) => {
             let rc = b.gate(&s.dest, &repo.join(".orch/gate-verify.log"))?;
@@ -244,7 +294,7 @@ fn go(repo: &Path, prs: &[u64], run_id: &str, env: &VerifyEnv, head: Head, rep: 
         }
         Built::Setup(e) => return stop(EXIT_FAIL, e),
     };
-    git(&repo, &["branch", &branch, &tip]).or_else(|e| stop(EXIT_FAIL, format!("gate: {e}")))?;
+    git(repo, &["branch", branch, &tip]).or_else(|e| stop(EXIT_FAIL, format!("gate: {e}")))?;
     rep.out.push(format!("integration: {branch}"));
     let verdict = |rep: &mut Report, pr: u64, v: &str| rep.out.push(format!("verdict PR #{pr} {v}"));
     if rc == 0 {
@@ -253,7 +303,9 @@ fn go(repo: &Path, prs: &[u64], run_id: &str, env: &VerifyEnv, head: Head, rep: 
     }
 
     // Red: the base alone, then the base plus the good PRs so far plus each PR in turn.
+    track.update(None, "gate red; bisecting");
     if b.gate_subset(&[], &repo.join(".orch/gate-base.log"))? != 0 {
+        track.update(None, "bisect base fail");
         rep.err.push("gate: base failed".into());
         prs.iter().for_each(|&p| verdict(rep, p, "unknown"));
         return Ok(EXIT_FAIL);
@@ -265,9 +317,11 @@ fn go(repo: &Path, prs: &[u64], run_id: &str, env: &VerifyEnv, head: Head, rep: 
         if b.gate_subset(&subset, &repo.join(format!(".orch/gate-pr-{pr}.log")))? == 0 {
             good.push(pr);
             verdict(rep, pr, "pass");
+            track.update(None, &format!("bisect PR #{pr} pass"));
         } else {
             failed = true;
             verdict(rep, pr, "fail");
+            track.update(None, &format!("bisect PR #{pr} fail"));
         }
     }
     if !failed {
@@ -361,6 +415,8 @@ mod tests {
         assert_eq!((rep.code, rep.err.len()), (0, 0), "{:?}", rep.err);
         assert_eq!(rep.out, ["integration: integration/g1", "verdict PR #1 pass", "verdict PR #2 pass"]);
         assert_eq!(lab.runs(), 1, "one gate run");
+        let events = crate::log::read_since(&crate::log::log_dir().unwrap(), 0);
+        assert_eq!(crate::task::Tasks::fold(&events).tasks.values().next().unwrap().status, "done");
         assert_eq!(rev(&r, "main"), main);
         assert_eq!(git(&r, &["branch", "--show-current"]).unwrap(), "main");
         assert_eq!(rev(&r, "integration/g1^2"), rev(&r, "pr-2"));
@@ -381,6 +437,17 @@ mod tests {
         assert_eq!(rep.code, 1);
         assert_eq!(rep.out, ["integration: integration/r1", "verdict PR #1 pass", "verdict PR #2 fail", "verdict PR #3 pass"]);
         assert!((2..=6).contains(&lab.runs()), "bisect runs the gate again: {}", lab.runs());
+        // `task.create kind=integrate lane=gate`, then one `task.update` per bisect step.
+        let events = crate::log::read_since(&crate::log::log_dir().unwrap(), 0);
+        let creates: Vec<_> = events.iter().filter(|e| e["type"] == "task.create").collect();
+        assert_eq!(creates.len(), 1);
+        assert_eq!((creates[0]["data"]["kind"].as_str(), creates[0]["data"]["lane"].as_str()), (Some("integrate"), Some("gate")));
+        let msgs: Vec<&str> = events.iter().filter(|e| e["type"] == "task.update").filter_map(|e| e["data"]["message"].as_str()).collect();
+        for step in ["bisect PR #1 pass", "bisect PR #2 fail", "bisect PR #3 pass"] {
+            assert!(msgs.contains(&step), "{step} missing in {msgs:?}");
+        }
+        let tasks = crate::task::Tasks::fold(&events);
+        assert_eq!(tasks.tasks.values().next().unwrap().status, "failed");
     }
 
     #[test]

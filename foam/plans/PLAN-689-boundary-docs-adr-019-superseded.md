@@ -1,6 +1,6 @@
 # PLAN-689 — Effect-based boundary docs, ADR-019 superseded
 
-- **Status**: draft (starts after #688 is merged)
+- **Status**: done
 - **PRD**: [[../prd/PRD-cdamux-single-source-of-truth|PRD]]
 - **Epic plan**: [[PLAN-674-effect-based-boundary|PLAN-674 § Slice 5]]
 - **Card**: [[../board/689-boundary-docs-adr-019-superseded|689]] · **GitHub**: [#689](https://github.com/chatondearu/ai-dev-kit/issues/689)
@@ -40,10 +40,10 @@ Any code change; `--guard=text` removal after its release.
 
 ## Tasks
 
-- [ ] Grep inventory (kept in the PR body).
-- [ ] ADR-028, ADR-019, ADR-010, ADR-017 front matter and notes.
-- [ ] `client-parity.md`, `doc/`, prompts and skills rewrites.
-- [ ] Board cards 685-689 `done`; PLAN-674 `done`; #667, #615 closed.
+- [x] Grep inventory (kept in the PR body).
+- [x] ADR-028, ADR-019, ADR-010, ADR-017 front matter and notes.
+- [x] `client-parity.md`, `doc/`, prompts and skills rewrites.
+- [x] Board cards 685-688 `done` (689 moves with this PR); PLAN-674 `done`; #667, #615 already closed.
 
 ## Risks & mitigations
 
@@ -54,8 +54,8 @@ Any code change; `--guard=text` removal after its release.
 
 ## Test plan
 
-- [ ] `grep -rn "unguarded" doc cdamux/docs skills foam/decisions` hits only ADR history text.
+- [x] `grep -rn "unguarded" doc cdamux/docs skills foam/decisions` hits only ADR history text, the "gone" notes, and `ORCH_UNGUARDED` (orch.sh still runs the text guard, ADR-028 follow-up).
 
 ## Verification
 
-- [ ] `bash scripts/verify.sh`
+- [x] `bash scripts/verify.sh`

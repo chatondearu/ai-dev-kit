@@ -51,19 +51,26 @@ to trust a new or changed hook in `/hooks` before it runs (hash-bound), so after
 
 Gaps: card `inbox-handover-non-claude`.
 
-## Worker boundary (ADR-019), launch flags
+## Worker boundary (ADR-028), launch flags
+
+Every client runs under one cdamux sandbox: `cdamux worker spawn --guard=sandbox`, the
+default since #688 (ADR-028 supersedes ADR-019). No client is refused for lack of a guard
+and `--unguarded` is gone. `--guard=text` keeps the ADR-019 text guard for one release,
+for Claude only. The rows below describe the per-client rendering; the text-guard cells
+(`cda-hook codex-guard`, `agy-hook`, the Cursor hook guard) are the history of what the
+sandbox replaced and are deleted from the code.
 
 | Feature | claude | cursor | opencode | codex | antigravity |
 | ------- | ------ | ------ | -------- | ----- | ----------- |
-| Worker spawn without opt-in (`worker.rs` `worker_boundary_refusal`) | guarded | **refused** | **refused** | **guarded (amendment 2026-12-08)** | **refused** |
+| Worker spawn (default `--guard=sandbox`, `worker.rs`) | sandboxed | sandboxed | sandboxed | sandboxed | sandboxed |
 | Allowlist rendered per worker | yes `--permission-mode dontAsk --settings <host>.json` (`worker.rs` `with_worker_permissions`) | no | no | yes: own `CODEX_HOME` (`with_codex_boundary`): `-a never`, `PreToolUse` `cda-hook codex-guard` (Claude allow/deny rules, literal lines, `onFailure: "block"`) + sandbox profile `cdamux_worker` | no |
 | Push guard (own branch only) | yes `PreToolUse` guard in the rendered settings | opt-in only, **best effort, not a boundary**: `cda-hook status` judges shell commands with the push guard in-process (arguments in `settings/<host>.guard.json`), `deny` + exit 2; also denies MCP, secret-dir reads; the worker can disarm it | no | yes: git / gh never leave the sandbox; `cdamux worker push|fetch|pr-create` (`worker_git.rs`) run a hardened git on `worker/<run>/<name>` only | no |
 | Writes confined to the worktree | `Edit` rule only (Bash can write anywhere) | no | no (no OS sandbox in opencode; tool-level `edit` / `external_directory` only) | yes: OS sandbox (`:workspace`, own temp dir, own gitdir / objects / branch ref) + apply_patch paths checked by the guard | no |
 | Secret reads denied | `Read` denies (Bash not filtered) | best effort | no | yes: profile `filesystem` `deny` (Seatbelt) + guard word check | no |
-| `--web` | yes adds `WebSearch` / `WebFetch` to `allow` | opt-in (`--unguarded`): `GROK_WEB_FETCH=1` and per-process `--allow WebFetch(*)` / `--allow WebSearch` (not written to `~/.grok` or `cli-config.json`). Without it: `--disable-web-search`, `GROK_WEB_FETCH=0`, and `preToolUse` denies tools named `*web*` (best effort, not a boundary). Spawn without the opt-in stays refused | **refused** | yes: `web_search = "live"` + sandbox network on (default: disabled, off) | **refused** |
+| `--web` | yes adds `WebSearch` / `WebFetch` to `allow` | per process: `GROK_WEB_FETCH=1` and `--allow WebFetch(*)` / `--allow WebSearch` (not written to `~/.grok` or `cli-config.json`), and the sandbox proxy opens to any host. Without it: `--disable-web-search`, `GROK_WEB_FETCH=0` | **refused** | yes: `web_search = "live"` + sandbox network on (default: disabled, off) | **refused** |
 | `--planner` (`gh issue create`) | yes: `Bash(gh issue create *)` + `--issue-create` to the guard (amendment 2026-12-11 (b)) | **refused** | **refused** | **refused** | **refused** |
 | Writer forms: `foam-board.sh` by kit / skills path, `rm` of untracked worktree files, scratch `--body-file` under `/tmp` / `$CDAMUX_HOME` (amendment 2026-12-11 (b)) | yes: allow rules + `cda-hook push-guard` forms (`--cdamux-home=`) | no | no | partly: `codex-guard` shares those forms and reads the Claude allowlist (kit path only, no `--cdamux-home`) | no |
-| `--unguarded` / `[agents.<id>] unguarded = true` | the flag only (config line ignored): no push guard hook, `--permission-mode default`, allow / deny rules stay but `rm *` (amendment 2026-12-10, 2026-12-11 (b)) | runs with `--trust` + the best-effort hook guard | runs bare | ignored (always guarded) | runs bare |
+| `--unguarded` / `[agents.<id>] unguarded = true` | **gone** (ADR-028, #688): the flag no longer exists; an old `unguarded` key in `config.toml` or on an agent record is ignored. Run in the sandbox (`--guard=sandbox`, the default) | gone | gone | gone | gone |
 | `[worker.projects."<path>"] allow` (command prefix opt-in, `worker_optin.rs`) | yes: two allow rules per prefix + `--allow=` to the guard | no | no | no | no |
 | `--account <label>` / `[agents.claude.accounts]` (`account.rs`, PRD-513) | yes `env CLAUDE_CONFIG_DIR=<dir>` in front of the launch command, after the boundary is rendered; recorded as `account` on the agent doc, kept by restore | refused | refused | yes links the account home's `auth.json` into the worker's own `CODEX_HOME` (`[agents.codex.accounts]`); no file login: refused | refused |
 | rtk (ADR-019 rtk amendment; Grok: as codex) | yes: the push guard (`--settings=`) judges an `rtk` line as the argv it runs, against the worker rules, and rewrites a covered command to `rtk …` | not wired (refused worker client) | not wired (refused worker client) | not wired: `codex-guard` refuses `rtk` | not wired (refused worker client) |
@@ -85,9 +92,9 @@ Native client flags: #687. Live check: owner command in the PR.
 
 ### `grok` (Grok Build) — cdamux OS sandbox (ADR-019 amendment 2026-12-08 (c))
 
-A new agent id: `cursor` stays outside the boundary (`unguarded = true` runs it with
-`--trust` and, unless `--web`, `--disable-web-search`). `grok` workers are guarded on
-macOS only (Linux: refused, no renderer yet).
+A new agent id. `cursor` runs inside the same sandbox with `--trust` and, unless `--web`,
+`--disable-web-search`. `grok` workers run under Seatbelt (macOS) or bubblewrap (Linux,
+`--guard=sandbox`).
 
 | Feature | grok |
 | ------- | ---- |
@@ -100,11 +107,12 @@ macOS only (Linux: refused, no renderer yet).
 | Status hooks | rendered `home/hooks/cdamux.json` → broker → `cda-hook status` / `session-start` (`sessionId`); plain sessions: `cdamux-hooks wire grok` (`$GROK_HOME/hooks/cdamux.json`) |
 | Not verified live | `--disable-web-search` help text checked on grok 2.0.15 (drops search and fetch). A live sandboxed `grok` fetching a page was not run |
 
-### `opencode` (v2) — cdamux OS sandbox, rendered but refused (ADR-019 amendment 2026-12-08 (d))
+### `opencode` (v2) — cdamux OS sandbox (ADR-019 amendment 2026-12-08 (d), ADR-028)
 
-`with_opencode_boundary` renders the worker; it stays out of `GUARDED_CLIENTS` until the
-owner's live check (`cargo test -p cdamux-core opencode_live_check -- --ignored --nocapture`)
-passes. `--unguarded` / `unguarded = true` keep running it bare, as before.
+`with_opencode_boundary` renders the worker; under `--guard=sandbox` it runs like every
+other client. The owner's live check
+(`cargo test -p cdamux-core opencode_live_check -- --ignored --nocapture`) is still the
+way to verify a new opencode version.
 
 | Feature | opencode (rendered) |
 | ------- | ------------------- |
@@ -116,11 +124,12 @@ passes. `--unguarded` / `unguarded = true` keep running it bare, as before.
 | Status hooks | the plugin maps `session.created` / `session.status` busy / `session.idle` / `permission.asked` to `cda-hook session-start` / `status` through the broker |
 | UNVERIFIED | `--version` format, v2 log / cache paths, `permissions` order, `policies` in a config file, plugin shape and throw-rejects, standalone loopback bind, TUI `-m` |
 
-### `antigravity` (`agy`) — cdamux OS sandbox, rendered but refused (ADR-019 amendment 2026-12-08 (e))
+### `antigravity` (`agy`) — cdamux OS sandbox (ADR-019 amendment 2026-12-08 (e), ADR-028)
 
-`with_antigravity_boundary` renders the worker; it stays out of `GUARDED_CLIENTS` until the
-owner's live check (`cargo test -p cdamux-core antigravity_live_check -- --ignored --nocapture`)
-passes. `--unguarded` / `unguarded = true` keep running it bare.
+`with_antigravity_boundary` renders the worker; under `--guard=sandbox` it runs like every
+other client. The owner's live check
+(`cargo test -p cdamux-core antigravity_live_check -- --ignored --nocapture`) is still the
+way to verify a new `agy` version.
 
 | Feature | antigravity (rendered) |
 | ------- | ---------------------- |
@@ -135,7 +144,7 @@ passes. `--unguarded` / `unguarded = true` keep running it bare.
 ### Native client sandbox flags — `--guard=sandbox`, rendered only (#687)
 
 `crates/cdamux-core/src/client_sandbox.rs`: pure renderers, stacked inside the cdamux
-sandbox (ADR-028), not the default until #688. Whether a native sandbox nests inside the
+sandbox (ADR-028, the default since #688). Whether a native sandbox nests inside the
 cdamux one is **not** claimed: every result is a live check owned by #741.
 
 | Client | Native flag | Rendered form | Date | Result |
@@ -151,8 +160,8 @@ Wired for Claude under `--guard=sandbox` (`with_sandbox_guard`): 15 extra `deny`
 sandbox's own temp dir (`<sandbox>/tmp/report.md`, `commit-msg.txt`, inside the write set;
 the 13 `Write` denials of the audit were these files outside the worktree).
 
-ADR-019 amendment 2026-12-07 (b). The opt-in is on the agent record and the `spawn` item
-of the events journal (`unguarded: true`). orch.sh (`lib/agents.sh` `orch_agent_boundary`):
+ADR-019 amendment 2026-12-07 (b). orch.sh (`lib/agents.sh` `orch_agent_boundary`) still
+runs the text guard, so its rule is unchanged:
 only the `claude` on PATH runs; any other CLI (Codex included: orch.sh workers have no
 cdamux worker record for the network helpers), custom `ORCH_AGENT` or other `claude`
 binary needs `ORCH_UNGUARDED=1`. Codex limits (amendment 2026-12-08 residuals): not run

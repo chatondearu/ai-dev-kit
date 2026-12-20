@@ -234,19 +234,18 @@ A worker whose agent process is gone respawns at the same tier. A blocked worker
 
 `--web` allows web tools for that worker only: Claude WebSearch / WebFetch, Codex live
 web search and sandbox network, Grok (macOS) web search / fetch and any-host proxy,
-Cursor (`--unguarded`) per-process WebFetch and WebSearch. Other clients are refused.
-Grok on Linux is refused (no sandbox). Research or study workers only (ADR-019
-amendments 2026-12-07 / 12-08 / 12-14).
+Cursor per-process WebFetch and WebSearch. Other clients are refused. Research or study
+workers only (ADR-019 amendments 2026-12-07 / 12-08 / 12-14).
 
 `--planner` (Claude workers) also allows `gh issue create` on the worker's own repo: use
 it only for a planner whose spec is to file issues. Without it the guard refuses issue
 creation (ADR-019 amendment 2026-12-11 (b)). Restore keeps it.
 
-A worker on any client but Claude (cursor, opencode, codex, antigravity) is refused:
-only Claude has an ADR-019 boundary; the default agent is `claude`. On a Claude worker
-`--unguarded` removes the push guard and runs it in `default` permission mode, so an
-unlisted command prompts in its pane instead of being denied. Never add
-`--unguarded` on your own: it is the maintainer's call, like `--model`.
+Every client runs inside the cdamux sandbox by default (`--guard=sandbox`, ADR-028): the
+worktree is writable, network git goes through `cdamux worker push|fetch|pr-create`, and
+no client is refused for lack of a guard. The default agent is still `claude`. `--unguarded`
+is gone. `--guard=text` (the old text guard, Claude only, one release) is the maintainer's
+call, like `--model`: never add it on your own.
 
 Default spawn creates a worktree + branch from a freshly fetched `origin/<default>`
 (output `base=<rev>@<commit>`); a `warning:` line means the fetch failed and the

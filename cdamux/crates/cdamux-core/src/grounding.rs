@@ -227,7 +227,7 @@ mod tests {
         ];
         for (v, want_class, want_rc) in rows {
             assert_eq!(class(&v), want_class, "{v:?}");
-            let out = run_loop::run(10, |_| AgentEnd { rc: 0, agent_ok: false }, || verify_end(&v), |_, _| {});
+            let out = run_loop::run(10, |_| AgentEnd { rc: 0, agent_ok: false, silent: None }, || verify_end(&v), |_, _| {});
             assert_eq!(out.rc, want_rc, "{v:?}: {}", out.reason);
         }
         assert_eq!(judge(0, true), Verdict::Grounded);
@@ -246,7 +246,7 @@ mod tests {
         let passes = Cell::new(0);
         let out = run_loop::run(
             10,
-            |_| AgentEnd { rc: 0, agent_ok: false },
+            |_| AgentEnd { rc: 0, agent_ok: false, silent: None },
             || {
                 let v = run_verifier(&ctx(&wt, &tpl), |prompt| {
                     passes.set(passes.get() + 1);

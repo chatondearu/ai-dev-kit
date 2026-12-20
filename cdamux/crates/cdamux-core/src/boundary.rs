@@ -52,6 +52,7 @@ pub fn client_facts(client: &str) -> Option<ClientFacts> {
         "antigravity" => ClientFacts { domains: &ws::AGY_DOMAINS, key_env: "GEMINI_API_KEY" },
         // Any ACP CLI: its hosts come from `[agents.<name>] domains`, no dedicated key.
         "acp" => ClientFacts { domains: &[], key_env: "" },
+        "factory" => ClientFacts { domains: &ws::FACTORY_DOMAINS, key_env: "FACTORY_API_KEY" },
         _ => return None,
     })
 }
@@ -149,7 +150,7 @@ mod tests {
     use super::*;
     use crate::worker_sandbox::{sandbox_spec, SandboxRun};
 
-    const CLIENTS: [&str; 6] = ["claude", "codex", "cursor", "grok", "opencode", "antigravity"];
+    const CLIENTS: [&str; 7] = ["claude", "codex", "cursor", "grok", "opencode", "antigravity", "factory"];
 
     fn plan(client: &str, web: bool) -> (BoundaryPlan, PathBuf) {
         let facts = client_facts(client).unwrap();

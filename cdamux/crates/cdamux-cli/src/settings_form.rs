@@ -223,6 +223,7 @@ fn agent_slot<'a>(agents: &'a mut AgentsConfig, id: &str) -> &'a mut Option<Agen
     match id {
         "antigravity" => &mut agents.antigravity,
         "codex" => &mut agents.codex,
+        "factory" => &mut agents.factory,
         "grok" => &mut agents.grok,
         "claude" => &mut agents.claude,
         "cursor" => &mut agents.cursor,

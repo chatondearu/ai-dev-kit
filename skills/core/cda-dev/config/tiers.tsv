@@ -31,3 +31,8 @@ antigravity	small	--effort low
 antigravity	medium	--effort medium
 antigravity	large	--effort high
 antigravity	xxl	--effort max
+# unverified: `droid exec --auto low|medium|high` not run on the maintainer host (no `droid`). Autonomy only, no model pin.
+factory	small	--auto low
+factory	medium	--auto medium
+factory	large	--auto high
+factory	xxl	--auto high

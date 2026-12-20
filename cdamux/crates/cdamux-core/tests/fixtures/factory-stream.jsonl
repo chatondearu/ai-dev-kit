@@ -1,0 +1,9 @@
+{"type":"system","subtype":"init","cwd":"/work","session_id":"fac-0001","tools":["Read","Execute"],"model":"claude-sonnet-5-5"}
+{"type":"message","role":"user","id":"m0","text":"Read a.txt","timestamp":1,"session_id":"fac-0001"}
+{"type":"message","role":"assistant","id":"m1","text":"Reading the file.","timestamp":2,"session_id":"fac-0001"}
+{"type":"tool_call","id":"call-1","messageId":"m1","toolId":"Read","toolName":"Read","parameters":{"file_path":"/work/a.txt"},"timestamp":3,"session_id":"fac-0001"}
+{"type":"tool_result","id":"call-1","messageId":"m2","toolId":"Read","isError":false,"value":"hello","timestamp":4,"session_id":"fac-0001"}
+{"type":"tool_call","id":"call-2","messageId":"m3","toolId":"Execute","toolName":"Execute","parameters":{"command":"false"},"timestamp":5,"session_id":"fac-0001"}
+{"type":"tool_result","id":"call-2","messageId":"m4","toolId":"Execute","isError":true,"value":"exit 1","timestamp":6,"session_id":"fac-0001"}
+{"type":"future_event","anything":true}
+{"type":"completion","finalText":"Done.","numTurns":2,"durationMs":3100,"session_id":"fac-0001","timestamp":7,"usage":{"input_tokens":12,"output_tokens":34,"cache_read_input_tokens":500,"factory_credits":1.5}}

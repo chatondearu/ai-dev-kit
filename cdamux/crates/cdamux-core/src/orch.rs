@@ -470,6 +470,7 @@ mod tests {
             codex: None,
             grok: None,
             custom: Default::default(),
+            factory: None,
         };
         let cwd = dir.path().join("proj");
         std::fs::create_dir(&cwd).unwrap();
@@ -504,6 +505,7 @@ mod tests {
             codex: None,
             grok: None,
             custom: Default::default(),
+            factory: None,
         };
         let err = spawn_orchestrator(OrchNewRequest {
             path: Path::new("/tmp"),

@@ -9,6 +9,7 @@ mod antigravity;
 mod claude;
 mod codex;
 mod cursor;
+mod factory;
 mod grok;
 mod opencode;
 mod pi;
@@ -139,12 +140,13 @@ pub(crate) fn file_arg(file: &Path) -> String {
     format!("\"$(cat {})\"", crate::worker::shell_single_quote(&file.to_string_lossy()))
 }
 
-static ADAPTERS: [&dyn AgentAdapter; 8] = [
+static ADAPTERS: [&dyn AgentAdapter; 9] = [
     &acp::Acp,
     &antigravity::Antigravity,
     &claude::Claude,
     &codex::Codex,
     &cursor::Cursor,
+    &factory::Factory,
     &grok::Grok,
     &opencode::Opencode,
     &pi::Pi,
@@ -180,6 +182,7 @@ mod tests {
             ("codex", format!("c {word}"), Some("c resume i1"), Some("-m gpt-6-luna -c model_reasoning_effort=medium")),
             ("antigravity", format!("c -i {word}"), Some("c --conversation i1"), Some("--effort low")),
             ("grok", format!("c {word}"), Some("c --resume i1"), Some("--model composer-2.5")),
+            ("factory", format!("c exec -o stream-json {word}"), Some("c -s i1"), Some("--auto low")),
             ("pi", "c".to_string(), None, None),
         ];
         let golden_len = golden.len();
@@ -201,7 +204,7 @@ mod tests {
         assert!(capabilities("cursor").trust_on_restore && !capabilities("claude").trust_on_restore);
         assert_eq!(capabilities("shell"), Caps::default());
         // Own-branch rules: claude, codex, cursor and (macOS) grok.
-        for (client, rules) in [("claude", true), ("codex", true), ("cursor", true), ("grok", cfg!(target_os = "macos")), ("opencode", false), ("antigravity", false), ("pi", false)] {
+        for (client, rules) in [("claude", true), ("codex", true), ("cursor", true), ("grok", cfg!(target_os = "macos")), ("opencode", false), ("antigravity", false), ("factory", false), ("pi", false)] {
             assert_eq!(capabilities(client).own_branch_rules, rules, "{client}");
         }
         assert!(get("shell").is_none() && get("agy").is_none());

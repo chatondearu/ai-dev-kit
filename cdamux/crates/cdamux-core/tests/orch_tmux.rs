@@ -96,6 +96,7 @@ fn orch_new_sets_role_run_and_boot_prompt() {
         codex: None,
         grok: None,
         custom: Default::default(),
+        factory: None,
     };
 
     let out = spawn_orchestrator(OrchNewRequest {
@@ -194,6 +195,7 @@ fn orch_new_global_sets_scope_and_reuses_live() {
         codex: None,
         grok: None,
         custom: Default::default(),
+        factory: None,
     };
 
     let dummy = tmp.path().join("ignored-cwd");
@@ -306,6 +308,7 @@ fn orch_new_child_under_global_then_worker_msg() {
         codex: None,
         grok: None,
         custom: Default::default(),
+        factory: None,
     };
 
     let global = spawn_orchestrator(OrchNewRequest {

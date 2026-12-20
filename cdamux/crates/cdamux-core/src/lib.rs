@@ -630,6 +630,9 @@ pub struct AgentsConfig {
     /// 2026-12-08 (c)).
     #[serde(default)]
     pub grok: Option<AgentEntry>,
+    /// Factory `droid` (ADR-030).
+    #[serde(default)]
+    pub factory: Option<AgentEntry>,
     /// Any other `[agents.<name>]` block: a generic client (`client = "acp"`, ADR-030) run
     /// from its `command`, no Rust change per CLI.
     #[serde(flatten)]
@@ -653,6 +656,7 @@ impl Default for AgentsConfig {
             codex: None,
             grok: None,
             custom: Default::default(),
+            factory: None,
         }
     }
 }

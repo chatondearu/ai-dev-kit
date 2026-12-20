@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): cdamux pr watch — CI watch, mergeable and head polling as pr events"
-status: in-review
+status: done
 priority: P2
 updated: 2026-12-20
 github_issue: 754

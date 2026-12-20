@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): ship pipeline in cdamux run — verifier, review, CI watch, meta merge, verdict check in cdamux merge"
-status: in-review
+status: done
 priority: P2
 updated: 2026-12-20
 github_issue: 757

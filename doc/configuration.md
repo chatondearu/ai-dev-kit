@@ -322,6 +322,17 @@ flag is recorded on the agent, so `cdamux restore` keeps the sandbox. Not combin
 `--account` yet. `--guard=text` keeps the ADR-019 text guard for one release, for Claude
 only; `--from-wip` needs it (the sandbox cannot read the patch).
 
+Gemini CLI (`gemini`) is a native adapter (ADR-030): the `[agents.gemini]` slot sets its
+`command` (default `gemini`) and tier flags (`-m <model>`, see `config/tiers.tsv`), like the other
+clients. Under `--guard=sandbox` its own `--sandbox` is stacked inside the cdamux sandbox
+(ADR-028 decision 2), and `CDAMUX_GEMINI_SANDBOX` picks the backend it reaches Gemini as
+`GEMINI_SANDBOX`: `docker` (default), `podman` or `seatbelt` (`sandbox-exec`). Any other value
+(for instance `none`) renders no launch line, so the spawn is refused instead of running
+unstacked. Headless runs use `--output-format stream-json`; its `usage` carries tokens and an
+estimated amount, never a billed one. The Gemini `settings.json` hooks block
+(`BeforeTool`, `AfterTool`, `SessionStart`, `SessionEnd` → `cda-hook`) is rendered and tested but
+not yet written into a worker's settings: that waits for the live check (#741).
+
 The spawn branch of a `cdamux worker spawn` worker (Claude, Codex, Grok, Cursor) is pinned
 on its agent doc. `cdamux restore` and `restart` refuse the worker when the record has no
 branch, which includes every worker spawned before the pin (spawn a new one), or when

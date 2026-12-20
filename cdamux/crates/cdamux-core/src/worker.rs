@@ -1021,7 +1021,7 @@ pub(crate) struct NativeBoundary {
 fn with_native_sandbox(
     req: &crate::adapter::BoundaryReq<'_>,
     client: &str,
-    native: impl FnOnce(&SandboxBase, &Path, &mut NativeBoundary) -> Option<(String, &'static str)>,
+    native: impl FnOnce(&SandboxBase, &Path, &mut NativeBoundary) -> Option<(String, String)>,
 ) -> Option<String> {
     use crate::worker_sandbox as ws;
     let facts = crate::boundary::client_facts(client)?;
@@ -1039,7 +1039,7 @@ fn with_native_sandbox(
     run.key_file = cdamux_state_dir("keys").map(|d| d.join(client)).filter(|p| p.is_file());
     run.key_env = run.key_file.is_some().then(|| facts.key_env.to_string());
     run.read_only = ws::guard_read_only(&run.worktree);
-    sandbox_launch(&dir, &run, req.host, &inner, flags)
+    sandbox_launch(&dir, &run, req.host, &inner, &flags)
 }
 
 /// Cursor under the sandbox: its own `--trust` and web flags.
@@ -1048,7 +1048,7 @@ pub(crate) fn cursor_sandbox(req: &crate::adapter::BoundaryReq<'_>) -> Option<St
     with_native_sandbox(req, "cursor", |_, _, extra| {
         extra.env.push(("GROK_WEB_FETCH".to_string(), if web { "1" } else { "0" }.to_string()));
         let flags = if web { " --trust --allow 'WebFetch(*)' --allow WebSearch" } else { " --trust --disable-web-search" };
-        Some((req.command.to_string(), flags))
+        Some((req.command.to_string(), flags.to_string()))
     })
 }
 
@@ -1060,7 +1060,7 @@ pub(crate) fn codex_sandbox(req: &crate::adapter::BoundaryReq<'_>) -> Option<Str
         extra.writable.extend([codex.join(host), codex.join(format!("{host}.tmp"))]);
         extra.readable.extend([codex.join(host), codex.join(format!("{host}.tmp")), codex.join(format!("{host}.gitconfig"))]);
         // Its own Seatbelt cannot nest inside this one: the outer profile is the boundary.
-        Some((inner, " --sandbox danger-full-access"))
+        Some((inner, " --sandbox danger-full-access".to_string()))
     })
 }
 
@@ -1072,7 +1072,7 @@ pub(crate) fn gemini_sandbox(req: &crate::adapter::BoundaryReq<'_>) -> Option<St
     let (flag, backend) = crate::adapter::gemini::native_sandbox(&mode)?;
     with_native_sandbox(req, "gemini", |_, _, extra| {
         extra.env.push(("GEMINI_SANDBOX".to_string(), backend.to_string()));
-        Some((req.command.to_string(), flag))
+        Some((req.command.to_string(), flag.clone()))
     })
 }
 
@@ -1086,7 +1086,7 @@ pub(crate) fn claude_sandbox(req: &crate::adapter::BoundaryReq<'_>) -> Option<St
         let write = crate::client_sandbox::write_rules(dir, write_set.collect::<Vec<_>>().iter().map(PathBuf::as_path));
         let rendered = crate::client_sandbox::sandbox_settings(&run.worktree.to_string_lossy(), &write, req.web)?;
         crate::state::write_atomic(file, rendered.as_bytes()).ok()?;
-        Some((format!("{} --permission-mode dontAsk --settings {}", req.command, shell_single_quote(&file.to_string_lossy())), ""))
+        Some((format!("{} --permission-mode dontAsk --settings {}", req.command, shell_single_quote(&file.to_string_lossy())), String::new()))
     })
 }
 
@@ -2552,6 +2552,52 @@ r user_tmp cat {user_tmp}
         let cmd = e.cmd.clone().expect("grok renders on macOS");
         assert!(cmd.contains(" worker sandbox-run c-g -- grok --sandbox off --permission-mode dontAsk --no-auto-update --disable-web-search"), "{cmd}");
         e.check(&["own_home", "grok_state"], &["config", "hooks", "project_cfg"]);
+    }
+
+    /// Gemini's stacked sandbox (ADR-028 decision 2): the launch line carries ` --sandbox` and
+    /// `GEMINI_SANDBOX` picks the backend (default `docker`); a bad mode renders nothing.
+    #[test]
+    fn gemini_launch_stacks_its_own_sandbox() {
+        let home = crate::paths::TempHome::new();
+        if let Some(why) = test_binary_unrenderable() {
+            eprintln!("skip: {why}");
+            return;
+        }
+        let wt = tempfile::tempdir().unwrap();
+        let (prev_hook, prev_mode) = (std::env::var_os("CDA_HOOK"), std::env::var_os("CDAMUX_GEMINI_SANDBOX"));
+        // Any absolute file outside the temp dirs stands in for `cda-hook`.
+        std::env::set_var("CDA_HOOK", std::env::current_exe().unwrap());
+        let req = crate::adapter::BoundaryReq { command: "gemini", host: "c-gm", worktree: wt.path(), web: false, account: None };
+        let spec_env = || -> Vec<(String, String)> {
+            let spec: crate::worker_sandbox::SandboxRun =
+                serde_json::from_str(&std::fs::read_to_string(home.path().join("sandbox/c-gm/spec.json")).unwrap()).unwrap();
+            spec.env
+        };
+        let mut seen = Vec::new();
+        for (mode, backend) in [(None, "docker"), (Some("podman"), "podman"), (Some("seatbelt"), "sandbox-exec")] {
+            match mode {
+                Some(m) => std::env::set_var("CDAMUX_GEMINI_SANDBOX", m),
+                None => std::env::remove_var("CDAMUX_GEMINI_SANDBOX"),
+            }
+            let cmd = gemini_sandbox(&req).expect("gemini renders");
+            let env = spec_env();
+            seen.push((cmd, env.iter().any(|(k, v)| k == "GEMINI_SANDBOX" && v == backend)));
+        }
+        std::env::set_var("CDAMUX_GEMINI_SANDBOX", "none");
+        let none = gemini_sandbox(&req);
+        match prev_hook {
+            Some(v) => std::env::set_var("CDA_HOOK", v),
+            None => std::env::remove_var("CDA_HOOK"),
+        }
+        match prev_mode {
+            Some(v) => std::env::set_var("CDAMUX_GEMINI_SANDBOX", v),
+            None => std::env::remove_var("CDAMUX_GEMINI_SANDBOX"),
+        }
+        for (cmd, backend_set) in &seen {
+            assert!(cmd.ends_with(" worker sandbox-run c-gm -- gemini --sandbox"), "{cmd}");
+            assert!(backend_set, "GEMINI_SANDBOX missing for {cmd}");
+        }
+        assert_eq!(none, None, "an unknown mode renders no launch line");
     }
 
     /// `--guard=sandbox` on every client (ADR-028, slice 1): the launch is the supervisor around

@@ -13,7 +13,6 @@ pub fn codex_flags() -> &'static str {
 }
 
 /// Gemini CLI: its container / Seatbelt sandbox switch (the backend is `GEMINI_SANDBOX`).
-#[allow(dead_code)] // as codex_flags; the adapter types the same flag (`SANDBOX_FLAG`)
 pub fn gemini_flags() -> &'static str {
     "--sandbox"
 }

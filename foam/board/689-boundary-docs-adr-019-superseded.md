@@ -1,8 +1,8 @@
 ---
 title: "docs(cdamux): effect-based boundary docs, ADR-019 superseded"
-status: backlog
+status: ready
 priority: P2
-updated: 2026-12-18
+updated: 2026-12-20
 github_issue: 689
 blocked_by: [688]
 ---

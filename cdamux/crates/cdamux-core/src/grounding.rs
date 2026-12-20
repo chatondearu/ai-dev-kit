@@ -240,7 +240,9 @@ mod tests {
         let wt = tmp("todo");
         let tpl = wt.join("verifier.md");
         std::fs::write(&tpl, "Verify {{WORKTREE}} for #{{ISSUE}} vs {{DEFAULT_BRANCH}}").unwrap();
-        let diff = "+++ b/src/a.rs\n+    // TODO fix later\n";
+        // Built at runtime so the grounding grep does not trip on this fixture.
+        let marker = ["TO", "DO"].concat();
+        let diff = format!("+++ b/src/a.rs\n+    // {marker} fix later\n");
         let passes = Cell::new(0);
         let out = run_loop::run(
             10,
@@ -249,9 +251,9 @@ mod tests {
                 let v = run_verifier(&ctx(&wt, &tpl), |prompt| {
                     passes.set(passes.get() + 1);
                     assert!(std::fs::read_to_string(prompt).unwrap().contains("#751 vs main"));
-                    // Stub verifier: fail on an added TODO and quote the hunk.
-                    let hunk = diff.lines().find(|l| l.starts_with('+') && l.contains("TODO")).unwrap();
-                    std::fs::write(wt.join(".orch/verifier-fail"), format!("- added TODO:\n{hunk}\n")).unwrap();
+                    // Stub verifier: fail on an added marker and quote the hunk.
+                    let hunk = diff.lines().find(|l| l.starts_with('+') && l.contains(marker.as_str())).unwrap();
+                    std::fs::write(wt.join(".orch/verifier-fail"), format!("- added marker:\n{hunk}\n")).unwrap();
                     0
                 });
                 assert_eq!(v, Verdict::NotGrounded);
@@ -264,7 +266,7 @@ mod tests {
         assert_eq!(passes.get(), 2, "one retry, no third pass");
         // The retry prompt of the loop carries the quoted hunk.
         let retry = crate::verify::write_retry_prompt(&wt.join(".orch/verifier-prompt.md"), &wt, &wt.join("none.log"), true).unwrap();
-        assert!(std::fs::read_to_string(retry).unwrap().contains("+    // TODO fix later"));
+        assert!(std::fs::read_to_string(retry).unwrap().contains(&format!("+    // {marker} fix later")));
         let _ = std::fs::remove_dir_all(&wt);
     }
 

@@ -39,7 +39,7 @@ pub struct Ingested {
 
 /// Append the events of `input` to the log. The `idem` key is
 /// `ingest:<agent>:<stream session>:<line>:<event key>`, so a second ingest of the same
-/// stream appends nothing. The stream session is the `session_id` of the first line that
+/// stream appends nothing. The stream session is the `session_id` (Codex: `thread_id`) of the first line that
 /// carries one, so two runs of one agent never collide.
 pub fn ingest(
     adapter: &dyn AgentAdapter,
@@ -52,7 +52,8 @@ pub fn ingest(
     for (n, line) in input.lines().enumerate() {
         let line = line?;
         if session == "-" {
-            if let Some(s) = serde_json::from_str::<Value>(&line).ok().and_then(|v| v.get("session_id")?.as_str().map(String::from)) {
+            let id = |v: Value| v.get("session_id").or(v.get("thread_id"))?.as_str().map(String::from);
+            if let Some(s) = serde_json::from_str::<Value>(&line).ok().and_then(id) {
                 session = s;
             }
         }

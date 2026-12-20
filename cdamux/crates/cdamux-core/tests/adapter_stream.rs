@@ -45,6 +45,32 @@ fn unknown_types_and_missing_usage_parse_without_a_usage_event() {
 }
 
 #[test]
+fn codex_fixture_yields_events_and_one_estimated_usage() {
+    let codex = adapter::get("codex").unwrap();
+    let events = stream::parse_stream(codex, include_str!("fixtures/codex-stream.jsonl"));
+    let kinds: Vec<_> = events.iter().map(|p| p.kind).collect();
+    // Reasoning and the unknown item type give nothing.
+    assert_eq!(kinds, ["agent.turn", "tool.call", "tool.call", "agent.turn", "usage", "agent.exit"]);
+    let mut usage = events.iter().find(|p| p.kind == "usage").unwrap().data.clone();
+    assert_eq!((usage["unit"].as_str(), usage["input"].as_u64(), usage["cached"].as_u64()), (Some("tokens"), Some(315), Some(24448)));
+    cdamux_core::usage::estimate(&mut usage, &cdamux_core::usage::PriceTable::layered(None));
+    assert_eq!((usage["unit"].as_str(), usage["source"].as_str()), (Some("usd"), Some("estimate")));
+    let want = (315.0 * 1.25 + 24448.0 * 0.125 + 122.0 * 10.0) / 1e6;
+    assert!((usage["amount"].as_f64().unwrap() - want).abs() < 1e-9);
+    assert_eq!(events.last().unwrap().data["class"], "ok");
+}
+
+#[test]
+fn codex_turn_failed_exits_with_a_failure_class() {
+    let codex = adapter::get("codex").unwrap();
+    let events = stream::parse_stream(codex, include_str!("fixtures/codex-stream-failed.jsonl"));
+    let kinds: Vec<_> = events.iter().map(|p| p.kind).collect();
+    assert_eq!(kinds, ["agent.turn", "agent.exit"], "the bare `error` line is ignored");
+    assert_eq!(events[1].data["class"], "infra");
+    assert_eq!(events[1].data["error"], "stream disconnected");
+}
+
+#[test]
 fn ingesting_twice_appends_nothing_the_second_time() {
     let home = std::env::temp_dir().join(format!("cdamux-ingest-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);

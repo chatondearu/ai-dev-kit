@@ -289,12 +289,11 @@ fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<St
     // #688 (guarded another way then): that one resumes under the sandbox.
     let sandbox = flag("sandbox") || client != "claude";
     let refusal = if sandbox {
-        crate::worker::sandbox_refusal(client)
-            .or_else(|| crate::worker::sandbox_account_refusal(true, account.as_ref()))
-            .or_else(|| crate::worker::sandbox_setup_refusal(client, &cmd))
+        crate::worker::sandbox_refusal(client).or_else(|| crate::worker::sandbox_account_refusal(true, account.as_ref()))
     } else {
-        crate::worker::text_guard_refusal(client).or_else(|| crate::worker::client_setup_refusal(client, &cmd))
-    };
+        crate::worker::text_guard_refusal(client)
+    }
+    .or_else(|| crate::worker::setup_refusal(client, &cmd));
     if let Some(why) = refusal {
         return Err(RestoreError::Boundary(why));
     }

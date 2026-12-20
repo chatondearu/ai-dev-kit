@@ -102,7 +102,8 @@ macOS only (Linux: refused, no renderer yet).
 
 ### `opencode` (v2) — cdamux OS sandbox, rendered but refused (ADR-019 amendment 2026-12-08 (d))
 
-`with_opencode_boundary` renders the worker; it stays out of `GUARDED_CLIENTS` until the
+`with_opencode_boundary` (reached through `AgentAdapter::sandbox`; its version and key
+check is `AgentAdapter::detect`) renders the worker; it has no own-branch rules until the
 owner's live check (`cargo test -p cdamux-core opencode_live_check -- --ignored --nocapture`)
 passes. `--unguarded` / `unguarded = true` keep running it bare, as before.
 
@@ -118,7 +119,8 @@ passes. `--unguarded` / `unguarded = true` keep running it bare, as before.
 
 ### `antigravity` (`agy`) — cdamux OS sandbox, rendered but refused (ADR-019 amendment 2026-12-08 (e))
 
-`with_antigravity_boundary` renders the worker; it stays out of `GUARDED_CLIENTS` until the
+`with_antigravity_boundary` (reached through `AgentAdapter::sandbox`; its version and key
+check is `AgentAdapter::detect`) renders the worker; it has no own-branch rules until the
 owner's live check (`cargo test -p cdamux-core antigravity_live_check -- --ignored --nocapture`)
 passes. `--unguarded` / `unguarded = true` keep running it bare.
 

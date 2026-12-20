@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): cdamux run gate-batch — integration branch, one gate, prefix bisect"
-status: backlog
+status: ready
 priority: P2
-updated: 2026-12-19
+updated: 2026-12-20
 github_issue: 756
 blocked_by: [724, 720, 722]
 ---

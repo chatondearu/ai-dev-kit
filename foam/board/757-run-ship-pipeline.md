@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): ship pipeline in cdamux run — verifier, review, CI watch, meta merge, verdict check in cdamux merge"
-status: ready
+status: in-progress
 priority: P2
 updated: 2026-12-20
 github_issue: 757
@@ -16,7 +16,7 @@ Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 8]] · brief: first
 
 ## Acceptance
 
-- [ ] Docs-only meta issue ends merged by `cdamux merge`; a code issue ends `in-review` with an approved verdict event and no merge.
-- [ ] `cdamux merge` verdict table: approved and skipped (both for the PR head sha) merge; `changes_requested`, missing, and a stale verdict (sha is not the head, e.g. after a push or rebase) refuse with exit 1.
-- [ ] One head-poll implementation: the #731 copy is replaced by the #754 helper (this card owns the dedupe; no follow-up PR).
-- [ ] A held run lock exits 75 and queues the job; `bash scripts/verify.sh` green.
+- [x] Docs-only meta issue ends merged by `cdamux merge`; a code issue ends `in-review` with an approved verdict event and no merge.
+- [x] `cdamux merge` verdict table: approved and skipped (both for the PR head sha) merge; `changes_requested`, missing, and a stale verdict (sha is not the head, e.g. after a push or rebase) refuse with exit 1.
+- [x] One head-poll implementation: the #731 copy is replaced by the #754 helper (this card owns the dedupe; no follow-up PR).
+- [x] A held run lock exits 75 and queues the job; `bash scripts/verify.sh` green.

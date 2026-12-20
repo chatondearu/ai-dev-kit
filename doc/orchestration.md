@@ -192,13 +192,21 @@ rebased. `--allow-paths any` lifts that gate for a maintainer merging a code PR 
 instead of rebasing it. After the leased push the head poll (`ORCH_MERGE_REBASE_WAIT`,
 step `ORCH_MERGE_REBASE_POLL`, default 1 s) waits for the pushed sha and refuses at once
 when GitHub shows a third one. CI is watched on the rebased head only, as in bash; a PR
-that is not behind is merged on `MERGEABLE`. The review verdict is not checked: the bash
-caller still enforces it (`lib/meta.sh`, [#757](https://github.com/chatondearu/ai-dev-kit/issues/757)).
+that is not behind is merged on `MERGEABLE`. In that default (meta) mode it also reads the
+review verdict ([ADR-033](../foam/decisions/ADR-033-cdamux-run-parity-shim.md) decision 6,
+[#757](https://github.com/chatondearu/ai-dev-kit/issues/757)): the latest `review.verdict` event
+of the PR (`repo`, `data.pr`) must be `approved` or `skipped` **and** carry the fetched head sha.
+`changes_requested`, `error`, no verdict and a verdict of another sha (a push or a rebase since)
+all refuse, exit 1: `review verdict of PR #N is <verdict>`, `... is stale (judged <sha>, head is
+<sha>)`, `no review verdict for PR #N`. The check runs after the allowlist and before any rebase;
+the rebase `cdamux merge` does itself is verified and CI-watched under the lock, so a PR that was
+only behind still merges on the verdict of its old head. `--allow-paths any` is the maintainer's
+hand merge and reads no verdict.
 `cdamux merge --repo R -- CMD...` runs CMD in the repo under the lock and exits with its
 status. After a merge, and after the lock is released, one `foam-board.sh reconcile --pr`
 runs (a failure stays exit 0; refusals, a held lock and `-- CMD` do not reconcile).
-Events (fail-open): `pr{action: merge|update|checks|mergeable|allowlist, number, head,
-allowlist}` (the successful `merge` carries the idempotency key `pr.merge:<repo>#<n>:<sha>`)
+Events (fail-open): `pr{action: merge|update|checks|mergeable|allowlist|verdict, number, head,
+allowlist}` (`verdict` = the review check: `ok`, and the `state` it found) (the successful `merge` carries the idempotency key `pr.merge:<repo>#<n>:<sha>`)
 and `lock{name: merge, action: acquire|wait|refuse|release}`.
 
 **`cdamux pr watch`** ([PLAN-681](../foam/plans/PLAN-681-orch-parity-shim.md) slice 5,
@@ -267,9 +275,10 @@ when `--trust` is not given. `--print` prints the three `verify[...]:` lines.
 `orch_verifier_retry_prompt`) and prints its path.
 
 **`cdamux run --repo R --issue N [--agent CMD] [--dry-run]`** ([PLAN-679](../foam/plans/PLAN-679-cdamux-run-core.md)
-slices 5a and 5b) runs one issue from a worktree to a pull request: implement, verify, fix, open
-the PR. No review gate, no CI wait, no merge (`run_issue::Host` has no merge method); `orch.sh`
-stays the shipping engine until the shims of epic #682.
+slices 5a and 5b, [PLAN-681](../foam/plans/PLAN-681-orch-parity-shim.md) slice 8) runs one issue
+from a worktree to a pull request and then ships it: implement, verify, fix, open the PR, grounding
+verifier, review by diff class, CI watch and, for a meta PR only, `cdamux merge` (step 5 below).
+A code PR ends `in-review`; `orch.sh` stays the shipping engine until the shims of epic #682.
 
 `--dry-run` prints the branch (`feat/<N>-issue-<N>`), the worktree
 (`<R>/.orch/worktrees/<N>-issue-<N>`), the run context (PRD under `foam/prd/`, epic from the
@@ -296,7 +305,29 @@ The real run (`cdamux-core::run_issue`, host `run_issue_host`) does, in order:
 4. A green loop with no PR gets one bounded agent step (`.orch/open-pr-prompt.md`): commit, then
    `cdamux worker push` and `cdamux worker pr-create` (ADR-028; the run itself never pushes). No PR
    afterwards is `blocked: no PR for branch …`, rc 1.
-5. `task.update` (`done` or `blocked`, `pr`), `run.end` (`ok` or `blocked`), and one notice to the
+5. The ship pipeline (`cdamux-core::run_ship`, [ADR-033](../foam/decisions/ADR-033-cdamux-run-parity-shim.md)
+   decision 6), on an OPEN PR, in this order; each stop is `blocked`, rc 1 unless noted:
+   - **Grounding verifier** (`ORCH_GRAPH_VERIFY`, default on): one pass of `prompts/verifier.md`
+     (`ORCH_VERIFIER_PROMPT`). A failure gets one fix hop and one re-check, then rc 4 `quality:
+     grounding verifier failed`; a missing template is rc 5.
+   - **Review gate** (`run_review::gate`): a `kind=review` child task and a `review.verdict` event
+     carrying the PR head sha and the PR number. At most `ORCH_REVIEW_MIN_LINES` (default 50) changed
+     lines and no risk path (`ORCH_REVIEW_RISK_PATHS`: `cdamux/crates`, `scripts`, `.github`, `hooks`) is
+     `skipped` with its class as reason; otherwise a fresh reviewer (`prompts/reviewer.md`,
+     `ORCH_REVIEWER_PROMPT`, `ORCH_AGENT_REVIEWER`) reads the head in a throwaway worktree and writes a
+     verdict file outside it. `changes_requested` gets one fix hop (the agent pushes with
+     `cdamux worker push`; the run waits for GitHub to show the new head) and one re-review, then
+     `blocked: review: changes_requested`. A missing or unreadable verdict, a crashed reviewer or a
+     head that moved while it ran is `error`: blocked at once, no fix hop. A review outcome is not an
+     ADR-024 failure class.
+   - **CI watch** (`pr_watch`): red, no checks (without `orch: allow-no-checks`), a timeout
+     (`ORCH_CI_TIMEOUT`) and a PR that is not `MERGEABLE` each block. A PR the maintainer merged during
+     the watch ends the run `done: merged by maintainer`.
+   - **Meta merge**: only when every PR file is inside the ADR-016 allowlist, `cdamux merge` (default
+     mode, under `.orch/merge.lock`, verdict check included) runs in process: `done: PR #N merged
+     (ADR-016 allowlist)`. Any other PR ends `done: PR #N checks green, in-review ...` and is the
+     maintainer's to merge; a refused merge is `blocked`.
+6. `task.update` (`done` or `blocked`, `pr`), `run.end` (`ok` or `blocked`), and one notice to the
    parent: `kind=done`, or `kind=error` when blocked (ADR-031 §9).
 
 With `CDAMUX_AGENT_ID` set (the parent) the run also sends a `kind=report` every
@@ -506,8 +537,9 @@ bash orch-lock-retry.sh --repo <repo> --mode ready-pickup --issue 12 --issue 15
 
 #### `cdamux run` holder and queue ([PLAN-680](../foam/plans/PLAN-680-cdamux-merge-locks-queue.md) slice 2, [ADR-032](../foam/decisions/ADR-032-cdamux-merge-locks-queue.md))
 
-`cdamux run --mode pr-fix` takes the same `.orch/orch.lock` as `orch.sh`, so the two engines
-exclude each other on the same files; a worker never starts twice for one id.
+`cdamux run --mode pr-fix` and `cdamux run --issue N` take the same `.orch/orch.lock` as
+`orch.sh`, so the two engines exclude each other on the same files; a worker never starts twice
+for one id. (`--issue` queues a `ready-pickup` job with `issues: [N]`; `--under-run` applies to both.)
 
 ```bash
 cdamux run --repo <repo> --mode pr-fix --pr 58 --agent CMD            # lock held: exit 75
@@ -539,10 +571,9 @@ cdamux proj locks [--json]                                           # holders a
   pass) waits for `cdamux run drain`. `--job <id>` is the waiter for the scheduler: it loops
   while the job exists, waits while a holder or a worker is alive, drains when the lock is free,
   and after `ORCH_QUEUE_WAIT_SECS` with neither tells the requester once and exits 1.
-- Only `--mode pr-fix` runs a worker today (`--issue` is slice 5b of #679): a `cdamux run`
-  holder claims `pr-fix` jobs only and leaves a `ready-pickup` job queued for an `orch.sh`
-  holder or `orch.sh --mode drain`. A job enqueued just before the holder releases gets one more
-  pass, so none is stranded.
+- A `cdamux run` holder claims `pr-fix` and `ready-pickup` jobs (since #757 the issue run ships
+  its PR itself). A job enqueued just before the holder releases gets one more pass, so none is
+  stranded.
 
 ## AFK poller (`orch-auto`)
 

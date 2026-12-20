@@ -229,6 +229,20 @@ impl Lab {
             .success()
     }
 
+    /// The review of PR `n` as the pipeline records it: a `review.verdict` event of the repo
+    /// (canonical, as `cdamux merge` names it) carrying the sha it judged.
+    fn verdict(&self, n: u32, sha: &str, verdict: &str) {
+        let data = serde_json::json!({"verdict": verdict, "sha": sha, "round": 1, "reason": "test", "issue": n, "pr": n});
+        let mut ev = cdamux_core::log::NewEvent::new("review.verdict", data).client("test");
+        ev.repo = Some(std::fs::canonicalize(self.repo()).unwrap().display().to_string());
+        cdamux_core::log::append_at(&self.home().join("cdamux/log"), ev, cdamux_core::log::now_millis(), u64::MAX).unwrap();
+    }
+
+    /// `approved` for the current head of the PR branch.
+    fn approve(&self, n: u32, branch: &str) {
+        self.verdict(n, &self.remote_head(branch), "approved");
+    }
+
     fn events(&self, kind: &str) -> Vec<Value> {
         std::fs::read_to_string(self.home().join("cdamux/log/events.jsonl"))
             .unwrap_or_default()
@@ -511,6 +525,7 @@ fn no_rebase_refuses_a_behind_pr_and_leaves_its_head() {
 fn an_allowlisted_pr_merges_with_rebase_pinned_to_its_head() {
     let lab = Lab::new();
     lab.pr_branch(42, "feat/allow", &[("prd/x.md", "meta"), ("plans/y.md", "plan"), ("foam/decisions/z.md", "adr"), ("foam/board/c.md", "card")]);
+    lab.approve(42, "feat/allow");
     let r = lab.merge_with(42, &[], &[]);
     assert_eq!(r.rc, 0, "{}", r.out);
     let head = lab.remote_head("feat/allow");
@@ -598,6 +613,7 @@ fn a_repo_without_rebase_merges_is_refused_with_no_fallback_method() {
 fn mergeable_unknown_is_refused_when_it_stays_unknown() {
     let lab = Lab::new();
     lab.pr_branch(46, "feat/allow", &[("foam/board/c.md", "card")]);
+    lab.approve(46, "feat/allow");
     lab.set("unknown", "100");
     let r = lab.merge_with(46, &[], &[]);
     assert_eq!(r.rc, 1);
@@ -609,6 +625,7 @@ fn mergeable_unknown_is_refused_when_it_stays_unknown() {
 fn a_gh_merge_failure_is_a_refusal_with_the_gh_error() {
     let lab = Lab::new();
     lab.pr_branch(47, "feat/allow", &[("foam/board/c.md", "card")]);
+    lab.approve(47, "feat/allow");
     std::fs::write(lab.stub().join("merge-fail"), "X required\n").unwrap();
     let r = lab.merge_with(47, &[], &[]);
     assert_eq!(r.rc, 1);
@@ -616,6 +633,75 @@ fn a_gh_merge_failure_is_a_refusal_with_the_gh_error() {
     let merges: Vec<_> = lab.events("pr").into_iter().filter(|e| e["data"]["action"] == "merge").collect();
     assert_eq!(merges.len(), 1);
     assert_eq!(merges[0]["data"]["ok"], false);
+}
+
+// --- the review verdict (ADR-033 decision 6, #757) ----------------------------------------
+
+/// The verdict table: `approved` and `skipped` for the head merge; `changes_requested`,
+/// `error`, a missing verdict and a verdict of another sha refuse with exit 1, before the
+/// rebase and before `gh pr merge`.
+#[test]
+fn the_verdict_table_decides_a_meta_merge() {
+    let stale = "0000000000000000000000000000000000000000";
+    for (verdict, sha, want) in [
+        (Some("approved"), None, None),
+        (Some("skipped"), None, None),
+        (Some("changes_requested"), None, Some("review verdict of PR #50 is changes_requested")),
+        (Some("error"), None, Some("review verdict of PR #50 is error")),
+        (None, None, Some("no review verdict for PR #50")),
+        (Some("approved"), Some(stale), Some("review verdict of PR #50 is stale (judged 0000000")),
+    ] {
+        let lab = Lab::new();
+        lab.pr_branch(50, "feat/v", &[("foam/board/c.md", "card")]);
+        if let Some(v) = verdict {
+            lab.verdict(50, sha.unwrap_or(&lab.remote_head("feat/v")), v);
+        }
+        let r = lab.merge_with(50, &[], &[]);
+        match want {
+            None => assert_eq!(r.rc, 0, "{verdict:?}: {}", r.out),
+            Some(text) => {
+                assert_eq!(r.rc, 1, "{verdict:?}: {}", r.out);
+                assert!(r.out.contains(text), "{verdict:?}: {}", r.out);
+                assert!(!lab.merged_by_gh(), "{verdict:?}: a refused PR is never merged");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_verdict_of_another_pr_does_not_count_and_the_latest_wins() {
+    let lab = Lab::new();
+    lab.pr_branch(51, "feat/v", &[("foam/board/c.md", "card")]);
+    let head = lab.remote_head("feat/v");
+    lab.verdict(52, &head, "approved");
+    assert_eq!(lab.merge_with(51, &[], &[]).rc, 1, "PR 52's approval is not PR 51's");
+    lab.verdict(51, &head, "approved");
+    lab.verdict(51, &head, "changes_requested");
+    assert_eq!(lab.merge_with(51, &[], &[]).rc, 1, "the latest verdict of the PR wins");
+    lab.verdict(51, &head, "approved");
+    assert_eq!(lab.merge_with(51, &[], &[]).rc, 0);
+}
+
+/// The verdict judges the head as fetched; the rebase of this command is mechanical, verified
+/// and CI-watched under the lock, so a behind PR still merges.
+#[test]
+fn a_behind_pr_is_rebased_and_merged_on_the_verdict_of_its_old_head() {
+    let lab = Lab::new();
+    lab.pr_branch(53, "feat/v", &[("foam/board/c.md", "card")]);
+    lab.approve(53, "feat/v");
+    lab.sibling_push("b.txt", "b");
+    let r = lab.merge_with(53, &[], &[]);
+    assert_eq!(r.rc, 0, "{}", r.out);
+    assert!(lab.develop_has("foam/board/c.md"));
+}
+
+/// `--allow-paths any` is the maintainer's hand merge: no verdict is read.
+#[test]
+fn a_hand_merge_with_allow_paths_any_reads_no_verdict() {
+    let lab = Lab::new();
+    lab.pr_branch(54, "feat/code", &[("src/main.rs", "fn main() {}")]);
+    let r = lab.merge_with(54, &["--allow-paths", "any"], &[]);
+    assert_eq!(r.rc, 0, "{}", r.out);
 }
 
 // --- test_merge_lock_reconcile.sh ------------------------------------------------------

@@ -11,6 +11,58 @@ const CARD: &str = "---\ntitle: \"Card one\"\nstatus: ready\n---\n\n## Goal\n\nM
 const ISSUE: &str = "card-1";
 const BRANCH: &str = "feat/card-1-issue-card-1";
 
+const GH_STUB: &str = r#"#!/usr/bin/env bash
+root=@ROOT@
+br=@BRANCH@
+origin="$root/origin.git"
+echo "$*" >>"$root/gh.log"
+head() { git --git-dir="$origin" rev-parse "refs/heads/$br" 2>/dev/null || echo abc; }
+case "$*" in
+  *"pr list"*)
+    if [ -n "${GH_STUB_STATE:-}" ]; then printf '[{"number":9,"state":"%s"}]' "$GH_STUB_STATE"
+    elif [ -e "$root/pr-opened" ]; then echo '[{"number":7,"state":"OPEN"}]'
+    else echo '[]'; fi ;;
+  *"pr checks"*) echo '[{"name":"ci","state":"SUCCESS","bucket":"pass"}]' ;;
+  *rebaseMergeAllowed*) echo true ;;
+  *"pr diff"*--name-only*) git --git-dir="$origin" diff --name-only --no-renames "main...$br" 2>/dev/null ;;
+  *"pr diff"*) ;;
+  *"state,headRefOid"*) printf '{"state":"OPEN","headRefOid":"%s"}' "$(head)" ;;
+  *headRefOid*) head ;;
+  *baseRefName*) echo main ;;
+  *headRefName*) echo "$br" ;;
+  *isCrossRepository*) echo false ;;
+  *"pr view"*mergeable*) echo '{"mergeable":"MERGEABLE","state":"OPEN"}' ;;
+  *"pr merge"*)
+    set -e
+    gc="$root/gh-clone"; rm -rf "$gc"; git clone -q "$origin" "$gc"
+    git -C "$gc" checkout -q -B tmp "origin/$br"
+    git -C "$gc" -c user.email=t@t -c user.name=t rebase -q origin/main
+    git -C "$gc" push -q origin tmp:main ;;
+  *) exit 0 ;;
+esac
+"#;
+
+const AGENT_STUB: &str = r#"#!/usr/bin/env bash
+lab=@ROOT@
+mkdir -p "$lab/prompts"
+n=$(( $(ls "$lab/prompts" | wc -l) + 1 ))
+cat >"$lab/prompts/$n"
+file="${STUB_FILE:-feature.txt}"
+case "$(cat "$lab/prompts/$n")" in
+  *"Verdict file:"*)
+    sed -n 's/^Verdict file: //p' "$lab/prompts/$n" | head -1 | while read -r f; do printf 'approved\n' >"$f"; done
+    exit 0 ;;
+  *"open a pull request"*)
+    if [ -n "${STUB_PUSH:-}" ]; then
+      git add -- "$file" && git -c user.email=t@t -c user.name=t commit -qm "feat: $file"
+      git push -q origin "HEAD:refs/heads/$STUB_PUSH"
+    fi
+    touch "$lab/pr-opened"; exit 0 ;;
+esac
+if [ "$n" -ge "${STUB_FIX_AT:-1}" ]; then mkdir -p "$(dirname "$file")"; echo ok >"$file"; fi
+exit 0
+"#;
+
 fn write_exec(path: &Path, body: &str) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::write(path, body).unwrap();
@@ -46,22 +98,14 @@ impl Lab {
         let bin = root.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         // The stub's "PR" is a marker file: only the open-PR step (the helpers in real life) makes it.
-        write_exec(
-            &bin.join("gh"),
-            &format!(
-                "#!/usr/bin/env bash\ncase \"$*\" in\n  *\"pr list\"*)\n    if [ -n \"${{GH_STUB_STATE:-}}\" ]; then printf '[{{\"number\":9,\"state\":\"%s\"}}]' \"$GH_STUB_STATE\"\n    elif [ -e {0}/pr-opened ]; then echo '[{{\"number\":7,\"state\":\"OPEN\"}}]'\n    else echo '[]'; fi ;;\n  *) exit 0 ;;\nesac\n",
-                root.display()
-            ),
-        );
-        // Hop N writes feature.txt only from hop STUB_FIX_AT on; the open-PR prompt makes the "PR".
-        write_exec(
-            &bin.join("stub-agent"),
-            &format!(
-                "#!/usr/bin/env bash\nlab={0}\nmkdir -p \"$lab/prompts\"\nn=$(( $(ls \"$lab/prompts\" | wc -l) + 1 ))\ncat >\"$lab/prompts/$n\"\ncase \"$(cat \"$lab/prompts/$n\")\" in\n  *\"open a pull request\"*) touch \"$lab/pr-opened\"; exit 0 ;;\nesac\n[ \"$n\" -ge \"${{STUB_FIX_AT:-1}}\" ] && echo ok >feature.txt\nexit 0\n",
-                root.display()
-            ),
-        );
+        // The rest answers the pipeline from the bare origin: CI green, the PR's files and head,
+        // and `pr merge` rebasing the branch onto main there, like GitHub.
+        write_exec(&bin.join("gh"), &GH_STUB.replace("@ROOT@", &root.display().to_string()).replace("@BRANCH@", BRANCH));
+        // Hop N writes STUB_FILE (feature.txt) only from hop STUB_FIX_AT on; the open-PR prompt makes
+        // the "PR" (and, with STUB_PUSH, commits and pushes the file); a reviewer approves.
+        write_exec(&bin.join("stub-agent"), &AGENT_STUB.replace("@ROOT@", &root.display().to_string()));
         std::fs::write(root.join("worker.md"), "Implement issue {{ISSUE}} ({{LANE}}) in {{WORKTREE}} on {{BRANCH}}.\n").unwrap();
+        std::fs::write(root.join("reviewer.md"), "Review #{{ISSUE}} in {{WORKTREE}}.\nVerdict file: {{VERDICT_FILE}}\n").unwrap();
 
         let (origin, repo) = (root.join("origin.git"), root.join("repo"));
         git(root, &["init", "-q", "--bare", origin.to_str().unwrap()]);
@@ -102,7 +146,16 @@ impl Lab {
             .env("ORCH_UNGUARDED", "1")
             .env("ORCH_MIN_FREE_GIB", "0")
             .env("ORCH_WORKER_PROMPT", self.root().join("worker.md"))
+            .env("ORCH_REVIEWER_PROMPT", self.root().join("reviewer.md"))
             .env("ORCH_VERIFY", "test -f feature.txt")
+            // The pipeline: no grounding agent unless a test asks, instant CI and mergeable
+            // answers, no verify of a rebase, no board reconcile after the merge.
+            .env("ORCH_GRAPH_VERIFY", "0")
+            .env("ORCH_CI_POLL", "0.05")
+            .env("ORCH_MERGEABLE_WAIT", "0")
+            .env("ORCH_MERGE_REBASE_VERIFY", "none")
+            .env("ORCH_BOARD_RECONCILE", "0")
+            .env_remove("ORCH_REVIEW_MIN_LINES")
             .env_remove("CDAMUX_AGENT_ID")
             .env_remove("ORCH_RUN_ID")
             .env_remove("ORCH_AGENT_WORKER")
@@ -147,7 +200,9 @@ fn a_fix_hop_and_the_open_pr_step_end_with_a_branch_a_green_verify_and_a_pr() {
     // Hop 1 writes nothing (verify fails), hop 2 writes feature.txt, hop 3 is the open-PR step.
     let out = lab.run(&[("STUB_FIX_AT", "2")]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-    assert!(text(&out.stdout).contains("done: PR #7 open"), "{}", text(&out.stdout));
+    // The PR is opened and the pipeline goes on: the stub's PR has no file in the ADR-016
+    // allowlist, so it ends in review and is not merged.
+    assert!(text(&out.stdout).contains("done: PR #7 checks green, in-review"), "{}", text(&out.stdout));
 
     let git_ok = |args: &[&str]| Command::new("git").arg("-C").arg(lab.root().join("repo")).args(args).output().unwrap().status.success();
     assert!(git_ok(&["rev-parse", "--verify", "-q", BRANCH]), "the issue branch exists");
@@ -161,9 +216,13 @@ fn a_fix_hop_and_the_open_pr_step_end_with_a_branch_a_green_verify_and_a_pr() {
     // Events: the run, the hops, the verifies, the task.
     let kinds = lab.kinds();
     let count = |k: &str| kinds.iter().filter(|x| *x == k).count();
-    assert_eq!((kinds.first().map(String::as_str), kinds.last().map(String::as_str)), (Some("run.start"), Some("run.end")));
+    // The run lock leaves its own events around the run.
+    let run_kinds: Vec<&str> = kinds.iter().map(String::as_str).filter(|k| k.starts_with("run.")).collect();
+    assert_eq!((run_kinds.first(), run_kinds.last()), (Some(&"run.start"), Some(&"run.end")));
     assert_eq!((count("agent.spawn"), count("verify.start"), count("verify.end")), (3, 2, 2));
-    assert!(count("task.create") == 1 && count("task.update") >= 2 && count("agent.exit") == 3, "{kinds:?}");
+    // The issue task and its review child (a small diff: skipped, no reviewer agent).
+    assert!(count("task.create") == 2 && count("task.update") >= 2 && count("agent.exit") == 3, "{kinds:?}");
+    assert_eq!(count("review.verdict"), 1, "{kinds:?}");
     let verify_classes: Vec<String> = lab.events().iter().filter(|e| e["type"] == "verify.end").map(|e| e["data"]["class"].as_str().unwrap().to_string()).collect();
     assert_eq!(verify_classes, ["product", "ok"]);
 
@@ -188,7 +247,49 @@ fn a_second_failed_verify_stops_with_rc_4_and_no_pr_step() {
     assert_eq!(out.status.code(), Some(4), "{}", text(&out.stderr));
     assert!(text(&out.stderr).contains("blocked: quality: verify failed; parent decides the next tier"), "{}", text(&out.stderr));
     assert_eq!(lab.prompts().len(), 2, "one same-tier retry, then stop; no open-PR step");
-    assert!(lab.kinds().last().is_some_and(|k| k == "run.end"));
+    assert_eq!(lab.kinds().iter().rfind(|k| k.starts_with("run.")).map(String::as_str), Some("run.end"));
+}
+
+/// The first line of `git` in the bare origin.
+fn origin_git(lab: &Lab, args: &[&str]) -> std::process::Output {
+    Command::new("git").arg("--git-dir").arg(lab.root().join("origin.git")).args(args).output().unwrap()
+}
+
+fn verdicts(lab: &Lab) -> Vec<(String, u64)> {
+    lab.events()
+        .iter()
+        .filter(|e| e["type"] == "review.verdict")
+        .map(|e| (e["data"]["verdict"].as_str().unwrap().to_string(), e["data"]["pr"].as_u64().unwrap()))
+        .collect()
+}
+
+#[test]
+fn a_code_issue_ends_in_review_with_an_approved_verdict_and_no_merge() {
+    let lab = Lab::new();
+    // A threshold of 0 lines sends even this one-line diff to the independent reviewer.
+    let out = lab.run(&[("STUB_PUSH", BRANCH), ("ORCH_REVIEW_MIN_LINES", "0")]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert!(text(&out.stdout).contains("done: PR #7 checks green, in-review"), "{}", text(&out.stdout));
+    assert_eq!(verdicts(&lab), [("approved".to_string(), 7)]);
+    let prompts = lab.prompts();
+    assert_eq!(prompts.len(), 3, "implement, open-pr, reviewer");
+    assert!(prompts[2].contains("Verdict file: "), "{}", prompts[2]);
+    let gh = std::fs::read_to_string(lab.root().join("gh.log")).unwrap();
+    assert!(!gh.contains("pr merge"), "a code PR is never merged by the run:\n{gh}");
+    assert!(!origin_git(&lab, &["cat-file", "-e", "main:feature.txt"]).status.success(), "main is untouched");
+}
+
+#[test]
+fn a_docs_only_meta_issue_ends_merged_by_cdamux_merge() {
+    let lab = Lab::new();
+    let out = lab.run(&[("STUB_PUSH", BRANCH), ("STUB_FILE", "foam/board/done.md"), ("ORCH_VERIFY", "test -f foam/board/done.md")]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert!(text(&out.stdout).contains("done: PR #7 merged (ADR-016 allowlist)"), "{}", text(&out.stdout));
+    assert!(origin_git(&lab, &["cat-file", "-e", "main:foam/board/done.md"]).status.success(), "the PR landed on main");
+    assert_eq!(verdicts(&lab), [("skipped".to_string(), 7)], "a small diff skips the reviewer, the event says so");
+    assert_eq!(lab.prompts().len(), 2, "implement and open-pr: no reviewer agent");
+    let merged = lab.events().iter().any(|e| e["type"] == "pr" && e["data"]["action"] == "merge" && e["data"]["ok"] == true);
+    assert!(merged, "{:?}", lab.kinds());
 }
 
 #[test]

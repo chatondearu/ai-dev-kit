@@ -1083,6 +1083,18 @@ pub(crate) fn acp_sandbox(req: &crate::adapter::BoundaryReq<'_>) -> Option<Strin
     with_native_sandbox(req, "acp", |_, _, _| Some((req.command.to_string(), "")))
 }
 
+/// Gemini under the sandbox: its own `--sandbox` stacked inside (ADR-028 decision 2). The
+/// backend is `CDAMUX_GEMINI_SANDBOX` (`seatbelt|docker|podman`, default `docker`); a bad value
+/// renders nothing. The backend reaches the client as `GEMINI_SANDBOX`.
+pub(crate) fn gemini_sandbox(req: &crate::adapter::BoundaryReq<'_>) -> Option<String> {
+    let mode = std::env::var("CDAMUX_GEMINI_SANDBOX").unwrap_or_else(|_| "docker".into());
+    let (flag, backend) = crate::adapter::gemini::native_sandbox(&mode)?;
+    with_native_sandbox(req, "gemini", |_, _, extra| {
+        extra.env.push(("GEMINI_SANDBOX".to_string(), backend.to_string()));
+        Some((req.command.to_string(), flag))
+    })
+}
+
 /// Claude under the sandbox: its rendered settings (shell rules, deny patterns, scratch writes).
 pub(crate) fn claude_sandbox(req: &crate::adapter::BoundaryReq<'_>) -> Option<String> {
     with_native_sandbox(req, "claude", |base, file, extra| {

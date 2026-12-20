@@ -123,6 +123,7 @@ fn orchestrator_loop_spawn_ask_answer_done() {
         grok: None,
         custom: Default::default(),
         factory: None,
+        gemini: None,
     };
 
     // Hop 1: orch new → orchestrator agent with role + run.

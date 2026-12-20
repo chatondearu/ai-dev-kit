@@ -27,6 +27,7 @@
 │  [ ] codex        codex                                                                                              │
 │  [ ] cursor       cursor                                                                                             │
 │  [ ] factory      factory                                                                                            │
+│  [ ] gemini       gemini                                                                                             │
 │  [ ] grok         grok                                                                                               │
 │  [ ] opencode     opencode                                                                                           │
 │  [ ] pi           pi                                                                                                 │

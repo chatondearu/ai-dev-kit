@@ -332,7 +332,7 @@ Not in v1: `--account`, `--tier`, `cdamux restore` (the persisted client is `acp
 resume command), and the interactive pickers do not list these blocks.
 
 `cdamux worker spawn --guard=sandbox` (ADR-028; the default since #688) runs any of claude,
-codex, cursor, grok, opencode and antigravity inside that same OS sandbox, whatever its own
+codex, cursor, gemini, grok, opencode and antigravity inside that same OS sandbox, whatever its own
 guard: one `BoundaryPlan` (read set, write set, network allowlist, broker socket) rendered
 to a Seatbelt profile (macOS) or bubblewrap (Linux). Writes stay in the worktree, its git
 dirs, the worker's sandbox dir and the build temp dirs; the network is the CONNECT proxy

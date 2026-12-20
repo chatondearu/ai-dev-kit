@@ -77,6 +77,7 @@ pub mod heavy;
 pub mod launch;
 pub mod run_loop;
 pub mod run_prep;
+pub mod task_pick;
 pub mod verify;
 mod capture;
 

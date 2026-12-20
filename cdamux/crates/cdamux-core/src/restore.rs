@@ -285,7 +285,9 @@ fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<St
     let client = normalize_client_name(&rec.agent);
     // `--guard=sandbox` is recorded: a restored worker keeps its sandbox. An old record
     // without it ran the text guard (Claude only, ADR-028).
-    let sandbox = flag("sandbox");
+    // A record without it is a Claude text-guard worker, or a non-Claude one spawned before
+    // #688 (guarded another way then): that one resumes under the sandbox.
+    let sandbox = flag("sandbox") || client != "claude";
     let refusal = if sandbox {
         crate::worker::sandbox_refusal(client)
             .or_else(|| crate::worker::sandbox_account_refusal(true, account.as_ref()))
@@ -1067,7 +1069,7 @@ mod tests {
     }
 
     #[test]
-    fn respawned_non_claude_worker_without_sandbox_record_is_refused() {
+    fn respawned_non_claude_worker_without_sandbox_record_never_gets_the_text_guard() {
         let _g = env_lock();
         let home = tempfile::tempdir().unwrap();
         std::env::set_var("CDAMUX_HOME", home.path());
@@ -1077,17 +1079,18 @@ mod tests {
             (r.cdamux_id, r.role) = (Some(id.into()), "worker".into());
             guarded(&r, format!("{agent} --session u1"), &agents())
         };
-        // Only Claude ever ran the text guard: an old record of another client cannot resume.
+        // Only Claude ever ran the text guard: an old record of another client resumes under
+        // the sandbox, never through the text guard.
         let refused = restore("a-oc0", "opencode");
         let cursor = restore("a-cu0", "cursor");
+        for r in [&refused, &cursor] {
+            assert!(r.as_ref().err().is_none_or(|e| !e.to_string().contains("--guard=text covers")), "{r:?}");
+        }
         // A plain (non-worker) opencode session is not a worker: no boundary applies.
         let mut plain = rec("c-oc", "opencode", Some("u1"), None);
         plain.cdamux_id = None;
         let plain = guarded(&plain, "opencode --session u1".into(), &agents());
         std::env::remove_var("CDAMUX_HOME");
-        let err = refused.unwrap_err().to_string();
-        assert!(err.contains("--guard=text covers Claude only") && err.contains("opencode"), "{err}");
-        assert!(cursor.is_err());
         assert_eq!(plain.unwrap(), "opencode --session u1");
     }
 

@@ -375,7 +375,7 @@ fn setup_refusal(client: &str, command: &str, sandboxed: bool) -> Option<String>
 pub(crate) fn sandbox_account_refusal(sandbox: bool, account: Option<&crate::account::Account>) -> Option<String> {
     let a = account.filter(|_| sandbox)?;
     Some(format!(
-        "--guard=sandbox does not support accounts yet (resolved account '{}': the account dir is unreadable there); drop --account / default_account",
+        "--guard=sandbox does not support accounts yet (resolved account '{}': the account dir is unreadable there); drop --account / default_account, or run Claude with --guard=text",
         a.label
     ))
 }
@@ -1069,7 +1069,7 @@ pub(crate) fn with_sandbox_guard(
             // Shell rules, deny patterns and the scratch `Write` rules (report, commit message).
             let write_set = [run.worktree.clone(), dir.join("home"), dir.join("tmp")].into_iter().chain(run.writable.iter().cloned());
             let write = crate::client_sandbox::write_rules(&dir, write_set.collect::<Vec<_>>().iter().map(PathBuf::as_path));
-            let rendered = crate::client_sandbox::sandbox_settings(&run.worktree.to_string_lossy(), &write)?;
+            let rendered = crate::client_sandbox::sandbox_settings(&run.worktree.to_string_lossy(), &write, web)?;
             let file = settings.join(format!("{host}.json"));
             crate::state::write_atomic(&file, rendered.as_bytes()).ok()?;
             (format!("{command} --permission-mode dontAsk --settings {}", shell_single_quote(&file.to_string_lossy())), "")

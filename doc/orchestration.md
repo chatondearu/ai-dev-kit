@@ -295,6 +295,16 @@ lists, per id, each missing piece with its fix; exit 1 when any id has no spec. 
 --dry-run` prints the same `spec_ref` and `lane`, and exits 1 with the missing pieces when there
 is none. `orch.sh` keeps its own copy until the shims of epic #682.
 
+**Steer** ([PLAN-679](../foam/plans/PLAN-679-cdamux-run-core.md) slice 7; supersedes ADR-024 §6):
+`cdamux task steer <task> "text"` appends `task.steer`. The module `cdamux-core::run_steer` is what
+the loop calls: `take_at` consumes the oldest pending steer of the task while an implement or fix
+agent runs and appends `task.steer.ack` (`steer`, `consumed_by`, `idem` per steer, so a retried
+read consumes nothing twice); `drop_pending_at` marks steers written outside that window
+`consumed_by: dropped`. `SteerBudget` relaunches once at the same tier with a `## Correction`
+section (≤ 2 KB) and stops the run on the second steer (`steered twice; parent decides`, rc 4);
+`agent.exit.class` is `steered`, loop rc 7. `shim_scan` turns a new `.orch/run/<wid>.steer` file
+into one `task.steer` event (`via: file`) and removes it. The loop wiring lands with slice 5b.
+
 A run appends `verify.start` and `verify.end` to the event log (fail-open): `level`,
 `heavy`, `cmd_ref` (where the command came from: `env:ORCH_VERIFY`, `AGENTS.md:verify-pr`,
 `.cda/verify.toml:gate`, `AGENTS.md:verify`, `heuristic`, `allow-no-verify`), `cmd` (only

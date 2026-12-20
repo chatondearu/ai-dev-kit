@@ -377,9 +377,16 @@ fn apply_agent_id(cmd: &mut Command, id: Option<&str>) {
     };
 }
 
+/// An agent launched by orch builds with `CARGO_INCREMENTAL=0` (EDR file-scan load) unless
+/// the caller set a value; never touches the owner's own shells.
+fn agent_cargo_incremental() -> String {
+    std::env::var("CARGO_INCREMENTAL").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| "0".into())
+}
+
 fn run_inline(line: &str, req: &LaunchReq<'_>) -> Result<(i32, String), String> {
     let mut cmd = Command::new("bash");
     cmd.args(["-c", line]).current_dir(req.cwd).stdin(Stdio::null());
+    cmd.env("CARGO_INCREMENTAL", agent_cargo_incremental());
     apply_agent_id(&mut cmd, req.agent_id);
     let out = cmd.output().map_err(|e| format!("orch: cannot run bash: {e}"))?;
     let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
@@ -429,6 +436,7 @@ fn runner_script(line: &str, req: &LaunchReq<'_>, log: &Path, rcf: &Path) -> Str
         }
     }
     s.push_str("} 2>/dev/null\nexport TMUX=\"$_t\" TMUX_PANE=\"$_tp\"\n");
+    s.push_str(&format!("export CARGO_INCREMENTAL={}\n", shell_single_quote(&agent_cargo_incremental())));
     match req.agent_id {
         Some(id) => s.push_str(&format!("export CDAMUX_AGENT_ID={}\n", shell_single_quote(id))),
         None => s.push_str("unset CDAMUX_AGENT_ID\n"),
@@ -763,7 +771,7 @@ mod tests {
         let home = crate::TempHome::new();
         let tmp = tempfile::tempdir().unwrap();
         let stub = tmp.path().join("stub");
-        std::fs::write(&stub, "#!/bin/sh\necho \"stub-out aid=$CDAMUX_AGENT_ID $*\"; cat; exit 7\n").unwrap();
+        std::fs::write(&stub, "#!/bin/sh\necho \"stub-out aid=$CDAMUX_AGENT_ID ci=$CARGO_INCREMENTAL $*\"; cat; exit 7\n").unwrap();
         std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
         let prompt = tmp.path().join("prompt.md");
         std::fs::write(&prompt, "prompt-body").unwrap();
@@ -771,9 +779,14 @@ mod tests {
         let c = client(&stub.to_string_lossy());
         let mut r = req(&c, &agents, &prompt, tmp.path(), Mode::Print);
         std::env::set_var("CDAMUX_AGENT_ID", "a-caller");
+        std::env::remove_var("CARGO_INCREMENTAL");
         let h = launch(&r).unwrap();
         assert_eq!(h.rc, 7);
-        assert!(h.output.contains("stub-out aid=a-w1") && h.output.contains("prompt-body"), "{}", h.output);
+        // CARGO_INCREMENTAL defaults to 0 for the agent, an explicit value wins.
+        assert!(h.output.contains("stub-out aid=a-w1 ci=0") && h.output.contains("prompt-body"), "{}", h.output);
+        std::env::set_var("CARGO_INCREMENTAL", "1");
+        assert!(launch(&r).unwrap().output.contains("ci=1"), "explicit CARGO_INCREMENTAL kept");
+        std::env::remove_var("CARGO_INCREMENTAL");
         assert!(!h.sandbox && h.tier == "medium" && h.launch_flags.is_empty(), "{h:?}");
         // No agent id: the caller's own is never handed on.
         r.agent_id = None;
@@ -781,7 +794,7 @@ mod tests {
         std::env::remove_var("CDAMUX_AGENT_ID");
         let events = crate::log::read_since(&home.path().join("log"), 0);
         let spawns: Vec<_> = events.iter().filter(|e| e["type"] == "agent.spawn").collect();
-        assert_eq!(spawns.len(), 2, "{events:?}");
+        assert_eq!(spawns.len(), 3, "{events:?}");
         let d = &spawns[0]["data"];
         assert_eq!((d["role"].as_str(), d["tier"].as_str(), d["sandbox"].as_bool()), (Some("worker"), Some("medium"), Some(false)));
         assert_eq!(d["launch_flags"], json!([]));

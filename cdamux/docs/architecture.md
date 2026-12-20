@@ -92,6 +92,10 @@ legacy `${XDG_STATE_HOME:-~/.local/state}/cdamux` to `cdamux.archived-<unix_secs
 a record whose tmux session now runs another agent (`@cdamux_id`), or whose run lives
 in the legacy tree. Dormant orchestrators are kept (ADR-009). Needs `CDAMUX_HOME` set.
 
+**Worker build env.** Workers (spawn, restore, `launch`, orch.sh agents) run with
+`CARGO_INCREMENTAL=0` unless the spawner set a value: the EDR scans every written file and
+incremental builds write thousands. Owner shells and orchestrators are untouched.
+
 **Writes.** Every agent write (`state set|append`, finalize, dismiss) is one
 read-modify-write under the record's lock (`state_update`); a status change stamps
 `status_ts` and emits one events `status` item. `state append --sticky` (hooks) keeps

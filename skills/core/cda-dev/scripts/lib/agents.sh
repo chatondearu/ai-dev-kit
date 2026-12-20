@@ -451,8 +451,10 @@ orch_render_settings() {
 
 # _orch_agent_exec as agent id $3 (unset when empty), never as orch: the agent's
 # cdamux hooks and `cdamux msg` default to CDAMUX_AGENT_ID, which is orch's own id.
+# CARGO_INCREMENTAL=0 unless set: incremental builds write thousands of files the EDR scans.
 _orch_agent_exec_as() {
   (
+    export CARGO_INCREMENTAL="${CARGO_INCREMENTAL:-0}"
     if [ -n "${3:-}" ]; then export CDAMUX_AGENT_ID="$3"; else unset CDAMUX_AGENT_ID; fi
     _orch_agent_exec "$1" "$2"
   )

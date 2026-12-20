@@ -303,6 +303,9 @@ fn create_tmux_session(
     if let Some(sock) = ssh_auth_sock() {
         new_session.arg("-e").arg(format!("SSH_AUTH_SOCK={sock}"));
     }
+    if let Some(v) = worker_cargo_incremental(extra.role, std::env::var("CARGO_INCREMENTAL").ok().as_deref()) {
+        new_session.arg("-e").arg(format!("CARGO_INCREMENTAL={v}"));
+    }
     new_session.arg(&shell);
     quiet(&mut new_session);
     let status = new_session
@@ -350,6 +353,13 @@ fn create_tmux_session(
             .status();
     }
     Ok(())
+}
+
+/// `CARGO_INCREMENTAL` for a worker: 0 by default (the EDR scans every written file, and
+/// incremental builds write thousands), the spawner's own non-empty value when it set one.
+/// `None` for every other role, so the owner's and orchestrators' builds are untouched.
+pub(crate) fn worker_cargo_incremental(role: Option<&str>, explicit: Option<&str>) -> Option<String> {
+    (role == Some("worker")).then(|| explicit.filter(|v| !v.is_empty()).unwrap_or("0").to_string())
 }
 
 /// Prefix the pane command so the agent process sees `CDAMUX_AGENT_ID`, the resolved
@@ -642,6 +652,15 @@ mod tests {
         // The XDG fallback is never propagated.
         std::env::remove_var("CDAMUX_HOME");
         assert_eq!(with_agent_id_env("claude", Some("a-x"), None), "CDAMUX_AGENT_ID=a-x claude");
+    }
+
+    #[test]
+    fn cargo_incremental_is_off_for_workers_only() {
+        assert_eq!(worker_cargo_incremental(Some("worker"), None).as_deref(), Some("0"));
+        assert_eq!(worker_cargo_incremental(Some("worker"), Some("")).as_deref(), Some("0"));
+        assert_eq!(worker_cargo_incremental(Some("worker"), Some("1")).as_deref(), Some("1"));
+        assert_eq!(worker_cargo_incremental(Some("orchestrator"), None), None);
+        assert_eq!(worker_cargo_incremental(None, None), None);
     }
 
     #[test]

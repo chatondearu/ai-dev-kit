@@ -1,6 +1,6 @@
 ---
 title: "docs(cdamux): ADR-030 accepted, client-parity and events docs per adapter"
-status: in-review
+status: done
 priority: P3
 updated: 2026-12-20
 github_issue: 705

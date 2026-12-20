@@ -308,6 +308,29 @@ are gone (ADR-028, #688): an old `unguarded` key in `config.toml` is ignored. or
 runs the text guard: with an `ORCH_AGENT` other than the `claude` on PATH (Codex included)
 it needs `ORCH_UNGUARDED=1` (follow-up: orch.sh leaves the text guard).
 
+Any CLI that speaks the Agent Client Protocol (`gemini --acp`, `grok agent stdio`,
+`goose acp`, `copilot --acp`, `codex-acp`, `claude-agent-acp`) runs as a worker from one
+free `[agents.<name>]` block, no Rust change per CLI (ADR-030):
+
+```toml
+[agents.gemini]
+client  = "acp"
+command = "gemini --acp"
+# Hosts the sandbox lets it reach (`*.domain` or `host`). Omit: any host, as `--web`;
+# writes stay confined to the worktree either way.
+domains = ["generativelanguage.googleapis.com"]
+```
+
+`cdamux worker spawn --agent gemini` runs `cdamux acp run -- <sandbox-run … -- command>` in
+the pane: the bridge stays outside the sandbox (it writes the event log), starts the CLI inside
+it, opens a session (`initialize`, `session/new`), sends the first prompt, and turns every
+line typed into the pane (an ADR-018 wake line) into a `session/prompt` turn. It prints a
+minimal transcript (agent text, one `[tool]` line per tool call) and appends `tool.call`,
+`usage`, `agent.turn` and, when the agent ends, `agent.exit` to the log (`docs/events.md`).
+The CLI's own credentials must be reachable inside the sandbox (an env key, not `~/.<cli>`).
+Not in v1: `--account`, `--tier`, `cdamux restore` (the persisted client is `acp`, no
+resume command), and the interactive pickers do not list these blocks.
+
 `cdamux worker spawn --guard=sandbox` (ADR-028; the default since #688) runs any of claude,
 codex, cursor, grok, opencode and antigravity inside that same OS sandbox, whatever its own
 guard: one `BoundaryPlan` (read set, write set, network allowlist, broker socket) rendered

@@ -40,7 +40,18 @@ pub fn session_name_for_path(path: &Path) -> String {
 }
 
 pub(crate) fn agent_entry<'a>(agents: &'a AgentsConfig, name: &str) -> Option<&'a AgentEntry> {
-    crate::adapter::get(normalize_client_name(name))?.config(agents)
+    crate::adapter::get(normalize_client_name(name))
+        .and_then(|a| a.config(agents))
+        .or_else(|| agents.custom.get(name))
+}
+
+/// The client a `--agent <name>` runs: `acp` for a custom block with `client = "acp"`, else
+/// the product name of the built-in slot (an unknown name passes through).
+pub fn client_of<'a>(agents: &AgentsConfig, name: &'a str) -> &'a str {
+    match agents.custom.get(name).and_then(|e| e.client.as_deref()) {
+        Some("acp") => "acp",
+        _ => normalize_client_name(name),
+    }
 }
 
 pub fn resolve_agent_command(agents: &AgentsConfig, name: &str) -> Result<String, SpawnError> {
@@ -737,6 +748,7 @@ mod tests {
             antigravity: None,
             codex: None,
             grok: None,
+            custom: Default::default(),
         };
         assert_eq!(resolve_agent_command(&agents, "agent").unwrap(), "cursor-agent");
         assert_eq!(resolve_agent_command(&agents, "cursor-agent").unwrap(), "cursor-agent");
@@ -763,6 +775,7 @@ mod tests {
             }),
             codex: None,
             grok: None,
+            custom: Default::default(),
         };
         assert_eq!(resolve_agent_command(&agents, "agy").unwrap(), "agy");
         assert_eq!(resolve_agent_command(&agents, "antigravity").unwrap(), "agy");
@@ -867,6 +880,7 @@ mod tests {
             antigravity: None,
             codex: None,
             grok: None,
+            custom: Default::default(),
         };
         assert_eq!(resolve_agent_command(&agents, "claude").unwrap(), "claude");
     }
@@ -897,5 +911,20 @@ mod tests {
         assert!(!agents.cursor.as_ref().unwrap().enabled);
         let out = toml::to_string(&agents).unwrap();
         assert!(out.contains("enabled = false") && out.matches("enabled").count() == 1, "{out}");
+    }
+
+    #[test]
+    fn a_free_agents_block_with_client_acp_runs_the_acp_client() {
+        let src = "default = \"claude\"\n[claude]\ncommand = \"c\"\n[gemini]\nclient = \"acp\"\ncommand = \"gemini --acp\"\ndomains = [\"*.googleapis.com\"]\n";
+        let agents: AgentsConfig = toml::from_str(src).unwrap();
+        assert_eq!(client_of(&agents, "gemini"), "acp");
+        assert_eq!(client_of(&agents, "agent"), "cursor");
+        assert_eq!(resolve_agent_command(&agents, "gemini").unwrap(), "gemini --acp");
+        assert!(resolve_agent_command(&agents, "nope").is_err());
+        // The picker list stays the built-in slots: an acp block is not a plain session.
+        assert_eq!(configured_agent_ids(&agents), ["claude"]);
+        let back: AgentsConfig = toml::from_str(&toml::to_string(&agents).unwrap()).unwrap();
+        assert_eq!(back.custom["gemini"].domains, ["*.googleapis.com"]);
+        assert_eq!(back.custom["gemini"].client.as_deref(), Some("acp"));
     }
 }

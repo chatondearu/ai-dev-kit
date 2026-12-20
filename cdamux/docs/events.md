@@ -278,16 +278,19 @@ the nesting live check (#741), the launch line keeps `--sandbox danger-full-acce
 
 ### ACP client events (ADR-030)
 
-`cdamux_core::acp::run_turn` drives one prompt turn of an ACP agent over stdio (protocol
-version 1, `PROTOCOL_VERSION`) and emits these events with `actor.client: acp`. It does not
-spawn the agent (#701); tested against a fake ACP agent.
+`cdamux_core::acp` drives an ACP agent over stdio (protocol version 1, `PROTOCOL_VERSION`)
+and emits these events with `actor.client: acp`. `run_turn` is one prompt turn then the end;
+`Conn` keeps one session open for many turns. `cdamux acp run` (the pane bridge of an `acp`
+worker, `acp_run.rs`) starts the agent, sends the first prompt and then one turn per line
+typed into the pane: `tool.call`, `usage` and `agent.turn` per turn, one `agent.exit` when the
+agent ends (stdin closed, or a turn failed). Tested against a fake ACP agent.
 
 | ACP message | Event |
 | ----------- | ----- |
 | `session/update` `tool_call`, `tool_call_update` | `tool.call` `{id, title?, kind?, status?, decision?}`; `status` is `pending`, `in_progress`, `completed` or `failed` |
 | `session/request_permission` | `tool.call` `{id, status: permission, decision: allow\|deny}`; `decision` also rides on the later `tool.call` events of that call |
 | `session/update` `usage_update` | one `usage` per turn, from the last update of the turn, emitted just before `agent.turn` (updates are cumulative, so only the last counts), with `source: result`: `unit: usd` + `amount` when the update carries a cost, else `unit: tokens` with `input` = `used` |
-| prompt `stopReason` | `agent.turn` `{phase: end, stop_reason}`, then `agent.exit` `{class, stop_reason, session_id}`: `end_turn` → `done`, `cancelled` → `killed`, anything else → `failed` |
+| prompt `stopReason` | `agent.turn` `{phase: end, stop_reason}`, then (the agent's end) `agent.exit` `{class, stop_reason, session_id}`: `end_turn` → `done`, `cancelled` → `killed`, anything else → `failed` |
 | `session/load` replay (updates before the load response) | nothing: past turns are not re-emitted |
 | pipe closed before the turn ends | `agent.exit` `{class: infra}` |
 

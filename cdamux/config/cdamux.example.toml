@@ -107,6 +107,14 @@ command = "codex"
 [agents.grok]
 command = "grok"
 
+# Any ACP CLI (Agent Client Protocol over stdio) from one block, no Rust change per CLI
+# (ADR-030): `client = "acp"`, the block name is what `--agent` takes. The worker runs under
+# the cdamux OS sandbox; `domains` limits the hosts it reaches (omit: any host).
+# [agents.gemini]
+# client  = "acp"
+# command = "gemini --acp"
+# domains = ["generativelanguage.googleapis.com"]
+
 [ui]
 # dashboard = full TUI (future)
 # pick      = minimal picker, exit after switch-client

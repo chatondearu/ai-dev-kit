@@ -4,6 +4,7 @@
 //! look a client up here instead of matching on its name; a client the registry does not
 //! know (`shell`, a typo) gets the neutral defaults of the free helpers below.
 
+mod acp;
 mod antigravity;
 mod claude;
 mod codex;
@@ -37,6 +38,8 @@ pub struct BoundaryReq<'a> {
     /// `--web`: the web tools stay on.
     pub web: bool,
     pub account: Option<&'a crate::account::Account>,
+    /// Hosts of a generic client (`[agents.<name>] domains`); empty for a built-in one.
+    pub domains: &'a [String],
 }
 
 /// What [`AgentAdapter::spawn`] composes into the typed command.
@@ -136,7 +139,8 @@ pub(crate) fn file_arg(file: &Path) -> String {
     format!("\"$(cat {})\"", crate::worker::shell_single_quote(&file.to_string_lossy()))
 }
 
-static ADAPTERS: [&dyn AgentAdapter; 7] = [
+static ADAPTERS: [&dyn AgentAdapter; 8] = [
+    &acp::Acp,
     &antigravity::Antigravity,
     &claude::Claude,
     &codex::Codex,
@@ -187,7 +191,8 @@ mod tests {
             assert_eq!(a.tier_flags("small").ok().as_deref(), tier, "{client} tier");
             assert_eq!(a.spawn(&SpawnSpec { command: "c", ..Default::default() }), "c");
         }
-        assert_eq!(golden_len, ADAPTERS.len());
+        // `acp` is the one client whose launch is not its command: tested below.
+        assert_eq!(golden_len + 1, ADAPTERS.len());
         // Model option and capabilities.
         for (client, opt) in [("claude", "--model"), ("opencode", "-m"), ("codex", "-m"), ("grok", "--model")] {
             assert_eq!(get(client).unwrap().model_opt(), opt, "{client}");
@@ -200,5 +205,16 @@ mod tests {
             assert_eq!(capabilities(client).own_branch_rules, rules, "{client}");
         }
         assert!(get("shell").is_none() && get("agy").is_none());
+    }
+
+    #[test]
+    fn acp_runs_its_command_through_the_bridge_and_has_no_fixed_slot() {
+        let a = get("acp").expect("acp registered");
+        let file = Path::new("/p/first.md");
+        let spec = SpawnSpec { command: "sb -- gemini --acp", prompt_file: Some(file), session_id: None };
+        let line = a.spawn(&spec);
+        assert!(line.ends_with(" acp run --prompt-file /p/first.md -- sb -- gemini --acp"), "{line}");
+        assert!(a.spawn(&SpawnSpec { command: "c", ..Default::default() }).ends_with(" acp run -- c"));
+        assert!(a.config(&AgentsConfig::default()).is_none() && a.resume("c", "i").is_none());
     }
 }

@@ -308,7 +308,7 @@ fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<St
         }
     }
     if sandbox {
-        return crate::worker::with_sandbox_guard(&cmd, &rec.agent, &rec.name, &rec.cwd, web, account.as_ref())
+        return crate::worker::with_sandbox_guard(&cmd, &rec.agent, &rec.name, &rec.cwd, web, account.as_ref(), &[])
             .map(with_account)
             .ok_or_else(|| RestoreError::Settings(crate::worker::permission_settings_error()));
     }
@@ -834,6 +834,7 @@ mod tests {
             antigravity: entry("agy", None),
             codex: entry("codex", None),
             grok: entry("grok", None),
+            custom: Default::default(),
         }
     }
 

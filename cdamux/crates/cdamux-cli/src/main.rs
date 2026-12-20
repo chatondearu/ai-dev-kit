@@ -252,11 +252,28 @@ and spawns nothing. The loop and the PR step land with slice 5b; orch.sh stays t
 closed PR and a diverged head; feeds the agent only the trusted change requests (quoted data); verifies the tree \
 as untrusted (allowlisted commands only); pushes through the worker helpers and posts the summary the agent wrote \
 to `<worktree>/.orch/pr-fix-summary.md`. It never merges. Exit 0 done, 1 blocked, 2 usage. The agent is `--agent` \
-or `$ORCH_AGENT` (shell command, prompt on stdin).")]
+or `$ORCH_AGENT` (shell command, prompt on stdin).\n\
+A run takes the per-repo run lock (the one `orch.sh` takes): held by another run, it exits 75 with `orch: lock held by \
+run <id> (<path>)` on stderr and starts no worker. `--queue` queues the job for the holder instead and prints \
+`queued for run <id> (job <job>)` (a failed enqueue waits for the lock, `ORCH_QUEUE_WAIT_SECS`, never a third try). \
+The holder drains queued jobs into its pool while its own run goes on (`--max-parallel`); `cdamux run drain` runs what \
+is left.")]
+    #[command(args_conflicts_with_subcommands = true)]
     Run {
+        #[command(subcommand)]
+        sub: Option<RunCommands>,
         /// Repository (default: current directory).
         #[arg(long)]
         repo: Option<String>,
+        /// Queue the job for the holder when the run lock is held (default: exit 75).
+        #[arg(long, conflicts_with = "dry_run")]
+        queue: bool,
+        /// Workers the holder runs at once for queued jobs.
+        #[arg(long, default_value_t = 3)]
+        max_parallel: usize,
+        /// Internal: this worker runs under the lock of the holder run `<id>`.
+        #[arg(long, hide = true)]
+        under_run: Option<String>,
         /// Issue number, or the slug of a foam card.
         #[arg(long, required_unless_present = "mode")]
         issue: Option<String>,
@@ -1096,7 +1113,33 @@ enum TaskCommands {
 }
 
 #[derive(Subcommand)]
+enum RunCommands {
+    /// Drain the job queue as the run lock holder (ADR-032), or wait for one job.
+    #[command(after_help = "Takes the run lock, claims queued jobs by rename, requeues the claims of a dead run and \
+runs the jobs in a pool of `--max-parallel`; each job's lines reach its requester. A held lock exits 75.\n\
+`--job <id>` is the waiter the scheduler calls: it loops while the job exists, waits for a live holder or worker, \
+drains when the lock is free, and after ORCH_QUEUE_WAIT_SECS (14400) with no live holder tells the requester once \
+and exits 1, leaving the job queued.")]
+    Drain {
+        /// Repository (default: current directory).
+        #[arg(long)]
+        repo: Option<String>,
+        /// Wait for this job to finish (bounded) instead of one pass.
+        #[arg(long)]
+        job: Option<String>,
+        /// Workers run at once.
+        #[arg(long, default_value_t = 3)]
+        max_parallel: usize,
+    },
+}
+
+#[derive(Subcommand)]
 enum ProjCommands {
+    /// Run/merge lock holders and the job queue per repo (fold of `lock` and `queue` events).
+    Locks {
+        #[arg(long)]
+        json: bool,
+    },
     /// The task graph: tasks (status, blockers) and edges.
     Tasks {
         #[arg(long)]
@@ -1183,32 +1226,150 @@ enum VerifyCommands {
     },
 }
 
-fn cmd_run_pr_fix(repo: Option<String>, pr: u64, agent: Option<String>) -> ExitCode {
-    use cdamux_core::{run_pr_fix, run_pr_fix_host::GhHost};
-    let dir = repo.map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("."));
-    let root = std::fs::canonicalize(&dir).unwrap_or(dir);
-    let Some(agent) = agent.or_else(|| std::env::var("ORCH_AGENT").ok()).filter(|a| !a.trim().is_empty()) else {
-        eprintln!("run: --mode pr-fix needs an agent command (--agent or ORCH_AGENT)");
-        return ExitCode::from(2);
-    };
-    let max_iter = std::env::var("ORCH_MAX_ITER").ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(3);
-    let out = run_pr_fix::run(&GhHost::new(root, agent), pr, max_iter);
-    if out.rc == 0 {
-        println!("{}", out.message);
-    } else {
-        eprintln!("{}", out.message);
-    }
-    ExitCode::from(u8::try_from(out.rc).unwrap_or(1))
+/// Lock and queue options of `cdamux run`.
+struct RunLock {
+    queue: bool,
+    max_parallel: usize,
+    under_run: Option<String>,
 }
 
-fn cmd_run(repo: Option<String>, issue: Option<String>, mode: Option<String>, pr: Option<u64>, agent: Option<String>, dry_run: bool) -> ExitCode {
+/// Run id of this process: `$ORCH_RUN_ID`, else a UTC stamp like `orch.sh`'s.
+fn run_id() -> String {
+    std::env::var("ORCH_RUN_ID").ok().filter(|v| !v.is_empty()).unwrap_or_else(cdamux_core::queue::utc_stamp)
+}
+
+fn exe_spawner(root: &std::path::Path, run: &str) -> cdamux_core::run_drain::ExeSpawner {
+    cdamux_core::run_drain::ExeSpawner {
+        exe: std::env::current_exe().unwrap_or_else(|_| "cdamux".into()),
+        repo: root.to_path_buf(),
+        run: run.to_string(),
+    }
+}
+
+/// Exit code of a lock that stays held: 75 (`EX_TEMPFAIL`, as `orch.sh`); other errors 1.
+fn lock_exit(e: &cdamux_core::lock::LockError) -> ExitCode {
+    match e {
+        cdamux_core::lock::LockError::Held { .. } => ExitCode::from(cdamux_core::lock::EXIT_LOCK_HELD),
+        e => {
+            eprintln!("{e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn cmd_run_pr_fix(repo: Option<String>, pr: u64, agent: Option<String>, lock: RunLock) -> ExitCode {
+    use cdamux_core::{queue, run_drain, run_pr_fix, run_pr_fix_host::GhHost};
+    let root = repo_dir(repo);
+    let lock_root = cdamux_core::merge::repo_root(&root);
+    let agent = agent.or_else(|| std::env::var("ORCH_AGENT").ok()).filter(|a| !a.trim().is_empty());
+    // A queued job carries the agent in its env: only a run that works here needs it now.
+    if agent.is_none() && !lock.queue && lock.under_run.is_none() {
+        eprintln!("run: --mode pr-fix needs an agent command (--agent or ORCH_AGENT)");
+        return ExitCode::from(2);
+    }
+    let work = || {
+        let Some(agent) = agent.clone() else {
+            eprintln!("run: --mode pr-fix needs an agent command (--agent or ORCH_AGENT)");
+            return 2u8;
+        };
+        let max_iter = std::env::var("ORCH_MAX_ITER").ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(3);
+        let out = run_pr_fix::run(&GhHost::new(root.clone(), agent), pr, max_iter);
+        if out.rc == 0 {
+            println!("{}", out.message);
+        } else {
+            eprintln!("{}", out.message);
+        }
+        u8::try_from(out.rc).unwrap_or(1)
+    };
+    if let Some(held_by) = lock.under_run {
+        if !run_drain::under_run_ok(&lock_root, &held_by) {
+            eprintln!("run: --under-run {held_by}: that run does not hold the lock of {}", lock_root.display());
+            return ExitCode::from(2);
+        }
+        return ExitCode::from(work());
+    }
+    let run = run_id();
+    let spec = lock.queue.then(|| {
+        let mut env = std::collections::BTreeMap::new();
+        for k in queue::ENV_KEYS {
+            if let Ok(v) = std::env::var(k) {
+                env.insert((*k).to_string(), v);
+            }
+        }
+        if let Some(a) = &agent {
+            env.insert("ORCH_AGENT".into(), a.clone());
+        }
+        queue::JobSpec {
+            mode: "pr-fix".into(),
+            pr: pr.to_string(),
+            requester: std::env::var("CDAMUX_AGENT_ID").unwrap_or_default(),
+            env,
+            issues: vec![],
+        }
+    });
+    let spawner = exe_spawner(&lock_root, &run);
+    let (wait, _) = run_drain::wait_from_env();
+    let launch = run_drain::Launch {
+        repo: &lock_root,
+        run: &run,
+        spec: spec.as_ref(),
+        spawner: &spawner,
+        own_ids: vec![format!("pr-{pr}")],
+        max_parallel: lock.max_parallel,
+        wait,
+    };
+    match run_drain::run_or_queue(launch, work) {
+        run_drain::Gate::Ran(rc) => ExitCode::from(rc),
+        run_drain::Gate::Queued { held, job } => {
+            println!("queued for run {held} (job {job})");
+            ExitCode::SUCCESS
+        }
+        run_drain::Gate::Held(e) => lock_exit(&e),
+    }
+}
+
+/// `cdamux run drain`: one pass as the holder, or the bounded waiter for `--job`.
+fn cmd_run_drain(repo: Option<String>, job: Option<String>, max_parallel: usize) -> ExitCode {
+    use cdamux_core::run_drain::{self, DrainEnd};
+    let root = cdamux_core::merge::repo_root(&repo_dir(repo));
+    // The queue is run-scoped state of the caller's run: start clean, as the bash drain does.
+    for k in cdamux_core::queue::RUN_VARS {
+        std::env::remove_var(k);
+    }
+    let run = run_id();
+    let spawner = exe_spawner(&root, &run);
+    let end = match job {
+        Some(job) if !cdamux_core::queue::valid_job_id(&job) => {
+            eprintln!("run drain: bad job id");
+            return ExitCode::from(2);
+        }
+        Some(job) => {
+            let (wait, poll) = run_drain::wait_from_env();
+            run_drain::wait_for_job(&root, &job, &run, &spawner, max_parallel, wait, poll)
+        }
+        None => match run_drain::drain_once(&root, &run, &spawner, max_parallel) {
+            Ok(end) => end,
+            Err(e) => return lock_exit(&e),
+        },
+    };
+    match end {
+        DrainEnd::Done => ExitCode::SUCCESS,
+        DrainEnd::Held(holder) => {
+            eprintln!("orch: lock held by run {holder} ({})", root.join(".orch/orch.lock").display());
+            ExitCode::from(cdamux_core::lock::EXIT_LOCK_HELD)
+        }
+        DrainEnd::Expired => ExitCode::from(1),
+    }
+}
+
+fn cmd_run(repo: Option<String>, issue: Option<String>, mode: Option<String>, pr: Option<u64>, agent: Option<String>, dry_run: bool, lock: RunLock) -> ExitCode {
     use cdamux_core::run_prep;
     if let (Some(_), Some(pr)) = (mode, pr) {
         if dry_run {
             eprintln!("run: --dry-run does not apply to --mode pr-fix");
             return ExitCode::from(2);
         }
-        return cmd_run_pr_fix(repo, pr, agent);
+        return cmd_run_pr_fix(repo, pr, agent, lock);
     }
     let issue = issue.unwrap_or_default();
     let issue = issue.as_str();
@@ -1566,7 +1727,12 @@ fn main() -> ExitCode {
         Some(Commands::Verify { command: None, level, repo, trust, print, log }) => {
             cmd_verify(repo, level, trust, print, log)
         }
-        Some(Commands::Run { repo, issue, mode, pr, agent, dry_run }) => cmd_run(repo, issue, mode, pr, agent, dry_run),
+        Some(Commands::Run { sub: Some(RunCommands::Drain { repo, job, max_parallel }), .. }) => {
+            cmd_run_drain(repo, job, max_parallel)
+        }
+        Some(Commands::Run { sub: None, repo, issue, mode, pr, agent, dry_run, queue, max_parallel, under_run }) => {
+            cmd_run(repo, issue, mode, pr, agent, dry_run, RunLock { queue, max_parallel, under_run })
+        }
         Some(Commands::Merge { target, repo, no_rebase, allow_paths, cmd }) => {
             cmd_merge(target, repo, no_rebase, &allow_paths, &cmd)
         }
@@ -2978,6 +3144,18 @@ fn cmd_proj(command: Option<ProjCommands>) -> ExitCode {
     };
     let events = || log::log_dir().map(|d| log::read_since(&d, 0)).unwrap_or_default();
     match command {
+        ProjCommands::Locks { json } => {
+            let Some(home) = cdamux_home() else {
+                eprintln!("proj: cannot resolve CDAMUX_HOME (set CDAMUX_HOME, XDG_STATE_HOME, or HOME)");
+                return ExitCode::from(1);
+            };
+            let snap = fold::refresh(&home, false);
+            if json {
+                println!("{}", serde_json::to_string(&snap.locks).unwrap_or_default());
+            } else {
+                fold::locks_lines(&snap.locks).iter().for_each(|l| println!("{l}"));
+            }
+        }
         ProjCommands::Tasks { json } => {
             let t = Tasks::fold(&events());
             if json {

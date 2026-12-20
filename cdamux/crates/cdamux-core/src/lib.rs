@@ -30,6 +30,8 @@ mod elevate;
 pub mod usage;
 mod msg;
 pub mod proj;
+pub mod queue;
+pub mod run_drain;
 pub mod task;
 mod orch;
 mod orch_graph;

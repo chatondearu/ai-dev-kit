@@ -2,14 +2,17 @@
 //! branch. Same semantics, exit codes and refusal text as `merge-lock.sh merge` (rebase
 //! merges only, mergeable gate, `--match-head-commit`, auto-rebase of a PR head that lacks
 //! `origin/<base>`), plus the ADR-016 meta allowlist of `lib/meta.sh` on the PR files and on
-//! the fetched head's diff. The review verdict is not checked here (it stays in the bash
-//! caller until epic #681, ADR-032 decision 7).
+//! the fetched head's diff. In that default (meta) mode the review verdict of the PR must be
+//! `approved` or `skipped` for the fetched head (ADR-033 decision 6, #757); `--allow-paths any`
+//! is a maintainer's hand merge and checks no verdict, as `merge-lock.sh merge` does.
 //!
 //! Exit codes: 0 merged, 1 refused, 2 usage, 75 merge lock held. Every gh/git call runs in
 //! the repo root with `GH_REPO` cleared, so gh never resolves another repo.
 
 use crate::lock::{self, LockError, EXIT_LOCK_HELD};
 use crate::log::{emit, NewEvent};
+use crate::pr_watch::{read_head, wait_head, HeadWait};
+use crate::run_review::{merge_allowed, pr_verdict};
 use crate::verify::{self, Level, VerifyEnv};
 use serde_json::{json, Value};
 use std::fs;
@@ -105,6 +108,23 @@ pub fn paths_allowlisted<S: AsRef<str>>(paths: &[S]) -> bool {
         }
     }
     any
+}
+
+/// Paths GitHub will merge: the PR's file names plus the old path of a rename. `None` when
+/// the list could not be read.
+pub fn pr_paths(repo: &Path, pr: u64) -> Option<Vec<String>> {
+    let n = pr.to_string();
+    let names = run_in(repo, "gh", &["pr", "diff", &n, "--name-only", "--color=never"]);
+    let patch = run_in(repo, "gh", &["pr", "diff", &n, "--color=never"]);
+    names.ok.then(|| {
+        names
+            .stdout
+            .lines()
+            .map(str::to_string)
+            .chain(patch.stdout.lines().filter_map(|l| l.strip_prefix("rename from ").map(str::to_string)))
+            .filter(|l| !l.is_empty())
+            .collect()
+    })
 }
 
 // --- process helpers -------------------------------------------------------------------
@@ -339,6 +359,7 @@ impl Merger {
         let mut oid = rev.line().to_string();
         if self.opts.paths == Paths::Foam {
             self.gate_allowlist(&base, &oid)?;
+            self.gate_verdict(&oid)?;
         }
         if !self.git(&["merge-base", "--is-ancestor", &format!("origin/{base}"), &oid]).ok {
             if self.opts.no_rebase {
@@ -371,19 +392,7 @@ impl Merger {
     /// ADR-016: the GitHub PR files and the diff of the fetched head must both be inside
     /// the allowlist. A rename's old path counts (`--no-renames`, `rename from`).
     fn gate_allowlist(&self, base: &str, oid: &str) -> Result<(), Stop> {
-        let n = self.pr.to_string();
-        let names = self.gh(&["pr", "diff", &n, "--name-only", "--color=never"]);
-        let patch = self.gh(&["pr", "diff", &n, "--color=never"]);
-        if !names.ok {
-            return refuse("could not list the PR files");
-        }
-        let pr_paths: Vec<String> = names
-            .stdout
-            .lines()
-            .map(str::to_string)
-            .chain(patch.stdout.lines().filter_map(|l| l.strip_prefix("rename from ").map(str::to_string)))
-            .filter(|l| !l.is_empty())
-            .collect();
+        let Some(pr_paths) = pr_paths(&self.repo, self.pr) else { return refuse("could not list the PR files") };
         if !paths_allowlisted(&pr_paths) {
             self.pr_event("allowlist", oid, json!({"ok": false, "scope": "pr"}));
             return refuse("PR diff outside ADR-016 allowlist (merge with --allow-paths any to bypass)");
@@ -397,6 +406,18 @@ impl Merger {
         }
         self.pr_event("allowlist", oid, json!({"ok": true}));
         Ok(())
+    }
+
+    /// ADR-033 decision 6: the review of this PR must be `approved` or `skipped` for the
+    /// fetched head. The rebase below is this command's own mechanical update, verified and
+    /// CI-watched under the lock, so it does not need a new verdict. Fails closed: an
+    /// unreadable log is a missing verdict.
+    fn gate_verdict(&self, oid: &str) -> Result<(), Stop> {
+        let events = crate::log::log_dir().map(|d| crate::log::read_since(&d, 0)).unwrap_or_default();
+        let found = pr_verdict(&events, &self.repo.display().to_string(), self.pr, oid);
+        let allowed = merge_allowed(&found, self.pr, oid);
+        self.pr_event("verdict", oid, json!({"ok": allowed.is_ok(), "state": format!("{found:?}")}));
+        allowed.map_err(Stop::Refuse)
     }
 
     /// `orch_pr_mergeable`: GitHub computes it lazily, so UNKNOWN is re-asked until
@@ -469,7 +490,6 @@ impl Merger {
     }
 
     fn rebase_in(&self, wt: &Path, head: &str, base: &str, old: &str) -> Result<String, Stop> {
-        let n = self.pr.to_string();
         let wts = wt.display().to_string();
         if !self.git(&["worktree", "add", "-q", "--detach", &wts, old]).ok {
             return refuse(format!("cannot add a worktree on {head}"));
@@ -505,19 +525,9 @@ impl Merger {
         // GitHub lags on headRefOid after a push: poll for the pushed sha. The bound starts
         // here, not before the rebase + verify (a long verify would eat all of it). A third
         // sha is the author pushing meanwhile; it keeps the same refusal.
-        let start = Instant::now();
-        loop {
-            let cur = self.gh(&["pr", "view", &n, "--json", "headRefOid", "-q", ".headRefOid"]);
-            let cur = cur.line();
-            if cur == new {
-                break;
-            }
-            let third = !cur.is_empty() && cur != old;
-            if third || start.elapsed() >= self.env.rebase_wait {
-                let seen = if cur.is_empty() { "unknown" } else { cur };
-                return refuse(format!("GitHub still shows head {seen}, not the rebased {new}"));
-            }
-            nap(self.env.rebase_poll)?;
+        let waited = wait_head(&new, old, self.env.rebase_wait, self.env.rebase_poll, || read_head(&self.repo, self.pr), nap)?;
+        if waited != HeadWait::Reached {
+            return refuse(format!("GitHub still shows head {}, not the rebased {new}", waited.seen()));
         }
         // The push re-triggers CI: merge only on green (or none with allow-no-checks).
         let st = match self.checks_watch() {

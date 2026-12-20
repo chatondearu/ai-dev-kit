@@ -60,10 +60,10 @@ impl Spawner for ExeSpawner {
         c.stdin(Stdio::null()).spawn()
     }
 
-    // `cdamux run --issue` is slice 5b of #679: an issue job waits for an `orch.sh` holder
-    // instead of being claimed and ended `blocked`.
+    // `cdamux run --issue` ships the PR itself since #757 (verifier, review, CI, meta merge), so
+    // an issue job runs here like a pr-fix one.
     fn modes(&self) -> &'static [&'static str] {
-        &["pr-fix"]
+        &["ready-pickup", "pr-fix"]
     }
 }
 

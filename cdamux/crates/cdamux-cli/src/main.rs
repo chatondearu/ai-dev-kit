@@ -1497,37 +1497,85 @@ fn cmd_run(repo: Option<String>, issue: Option<String>, mode: Option<String>, pr
         .unwrap_or_else(|| "r-run".into());
     // `verify.*` and `agent.exit` events read the run from here.
     std::env::set_var("ORCH_RUN_ID", &run);
-    let base = run_issue_host::base_ref(&root);
-    // A parent gets the heartbeat and the end notice (ADR-020 decision 5); none without one.
-    let parent = std::env::var("CDAMUX_AGENT_ID").ok().filter(|p| !p.is_empty());
-    let notify: run_issue::Notify = {
-        let (parent, from) = (parent.clone(), run.clone());
-        std::sync::Arc::new(move |kind, text| {
-            if let Some(p) = &parent {
-                if let Err(e) = cdamux_core::msg_send(&from, p, kind, text, None, None) {
-                    eprintln!("run: cannot tell {p}: {e}");
+    let lock_root = cdamux_core::merge::repo_root(&root);
+    let work = || {
+        let base = run_issue_host::base_ref(&root);
+        // A parent gets the heartbeat and the end notice (ADR-020 decision 5); none without one.
+        let parent = std::env::var("CDAMUX_AGENT_ID").ok().filter(|p| !p.is_empty());
+        let notify: run_issue::Notify = {
+            let (parent, from) = (parent.clone(), run.clone());
+            std::sync::Arc::new(move |kind, text| {
+                if let Some(p) = &parent {
+                    if let Err(e) = cdamux_core::msg_send(&from, p, kind, text, None, None) {
+                        eprintln!("run: cannot tell {p}: {e}");
+                    }
                 }
-            }
-        })
+            })
+        };
+        let cfg = run_issue::Cfg {
+            repo: root.clone(),
+            issue: issue.to_string(),
+            branch: run_issue_host::branch_of(issue),
+            default_branch: base.0.clone(),
+            run: run.clone(),
+            max_iter,
+            heartbeat: parent.is_some().then(|| run_issue::heartbeat_period(std::env::var("ORCH_HEARTBEAT_SECS").ok().as_deref())),
+            notify,
+        };
+        let host = run_issue_host::RunHost::new(root.clone(), issue, &run, base, client, agents);
+        let report = run_issue::execute(&host, &cfg);
+        if report.rc == 0 {
+            println!("{}", report.message);
+        } else {
+            eprintln!("{}", report.message);
+        }
+        u8::try_from(report.rc).unwrap_or(1)
     };
-    let cfg = run_issue::Cfg {
-        repo: root.clone(),
-        issue: issue.to_string(),
-        branch: run_issue_host::branch_of(issue),
-        default_branch: base.0.clone(),
-        run: run.clone(),
-        max_iter,
-        heartbeat: parent.is_some().then(|| run_issue::heartbeat_period(std::env::var("ORCH_HEARTBEAT_SECS").ok().as_deref())),
-        notify,
-    };
-    let host = run_issue_host::RunHost::new(root, issue, &run, base, client, agents);
-    let report = run_issue::execute(&host, &cfg);
-    if report.rc == 0 {
-        println!("{}", report.message);
-    } else {
-        eprintln!("{}", report.message);
+    // The pipeline merges and cleans up: one run per repo (ADR-032 decision 3), as pr-fix.
+    if let Some(held_by) = lock.under_run {
+        if !cdamux_core::run_drain::under_run_ok(&lock_root, &held_by) {
+            eprintln!("run: --under-run {held_by}: that run does not hold the lock of {}", lock_root.display());
+            return ExitCode::from(2);
+        }
+        return ExitCode::from(work());
     }
-    ExitCode::from(u8::try_from(report.rc).unwrap_or(1))
+    let spec = lock.queue.then(|| {
+        let mut env = std::collections::BTreeMap::new();
+        for k in cdamux_core::queue::ENV_KEYS {
+            if let Ok(v) = std::env::var(k) {
+                env.insert((*k).to_string(), v);
+            }
+        }
+        if let Some(a) = agent.as_deref().filter(|a| !a.trim().is_empty()) {
+            env.insert("ORCH_AGENT".into(), a.to_string());
+        }
+        cdamux_core::queue::JobSpec {
+            mode: "ready-pickup".into(),
+            pr: String::new(),
+            requester: std::env::var("CDAMUX_AGENT_ID").unwrap_or_default(),
+            env,
+            issues: vec![issue.to_string()],
+        }
+    });
+    let spawner = exe_spawner(&lock_root, &run);
+    let (wait, _) = cdamux_core::run_drain::wait_from_env();
+    let launch = cdamux_core::run_drain::Launch {
+        repo: &lock_root,
+        run: &run,
+        spec: spec.as_ref(),
+        spawner: &spawner,
+        own_ids: vec![issue.to_string()],
+        max_parallel: lock.max_parallel,
+        wait,
+    };
+    match cdamux_core::run_drain::run_or_queue(launch, work) {
+        cdamux_core::run_drain::Gate::Ran(rc) => ExitCode::from(rc),
+        cdamux_core::run_drain::Gate::Queued { held, job } => {
+            println!("queued for run {held} (job {job})");
+            ExitCode::SUCCESS
+        }
+        cdamux_core::run_drain::Gate::Held(e) => lock_exit(&e),
+    }
 }
 
 fn cmd_verify(

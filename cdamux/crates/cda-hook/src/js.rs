@@ -133,15 +133,6 @@ pub fn truthy(v: &Value) -> bool {
     }
 }
 
-/// `a ?? b`.
-pub fn or<'a>(a: &'a Value, b: &'a Value) -> &'a Value {
-    if a.is_null() {
-        b
-    } else {
-        a
-    }
-}
-
 /// `String(input.cwd || process.cwd())`.
 pub fn cwd_of(input: &Value) -> String {
     let c = &input["cwd"];

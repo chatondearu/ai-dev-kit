@@ -294,11 +294,6 @@ pub fn read_agent_status(id: Option<&str>) -> Option<String> {
     read_agent_field(id, "status")
 }
 
-/// The agent record as stored, `None` when unreadable.
-pub fn read_agent_record(id: &str) -> Option<Value> {
-    agent_record(id)
-}
-
 /// Turn end of an orchestrator: hand the hook payload to `cdamux events reply`, which records
 /// its last assistant prose, or one tool-only line when there is none (docs/events.md). A 1 s
 /// timeout must not leave the journal empty: retry once without the transcript (the slow

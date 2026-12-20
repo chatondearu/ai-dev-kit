@@ -37,6 +37,16 @@ ADR statuses and doc pages (#689); `AgentAdapter` trait; changing the sandbox pl
 
 Scope of `--guard=text` once the `push_guard.rs` grammar is deleted. Recommended: `--guard=text` keeps only the pieces that live outside the grammar (the allowlist hooks per client and the Claude settings deny rules) and no `push_guard.rs` grammar; the grammar fixtures go with it. If that cannot be done without keeping the grammar, say so and keep a minimal subset behind the flag, with the deletion date in the PR. Record the choice here and ask the owner only if it changes the "one release" promise of ADR-028.
 
+### Decision (2026-12-20, worker of #688)
+
+The `push_guard.rs` grammar cannot be deleted in this slice: `cda-hook push-guard` is still the boundary of every `orch.sh` worker (`skills/core/cda-dev/scripts/lib/agents.sh` renders it, and this very harness runs under it, ADR-002/019), and of Claude under `--guard=text`. Following the plan's own fallback, `--guard=text` keeps a minimal subset and is Claude-only:
+
+- Kept: `push_guard.rs` and the helpers it shares with the Fluffmind rules (moved to `rules.rs`), the Claude settings allowlist and deny rules. Deletion date: with `orch.sh` leaving the text guard (ADR-028 follow-up), not before; `--guard=text` itself is the one-release promise of ADR-028 and is unchanged.
+- Deleted: `codex_guard.rs`, `agy_hook.rs`, the Cursor best-effort guard (`worker_denial` in `status.rs`, `<host>.guard.json`), the guard hook of Codex, Grok, OpenCode and Antigravity workers, `--unguarded`, `[agents.<id>] unguarded`, `worker_boundary_refusal`. `--guard=text` on another client than Claude is refused with the way out (`--guard=sandbox`).
+- Sandbox Claude: no hook and no allowlist; settings allow every shell command but the 15 deny patterns (+ secret-dir read denies) in permission mode `dontAsk`. Non-Claude clients get the same rules where they take Claude-syntax rules (Grok, Antigravity); OpenCode keeps a tool-set gate (web tools only with `--web`, unknown tools denied).
+- `--from-wip` needs `--guard=text`: the sandbox cannot read the patch under `$CDAMUX_HOME` (follow-up: make the patch readable in the sandbox).
+- The Fluffmind K3 mapped-folder guard no longer covers Codex, Grok, OpenCode and Antigravity (their hook is gone); the repo's `mapped-folder` PR check stays the boundary, as the module doc says. Still covered: Claude under `--guard=text`.
+
 ## Technical approach
 
 - One commit per concern: default flip with tests green first, then each deletion with its fixtures, so a revert is small.
@@ -46,13 +56,13 @@ Scope of `--guard=text` once the `push_guard.rs` grammar is deleted. Recommended
 
 ## Tasks
 
-- [ ] Resolve the open point above; record it in this file.
-- [ ] Test (red): a Cursor, opencode and Antigravity worker spawn without `--unguarded`; `grep` with backticks, a `sed` chain and `git log` are not refused.
-- [ ] Flip the default; keep `--guard=text`.
-- [ ] Delete `--unguarded` and its config key.
-- [ ] Delete `codex_guard.rs`, `agy_hook.rs` guard logic, the `push_guard.rs` grammar and fixtures.
-- [ ] Deny decisions as `tool.call` events or `hooks.log`.
-- [ ] Close #667 and #615 with a comment naming the PR.
+- [x] Resolve the open point above; record it in this file.
+- [x] Test (red): a Cursor, opencode and Antigravity worker spawn without `--unguarded`; `grep` with backticks, a `sed` chain and `git log` are not refused (`sandbox_settings_allow_every_shell_command_and_no_hook`, the OpenCode plugin check, the Antigravity settings check, `sandbox_refusal_needs_a_boundary_plan_and_no_flag_opt_out_exists`).
+- [x] Flip the default; keep `--guard=text` (Claude only).
+- [x] Delete `--unguarded` and its config key (old key ignored on read, tested in `lib.rs`).
+- [x] Delete `codex_guard.rs`, `agy_hook.rs` guard logic and fixtures; the `push_guard.rs` grammar stays (see the decision above).
+- [ ] Deny decisions as `tool.call` events or `hooks.log`: not done. Under the sandbox the denials are the kernel's and the client's own deny rules, which cdamux does not see; journaling them needs a client hook. Follow-up.
+- [ ] Close #667 and #615 with a comment naming the PR (the PR body carries `Closes`).
 
 ## Risks & mitigations
 
@@ -64,10 +74,10 @@ Scope of `--guard=text` once the `push_guard.rs` grammar is deleted. Recommended
 
 ## Test plan
 
-- [ ] `cargo test -p cdamux-core` and `-p cda-hook` green after each deletion.
-- [ ] Sandbox escape test (macOS) runs for every client with the new default.
+- [x] `cargo test -p cdamux-core` and `-p cda-hook` green after each deletion (one pre-existing failure: `worker_archive::tests::refuses_each_unsafe_case_then_removes_and_keeps_the_branch`, unrelated).
+- [x] Sandbox escape test (macOS) runs for every client with the new default (`sandbox_guard_escapes_fail_for_every_client`).
 
 ## Verification
 
 - [ ] `bash scripts/verify.sh`
-- [ ] `grep -rn "unguarded" cdamux/crates` returns nothing except the ignore-on-read line
+- [x] `grep -rn "unguarded" cdamux/crates` returns nothing except the ignore-on-read lines (the config key test in `lib.rs`, the old agent doc test in `restore.rs`)

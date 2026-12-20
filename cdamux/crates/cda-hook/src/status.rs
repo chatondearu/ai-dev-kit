@@ -29,23 +29,20 @@
 //! working and `turn` to `running`.
 
 use crate::ledger::{self, hook_log, resolve_agent_id};
-use crate::{js, push_guard};
+use crate::js;
 use serde_json::{json, Value};
 use std::io::Write;
 
 /// Cursor has no Trust/Auto-review hook (docs: permission events are preToolUse /
 /// beforeShellExecution / beforeMCPExecution / beforeReadFile). needs_input stays the pane
-/// heuristic. The hook never answers `allow` for the user. "No opinion" is no output + exit
-/// 1: the docs define no neutral answer, exit 0 with no output is undefined (Agents Window: a
-/// malformed response blocks; terminal UI: exit 0 allows), and a non-zero exit other than 2
-/// is "hook failed, action proceeds" in both (`failClosed` unset). Only a cdamux worker gets
-/// a `deny` (+ exit 2), see [`worker_denial`].
+/// heuristic. The hook never answers `allow` or `deny` for the user (a Cursor worker runs
+/// under the cdamux sandbox, ADR-028). "No opinion" is no output + exit 1: the docs define
+/// no neutral answer, exit 0 with no output is undefined (Agents Window: a malformed response
+/// blocks; terminal UI: exit 0 allows), and a non-zero exit other than 2 is "hook failed,
+/// action proceeds" in both (`failClosed` unset).
 fn cursor_perm(event: &str) -> bool {
     matches!(event, "preToolUse" | "beforeShellExecution" | "beforeMCPExecution" | "beforeReadFile")
 }
-
-/// Files a worker never reads (same as the Claude worker deny list, ADR-019).
-const SECRET_DIRS: [&str; 4] = [".ssh", ".gnupg", ".aws", ".config/gh"];
 
 fn mapped(event: &str) -> Option<&'static str> {
     Some(match event {
@@ -60,7 +57,6 @@ struct Hook {
     event: String,
     antigravity: bool,
     answered: bool,
-    denied: bool,
 }
 
 impl Hook {
@@ -83,20 +79,7 @@ impl Hook {
         }
     }
 
-    fn deny(&mut self, why: &str) {
-        self.denied = true;
-        self.write_json(&json!({ "permission": "deny", "user_message": why, "agent_message": why }));
-        eprintln!("{why}");
-        hook_log(resolve_agent_id().as_deref(), "worker_guard_deny", &[("event", json!(self.event))]);
-    }
-
     fn main(&mut self, input: &Value) {
-        if cursor_perm(&self.event) {
-            // Exit now: a hook killed at Cursor's timeout fails open.
-            if let Some(why) = worker_denial(&self.event, input) {
-                return self.deny(&why);
-            }
-        }
         // Claude fires this before every tool call in every session: leave non-cdamux panes
         // before the tmux / ps walk of is_top_level_hook.
         if self.event == "PreToolUse" && ledger::env("CDAMUX_AGENT_ID").is_empty() {
@@ -261,87 +244,6 @@ fn lift_idle() {
     ledger::set_agent_state(status, turn, None);
 }
 
-/// Best-effort guard of a Cursor worker (ADR-019 amendment 2026-12-07 (b); not a boundary:
-/// the worker can rewrite its record or these files): why this pre-exec event is denied, or
-/// `None` (no opinion). A cdamux worker's shell commands go through the push guard with the
-/// arguments `worker spawn` wrote to `settings/<host>.guard.json`, judged in-process; MCP
-/// tools and secret dirs are refused, and tools named *web* unless spawned with web. Once the
-/// session is known to be a worker, any failure denies. Runs before the top-level check: a
-/// nested CLI of a worker inherits its agent id and is guarded too.
-fn worker_denial(event: &str, input: &Value) -> Option<String> {
-    let id = resolve_agent_id()?;
-    // shortcut: no readable record, not known as a worker; fails open.
-    let rec = ledger::read_agent_record(&id)?;
-    if rec["role"] != "worker" {
-        return None;
-    }
-    Some(match event {
-        "beforeMCPExecution" => "MCP tools are not on the worker allowlist".into(),
-        "beforeReadFile" => {
-            let fp = &input["file_path"];
-            let p = js::resolve(&js::current_dir(), &if js::truthy(fp) { js::string(fp) } else { String::new() });
-            // A link in the worktree to ~/.ssh is still ~/.ssh: compare real paths too.
-            let real = |f: &str| js::realpath(f).unwrap_or_else(|| f.to_string());
-            let home = ledger::home();
-            let homes = [home.clone(), real(&home)];
-            let secret = [p.clone(), real(&p)]
-                .iter()
-                .any(|f| homes.iter().any(|h| SECRET_DIRS.iter().any(|d| f.starts_with(&format!("{}/", js::resolve(h, d))))));
-            return secret.then(|| format!("{p} is outside what a worker may read"));
-        }
-        "preToolUse" => {
-            let name = if js::truthy(&input["tool_name"]) { js::string(&input["tool_name"]) } else { String::new() };
-            if rec["web"] != true && name.to_lowercase().contains("web") {
-                return Some("web tools are off for this worker (no --web)".into());
-            }
-            // A shell tool seen here too: guarded even if beforeShellExecution never fires.
-            let cmd = &input["tool_input"]["command"];
-            return if cmd.is_string() { guard_shell(&rec, cmd, &input["cwd"]) } else { None };
-        }
-        _ => return guard_shell(&rec, &input["command"], &input["cwd"]),
-    })
-}
-
-/// The push guard's verdict on shell command `cmd` of worker `rec`, judged in-process with
-/// the arguments of its guard file (`<cda-hook> push-guard <own> <default> <worktree>
-/// <kit>`); a guard file that cannot be read or is not that shape denies.
-fn guard_shell(rec: &Value, cmd: &Value, cwd: &Value) -> Option<String> {
-    let Some(cmd) = cmd.as_str().filter(|c| !js::trim(c).is_empty()) else {
-        return Some("worker guard: no command in the hook payload".into());
-    };
-    let host = if js::truthy(&rec["host"]) { js::string(&rec["host"]) } else { String::new() };
-    if host.is_empty() || host.contains('/') {
-        return Some("worker guard: no host on the agent record".into());
-    }
-    let file = ledger::state_dir("settings").join(format!("{host}.guard.json"));
-    let Some(g) = std::fs::read_to_string(file).ok().and_then(|s| js::parse(&s)) else {
-        return Some("worker guard failed to run".into());
-    };
-    let argv = g["argv"].as_array().filter(|a| a.first().and_then(Value::as_str).is_some_and(|b| b.starts_with('/')));
-    let Some(argv) = argv.filter(|a| a.get(1).is_some_and(|s| s == "push-guard")) else {
-        return Some("worker guard: no guard argv in the guard file".into());
-    };
-    let args: Vec<String> = argv[2..].iter().map(js::string).collect();
-    let cwd = if js::truthy(cwd) { js::string(cwd) } else { js::current_dir() };
-    let cmd = cmd.to_string();
-    within(GUARD_TIMEOUT, move || push_guard::verdict(&args, &cmd, &cwd))
-        .unwrap_or_else(|| Some("worker guard failed to run".into()))
-}
-
-/// The JS spawned the guard with a 4 s timeout (Cursor kills the hook at 5 s, which lets
-/// the action through): a slower or panicking guard denies.
-const GUARD_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(4000);
-
-/// `f()` on a thread, `None` when it panics or outlives `limit` (the thread is left behind;
-/// the process exits right after).
-fn within<T: Send + 'static>(limit: std::time::Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(f());
-    });
-    rx.recv_timeout(limit).ok()
-}
-
 pub fn run() -> u8 {
     let raw = js::read_stdin();
     let input = js::parse(&raw).filter(|v| !v.is_null());
@@ -351,32 +253,17 @@ pub fn run() -> u8 {
         .and_then(|i| pick(&i["hook_event_name"]).or_else(|| pick(&i["hookEventName"])).or_else(|| pick(&i["event"])))
         .unwrap_or_default();
     let antigravity = input.as_ref().is_some_and(|i| js::truthy(&i["hookEventName"]) && !js::truthy(&i["hook_event_name"]));
-    let mut hook = Hook { event, antigravity, answered: false, denied: false };
+    let mut hook = Hook { event, antigravity, answered: false };
     if let Some(input) = &input {
         hook.main(input);
     }
     if !hook.answered {
         hook.write_noop();
     }
-    // Cursor pre-exec: exit 2 blocks whatever it makes of the JSON; exit 1 is "no opinion".
-    if hook.denied {
-        2
-    } else if cursor_perm(&hook.event) {
+    // Cursor pre-exec: exit 1 is "no opinion".
+    if cursor_perm(&hook.event) {
         1
     } else {
         0
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::within;
-    use std::time::Duration;
-
-    #[test]
-    fn within_gives_none_on_timeout_or_panic() {
-        assert_eq!(within(Duration::from_secs(5), || 7), Some(7));
-        assert_eq!(within(Duration::from_millis(20), || std::thread::sleep(Duration::from_secs(2))), None);
-        assert_eq!(within(Duration::from_secs(5), || -> u8 { panic!("guard bug") }), None);
     }
 }

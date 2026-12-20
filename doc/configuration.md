@@ -284,10 +284,9 @@ log|diff|show|ls-tree|hash-object` (no `-w`). No web tool by default: `cdamux wo
 --web` is research / study only (ADR-019 amendments 2026-12-07 / 12-08 / 12-14). Claude adds
 `WebSearch` and `WebFetch`. Codex gets live web search and sandbox network. Grok (macOS)
 drops `--disable-web-search`, allows `WebFetch`, and opens the proxy to any host name.
-Cursor needs `--unguarded`: that process gets `GROK_WEB_FETCH=1` and `--allow` for
+Cursor's process gets `GROK_WEB_FETCH=1` and `--allow` for
 `WebFetch(*)` and `WebSearch` (not written to `~/.grok` or `~/.cursor/cli-config.json`);
-without the flag it gets `--disable-web-search` and `GROK_WEB_FETCH=0`. Other clients are
-refused. Grok on Linux is refused (no sandbox). Claude workers get
+without the flag it gets `--disable-web-search` and `GROK_WEB_FETCH=0`. Claude workers get
 this boundary; Codex workers get the same allowlist through their own `CODEX_HOME`
 (`$CDAMUX_HOME/codex/<session>`: OS sandbox profile with workspace-only writes, secret
 dirs unreadable, no network or web search without `--web`, a fail-closed `PreToolUse`
@@ -302,26 +301,23 @@ also runs on Linux under bubblewrap (user namespaces required: spawn probes
 `kernel.apparmor_restrict_unprivileged_userns=0` on Ubuntu 24.04; the proxy is reached through
 a loopback forwarder, never `--share-net`); `cursor` stays the
 legacy `cursor-agent`. Any other client (or orch.sh with an `ORCH_AGENT` other than the
-`claude` on PATH, Codex included) is
-refused unless `--unguarded`, `[agents.<id>] unguarded = true` or `ORCH_UNGUARDED=1`. An
-opted-in Cursor worker keeps a best-effort hook guard, not a boundary (amendment
-2026-12-07 (b)). On a **Claude** worker, `cdamux worker spawn --unguarded` removes the
-guard hook and runs `--permission-mode default`: allow and deny rules stay, and an unlisted
-command prompts in the pane. "Yes, don't ask again" there writes a settings file that the
-repo's other workers read too. Only the per-spawn flag does this; `[agents.claude]
-unguarded = true` is ignored, and `cdamux restore` keeps the flag.
+`claude` on PATH, Codex included) still
+needs `ORCH_UNGUARDED=1`. `cdamux worker spawn --unguarded` and `[agents.<id>] unguarded`
+are gone (ADR-028, #688): an old `unguarded` key in `config.toml` is ignored.
 
-`cdamux worker spawn --guard=sandbox` (ADR-028, macOS only for now) runs any of claude,
+`cdamux worker spawn --guard=sandbox` (ADR-028; the default since #688) runs any of claude,
 codex, cursor, grok, opencode and antigravity inside that same OS sandbox, whatever its own
 guard: one `BoundaryPlan` (read set, write set, network allowlist, broker socket) rendered
-to a Seatbelt profile. Writes stay in the worktree, its git dirs, the worker's sandbox dir
-and the build temp dirs; the network is the CONNECT proxy (the client's own domains, or any
-host with `--web`) and the broker, so git over the network stays behind `cdamux worker
-push|fetch|pr-create`. The client's dedicated key is read from `$CDAMUX_HOME/keys/<client>`
-when present. `--guard=text` is the default and changes nothing; the flag is recorded on the
-agent, so `cdamux restore` keeps the sandbox. Not combinable with `--unguarded` or
-`--account` yet; Claude, Codex and Cursor keep their text guard inside as a second layer
-(Codex runs with `--sandbox danger-full-access`: its own Seatbelt cannot nest).
+to a Seatbelt profile (macOS) or bubblewrap (Linux). Writes stay in the worktree, its git
+dirs, the worker's sandbox dir and the build temp dirs; the network is the CONNECT proxy
+(the client's own domains, or any host with `--web`) and the broker, so git over the network
+stays behind `cdamux worker push|fetch|pr-create`. The client's dedicated key is read from
+`$CDAMUX_HOME/keys/<client>` when present. No client gets a text guard inside it: Claude's
+settings allow every shell command but 15 deny patterns, and Codex keeps its exec-policy
+rules (Codex runs with `--sandbox danger-full-access`: its own Seatbelt cannot nest). The
+flag is recorded on the agent, so `cdamux restore` keeps the sandbox. Not combinable with
+`--account` yet. `--guard=text` keeps the ADR-019 text guard for one release, for Claude
+only; `--from-wip` needs it (the sandbox cannot read the patch).
 
 The spawn branch of a `cdamux worker spawn` worker (Claude, Codex, Grok, Cursor) is pinned
 on its agent doc. `cdamux restore` and `restart` refuse the worker when the record has no
@@ -347,7 +343,7 @@ The kit's `foam-board.sh`, by its full path (kit checkout, `<claude config
 dir>/skills/cda-kanban/scripts/` or `~/.claude/skills/…`), runs as `list-ready [--json]`,
 `path <id>`, `reconcile`, `claim <id>` or `set-status <id> <status>` (`<id>` without a
 slash) from the worktree. `rm [-f] <file>…` removes only untracked files of the worktree
-(no `-r`, glob or `.git`; an `--unguarded` worker gets no `rm` rule). A denied command that
+(no `-r`, glob or `.git`). A denied command that
 only reads (`cat`, `grep`, `ls`, `find`, `sed -n`, `git log|show|diff|status` …) is not a
 blocker: the prompts tell the worker to read with its file tools and list the denial
 (ADR-019 amendment 2026-12-11 (b)). Aliases,
@@ -364,8 +360,7 @@ allow rules still add up (a template deny always wins). This stops typed command
 code a worker writes and runs through the repo's tooling: branch protection on the
 default branch is the real guard.
 
-The guard hooks run the `cda-hook` binary (`cda-hook push-guard`, `codex-guard`,
-`agy-hook`; PRD-533), not node. cdamux looks for it in `CDA_HOOK` (absolute path; when set,
+The guard hook runs the `cda-hook` binary (`cda-hook push-guard`; PRD-533), not node. cdamux looks for it in `CDA_HOOK` (absolute path; when set,
 only there), next to the running `cdamux` (the Nix package installs both), then on `PATH`;
 orch.sh in `CDA_HOOK`, then on `PATH`. Without it no guarded worker starts (`orch: cda-hook
 not found …`). Build it with `nix build .#cda-hook` or `cargo build -p cda-hook` in

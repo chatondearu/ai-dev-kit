@@ -994,7 +994,8 @@ mod tests {
         std::env::set_var("CDAMUX_HOME", home.path());
         crate::worker::use_test_cda_hook();
         let cfg = agents();
-        let doc = serde_json::json!({"id": "a-ug0", "role": "worker", "branch": ""});
+        // An agent doc written before #688 may carry `unguarded: true`: ignored on read.
+        let doc = serde_json::json!({"id": "a-ug0", "role": "worker", "branch": "", "unguarded": true});
         state_set(StateKind::Agents, "a-ug0", &doc).unwrap();
         let mut r = rec("c-a-ug0", "claude", Some("u1"), None);
         (r.cdamux_id, r.role, r.cwd) = (Some("a-ug0".into()), "worker".into(), wt.path().into());

@@ -59,12 +59,6 @@ fn bash(r: &Path, cmd: &str) -> (i32, String) {
     claude(r, r, "Bash", json!({ "command": cmd }))
 }
 
-fn codex(r: &Path, tool: &str, input: serde_json::Value) -> (i32, String) {
-    let wt = r.to_string_lossy();
-    let payload = json!({ "tool_name": tool, "tool_input": input, "cwd": r });
-    hook(&["codex-guard", "feat/a", "main", &wt, "", TEMPLATE, "/opt/cdamux"], &payload)
-}
-
 fn k3_refused(v: &(i32, String)) -> bool {
     v.0 == 2 && v.1.contains("cda-fluffmind") && v.1.contains("maps to a Fluffmind vault")
 }
@@ -109,11 +103,9 @@ fn k3_writes_under_the_mapped_folder_are_refused() {
     // From a subdir of the folder, relative targets resolve against it.
     let v = claude(r, &r.join("foam/board"), "Bash", json!({ "command": "rm x.md" }));
     assert!(k3_refused(&v), "{v:?}");
-    // Codex / Grok: apply_patch and shell lines through the codex guard.
+    // apply_patch envelopes (a Claude hook fed a Codex-shaped call).
     let patch = "*** Begin Patch\n*** Update File: foam/board/x.md\n@@\n-x\n+y\n*** End Patch\n";
-    assert!(k3_refused(&codex(r, "apply_patch", json!({ "command": patch }))));
-    let v = codex(r, "Bash", json!({ "command": "rm foam/board/x.md" }));
-    assert!(k3_refused(&v), "{v:?}");
+    assert!(k3_refused(&claude(r, r, "apply_patch", json!({ "command": patch }))));
 }
 
 #[test]
@@ -129,8 +121,6 @@ fn k3_reads_and_other_paths_stay_allowed() {
     }
     let v = claude(r, r, "Edit", json!({ "file_path": r.join("src/a.rs"), "old_string": "x", "new_string": "y" }));
     assert_eq!(v.0, 0, "{v:?}");
-    let patch = "*** Begin Patch\n*** Update File: src/a.rs\n@@\n-x\n+y\n*** End Patch\n";
-    assert_eq!(codex(r, "apply_patch", json!({ "command": patch })).0, 0);
 }
 
 #[test]
@@ -200,62 +190,6 @@ fn k3_git_apply_restore_checkout() {
 }
 
 #[test]
-fn k3_through_the_agy_hook() {
-    let d = mapped();
-    let r = d.path();
-    let wt = r.to_string_lossy().into_owned();
-    let guard = [BIN, "codex-guard", "feat/a", "main", &wt, "", TEMPLATE, "/opt/cdamux"];
-    let decide = |name: &str, args: serde_json::Value| {
-        let payload = json!({ "hookEventName": "PreToolUse", "cwd": r, "toolCall": { "name": name, "args": args } });
-        let mut argv = vec!["agy-hook", "0"];
-        argv.extend(guard);
-        let mut child = Command::new(BIN).args(&argv).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-        child.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).unwrap();
-        let out = child.wait_with_output().unwrap();
-        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-        (v["decision"].as_str().unwrap().to_string(), v["reason"].as_str().unwrap_or("").to_string())
-    };
-    let card = r.join("foam/board/x.md").to_string_lossy().into_owned();
-    for (name, key) in [
-        ("write_to_file", "TargetFile"),
-        ("replace_file_content", "TargetFile"),
-        ("multi_replace_file_content", "TargetFile"),
-        ("write_file", "path"),
-        ("edit_file", "file_path"),
-        ("write_to_file", "AbsolutePath"),
-    ] {
-        let args = serde_json::Value::Object([(key.to_string(), json!(card))].into_iter().collect());
-        let (d, why) = decide(name, args);
-        assert!(d == "deny" && why.contains("cda-fluffmind"), "{name} {key}: {d} {why}");
-    }
-    let (d, why) = decide("write_to_file", json!({ "TargetFile": "foam/rel.md" }));
-    assert_eq!(d, "deny", "relative to the call's cwd: {why}");
-    assert_eq!(decide("write_to_file", json!({ "TargetFile": r.join("src/b.rs") })).0, "allow");
-    assert_eq!(decide("view_file", json!({ "AbsolutePath": card })).0, "allow", "reads stay allowed");
-}
-
-/// Grok Build: its shell tool (`run_terminal_command`) reaches the codex guard, K3 included.
-/// Its file tools are not hooked (the worker hooks match `Bash` only): not covered.
-#[test]
-fn k3_through_the_grok_payload() {
-    let d = mapped();
-    let r = d.path();
-    let wt = r.to_string_lossy().into_owned();
-    let payload = json!({ "toolName": "run_terminal_command", "toolInput": { "command": "rm foam/board/x.md" }, "cwd": r });
-    let v = hook(&["codex-guard", "feat/a", "main", &wt, "", TEMPLATE, "/opt/cdamux"], &payload);
-    assert!(k3_refused(&v), "{v:?}");
-}
-
-#[test]
-fn k3_codex_write_with_a_file_path() {
-    let d = mapped();
-    let r = d.path();
-    assert!(k3_refused(&codex(r, "Write", json!({ "file_path": r.join("foam/x.md") }))));
-    assert_eq!(codex(r, "Write", json!({ "file_path": r.join("src/x.rs") })).0, 0);
-    assert_eq!(codex(r, "Write", json!({ "file_path": "/etc/hosts" })).0, 2, "outside the worktree");
-}
-
-#[test]
 fn k5_worker_fluffmind_forms() {
     let d = mapped();
     let r = d.path();
@@ -269,12 +203,10 @@ fn k5_worker_fluffmind_forms() {
         "fluffmind agent status".into(),
     ] {
         assert_eq!(bash(r, &cmd).0, 0, "{cmd}: {:?}", bash(r, &cmd));
-        assert_eq!(codex(r, "Bash", json!({ "command": cmd })).0, 0, "codex {cmd}: {:?}", codex(r, "Bash", json!({ "command": cmd })));
     }
     for cmd in ["fluffmind outbox apply e1", "fluffmind outbox drop e1", "fluffmind agent login", "fluffmind agent login --desktop"] {
         let v = bash(r, cmd);
         assert!(v.0 == 2 && v.1.contains("--kind ask"), "{cmd}: {v:?}");
-        assert_eq!(codex(r, "Bash", json!({ "command": cmd })).0, 2, "codex {cmd}");
     }
     for cmd in [
         "fluffmind",
@@ -287,20 +219,14 @@ fn k5_worker_fluffmind_forms() {
     ] {
         let v = bash(r, cmd);
         assert!(v.0 == 2 && v.1.contains("not for workers"), "{cmd}: {v:?}");
-        assert_eq!(codex(r, "Bash", json!({ "command": cmd })).0, 2, "codex {cmd}");
     }
     let v = bash(r, "fluffmind note write foam/x --stdin <<EOF\nx\nEOF");
     assert!(v.0 == 2 && v.1.contains("plain literal line"), "{v:?}");
     // Launchers and services: off the allowlist, and denied by rule (a user-level allow
     // cannot reopen them).
-    for cmd in [
-        "open -a Fluffmind",
-        "launchctl kickstart gui/501/app.fluffmind",
-        "systemctl --user start fluffmind",
-        "schtasks /run /tn fluffmind",
-        "brew services start fluffmind",
-    ] {
-        let v = codex(r, "Bash", json!({ "command": cmd }));
-        assert!(v.0 == 2 && v.1.contains("denied for workers"), "{cmd}: {v:?}");
+    let template: serde_json::Value = serde_json::from_str(&fs::read_to_string(TEMPLATE).unwrap()).unwrap();
+    let deny = template["permissions"]["deny"].as_array().unwrap();
+    for rule in ["Bash(open *)", "Bash(launchctl *)", "Bash(systemctl *)", "Bash(schtasks *)", "Bash(brew *)"] {
+        assert!(deny.contains(&json!(rule)), "{rule}");
     }
 }

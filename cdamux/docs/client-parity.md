@@ -200,6 +200,16 @@ enabled: amendment (e), section above).
 | Resume command (`restore.rs` `resume_command`) | `--resume {id}` (+ pre-assigned `--session-id`) | `--resume={id}` | `--session {id}` | `resume {id}` | `--conversation {id}` |
 | Fleet Settings agent row (#498, `settings_form.rs` `agent_slot`) | yes | yes | yes | yes | yes |
 | `cdamux doctor` PATH verdict (`main.rs`) | yes | yes | yes | yes | yes |
+| Print mode (`launch.rs`, `AgentAdapter::print_cmd`) | `-p`, prompt on stdin | `-p --trust "$(cat f)"` | `run`, prompt on stdin | `exec --sandbox workspace-write … -`, stdin | `-p "$(cat f)"` then the tier flags |
+
+`launch::launch` (ADR-031, slice 4 of #679) runs one agent for a role: client by
+`--client-<role>` > `ORCH_AGENT_<ROLE>` > `ORCH_AGENT` > the parent session's client > the first
+CLI on `PATH` (`resolve_client`, same order as `orch_resolve_agent`), tier flags from the
+adapter, the boundary of `--guard` (`sandbox` by default; `ORCH_UNGUARDED=1` runs without one,
+said on stderr), the trust preflight, an `agent.spawn` event, then the agent: the adapter's
+`spawn` line in a tmux session through the replay runner (`Mode::Interactive`, the line
+`worker spawn` types), or the print-mode line inline (`Mode::Print`) or in a pane
+(`Mode::PrintInPane`). `orch.sh` keeps `lib/agents.sh` until the shims of epic #682.
 
 Card `cdamux-agent-codex`: slot, resume default, Settings row and doctor landed with the
 Codex boundary (amendment 2026-12-08); the session id still comes from the `SessionStart`

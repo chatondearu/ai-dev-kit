@@ -1,7 +1,8 @@
 //! Grok Build: positional first prompt, `--resume` (own tier rows).
 
-use super::{AgentAdapter, BoundaryReq, Caps};
+use super::{file_arg, words, AgentAdapter, BoundaryReq, Caps, PrintCmd};
 use crate::{AgentEntry, AgentsConfig};
+use std::path::Path;
 
 pub struct Grok;
 
@@ -30,5 +31,10 @@ impl AgentAdapter for Grok {
     }
     fn resume(&self, command: &str, id: &str) -> Option<String> {
         Some(format!("{command} --resume {id}"))
+    }
+    /// Cursor's print form plus a wait that outlasts a background verify (#628).
+    fn print_cmd(&self, command: &str, flags: &str, prompt_file: &Path) -> PrintCmd {
+        let wait = format!("-p --trust --background-wait-timeout {}", crate::launch::grok_bg_wait());
+        PrintCmd::arg(words(&[command, &wait, flags, &file_arg(prompt_file)]))
     }
 }

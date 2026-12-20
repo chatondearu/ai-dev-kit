@@ -1,7 +1,8 @@
 //! Cursor CLI (`cursor-agent`, legacy): positional first prompt, `--trust` on restore.
 
-use super::{AgentAdapter, BoundaryReq, Caps};
+use super::{file_arg, words, AgentAdapter, BoundaryReq, Caps, PrintCmd};
 use crate::{AgentEntry, AgentsConfig};
+use std::path::Path;
 
 pub struct Cursor;
 
@@ -23,5 +24,9 @@ impl AgentAdapter for Cursor {
     }
     fn resume(&self, command: &str, id: &str) -> Option<String> {
         Some(format!("{command} --resume={id}"))
+    }
+    /// `-p --trust` skips the workspace-trust prompt, never a bypass flag (ADR-019).
+    fn print_cmd(&self, command: &str, flags: &str, prompt_file: &Path) -> PrintCmd {
+        PrintCmd::arg(words(&[command, "-p --trust", flags, &file_arg(prompt_file)]))
     }
 }

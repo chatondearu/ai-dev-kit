@@ -71,6 +71,7 @@ mod tailnet_api;
 mod tmux;
 pub mod trust;
 pub mod heavy;
+pub mod launch;
 pub mod verify;
 mod capture;
 

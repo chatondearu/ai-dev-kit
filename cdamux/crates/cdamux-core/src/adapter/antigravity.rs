@@ -1,7 +1,8 @@
 //! Antigravity (`agy`): `-i` first prompt, `--conversation` resume.
 
-use super::{AgentAdapter, BoundaryReq};
+use super::{file_arg, words, AgentAdapter, BoundaryReq, PrintCmd};
 use crate::{AgentEntry, AgentsConfig};
+use std::path::Path;
 
 pub struct Antigravity;
 
@@ -26,5 +27,9 @@ impl AgentAdapter for Antigravity {
     }
     fn resume(&self, command: &str, id: &str) -> Option<String> {
         Some(format!("{command} --conversation {id}"))
+    }
+    /// Headless: `-p` takes the prompt next, the tier flags (`--effort`) follow it.
+    fn print_cmd(&self, command: &str, flags: &str, prompt_file: &Path) -> PrintCmd {
+        PrintCmd::arg(words(&[command, "-p", &file_arg(prompt_file), flags]))
     }
 }

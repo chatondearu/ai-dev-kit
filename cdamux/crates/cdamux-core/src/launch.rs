@@ -1,0 +1,824 @@
+//! Launch one agent run for a role (ADR-031, slice 4 of #679): the client of the role, the
+//! trust preflight, the boundary and the tmux replay runner, all through the
+//! [`AgentAdapter`](crate::adapter::AgentAdapter) of ADR-030. Same rules as
+//! `lib/agents.sh` (`orch_resolve_agent`, `orch_agent_run`, `orch_tmux_agent_run`), which orch.sh
+//! keeps until the shims of epic #682. No `match` on a client name: the adapter registry
+//! answers; a client it does not know gets the neutral defaults and no boundary.
+
+use crate::adapter::{self, AgentAdapter, SpawnSpec};
+use crate::boundary::Guard;
+use crate::client_name::normalize_client_name;
+use crate::log::{emit, NewEvent};
+use crate::worker::shell_single_quote;
+use crate::AgentsConfig;
+use serde_json::json;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+/// CLI binaries the process ancestry and the env markers can name.
+const CLI_BINARIES: [&str; 7] = ["claude", "agent", "cursor-agent", "grok", "opencode", "codex", "agy"];
+/// First CLI found on `PATH` wins: claude first, the only client with a text guard.
+const PATH_ORDER: [&str; 6] = ["claude", "agent", "cursor-agent", "grok", "opencode", "agy"];
+/// Ancestor lookups before giving up (a loop would otherwise spin on a bad `ps`).
+const MAX_ANCESTORS: u32 = 64;
+
+/// Where the client of a role came from, in precedence order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// `--client-<role>`.
+    Flag,
+    /// `ORCH_AGENT_<ROLE>`.
+    RoleOverride,
+    /// `ORCH_AGENT`.
+    Override,
+    /// The client of the session that launched us (ADR-010).
+    Parent,
+    /// First CLI on `PATH`.
+    Path,
+}
+
+impl Source {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Flag => "flag",
+            Self::RoleOverride => "role-override",
+            Self::Override => "override",
+            Self::Parent => "parent",
+            Self::Path => "path",
+        }
+    }
+}
+
+/// The client of one role and how to run it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resolved {
+    /// Persisted product name (`claude`, `cursor`, ...), or the bare name of an unknown CLI.
+    pub client: String,
+    /// Executable and flags to run: the configured command of a bare client name, else the
+    /// value as given (a path or a command line).
+    pub command: String,
+    pub source: Source,
+}
+
+/// One process of the ancestry, as `ps -o ppid=,comm=,args=` prints it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PsRow {
+    pub ppid: u32,
+    pub comm: String,
+    pub args: String,
+}
+
+/// What client detection reads from its surroundings, so a test feeds a fake world.
+pub struct Probe<'a> {
+    /// Environment variable; unset and empty are the same.
+    pub env: &'a dyn Fn(&str) -> Option<String>,
+    /// `PATH` the CLIs are looked up on.
+    pub path: Option<OsString>,
+    /// Process row of a pid; `None` ends the ancestry walk.
+    pub ps: &'a dyn Fn(u32) -> Option<PsRow>,
+    /// Where the ancestry walk starts: the parent of this process.
+    pub start_pid: u32,
+}
+
+fn real_env(key: &str) -> Option<String> {
+    std::env::var(key).ok().filter(|v| !v.is_empty())
+}
+
+fn real_ps(pid: u32) -> Option<PsRow> {
+    let ps = |field: &str| {
+        let out = Command::new("ps").args(["-o", field, "-p", &pid.to_string()]).stderr(Stdio::null()).output().ok()?;
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    };
+    let head = ps("ppid=,comm=")?;
+    let (ppid, comm) = head.split_once(char::is_whitespace)?;
+    Some(PsRow { ppid: ppid.parse().ok()?, comm: comm.trim().to_string(), args: ps("args=").unwrap_or_default() })
+}
+
+impl Probe<'static> {
+    /// The real environment, `PATH` and process table.
+    pub fn real() -> Self {
+        Self {
+            env: &real_env,
+            path: std::env::var_os("PATH"),
+            ps: &real_ps,
+            start_pid: std::os::unix::process::parent_id(),
+        }
+    }
+}
+
+/// True when `name` is an executable file in a directory of `path`.
+fn on_path(path: Option<&OsString>, name: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(path) = path else { return false };
+    std::env::split_paths(path).any(|d| {
+        std::fs::metadata(d.join(name)).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    })
+}
+
+/// The CLI of the session running us: env markers first, else the nearest ancestor process
+/// named like a known CLI (its command, or the interpreter and script of its arguments).
+fn parent_binary(p: &Probe<'_>) -> Option<String> {
+    let env = |k: &str| (p.env)(k);
+    if env("CLAUDECODE").as_deref() == Some("1") {
+        return Some("claude".into());
+    }
+    if env("CODEX_THREAD_ID").or_else(|| env("CODEX_SESSION_ID")).is_some() {
+        return Some("codex".into());
+    }
+    // Set by the cursor-agent launcher script (its process comm is `node`).
+    if let Some(v) = env("CURSOR_INVOKED_AS").filter(|v| ["agent", "cursor-agent", "grok"].contains(&v.as_str())) {
+        return Some(v);
+    }
+    let mut pid = p.start_pid;
+    for _ in 0..MAX_ANCESTORS {
+        if pid <= 1 {
+            break;
+        }
+        let row = (p.ps)(pid)?;
+        let mut args = row.args.split_whitespace();
+        for t in [Some(row.comm.as_str()), args.next(), args.next()].into_iter().flatten() {
+            let base = t.rsplit('/').next().unwrap_or(t);
+            if CLI_BINARIES.contains(&base) {
+                return Some(base.to_string());
+            }
+        }
+        pid = row.ppid;
+    }
+    None
+}
+
+fn resolved(raw: String, source: Source, agents: &AgentsConfig) -> Resolved {
+    let first = raw.split_whitespace().next().unwrap_or("");
+    let client = normalize_client_name(first.rsplit('/').next().unwrap_or(first)).to_string();
+    // A bare name stands for the configured executable; a path or a command line is taken as is.
+    let configured = (!raw.contains(['/', ' ']))
+        .then(|| adapter::get(&client)?.config(agents).map(|e| e.command.clone()).filter(|c| !c.is_empty()))
+        .flatten();
+    Resolved { client, command: configured.unwrap_or(raw), source }
+}
+
+/// Client of `role` (`worker`, `reviewer`, `verifier`, `integrator`, `pr-fix`), first set
+/// wins: `flag` (`--client-<role>`), `ORCH_AGENT_<ROLE>`, `ORCH_AGENT`, the client of the
+/// parent session when its CLI is installed (ADR-010), else the first CLI on `PATH`.
+pub fn resolve_client(role: &str, flag: Option<&str>, agents: &AgentsConfig, p: &Probe<'_>) -> Result<Resolved, String> {
+    let role_var = format!("ORCH_AGENT_{}", role.to_uppercase().replace('-', "_"));
+    let explicit = flag
+        .filter(|v| !v.is_empty())
+        .map(|v| (v.to_string(), Source::Flag))
+        .or_else(|| (p.env)(&role_var).map(|v| (v, Source::RoleOverride)))
+        .or_else(|| (p.env)("ORCH_AGENT").map(|v| (v, Source::Override)));
+    if let Some((raw, source)) = explicit {
+        return Ok(resolved(raw, source, agents));
+    }
+    if let Some(bin) = parent_binary(p).filter(|b| on_path(p.path.as_ref(), b)) {
+        return Ok(resolved(bin, Source::Parent, agents));
+    }
+    PATH_ORDER
+        .iter()
+        .find(|b| on_path(p.path.as_ref(), b))
+        .map(|b| resolved(b.to_string(), Source::Path, agents))
+        .ok_or_else(|| format!("No agent CLI found (tried {}). Set ORCH_AGENT.", PATH_ORDER.join(", ")))
+}
+
+/// Kind of the worker client, as `orch_detect_agent`: `custom` when `ORCH_AGENT` is set, else
+/// the product name.
+pub fn detect_kind(agents: &AgentsConfig, p: &Probe<'_>) -> Result<String, String> {
+    let r = resolve_client("worker", None, agents, p)?;
+    Ok(if (p.env)("ORCH_AGENT").is_some() { "custom".to_string() } else { r.client })
+}
+
+/// Seconds grok waits for its own background tasks (#628): it exits 1 at 600 s while a long
+/// verify still runs. `ORCH_GROK_BG_WAIT`; anything but digits falls back to 3600.
+pub fn grok_bg_wait() -> u64 {
+    std::env::var("ORCH_GROK_BG_WAIT").ok().and_then(|v| v.parse().ok()).unwrap_or(3600)
+}
+
+/// How the agent runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// The adapter's launch command (what `worker spawn` types), in a tmux session of its own.
+    Interactive,
+    /// The print-mode command, run once here; its output comes back.
+    Print,
+    /// The print-mode command in a tmux session (what orch.sh does): watchable, same rc.
+    PrintInPane,
+}
+
+/// What one launch needs.
+pub struct LaunchReq<'a> {
+    pub role: &'a str,
+    pub client: &'a Resolved,
+    /// `--tier`, then `ORCH_TIER`, then `--tier-<role>`, `ORCH_TIER_<ROLE>` ([`crate::resolve_tier`]).
+    pub tier: Option<&'a str>,
+    pub role_tier: Option<&'a str>,
+    pub agents: &'a AgentsConfig,
+    pub prompt_file: &'a Path,
+    /// The worktree the agent works in.
+    pub cwd: &'a Path,
+    /// Source checkout of `cwd`: set, the trust preflight runs.
+    pub repo: Option<&'a Path>,
+    /// Worker id: names the tmux session and the boundary files.
+    pub host: &'a str,
+    pub run: Option<&'a str>,
+    /// `CDAMUX_AGENT_ID` the agent runs as, never the caller's; unset when `None`.
+    pub agent_id: Option<&'a str>,
+    pub guard: Guard,
+    /// Run without a boundary, said loudly (`ORCH_UNGUARDED=1`).
+    pub unguarded: bool,
+    pub web: bool,
+    pub mode: Mode,
+    /// Worker log the pane output is appended to; `None`: a temp file.
+    pub log: Option<&'a Path>,
+    /// Keep the tmux session after the exit, marked done or error (`ORCH_TMUX_KEEP=1`).
+    pub keep: bool,
+}
+
+/// A finished launch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunHandle {
+    pub rc: i32,
+    /// What the agent printed.
+    pub output: String,
+    /// The line that was run.
+    pub command: String,
+    pub tier: String,
+    /// Words of the tier row put on the command; empty when the model is pinned.
+    pub launch_flags: Vec<String>,
+    pub sandbox: bool,
+}
+
+/// Tier and flags of `command` run as `role`: pinned (no flags) when it picks its own model,
+/// else the adapter's row of the resolved tier. A client without a row runs without model
+/// flags and says so; an unreadable table is an error.
+fn tier_and_flags(
+    adapter: Option<&dyn AgentAdapter>,
+    command: &str,
+    req: &LaunchReq<'_>,
+) -> Result<(String, String), String> {
+    if command.split_whitespace().any(|w| w == "--model" || w == "-m" || w.starts_with("--model=")) {
+        return Ok(("pinned".into(), String::new()));
+    }
+    let tier = crate::resolve_tier(req.role, req.tier, req.role_tier);
+    let flags = match adapter.map(|a| a.tier_flags(&tier)) {
+        Some(Ok(f)) => f,
+        Some(Err(e)) if e.contains("not readable") => return Err(format!("orch: {e}")),
+        _ => {
+            eprintln!("orch: warn: no tier row for {}/{tier}; running it without model flags", req.client.client);
+            String::new()
+        }
+    };
+    Ok((tier, flags))
+}
+
+/// The line `mode` runs and whether a sandbox wraps it. Refuses (one line) when the boundary
+/// cannot be rendered: a client never runs unguarded by accident.
+fn compose(req: &LaunchReq<'_>, flags: &str) -> Result<(String, bool), String> {
+    let client = req.client.client.as_str();
+    let adapter = adapter::get(client);
+    let base = &req.client.command;
+    let print = req.mode != Mode::Interactive;
+    // The command a boundary wraps: print mode puts its own arguments after the executable.
+    let (wrapped, stdin) = if print {
+        let p = match adapter {
+            Some(a) => a.print_cmd(base, flags, req.prompt_file),
+            None => adapter::PrintCmd { command: adapter::words(&[base, flags]), stdin: Some(req.prompt_file.to_path_buf()) },
+        };
+        (p.command, p.stdin)
+    } else {
+        (crate::with_launch_flags(base, Some(flags)), None)
+    };
+    let (boundary, sandbox) = if req.unguarded {
+        eprintln!("orch: WARNING {client} runs WITHOUT the worker boundary (ORCH_UNGUARDED=1)");
+        (wrapped, false)
+    } else {
+        match req.guard {
+            Guard::Sandbox => {
+                if let Some(why) = crate::worker::sandbox_refusal(client) {
+                    return Err(format!("orch: {why}; set ORCH_UNGUARDED=1 to run it without a boundary"));
+                }
+                let cmd = crate::worker::with_sandbox_guard(&wrapped, client, req.host, req.cwd, req.web, None)
+                    .ok_or_else(crate::worker::permission_settings_error)?;
+                (cmd, true)
+            }
+            Guard::Text => {
+                if let Some(why) = crate::worker::text_guard_refusal(client) {
+                    return Err(format!("orch: {why}; set ORCH_UNGUARDED=1 to run it without a boundary"));
+                }
+                let cmd = crate::worker::with_worker_permissions_as(&wrapped, client, req.host, req.cwd, (req.web, false))
+                    .ok_or_else(|| format!("orch: {}; not running {client}", crate::worker::permission_settings_error()))?;
+                (cmd, false)
+            }
+        }
+    };
+    let line = match (print, stdin) {
+        (false, _) => match adapter {
+            Some(a) => a.spawn(&SpawnSpec { command: &boundary, prompt_file: Some(req.prompt_file), session_id: None }),
+            None => format!("{boundary} < {}", shell_single_quote(&req.prompt_file.to_string_lossy())),
+        },
+        (true, Some(f)) => format!("{boundary} < {}", shell_single_quote(&f.to_string_lossy())),
+        (true, None) => boundary,
+    };
+    Ok((line, sandbox))
+}
+
+/// Launch one run of `req.role` and wait for the agent to exit. Order, as `orch_agent_run`:
+/// tier, client refusal (version, key), boundary, trust preflight, the `agent.spawn` event,
+/// then the agent. `Err` is one line and nothing ran.
+pub fn launch(req: &LaunchReq<'_>) -> Result<RunHandle, String> {
+    let adapter = adapter::get(&req.client.client);
+    if let Some(why) = adapter.and_then(|a| a.detect(&req.client.command)) {
+        return Err(why);
+    }
+    let (tier, flags) = tier_and_flags(adapter, &req.client.command, req)?;
+    let (line, sandbox) = compose(req, &flags)?;
+    // Before any agent starts: a trust prompt would leave a dead pane (#531).
+    if let Some(repo) = req.repo {
+        let env = crate::trust::TrustEnv {
+            claude_config: adapter
+                .is_some_and(|a| a.name() == "claude")
+                .then(|| crate::trust::claude_config_file(None))
+                .flatten(),
+            worktree_roots: Vec::new(),
+            path: std::env::var_os("PATH"),
+        };
+        crate::trust::check(repo, req.cwd, &env)?;
+    }
+    let launch_flags: Vec<String> = flags.split_whitespace().map(str::to_string).collect();
+    let mut ev = NewEvent::new(
+        "agent.spawn",
+        json!({
+            "client": req.client.client, "role": req.role, "tier": tier, "sandbox": sandbox,
+            "launch_flags": launch_flags, "source": req.client.source.as_str(),
+            "mode": format!("{:?}", req.mode).to_lowercase(), "cwd": req.cwd.display().to_string(),
+        }),
+    )
+    .client(&req.client.client);
+    ev.run = req.run.map(str::to_string);
+    if let Some(id) = req.agent_id {
+        ev = ev.actor_agent(id);
+    }
+    ev.actor.insert("role".into(), json!(req.role));
+    emit(ev);
+    let (rc, output) = match req.mode {
+        Mode::Print => run_inline(&line, req)?,
+        Mode::Interactive | Mode::PrintInPane => run_in_pane(&line, req)?,
+    };
+    Ok(RunHandle { rc, output, command: line, tier, launch_flags, sandbox })
+}
+
+/// `CDAMUX_AGENT_ID` of the agent: its own id, never the caller's (its hooks and `cdamux msg`
+/// default to that variable).
+fn apply_agent_id(cmd: &mut Command, id: Option<&str>) {
+    match id {
+        Some(id) => cmd.env("CDAMUX_AGENT_ID", id),
+        None => cmd.env_remove("CDAMUX_AGENT_ID"),
+    };
+}
+
+fn run_inline(line: &str, req: &LaunchReq<'_>) -> Result<(i32, String), String> {
+    let mut cmd = Command::new("bash");
+    cmd.args(["-c", line]).current_dir(req.cwd).stdin(Stdio::null());
+    apply_agent_id(&mut cmd, req.agent_id);
+    let out = cmd.output().map_err(|e| format!("orch: cannot run bash: {e}"))?;
+    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&out.stderr));
+    Ok((out.status.code().unwrap_or(1), text))
+}
+
+/// `orch-<run>-<host>`, tmux-safe.
+pub fn session_name(run: Option<&str>, host: &str) -> String {
+    format!("orch-{}-{host}", run.unwrap_or("run"))
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+        .collect()
+}
+
+fn tmux(args: &[&str]) -> Option<String> {
+    let out = Command::new("tmux").args(args).stderr(Stdio::null()).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// A new private file next to the temp dir's others (the runner holds the environment, so
+/// secrets: mode 0600).
+fn private_temp(prefix: &str) -> std::io::Result<(PathBuf, std::fs::File)> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+    for n in 0..100u32 {
+        let path = std::env::temp_dir().join(format!("{prefix}.{}.{nanos:x}{n}", std::process::id()));
+        match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
+            Ok(f) => return Ok((path, f)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free temp name"))
+}
+
+/// The script the pane runs: the tmux server does not hand our environment down, so it is
+/// replayed here. It deletes itself first, writes the agent's exit code to `rcf` and echoes
+/// the output into `log`.
+fn runner_script(line: &str, req: &LaunchReq<'_>, log: &Path, rcf: &Path) -> String {
+    let q = |p: &Path| shell_single_quote(&p.to_string_lossy());
+    let mut s = String::from("rm -f -- \"$0\"\n_t=${TMUX-} _tp=${TMUX_PANE-}\n{\n");
+    for (k, v) in std::env::vars() {
+        let name_ok = !k.is_empty() && !k.starts_with(|c: char| c.is_ascii_digit()) && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if name_ok && !["TMUX", "TMUX_PANE", "_"].contains(&k.as_str()) {
+            s.push_str(&format!("export {k}={}\n", shell_single_quote(&v)));
+        }
+    }
+    s.push_str("} 2>/dev/null\nexport TMUX=\"$_t\" TMUX_PANE=\"$_tp\"\n");
+    match req.agent_id {
+        Some(id) => s.push_str(&format!("export CDAMUX_AGENT_ID={}\n", shell_single_quote(id))),
+        None => s.push_str("unset CDAMUX_AGENT_ID\n"),
+    }
+    s.push_str(&format!(
+        "bash -c {} 2>&1 | tee -a {}\necho \"${{PIPESTATUS[0]}}\" >{}\n",
+        shell_single_quote(line),
+        q(log),
+        q(rcf)
+    ));
+    s
+}
+
+fn run_in_pane(line: &str, req: &LaunchReq<'_>) -> Result<(i32, String), String> {
+    let session = session_name(req.run, req.host);
+    let target = format!("={session}:");
+    let (own_log, log) = match req.log {
+        Some(l) => (false, l.to_path_buf()),
+        None => (true, private_temp("orch-agent-log").map_err(|e| format!("orch: cannot create the agent log: {e}"))?.0),
+    };
+    if let Some(dir) = log.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let offset = std::fs::metadata(&log).map_or(0, |m| m.len());
+    // A placeholder command, so remain-on-exit is set before the agent can exit.
+    let cwd = req.cwd.to_string_lossy();
+    if tmux(&["has-session", "-t", &target]).is_none() {
+        if tmux(&["new-session", "-d", "-s", &session, "-c", &cwd, "cat"]).is_none() {
+            return Err(format!("orch: tmux new-session {session} failed"));
+        }
+        tmux(&["set-option", "-w", "-t", &target, "remain-on-exit", "on"]);
+        crate::neutralize_detach_on_destroy();
+    }
+    let parent = std::env::var_os("TMUX").and_then(|_| tmux(&["display-message", "-p", "#{session_name}"]));
+    let set = |k: &str, v: &str| tmux(&["set-option", "-t", &target, k, v]);
+    set("@cdamux_run", req.run.unwrap_or("run"));
+    set("@cdamux_role", req.role);
+    set("@cdamux_agent", &req.client.client);
+    set("@cdamux_state", "running");
+    if let Some(parent) = parent {
+        set("@cdamux_parent", &parent);
+    }
+    let (rcf, _) = private_temp("orch-agent-rc").map_err(|e| format!("orch: cannot create the rc file: {e}"))?;
+    let (runner, mut file) = private_temp("orch-agent").map_err(|e| format!("orch: cannot create the runner: {e}"))?;
+    std::io::Write::write_all(&mut file, runner_script(line, req, &log, &rcf).as_bytes())
+        .map_err(|e| format!("orch: cannot write the runner: {e}"))?;
+    drop(file);
+    let bash = std::env::var("BASH").unwrap_or_else(|_| "bash".into());
+    let pane_cmd = format!("{} {}", shell_single_quote(&bash), shell_single_quote(&runner.to_string_lossy()));
+    if tmux(&["respawn-pane", "-k", "-t", &target, &pane_cmd]).is_none() {
+        let _ = std::fs::remove_file(&runner);
+        let _ = std::fs::remove_file(&rcf);
+        kill_session(&session);
+        return Err(format!("orch: tmux respawn-pane {session} failed"));
+    }
+    // Done when the rc lands, the pane dies (agent killed) or the session is gone.
+    while std::fs::metadata(&rcf).map_or(0, |m| m.len()) == 0
+        && tmux(&["display-message", "-p", "-t", &target, "#{pane_dead}"]).as_deref() == Some("0")
+    {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let rc = std::fs::read_to_string(&rcf).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(1);
+    let _ = std::fs::remove_file(&rcf);
+    let _ = std::fs::remove_file(&runner);
+    let bytes = std::fs::read(&log).unwrap_or_default();
+    let output = String::from_utf8_lossy(bytes.get(offset as usize..).unwrap_or_default()).into_owned();
+    if own_log {
+        let _ = std::fs::remove_file(&log);
+    }
+    if req.keep {
+        tmux(&["set-option", "-t", &target, "@cdamux_state", if rc == 0 { "done" } else { "error" }]);
+    } else {
+        kill_session(&session);
+    }
+    Ok((rc, output))
+}
+
+/// Kill our session; the detach-on-destroy neutralising keeps a tmux 3.7 kill from taking the
+/// whole server down.
+fn kill_session(session: &str) {
+    crate::neutralize_detach_on_destroy();
+    tmux(&["kill-session", "-t", &format!("={session}:")]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// A world: env map, a `PATH` dir holding stub CLIs, a process table.
+    struct World {
+        env: HashMap<String, String>,
+        bin: tempfile::TempDir,
+        ps: HashMap<u32, PsRow>,
+    }
+
+    impl World {
+        fn with_clis(clis: &[&str]) -> Self {
+            let bin = tempfile::tempdir().unwrap();
+            for c in clis {
+                let f = bin.path().join(c);
+                std::fs::write(&f, "#!/bin/sh\n").unwrap();
+                std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            Self { env: HashMap::new(), bin, ps: HashMap::new() }
+        }
+        fn set(mut self, k: &str, v: &str) -> Self {
+            self.env.insert(k.into(), v.into());
+            self
+        }
+        fn resolve(&self, role: &str, flag: Option<&str>) -> Result<Resolved, String> {
+            let env = |k: &str| self.env.get(k).cloned();
+            let ps = |pid: u32| self.ps.get(&pid).cloned();
+            let p = Probe { env: &env, path: Some(self.bin.path().into()), ps: &ps, start_pid: 500 };
+            resolve_client(role, flag, &AgentsConfig::default(), &p)
+        }
+        fn pair(&self, role: &str) -> (String, &'static str) {
+            let r = self.resolve(role, None).unwrap();
+            (r.command, r.source.as_str())
+        }
+    }
+
+    const ALL: [&str; 6] = ["claude", "cursor-agent", "grok", "codex", "agy", "custom-stub"];
+
+    #[test]
+    fn client_precedence_per_role() {
+        let w = World::with_clis(&ALL).set("ORCH_AGENT", "claude").set("ORCH_AGENT_VERIFIER", "codex").set("ORCH_AGENT_PR_FIX", "agy");
+        // flag > role env > ORCH_AGENT; pr-fix maps to ORCH_AGENT_PR_FIX.
+        assert_eq!(w.resolve("verifier", Some("grok")).unwrap().source, Source::Flag);
+        assert_eq!(w.resolve("verifier", Some("grok")).unwrap().client, "grok");
+        assert_eq!(w.pair("verifier"), ("codex".into(), "role-override"));
+        assert_eq!(w.pair("pr-fix"), ("agy".into(), "role-override"));
+        assert_eq!(w.pair("worker"), ("claude".into(), "override"));
+        // A path or command line is run as given; its client is the basename.
+        let w = World::with_clis(&ALL).set("ORCH_AGENT", "/x/claude --print");
+        let r = w.resolve("worker", None).unwrap();
+        assert_eq!((r.client.as_str(), r.command.as_str()), ("claude", "/x/claude --print"));
+    }
+
+    #[test]
+    fn parent_client_then_path_order() {
+        let w = World::with_clis(&ALL);
+        assert_eq!(w.pair("worker"), ("claude".into(), "path"), "claude first (ADR-019)");
+        let w = World::with_clis(&ALL).set("CLAUDECODE", "1");
+        assert_eq!(w.pair("worker"), ("claude".into(), "parent"));
+        let w = World::with_clis(&ALL).set("CODEX_THREAD_ID", "t1");
+        assert_eq!(w.resolve("worker", None).unwrap().client, "codex");
+        // The env markers keep their order: claude before cursor.
+        let w = World::with_clis(&["claude"]).set("CLAUDECODE", "1").set("CURSOR_INVOKED_AS", "agent");
+        assert_eq!(w.pair("worker"), ("claude".into(), "parent"));
+        // A parent whose CLI is not installed gives way to PATH.
+        let w = World::with_clis(&["cursor-agent"]).set("CLAUDECODE", "1");
+        assert_eq!(w.pair("worker"), ("cursor-agent".into(), "path"));
+        assert_eq!(w.resolve("worker", None).unwrap().client, "cursor", "alias normalised through the registry");
+        let w = World::with_clis(&["grok"]);
+        assert_eq!(w.pair("worker"), ("grok".into(), "path"));
+        assert_eq!(World::with_clis(&["grok"]).set("CURSOR_INVOKED_AS", "grok").pair("worker"), ("grok".into(), "parent"));
+        assert_eq!(World::with_clis(&["agy"]).pair("worker"), ("agy".into(), "path"));
+        assert_eq!(World::with_clis(&["agy"]).resolve("worker", None).unwrap().client, "antigravity");
+        let err = World::with_clis(&[]).resolve("worker", None).unwrap_err();
+        assert!(err.contains("No agent CLI found") && err.contains("Set ORCH_AGENT"), "{err}");
+    }
+
+    #[test]
+    fn parent_client_from_the_process_ancestry() {
+        let row = |ppid, comm: &str, args: &str| PsRow { ppid, comm: comm.into(), args: args.into() };
+        // <start 500> -> 400 node (args: a cursor-agent script) -> 1.
+        let mut w = World::with_clis(&ALL);
+        w.ps.insert(500, row(400, "bash", "zsh -c orch.sh"));
+        w.ps.insert(400, row(1, "node", "node /opt/bin/cursor-agent -p"));
+        assert_eq!(w.pair("worker"), ("cursor-agent".into(), "parent"), "ps ancestry -> cursor-agent");
+        // The env marker beats the ancestry.
+        let w2 = World { env: HashMap::from([("CLAUDECODE".to_string(), "1".to_string())]), ..w };
+        assert_eq!(w2.pair("worker"), ("claude".into(), "parent"));
+        for (comm, client) in [("agy", "antigravity"), ("grok", "grok")] {
+            let mut w = World::with_clis(&ALL);
+            w.ps.insert(500, row(400, "zsh", "zsh -c orch.sh"));
+            w.ps.insert(400, row(1, comm, &format!("{comm} -p")));
+            assert_eq!(w.resolve("worker", None).unwrap().client, client);
+        }
+        // A broken `ps` ends the walk: PATH answers.
+        let mut w = World::with_clis(&ALL);
+        w.ps.insert(500, row(999, "bash", ""));
+        assert_eq!(w.pair("worker").1, "path");
+    }
+
+    #[test]
+    fn detect_kind_and_configured_command() {
+        let w = World::with_clis(&["claude"]);
+        let env = |k: &str| w.env.get(k).cloned();
+        let ps = |_: u32| None::<PsRow>;
+        let p = Probe { env: &env, path: Some(w.bin.path().into()), ps: &ps, start_pid: 1 };
+        assert_eq!(detect_kind(&AgentsConfig::default(), &p).unwrap(), "claude");
+        let w = World::with_clis(&["claude"]).set("ORCH_AGENT", "claude");
+        let env = |k: &str| w.env.get(k).cloned();
+        let p = Probe { env: &env, path: Some(w.bin.path().into()), ps: &ps, start_pid: 1 };
+        assert_eq!(detect_kind(&AgentsConfig::default(), &p).unwrap(), "custom");
+        // A bare client name stands for the configured command.
+        let agents = AgentsConfig {
+            cursor: Some(crate::AgentEntry { command: "agent --x".into(), ..Default::default() }),
+            ..Default::default()
+        };
+        assert_eq!(resolved("agent".into(), Source::Parent, &agents).command, "agent --x");
+        assert_eq!(resolved("agent".into(), Source::Parent, &AgentsConfig::default()).command, "agent");
+    }
+
+    #[test]
+    fn grok_background_wait_falls_back_to_an_hour() {
+        let _g = crate::paths::env_lock();
+        for (v, want) in [(None, 3600), (Some("90"), 90), (Some("abc"), 3600), (Some(""), 3600), (Some("-5"), 3600)] {
+            match v {
+                Some(v) => std::env::set_var("ORCH_GROK_BG_WAIT", v),
+                None => std::env::remove_var("ORCH_GROK_BG_WAIT"),
+            }
+            assert_eq!(grok_bg_wait(), want, "{v:?}");
+        }
+        std::env::remove_var("ORCH_GROK_BG_WAIT");
+    }
+
+    fn req<'a>(client: &'a Resolved, agents: &'a AgentsConfig, prompt: &'a Path, cwd: &'a Path, mode: Mode) -> LaunchReq<'a> {
+        LaunchReq {
+            role: "worker",
+            client,
+            tier: None,
+            role_tier: None,
+            agents,
+            prompt_file: prompt,
+            cwd,
+            repo: None,
+            host: "w1",
+            run: Some("r1"),
+            agent_id: Some("a-w1"),
+            guard: Guard::Sandbox,
+            unguarded: true,
+            web: false,
+            mode,
+            log: None,
+            keep: false,
+        }
+    }
+
+    fn client(raw: &str) -> Resolved {
+        resolved(raw.into(), Source::Override, &AgentsConfig::default())
+    }
+
+    /// The command line is what `worker spawn` types for the same client and tier.
+    #[test]
+    fn interactive_line_equals_the_worker_spawn_line() {
+        let _g = crate::paths::env_lock();
+        std::env::remove_var("ORCH_TIERS_FILE");
+        std::env::remove_var("ORCH_TIER");
+        let tmp = tempfile::tempdir().unwrap();
+        let prompt = tmp.path().join("prompt.md");
+        std::fs::write(&prompt, "hi").unwrap();
+        let agents = AgentsConfig::default();
+        for name in ["claude", "cursor", "opencode", "codex", "antigravity", "grok"] {
+            let c = client(name);
+            let r = req(&c, &agents, &prompt, tmp.path(), Mode::Interactive);
+            let flags = adapter::get(name).unwrap().tier_flags("medium").unwrap();
+            let (line, sandbox) = compose(&r, &flags).unwrap();
+            let spawn = crate::with_launch_flags(name, Some(&flags));
+            let (want, _) = crate::with_first_prompt(&spawn, name, Some("hi"), Some(&prompt));
+            assert_eq!(line, want, "{name}");
+            assert!(!sandbox && line.contains(&flags), "{name}");
+        }
+    }
+
+    #[test]
+    fn print_forms_per_client() {
+        let _g = crate::paths::env_lock();
+        std::env::remove_var("ORCH_GROK_BG_WAIT");
+        let f = Path::new("/p/prompt.md");
+        let arg = "\"$(cat /p/prompt.md)\"";
+        let golden = [
+            ("claude", "claude -p -m x".to_string(), Some(f)),
+            ("opencode", "opencode run -m x".to_string(), Some(f)),
+            ("codex", "codex exec --sandbox workspace-write -m x -".to_string(), Some(f)),
+            ("cursor", format!("cursor -p --trust -m x {arg}"), None),
+            ("grok", format!("grok -p --trust --background-wait-timeout 3600 -m x {arg}"), None),
+            ("antigravity", format!("antigravity -p {arg} -m x"), None),
+        ];
+        for (name, want, stdin) in golden {
+            let got = adapter::get(name).unwrap().print_cmd(name, "-m x", f);
+            assert_eq!((got.command, got.stdin.as_deref()), (want, stdin), "{name}");
+        }
+    }
+
+    #[test]
+    fn tier_flags_come_from_the_adapter_and_a_pinned_model_gets_none() {
+        let _g = crate::paths::env_lock();
+        for v in ["ORCH_TIER", "ORCH_TIER_WORKER", "ORCH_TIERS_FILE"] {
+            std::env::remove_var(v);
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let agents = AgentsConfig::default();
+        let c = client("claude");
+        let mut r = req(&c, &agents, Path::new("/p"), tmp.path(), Mode::Print);
+        let a = adapter::get("claude");
+        assert_eq!(tier_and_flags(a, "claude", &r).unwrap(), ("medium".into(), "--model sonnet --effort medium".into()));
+        r.tier = Some("large");
+        assert_eq!(tier_and_flags(a, "claude", &r).unwrap().1, "--model opus --effort high");
+        assert_eq!(tier_and_flags(a, "claude --model x", &r).unwrap(), ("pinned".into(), String::new()));
+        // A client without a row runs without flags; a missing table is an error.
+        assert_eq!(tier_and_flags(adapter::get("pi"), "pi", &r).unwrap().1, "");
+        assert_eq!(tier_and_flags(None, "custom-stub", &r).unwrap().1, "");
+        std::env::set_var("ORCH_TIERS_FILE", tmp.path().join("nope.tsv"));
+        let missing = tier_and_flags(a, "claude", &r);
+        std::env::remove_var("ORCH_TIERS_FILE");
+        assert!(missing.unwrap_err().contains("not readable"));
+    }
+
+    #[test]
+    fn a_client_without_a_boundary_is_refused_unless_unguarded() {
+        let _g = crate::paths::env_lock();
+        let tmp = tempfile::tempdir().unwrap();
+        let agents = AgentsConfig::default();
+        let c = client("custom-stub");
+        let mut r = req(&c, &agents, Path::new("/p"), tmp.path(), Mode::Print);
+        r.unguarded = false;
+        let err = compose(&r, "").unwrap_err();
+        assert!(err.contains("no boundary plan for custom-stub") && err.contains("ORCH_UNGUARDED=1"), "{err}");
+        r.guard = Guard::Text;
+        let err = compose(&r, "").unwrap_err();
+        assert!(err.contains("--guard=text covers Claude only"), "{err}");
+        r.unguarded = true;
+        assert_eq!(compose(&r, "").unwrap(), ("custom-stub < /p".to_string(), false));
+    }
+
+    #[test]
+    fn print_mode_runs_the_stub_returns_its_rc_and_logs_agent_spawn() {
+        let home = crate::TempHome::new();
+        let tmp = tempfile::tempdir().unwrap();
+        let stub = tmp.path().join("stub");
+        std::fs::write(&stub, "#!/bin/sh\necho \"stub-out aid=$CDAMUX_AGENT_ID $*\"; cat; exit 7\n").unwrap();
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let prompt = tmp.path().join("prompt.md");
+        std::fs::write(&prompt, "prompt-body").unwrap();
+        let agents = AgentsConfig::default();
+        let c = client(&stub.to_string_lossy());
+        let mut r = req(&c, &agents, &prompt, tmp.path(), Mode::Print);
+        std::env::set_var("CDAMUX_AGENT_ID", "a-caller");
+        let h = launch(&r).unwrap();
+        assert_eq!(h.rc, 7);
+        assert!(h.output.contains("stub-out aid=a-w1") && h.output.contains("prompt-body"), "{}", h.output);
+        assert!(!h.sandbox && h.tier == "medium" && h.launch_flags.is_empty(), "{h:?}");
+        // No agent id: the caller's own is never handed on.
+        r.agent_id = None;
+        assert!(launch(&r).unwrap().output.contains("stub-out aid= "), "agent id unset");
+        std::env::remove_var("CDAMUX_AGENT_ID");
+        let events = crate::log::read_since(&home.path().join("log"), 0);
+        let spawns: Vec<_> = events.iter().filter(|e| e["type"] == "agent.spawn").collect();
+        assert_eq!(spawns.len(), 2, "{events:?}");
+        let d = &spawns[0]["data"];
+        assert_eq!((d["role"].as_str(), d["tier"].as_str(), d["sandbox"].as_bool()), (Some("worker"), Some("medium"), Some(false)));
+        assert_eq!(d["launch_flags"], json!([]));
+        assert_eq!(spawns[0]["run"], "r1");
+    }
+
+    #[test]
+    fn trust_refusal_stops_before_the_agent_and_the_event() {
+        let home = crate::TempHome::new();
+        let tmp = tempfile::tempdir().unwrap();
+        let git = |dir: &Path, args: &[&str]| {
+            assert!(Command::new("git").arg("-C").arg(dir).args(args).output().unwrap().status.success(), "{args:?}");
+        };
+        let repo = tmp.path().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        git(&repo, &["init", "-q", "-b", "main"]);
+        git(&repo, &["-c", "user.email=a@b", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"]);
+        let wt = tmp.path().join("wt");
+        git(&repo, &["worktree", "add", "-q", "-b", "w", wt.to_str().unwrap()]);
+        let prompt = tmp.path().join("p.md");
+        std::fs::write(&prompt, "x").unwrap();
+        let cfg_dir = tmp.path().join("claude-cfg");
+        std::fs::create_dir(&cfg_dir).unwrap();
+        std::env::set_var("CLAUDE_CONFIG_DIR", &cfg_dir);
+        let agents = AgentsConfig::default();
+        let c = client("claude");
+        let mut r = req(&c, &agents, &prompt, &wt, Mode::Print);
+        r.repo = Some(&repo);
+        let err = launch(&r).unwrap_err();
+        std::env::remove_var("CLAUDE_CONFIG_DIR");
+        assert!(err.contains("is not a trusted Claude folder"), "{err}");
+        assert!(crate::log::read_since(&home.path().join("log"), 0).iter().all(|e| e["type"] != "agent.spawn"));
+    }
+
+    #[test]
+    fn session_names_are_tmux_safe() {
+        assert_eq!(session_name(Some("r.1"), "a b"), "orch-r_1-a_b");
+        assert_eq!(session_name(None, "w1"), "orch-run-w1");
+    }
+}

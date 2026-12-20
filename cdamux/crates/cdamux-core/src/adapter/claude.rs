@@ -1,9 +1,10 @@
 //! Claude Code: pre-assigned `--session-id`, positional first prompt, `stream-json` parser.
 
 use super::stream::Parsed;
-use super::{AgentAdapter, BoundaryReq, Caps};
+use super::{words, AgentAdapter, BoundaryReq, Caps, PrintCmd};
 use crate::{AgentEntry, AgentsConfig};
 use serde_json::{json, Value};
+use std::path::Path;
 
 pub struct Claude;
 
@@ -31,6 +32,10 @@ impl AgentAdapter for Claude {
     }
     fn resume(&self, command: &str, id: &str) -> Option<String> {
         Some(format!("{command} --resume {id}"))
+    }
+    /// `-p` reads the prompt on stdin; `dontAsk` and the settings come from the boundary.
+    fn print_cmd(&self, command: &str, flags: &str, prompt_file: &Path) -> PrintCmd {
+        PrintCmd::stdin(words(&[command, "-p", flags]), prompt_file)
     }
     fn parse(&self, line: &str) -> Vec<Parsed> {
         let Ok(v) = serde_json::from_str::<Value>(line) else { return Vec::new() };

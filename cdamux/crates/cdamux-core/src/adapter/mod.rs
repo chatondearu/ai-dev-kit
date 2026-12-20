@@ -99,6 +99,36 @@ pub trait AgentAdapter: Sync {
     fn tier_flags(&self, tier: &str) -> Result<String, String> {
         crate::tiers::tier_flags(self.name(), tier)
     }
+    /// Print mode: `command` (configured executable and flags) run once on the prompt in
+    /// `prompt_file`, with the tier `flags` after the client's own print arguments. A prompt
+    /// the client reads on stdin comes back in [`PrintCmd::stdin`], so a boundary wraps the
+    /// command and the redirect stays outside it. Default: the prompt on stdin.
+    fn print_cmd(&self, command: &str, flags: &str, prompt_file: &Path) -> PrintCmd {
+        PrintCmd::stdin(words(&[command, flags]), prompt_file)
+    }
+}
+
+/// A client's print-mode command line ([`AgentAdapter::print_cmd`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrintCmd {
+    /// The words to wrap in a boundary.
+    pub command: String,
+    /// File typed on the command's stdin, when the prompt is not an argument.
+    pub stdin: Option<std::path::PathBuf>,
+}
+
+impl PrintCmd {
+    pub(crate) fn stdin(command: String, prompt_file: &Path) -> Self {
+        Self { command, stdin: Some(prompt_file.to_path_buf()) }
+    }
+    pub(crate) fn arg(command: String) -> Self {
+        Self { command, stdin: None }
+    }
+}
+
+/// The non-empty `parts` joined by one space.
+pub(crate) fn words(parts: &[&str]) -> String {
+    parts.iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(" ")
 }
 
 /// `"$(cat '<file>')"`: the file's content as one shell word.

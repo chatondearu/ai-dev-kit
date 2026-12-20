@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): native Gemini adapter, hooks, stream-json and stacked sandbox"
-status: backlog
+status: ready
 priority: P3
-updated: 2026-12-19
+updated: 2026-12-20
 github_issue: 704
 blocked_by: [699, 697]
 ---

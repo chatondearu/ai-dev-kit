@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): launch a run agent through adapters — client per role, trust preflight, tmux runner"
-status: backlog
+status: ready
 priority: P2
-updated: 2026-12-19
+updated: 2026-12-20
 github_issue: 723
 blocked_by: [721, 697]
 ---

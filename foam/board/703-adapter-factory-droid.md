@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): Factory droid client adapter (credits, stream-json, hooks)"
-status: backlog
+status: ready
 priority: P3
-updated: 2026-12-19
+updated: 2026-12-20
 github_issue: 703
 blocked_by: [699, 697]
 ---

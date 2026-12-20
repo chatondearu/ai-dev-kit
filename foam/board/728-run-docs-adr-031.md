@@ -1,10 +1,10 @@
 ---
 title: "docs(cdamux): ADR-031 accepted, cdamux run docs and end-to-end acceptance"
-status: ready
+status: backlog
 priority: P2
 updated: 2026-12-19
 github_issue: 728
-blocked_by: [722, 726, 727]
+blocked_by: [722, 724, 726, 727]
 ---
 
 ## Goal

@@ -1058,6 +1058,13 @@ pub(crate) fn cursor_sandbox(req: &crate::adapter::BoundaryReq<'_>) -> Option<St
     })
 }
 
+/// Factory droid under the sandbox: its autonomy flag comes from the tier row, and its native
+/// sandbox setting ([`crate::client_sandbox::factory_settings`]) is not typed until the live
+/// check (#741), so the outer profile is the boundary.
+pub(crate) fn factory_sandbox(req: &crate::adapter::BoundaryReq<'_>) -> Option<String> {
+    with_native_sandbox(req, "factory", |_, _, _| Some((req.command.to_string(), "")))
+}
+
 /// Codex under the sandbox: its own `CODEX_HOME` ([`with_codex_boundary`]).
 pub(crate) fn codex_sandbox(req: &crate::adapter::BoundaryReq<'_>) -> Option<String> {
     with_native_sandbox(req, "codex", |_, _, extra| {
@@ -2881,7 +2888,7 @@ console.log('plugin ok');
     fn sandbox_refusal_needs_a_boundary_plan_and_no_flag_opt_out_exists() {
         // The default boundary runs every client of ADR-028 without any opt-in (the sandbox
         // itself may be unavailable on a Linux host: that refusal is the probe's).
-        for client in ["claude", "codex", "cursor", "cursor-agent", "grok", "opencode", "agy", "antigravity"] {
+        for client in ["claude", "codex", "cursor", "cursor-agent", "grok", "opencode", "agy", "antigravity", "droid"] {
             let why = sandbox_refusal(client);
             assert!(why.as_deref().is_none_or(|w| !w.contains("no boundary plan")), "{client}: {why:?}");
         }

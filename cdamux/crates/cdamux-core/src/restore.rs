@@ -835,6 +835,7 @@ mod tests {
             codex: entry("codex", None),
             grok: entry("grok", None),
             custom: Default::default(),
+            factory: entry("droid", None),
         }
     }
 

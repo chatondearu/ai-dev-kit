@@ -3239,7 +3239,7 @@ pub(crate) fn doctor_agent_lines(cfg: &cdamux_core::Config) -> Vec<String> {
             configured_agent_ids(&cfg.agents).join(", ")
         ),
     ];
-    for id in ["cursor", "opencode", "claude", "pi", "antigravity", "codex", "grok"] {
+    for id in ["cursor", "opencode", "claude", "pi", "antigravity", "codex", "grok", "factory"] {
         // A disabled kind (ADR-022) is optional: its absence never fails doctor.
         let configured = agent_enabled(&cfg.agents, id);
         let exe = agent_executable_name(&cfg.agents, id);

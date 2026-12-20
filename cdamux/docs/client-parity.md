@@ -157,6 +157,21 @@ way to verify a new `agy` version.
 | Status hooks | named `cdamux` hook → broker → `cda-hook session-start` / `status` (SessionStart, Pre/PostInvocation, Stop) |
 | UNVERIFIED | `--version` format, `HTTPS_PROXY`, API host, hook failure behaviour, tool arg names, `.agents` / `trustedWorkspaces`, keyring, `HOME` writes, `strict` prompting |
 
+### `factory` (Factory `droid`) — adapter, #703 (ADR-030)
+
+New persisted client name `factory` (alias `droid`), additive to ADR-011 §1. Fixture-tested;
+no live run: `droid` is not on the maintainer host, so the live acceptance (one worker turn
+under the sandbox) is an `ask` to the maintainer.
+
+| Feature | factory |
+| ------- | ------- |
+| Spawn / resume | `droid exec -o stream-json "$(cat <prompt file>)"`; resume `droid -s {id}`; no `-w` (cdamux owns the worktree) |
+| Tiers | `--auto low` / `medium` / `high` / `high` (`tiers.tsv`: small, medium, large, xxl); unverified |
+| Stream | `system` → `agent.turn`, `message` → `agent.turn`, `tool_call` → `tool.call`, `tool_result` with `isError` → `tool.call` (`decision: error`), `completion` → `usage` + `agent.exit` |
+| Usage | `usage.factory_credits` (also under `result.usage`) → `unit: credits`, `source: result` |
+| Sandbox | `--guard=sandbox` only; native `sandbox.mode` is not typed until #741; dedicated key in `$CDAMUX_HOME/keys/factory` (`FACTORY_API_KEY`); domains `*.factory.ai`, `api.workos.com` (inferred) |
+| Hooks | not rendered yet: reuse of the Claude renderer needs a live `droid` to confirm its settings path |
+
 ### Native client sandbox flags — `--guard=sandbox`, rendered only (#687)
 
 `crates/cdamux-core/src/client_sandbox.rs`: pure renderers, stacked inside the cdamux
@@ -167,7 +182,7 @@ cdamux one is **not** claimed: every result is a live check owned by #741.
 | ------ | ----------- | ------------- | ---- | ------ |
 | codex | `--sandbox workspace-write` | `codex_flags()` → `--sandbox workspace-write`; not on the launch line (it stays `--sandbox danger-full-access` under the outer profile) | 2026-12-19 | live check pending (#741) |
 | claude | `sandbox.enabled` | `claude_settings()` → `{"sandbox":{"enabled":true}}` in the settings file; not written yet | 2026-12-19 | live check pending (#741) |
-| factory (droid) | `sandbox.mode` (audit §5.2; value unverified) | `factory_settings()` → `{"sandbox":{"mode":"workspace-write"}}`; no spawn path until #703 | 2026-12-19 | live check pending (#741) |
+| factory (droid) | `sandbox.mode` (audit §5.2; value unverified) | `factory_settings()` → `{"sandbox":{"mode":"workspace-write"}}`; spawn path since #703, flag not typed | 2026-12-19 | live check pending (#741) |
 | gemini | `--sandbox` | `gemini_flags()` → `--sandbox`; no Gemini CLI spawn path (`antigravity` is `agy`) | 2026-12-19 | live check pending (#741) |
 
 Wired for Claude under `--guard=sandbox` (`with_sandbox_guard`): 15 extra `deny` patterns

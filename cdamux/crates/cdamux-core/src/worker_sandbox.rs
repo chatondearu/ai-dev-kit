@@ -579,6 +579,10 @@ pub const AGY_MIN_VERSION: [u64; 3] = [1, 5, 16];
 /// Cloud hosts) and the client services host (antigravity.google/docs/enterprise).
 pub const AGY_DOMAINS: [&str; 2] = ["generativelanguage.googleapis.com", "cloudcode-pa.googleapis.com"];
 
+/// Domains a Factory worker reaches without `--web`: the Factory API and its WorkOS login.
+/// UNVERIFIED live (no `droid` on the maintainer host): inferred from docs.factory.ai.
+pub const FACTORY_DOMAINS: [&str; 2] = ["*.factory.ai", "api.workos.com"];
+
 /// Why the Antigravity CLI of `command` may not run a worker, or `None`.
 pub fn agy_version_refusal(command: &str) -> Option<String> {
     version_refusal(command, "agy", "Antigravity CLI", AGY_MIN_VERSION)

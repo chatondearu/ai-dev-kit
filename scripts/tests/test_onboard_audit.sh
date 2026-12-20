@@ -87,7 +87,9 @@ done
 # No config yet: created, and it loads.
 rm "$CFG"
 audit --apply
-"$CDAMUX_BIN" config check --project "$P" | grep -q '^root' || fail 'new config lacks the root'
+# Capture first: grep -q closing the pipe makes cdamux panic on EPIPE under pipefail.
+CHECK="$("$CDAMUX_BIN" config check --project "$P")"
+case "$CHECK" in root*|*$'\n'root*) ;; *) fail 'new config lacks the root' ;; esac
 
 # --read-only writes nothing; a linked state file is never followed.
 rm -rf "$P/.cda"

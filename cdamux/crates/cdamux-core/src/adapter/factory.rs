@@ -4,9 +4,10 @@
 //! cdamux owns the worktree. Hooks are the Claude ones (same hook names and stdin fields).
 
 use super::stream::Parsed;
-use super::{AgentAdapter, BoundaryReq};
+use super::{file_arg, words, AgentAdapter, BoundaryReq, PrintCmd, SpawnSpec};
 use crate::{AgentEntry, AgentsConfig};
 use serde_json::{json, Value};
+use std::path::Path;
 
 pub struct Factory;
 
@@ -23,8 +24,15 @@ impl AgentAdapter for Factory {
     fn sandbox(&self, req: &BoundaryReq<'_>) -> Option<String> {
         crate::worker::factory_sandbox(req)
     }
-    fn prompt_arg(&self, file_arg: &str) -> Option<String> {
-        Some(format!("exec -o stream-json {file_arg}"))
+    /// `--auto` belongs to `exec`: the tier flags the caller already put after the executable
+    /// move behind it (`droid exec -o stream-json --auto low "<prompt>"`).
+    fn spawn(&self, spec: &SpawnSpec<'_>) -> String {
+        let Some(file) = spec.prompt_file else { return spec.command.to_string() };
+        let (rest, auto) = split_auto(spec.command);
+        words(&[&rest, "exec -o stream-json", &auto, &file_arg(file)])
+    }
+    fn print_cmd(&self, command: &str, flags: &str, prompt_file: &Path) -> PrintCmd {
+        PrintCmd::arg(words(&[command, "exec -o stream-json", flags, &file_arg(prompt_file)]))
     }
     fn resume(&self, command: &str, id: &str) -> Option<String> {
         Some(format!("{command} -s {id}"))
@@ -58,6 +66,23 @@ impl AgentAdapter for Factory {
             _ => Vec::new(),
         }
     }
+}
+
+/// `command` without its `--auto <level>` / `--auto=<level>` option, and that option.
+fn split_auto(command: &str) -> (String, String) {
+    let (mut rest, mut auto) = (Vec::new(), Vec::new());
+    let mut it = command.split_whitespace();
+    while let Some(w) = it.next() {
+        if w == "--auto" {
+            auto.push(w);
+            auto.extend(it.next());
+        } else if w.starts_with("--auto=") {
+            auto.push(w);
+        } else {
+            rest.push(w);
+        }
+    }
+    (rest.join(" "), auto.join(" "))
 }
 
 /// `agent.turn` for the text of an assistant message.
@@ -98,4 +123,17 @@ fn usage(v: &Value) -> Option<Value> {
         "amount": u["factory_credits"],
         "source": "result",
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `--auto` is an `exec` option: tier flags typed after the executable land behind `exec`.
+    #[test]
+    fn tier_flags_follow_exec() {
+        let spec = SpawnSpec { command: "droid --auto low --foo", prompt_file: Some(Path::new("/p")), session_id: None };
+        assert_eq!(Factory.spawn(&spec), "droid --foo exec -o stream-json --auto low \"$(cat /p)\"");
+        assert_eq!(split_auto("droid --auto=high"), ("droid".into(), "--auto=high".into()));
+    }
 }

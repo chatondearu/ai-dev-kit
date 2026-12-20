@@ -693,7 +693,7 @@ mod tests {
         let prompt = tmp.path().join("prompt.md");
         std::fs::write(&prompt, "hi").unwrap();
         let agents = AgentsConfig::default();
-        for name in ["claude", "cursor", "opencode", "codex", "antigravity", "grok"] {
+        for name in ["claude", "cursor", "opencode", "codex", "antigravity", "grok", "factory"] {
             let c = client(name);
             let r = req(&c, &agents, &prompt, tmp.path(), Mode::Interactive);
             let flags = adapter::get(name).unwrap().tier_flags("medium").unwrap();
@@ -718,6 +718,7 @@ mod tests {
             ("cursor", format!("cursor -p --trust -m x {arg}"), None),
             ("grok", format!("grok -p --trust --background-wait-timeout 3600 -m x {arg}"), None),
             ("antigravity", format!("antigravity -p {arg} -m x"), None),
+            ("factory", format!("factory exec -o stream-json -m x {arg}"), None),
         ];
         for (name, want, stdin) in golden {
             let got = adapter::get(name).unwrap().print_cmd(name, "-m x", f);

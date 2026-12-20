@@ -260,6 +260,26 @@ Claude (`stream-json`), in stream order:
 `agent.exit.class` (ADR-024): `ok` for `success`, `quality` for `error_max_turns`, `infra`
 for anything else. `user` lines (tool results) produce no event.
 
+### ACP client events (ADR-030)
+
+`cdamux_core::acp::run_turn` drives one prompt turn of an ACP agent over stdio (protocol
+version 1, `PROTOCOL_VERSION`) and emits these events with `actor.client: acp`. It does not
+spawn the agent (#701); tested against a fake ACP agent.
+
+| ACP message | Event |
+| ----------- | ----- |
+| `session/update` `tool_call`, `tool_call_update` | `tool.call` `{id, title?, kind?, status?, decision?}`; `status` is `pending`, `in_progress`, `completed` or `failed` |
+| `session/request_permission` | `tool.call` `{id, status: permission, decision: allow\|deny}`; `decision` also rides on the later `tool.call` events of that call |
+| `session/update` `usage_update` | `usage` with `source: result`: `unit: usd` + `amount` when the update carries a cost, else `unit: tokens` with `input` = `used` |
+| prompt `stopReason` | `agent.turn` `{phase: end, stop_reason}`, then `agent.exit` `{class, stop_reason, session_id}`: `end_turn` → `done`, `cancelled` → `killed`, anything else → `failed` |
+| pipe closed before the turn ends | `agent.exit` `{class: infra}` |
+
+**Permission policy.** A request is allowed when it names at least one path (`locations[].path`,
+`rawInput.path|file_path|filePath`) and every path is inside the write set; otherwise it is
+denied, so a request with no path fails closed. Paths are compared lexically (`..` cannot
+climb out of a root). `plan`, `subagent_update`, `compaction_update` and unknown update kinds
+are ignored; the agent's `fs/*` and `terminal/*` requests get a "method not found" error.
+
 ## Hook log (`$CDAMUX_HOME/logs/hooks.log`)
 
 Not part of the feed: a local debug trace of every delivery / hand-over decision, so a

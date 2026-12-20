@@ -1,0 +1,5 @@
+{"type":"system","subtype":"init","session_id":"sess-0002","model":"claude-sonnet-5-5"}
+{"type":"stream_event","event":{"type":"content_block_delta"},"session_id":"sess-0002"}
+{"type":"brand_new_vendor_event","payload":{"x":1}}
+not json at all
+{"type":"result","subtype":"error_max_turns","is_error":true,"duration_ms":10,"num_turns":9,"session_id":"sess-0002","future_field":true}

@@ -237,6 +237,29 @@ The cache `$CDAMUX_HOME/proj/cost.json` holds its own cursor, so a read folds on
 events; delete `proj/` (or reset the log) and the next read folds the log again to the same
 result. It is not `proj/snapshot.json`: only that file lets retention drop segments.
 
+### Print-mode streams (`cdamux adapter ingest`, ADR-030)
+
+```bash
+claude -p --output-format stream-json --verbose "…" | cdamux adapter ingest --client claude --agent a-w1 [--task 699]
+```
+
+Reads a client's line-delimited JSON on stdin and appends it through the log path above
+(the thin wrapper `cdamux run` will replace by an in-process call). Unknown event types,
+unknown fields and non-JSON lines are ignored; exit 2 for an unknown `--client`. Each event
+has an `idem` key from the agent, the stream's `session_id`, the line number and the event,
+so ingesting a stream again appends nothing. Prints `appended N, duplicate M`.
+
+Claude (`stream-json`), in stream order:
+
+| Line | Events |
+| ---- | ------ |
+| `system/init` | `agent.turn` `{phase: start, session_id, model}` |
+| `assistant` | `agent.turn` `{phase: end, turn_id, text, truncated}` for its text (3000 characters kept); one `tool.call` `{tool, tool_use_id, decision: allow}` per `tool_use` block |
+| `result` | a `tool.call` `{decision: deny}` per `permission_denials[]`; one `usage` when the result has a `usage` block (`unit: usd`, `amount` from `total_cost_usd`, `source: result`; tokens only when the cost is missing); `agent.exit` `{class, subtype, num_turns, duration_ms}` |
+
+`agent.exit.class` (ADR-024): `ok` for `success`, `quality` for `error_max_turns`, `infra`
+for anything else. `user` lines (tool results) produce no event.
+
 ## Hook log (`$CDAMUX_HOME/logs/hooks.log`)
 
 Not part of the feed: a local debug trace of every delivery / hand-over decision, so a

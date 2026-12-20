@@ -23,6 +23,20 @@ pub struct Caps {
     pub preassigned_session_id: bool,
     /// A restored session keeps `--trust` (no "Trust this workspace" prompt again).
     pub trust_on_restore: bool,
+    /// A worker gets own-branch rules, so a restore checks it is still on its spawn branch.
+    pub own_branch_rules: bool,
+}
+
+/// What [`AgentAdapter::sandbox`] needs to wrap one worker's launch command.
+#[derive(Debug, Clone, Copy)]
+pub struct BoundaryReq<'a> {
+    /// Configured executable and its flags.
+    pub command: &'a str,
+    pub host: &'a str,
+    pub worktree: &'a Path,
+    /// `--web`: the web tools stay on.
+    pub web: bool,
+    pub account: Option<&'a crate::account::Account>,
 }
 
 /// What [`AgentAdapter::spawn`] composes into the typed command.
@@ -70,6 +84,16 @@ pub trait AgentAdapter: Sync {
     /// Events of one line of the client's print-mode stream; unknown lines give none.
     fn parse(&self, _line: &str) -> Vec<stream::Parsed> {
         Vec::new()
+    }
+    /// Why a worker of this client cannot run now (version, dedicated key), or `None`.
+    fn detect(&self, _command: &str) -> Option<String> {
+        None
+    }
+    /// Launch command of a worker under the cdamux sandbox with the client's native flags
+    /// stacked inside it (ADR-028); `None`: a file cannot be written or the client has no
+    /// boundary.
+    fn sandbox(&self, _req: &BoundaryReq<'_>) -> Option<String> {
+        None
     }
     /// Flags of `tier` in the tier table (`ORCH_TIERS_FILE`, else the kit table).
     fn tier_flags(&self, tier: &str) -> Result<String, String> {
@@ -141,6 +165,10 @@ mod tests {
         assert!(capabilities("claude").preassigned_session_id && !capabilities("cursor").preassigned_session_id);
         assert!(capabilities("cursor").trust_on_restore && !capabilities("claude").trust_on_restore);
         assert_eq!(capabilities("shell"), Caps::default());
+        // Own-branch rules: claude, codex, cursor and (macOS) grok.
+        for (client, rules) in [("claude", true), ("codex", true), ("cursor", true), ("grok", cfg!(target_os = "macos")), ("opencode", false), ("antigravity", false), ("pi", false)] {
+            assert_eq!(capabilities(client).own_branch_rules, rules, "{client}");
+        }
         assert!(get("shell").is_none() && get("agy").is_none());
     }
 }

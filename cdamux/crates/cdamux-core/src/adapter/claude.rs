@@ -1,7 +1,7 @@
 //! Claude Code: pre-assigned `--session-id`, positional first prompt, `stream-json` parser.
 
 use super::stream::Parsed;
-use super::{AgentAdapter, Caps};
+use super::{AgentAdapter, BoundaryReq, Caps};
 use crate::{AgentEntry, AgentsConfig};
 use serde_json::{json, Value};
 
@@ -18,7 +18,10 @@ impl AgentAdapter for Claude {
         agents.claude.as_ref()
     }
     fn capabilities(&self) -> Caps {
-        Caps { preassigned_session_id: true, ..Caps::default() }
+        Caps { preassigned_session_id: true, own_branch_rules: true, ..Caps::default() }
+    }
+    fn sandbox(&self, req: &BoundaryReq<'_>) -> Option<String> {
+        crate::worker::claude_sandbox(req)
     }
     fn session_id_arg(&self, id: &str) -> Option<String> {
         Some(format!("--session-id {id}"))

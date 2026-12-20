@@ -1,6 +1,6 @@
 //! Cursor CLI (`cursor-agent`, legacy): positional first prompt, `--trust` on restore.
 
-use super::{AgentAdapter, Caps};
+use super::{AgentAdapter, BoundaryReq, Caps};
 use crate::{AgentEntry, AgentsConfig};
 
 pub struct Cursor;
@@ -13,7 +13,10 @@ impl AgentAdapter for Cursor {
         agents.cursor.as_ref()
     }
     fn capabilities(&self) -> Caps {
-        Caps { trust_on_restore: true, ..Caps::default() }
+        Caps { trust_on_restore: true, own_branch_rules: true, ..Caps::default() }
+    }
+    fn sandbox(&self, req: &BoundaryReq<'_>) -> Option<String> {
+        crate::worker::cursor_sandbox(req)
     }
     fn prompt_arg(&self, file_arg: &str) -> Option<String> {
         Some(file_arg.to_string())

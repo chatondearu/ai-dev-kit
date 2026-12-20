@@ -345,7 +345,9 @@ flag is recorded on the agent, so `cdamux restore` keeps the sandbox. Not combin
 `--account` yet. `--guard=text` keeps the ADR-019 text guard for one release, for Claude
 only; `--from-wip` needs it (the sandbox cannot read the patch).
 
-Gemini CLI (`gemini`) is a native adapter (ADR-030): the `[agents.gemini]` slot sets its
+Gemini CLI (`gemini`) is a native adapter (ADR-030) unless the slot says `client = "acp"`: the
+`[agents.gemini]` example above then runs the ACP client with `command = "gemini --acp"`, and
+the native adapter is not used. Native, the slot sets its
 `command` (default `gemini`) and tier flags (`-m <model>`, see `config/tiers.tsv`), like the other
 clients. Under `--guard=sandbox` its own `--sandbox` is stacked inside the cdamux sandbox
 (ADR-028 decision 2), and `CDAMUX_GEMINI_SANDBOX` picks the backend it reaches Gemini as

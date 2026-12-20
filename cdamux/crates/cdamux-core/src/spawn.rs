@@ -45,10 +45,11 @@ pub(crate) fn agent_entry<'a>(agents: &'a AgentsConfig, name: &str) -> Option<&'
         .or_else(|| agents.custom.get(name))
 }
 
-/// The client a `--agent <name>` runs: `acp` for a custom block with `client = "acp"`, else
-/// the product name of the built-in slot (an unknown name passes through).
+/// The client a `--agent <name>` runs: `acp` for a block with `client = "acp"` (a free block,
+/// or a built-in slot such as `[agents.gemini]` that opts into ACP), else the product name of
+/// the built-in slot (an unknown name passes through).
 pub fn client_of<'a>(agents: &AgentsConfig, name: &'a str) -> &'a str {
-    match agents.custom.get(name).and_then(|e| e.client.as_deref()) {
+    match agent_entry(agents, name).and_then(|e| e.client.as_deref()) {
         Some("acp") => "acp",
         _ => normalize_client_name(name),
     }
@@ -952,5 +953,18 @@ mod tests {
         let back: AgentsConfig = toml::from_str(&toml::to_string(&agents).unwrap()).unwrap();
         assert_eq!(back.custom["kimi"].domains, ["*.googleapis.com"]);
         assert_eq!(back.custom["kimi"].client.as_deref(), Some("acp"));
+    }
+
+    #[test]
+    fn the_documented_acp_gemini_block_stays_acp_on_the_native_slot() {
+        // `[agents.gemini] client = "acp"` deserialises into the typed gemini slot, not `custom`.
+        let src = "default = \"claude\"\n[gemini]\nclient = \"acp\"\ncommand = \"gemini --acp\"\ndomains = [\"generativelanguage.googleapis.com\"]\n";
+        let agents: AgentsConfig = toml::from_str(src).unwrap();
+        assert_eq!(client_of(&agents, "gemini"), "acp");
+        assert_eq!(agent_entry(&agents, "gemini").unwrap().domains, ["generativelanguage.googleapis.com"]);
+        assert_eq!(resolve_agent_command(&agents, "gemini").unwrap(), "gemini --acp");
+        // Without `client`, the same slot is the native adapter.
+        let native: AgentsConfig = toml::from_str("default = \"claude\"\n[gemini]\ncommand = \"gemini\"\n").unwrap();
+        assert_eq!(client_of(&native, "gemini"), "gemini");
     }
 }

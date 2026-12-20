@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): heavy verify slots as lock events (ADR-026 slot files kept)"
-status: backlog
+status: ready
 priority: P2
 updated: 2026-12-19
 github_issue: 722

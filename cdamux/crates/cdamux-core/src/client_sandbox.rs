@@ -83,9 +83,16 @@ pub fn shell_rules() -> (Vec<String>, Vec<String>) {
 /// Claude worker settings under `--guard=sandbox`: no hook and no allowlist, the shell rules of
 /// [`shell_rules`], reads, edits in `worktree` and the scratch `write` rules; the secret dirs stay
 /// denied as a second layer (the sandbox denies reading them too).
-pub fn sandbox_settings(worktree: &str, write: &[String]) -> Option<String> {
+pub fn sandbox_settings(worktree: &str, write: &[String], web: bool) -> Option<String> {
+    // A path with a rule metacharacter would widen or break the `Edit` rule.
+    if !worktree.starts_with('/') || worktree.contains(['\'', '"', '(', ')', '*']) {
+        return None;
+    }
     let (mut allow, mut deny) = shell_rules();
     allow.extend(["Read(//**)".to_string(), format!("Edit(/{worktree}/**)")]);
+    if web {
+        allow.extend(["WebSearch".to_string(), "WebFetch".to_string()]);
+    }
     allow.extend(write.iter().cloned());
     deny.extend(["~/.ssh", "~/.gnupg", "~/.aws", "~/.config/gh"].map(|d| format!("Read({d}/**)")));
     serde_json::to_string_pretty(&json!({ "permissions": { "allow": allow, "deny": deny } })).ok()
@@ -159,7 +166,11 @@ mod tests {
     #[test]
     fn sandbox_settings_allow_every_shell_command_and_no_hook() {
         let write = vec!["Write(//s/tmp/report.md)".to_string()];
-        let v: Value = serde_json::from_str(&sandbox_settings("/w/t", &write).unwrap()).unwrap();
+        assert!(sandbox_settings("/w/a)b", &write, false).is_none() && sandbox_settings("/w/x*", &write, false).is_none());
+        let web: Value = serde_json::from_str(&sandbox_settings("/w/t", &write, true).unwrap()).unwrap();
+        assert!(web["permissions"]["allow"].as_array().unwrap().contains(&json!("WebFetch")));
+        let v: Value = serde_json::from_str(&sandbox_settings("/w/t", &write, false).unwrap()).unwrap();
+        assert!(!v["permissions"]["allow"].as_array().unwrap().contains(&json!("WebFetch")), "no web without --web");
         assert!(v.get("hooks").is_none(), "{v}");
         let allow = v["permissions"]["allow"].as_array().unwrap();
         for rule in ["Bash(*)", "Read(//**)", "Edit(//w/t/**)", "Write(//s/tmp/report.md)"] {

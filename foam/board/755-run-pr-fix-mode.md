@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): cdamux run --mode pr-fix — fork and default-branch refusal, trusted feedback, untrusted verify, never merges"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-20
 github_issue: 755

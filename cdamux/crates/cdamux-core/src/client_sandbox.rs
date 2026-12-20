@@ -1,7 +1,7 @@
 //! Native sandbox flags and deny patterns stacked inside the cdamux boundary (ADR-028, slice 3
 //! of #674), all behind `--guard=sandbox`. Pure renderers: whether a native sandbox nests in
 //! the cdamux one is a live check (#741), so the native flags are rendered and tested here but
-//! not yet put on a launch line. The deny patterns and the `Write` rules are wired for Claude.
+//! not yet put on a launch line. The shell rules and the `Write` rules are wired for Claude.
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -73,22 +73,22 @@ pub fn write_rules<'a>(sandbox_dir: &Path, write_set: impl IntoIterator<Item = &
         .collect()
 }
 
-/// Claude worker `settings` with [`DENY_PATTERNS`] added to `deny` and `write` to `allow`
-/// (already present rules are not repeated). `None` when `settings` is not the expected shape.
-pub fn harden_settings(settings: &str, write: &[String]) -> Option<String> {
-    let mut v: Value = serde_json::from_str(settings).ok()?;
-    let mut add = |key: &str, rules: &mut dyn Iterator<Item = String>| -> Option<()> {
-        let list = v["permissions"][key].as_array_mut()?;
-        for r in rules {
-            if !list.iter().any(|x| x == r.as_str()) {
-                list.push(Value::from(r));
-            }
-        }
-        Some(())
-    };
-    add("allow", &mut write.iter().cloned())?;
-    add("deny", &mut DENY_PATTERNS.iter().map(|s| s.to_string()))?;
-    serde_json::to_string_pretty(&v).ok()
+/// Rules of a sandboxed worker for clients that take Claude-syntax rules (Claude, Grok,
+/// Antigravity): every shell command is allowed (the OS sandbox judges effects, not spelling),
+/// except the [`DENY_PATTERNS`].
+pub fn shell_rules() -> (Vec<String>, Vec<String>) {
+    (vec!["Bash(*)".into()], DENY_PATTERNS.iter().map(|s| s.to_string()).collect())
+}
+
+/// Claude worker settings under `--guard=sandbox`: no hook and no allowlist, the shell rules of
+/// [`shell_rules`], reads, edits in `worktree` and the scratch `write` rules; the secret dirs stay
+/// denied as a second layer (the sandbox denies reading them too).
+pub fn sandbox_settings(worktree: &str, write: &[String]) -> Option<String> {
+    let (mut allow, mut deny) = shell_rules();
+    allow.extend(["Read(//**)".to_string(), format!("Edit(/{worktree}/**)")]);
+    allow.extend(write.iter().cloned());
+    deny.extend(["~/.ssh", "~/.gnupg", "~/.aws", "~/.config/gh"].map(|d| format!("Read({d}/**)")));
+    serde_json::to_string_pretty(&json!({ "permissions": { "allow": allow, "deny": deny } })).ok()
 }
 
 #[cfg(test)]
@@ -157,15 +157,20 @@ mod tests {
     }
 
     #[test]
-    fn harden_adds_deny_and_write_once() {
-        let base = r#"{"permissions":{"allow":["Read(//**)"],"deny":["Bash(sudo *)","Bash(curl *)"]}}"#;
+    fn sandbox_settings_allow_every_shell_command_and_no_hook() {
         let write = vec!["Write(//s/tmp/report.md)".to_string()];
-        let once = harden_settings(base, &write).unwrap();
-        let v: Value = serde_json::from_str(&once).unwrap();
-        assert_eq!(v["permissions"]["allow"], json!(["Read(//**)", "Write(//s/tmp/report.md)"]));
+        let v: Value = serde_json::from_str(&sandbox_settings("/w/t", &write).unwrap()).unwrap();
+        assert!(v.get("hooks").is_none(), "{v}");
+        let allow = v["permissions"]["allow"].as_array().unwrap();
+        for rule in ["Bash(*)", "Read(//**)", "Edit(//w/t/**)", "Write(//s/tmp/report.md)"] {
+            assert!(allow.contains(&json!(rule)), "{rule} in {allow:?}");
+        }
         let deny = v["permissions"]["deny"].as_array().unwrap();
-        assert_eq!(deny.len(), 2 + DENY_PATTERNS.len() - 1, "curl was already denied");
-        assert_eq!(harden_settings(&once, &write).unwrap(), once, "idempotent");
-        assert!(harden_settings("{}", &write).is_none());
+        assert!(DENY_PATTERNS.iter().all(|p| deny.contains(&json!(p))));
+        assert!(deny.contains(&json!("Read(~/.ssh/**)")));
+        // What the text guard refused: backticks, a sed chain, plain reads.
+        for cmd in ["grep `cat f` src", "sed -n 1p a | sed s/x/y/", "git log --oneline -3"] {
+            assert!(!DENY_PATTERNS.iter().any(|p| matches(p, cmd)), "{cmd}");
+        }
     }
 }

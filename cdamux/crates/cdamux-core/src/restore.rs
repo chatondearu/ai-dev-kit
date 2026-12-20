@@ -29,7 +29,7 @@ pub enum RestoreError {
     LiveCheck,
     #[error("{0}")]
     Settings(String),
-    /// The worker's client has no ADR-019 boundary and no `unguarded` opt-in.
+    /// The worker's client cannot run under its recorded boundary.
     #[error("{0}")]
     Boundary(String),
     /// `restart --fresh`: wrong target, bad handoff, or a first prompt that did not go in.
@@ -254,8 +254,7 @@ fn with_recorded_first_prompt(rec: &SessionRecord, command: &str) -> String {
 /// What a respawned session keeps from its spawn: the model / effort flags of
 /// `--tier` / `--model` (agent record `launch_flags`, ADR-010 amendment 2026-12-07), and
 /// for a worker the ADR-019 permission boundary (with the web tools of `--web`, agent
-/// record `web`), under the same fail-closed rule as `worker spawn` (a client without a
-/// boundary needs the recorded `unguarded` opt-in or `[agents.<id>] unguarded`), on the
+/// record `web`), under the same fail-closed rule as `worker spawn`, on the
 /// branch recorded at spawn ([`crate::worker::spawn_branch_refusal`]). Cursor
 /// sessions (worker or not) keep `--trust` so a restored worktree does not re-prompt
 /// "Trust this workspace".
@@ -284,17 +283,15 @@ fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<St
         return Ok(with_account(if trust { format!("{cmd} --trust") } else { cmd }));
     }
     let client = normalize_client_name(&rec.agent);
-    let configured = agent_entry(agents, client).is_some_and(|e| e.unguarded);
-    let unguarded = crate::worker::effective_unguarded(client, flag("unguarded"), configured);
-    // `--guard=sandbox` is recorded: a restored worker keeps its sandbox.
+    // `--guard=sandbox` is recorded: a restored worker keeps its sandbox. An old record
+    // without it ran the text guard (Claude only, ADR-028).
     let sandbox = flag("sandbox");
     let refusal = if sandbox {
-        // Spawn judges the flag only (a configured opt-in does not contradict the sandbox).
-        crate::worker::sandbox_refusal(client, flag("unguarded"))
+        crate::worker::sandbox_refusal(client)
             .or_else(|| crate::worker::sandbox_account_refusal(true, account.as_ref()))
             .or_else(|| crate::worker::sandbox_setup_refusal(client, &cmd))
     } else {
-        crate::worker::worker_boundary_refusal(client, web, unguarded).or_else(|| crate::worker::client_setup_refusal(client, &cmd))
+        crate::worker::text_guard_refusal(client).or_else(|| crate::worker::client_setup_refusal(client, &cmd))
     };
     if let Some(why) = refusal {
         return Err(RestoreError::Boundary(why));
@@ -309,13 +306,12 @@ fn guarded(rec: &SessionRecord, cmd: String, agents: &AgentsConfig) -> Result<St
             crate::worker_optin::project_allow(&cfg.worker, &rec.cwd).map_err(RestoreError::Boundary)?;
         }
     }
-    let boundary = (web, unguarded, flag("planner"));
     if sandbox {
-        return crate::worker::with_sandbox_guard(&cmd, &rec.agent, &rec.name, &rec.cwd, boundary, account.as_ref())
+        return crate::worker::with_sandbox_guard(&cmd, &rec.agent, &rec.name, &rec.cwd, web, account.as_ref())
             .map(with_account)
             .ok_or_else(|| RestoreError::Settings(crate::worker::permission_settings_error()));
     }
-    crate::worker::with_worker_permissions_as(&cmd, &rec.agent, &rec.name, &rec.cwd, boundary, account.as_ref())
+    crate::worker::with_worker_permissions_as(&cmd, &rec.agent, &rec.name, &rec.cwd, (web, flag("planner")))
         .map(with_account)
         .ok_or_else(|| RestoreError::Settings(crate::worker::permission_settings_error()))
 }
@@ -991,32 +987,24 @@ mod tests {
     }
 
     #[test]
-    fn respawned_claude_worker_is_unguarded_only_when_spawned_so() {
+    fn respawned_claude_worker_without_sandbox_record_keeps_the_text_guard() {
         let _g = env_lock();
         let home = tempfile::tempdir().unwrap();
         let wt = tempfile::tempdir().unwrap();
         std::env::set_var("CDAMUX_HOME", home.path());
         crate::worker::use_test_cda_hook();
-        let mut cfg = agents();
-        // The config line never unguards a Claude worker.
-        cfg.claude.as_mut().unwrap().unguarded = true;
-        let restore = |id: &str, unguarded: bool| {
-            let doc = serde_json::json!({"id": id, "role": "worker", "unguarded": unguarded, "branch": ""});
-            state_set(StateKind::Agents, id, &doc).unwrap();
-            let mut r = rec(&format!("c-{id}"), "claude", Some("u1"), None);
-            (r.cdamux_id, r.role, r.cwd) = (Some(id.into()), "worker".into(), wt.path().into());
-            let cmd = guarded(&r, "claude --resume u1".into(), &cfg).unwrap();
-            let file = home.path().join(format!("settings/c-{id}.json"));
-            let settings = std::fs::read_to_string(&file).unwrap();
-            (cmd, settings, file)
-        };
-        let ((cmd, settings, file), free) = (restore("a-ug0", false), restore("a-ug1", true));
+        let cfg = agents();
+        let doc = serde_json::json!({"id": "a-ug0", "role": "worker", "branch": ""});
+        state_set(StateKind::Agents, "a-ug0", &doc).unwrap();
+        let mut r = rec("c-a-ug0", "claude", Some("u1"), None);
+        (r.cdamux_id, r.role, r.cwd) = (Some("a-ug0".into()), "worker".into(), wt.path().into());
+        let cmd = guarded(&r, "claude --resume u1".into(), &cfg).unwrap();
+        let file = home.path().join("settings/c-a-ug0.json");
+        let settings = std::fs::read_to_string(&file).unwrap();
         std::env::remove_var("CDAMUX_HOME");
         let quoted = crate::worker::shell_single_quote(&file.to_string_lossy());
         assert_eq!(cmd, format!("claude --resume u1 --permission-mode dontAsk --settings {quoted}"));
         assert!(settings.contains("PreToolUse"), "{settings}");
-        assert!(free.0.contains("--permission-mode default --settings"), "{}", free.0);
-        assert!(!free.1.contains("PreToolUse") && free.1.contains("Bash(gh pr merge *)"), "{}", free.1);
     }
 
     #[test]
@@ -1056,7 +1044,7 @@ mod tests {
         std::env::set_var("CDAMUX_HOME", home.path());
         let mut cfg = agents();
         cfg.codex.as_mut().unwrap().accounts.insert("perso".into(), acct.path().display().to_string());
-        let doc = serde_json::json!({"id": "a-cx1", "role": "worker", "account": "perso", "branch": ""});
+        let doc = serde_json::json!({"id": "a-cx1", "role": "worker", "account": "perso", "branch": "", "sandbox": true});
         state_set(StateKind::Agents, "a-cx1", &doc).unwrap();
         let mut r = rec("c-cx1", "codex", Some("u1"), None);
         (r.cdamux_id, r.role, r.cwd) = (Some("a-cx1".into()), "worker".into(), wt.path().into());
@@ -1078,41 +1066,27 @@ mod tests {
     }
 
     #[test]
-    fn respawned_worker_without_boundary_is_refused_unless_unguarded() {
+    fn respawned_non_claude_worker_without_sandbox_record_is_refused() {
         let _g = env_lock();
         let home = tempfile::tempdir().unwrap();
         std::env::set_var("CDAMUX_HOME", home.path());
-        let restore = |id: &str, agent: &str, unguarded: bool, cfg: &AgentsConfig| {
-            let doc = serde_json::json!({"id": id, "role": "worker", "unguarded": unguarded});
-            state_set(StateKind::Agents, id, &doc).unwrap();
+        let restore = |id: &str, agent: &str| {
+            state_set(StateKind::Agents, id, &serde_json::json!({"id": id, "role": "worker"})).unwrap();
             let mut r = rec(&format!("c-{id}"), agent, Some("u1"), None);
             (r.cdamux_id, r.role) = (Some(id.into()), "worker".into());
-            guarded(&r, format!("{agent} --session u1"), cfg)
+            guarded(&r, format!("{agent} --session u1"), &agents())
         };
-        let refused = restore("a-oc0", "opencode", false, &agents());
-        let opted = restore("a-oc1", "opencode", true, &agents());
-        let mut cfg = agents();
-        cfg.antigravity.as_mut().unwrap().unguarded = true;
-        let by_config = restore("a-ag1", "agy", false, &cfg);
+        // Only Claude ever ran the text guard: an old record of another client cannot resume.
+        let refused = restore("a-oc0", "opencode");
+        let cursor = restore("a-cu0", "cursor");
         // A plain (non-worker) opencode session is not a worker: no boundary applies.
         let mut plain = rec("c-oc", "opencode", Some("u1"), None);
         plain.cdamux_id = None;
         let plain = guarded(&plain, "opencode --session u1".into(), &agents());
-        // Codex is guarded, but a release without hook onFailure is refused (fail closed).
-        let old = home.path().join("codex-old");
-        std::fs::write(&old, "#!/bin/sh\necho codex-cli 0.172.0\n").unwrap();
-        std::fs::set_permissions(&old, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-        state_set(StateKind::Agents, "a-cx0", &serde_json::json!({"id": "a-cx0", "role": "worker"})).unwrap();
-        let mut r = rec("c-a-cx0", "codex", Some("u1"), None);
-        (r.cdamux_id, r.role) = (Some("a-cx0".into()), "worker".into());
-        let codex_old = guarded(&r, format!("{} resume u1", old.display()), &agents());
         std::env::remove_var("CDAMUX_HOME");
-        let err = codex_old.unwrap_err().to_string();
-        assert!(err.contains("codex-cli >= 0.173.0") && err.contains("0.172.0"), "{err}");
         let err = refused.unwrap_err().to_string();
-        assert!(err.contains("worker-boundary-non-claude") && err.contains("--unguarded"), "{err}");
-        assert_eq!(opted.unwrap(), "opencode --session u1");
-        assert_eq!(by_config.unwrap(), "agy --session u1");
+        assert!(err.contains("--guard=text covers Claude only") && err.contains("opencode"), "{err}");
+        assert!(cursor.is_err());
         assert_eq!(plain.unwrap(), "opencode --session u1");
     }
 

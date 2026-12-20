@@ -450,16 +450,15 @@ pub fn grok_config(allow: &[String], deny: &[String], web: bool) -> Option<Strin
     toml::to_string(&toml::Value::try_from(doc).ok()?).ok()
 }
 
-/// Grok's `hooks/cdamux.json`: the guard on every shell call (`failClosed`), then the cdamux
-/// status hooks through the broker (`<cdamux> worker broker-hook <status|session-start>`).
-pub fn grok_hooks(guard_cmd: &str, cdamux: &str) -> String {
+/// Grok's `hooks/cdamux.json`: the cdamux status hooks through the broker
+/// (`<cdamux> worker broker-hook <status|session-start>`); no guard, the sandbox is the boundary.
+pub fn grok_hooks(cdamux: &str) -> String {
     let q = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
     let hook = |name: &str, timeout: u32| {
         serde_json::json!({ "hooks": [{ "type": "command", "command": format!("{} worker broker-hook {name}", q(cdamux)), "timeout": timeout }] })
     };
-    let guard = serde_json::json!({ "matcher": "Bash", "hooks": [{ "type": "command", "command": guard_cmd, "timeout": 30, "failClosed": true }] });
     serde_json::to_string_pretty(&serde_json::json!({ "hooks": {
-        "PreToolUse": [guard, hook("status", 5)],
+        "PreToolUse": [hook("status", 5)],
         "SessionStart": [hook("session-start", 5)],
         "UserPromptSubmit": [hook("status", 5)],
         "Stop": [hook("status", 5)],
@@ -544,12 +543,11 @@ pub fn opencode_config(plugin: &Path, web: bool) -> String {
     .unwrap_or_default()
 }
 
-/// The guard plugin's `index.mjs`: `guard` is the worker guard's argv (`cda-hook codex-guard …`),
-/// `cdamux` the binary the status hooks go through (`worker broker-hook`).
-pub fn opencode_plugin(guard: &[String], cdamux: &str, web: bool) -> Option<String> {
+/// The plugin's `index.mjs`: `cdamux` is the binary the status hooks go through
+/// (`worker broker-hook`).
+pub fn opencode_plugin(cdamux: &str, web: bool) -> Option<String> {
     Some(
         OPENCODE_PLUGIN
-            .replace("__GUARD_ARGV__", &serde_json::to_string(guard).ok()?)
             .replace("__CDAMUX__", &serde_json::to_string(cdamux).ok()?)
             .replace("__WEB__", if web { "true" } else { "false" }),
     )
@@ -643,15 +641,13 @@ pub fn agy_settings(allow: &[String], deny: &[String], web: bool) -> String {
     .unwrap_or_default()
 }
 
-/// `~/.gemini/config/hooks.json` of the worker: a named `cdamux` hook with the guard on every
-/// tool call (`PreToolUse`, `hook_cmd`: `cda-hook agy-hook …`) and the cdamux status hooks
-/// through the broker (`<cdamux> worker broker-hook <status|session-start>`), as
-/// `cdamux-hooks wire antigravity` does for plain sessions.
-pub fn agy_hooks(hook_cmd: &str, cdamux: &str) -> String {
+/// `~/.gemini/config/hooks.json` of the worker: a named `cdamux` hook with the cdamux status
+/// hooks through the broker (`<cdamux> worker broker-hook <status|session-start>`), as
+/// `cdamux-hooks wire antigravity` does for plain sessions. No guard.
+pub fn agy_hooks(cdamux: &str) -> String {
     let q = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
     let hook = |name: &str| serde_json::json!([{ "type": "command", "command": format!("{} worker broker-hook {name}", q(cdamux)), "timeout": 5 }]);
     serde_json::to_string_pretty(&serde_json::json!({ "cdamux": {
-        "PreToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": hook_cmd, "timeout": 30 }] }],
         "SessionStart": hook("session-start"),
         "PreInvocation": hook("status"),
         "PostInvocation": hook("status"),
@@ -832,8 +828,8 @@ mod tests {
         assert_eq!(web["disable_web_search"].as_bool(), Some(false));
         let web_allow: Vec<&str> = web["permission"]["allow"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
         assert!(web_allow.contains(&"WebFetch(*)"), "{web_allow:?}");
-        let h: serde_json::Value = serde_json::from_str(&grok_hooks("'/h/cda-hook' codex-guard || exit 2", "/opt/cdamux")).unwrap();
-        assert_eq!(h["hooks"]["PreToolUse"][0]["hooks"][0]["failClosed"], true);
+        let h: serde_json::Value = serde_json::from_str(&grok_hooks("/opt/cdamux")).unwrap();
+        assert!(!h.to_string().contains("failClosed") && !h.to_string().contains("codex-guard"), "no guard: {h}");
         assert_eq!(h["hooks"]["Stop"][0]["hooks"][0]["command"], "'/opt/cdamux' worker broker-hook status");
         assert_eq!(h["hooks"]["SessionStart"][0]["hooks"][0]["command"], "'/opt/cdamux' worker broker-hook session-start");
     }
@@ -861,8 +857,8 @@ mod tests {
         assert_eq!(list("deny"), ["command(sudo)", "mcp(*)", "read_url(*)"]);
         let web: serde_json::Value = serde_json::from_str(&agy_settings(&[], &[], true)).unwrap();
         assert!(web["permissions"]["allow"].as_array().unwrap().contains(&"read_url(*)".into()));
-        let h: serde_json::Value = serde_json::from_str(&agy_hooks("'/h/cda-hook' agy-hook 0", "/opt/cdamux")).unwrap();
-        assert_eq!(h["cdamux"]["PreToolUse"][0]["matcher"], ".*", "every tool call");
+        let h: serde_json::Value = serde_json::from_str(&agy_hooks("/opt/cdamux")).unwrap();
+        assert!(h["cdamux"].get("PreToolUse").is_none(), "no guard hook: {h}");
         assert_eq!(h["cdamux"]["Stop"][0]["command"], "'/opt/cdamux' worker broker-hook status");
         let ro = agy_read_only(Path::new("/s/home"), Path::new("/w"));
         for p in ["/s/home/.gemini/config", "/s/home/.gemini/antigravity-cli/settings.json", "/w/.agents", "/w/.gemini"] {
@@ -903,8 +899,8 @@ mod tests {
         for p in ["/s/home/config/plugins", "/s/home/config/opencode.json", "/w/.opencode", "/w/opencode.json", "/w/.git"] {
             assert!(ro.contains(&PathBuf::from(p)), "{p}");
         }
-        let plugin = opencode_plugin(&["/h/cda-hook".into(), "codex-guard".into(), "it's".into()], "/opt/cdamux", false).unwrap();
-        assert!(plugin.contains(r#"const GUARD = ["/h/cda-hook","codex-guard","it's"];"#) && plugin.contains("const WEB = false;"));
-        assert!(!plugin.contains("__GUARD_ARGV__") && !plugin.contains("__CDAMUX__") && !plugin.contains("__WEB__"));
+        let plugin = opencode_plugin("/opt/cdamux", false).unwrap();
+        assert!(plugin.contains(r#"const CDAMUX = "/opt/cdamux";"#) && plugin.contains("const WEB = false;"));
+        assert!(!plugin.contains("__CDAMUX__") && !plugin.contains("__WEB__") && !plugin.contains("codex-guard"));
     }
 }

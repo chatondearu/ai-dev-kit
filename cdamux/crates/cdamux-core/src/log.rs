@@ -532,7 +532,7 @@ pub fn from_v1(item: &Value) -> Option<NewEvent> {
         }
         "lifecycle" => {
             let agent = s("agent")?;
-            let mut d = copy(&["role", "parent", "host", "unguarded"]);
+            let mut d = copy(&["role", "parent", "host"]);
             d["agent"] = json!(agent);
             match s("event")? {
                 "spawn" => NewEvent::new("agent.spawn", d),

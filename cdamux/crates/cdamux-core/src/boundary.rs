@@ -1,7 +1,7 @@
 //! Client-agnostic worker boundary (ADR-028, slice 1 of #674): one [`BoundaryPlan`] per worker
 //! (read set, write set, network allowlist, broker socket), rendered per OS: macOS Seatbelt
 //! ([`BoundaryPlan::seatbelt`]) and Linux bubblewrap ([`BoundaryPlan::bwrap`]); `--guard=sandbox`
-//! applies it to every client at spawn, `--guard=text` (the default) leaves the text guard as it was.
+//! applies it to every client at spawn, `--guard=text` (opt-in, one release) leaves the text guard as it was.
 
 use crate::sandbox_profile::{canonical, seatbelt_profile, SandboxSpec};
 use std::path::{Path, PathBuf};
@@ -9,10 +9,10 @@ use std::path::{Path, PathBuf};
 /// `worker spawn --guard`: which boundary a worker runs under.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Guard {
-    /// The ADR-019 text guard (hooks, allowlists): unchanged.
-    #[default]
+    /// The ADR-019 text guard (hooks, allowlists): opt-in for one release (ADR-028).
     Text,
-    /// The cdamux OS sandbox around the client (macOS Seatbelt).
+    /// The cdamux OS sandbox around the client (macOS Seatbelt, Linux bubblewrap).
+    #[default]
     Sandbox,
 }
 
@@ -257,7 +257,7 @@ mod tests {
         assert_eq!(Guard::parse("text"), Ok(Guard::Text));
         assert_eq!(Guard::parse("sandbox"), Ok(Guard::Sandbox));
         assert!(Guard::parse("none").is_err());
-        assert_eq!(Guard::default(), Guard::Text);
+        assert_eq!(Guard::default(), Guard::Sandbox);
         assert!(client_facts("nope").is_none());
     }
 }

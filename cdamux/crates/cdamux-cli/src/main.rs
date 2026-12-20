@@ -477,24 +477,15 @@ enum WorkerCommands {
         #[arg(long)]
         repo: Option<String>,
         /// Web for research / study workers only (ADR-019 amendments 2026-12-07 / 12-08 / 12-14):
-        /// Claude gets WebSearch and WebFetch, Codex live web search and sandbox network,
-        /// Grok (macOS) web search, web fetch and any-host proxy. Cursor needs `--unguarded`:
-        /// the process gets WebFetch and WebSearch allows (off without this flag).
-        /// Refused for other clients. Grok on Linux is refused (no sandbox).
+        /// Claude gets WebSearch and WebFetch, Codex live web search and sandbox network, Grok
+        /// web search, web fetch and any-host proxy, Cursor WebFetch and WebSearch allows for
+        /// this process (off without this flag).
         #[arg(long)]
         web: bool,
-        /// Run without the ADR-019 guard (maintainer's call). Claude: no push guard hook, and
-        /// permission mode `default`, so an unlisted command prompts in the pane (allow and
-        /// deny rules stay; `[agents.claude] unguarded` is ignored). A client with no
-        /// boundary (Cursor …): its own approvals only (Cursor: plus a best-effort hook
-        /// guard), same as `[agents.<id>] unguarded = true`. Codex ignores it. Recorded on
-        /// the agent and in the events journal.
-        #[arg(long)]
-        unguarded: bool,
-        /// Boundary of the worker: `text` (default, the ADR-019 text guard) or `sandbox` (the
-        /// cdamux OS sandbox around any client: writes confined to the worktree, network only
-        /// through the proxy allowlist and the broker; macOS only for now, ADR-028).
-        #[arg(long, default_value = "text", value_parser = cdamux_core::boundary::Guard::parse)]
+        /// Boundary of the worker: `sandbox` (default: the cdamux OS sandbox around any client,
+        /// writes confined to the worktree, network only through the proxy allowlist and the
+        /// broker, ADR-028) or `text` (the ADR-019 text guard, opt-in for one release).
+        #[arg(long, default_value = "sandbox", value_parser = cdamux_core::boundary::Guard::parse)]
         guard: cdamux_core::boundary::Guard,
         /// Account (label of `[agents.<claude|codex>.accounts]`): a Claude worker runs with
         /// that config dir as `CLAUDE_CONFIG_DIR`, a Codex worker links that home's
@@ -1465,7 +1456,6 @@ fn main() -> ExitCode {
                 here,
                 repo,
                 web,
-                unguarded,
                 guard,
                 account,
                 from_wip,
@@ -1477,7 +1467,7 @@ fn main() -> ExitCode {
                 prompt_file.as_deref(),
                 here,
                 repo.as_deref(),
-                (web, unguarded, from_wip, planner),
+                (web, from_wip, planner),
                 guard,
                 account.as_deref(),
                 launch.launch(),
@@ -1750,7 +1740,7 @@ fn cmd_worker_spawn(
     prompt_file: Option<&std::path::Path>,
     here: bool,
     repo: Option<&str>,
-    (web, unguarded, from_wip, planner): (bool, bool, bool, bool),
+    (web, from_wip, planner): (bool, bool, bool),
     guard: cdamux_core::boundary::Guard,
     account: Option<&str>,
     launch: Option<cdamux_core::Launch<'_>>,
@@ -1791,7 +1781,6 @@ fn cmd_worker_spawn(
         min_free_gib: cfg.worktrees.min_free_gib,
         launch,
         web,
-        unguarded,
         guard,
         planner,
         account,
@@ -1826,9 +1815,6 @@ fn cmd_worker_spawn(
                 println!("wip: {} file(s) from {} in {}", w.files, w.checkout.display(), w.patch.display());
                 println!("wip cleanup, once the worker has applied it (a stash, nothing is lost):");
                 println!("{}", w.cleanup_line(&r.name));
-            }
-            if r.unguarded {
-                println!("warning: worker '{}' runs WITHOUT the ADR-019 boundary (unguarded opt-in)", r.name);
             }
             ExitCode::SUCCESS
         }

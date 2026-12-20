@@ -14,7 +14,8 @@ pub struct Gemini;
 const TEXT_MAX: usize = 3000;
 
 /// Hook events cdamux subscribes to (`settings.json` → `hooks`).
-pub const HOOK_EVENTS: [&str; 4] = ["SessionStart", "BeforeTool", "AfterTool", "SessionEnd"];
+#[allow(dead_code)] // rendered and tested; written into Gemini's settings after the live check (#741)
+const HOOK_EVENTS: [&str; 4] = ["SessionStart", "BeforeTool", "AfterTool", "SessionEnd"];
 
 impl AgentAdapter for Gemini {
     fn name(&self) -> &'static str {
@@ -142,7 +143,8 @@ fn usage(stats: &Value) -> Option<Value> {
 }
 
 /// `hooks` block of a Gemini `settings.json`: every [`HOOK_EVENTS`] runs `<cda_hook> <event>`.
-pub fn hooks_settings(cda_hook: &str) -> Value {
+#[allow(dead_code)] // as HOOK_EVENTS
+fn hooks_settings(cda_hook: &str) -> Value {
     let hooks: serde_json::Map<String, Value> = HOOK_EVENTS
         .iter()
         .map(|ev| {
@@ -155,18 +157,15 @@ pub fn hooks_settings(cda_hook: &str) -> Value {
 
 /// Inner sandbox of `mode` (`seatbelt|docker|podman`): the flag typed after the command and the
 /// `GEMINI_SANDBOX` value that picks the backend. `None` for another mode.
-pub(crate) fn native_sandbox(mode: &str) -> Option<(&'static str, &'static str)> {
+pub(crate) fn native_sandbox(mode: &str) -> Option<(String, &'static str)> {
     let backend = match mode {
         "seatbelt" => "sandbox-exec",
         "docker" => "docker",
         "podman" => "podman",
         _ => return None,
     };
-    Some((SANDBOX_FLAG, backend))
+    Some((format!(" {}", crate::client_sandbox::gemini_flags()), backend))
 }
-
-/// [`crate::client_sandbox::gemini_flags`] as typed after the command.
-const SANDBOX_FLAG: &str = " --sandbox";
 
 #[cfg(test)]
 mod tests {
@@ -175,9 +174,8 @@ mod tests {
     #[test]
     fn stacked_sandbox_flag_and_backend_per_mode() {
         for (mode, backend) in [("docker", "docker"), ("seatbelt", "sandbox-exec"), ("podman", "podman")] {
-            assert_eq!(native_sandbox(mode), Some((" --sandbox", backend)));
+            assert_eq!(native_sandbox(mode), Some((" --sandbox".to_string(), backend)));
         }
-        assert_eq!(SANDBOX_FLAG.trim(), crate::client_sandbox::gemini_flags());
         assert_eq!(native_sandbox("none"), None);
     }
 

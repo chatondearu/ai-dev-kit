@@ -204,7 +204,7 @@ mod tests {
         // `acp` is the one client whose launch is not its command: tested below.
         assert_eq!(golden_len + 1, ADAPTERS.len());
         // Model option and capabilities.
-        for (client, opt) in [("claude", "--model"), ("opencode", "-m"), ("codex", "-m"), ("gemini", "--model"),("grok", "--model")] {
+        for (client, opt) in [("claude", "--model"), ("opencode", "-m"), ("codex", "-m"), ("gemini", "--model"), ("grok", "--model")] {
             assert_eq!(get(client).unwrap().model_opt(), opt, "{client}");
         }
         assert!(capabilities("claude").preassigned_session_id && !capabilities("cursor").preassigned_session_id);

@@ -206,14 +206,18 @@ pub struct Watch<'a> {
     pub pane: &'a dyn Fn() -> u64,
     /// `heavy::clock_paused` in production.
     pub paused: &'a dyn Fn() -> bool,
+    /// Asked every poll: `true` stops the agent ([`Watched::Interrupted`]), e.g. a steer.
+    pub interrupt: &'a dyn Fn() -> bool,
 }
 
 /// How a watched hop ended.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Watched {
     Exited(i32),
     /// The watchdog stopped the agent.
     Silent,
+    /// `Watch::interrupt` stopped the agent.
+    Interrupted,
 }
 
 fn children(pid: u32) -> Vec<u32> {
@@ -265,6 +269,10 @@ pub fn watch_agent(child: &mut Child, w: &Watch) -> std::io::Result<Watched> {
         if let Some(st) = child.try_wait()? {
             // A signal death has no code: a crash, like bash.
             return Ok(Watched::Exited(st.code().unwrap_or(1)));
+        }
+        if (w.interrupt)() {
+            stop_tree(child);
+            return Ok(Watched::Interrupted);
         }
         let verdict = det.poll(now(), sample(), (w.paused)(), || worktree_active(w.worktree, &mut mark));
         if verdict == Verdict::Silent {
@@ -380,9 +388,11 @@ mod tests {
                     agent: None,
                     pane: &|| 0,
                     paused: &|| false,
+                    interrupt: &|| false,
                 };
                 match watch_agent(&mut child, &w).unwrap() {
                     Watched::Exited(rc) => AgentEnd { rc, agent_ok: false, silent: None },
+                    Watched::Interrupted => unreachable!("this test never interrupts"),
                     Watched::Silent => AgentEnd { rc: RC_SILENT, agent_ok: false, silent: Some("silent graph implement 1/3 (0.4s)".into()) },
                 }
             },
@@ -465,7 +475,7 @@ mod tests {
         let log = logdir.path().join("w.log");
         let script = format!("for i in 1 2 3 4 5 6 7 8; do sleep 0.15; echo x >> {}; done", log.display());
         let mut child = Command::new("sh").arg("-c").arg(script).spawn().unwrap();
-        let w = Watch { bound_ms: 400, worktree: wt.path(), log: &log, events: None, run: None, agent: None, pane: &|| 0, paused: &|| false };
+        let w = Watch { bound_ms: 400, worktree: wt.path(), log: &log, events: None, run: None, agent: None, pane: &|| 0, paused: &|| false, interrupt: &|| false };
         assert_eq!(watch_agent(&mut child, &w).unwrap(), Watched::Exited(0));
     }
 
@@ -477,13 +487,13 @@ mod tests {
         let t0 = Instant::now();
         let mut child = Command::new("sleep").arg("1.2").spawn().unwrap();
         let grow = || t0.elapsed().as_millis() as u64 / 100;
-        let w = Watch { bound_ms: 400, worktree: wt.path(), log: &log, events: None, run: None, agent: None, pane: &grow, paused: &|| false };
+        let w = Watch { bound_ms: 400, worktree: wt.path(), log: &log, events: None, run: None, agent: None, pane: &grow, paused: &|| false, interrupt: &|| false };
         assert_eq!(watch_agent(&mut child, &w).unwrap(), Watched::Exited(0));
 
         let t0 = Instant::now();
         let mut child = Command::new("sleep").arg("1.2").spawn().unwrap();
         let waiting = || t0.elapsed() < Duration::from_millis(1000);
-        let w = Watch { bound_ms: 400, worktree: wt.path(), log: &log, events: None, run: None, agent: None, pane: &|| 0, paused: &waiting };
+        let w = Watch { bound_ms: 400, worktree: wt.path(), log: &log, events: None, run: None, agent: None, pane: &|| 0, paused: &waiting, interrupt: &|| false };
         assert_eq!(watch_agent(&mut child, &w).unwrap(), Watched::Exited(0), "queued on the heavy lock: not silence");
     }
 

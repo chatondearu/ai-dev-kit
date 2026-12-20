@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): frontier gating — Blocked by parsed at task.create, ready only when blockers are done (cross-repo)"
-status: ready
+status: in-progress
 priority: P2
-updated: 2026-12-19
+updated: 2026-12-20
 github_issue: 752
 blocked_by: [677, 724, 719]
 ---

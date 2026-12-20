@@ -16,5 +16,5 @@ Plan: [[../plans/PLAN-786-cdamux-design-system|PLAN-786]] · source: [cdamux UI 
 
 - [ ] `cdamux/DESIGN.md` links the prototype and `after-*` shots as the target and lists the token table and terminal rules. It is linked from `cdamux/AGENTS.md`, `cdamux/docs/architecture.md` and research §7.
 - [ ] `theme.rs` roles equal the prototype `:root` hex values (unit test), with an xterm-256 fallback when `COLORTERM` is not truecolor (unit test).
-- [ ] No `Color::` outside `theme.rs` in `cdamux-cli/src` (guard test). PR/issue badges use `badge()`.
+- [ ] No `Color::` outside `theme.rs` in `cdamux-cli/src` (guard test). `badge()` is defined for new widgets; the existing PR/issue link badges stay plain role-coloured text (see PLAN-786 deviation).
 - [ ] Golden snapshots unchanged; `bash scripts/verify.sh` green.

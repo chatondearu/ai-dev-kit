@@ -45,7 +45,7 @@ Do not violate accepted ADRs without superseding them.
   `--bg:#0f1115 --panel:#14171d --line:#2a2f3a --text:#d6dae3 --muted:#7b8294 --accent:#7aa2f7 --ok:#9ece6a --warn:#e0af68 --bad:#f7768e --sel:#232a3a --proj:#bb9af7`.
 - Colour depth: truecolor when `COLORTERM` is `truecolor` or `24bit`. Otherwise every role maps to the nearest xterm-256 index (`Color::Indexed`). The decision is made once at start-up.
 - Migrate every raw `Color::` in `cdamux-cli/src` to a role. Today that is about 30 sites in `app_tabs.rs`, `fleet_draw.rs`, `spawn_modal.rs`, `widgets.rs`, `review_tui.rs` and `link_ui.rs`: the duplicated `CLR_*` / `MODAL_*` constants and the named `Color::Cyan` / `Color::Yellow`.
-- `badge(text, role, filled) -> Span`: filled = `Modifier::REVERSED` on the role colour, outlined = `[ text ]` in the role colour. Use it for the existing PR/issue link badges.
+- `badge(text, role, filled) -> Span`: filled = `Modifier::REVERSED` on the role colour, outlined = `[ text ]` in the role colour. Deviation: the existing PR/issue link badges (`fleet_draw.rs` `link_badges`) keep their text and role colour and do not go through `badge()`. Filled pads the text (` PR#12 `) and outlined adds brackets; either moves the golden snapshots, which this plan forbids. `badge()` is for the new widgets of later slices.
 
 ### Out of scope
 
@@ -65,7 +65,7 @@ tests on `theme.rs`, not goldens.
 
 - [ ] `theme.rs` with roles, prototype values, the depth detection and `nearest_256`.
 - [ ] Replace the `CLR_*`, `MODAL_*` and `OVERLAY_SCRIM` constants and the named colours at every call site. Delete the copies.
-- [ ] `badge()` helper, used for the PR/issue badges.
+- [ ] `badge()` helper (PR/issue badges unchanged, see deviation above).
 - [ ] `cdamux/DESIGN.md`, plus the three links (AGENTS.md, architecture.md, research §7).
 - [ ] Board card → `in-review` with the PR.
 

@@ -11,6 +11,7 @@ mod cursor;
 mod grok;
 mod opencode;
 mod pi;
+pub mod stream;
 
 use crate::{AgentEntry, AgentsConfig};
 use std::path::Path;
@@ -65,6 +66,10 @@ pub trait AgentAdapter: Sync {
         let prompt = spec.prompt_file.and_then(|f| self.prompt_arg(&file_arg(f)));
         let id = spec.session_id.and_then(|id| self.session_id_arg(id));
         [Some(spec.command.to_string()), prompt, id].into_iter().flatten().collect::<Vec<_>>().join(" ")
+    }
+    /// Events of one line of the client's print-mode stream; unknown lines give none.
+    fn parse(&self, _line: &str) -> Vec<stream::Parsed> {
+        Vec::new()
     }
     /// Flags of `tier` in the tier table (`ORCH_TIERS_FILE`, else the kit table).
     fn tier_flags(&self, tier: &str) -> Result<String, String> {

@@ -1,0 +1,71 @@
+//! Print-mode streams (ADR-030): a client's line-delimited JSON becomes log events.
+//!
+//! [`AgentAdapter::parse`](super::AgentAdapter::parse) turns one line into [`Parsed`] events;
+//! [`ingest`] appends a whole stream. Unknown fields and event types are ignored, so a
+//! vendor schema drift costs events, never an error.
+
+use super::AgentAdapter;
+use crate::log::{self, NewEvent};
+use serde_json::Value;
+use std::io::{self, BufRead};
+
+/// One event of a line: the log `type`, its `data` and a key unique within the line.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Parsed {
+    pub kind: &'static str,
+    pub data: Value,
+    pub key: String,
+}
+
+impl Parsed {
+    pub fn new(kind: &'static str, key: impl Into<String>, data: Value) -> Self {
+        Self { kind, data, key: key.into() }
+    }
+}
+
+/// All events of `stream`, in order (lines that are not JSON are skipped).
+pub fn parse_stream(adapter: &dyn AgentAdapter, stream: &str) -> Vec<Parsed> {
+    stream.lines().flat_map(|l| adapter.parse(l)).collect()
+}
+
+/// What [`ingest`] did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Ingested {
+    pub appended: usize,
+    pub duplicate: usize,
+    /// Events the log refused (lock busy, I/O error): fail-open, counted not raised.
+    pub failed: usize,
+}
+
+/// Append the events of `input` to the log. The `idem` key is
+/// `ingest:<agent>:<stream session>:<line>:<event key>`, so a second ingest of the same
+/// stream appends nothing. The stream session is the `session_id` of the first line that
+/// carries one, so two runs of one agent never collide.
+pub fn ingest(
+    adapter: &dyn AgentAdapter,
+    agent: &str,
+    task: Option<&str>,
+    input: impl BufRead,
+) -> io::Result<Ingested> {
+    let mut out = Ingested::default();
+    let mut session = String::from("-");
+    for (n, line) in input.lines().enumerate() {
+        let line = line?;
+        if session == "-" {
+            if let Some(s) = serde_json::from_str::<Value>(&line).ok().and_then(|v| v.get("session_id")?.as_str().map(String::from)) {
+                session = s;
+            }
+        }
+        for p in adapter.parse(&line) {
+            let mut ev = NewEvent::new(p.kind, p.data).client(adapter.name()).actor_agent(agent);
+            ev.task = task.map(String::from);
+            ev.idem = Some(format!("ingest:{agent}:{session}:{n}:{}", p.key));
+            match log::append(ev) {
+                Ok(a) if a.duplicate => out.duplicate += 1,
+                Ok(_) => out.appended += 1,
+                Err(_) => out.failed += 1,
+            }
+        }
+    }
+    Ok(out)
+}

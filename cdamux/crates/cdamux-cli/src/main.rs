@@ -356,6 +356,11 @@ Exit: 0 merged, 1 refused, 2 usage, 75 lock still held after ORCH_MERGE_LOCK_WAI
         #[command(subcommand)]
         command: LogCommands,
     },
+    /// Agent client streams (ADR-030).
+    Adapter {
+        #[command(subcommand)]
+        command: AdapterCommands,
+    },
     /// Task graph (ADR-029): tasks and edges are `task.*` events in the log.
     Task {
         #[command(subcommand)]
@@ -896,6 +901,23 @@ enum LogCommands {
         /// Actor agent id (default: `$CDAMUX_AGENT_ID`).
         #[arg(long)]
         agent: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum AdapterCommands {
+    /// Read a print-mode stream on stdin and append its `agent.turn`, `tool.call`, `usage`
+    /// and `agent.exit` events to the log. Idempotent: ingesting a stream again appends
+    /// nothing. Exit 2: unknown `--client`. Prints `appended N, duplicate M`.
+    Ingest {
+        /// Persisted client name (`claude`).
+        #[arg(long)]
+        client: String,
+        /// Actor agent id.
+        #[arg(long)]
+        agent: String,
+        #[arg(long)]
+        task: Option<String>,
     },
 }
 
@@ -1455,6 +1477,9 @@ fn main() -> ExitCode {
                     msg_exit(&e)
                 }
             }
+        }
+        Some(Commands::Adapter { command: AdapterCommands::Ingest { client, agent, task } }) => {
+            cmd_adapter_ingest(&client, &agent, task.as_deref())
         }
         Some(Commands::Task { command }) => cmd_task(command),
         Some(Commands::Proj { command }) => cmd_proj(command),
@@ -2591,6 +2616,27 @@ fn cmd_log_append(
         Err(e) => eprintln!("log append: not written: {e}"),
     }
     ExitCode::SUCCESS
+}
+
+fn cmd_adapter_ingest(client: &str, agent: &str, task: Option<&str>) -> ExitCode {
+    use cdamux_core::adapter::{self, stream};
+    let Some(a) = adapter::get(client) else {
+        eprintln!("adapter ingest: unknown client '{client}'");
+        return ExitCode::from(2);
+    };
+    match stream::ingest(a, agent, task, std::io::stdin().lock()) {
+        Ok(r) => {
+            println!("appended {}, duplicate {}", r.appended, r.duplicate);
+            if r.failed > 0 {
+                eprintln!("adapter ingest: {} event(s) not written", r.failed);
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("adapter ingest: {e}");
+            ExitCode::from(1)
+        }
+    }
 }
 
 /// `cdamux task ...`: a write surface, so an I/O error is exit 1 (unlike `log append`).

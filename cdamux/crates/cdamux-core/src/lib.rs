@@ -73,6 +73,7 @@ mod tmux;
 pub mod trust;
 pub mod heavy;
 pub mod launch;
+pub mod run_loop;
 pub mod run_prep;
 pub mod verify;
 mod capture;

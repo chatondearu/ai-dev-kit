@@ -192,12 +192,14 @@ fn a_second_failed_verify_stops_with_rc_4_and_no_pr_step() {
 }
 
 #[test]
-fn a_pr_merged_by_the_maintainer_stops_the_run_before_the_agent() {
+fn a_stale_merged_pr_of_the_branch_does_not_end_a_rerun() {
     let lab = Lab::new();
+    // The stub's MERGED PR is not at the worktree head: an earlier run's PR.
     let out = lab.run(&[("GH_STUB_STATE", "MERGED")]);
-    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-    assert!(text(&out.stdout).contains("done: merged by maintainer"), "{}", text(&out.stdout));
-    assert!(lab.prompts().is_empty(), "no hop after the merge");
+    let all = format!("{}{}", text(&out.stdout), text(&out.stderr));
+    assert_eq!(out.status.code(), Some(1), "{all}");
+    assert!(all.contains("no PR for branch") && !all.contains("merged by maintainer"), "{all}");
+    assert!(!lab.prompts().is_empty(), "the agent ran: the stale PR did not end the run");
 }
 
 #[test]

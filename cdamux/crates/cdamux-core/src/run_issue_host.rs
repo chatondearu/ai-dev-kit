@@ -5,6 +5,7 @@
 //! helpers `cdamux worker push` / `pr-create` (ADR-028): the host never pushes.
 
 use crate::boundary::Guard;
+use crate::heavy;
 use crate::launch::{self, LaunchReq, Mode, Probe, Resolved};
 use crate::run_issue::{Host, Pr, Prepared, Step};
 use crate::run_loop::{self, AgentEnd, ExitClass, VerifyEnd};
@@ -12,6 +13,8 @@ use crate::run_pr_fix_host::template_candidates;
 use crate::run_prep::{self, git, render_prompt};
 use crate::task_pick::{self, Lane};
 use crate::verify::{self, Level, VerifyEnv};
+use crate::watchdog::{self, Phase, Watch, Watched};
+use std::cell::RefCell;
 use crate::AgentsConfig;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -54,11 +57,28 @@ pub struct RunHost {
     run: String,
     client: Resolved,
     agents: AgentsConfig,
+    /// `HEAD` of the worktree when the run began: a MERGED PR still at that sha is an earlier run's.
+    start_head: RefCell<Option<String>>,
 }
 
 impl RunHost {
     pub fn new(repo: PathBuf, issue: &str, run: &str, base: (String, String), client: Resolved, agents: AgentsConfig) -> Self {
-        Self { repo, issue: issue.into(), branch: branch_of(issue), default: base.0, base: base.1, run: run.into(), client, agents }
+        Self {
+            repo,
+            issue: issue.into(),
+            branch: branch_of(issue),
+            default: base.0,
+            base: base.1,
+            run: run.into(),
+            client,
+            agents,
+            start_head: RefCell::new(None),
+        }
+    }
+
+    fn worktree_head(&self) -> Option<String> {
+        let wt = run_prep::worktree_path(&self.repo, &self.issue, &slug_of(&self.issue));
+        git(&wt, &["rev-parse", "HEAD"]).ok().filter(|h| !h.is_empty())
     }
 
     fn numeric(&self) -> bool {
@@ -86,6 +106,17 @@ impl RunHost {
     }
 }
 
+/// The OPEN PR of a `gh pr list` answer, else a MERGED one whose head is `head`. `head` is
+/// `None` until the run made a commit, so a stale merged PR of an earlier run never matches.
+fn pick_pr(list: &serde_json::Value, head: Option<&str>) -> Option<Pr> {
+    let prs = || list.as_array().into_iter().flatten();
+    let pr = |p: &serde_json::Value, state: &str| Some(Pr { number: p["number"].as_u64()?, state: state.to_string() });
+    prs().find(|p| p["state"] == "OPEN").and_then(|p| pr(p, "OPEN")).or_else(|| {
+        let head = head?;
+        prs().find(|p| p["state"] == "MERGED" && p["headRefOid"] == head).and_then(|p| pr(p, "MERGED"))
+    })
+}
+
 fn guard() -> Result<Guard, String> {
     std::env::var("ORCH_GUARD").ok().filter(|g| !g.is_empty()).map_or(Ok(Guard::default()), |g| Guard::parse(&g))
 }
@@ -101,6 +132,7 @@ impl Host for RunHost {
         }
         run_prep::worktree_add(&self.repo, &self.issue, &slug, &self.branch, &self.base)?;
         run_prep::worktree_bootstrap(&self.repo, &wt, std::env::var("ORCH_COPY_ENV").as_deref() == Ok("1"));
+        *self.start_head.borrow_mut() = self.worktree_head();
 
         let (mut title, body) = self.issue_text();
         let ctx = run_prep::resolve_context(&self.repo, &self.issue, &body);
@@ -147,7 +179,7 @@ impl Host for RunHost {
     fn pr(&self, branch: &str) -> Result<Option<Pr>, String> {
         let out = Command::new("gh")
             .current_dir(&self.repo)
-            .args(["pr", "list", "--head", branch, "--state", "all", "--json", "number,state"])
+            .args(["pr", "list", "--head", branch, "--state", "all", "--json", "number,state,headRefOid"])
             .env("GH_PROMPT_DISABLED", "1")
             .stdin(Stdio::null())
             .output()
@@ -156,10 +188,9 @@ impl Host for RunHost {
             return Err("gh pr list failed".into());
         }
         let v: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|e| format!("gh answered no JSON: {e}"))?;
-        Ok(v.as_array().into_iter().flatten().find_map(|p| {
-            let state = p["state"].as_str().filter(|s| matches!(*s, "OPEN" | "MERGED"))?;
-            Some(Pr { number: p["number"].as_u64()?, state: state.to_string() })
-        }))
+        let head = self.worktree_head();
+        let fresh = head.is_some() && head != *self.start_head.borrow();
+        Ok(pick_pr(&v, head.as_deref().filter(|_| fresh)))
     }
 
     fn agent(&self, step: &Step) -> AgentEnd {
@@ -197,20 +228,34 @@ impl Host for RunHost {
             log: None,
             keep: false,
         };
-        let rc = match launch::launch(&req) {
-            Ok(h) => {
-                let log = step.wt.join(format!(".orch/agent-{}-{}.log", step.phase, step.iter));
-                let _ = std::fs::write(log, &h.output);
-                h.rc
-            }
+        // The agent writes its log itself: log growth is one of the silence signals. A hop that is
+        // not implement (the open-PR step) uses the fix bound.
+        let log = step.wt.join(format!(".orch/agent-{}-{}.log", step.phase, step.iter));
+        let _ = std::fs::remove_file(&log);
+        let phase = if step.phase == "implement" { Phase::Implement } else { Phase::Fix };
+        let bound_ms = watchdog::silent_ms(phase);
+        let events = crate::log::log_dir().ok();
+        let watch = bound_ms.map(|bound_ms| Watch {
+            bound_ms,
+            worktree: step.wt,
+            log: &log,
+            events: events.as_deref(),
+            run: Some(&self.run),
+            agent: None,
+            pane: &|| 0,
+            paused: &heavy::clock_paused,
+            interrupt: step.interrupt,
+        });
+        let (rc, watched) = match launch::launch_watched(&req, watch.as_ref()) {
+            Ok(h) => (h.rc, h.watched),
             Err(e) => {
                 eprintln!("{e}");
-                127
+                (127, None)
             }
         };
-        // The watchdog needs a child to watch: `launch` runs the agent to its end, so silence is
-        // not detected here yet.
-        AgentEnd { rc, agent_ok: step.wt.join(".orch/agent-ok").exists(), silent: None }
+        let silent = (watched == Some(Watched::Silent))
+            .then(|| format!("silent {} {}/{} ({}s)", step.phase, step.iter, step.max, bound_ms.unwrap_or(0) as f64 / 1000.0));
+        AgentEnd { rc, agent_ok: step.wt.join(".orch/agent-ok").exists(), silent }
     }
 
     fn agent_exit(&self, wt: &Path, rc: i32, class: ExitClass) {
@@ -232,5 +277,25 @@ impl Host for RunHost {
             return end(verify::run(wt, Level::Pr, &env, &log));
         }
         slice
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_stale_merged_pr_never_ends_a_rerun() {
+        let list = json!([{"number": 3, "state": "MERGED", "headRefOid": "old"}, {"number": 5, "state": "CLOSED", "headRefOid": "x"}]);
+        // No commit made by this run yet: nothing matches.
+        assert_eq!(pick_pr(&list, None), None);
+        // Commits made, but not the merged head: still stale.
+        assert_eq!(pick_pr(&list, Some("new")), None);
+        // The run's own head was merged by the maintainer.
+        assert_eq!(pick_pr(&list, Some("old")), Some(Pr { number: 3, state: "MERGED".into() }));
+        // An OPEN PR wins over a merged one, whatever the order.
+        let both = json!([{"number": 3, "state": "MERGED", "headRefOid": "old"}, {"number": 9, "state": "OPEN", "headRefOid": "new"}]);
+        assert_eq!(pick_pr(&both, None), Some(Pr { number: 9, state: "OPEN".into() }));
     }
 }

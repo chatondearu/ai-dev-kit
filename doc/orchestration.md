@@ -290,8 +290,9 @@ The real run (`cdamux-core::run_issue`, host `run_issue_host`) does, in order:
    then `fix` with the retry prompt of the failed verify log), slice verify (`verify.start/end`; then
    the `pr` level when declared and `ORCH_VERIFY` is unset), `agent.exit`, and `task.update` with
    the phase. Before each hop the PR of the branch is looked up: MERGED ends the run `done: merged
-   by maintainer`. Exit codes are the loop's: 0 done, 1 cap reached, 4 infra or a second product
-   miss, 5 host lab (6 silent and 7 steered stay reserved, see below).
+   by maintainer` (the OPEN PR of the branch, else a MERGED one whose head is the worktree head, once the run
+   committed: a merged PR of an earlier run never ends a rerun). Exit codes are the loop's: 0 done, 1 cap reached, 4 infra or a second product
+   miss or a second steer, 5 host lab, 6 silent (see below).
 4. A green loop with no PR gets one bounded agent step (`.orch/open-pr-prompt.md`): commit, then
    `cdamux worker push` and `cdamux worker pr-create` (ADR-028; the run itself never pushes). No PR
    afterwards is `blocked: no PR for branch …`, rc 1.
@@ -352,9 +353,13 @@ read consumes nothing twice); `drop_pending_at` marks steers written outside tha
 `consumed_by: dropped`. `SteerBudget` relaunches once at the same tier with a `## Correction`
 section (≤ 2 KB) and stops the run on the second steer (`steered twice; parent decides`, rc 4);
 `agent.exit.class` is `steered`, loop rc 7. `shim_scan` turns a new `.orch/run/<wid>.steer` file
-into one `task.steer` event (`via: file`) and removes it. `cdamux run --issue` does not poll steers
-yet: `launch::launch` runs the agent to its end, so a steer (and the silence watchdog, rc 6) needs
-the launcher to hand back a child to watch first.
+into one `task.steer` event (`via: file`) and removes it. `cdamux run --issue` polls steers and the
+silence watchdog while the agent runs: `launch::launch_watched` starts the print-mode agent as a
+child writing to `.orch/agent-<phase>-<iter>.log` and `watchdog::watch_agent` watches it. A steer
+stops the agent and relaunches it with the correction (not an iteration; `agent.exit` class
+`steered`); the second steer ends the run (rc 4, no verify). Silence stops the agent tree at the
+`[run.watchdog]` bound: class `silent`, rc 6, no verify, no next hop. The open-PR step is watched
+with the fix bound. A steer outside an implement/fix hop is dropped.
 
 The grounding verifier and the integrator (slice 2 of #681, `cdamux-core::grounding`) are task
 kinds of that loop, ported from `orch_graph_verifier_pass` and `orch_integrator_agent_run`:

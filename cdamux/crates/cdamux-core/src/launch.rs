@@ -9,6 +9,7 @@ use crate::adapter::{self, AgentAdapter, SpawnSpec};
 use crate::boundary::Guard;
 use crate::client_name::normalize_client_name;
 use crate::log::{emit, NewEvent};
+use crate::watchdog::{watch_agent, Watch, Watched};
 use crate::worker::shell_single_quote;
 use crate::AgentsConfig;
 use serde_json::json;
@@ -247,6 +248,8 @@ pub struct RunHandle {
     /// Words of the tier row put on the command; empty when the model is pinned.
     pub launch_flags: Vec<String>,
     pub sandbox: bool,
+    /// How a watched print-mode run ended; `None` when it was not watched.
+    pub watched: Option<Watched>,
 }
 
 /// Tier and flags of `command` run as `role`: pinned (no flags) when it picks its own model,
@@ -327,6 +330,12 @@ fn compose(req: &LaunchReq<'_>, flags: &str) -> Result<(String, bool), String> {
 /// tier, client refusal (version, key), boundary, trust preflight, the `agent.spawn` event,
 /// then the agent. `Err` is one line and nothing ran.
 pub fn launch(req: &LaunchReq<'_>) -> Result<RunHandle, String> {
+    launch_watched(req, None)
+}
+
+/// [`launch`] with a watcher: a [`Mode::Print`] agent writes into `watch.log`, is stopped on
+/// silence or interrupt, and the handle says which ([`RunHandle::watched`]). Pane modes ignore it.
+pub fn launch_watched(req: &LaunchReq<'_>, watch: Option<&Watch<'_>>) -> Result<RunHandle, String> {
     let adapter = adapter::get(&req.client.client);
     if let Some(why) = adapter.and_then(|a| a.detect(&req.client.command)) {
         return Err(why);
@@ -361,11 +370,18 @@ pub fn launch(req: &LaunchReq<'_>) -> Result<RunHandle, String> {
     }
     ev.actor.insert("role".into(), json!(req.role));
     emit(ev);
-    let (rc, output) = match req.mode {
-        Mode::Print => run_inline(&line, req)?,
-        Mode::Interactive | Mode::PrintInPane => run_in_pane(&line, req)?,
+    let (rc, output, watched) = match (req.mode, watch) {
+        (Mode::Print, Some(w)) => run_watched(&line, req, w)?,
+        (Mode::Print, None) => {
+            let (rc, output) = run_inline(&line, req)?;
+            (rc, output, None)
+        }
+        (Mode::Interactive | Mode::PrintInPane, _) => {
+            let (rc, output) = run_in_pane(&line, req)?;
+            (rc, output, None)
+        }
     };
-    Ok(RunHandle { rc, output, command: line, tier, launch_flags, sandbox })
+    Ok(RunHandle { rc, output, command: line, tier, launch_flags, sandbox, watched })
 }
 
 /// `CDAMUX_AGENT_ID` of the agent: its own id, never the caller's (its hooks and `cdamux msg`
@@ -383,11 +399,30 @@ fn agent_cargo_incremental() -> String {
     std::env::var("CARGO_INCREMENTAL").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| "0".into())
 }
 
-fn run_inline(line: &str, req: &LaunchReq<'_>) -> Result<(i32, String), String> {
+fn inline_command(line: &str, req: &LaunchReq<'_>) -> Command {
     let mut cmd = Command::new("bash");
     cmd.args(["-c", line]).current_dir(req.cwd).stdin(Stdio::null());
     cmd.env("CARGO_INCREMENTAL", agent_cargo_incremental());
     apply_agent_id(&mut cmd, req.agent_id);
+    cmd
+}
+
+/// Print-mode run under the watcher: stdout and stderr go to `w.log`, whose growth is one of
+/// the activity signals. The rc of a stopped agent is 1 and `watched` says why.
+fn run_watched(line: &str, req: &LaunchReq<'_>, w: &Watch<'_>) -> Result<(i32, String, Option<Watched>), String> {
+    let open = || std::fs::OpenOptions::new().create(true).append(true).open(w.log).map_err(|e| format!("orch: cannot open the agent log: {e}"));
+    let offset = std::fs::metadata(w.log).map_or(0, |m| m.len());
+    let (out, err) = (open()?, open()?);
+    let mut child = inline_command(line, req).stdout(out).stderr(err).spawn().map_err(|e| format!("orch: cannot run bash: {e}"))?;
+    let end = watch_agent(&mut child, w).map_err(|e| format!("orch: cannot watch the agent: {e}"))?;
+    let bytes = std::fs::read(w.log).unwrap_or_default();
+    let output = String::from_utf8_lossy(bytes.get(offset as usize..).unwrap_or_default()).into_owned();
+    let rc = if let Watched::Exited(rc) = end { rc } else { 1 };
+    Ok((rc, output, Some(end)))
+}
+
+fn run_inline(line: &str, req: &LaunchReq<'_>) -> Result<(i32, String), String> {
+    let mut cmd = inline_command(line, req);
     let out = cmd.output().map_err(|e| format!("orch: cannot run bash: {e}"))?;
     let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&out.stderr));
@@ -765,6 +800,33 @@ mod tests {
         assert!(err.contains("--guard=text covers Claude only"), "{err}");
         r.unguarded = true;
         assert_eq!(compose(&r, "").unwrap(), ("custom-stub < /p".to_string(), false));
+    }
+
+    #[test]
+    fn watched_print_mode_stops_a_silent_agent_and_keeps_a_talkative_one() {
+        let _home = crate::TempHome::new();
+        let tmp = tempfile::tempdir().unwrap();
+        let wt = tempfile::tempdir().unwrap();
+        let prompt = tmp.path().join("prompt.md");
+        std::fs::write(&prompt, "p").unwrap();
+        let agents = AgentsConfig::default();
+        let run = |script: &str, interrupt: &dyn Fn() -> bool| {
+            let stub = tmp.path().join("stub");
+            std::fs::write(&stub, format!("#!/bin/sh\n{script}\n")).unwrap();
+            std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let c = client(&stub.to_string_lossy());
+            let r = req(&c, &agents, &prompt, wt.path(), Mode::Print);
+            let log = tmp.path().join("agent.log");
+            let _ = std::fs::remove_file(&log);
+            let w = Watch { bound_ms: 400, worktree: wt.path(), log: &log, events: None, run: None, agent: None, pane: &|| 0, paused: &|| false, interrupt };
+            launch_watched(&r, Some(&w)).unwrap()
+        };
+        let h = run("sleep 30", &|| false);
+        assert_eq!(h.watched, Some(Watched::Silent), "{h:?}");
+        let h = run("echo hello; exit 3", &|| false);
+        assert_eq!((h.rc, h.watched, h.output.trim()), (3, Some(Watched::Exited(3)), "hello"));
+        let h = run("sleep 30", &|| true);
+        assert_eq!(h.watched, Some(Watched::Interrupted));
     }
 
     #[test]

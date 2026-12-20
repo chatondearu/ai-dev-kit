@@ -7,8 +7,10 @@
 
 use crate::log::{emit, NewEvent};
 use crate::run_loop::{self, agent_class, AgentEnd, ExitClass, Outcome, VerifyEnd, RC_DONE};
+use crate::run_steer::{self, Decision, SteerBudget, RC_STEERED_TWICE, STEERED_TWICE_REASON};
 use crate::task::{self, NewTask};
 use serde_json::{json, Map, Value};
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -43,13 +45,16 @@ pub struct Step<'a> {
     pub iter: u32,
     pub max: u32,
     pub phase: &'static str,
+    /// Polled while the agent runs: `true` means a steer arrived, stop the agent now.
+    pub interrupt: &'a dyn Fn() -> bool,
 }
 
 /// Everything a run touches outside its own logic. There is no merge method on purpose.
 pub trait Host {
     /// Worktree on the issue branch, run context, rendered worker prompt.
     fn prepare(&self) -> Result<Prepared, String>;
-    /// First OPEN or MERGED PR of `branch`; `Err` when the lookup failed (read as none).
+    /// The OPEN PR of `branch`, else a MERGED one this run produced (not a stale one from an
+    /// earlier run); `Err` when the lookup failed (read as none).
     fn pr(&self, branch: &str) -> Result<Option<Pr>, String>;
     fn agent(&self, step: &Step) -> AgentEnd;
     /// Every agent end with its class (`agent.exit` event).
@@ -188,7 +193,7 @@ pub fn execute(host: &dyn Host, cfg: &Cfg) -> Report {
     };
     let heartbeat = cfg.heartbeat.map(|d| Heartbeat::start(d, Arc::clone(&phase), cfg.issue.clone(), Arc::clone(&cfg.notify)));
 
-    let mut report = body(host, cfg, &update, &set_phase);
+    let mut report = body(host, cfg, task_id.as_deref(), &update, &set_phase);
     report.task = task_id.clone();
 
     // The heartbeat stops before the run-end line, so a short run sends none on its way out.
@@ -207,7 +212,7 @@ pub fn execute(host: &dyn Host, cfg: &Cfg) -> Report {
     report
 }
 
-fn body(host: &dyn Host, cfg: &Cfg, update: &dyn Fn(&[(&str, Value)]), set_phase: &dyn Fn(&str)) -> Report {
+fn body(host: &dyn Host, cfg: &Cfg, task: Option<&str>, update: &dyn Fn(&[(&str, Value)]), set_phase: &dyn Fn(&str)) -> Report {
     let prep = match host.prepare() {
         Ok(p) => p,
         Err(e) => return blocked(1, &format!("cannot prepare issue {}: {e}", cfg.issue)),
@@ -216,21 +221,69 @@ fn body(host: &dyn Host, cfg: &Cfg, update: &dyn Fn(&[(&str, Value)]), set_phase
 
     let max = cfg.max_iter;
     let merged = || matches!(host.pr(&cfg.branch), Ok(Some(pr)) if pr.state == "MERGED");
-    let out = run_loop::run_with(
+    // Steers (ADR-031 §4): consumed while an implement/fix agent runs. The first relaunches the
+    // agent with a correction, the second stops the run. One that lands outside a hop is dropped.
+    let events = crate::log::log_dir().ok().zip(task);
+    let budget = RefCell::new(SteerBudget::default());
+    let steered_twice = Cell::new(false);
+    let pending: RefCell<Option<String>> = RefCell::default();
+    let prompt = RefCell::new(prep.prompt.clone());
+    let mut out = run_loop::run_with(
         max,
         |_| merged().then(|| Outcome { rc: RC_DONE, reason: MERGED_REASON.into() }),
         |i| {
             let phase = if i == 1 { "implement" } else { "fix" };
             set_phase(phase);
             update(&[("message", json!(format!("{phase} {i}/{max}")))]);
-            host.agent(&Step { wt: &prep.wt, prompt: &prep.prompt, iter: i, max, phase })
+            let since = events.as_ref().map_or(0, |(dir, _)| crate::log::last_seq(dir));
+            if let Some((dir, t)) = &events {
+                run_steer::drop_pending_at(dir, t, 0);
+            }
+            let poll = || {
+                if pending.borrow().is_some() {
+                    return true;
+                }
+                let text = events.as_ref().and_then(|(dir, t)| run_steer::take_at(dir, t, &cfg.run, since));
+                text.map(|t| *pending.borrow_mut() = Some(t)).is_some()
+            };
+            loop {
+                let cur = prompt.borrow().clone();
+                let end = host.agent(&Step { wt: &prep.wt, prompt: &cur, iter: i, max, phase, interrupt: &poll });
+                let Some(text) = pending.borrow_mut().take() else { return end };
+                host.agent_exit(&prep.wt, end.rc, ExitClass::Steered);
+                let base = std::fs::read_to_string(&cur).unwrap_or_default();
+                let decision = budget.borrow_mut().apply(&base, &text);
+                match decision {
+                    Decision::Relaunch { prompt: corrected } => {
+                        let next = prep.wt.join(".orch/steer-prompt.md");
+                        let written = std::fs::create_dir_all(prep.wt.join(".orch")).and_then(|()| std::fs::write(&next, corrected));
+                        if written.is_err() {
+                            return AgentEnd { rc: 1, agent_ok: false, silent: None };
+                        }
+                        *prompt.borrow_mut() = next;
+                        update(&[("message", json!(format!("{phase} {i}/{max} (steered)")))]);
+                    }
+                    Decision::Stop { rc, .. } => {
+                        steered_twice.set(true);
+                        return AgentEnd { rc, agent_ok: false, silent: None };
+                    }
+                }
+            }
         },
         || {
             set_phase("verify");
             host.verify(&prep.wt)
         },
-        |rc, class| host.agent_exit(&prep.wt, rc, class),
+        // A second steer already wrote its `agent.exit` (steered) above.
+        |rc, class| {
+            if !steered_twice.get() {
+                host.agent_exit(&prep.wt, rc, class);
+            }
+        },
     );
+    if steered_twice.get() {
+        out = Outcome { rc: RC_STEERED_TWICE, reason: STEERED_TWICE_REASON.into() };
+    }
     if out.rc != RC_DONE {
         return blocked(out.rc, &out.reason);
     }
@@ -259,7 +312,7 @@ fn body(host: &dyn Host, cfg: &Cfg, update: &dyn Fn(&[(&str, Value)]), set_phase
     }
     set_phase(PHASE_OPEN_PR);
     update(&[("message", json!("open missing PR"))]);
-    let end = host.agent(&Step { wt: &prep.wt, prompt: &prompt, iter: 1, max: 1, phase: PHASE_OPEN_PR });
+    let end = host.agent(&Step { wt: &prep.wt, prompt: &prompt, iter: 1, max: 1, phase: PHASE_OPEN_PR, interrupt: &|| false });
     host.agent_exit(&prep.wt, end.rc, agent_class(end.rc, end.agent_ok));
     match lookup() {
         Some(pr) => done(pr),
@@ -287,6 +340,10 @@ mod tests {
         /// The open-PR step makes the PR appear (as the real agent would).
         pr_after_open: Option<Pr>,
         calls: RefCell<Vec<String>>,
+        /// One steer is written during each implement/fix hop while this holds any.
+        steers: RefCell<VecDeque<String>>,
+        /// `rc:class` of every `agent_exit`.
+        exits: RefCell<Vec<String>>,
     }
 
     impl Fake {
@@ -300,6 +357,8 @@ mod tests {
                 prs: RefCell::new(prs.into()),
                 pr_after_open: None,
                 calls: RefCell::default(),
+                steers: RefCell::default(),
+                exits: RefCell::default(),
             }
         }
     }
@@ -328,9 +387,17 @@ mod tests {
                 }
                 return AgentEnd { rc: 0, agent_ok: false, silent: None };
             }
+            if let Some(text) = self.steers.borrow_mut().pop_front() {
+                let id = task::Tasks::load().tasks.keys().next().cloned().unwrap();
+                task::steer(&id, &text).unwrap();
+                assert!((s.interrupt)(), "the steer is seen while the agent runs");
+                return AgentEnd { rc: 1, agent_ok: false, silent: None };
+            }
             AgentEnd { rc: self.agents.borrow_mut().pop_front().unwrap_or(0), agent_ok: false, silent: None }
         }
-        fn agent_exit(&self, _: &Path, _: i32, _: ExitClass) {}
+        fn agent_exit(&self, _: &Path, rc: i32, class: ExitClass) {
+            self.exits.borrow_mut().push(format!("{rc}:{}", class.as_str()));
+        }
         fn verify(&self, _: &Path) -> VerifyEnd {
             self.calls.borrow_mut().push("verify".into());
             let (rc, class) = self.verifies.borrow_mut().pop_front().unwrap_or((0, "ok"));
@@ -409,6 +476,32 @@ mod tests {
         assert_eq!((r.rc, r.message.as_str()), (0, "done: merged by maintainer"));
         assert_eq!(*host.calls.borrow(), ["implement#1", "verify"]);
         assert_eq!(seen.lock().unwrap()[0].0, "done");
+    }
+
+    #[test]
+    fn first_steer_relaunches_with_a_correction_and_is_consumed_once() {
+        let _home = TempHome::new();
+        let host = Fake::new(&[0], &[(0, "ok")], vec![open(7)]);
+        host.steers.borrow_mut().push_back("use the other API".into());
+        let r = execute(&host, &cfg(10, quiet().0));
+        assert_eq!((r.rc, r.pr), (0, Some(7)));
+        assert_eq!(*host.calls.borrow(), ["implement#1", "implement#1", "verify"], "a steer is not an iteration");
+        assert_eq!(host.exits.borrow()[0], "1:steered");
+        let prompt = std::fs::read_to_string(host.wt.join(".orch/steer-prompt.md")).unwrap();
+        assert!(prompt.contains("## Correction\nuse the other API"), "{prompt}");
+        let events = crate::log::read_since(&crate::log::log_dir().unwrap(), 0);
+        assert_eq!(events.iter().filter(|e| e["type"] == "task.steer.ack").count(), 1, "consumed once");
+    }
+
+    #[test]
+    fn a_second_steer_stops_the_run_with_rc_4() {
+        let _home = TempHome::new();
+        let twice = Fake::new(&[0], &[(0, "ok")], vec![None]);
+        twice.steers.borrow_mut().extend(["one".to_string(), "two".to_string()]);
+        let r = execute(&twice, &cfg(10, quiet().0));
+        assert_eq!((r.rc, r.message.as_str()), (4, "blocked: steered twice; parent decides"));
+        assert_eq!(*twice.calls.borrow(), ["implement#1", "implement#1"], "no verify, no next hop");
+        assert_eq!(*twice.exits.borrow(), ["1:steered", "1:steered"], "one agent.exit per hop");
     }
 
     #[test]

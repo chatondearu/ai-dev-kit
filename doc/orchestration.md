@@ -261,7 +261,25 @@ steer and watchdog slices). A non-zero exit without `.orch/agent-ok` is `infra`:
 stops at once, reason `infra: agent exited <rc>`, rc 4, no retry. A `product` verify failure
 gets one retry at the same tier, then stops with `quality: ...; parent decides the next
 tier`, rc 4. A `hostlab` verify failure is blocked, rc 5, no fix hop. The loop never raises
-the tier. The loop is not wired into `cdamux run` yet.
+the tier. The loop is not wired into `cdamux run` for issues yet; `--mode pr-fix` uses it.
+
+**`cdamux run --repo R --mode pr-fix --pr N --agent CMD`** ([PLAN-681](../foam/plans/PLAN-681-orch-parity-shim.md)
+slice 6, `cdamux-core::run_pr_fix`, row 22 of the audit) ports `orch.sh --mode pr-fix`. Before any
+checkout it refuses, exit 1, with the bash text on stderr: unreadable metadata, a merged or closed
+PR (`blocked: PR N is merged; nothing to fix`), a fork, a head on the default branch, a head ref
+that is not a plain branch name. The feedback is only the OWNER/MEMBER/COLLABORATOR text, quoted
+line by line and appended to the prompt after rendering, so it is data and never a placeholder or a
+heading: the latest `CHANGES_REQUESTED` review per author, unresolved review threads, and comments
+newer than the head commit (not the `<!-- orch:pr-fix-summary -->` summaries). Unreadable feedback
+is blocked; no feedback and green checks is `done: PR N nothing to fix (...)` without a worktree. The
+worktree `<R>/.orch/worktrees/pr-N-fix` must sit on the PR head commit (else `head diverged`). The loop
+above runs the agent (`--agent` or `ORCH_AGENT`, a shell command run in the worktree with the
+prompt on stdin) and an untrusted verify (the #720 allowlist; an AGENTS.md verify block with comment
+lines resolves). Then, through the worker helpers (hardened git pinned to the git dirs recorded
+before the agent ran), it checks that `origin/<head>` did not move, pushes, and posts
+`.orch/pr-fix-summary.md` (read without following links, sent on stdin to `gh pr comment
+--body-file -`, marker added when missing, skipped when the agent already posted it). The run has no
+merge step. Review gate, CI watch and `--watch` belong to #750, #754 and #757.
 
 A run appends `verify.start` and `verify.end` to the event log (fail-open): `level`,
 `heavy`, `cmd_ref` (where the command came from: `env:ORCH_VERIFY`, `AGENTS.md:verify-pr`,

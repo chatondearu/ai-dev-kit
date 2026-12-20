@@ -1,0 +1,263 @@
+//! The real [`Host`] of `cdamux run --mode pr-fix`: `gh` for the PR, `git worktree` for the
+//! checkout, the worker helpers of [`crate::worker_git`] for fetch and push (hardened git
+//! pinned to the git dirs recorded before the agent ran, ADR-019, ADR-028), the untrusted
+//! verify of [`crate::verify`] (#720). The agent is the shell command `--agent` /
+//! `ORCH_AGENT`, run in the worktree with the prompt on stdin; tiers and the sandbox wrap
+//! come with the launcher of slice 5b of #679.
+
+use crate::run_loop::{self, AgentEnd, ExitClass, VerifyEnd};
+use crate::run_pr_fix::{Host, PrMeta};
+use crate::run_prep;
+use crate::verify::{self, Level, VerifyEnv};
+use crate::worker_git::{self, WorkerRepo};
+use serde_json::Value;
+use std::cell::RefCell;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+const THREADS_QUERY: &str = "query($owner: String!, $repo: String!, $num: Int!) {
+  repository(owner: $owner, name: $repo) { pullRequest(number: $num) {
+    reviewThreads(first: 100) { nodes { isResolved path line
+      comments(first: 20) { nodes { author { login } authorAssociation body } } } } } } }";
+
+pub struct GhHost {
+    repo: PathBuf,
+    agent: String,
+    /// Recorded when the worktree is ready, before the agent runs.
+    worker: RefCell<Option<WorkerRepo>>,
+    default: RefCell<String>,
+}
+
+impl GhHost {
+    pub fn new(repo: PathBuf, agent: String) -> Self {
+        Self { repo, agent, worker: RefCell::default(), default: RefCell::default() }
+    }
+
+    /// `gh` in the repo; `(success, stdout)`, stderr kept in the error.
+    fn gh_raw(&self, args: &[&str], stdin: Option<&str>) -> Result<(bool, String), String> {
+        let mut cmd = Command::new("gh");
+        cmd.args(args)
+            .current_dir(&self.repo)
+            .env("GH_PROMPT_DISABLED", "1")
+            .env("GH_NO_UPDATE_NOTIFIER", "1")
+            .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = cmd.spawn().map_err(|e| format!("cannot run gh: {e}"))?;
+        if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
+            pipe.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+        }
+        let out = child.wait_with_output().map_err(|e| e.to_string())?;
+        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+        if !out.status.success() && stdout.trim().is_empty() {
+            return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        }
+        Ok((out.status.success(), stdout))
+    }
+
+    fn gh_json(&self, args: &[&str]) -> Result<Value, String> {
+        match self.gh_raw(args, None)? {
+            (true, out) => serde_json::from_str(&out).map_err(|e| format!("gh answered no JSON: {e}")),
+            (false, _) => Err(format!("gh {} failed", args.first().copied().unwrap_or(""))),
+        }
+    }
+
+    fn worker(&self) -> Result<WorkerRepo, String> {
+        self.worker.borrow().clone().ok_or_else(|| "no worktree recorded".to_string())
+    }
+}
+
+/// `ORCH_ALLOW_NO_CHECKS=1`, or an `orch: allow-no-checks` line in the repo's AGENTS.md.
+fn allow_no_checks(repo: &Path) -> bool {
+    if std::env::var("ORCH_ALLOW_NO_CHECKS").as_deref() == Ok("1") {
+        return true;
+    }
+    std::fs::read_to_string(repo.join("AGENTS.md")).is_ok_and(|t| {
+        t.lines().any(|l| {
+            l.trim_start().to_ascii_lowercase().strip_prefix("orch:").is_some_and(|r| {
+                r.trim_start().strip_prefix("allow-no-checks").is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+            })
+        })
+    })
+}
+
+/// The pr-fix prompt: `ORCH_PR_FIX_PROMPT`, else the kit's `cda-dev` prompt in the repo, else
+/// in the Claude config dir the kit is installed to.
+fn template_candidates(repo: &Path) -> Vec<PathBuf> {
+    let mut c: Vec<PathBuf> = std::env::var_os("ORCH_PR_FIX_PROMPT").map(PathBuf::from).into_iter().collect();
+    c.push(repo.join("skills/core/cda-dev/prompts/pr-fix.md"));
+    let cfg = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude")));
+    c.extend(cfg.map(|d| d.join("skills/cda-dev/prompts/pr-fix.md")));
+    c
+}
+
+impl Host for GhHost {
+    fn meta(&self, pr: u64) -> Result<PrMeta, String> {
+        let v = self.gh_json(&["pr", "view", &pr.to_string(), "--json", "headRefName,headRefOid,isCrossRepository,state"])?;
+        let text = |k: &str| v[k].as_str().unwrap_or("").to_string();
+        let cross = v["isCrossRepository"].as_bool().ok_or("isCrossRepository missing")?;
+        Ok(PrMeta { head_ref: text("headRefName"), head_oid: text("headRefOid"), cross, state: text("state") })
+    }
+
+    fn default_branch(&self) -> Result<String, String> {
+        let v = self.gh_json(&["repo", "view", "--json", "defaultBranchRef"])?;
+        let name = v["defaultBranchRef"]["name"].as_str().unwrap_or("").to_string();
+        *self.default.borrow_mut() = name.clone();
+        Ok(name)
+    }
+
+    fn feedback_raw(&self, pr: u64) -> Result<(Value, Value), String> {
+        let num = pr.to_string();
+        let view = self.gh_json(&["pr", "view", &num, "--json", "reviews,comments,commits"])?;
+        let threads = self.gh_json(&[
+            "api", "graphql", "-F", "owner={owner}", "-F", "repo={repo}", "-F", &format!("num={num}"), "-f", &format!("query={THREADS_QUERY}"),
+        ])?;
+        Ok((view, threads))
+    }
+
+    fn checks_green(&self, pr: u64) -> bool {
+        // `gh pr checks` exits non-zero while checks fail or wait but still prints the JSON.
+        let Ok((_, out)) = self.gh_raw(&["pr", "checks", &pr.to_string(), "--json", "name,state,bucket"], None) else {
+            return false;
+        };
+        match serde_json::from_str::<Value>(&out).ok().as_ref().and_then(Value::as_array) {
+            Some(checks) if checks.is_empty() => allow_no_checks(&self.repo),
+            Some(checks) => checks.iter().all(|c| matches!(c["bucket"].as_str(), Some("pass" | "skipping"))),
+            None => false,
+        }
+    }
+
+    fn checkout(&self, pr: u64, meta: &PrMeta) -> Result<PathBuf, String> {
+        let path = run_prep::worktree_path(&self.repo, &format!("pr-{pr}"), "fix");
+        if !path.exists() {
+            let min: u64 = std::env::var("ORCH_MIN_FREE_GIB").ok().and_then(|v| v.parse().ok()).unwrap_or(40);
+            let orch = self.repo.join(".orch");
+            run_prep::disk_check(run_prep::free_kib(&orch), min, run_prep::checkout_kib(&self.repo), &orch)?;
+            std::fs::create_dir_all(path.parent().unwrap_or(&self.repo)).map_err(|e| e.to_string())?;
+            let git = |args: &[&str], dir: &Path| {
+                Command::new("git")
+                    .arg("-C")
+                    .arg(dir)
+                    .args(args)
+                    .env("GIT_TERMINAL_PROMPT", "0")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .is_ok_and(|s| s.success())
+            };
+            let p = path.to_string_lossy().into_owned();
+            let checked_out =
+                git(&["worktree", "add", "--detach", &p, "HEAD"], &self.repo) && self.gh_raw_in(&path, &["pr", "checkout", &pr.to_string()]);
+            if !checked_out {
+                let _ = git(&["worktree", "remove", "--force", &p], &self.repo);
+                let _ = std::fs::remove_dir_all(&path);
+                let branch = format!("orch/pr-{pr}");
+                let spec = format!("+pull/{pr}/head:{branch}");
+                if !git(&["fetch", "-q", "origin", &spec], &self.repo) || !git(&["worktree", "add", &p, &branch], &self.repo) {
+                    return Err(format!("cannot check out PR {pr} at {p}"));
+                }
+            }
+        }
+        run_prep::worktree_bootstrap(&self.repo, &path, false);
+        let wt = path.canonicalize().map_err(|e| e.to_string())?;
+        let git = worker_git::read_git_record(&wt).ok_or("the PR worktree is no linked worktree on a branch")?;
+        if git.branch != meta.head_ref {
+            return Err(format!("the worktree is on {}, not on the PR head ref {}; not pushing there", git.branch, meta.head_ref));
+        }
+        *self.worker.borrow_mut() = Some(WorkerRepo { worktree: wt.clone(), git, default: self.default.borrow().clone() });
+        Ok(wt)
+    }
+
+    fn head_oid(&self, _wt: &Path) -> Result<String, String> {
+        worker_git::rev_parse(&self.worker()?, "HEAD")
+    }
+
+    fn prompt_template(&self) -> Result<String, String> {
+        let tried = template_candidates(&self.repo);
+        tried
+            .iter()
+            .find_map(|p| std::fs::read_to_string(p).ok())
+            .ok_or_else(|| format!("no pr-fix prompt (tried {}; ORCH_PR_FIX_PROMPT overrides)", tried.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")))
+    }
+
+    fn agent(&self, wt: &Path, prompt: &Path, iter: u32) -> AgentEnd {
+        let log = wt.join(".orch/verify.log");
+        // Hops after the first get the tail of the failed verify (`orch_verify_retry_prompt`).
+        let input = if iter > 1 { verify::write_retry_prompt(prompt, wt, &log, false).unwrap_or_else(|_| prompt.to_path_buf()) } else { prompt.to_path_buf() };
+        let head_ref = self.worker.borrow().as_ref().map(|w| w.git.branch.clone()).unwrap_or_default();
+        let rc = std::fs::File::open(&input)
+            .ok()
+            .and_then(|stdin| {
+                Command::new("bash")
+                    .arg("-c")
+                    .arg(&self.agent)
+                    .current_dir(wt)
+                    .env("ORCH_WT", wt)
+                    .env("ORCH_ROLE", "pr-fix")
+                    .env("ORCH_PUSH_BRANCH", head_ref)
+                    .stdin(stdin)
+                    .status()
+                    .ok()
+            })
+            .and_then(|s| s.code())
+            .unwrap_or(127);
+        AgentEnd { rc, agent_ok: wt.join(".orch/agent-ok").exists() }
+    }
+
+    fn agent_exit(&self, wt: &Path, rc: i32, class: ExitClass) {
+        run_loop::emit_agent_exit(wt, rc, class);
+    }
+
+    fn verify(&self, wt: &Path) -> VerifyEnd {
+        let mut env = VerifyEnv::from_env();
+        env.untrusted = true;
+        match verify::run(wt, Level::Slice, &env, &wt.join(".orch/verify.log")) {
+            Ok(r) => VerifyEnd { rc: r.rc, class: r.class, detail: String::new() },
+            // Refused or not runnable: nothing ran, so no fix hop can help (fail closed).
+            Err(detail) => VerifyEnd { rc: 1, class: "hostlab", detail },
+        }
+    }
+
+    fn remote_moved(&self, _wt: &Path, head_ref: &str) -> Result<bool, String> {
+        let repo = self.worker()?;
+        worker_git::worker_fetch(&WorkerRepo { default: head_ref.to_string(), ..repo.clone() })?;
+        let tracked = format!("refs/remotes/origin/{head_ref}");
+        Ok(!worker_git::is_ancestor(&repo, &tracked, "HEAD")?)
+    }
+
+    fn push(&self, _wt: &Path, head_ref: &str) -> Result<(), String> {
+        let repo = self.worker()?;
+        if repo.git.branch != head_ref {
+            return Err(format!("worktree branch {} is not the PR head ref {head_ref}", repo.git.branch));
+        }
+        worker_git::worker_push(&repo, false).map(|_| ())
+    }
+
+    fn comment(&self, pr: u64, body: &str) -> Result<(), String> {
+        let num = pr.to_string();
+        // The agent may have posted the same summary itself (prompts/pr-fix.md): once is enough.
+        let posted = self.gh_json(&["pr", "view", &num, "--json", "comments"])?;
+        if posted["comments"].as_array().is_some_and(|c| c.iter().any(|c| c["body"].as_str().is_some_and(|b| b.trim() == body.trim()))) {
+            return Ok(());
+        }
+        // The body goes on stdin: gh never opens a file the sandboxed agent could swap.
+        self.gh_raw(&["pr", "comment", &num, "--body-file", "-"], Some(body)).and_then(|(ok, _)| ok.then_some(()).ok_or_else(|| "gh pr comment failed".into()))
+    }
+}
+
+impl GhHost {
+    /// `gh` run in `dir` (the new worktree), exit status only.
+    fn gh_raw_in(&self, dir: &Path, args: &[&str]) -> bool {
+        Command::new("gh")
+            .args(args)
+            .current_dir(dir)
+            .env("GH_PROMPT_DISABLED", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+}

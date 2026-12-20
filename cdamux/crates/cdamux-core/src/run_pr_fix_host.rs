@@ -203,7 +203,7 @@ impl Host for GhHost {
             })
             .and_then(|s| s.code())
             .unwrap_or(127);
-        AgentEnd { rc, agent_ok: wt.join(".orch/agent-ok").exists() }
+        AgentEnd { rc, agent_ok: wt.join(".orch/agent-ok").exists(), silent: None }
     }
 
     fn agent_exit(&self, wt: &Path, rc: i32, class: ExitClass) {

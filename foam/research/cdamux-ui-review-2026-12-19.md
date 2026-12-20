@@ -303,6 +303,9 @@ Limits to accept: no sub-cell positioning (card sizes snap to cells), no real tr
 `DIM` modifier or a darker foreground, not opacity), no scrollbar chrome beyond a `▐` thumb, and the font is the
 user's. Take the **hierarchy** (what is loud, what is quiet), not the pixels.
 
+**Done in [#786](https://github.com/chatondearu/ai-dev-kit/issues/786):** `cdamux/DESIGN.md`, `theme.rs` roles with
+truecolor / 256 fallback, and `badge()`. `card()`, `ascii_icons` and the 16-colour table remain.
+
 **Follow-up item (after the current improvement plan, slices A–E in §6):** *Slice F (M)* — extract `theme.rs`
 (named colour roles, truecolor with 256/16 fallback, `ascii_icons`), a `badge()` helper and a `card()` widget, then
 migrate Fleet rows, Preview chrome and the graph to them. Done when no widget names a raw `Color::` and the three

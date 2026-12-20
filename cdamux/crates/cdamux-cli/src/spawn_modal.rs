@@ -11,11 +11,12 @@ use cdamux_core::{
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     layout::{Constraint, Direction, Layout},
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span, Text},
     widgets::{Block, Borders, List, ListItem, Paragraph, Wrap},
     Frame,
 };
+use crate::theme;
 use crate::widgets::{checkbox, draw_scrolled_list, select, text_field, wheel_step};
 use std::path::PathBuf;
 
@@ -522,14 +523,10 @@ fn execute_spawn(
     }
 }
 
-const OVERLAY_SCRIM: Color = Color::Rgb(10, 12, 16);
-const MODAL_BG: Color = Color::Rgb(22, 26, 34);
-const MODAL_FG: Color = Color::Rgb(230, 234, 240);
-
 /// Opaque scrim over the dashboard (call before `draw_modal`).
 pub(crate) fn draw_overlay_scrim(f: &mut Frame) {
     f.render_widget(
-        Block::default().style(Style::default().bg(OVERLAY_SCRIM)),
+        Block::default().style(Style::default().bg(theme::scrim())),
         f.area(),
     );
 }
@@ -545,11 +542,11 @@ pub(crate) fn draw_modal(f: &mut Frame, state: &mut ModalState) {
     let block = Block::default()
         .title(" New session ")
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::Cyan))
-        .style(Style::default().bg(MODAL_BG).fg(MODAL_FG));
+        .border_style(Style::default().fg(theme::accent()))
+        .style(Style::default().bg(theme::modal_bg()).fg(theme::text()));
     let inner = block.inner(area);
     f.render_widget(block, area);
-    let fill = Block::default().style(Style::default().bg(MODAL_BG));
+    let fill = Block::default().style(Style::default().bg(theme::modal_bg()));
     f.render_widget(fill, inner);
 
     let chunks = Layout::default()
@@ -568,17 +565,17 @@ pub(crate) fn draw_modal(f: &mut Frame, state: &mut ModalState) {
         Span::styled(
             select(state.path_mode.label()),
             Style::default()
-                .fg(Color::Yellow)
+                .fg(theme::warn())
                 .add_modifier(Modifier::BOLD),
         ),
         Span::raw("  (Tab cycle)"),
     ]);
     f.render_widget(
-        Paragraph::new(mode_line).style(Style::default().bg(MODAL_BG).fg(MODAL_FG)),
+        Paragraph::new(mode_line).style(Style::default().bg(theme::modal_bg()).fg(theme::text())),
         chunks[0],
     );
 
-    let modal_style = Style::default().bg(MODAL_BG).fg(MODAL_FG);
+    let modal_style = Style::default().bg(theme::modal_bg()).fg(theme::text());
     let mark = |i: usize| if i == state.pick_index { "›" } else { " " };
     let items: Vec<ListItem> = match state.path_mode {
         PathMode::Running => state
@@ -659,7 +656,7 @@ pub(crate) fn draw_modal(f: &mut Frame, state: &mut ModalState) {
     };
     f.render_widget(
         Paragraph::new(git_line)
-            .style(Style::default().bg(MODAL_BG).fg(MODAL_FG))
+            .style(Style::default().bg(theme::modal_bg()).fg(theme::text()))
             .wrap(Wrap { trim: true }),
         chunks[2],
     );
@@ -714,7 +711,7 @@ pub(crate) fn draw_modal(f: &mut Frame, state: &mut ModalState) {
     };
     f.render_widget(
         Paragraph::new(opts)
-            .style(Style::default().bg(MODAL_BG).fg(MODAL_FG))
+            .style(Style::default().bg(theme::modal_bg()).fg(theme::text()))
             .wrap(Wrap { trim: true }),
         chunks[3],
     );
@@ -730,7 +727,7 @@ pub(crate) fn draw_modal(f: &mut Frame, state: &mut ModalState) {
     };
     f.render_widget(
         Paragraph::new(help)
-            .style(Style::default().bg(MODAL_BG).fg(MODAL_FG))
+            .style(Style::default().bg(theme::modal_bg()).fg(theme::text()))
             .wrap(Wrap { trim: true }),
         chunks[4],
     );

@@ -148,7 +148,8 @@ mod tests {
     use super::*;
     use ratatui::backend::{CrosstermBackend, TestBackend};
     use ratatui::layout::Rect;
-    use ratatui::style::{Color, Style};
+    use crate::theme;
+    use ratatui::style::Style;
     use ratatui::{Terminal, TerminalOptions, Viewport};
     use std::cell::RefCell;
     use std::io::Write;
@@ -177,7 +178,7 @@ mod tests {
         let mut term = Terminal::with_options(CrosstermBackend::new(sink.clone()), opts).unwrap();
         draw(&mut term, |f| {
             f.render_widget(
-                ratatui::widgets::Paragraph::new("ab PR#12 cd").style(Style::default().fg(Color::Red)),
+                ratatui::widgets::Paragraph::new("ab PR#12 cd").style(Style::default().fg(theme::bad())),
                 Rect::new(0, 0, 20, 1),
             );
             record(f.buffer_mut(), 3, 0, 5, URL);

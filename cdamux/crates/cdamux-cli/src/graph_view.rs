@@ -1,6 +1,7 @@
 //! Drawn orch graph: grid widget, sidecar / full-screen panel, node detail.
 
-use crate::fleet_draw::{node_state_color, CLR_MUTED, CLR_SEL_BG, CLR_TEXT};
+use crate::fleet_draw::node_state_color;
+use crate::theme;
 use crate::fleet_tree::GraphTarget;
 use cdamux_core::{
     find_orch_graph_from_cwd, find_orch_run_from_cwd, find_orch_run_status_from_cwd,
@@ -182,12 +183,12 @@ impl Widget for GraphWidget<'_> {
             for (x, cell) in row.iter().enumerate().take(area.width as usize) {
                 let mut style = match cell.class {
                     CellClass::Blank => continue,
-                    CellClass::Edge => Style::default().fg(CLR_MUTED),
+                    CellClass::Edge => Style::default().fg(theme::muted()),
                     CellClass::Node(state) => Style::default().fg(node_state_color(state)),
                 };
                 let in_sel = sel.is_some_and(|b| x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + BOX_H);
                 if in_sel {
-                    style = style.bg(CLR_SEL_BG).add_modifier(Modifier::BOLD);
+                    style = style.bg(theme::sel()).add_modifier(Modifier::BOLD);
                 }
                 let pos = (area.x + x as u16, area.y + (y - top) as u16);
                 if let Some(c) = buf.cell_mut(pos) {
@@ -207,7 +208,7 @@ pub(crate) fn draw_orch_graph_panel(f: &mut Frame, area: Rect, view: &OrchGraphV
     let Some(layout) = layout else {
         f.render_widget(
             Paragraph::new(view.text.as_str())
-                .style(Style::default().fg(CLR_TEXT))
+                .style(Style::default().fg(theme::text()))
                 .wrap(Wrap { trim: false }),
             area,
         );
@@ -218,7 +219,7 @@ pub(crate) fn draw_orch_graph_panel(f: &mut Frame, area: Rect, view: &OrchGraphV
         .constraints([Constraint::Length(2), Constraint::Min(1)])
         .split(area);
     f.render_widget(
-        Paragraph::new(view.header.as_str()).style(Style::default().fg(CLR_MUTED)),
+        Paragraph::new(view.header.as_str()).style(Style::default().fg(theme::muted())),
         parts[0],
     );
     f.render_widget(GraphWidget { layout: &layout, selected }, parts[1]);
@@ -252,7 +253,7 @@ pub(crate) fn step_bar_lines(steps: &[Step], width: usize) -> Vec<Line<'static>>
         let mut spans = Vec::new();
         for (i, s) in steps.iter().enumerate() {
             if i > 0 {
-                spans.push(Span::styled(" → ", Style::default().fg(CLR_MUTED)));
+                spans.push(Span::styled(" → ", Style::default().fg(theme::muted())));
             }
             spans.push(span(s));
         }
@@ -280,11 +281,11 @@ pub(crate) fn draw_graph_screen(f: &mut Frame, area: Rect, view: &OrchGraphView,
         .unwrap_or_else(|| "(no node selected)".into());
     let block = Block::default()
         .borders(Borders::TOP)
-        .border_style(Style::default().fg(CLR_MUTED))
+        .border_style(Style::default().fg(theme::muted()))
         .title(" node ");
     f.render_widget(
         Paragraph::new(detail)
-            .style(Style::default().fg(CLR_TEXT))
+            .style(Style::default().fg(theme::text()))
             .wrap(Wrap { trim: false })
             .block(block),
         parts[1],
@@ -295,7 +296,6 @@ pub(crate) fn draw_graph_screen(f: &mut Frame, area: Rect, view: &OrchGraphView,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fleet_draw::CLR_OK;
 
     fn buffer_lines(term: &ratatui::Terminal<ratatui::backend::TestBackend>) -> Vec<String> {
         let buf = term.backend().buffer();
@@ -383,7 +383,7 @@ mod tests {
         let y = lines.iter().position(|l| l.contains("◎ U0")).unwrap() as u16;
         let x = lines[y as usize].chars().position(|c| c == '◎').unwrap() as u16;
         let cell = &term.backend().buffer()[(x, y)];
-        assert_eq!((cell.fg, cell.bg), (CLR_OK, CLR_SEL_BG));
+        assert_eq!((cell.fg, cell.bg), (theme::ok(),theme::sel()));
     }
 
     #[test]

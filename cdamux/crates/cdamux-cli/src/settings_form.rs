@@ -3,7 +3,7 @@
 //! Thin consumer of `widgets`: maps `Config` fields to Select / Toggle /
 //! TextInput / FieldList.
 
-use crate::app_tabs::{CLR_MUTED, CLR_OK, CLR_PROJECT, CLR_TEXT, CLR_WARN};
+use crate::theme;
 use crate::widgets::{
     checkbox, cycle, draw_field_list, draw_text_modal, edit_text, move_focus, select, text_field,
     text_modal_inner_width, FieldRow,
@@ -163,10 +163,10 @@ fn agent_row(cfg: &Config, form: &SettingsForm, i: usize) -> (String, ratatui::s
         .map(|&on_path| crate::agent_path_status(enabled, on_path))
         .unwrap_or("");
     let color = match status {
-        "ok" => CLR_OK,
-        "MISSING on PATH" => CLR_WARN,
-        _ if enabled => CLR_PROJECT,
-        _ => CLR_MUTED,
+        "ok" => theme::ok(),
+        "MISSING on PATH" => theme::warn(),
+        _ if enabled => theme::proj(),
+        _ => theme::muted(),
     };
     (format!("{} {id:<12} {exe:<13} {status}", checkbox(enabled)).trim_end().to_string(), color)
 }
@@ -449,8 +449,8 @@ fn set_scalar(cfg: &mut Config, field: Field, input: &str) -> Result<(), String>
 pub fn draw_settings(f: &mut Frame, area: Rect, cfg: &Config, form: &SettingsForm, config_path: &str) {
     let dirty_tag = if form.dirty { " *" } else { "" };
     let header = ListItem::new(Line::from(vec![
-        Span::styled("config: ", Style::default().fg(CLR_MUTED)),
-        Span::styled(format!("{config_path}{dirty_tag}"), Style::default().fg(CLR_TEXT)),
+        Span::styled("config: ", Style::default().fg(theme::muted())),
+        Span::styled(format!("{config_path}{dirty_tag}"), Style::default().fg(theme::text())),
     ]));
     let all = fields(cfg);
     let focus = form.focus.min(all.len() - 1);
@@ -460,9 +460,9 @@ pub fn draw_settings(f: &mut Frame, area: Rect, cfg: &Config, form: &SettingsFor
             let kind = field.kind();
             let (value, value_color) = match field {
                 Field::Agent(i) => agent_row(cfg, form, i),
-                Field::ListenTailnet if cfg.daemon.listen_tailnet => (display_value(cfg, field), CLR_OK),
-                Field::ListenTailnet | Field::AddRoot => (display_value(cfg, field), CLR_MUTED),
-                _ => (display_value(cfg, field), CLR_PROJECT),
+                Field::ListenTailnet if cfg.daemon.listen_tailnet => (display_value(cfg, field), theme::ok()),
+                Field::ListenTailnet | Field::AddRoot => (display_value(cfg, field), theme::muted()),
+                _ => (display_value(cfg, field), theme::proj()),
             };
             FieldRow {
                 section: field.section(),
@@ -652,10 +652,10 @@ mod tests {
         form.agent_on_path = vec![false, true, false, false, false];
         assert_eq!(
             agent_row(&cfg, &form, i("antigravity")),
-            ("[x] antigravity  agy           MISSING on PATH".into(), CLR_WARN)
+            ("[x] antigravity  agy           MISSING on PATH".into(), theme::warn())
         );
         assert_eq!(agent_row(&cfg, &form, i("claude")).0, "[ ] claude       claude        ok");
-        assert_eq!(agent_row(&cfg, &form, i("pi")).1, CLR_MUTED);
+        assert_eq!(agent_row(&cfg, &form, i("pi")).1, theme::muted());
     }
 
     #[test]

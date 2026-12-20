@@ -8,6 +8,7 @@ use crate::graph_view::{draw_graph_screen, draw_orch_graph_panel, OrchGraphView,
 use crate::keymap::{fit_footer, fleet_help_groups, fleet_help_text, HELP_LEFT, HELP_RIGHT};
 use crate::link_ui::{record, RowLink};
 use crate::settings_form::{draw_settings, SettingsForm};
+use crate::theme;
 use crate::widgets::{draw_scrollbar, draw_text_modal, text_field, text_modal_inner_width};
 use ansi_to_tui::IntoText as _;
 use cdamux_core::{
@@ -31,11 +32,11 @@ fn inbox_badge_spans(unread: usize, pending_ask: bool) -> Vec<Span<'static>> {
     if unread > 0 {
         out.push(Span::styled(
             format!("✉{unread} "),
-            Style::default().fg(CLR_ACCENT),
+            Style::default().fg(theme::accent()),
         ));
     }
     if pending_ask {
-        out.push(Span::styled("? ", Style::default().fg(CLR_WARN).add_modifier(Modifier::BOLD)));
+        out.push(Span::styled("? ", Style::default().fg(theme::warn()).add_modifier(Modifier::BOLD)));
     }
     out
 }
@@ -62,19 +63,6 @@ pub(crate) fn session_row_icon(session: &EnrichedSession) -> char {
         state_icon(session.state)
     }
 }
-
-/// Palette aligned with PRD-41 (archived HTML mockup: `foam/archive/cdamux-prototype/`).
-pub(crate) const CLR_TEXT: Color = Color::Rgb(230, 234, 240);
-pub(crate) const CLR_MUTED: Color = Color::Rgb(139, 149, 168);
-pub(crate) const CLR_ACCENT: Color = Color::Rgb(110, 181, 255);
-pub(crate) const CLR_PROJECT: Color = Color::Rgb(158, 200, 255);
-pub(crate) const CLR_OK: Color = Color::Rgb(107, 207, 142);
-pub(crate) const CLR_WARN: Color = Color::Rgb(232, 184, 74);
-pub(crate) const CLR_IDLE: Color = Color::Rgb(92, 101, 120);
-pub(crate) const CLR_SEL_BG: Color = Color::Rgb(42, 49, 64);
-/// Sidebar / tree hover — distinct from selection (`CLR_SEL_BG`).
-pub(crate) const CLR_HOVER_BG: Color = Color::Rgb(55, 62, 78);
-pub(crate) const CLR_ERR: Color = Color::Rgb(240, 113, 120);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FocusArea {
@@ -189,8 +177,8 @@ pub(crate) fn review_sidecar_hint(session: Option<&EnrichedSession>) -> String {
 fn pr_state_color(state: Option<&str>) -> Color {
     match state {
         Some("MERGED") => node_state_color(NodeState::Done),
-        Some("CLOSED") => CLR_MUTED,
-        _ => CLR_OK,
+        Some("CLOSED") => theme::muted(),
+        _ => theme::ok(),
     }
 }
 
@@ -204,7 +192,7 @@ fn link_badges(links: &AgentLinks, branch_issue: Option<u32>) -> Vec<(String, Op
     }
     let issue = links.issue.as_ref();
     if let Some(n) = issue.map(|i| i.number).or(branch_issue) {
-        out.push((format!("#{n}"), issue.and_then(|i| i.url.clone()), CLR_ACCENT));
+        out.push((format!("#{n}"), issue.and_then(|i| i.url.clone()), theme::accent()));
     }
     out
 }
@@ -234,7 +222,7 @@ pub(crate) fn review_header(links: &AgentLinks) -> Option<(Vec<Line<'static>>, V
     let mut row_links = Vec::new();
     let mut piece = |spans: &mut Vec<Span<'static>>, text: String, url: Option<&String>, color: Color| {
         if !spans.is_empty() {
-            spans.push(Span::styled(" · ", Style::default().fg(CLR_MUTED)));
+            spans.push(Span::styled(" · ", Style::default().fg(theme::muted())));
         }
         let col = spans.iter().map(Span::width).sum::<usize>() as u16;
         if let Some(url) = url {
@@ -249,11 +237,11 @@ pub(crate) fn review_header(links: &AgentLinks) -> Option<(Vec<Line<'static>>, V
         piece(&mut spans, format!("PR #{}{state}", pr.number), pr.url.as_ref(), pr_state_color(pr.state.as_deref()));
     }
     if let Some(issue) = &links.issue {
-        piece(&mut spans, format!("issue #{}", issue.number), issue.url.as_ref(), CLR_ACCENT);
+        piece(&mut spans, format!("issue #{}", issue.number), issue.url.as_ref(), theme::accent());
     }
     let mut lines = vec![Line::from(spans)];
     if let Some(title) = links.pr.as_ref().and_then(|p| p.title.as_deref()).filter(|t| !t.is_empty()) {
-        lines.push(Line::from(Span::styled(title.to_string(), Style::default().fg(CLR_MUTED))));
+        lines.push(Line::from(Span::styled(title.to_string(), Style::default().fg(theme::muted()))));
     }
     Some((lines, row_links))
 }
@@ -284,12 +272,12 @@ pub(crate) struct DrawState<'a> {
 /// One state → colour map for orch graph nodes; Fleet sessions map onto it.
 pub(crate) fn node_state_color(state: NodeState) -> Color {
     match state {
-        NodeState::Queued => CLR_IDLE,
-        NodeState::Running => CLR_OK,
-        NodeState::Done => CLR_ACCENT,
-        NodeState::Error => CLR_ERR,
-        NodeState::Blocked => CLR_WARN,
-        NodeState::Stale => CLR_MUTED,
+        NodeState::Queued => theme::idle(),
+        NodeState::Running => theme::ok(),
+        NodeState::Done => theme::accent(),
+        NodeState::Error => theme::bad(),
+        NodeState::Blocked => theme::warn(),
+        NodeState::Stale => theme::muted(),
     }
 }
 
@@ -319,10 +307,10 @@ fn tree_list_block(stacked: bool) -> Block<'static> {
         } else {
             Borders::RIGHT
         })
-        .border_style(Style::default().fg(CLR_MUTED))
+        .border_style(Style::default().fg(theme::muted()))
         .title(Span::styled(
             " projects → sessions ",
-            Style::default().fg(CLR_ACCENT).add_modifier(Modifier::BOLD),
+            Style::default().fg(theme::accent()).add_modifier(Modifier::BOLD),
         ))
 }
 
@@ -419,7 +407,7 @@ pub(crate) fn draw_app_screen(
 pub(crate) fn draw_help_overlay(f: &mut Frame, area: ratatui::layout::Rect) {
     let block = Block::default()
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::Cyan))
+        .border_style(Style::default().fg(theme::accent()))
         .title("keyboard help (? / Esc close)");
     let inner = block.inner(area);
     // The Fleet screen is drawn underneath: wipe it so it cannot show between columns.
@@ -443,19 +431,19 @@ pub(crate) fn draw_help_overlay(f: &mut Frame, area: ratatui::layout::Rect) {
 /// State legend shown after the tab chips on the Fleet screen.
 fn fleet_legend(group_by: GroupBy, waiting_only: bool) -> Vec<Span<'static>> {
     let mut parts = vec![
-        Span::styled("  ○ idle ", Style::default().fg(CLR_IDLE)),
-        Span::styled("● working ", Style::default().fg(CLR_OK)),
-        Span::styled("◆ needs ", Style::default().fg(CLR_WARN)),
+        Span::styled("  ○ idle ", Style::default().fg(theme::idle())),
+        Span::styled("● working ", Style::default().fg(theme::ok())),
+        Span::styled("◆ needs ", Style::default().fg(theme::warn())),
         Span::styled("⊘ blocked ", Style::default().fg(node_state_color(NodeState::Blocked))),
         Span::styled("✓ done", Style::default().fg(node_state_color(NodeState::Done))),
     ];
     if waiting_only {
-        parts.push(Span::styled("  [waiting]", Style::default().fg(CLR_WARN)));
+        parts.push(Span::styled("  [waiting]", Style::default().fg(theme::warn())));
     }
     if group_by != GroupBy::Project {
         parts.push(Span::styled(
             format!("  group:{:?}", group_by),
-            Style::default().fg(CLR_PROJECT),
+            Style::default().fg(theme::proj()),
         ));
     }
     parts
@@ -506,7 +494,7 @@ pub(crate) fn draw_tree_column(
     let items: Vec<ListItem> = if rows.is_empty() {
         vec![ListItem::new(Span::styled(
             "(no projects or sessions)",
-            Style::default().fg(CLR_MUTED),
+            Style::default().fg(theme::muted()),
         ))]
     } else {
         rows.iter()
@@ -515,7 +503,7 @@ pub(crate) fn draw_tree_column(
                 let item = tree_row_item(row);
                 // Hover is paint-only and must not look like selection.
                 if hovered_row == Some(i) && i != selected_row {
-                    item.style(Style::default().bg(CLR_HOVER_BG))
+                    item.style(Style::default().bg(theme::hover()))
                 } else {
                     item
                 }
@@ -527,8 +515,8 @@ pub(crate) fn draw_tree_column(
         .highlight_symbol("▸ ")
         .highlight_style(
             Style::default()
-                .bg(CLR_SEL_BG)
-                .fg(CLR_TEXT)
+                .bg(theme::sel())
+                .fg(theme::text())
                 .add_modifier(Modifier::BOLD),
         )
         .block(tree_list_block(stacked));
@@ -579,28 +567,28 @@ fn tree_row_parts(row: &TreeRow) -> (ListItem<'_>, Vec<RowLink>) {
                 format!("({session_count}) ")
             };
             ListItem::new(Line::from(vec![
-                Span::styled(format!("{} ", chevron), Style::default().fg(CLR_MUTED)),
-                Span::styled("◇ ", Style::default().fg(CLR_ACCENT)),
+                Span::styled(format!("{} ", chevron), Style::default().fg(theme::muted())),
+                Span::styled("◇ ", Style::default().fg(theme::accent())),
                 Span::styled(
                     format!("{} ", name),
                     Style::default()
-                        .fg(CLR_PROJECT)
+                        .fg(theme::proj())
                         .add_modifier(Modifier::BOLD),
                 ),
-                Span::styled(counts, Style::default().fg(CLR_MUTED)),
-                Span::styled(path.clone(), Style::default().fg(CLR_MUTED)),
+                Span::styled(counts, Style::default().fg(theme::muted())),
+                Span::styled(path.clone(), Style::default().fg(theme::muted())),
             ]))
         }
         TreeRow::Child { row, depth, .. } => {
             // Workers keep their gear while running so they read apart from sessions;
             // a blocked worker uses the Graph / Steps blocked glyph and colour.
             let (icon, color) = match (row.kind, row.state) {
-                (ChildKind::Worker, SessionState::Working) => ('⚙', CLR_OK),
-                (ChildKind::Worker, SessionState::Idle) => ('·', CLR_IDLE),
+                (ChildKind::Worker, SessionState::Working) => ('⚙', theme::ok()),
+                (ChildKind::Worker, SessionState::Idle) => ('·', theme::idle()),
                 (ChildKind::Worker, SessionState::Blocked | SessionState::Error) => {
                     (NodeState::Blocked.icon(), node_state_color(NodeState::Blocked))
                 }
-                (ChildKind::Run, SessionState::Working) => ('◈', CLR_OK),
+                (ChildKind::Run, SessionState::Working) => ('◈', theme::ok()),
                 (_, st) => (state_icon(st), session_state_color(st)),
             };
             // (bold, muted): workers lead with their issue id, sub-agents with their name.
@@ -615,12 +603,12 @@ fn tree_row_parts(row: &TreeRow) -> (ListItem<'_>, Vec<RowLink>) {
             let mut spans = vec![
                 Span::raw(tree_indent(*depth)),
                 Span::styled(format!("{icon} "), Style::default().fg(color)),
-                Span::styled(head, Style::default().fg(CLR_TEXT).add_modifier(Modifier::BOLD)),
+                Span::styled(head, Style::default().fg(theme::text()).add_modifier(Modifier::BOLD)),
             ];
             let pr = AgentLinks { pr: row.links.pr.clone(), ..Default::default() };
             push_badges(&mut spans, &mut row_links, link_badges(&pr, None));
             spans.extend(inbox_badge_spans(row.unread, row.pending_ask));
-            spans.push(Span::styled(tail, Style::default().fg(CLR_MUTED)));
+            spans.push(Span::styled(tail, Style::default().fg(theme::muted())));
             ListItem::new(Line::from(spans))
         }
         TreeRow::Session {
@@ -632,7 +620,7 @@ fn tree_row_parts(row: &TreeRow) -> (ListItem<'_>, Vec<RowLink>) {
             let mut spans = vec![Span::raw(tree_indent(*depth))];
             if let Some(open) = expanded {
                 let chevron = if *open { "▼ " } else { "▶ " };
-                spans.push(Span::styled(chevron, Style::default().fg(CLR_MUTED)));
+                spans.push(Span::styled(chevron, Style::default().fg(theme::muted())));
             }
             spans.extend([
                 Span::styled(
@@ -641,25 +629,25 @@ fn tree_row_parts(row: &TreeRow) -> (ListItem<'_>, Vec<RowLink>) {
                 ),
                 Span::styled(
                     format!("{}  ", s.name),
-                    Style::default().fg(CLR_TEXT).add_modifier(Modifier::BOLD),
+                    Style::default().fg(theme::text()).add_modifier(Modifier::BOLD),
                 ),
             ]);
             spans.extend(inbox_badge_spans(s.unread, s.pending_ask));
             if s.working_stale {
-                spans.push(Span::styled("⚠  ", Style::default().fg(CLR_WARN)));
+                spans.push(Span::styled("⚠  ", Style::default().fg(theme::warn())));
             }
             push_badges(&mut spans, &mut row_links, link_badges(&s.links, s.issue));
             let account = s.links.account.as_deref().map(|a| format!("@{a}")).unwrap_or_default();
             spans.push(Span::styled(
                 format!("{}{account}  ", s.agent),
-                Style::default().fg(CLR_MUTED),
+                Style::default().fg(theme::muted()),
             ));
-            spans.push(Span::styled(s.path.clone(), Style::default().fg(CLR_MUTED)));
+            spans.push(Span::styled(s.path.clone(), Style::default().fg(theme::muted())));
             ListItem::new(Line::from(spans))
         }
         // Dimmed with a hollow marker: a restore record, not a running session.
         TreeRow::Dormant { record, depth } => {
-            let dim = Style::default().fg(CLR_IDLE);
+            let dim = Style::default().fg(theme::idle());
             ListItem::new(Line::from(vec![
                 Span::raw(tree_indent(*depth)),
                 Span::styled("◌ ", dim),
@@ -671,13 +659,13 @@ fn tree_row_parts(row: &TreeRow) -> (ListItem<'_>, Vec<RowLink>) {
         TreeRow::GlobalHeader => ListItem::new(Line::from(Span::styled(
             "— global orchestrator",
             Style::default()
-                .fg(CLR_ACCENT)
+                .fg(theme::accent())
                 .add_modifier(Modifier::ITALIC),
         ))),
         TreeRow::UnassignedHeader => ListItem::new(Line::from(Span::styled(
             "— unassigned sessions",
             Style::default()
-                .fg(CLR_WARN)
+                .fg(theme::warn())
                 .add_modifier(Modifier::ITALIC),
         ))),
     };
@@ -730,10 +718,10 @@ pub(crate) fn draw_sidecar(
             .map(|t| {
                 let style = if *t == state.side_tab {
                     Style::default()
-                        .fg(CLR_ACCENT)
+                        .fg(theme::accent())
                         .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
                 } else {
-                    Style::default().fg(CLR_MUTED)
+                    Style::default().fg(theme::muted())
                 };
                 Span::styled(format!(" {} ", t.label()), style)
             })
@@ -748,19 +736,19 @@ pub(crate) fn draw_sidecar(
         let chrome = state.session_chrome.unwrap();
         let chrome_block = Block::default()
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(CLR_MUTED))
+            .border_style(Style::default().fg(theme::muted()))
             .title(Span::styled(
                 " session ",
-                Style::default().fg(CLR_ACCENT).add_modifier(Modifier::BOLD),
+                Style::default().fg(theme::accent()).add_modifier(Modifier::BOLD),
             ))
-            .style(Style::default().bg(CLR_SEL_BG));
+            .style(Style::default().bg(theme::sel()));
         let inner = chrome_block.inner(vertical[1]);
         f.render_widget(chrome_block, vertical[1]);
         f.render_widget(
             Paragraph::new(chrome.lines().join("\n")).style(
                 Style::default()
-                    .fg(CLR_TEXT)
-                    .bg(CLR_SEL_BG)
+                    .fg(theme::text())
+                    .bg(theme::sel())
                     .add_modifier(Modifier::DIM),
             ),
             inner,
@@ -791,7 +779,7 @@ pub(crate) fn draw_sidecar(
             state.review_text,
             &state.orch_graph.text,
         ))
-            .style(Style::default().fg(CLR_TEXT))
+            .style(Style::default().fg(theme::text()))
             .wrap(Wrap { trim: false })
     };
     let mut body_rect = vertical[preview_idx];
@@ -817,9 +805,9 @@ pub(crate) fn draw_sidecar(
             .map(|n| format!("→ {}", n))
             .unwrap_or_else(|| "→ (no session)".to_string());
         let border_color = if state.focus == FocusArea::Composer {
-            CLR_ACCENT
+            theme::accent()
         } else {
-            CLR_MUTED
+            theme::muted()
         };
         let editing = state.focus == FocusArea::Composer;
         let avail = (area.width as usize).saturating_sub(target.chars().count() + 3);

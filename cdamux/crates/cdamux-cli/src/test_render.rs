@@ -5,7 +5,8 @@
 //! fixtures, no clock, no tmux, no filesystem lookups.
 //! Rewrite them with `CDAMUX_UPDATE_SNAPSHOTS=1 cargo test`.
 
-use crate::app_tabs::{AppTab, CLR_ACCENT, CLR_INPUT_BG};
+use crate::app_tabs::AppTab;
+use crate::theme;
 use crate::fleet_draw::{draw_app_screen, draw_rename_modal, DrawState, FocusArea, RenameState, SideTab};
 use crate::fleet_tree::{flatten_tree, TreeRow};
 use crate::refresh::{RepoRuns, StatusCache};
@@ -597,11 +598,11 @@ fn form_controls_render_input_bg_select_checkbox_and_active_tab() {
     assert!(screen.contains('▾'), "Enum select chrome missing:\n{screen}");
     assert!(screen.contains("[x]"), "bool checkbox missing:\n{screen}");
     // Active Settings tab chip uses accent fill.
-    assert_eq!(buf[(12, 0)].bg, CLR_ACCENT, "active tab fill");
+    assert_eq!(buf[(12, 0)].bg, theme::accent(), "active tab fill");
     // Scalar input bg on preview_max_lines value.
     let y = lines.iter().position(|l| l.contains("preview_max_lines")).expect("scalar row") as u16;
     let x = (lines[y as usize].find("= ").unwrap() + 2) as u16;
-    assert_eq!(buf[(x, y)].bg, CLR_INPUT_BG, "text field input bg");
+    assert_eq!(buf[(x, y)].bg, theme::input_bg(), "text field input bg");
 }
 
 #[test]

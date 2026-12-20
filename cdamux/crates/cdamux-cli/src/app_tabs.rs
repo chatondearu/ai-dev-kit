@@ -2,35 +2,25 @@
 
 use crate::keymap::fleet_footer;
 use crate::settings_form::SETTINGS_FOOTER;
+use crate::theme;
 use cdamux_core::GroupBy;
 use ratatui::{
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Paragraph},
     Frame,
 };
 
-pub const CLR_TEXT: Color = Color::Rgb(230, 234, 240);
-pub const CLR_MUTED: Color = Color::Rgb(139, 149, 168);
-pub const CLR_ACCENT: Color = Color::Rgb(110, 181, 255);
-pub const CLR_PROJECT: Color = Color::Rgb(158, 200, 255);
-pub const CLR_OK: Color = Color::Rgb(107, 207, 142);
-pub const CLR_WARN: Color = Color::Rgb(232, 184, 74);
-pub const CLR_SEL_BG: Color = Color::Rgb(42, 49, 64);
-/// Darker than the panel — text-field / composer input fill.
-pub const CLR_INPUT_BG: Color = Color::Rgb(12, 14, 20);
-const CLR_PANEL: Color = Color::Rgb(20, 24, 32);
-
 pub fn screen_block(title: &str) -> Block<'static> {
     Block::default()
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(CLR_MUTED))
-        .style(Style::default().bg(CLR_PANEL))
+        .border_style(Style::default().fg(theme::muted()))
+        .style(Style::default().bg(theme::panel()))
         .title(
             Line::from(Span::styled(
                 format!(" {title} "),
                 Style::default()
-                    .fg(CLR_ACCENT)
+                    .fg(theme::accent())
                     .add_modifier(Modifier::BOLD),
             )),
         )
@@ -98,11 +88,11 @@ pub fn draw_tab_bar(
         .flat_map(|tab| {
             let style = if *tab == active {
                 Style::default()
-                    .fg(CLR_PANEL)
-                    .bg(CLR_ACCENT)
+                    .fg(theme::panel())
+                    .bg(theme::accent())
                     .add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(CLR_MUTED)
+                Style::default().fg(theme::muted())
             };
             [Span::styled(tab_chip(*tab), style), Span::raw(" ")]
         })

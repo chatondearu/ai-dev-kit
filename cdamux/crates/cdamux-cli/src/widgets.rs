@@ -1,9 +1,8 @@
 //! Small ratatui form widgets: Select (enum cycle), checkbox, TextInput,
 //! FieldList, and a text modal. Pure helpers so forms stay thin and testable.
 
-use crate::app_tabs::{
-    screen_block, CLR_ACCENT, CLR_INPUT_BG, CLR_MUTED, CLR_SEL_BG, CLR_TEXT, CLR_WARN,
-};
+use crate::app_tabs::screen_block;
+use crate::theme;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     layout::{Margin, Rect},
@@ -15,8 +14,6 @@ use ratatui::{
     },
     Frame,
 };
-
-pub const MODAL_BG: Color = Color::Rgb(22, 26, 34);
 
 /// Default visual width for text fields; `text_field` clamps to `available`.
 pub const TEXT_FIELD_WIDTH: usize = 24;
@@ -43,7 +40,7 @@ pub fn text_field(value: &str, editing: bool, available: usize) -> Span<'static>
         n if n > width => content.chars().take(width).collect(),
         n => format!("{content}{}", " ".repeat(width - n)),
     };
-    Span::styled(display, Style::default().fg(CLR_TEXT).bg(CLR_INPUT_BG))
+    Span::styled(display, Style::default().fg(theme::text()).bg(theme::input_bg()))
 }
 
 /// Select: step `cur` by `delta` through `all`, wrapping both ways.
@@ -90,8 +87,8 @@ pub fn draw_scrollbar(f: &mut Frame, area: Rect, len: usize, offset: usize) {
     let bar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
         .begin_symbol(None)
         .end_symbol(None)
-        .track_style(Style::default().fg(CLR_MUTED))
-        .thumb_style(Style::default().fg(CLR_ACCENT));
+        .track_style(Style::default().fg(theme::muted()))
+        .thumb_style(Style::default().fg(theme::accent()));
     f.render_stateful_widget(bar, area, &mut state);
 }
 
@@ -125,7 +122,7 @@ pub struct FieldRow {
     pub value_color: Color,
     /// Action rows render the label only (no ` = `).
     pub action: bool,
-    /// Paint the value on `CLR_INPUT_BG` (Settings scalar / root text fields).
+    /// Paint the value on `theme::input_bg()` (Settings scalar / root text fields).
     pub input_bg: bool,
 }
 
@@ -144,7 +141,7 @@ pub fn field_list_items(
         if row.section != section {
             section = row.section;
             items.push(ListItem::new(""));
-            items.push(ListItem::new(Span::styled(section, Style::default().fg(CLR_ACCENT))));
+            items.push(ListItem::new(Span::styled(section, Style::default().fg(theme::accent()))));
         }
         let is_focus = i == focus;
         if is_focus {
@@ -161,7 +158,7 @@ pub fn field_list_items(
                         format!("{}{}", row.value, " ".repeat(width - n))
                     }
                 },
-                Style::default().fg(row.value_color).bg(CLR_INPUT_BG),
+                Style::default().fg(row.value_color).bg(theme::input_bg()),
             )
         } else {
             Span::styled(row.value, Style::default().fg(row.value_color))
@@ -172,14 +169,14 @@ pub fn field_list_items(
             value_span,
         ]);
         let style = if is_focus {
-            Style::default().bg(CLR_SEL_BG).fg(CLR_TEXT).add_modifier(Modifier::BOLD)
+            Style::default().bg(theme::sel()).fg(theme::text()).add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(CLR_TEXT)
+            Style::default().fg(theme::text())
         };
         items.push(ListItem::new(line).style(style));
     }
     items.push(ListItem::new(""));
-    items.push(ListItem::new(Span::styled(status.to_string(), Style::default().fg(CLR_WARN))));
+    items.push(ListItem::new(Span::styled(status.to_string(), Style::default().fg(theme::warn()))));
     (items, selected)
 }
 
@@ -211,8 +208,8 @@ pub fn draw_text_modal(f: &mut Frame, area: Rect, title: String, body: Text<'sta
     let block = Block::default()
         .title(title)
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::Cyan))
-        .style(Style::default().bg(MODAL_BG).fg(CLR_TEXT));
+        .border_style(Style::default().fg(theme::accent()))
+        .style(Style::default().bg(theme::modal_bg()).fg(theme::text()));
     f.render_widget(Clear, rect);
     f.render_widget(Paragraph::new(body).block(block), rect);
 }
@@ -285,7 +282,7 @@ mod tests {
             section,
             label,
             value: "v".into(),
-            value_color: CLR_TEXT,
+            value_color: theme::text(),
             action: false,
             input_bg: false,
         };
@@ -308,7 +305,7 @@ mod tests {
                 section: "[s]",
                 label: "f",
                 value: format!("{i}"),
-                value_color: CLR_TEXT,
+                value_color: theme::text(),
                 action: false,
                 input_bg: false,
             })
@@ -338,14 +335,14 @@ mod tests {
         assert_eq!(checkbox(false), "[ ]");
         let span = text_field("hi", true, 10);
         assert!(span.content.contains('█'));
-        assert_eq!(span.style.bg, Some(CLR_INPUT_BG));
+        assert_eq!(span.style.bg, Some(theme::input_bg()));
 
         let rows = vec![
             FieldRow {
                 section: "[s]",
                 label: "enum",
                 value: select("Project"),
-                value_color: CLR_TEXT,
+                value_color: theme::text(),
                 action: false,
                 input_bg: false,
             },
@@ -353,7 +350,7 @@ mod tests {
                 section: "[s]",
                 label: "flag",
                 value: checkbox(true).into(),
-                value_color: CLR_TEXT,
+                value_color: theme::text(),
                 action: false,
                 input_bg: false,
             },
@@ -361,7 +358,7 @@ mod tests {
                 section: "[s]",
                 label: "num",
                 value: "80".into(),
-                value_color: CLR_TEXT,
+                value_color: theme::text(),
                 action: false,
                 input_bg: true,
             },
@@ -389,6 +386,6 @@ mod tests {
             .map(|x| x + 6)
             .expect("num = cell run");
         assert_eq!(buf[(num_x, num_y)].symbol(), "8");
-        assert_eq!(buf[(num_x, num_y)].bg, CLR_INPUT_BG);
+        assert_eq!(buf[(num_x, num_y)].bg, theme::input_bg());
     }
 }

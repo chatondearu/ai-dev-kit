@@ -448,6 +448,12 @@ pub fn run(dir: &Path, level: Level, env: &VerifyEnv, log: &Path) -> Result<Ran,
             "orch_run_verify: refusing non-allowlisted verify (untrusted): {exec}\norch_run_verify: set ORCH_VERIFY to an allowlisted command if needed"
         ));
     }
+    // The slot is taken before `verify.start`, so start..end times the run, not the queue.
+    let _slot = if heavy {
+        Some(crate::heavy::acquire().map_err(|e| format!("orch_run_verify: heavy lock: {e}"))?)
+    } else {
+        None
+    };
     let mut base = json!({"level": level.as_str(), "heavy": heavy, "cmd_ref": found.source});
     if found.cmd.len() <= MAX_INLINE_CMD {
         base["cmd"] = json!(found.cmd);

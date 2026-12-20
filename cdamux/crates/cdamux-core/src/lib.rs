@@ -68,6 +68,7 @@ mod tiers;
 mod tailnet_api;
 mod tmux;
 pub mod trust;
+pub mod heavy;
 pub mod verify;
 mod capture;
 

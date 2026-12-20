@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): failure class drives the run loop (infra stop, quality one retry, hostlab blocked)"
-status: ready
+status: in-progress
 priority: P2
 updated: 2026-12-20
 github_issue: 725

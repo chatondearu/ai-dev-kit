@@ -12,6 +12,23 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 
+/// Lines of `cdamux proj locks`: per repo, its holders then its queue (oldest job first).
+pub fn locks_lines(locks: &BTreeMap<String, RepoLocks>) -> Vec<String> {
+    let mut out = vec![];
+    for (repo, l) in locks {
+        out.push(repo.clone());
+        for (name, h) in &l.holders {
+            out.push(format!("  {name} lock  run {}  {}", h.run, h.path));
+        }
+        for (id, j) in &l.queue {
+            let what = if j.mode == "pr-fix" { format!("pr {}", j.pr) } else { format!("issues {}", j.issues.join(",")) };
+            let by = j.run.as_deref().map(|r| format!("  by run {r}")).unwrap_or_default();
+            out.push(format!("  job {id}  {}  {}  {what}  requester {}{by}", j.status, j.mode, j.requester));
+        }
+    }
+    out
+}
+
 /// A snapshot is written once this many events were folded since the last one.
 pub const SNAPSHOT_EVERY: usize = 500;
 
@@ -27,6 +44,42 @@ pub struct Snapshot {
     pub inbox: BTreeMap<String, Vec<Value>>,
     /// `runs/<id>.json` documents (`OrchGraphFile` shape).
     pub runs: BTreeMap<String, Value>,
+    /// Lock holders and job queue per repo (fold of `lock` and `queue`, ADR-032): the cache
+    /// is `<repo>/.orch/orch.lock.run` and `.orch/queue/`.
+    #[serde(default)]
+    pub locks: BTreeMap<String, RepoLocks>,
+}
+
+/// Holders (`run`, `merge`) and queued or claimed jobs of one repo.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RepoLocks {
+    pub holders: BTreeMap<String, LockHolder>,
+    pub queue: BTreeMap<String, QueueJob>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LockHolder {
+    pub run: String,
+    pub path: String,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QueueJob {
+    pub mode: String,
+    pub issues: Vec<String>,
+    pub pr: String,
+    pub requester: String,
+    /// `queued`, or `claimed` by `run`.
+    pub status: String,
+    pub run: Option<String>,
+}
+
+impl QueueJob {
+    fn from_event(job: &Value) -> Self {
+        let s = |k: &str| job.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let issues = job["issues"].as_array().map(|a| a.iter().filter_map(|i| i.as_str().map(str::to_string)).collect());
+        Self { mode: s("mode"), issues: issues.unwrap_or_default(), pr: s("pr"), requester: s("requester"), status: "queued".into(), run: None }
+    }
 }
 
 fn text<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
@@ -107,8 +160,59 @@ impl Snapshot {
                         }
                     }
                 }
+                ("lock", _) => self.fold_lock(ev),
+                ("queue", _) => self.fold_queue(ev),
                 _ => {}
             }
+        }
+    }
+
+    fn fold_lock(&mut self, ev: &Value) {
+        let d = &ev["data"];
+        let (Some(name), Some(action), Some(path)) = (text(d, "name"), text(d, "action"), text(d, "path")) else { return };
+        // The lock module stamps no repo: it is the part of the path before `/.orch/`.
+        let Some(repo) = text(ev, "repo").map(str::to_string).or_else(|| path.find("/.orch/").map(|i| path[..i].to_string())) else { return };
+        let run = text(ev, "run").unwrap_or("unknown");
+        let locks = self.locks.entry(repo.clone()).or_default();
+        match action {
+            "acquire" => {
+                locks.holders.insert(name.into(), LockHolder { run: run.into(), path: path.into() });
+            }
+            "release" => {
+                locks.holders.remove(name);
+            }
+            _ => {}
+        }
+        self.prune_locks(&repo);
+    }
+
+    fn fold_queue(&mut self, ev: &Value) {
+        let d = &ev["data"];
+        let (Some(repo), Some(action), Some(id)) = (text(ev, "repo"), text(d, "action"), text(&d["job"], "id")) else { return };
+        let locks = self.locks.entry(repo.to_string()).or_default();
+        match action {
+            "enqueue" => {
+                // A requeue names only the id: the job keeps what its claim recorded.
+                let job = locks.queue.entry(id.into()).or_insert_with(|| QueueJob::from_event(&d["job"]));
+                job.status = "queued".into();
+                job.run = None;
+            }
+            "claim" => {
+                let job = locks.queue.entry(id.into()).or_insert_with(|| QueueJob::from_event(&d["job"]));
+                job.status = "claimed".into();
+                job.run = text(ev, "run").map(str::to_string);
+            }
+            "drop" | "drain" => {
+                locks.queue.remove(id);
+            }
+            _ => {}
+        }
+        self.prune_locks(repo);
+    }
+
+    fn prune_locks(&mut self, repo: &str) {
+        if self.locks.get(repo).is_some_and(|l| l.holders.is_empty() && l.queue.is_empty()) {
+            self.locks.remove(repo);
         }
     }
 

@@ -56,7 +56,7 @@ Order when unblocked: 1, then 2 ∥ 3, then 4. Slice 1 waits only for the log (#
 ## Tasks
 
 - [ ] Slice 1 (#729)
-- [ ] Slice 2 (#730)
+- [x] Slice 2 (#730): `queue.rs` (jobs, claim, dedupe, requeue, finalize), `run_drain.rs` (holder, `--queue`, `cdamux run drain [--job]`), `locks` projection (`proj locks`); `lib/queue.sh` and `orch-lock-retry.sh` untouched
 - [ ] Slice 3 (#731)
 - [ ] Slice 4 (#732)
 
@@ -74,7 +74,7 @@ Order when unblocked: 1, then 2 ∥ 3, then 4. Slice 1 waits only for the log (#
 ## Test plan
 
 - [ ] Slice 1: `test_lock.sh`, `test_lock_fd_leak.sh`; bash holder vs Rust and the reverse.
-- [ ] Slice 2: `test_lock_queue.sh` (86 assertions), `test_lock_retry.sh`; rebuild `proj locks` from an empty cache.
+- [x] Slice 2: `test_lock_queue.sh` (86 assertions), `test_lock_retry.sh`; rebuild `proj locks` from an empty cache. Translated to `queue_tests.rs`, `run_drain_tests.rs` and `tests/run_queue_cli.rs`; the bash suites stay (they run the real `orch.sh` holders).
 - [ ] Slice 3: `test_meta_merge.sh`, `test_merge_lock_rebase.sh`, `test_merge_lock_reconcile.sh`, `test_merge_freshness.sh`; scenario table against `merge-lock.sh`.
 - [ ] Slice 4: contention acceptance on a fixture repo and bare origin.
 

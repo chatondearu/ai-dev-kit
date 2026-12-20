@@ -499,6 +499,44 @@ bash orch-lock-retry.sh --repo <repo> --mode ready-pickup --issue 12 --issue 15
 - Tuning: `ORCH_QUEUE_POLL_SECS` (holder poll, default 1),
   `ORCH_QUEUE_WAIT_POLL` (waiter poll, default 2).
 
+#### `cdamux run` holder and queue ([PLAN-680](../foam/plans/PLAN-680-cdamux-merge-locks-queue.md) slice 2, [ADR-032](../foam/decisions/ADR-032-cdamux-merge-locks-queue.md))
+
+`cdamux run --mode pr-fix` takes the same `.orch/orch.lock` as `orch.sh`, so the two engines
+exclude each other on the same files; a worker never starts twice for one id.
+
+```bash
+cdamux run --repo <repo> --mode pr-fix --pr 58 --agent CMD            # lock held: exit 75
+# orch: lock held by run <id> (<path>) on stderr
+cdamux run --queue --repo <repo> --mode pr-fix --pr 58 --agent CMD    # lock held: queued, exit 0
+# queued for run <id> (job <job>)
+cdamux run drain --repo <repo> [--max-parallel 3]                    # one pass as the holder
+cdamux run drain --repo <repo> --job <job>                           # the waiter, bounded
+cdamux proj locks [--json]                                           # holders and queue
+```
+
+- **Same layout, both engines**: `.orch/queue/` (`<job>.json`, `claimed/<run_id>/`, `bad/`,
+  `holder.pid`) and the job format are those of `lib/queue.sh`. A job queued by
+  `orch-lock-retry.sh` is drained by a `cdamux run` holder, and the reverse. A job is data: env
+  keys pass the allowlist above, ids a pattern; run-scoped variables are not inherited by the
+  workers it starts.
+- **`--queue`** (without it, a held lock is exit 75 and nothing is queued): enqueue for the holder,
+  report `orch: queued job <job> for run <id>` to the requester (`$CDAMUX_AGENT_ID`), exit 0. The
+  lock is tried once more after the enqueue, and a free one drains the job at once, so a holder that
+  released in between never strands it. A job that cannot be written falls back to waiting for the
+  lock (bounded by `ORCH_QUEUE_WAIT_SECS`), then one run; a lock still held is exit 75.
+- **Drain**: the holder claims jobs by rename and requeues the claims of a dead run at start,
+  and while its own run goes on starts each queued id as a child `cdamux run` in a pool of
+  `--max-parallel` (default 3). An id the holder or another run owns is reported, not run;
+  `Blocked by:` issues are held when `GH_REPO` is set (`ORCH_FRONTIER=0` skips). A job's worker
+  lines (`done`, or `error` with the exit code) and the closing `report` go to its requester, never to
+  the holder's parent.
+- **No detached waiter**: a job left when the holder releases (or one enqueued after its last
+  pass) waits for `cdamux run drain`. `--job <id>` is the waiter for the scheduler: it loops
+  while the job exists, waits while a holder or a worker is alive, drains when the lock is free,
+  and after `ORCH_QUEUE_WAIT_SECS` with neither tells the requester once and exits 1.
+- Only `--mode pr-fix` runs a worker today; `--issue` keeps its slice 5b message, so a queued
+  issue job ends `blocked` until the loop is wired.
+
 ## AFK poller (`orch-auto`)
 
 Discovers Ready cards from `foam/board/` (`cda-kanban` `foam-board.sh

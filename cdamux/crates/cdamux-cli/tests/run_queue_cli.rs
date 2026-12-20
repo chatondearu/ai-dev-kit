@@ -1,0 +1,150 @@
+//! `cdamux run` run lock, job queue and drain end to end (PLAN-680 slice 2, #730): exit 75 on a
+//! lock held by `orch.sh`, `--queue`, `cdamux run drain` running the queued job, and
+//! `proj locks` rebuilt from the log. The holder is the real `lib/lock.sh`, so the two engines
+//! exclude each other on the same files. Every command runs in a temp repo and a temp
+//! `CDAMUX_HOME`: never the real repo's lock.
+
+use serde_json::Value;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+
+fn have(bin: &str) -> bool {
+    Command::new("sh").args(["-c", &format!("command -v {bin}")]).output().is_ok_and(|o| o.status.success())
+}
+
+struct Lab {
+    root: tempfile::TempDir,
+    stub: PathBuf,
+}
+
+impl Lab {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("repo/.orch")).unwrap();
+        // A `gh` that fails at once: a drained pr-fix worker must never reach the network.
+        let stub = root.path().join("stub");
+        std::fs::create_dir_all(&stub).unwrap();
+        let gh = stub.join("gh");
+        std::fs::write(&gh, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&gh, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        Self { root, stub }
+    }
+
+    fn repo(&self) -> PathBuf {
+        self.root.path().join("repo")
+    }
+
+    fn home(&self) -> PathBuf {
+        self.root.path().join("home")
+    }
+
+    fn cdamux(&self, args: &[&str]) -> Output {
+        let path = format!("{}:{}", self.stub.display(), std::env::var("PATH").unwrap_or_default());
+        let mut c = Command::new(env!("CARGO_BIN_EXE_cdamux"));
+        c.args(args)
+            .env("CDAMUX_HOME", self.home())
+            .env("HOME", self.root.path())
+            .env("PATH", path)
+            .env("ORCH_QUEUE_POLL_SECS", "0.05")
+            .env_remove("CDAMUX_AGENT_ID")
+            .env_remove("ORCH_RUN_ID")
+            .env_remove("GH_REPO")
+            .current_dir(self.root.path());
+        c.output().unwrap()
+    }
+
+    /// `orch.sh`'s lock (`lib/lock.sh`), held by a background shell until killed.
+    fn bash_holder(&self, run: &str) -> Child {
+        let lib = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../skills/core/cda-dev/scripts/lib/lock.sh");
+        let mut child = Command::new("bash")
+            .args(["-c", "source \"$1\"; ORCH_REPO=\"$2\"; ORCH_RUN_ID=\"$3\"; orch_acquire_lock; echo ok; sleep 60", "_"])
+            .arg(lib)
+            .arg(self.repo())
+            .arg(run)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+        assert_eq!(line.trim(), "ok", "bash holder did not take the lock");
+        child
+    }
+}
+
+fn stderr(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stderr).into_owned()
+}
+
+fn stdout(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+fn jobs(repo: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(repo.join(".orch/queue"))
+        .map(|r| r.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".json")).collect())
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+#[test]
+fn a_second_run_exits_75_naming_the_orch_sh_holder_and_starts_nothing() {
+    if !have("bash") {
+        return;
+    }
+    let lab = Lab::new();
+    let mut holder = lab.bash_holder("bash-run");
+    let out = lab.cdamux(&["run", "--repo", lab.repo().to_str().unwrap(), "--mode", "pr-fix", "--pr", "5", "--agent", "true"]);
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+    assert_eq!(out.status.code(), Some(75), "{}", stderr(&out));
+    assert!(stderr(&out).contains("orch: lock held by run bash-run ("), "{}", stderr(&out));
+    assert!(jobs(&lab.repo()).is_empty(), "no --queue: nothing queued");
+}
+
+#[test]
+fn queue_flag_queues_for_the_holder_and_a_drain_runs_the_job() {
+    if !have("bash") || !have("jq") {
+        return;
+    }
+    let lab = Lab::new();
+    let mut holder = lab.bash_holder("bash-run");
+    let repo = lab.repo();
+    let r = repo.to_str().unwrap();
+    let out = lab.cdamux(&["run", "--queue", "--repo", r, "--mode", "pr-fix", "--pr", "58", "--agent", "true"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(stdout(&out).starts_with("queued for run bash-run (job "), "{}", stdout(&out));
+    let queued = jobs(&repo);
+    assert_eq!(queued.len(), 1);
+    let job: Value = serde_json::from_str(&std::fs::read_to_string(repo.join(".orch/queue").join(&queued[0])).unwrap()).unwrap();
+    assert_eq!((job["mode"].as_str(), job["pr"].as_str(), job["env"]["ORCH_AGENT"].as_str()), (Some("pr-fix"), Some("58"), Some("true")));
+
+    // The lock is still held: a drain refuses with 75 and the job stays.
+    let held = lab.cdamux(&["run", "drain", "--repo", r]);
+    assert_eq!(held.status.code(), Some(75), "{}", stderr(&held));
+    assert_eq!(jobs(&repo).len(), 1);
+
+    // proj locks: the queued job, from the log alone (no snapshot written yet).
+    let locks = lab.cdamux(&["proj", "locks", "--json"]);
+    let v: Value = serde_json::from_str(&stdout(&locks)).unwrap();
+    let key = std::fs::canonicalize(&repo).unwrap().display().to_string();
+    let q = v.as_object().unwrap().values().next().map(|l| l["queue"].clone()).unwrap_or_default();
+    assert_eq!(q.as_object().map(|o| o.len()), Some(1), "projection of {key}: {v}");
+    assert_eq!(q.as_object().unwrap().keys().next().map(|k| format!("{k}.json")), Some(queued[0].clone()));
+    let same = lab.cdamux(&["proj", "locks", "--json"]);
+    std::fs::remove_dir_all(lab.home().join("proj")).ok();
+    assert_eq!(stdout(&lab.cdamux(&["proj", "locks", "--json"])), stdout(&same), "same after the cache is deleted");
+
+    // The holder goes away: a drain takes the lock and runs the job (the worker fails at once on
+    // the gh stub), reports it and leaves the queue empty.
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+    let drained = lab.cdamux(&["run", "drain", "--repo", r]);
+    assert_eq!(drained.status.code(), Some(0), "{}", stderr(&drained));
+    assert!(stderr(&drained).contains("orch: queue: started #pr-58"), "{}", stderr(&drained));
+    assert!(stdout(&drained).contains("summary #pr-58 blocked"), "{}", stdout(&drained));
+    assert!(jobs(&repo).is_empty(), "job gone after the last worker ended");
+    let after = lab.cdamux(&["proj", "locks"]);
+    assert_eq!(stdout(&after).trim(), "", "nothing held, nothing queued: {}", stdout(&after));
+}

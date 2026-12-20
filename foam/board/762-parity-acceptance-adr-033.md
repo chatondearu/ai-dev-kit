@@ -11,6 +11,8 @@ blocked_by: [760, 761, 732, 728]
 
 Close epic #681: one end-to-end acceptance through `cdamux` and the shims, ADR-033 accepted, ADR-006 amended, ADR-002 poller superseded in part. Slice 13.
 
+Conflict order: #785 amends ADR-006 decision 1 and ADR-033 decision 1 first (missing or stale verdict = `error`, not `changes_requested`); keep that wording when this card accepts ADR-033 and amends ADR-006.
+
 Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 13]] · brief: first comment of the issue
 
 ## Acceptance

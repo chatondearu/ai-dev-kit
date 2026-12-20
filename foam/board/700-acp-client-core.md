@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): ACP client core, session lifecycle and updates mapped to log events"
-status: backlog
+status: ready
 priority: P2
-updated: 2026-12-19
+updated: 2026-12-20
 github_issue: 700
 blocked_by: [673, 695, 696]
 ---

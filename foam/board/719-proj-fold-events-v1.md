@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): proj fold + snapshot, events --v1 view (PLAN-673 follow-up)"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-20
 github_issue: 719

@@ -437,20 +437,24 @@ mod tests {
         let _home = TempHome::new();
         let repo = tempfile::tempdir().unwrap();
         let lock = repo.path().join(".orch/orch.lock");
-        // Bash with flock hidden from PATH uses the same mkdir fallback.
+        // Bash with flock hidden from PATH uses the same mkdir fallback. A private
+        // bin dir, as /usr/bin:/bin holds no bash on NixOS and may hold flock elsewhere.
+        let bin = tempfile::tempdir().unwrap();
+        for tool in ["bash", "cat", "mkdir", "rm", "rmdir", "sleep"] {
+            let out = Command::new("sh").args(["-c", &format!("command -v {tool}")]).output().unwrap();
+            let path = String::from_utf8(out.stdout).unwrap();
+            std::os::unix::fs::symlink(path.trim(), bin.path().join(tool)).unwrap();
+        }
         let bash = |script: &str| {
             Command::new("bash")
                 .args(["-c", script, "_"])
                 .arg(lib_lock())
                 .arg(repo.path())
-                .env("PATH", "/usr/bin:/bin")
+                .env("PATH", bin.path())
                 .env_remove("BASH_ENV")
                 .output()
                 .unwrap()
         };
-        if have("flock") && Command::new("/usr/bin/env").arg("flock").env("PATH", "/usr/bin:/bin").output().is_ok_and(|o| o.status.success()) {
-            return; // flock lives in /usr/bin here: bash would pick flock mode
-        }
         // Rust holder blocks bash.
         let a = acquire_run_at(&lock, "rust-run", LockMode::Mkdir).unwrap();
         let out = bash("source \"$1\"; ORCH_REPO=\"$2\"; orch_acquire_lock");
@@ -462,7 +466,8 @@ mod tests {
             .args(["-c", "source \"$1\"; ORCH_REPO=\"$2\"; ORCH_RUN_ID=bash-run; orch_acquire_lock; echo ok; sleep 30", "_"])
             .arg(lib_lock())
             .arg(repo.path())
-            .env("PATH", "/usr/bin:/bin")
+            .env("PATH", bin.path())
+            .env_remove("BASH_ENV")
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();

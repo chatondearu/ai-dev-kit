@@ -60,6 +60,7 @@ Index: [[decisions/index|All ADRs]]
 - [[decisions/ADR-026-heavy-verify-lock|ADR-026 — Host-wide lock for heavy verify steps]]
 - [[board/README|Foam board]] (execution status; ADR-016)
 - [[graph/README|Foam machine graph + orch overlay]]
+- [[handoff/2026-12-21-kit-plan|Handoff 2026-12-21]] (ai-dev-kit improvement plan paused: status, critical path, resume)
 
 ## PRDs & plans
 

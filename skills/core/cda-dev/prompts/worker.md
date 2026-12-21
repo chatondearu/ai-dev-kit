@@ -30,6 +30,17 @@ diffs after independent review + checks.
   plain line with exactly `list-ready [--json]`, `path <id>`, `reconcile`,
   `claim <id>` or `set-status <id> <status>`.
 
+## Edit and command rules (ADR-019 guard)
+
+The guard denies these, and a denied write stops your run:
+
+- Edit files with the Edit/Write tools only, never with a shell or python heredoc,
+  `sed -i` or a redirect.
+- Run tests and git commands as separate plain commands, one per call (no chaining, glob
+  or heredoc).
+- Search for guard-related names (e.g. `push_guard.rs`) with the Grep/Read tools, not with
+  a shell command holding the guarded word.
+
 ## Contract
 
 - **`full`**: treat the plan as the behavioral contract (checklist + acceptance).

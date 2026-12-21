@@ -42,6 +42,15 @@ repo's verify command (its `AGENTS.md`), review your diff with skill
 a PR. Never merge. Commits, PR text and code comments in English. Stay inside
 the scope of your spec; anything outside it is an `ask`.
 
+The guard denies these, and a denied write stops your run:
+
+- Edit files with the Edit/Write tools only (Codex and Grok: your patch tool), never with
+  a shell or python heredoc, `sed -i` or a redirect.
+- Run tests and git commands as separate plain commands, one per call (no chaining, glob
+  or heredoc).
+- Search for guard-related names (e.g. `push_guard.rs`) with the Grep/Read tools, not with
+  a shell command holding the guarded word.
+
 Toolchain (ADR-013): host PATH first, so run the plain command. Only on `command not
 found` or a wrong version of a toolchain binary, wrap once per batch: repo with
 `mise.toml` → `mise exec -- …` / `mise run …`; app repo without it → `--kind ask`

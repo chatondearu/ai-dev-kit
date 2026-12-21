@@ -21,7 +21,8 @@ foam/           # Knowledge graph (wikilinks)
 Installed via **ai-dev-kit** skill `cda-foam`:
 
 ```bash
-bash ~/.cursor/skills/cda-foam/scripts/init.sh```
+bash ~/.cursor/skills/cda-foam/scripts/init.sh
+```
 
 ## Workflows
 

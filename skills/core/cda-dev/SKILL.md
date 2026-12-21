@@ -62,7 +62,7 @@ Epic table: [templates/epic-breakdown.md](templates/epic-breakdown.md).
    GitHub PR (`gh pr diff --name-only`, including rename-from) **and** the
    worktree `git diff --name-only --no-renames` merge-base…HEAD is
    `foam/board/**`, `prd/`, `plans/`, `foam/decisions/`, or other foam that
-   does not change product status (`foam/features/**` fail closed). Then
+   does not change product status (`foam/out-of-scope.md` and `foam/features/**` fail closed). Then
    **orch.sh** `gh pr merge --rebase --match-head-commit` after verify +
    independent review (verdict file = `approved`) + checks
    green-or-none, under the per-repo merge lock, after fetching the default

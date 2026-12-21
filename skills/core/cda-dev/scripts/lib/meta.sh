@@ -7,11 +7,13 @@
 # Never --admin, never force-push. Empty diffs fail closed.
 
 # True when $1 is an ADR-016 allowlist path (prefix rules). Fail closed otherwise.
-# foam/features/ is removed (#765) and stays refused so stale branches cannot re-add it.
+# Never: foam/out-of-scope.md (product scope), and foam/features/ (removed, #765)
+# so stale branches cannot re-add it.
 orch_meta_path_allowed() {
   local p="${1#./}"
   case "$p" in
     "") return 1 ;;
+    foam/out-of-scope.md) return 1 ;;
     foam/features|foam/features/*) return 1 ;;
     prd|prd/*) return 0 ;;
     plans|plans/*) return 0 ;;

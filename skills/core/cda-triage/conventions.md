@@ -51,7 +51,8 @@ gh issue close <n> --repo "$OWNER/$REPO" --comment "…"            # wontfix
 
 - **Verify before briefing.** A reproduced bug / checked-out PR makes a stronger
   `ready-for-agent` brief (step 3).
-- **Dedup against `cda-foam`.** Read `foam/out-of-scope.md` before
+- **Dedup against `cda-foam`.** Read `foam/out-of-scope.md` (if absent,
+  `foam/features/out-of-scope.md`) before
   recommending; a rejected enhancement is appended there on `wontfix` (cda-foam B2).
 - **Brief ⇒ `cda-dev`.** `ready-for-agent` + Status Ready is the handoff: the brief
   is the behavioral contract `cda-dev`'s worker implements. Keep it path-free and

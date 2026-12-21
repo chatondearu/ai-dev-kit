@@ -314,7 +314,7 @@ is left."
         after_help = "Same rules, exit codes and refusal text as `merge-lock.sh merge`: rebase merges only, \
 mergeable gate, `gh pr merge --rebase --match-head-commit`; a PR behind origin/<base> is rebased, verified \
 (ORCH_MERGE_REBASE_VERIFY), pushed with a lease and merged once CI is green (ORCH_ALLOW_NO_CHECKS=1 or \
-`orch: allow-no-checks` accepts no checks). By default only ADR-016 foam paths merge (not foam/features/**); \
+`orch: allow-no-checks` accepts no checks). By default only ADR-016 foam paths merge (not foam/out-of-scope.md or foam/features/**); \
 --allow-paths any merges any PR. The review verdict is not checked here.\n\
 After a successful merge the lock is released, then `cdamux board reconcile --pr` runs once (a failing \
 reconcile stays exit 0; ORCH_BOARD_RECONCILE=0 skips it).\n\

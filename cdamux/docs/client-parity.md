@@ -148,8 +148,14 @@ need for a distro-specific rule: the system roots (`/usr`, `/bin`, `/sbin`, `/li
 `~/.local/share`, `/opt`), and Homebrew's `Cellar`, `opt` and `lib`. Symlinks on the way that
 the namespace lacks (`~/.nix-profile`, `~/.local/bin` links) are recreated with
 `--symlink`, only toward targets already bound; missing paths are skipped. A root holding a
-secret path or `$CDAMUX_HOME` is never bound. Spawn refuses a client found on `PATH` whose
-binary would stay unreadable.
+Every root derived from `PATH` or a link must pass `exec_view::Policy`: never `$HOME`, a
+secret or private dir, `$CDAMUX_HOME`, `/run`, `/tmp`, `/var/tmp`, `$XDG_RUNTIME_DIR`, their
+ancestors or (`$HOME` apart) their content, nor anything resolved through the write set.
+Spawn refuses a client found on `PATH` whose binary would stay unreadable.
+
+The root is read-only. `cursor`, `factory`, `gemini` and `acp` set no config dir, so they get
+an empty in-memory `$HOME`: their writes there succeed and never reach the host (not
+live-checked with those clients).
 
 ### `grok` (Grok Build) — cdamux OS sandbox (ADR-019 amendment 2026-12-08 (c))
 

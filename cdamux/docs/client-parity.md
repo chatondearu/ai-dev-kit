@@ -142,6 +142,15 @@ it fails. Known gap vs Seatbelt: a read-only path that does not exist yet (e.g. 
 worktree) can still be created by the client; bwrap cannot deny the creation of a missing path.
 Native client flags: #687. Live check: owner command in the PR.
 
+What is bound follows how the host resolves its `PATH` (`exec_view.rs`), with no
+need for a distro-specific rule: the system roots (`/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, `/nix`,
+`/run/current-system` when present), the toolchain dirs, the install roots of the client and the build tools (npm prefix,
+`~/.local/share`, `/opt`), and Homebrew's `Cellar`, `opt` and `lib`. Symlinks on the way that
+the namespace lacks (`~/.nix-profile`, `~/.local/bin` links) are recreated with
+`--symlink`, only toward targets already bound; missing paths are skipped. A root holding a
+secret path or `$CDAMUX_HOME` is never bound. Spawn refuses a client found on `PATH` whose
+binary would stay unreadable.
+
 ### `grok` (Grok Build) — cdamux OS sandbox (ADR-019 amendment 2026-12-08 (c))
 
 A new agent id. `cursor` runs inside the same sandbox with `--trust` and, unless `--web`,

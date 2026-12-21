@@ -304,7 +304,9 @@ dedicated key in `$CDAMUX_HOME/keys/grok`; amendment 2026-12-08 (c)); `--guard=s
 also runs on Linux under bubblewrap (user namespaces required: spawn probes
 `bwrap --unshare-user --ro-bind / / true` and refuses naming the fix, e.g.
 `kernel.apparmor_restrict_unprivileged_userns=0` on Ubuntu 24.04; the proxy is reached through
-a loopback forwarder, never `--share-net`); `cursor` stays the
+a loopback forwarder, never `--share-net`; the client's install and the `PATH` symlinks are
+followed, whatever the distro, and spawn refuses a client it could not read, see
+`cdamux/docs/client-parity.md`); `cursor` stays the
 legacy `cursor-agent`. `cdamux worker spawn --unguarded` and `[agents.<id>] unguarded`
 are gone (ADR-028, #688): an old `unguarded` key in `config.toml` is ignored. orch.sh still
 runs the text guard: with an `ORCH_AGENT` other than the `claude` on PATH (Codex included)

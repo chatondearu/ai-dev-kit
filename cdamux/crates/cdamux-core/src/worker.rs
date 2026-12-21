@@ -1808,6 +1808,13 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
     if let Some(why) = setup_refusal(&client, &base_cmd) {
         return Err(WorkerError::Other(why));
     }
+    if sandbox && cfg!(target_os = "linux") {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        if let Some(why) = crate::worker_sandbox::linux_client_refusal(&base_cmd, &path, home.as_deref()) {
+            return Err(WorkerError::Other(why));
+        }
+    }
     let base_cmd = crate::tiers::with_launch_flags(&base_cmd, flags.as_deref());
     // Taken and checked against the worker's base before anything is created.
     let wip = if req.from_wip {

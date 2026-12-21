@@ -3,7 +3,9 @@
 //! ([`BoundaryPlan::seatbelt`]) and Linux bubblewrap ([`BoundaryPlan::bwrap`]); `--guard=sandbox`
 //! applies it to every client at spawn, `--guard=text` (opt-in, one release) leaves the text guard as it was.
 
+use crate::exec_view;
 use crate::sandbox_profile::{canonical, seatbelt_profile, SandboxSpec};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 /// `worker spawn --guard`: which boundary a worker runs under.
@@ -104,14 +106,22 @@ impl BoundaryPlan {
     /// `--share-net`, so the only way out is the forwarded ports and the broker socket. Secrets
     /// are absent from the mount namespace (only the read set is bound); those inside a bound
     /// root are masked. Later mounts win, hence the order: reads, writes, read-only paths under
-    /// them, masks.
-    pub fn bwrap(&self, cdamux: &Path, argv: &[String]) -> Vec<String> {
+    /// them, masks. `path` is the client's `PATH`: the client's install roots and the symlinks
+    /// leading to what is bound are added ([`crate::exec_view`]).
+    pub fn bwrap(&self, cdamux: &Path, path: &OsStr, argv: &[String]) -> Vec<String> {
         let s = |p: &Path| p.to_string_lossy().into_owned();
         let mut a: Vec<String> = ["--die-with-parent", "--unshare-all", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
             .map(String::from)
             .to_vec();
         let mut bind = |flag: &str, p: &Path| a.extend([flag.to_string(), s(p), s(p)]);
-        let roots: Vec<PathBuf> = LINUX_SYSTEM_READ.iter().map(PathBuf::from).chain(self.spec.readable.iter().map(|p| canonical(p))).collect();
+        let program = exec_view::program(argv);
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let roots: Vec<PathBuf> = LINUX_SYSTEM_READ
+            .iter()
+            .map(PathBuf::from)
+            .chain(self.spec.readable.iter().map(|p| canonical(p)))
+            .chain(exec_view::exec_roots(program, path, home.as_deref()))
+            .collect();
         for r in &roots {
             bind("--ro-bind-try", r);
         }
@@ -129,6 +139,12 @@ impl BoundaryPlan {
                 a.extend(["--ro-bind".into(), "/dev/null".into(), s(&d)]);
             }
         }
+        for (target, link) in exec_view::links(program, path, &[roots.as_slice(), &writable].concat()) {
+            a.extend(["--symlink".into(), s(&target), s(&link)]);
+        }
+        // The root is bwrap's own tmpfs: without this a write outside the write set would
+        // succeed (in memory) instead of failing as under Seatbelt.
+        a.extend(["--remount-ro".into(), "/".into()]);
         // The worktree is the first writable dir (`sandbox_spec`).
         a.extend(["--chdir".into(), s(writable.first().map_or(Path::new("/"), PathBuf::as_path))]);
         a.extend(["--".into(), s(cdamux), "worker".into(), "sandbox-fwd".into()]);
@@ -218,7 +234,7 @@ mod tests {
         for w in ["/work/tree", "/state/sandbox/host/home", "/state/sandbox/host/tmp", "/state/client-home"] {
             v.extend(["--bind-try".into(), w.to_string(), w.to_string()]);
         }
-        v.extend(["--chdir", "/work/tree", "--", "/bin/cdamux", "worker", "sandbox-fwd", "--fwd", "4242=/state/sandbox/host/run/fwd/4242.sock", "--"].map(String::from));
+        v.extend(["--remount-ro", "/", "--chdir", "/work/tree", "--", "/bin/cdamux", "worker", "sandbox-fwd", "--fwd", "4242=/state/sandbox/host/run/fwd/4242.sock", "--"].map(String::from));
         v.extend(argv.iter().map(|s| s.to_string()));
         v
     }
@@ -234,7 +250,7 @@ mod tests {
                 plan.spec.writable.truncate(4);
                 plan.spec.denied.clear();
                 plan.spec.loopback_ports.clear();
-                let got = plan.bwrap(Path::new("/bin/cdamux"), &argv);
+                let got = plan.bwrap(Path::new("/bin/cdamux"), OsStr::new(""), &argv);
                 assert_eq!(got, golden(&["claude", "--flag"]), "{client} web={web}");
                 assert!(!got.iter().any(|a| a == "--share-net" || a.contains("github") || a == "/home"), "{client}: {got:?}");
             }
@@ -245,7 +261,7 @@ mod tests {
     #[test]
     fn bwrap_binds_the_nixos_system_profile_read_only() {
         let (plan, _) = plan("claude", false);
-        let a = plan.bwrap(Path::new("/bin/cdamux"), &[]);
+        let a = plan.bwrap(Path::new("/bin/cdamux"), OsStr::new(""), &[]);
         let p = "/run/current-system";
         assert!(a.windows(3).any(|w| w == ["--ro-bind-try", p, p]), "{a:?}");
         assert!(!a.windows(2).any(|w| w[0] == "--bind-try" && w[1].starts_with("/run")), "{a:?}");
@@ -261,7 +277,7 @@ mod tests {
         let (mut plan, _) = plan("claude", false);
         plan.spec.readable.push(cargo.clone());
         plan.spec.denied = vec![cargo.join("credentials.toml"), cargo.join("missing"), outside, PathBuf::from("/nonexistent")];
-        let a = plan.bwrap(Path::new("/bin/cdamux"), &[]);
+        let a = plan.bwrap(Path::new("/bin/cdamux"), OsStr::new(""), &[]);
         let secret = canonical(&cargo.join("credentials.toml")).to_string_lossy().into_owned();
         assert!(a.windows(3).any(|w| w == ["--ro-bind", "/dev/null", secret.as_str()]), "{a:?}");
         assert_eq!(a.iter().filter(|x| *x == "--ro-bind").count(), 1, "missing and unbound paths are not masked: {a:?}");

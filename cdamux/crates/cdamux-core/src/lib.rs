@@ -70,6 +70,7 @@ pub mod sandbox_proxy;
 pub mod sandbox_profile;
 pub mod sandbox_broker;
 pub mod sandbox_bwrap;
+pub mod exec_view;
 pub mod sandbox_fwd;
 pub mod worker_sandbox;
 pub mod boundary;

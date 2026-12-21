@@ -1,11 +1,11 @@
 # ADR-032 — `cdamux merge`, run lock and job queue
 
-- **Status**: proposed
+- **Status**: accepted (2026-12-21, epic #680 closed by #732)
 - **Date**: 2026-12-19
 - **Tags**: #architecture #cdamux #autonomy #security
 - **Supersedes in part**: [[ADR-020-orch-run-liveness|ADR-020]] decision 4 and its amendment 2026-12-11 (exit 75 and the `.orch/queue/` job queue): kept and ported; the wait + one retry stays as the enqueue-failure fallback.
 - **Amends**: [[ADR-002-orch-auto-and-fast-lane|ADR-002]] "one run at a time (`flock`)": same semantics, the implementation moves to the Rust lock module. ADR-002 has no queue; its fast-lane part is untouched.
-- **Accepts**: [[ADR-016-foam-first-kanban|ADR-016]] with `cdamux merge` as the merger, at the end of epic #680. Until then ADR-016 stays `proposed` and review is enforced as in decision 7.
+- **Accepts**: [[ADR-016-foam-first-kanban|ADR-016]] with `cdamux merge` as the merger (done 2026-12-21, #732). Review is enforced as in decision 7.
 
 ## Context
 

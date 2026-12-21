@@ -1,6 +1,6 @@
 # PLAN-680 — `cdamux merge`, run lock and job queue
 
-- **Status**: draft
+- **Status**: shipped
 - **PRD**: [[../prd/PRD-680-cdamux-merge-locks-queue|PRD-680]]
 - **GitHub**: [#680](https://github.com/chatondearu/ai-dev-kit/issues/680) — slices #729–#732
 - **Date**: 2026-12-19
@@ -55,10 +55,10 @@ Order when unblocked: 1, then 2 ∥ 3, then 4. Slice 1 waits only for the log (#
 
 ## Tasks
 
-- [ ] Slice 1 (#729)
+- [x] Slice 1 (#729)
 - [x] Slice 2 (#730): `queue.rs` (jobs, claim, dedupe, requeue, finalize), `run_drain.rs` (holder, `--queue`, `cdamux run drain [--job]`), `locks` projection (`proj locks`); `lib/queue.sh` and `orch-lock-retry.sh` untouched
-- [ ] Slice 3 (#731)
-- [ ] Slice 4 (#732)
+- [x] Slice 3 (#731)
+- [x] Slice 4 (#732): `contention_across_run_and_merge_on_one_repo` in `merge_cli.rs`; ADR-032 and ADR-016 accepted, ADR-020 / ADR-002 / ADR-031 notes; `cdamux/docs/merge.md`, `run.md`, `events.md`
 
 ## Risks & mitigations
 
@@ -73,12 +73,12 @@ Order when unblocked: 1, then 2 ∥ 3, then 4. Slice 1 waits only for the log (#
 
 ## Test plan
 
-- [ ] Slice 1: `test_lock.sh`, `test_lock_fd_leak.sh`; bash holder vs Rust and the reverse.
+- [x] Slice 1: `test_lock.sh`, `test_lock_fd_leak.sh`; bash holder vs Rust and the reverse.
 - [x] Slice 2: `test_lock_queue.sh` (86 assertions), `test_lock_retry.sh`; rebuild `proj locks` from an empty cache. Translated to `queue_tests.rs`, `run_drain_tests.rs` and `tests/run_queue_cli.rs`; the bash suites stay (they run the real `orch.sh` holders).
-- [ ] Slice 3: `test_meta_merge.sh`, `test_merge_lock_rebase.sh`, `test_merge_lock_reconcile.sh`, `test_merge_freshness.sh`; scenario table against `merge-lock.sh`.
-- [ ] Slice 4: contention acceptance on a fixture repo and bare origin.
+- [x] Slice 3: `test_meta_merge.sh`, `test_merge_lock_rebase.sh`, `test_merge_lock_reconcile.sh`, `test_merge_freshness.sh`; scenario table against `merge-lock.sh`.
+- [x] Slice 4: contention acceptance on a fixture repo and bare origin.
 
 ## Verification
 
-- [ ] `bash scripts/verify.sh` on every slice
-- [ ] ADR-032 and ADR-016 accepted on slice 4; ADR-020 marked superseded in part (queue), ADR-002 noted as amended
+- [x] `bash scripts/verify.sh` on every slice
+- [x] ADR-032 and ADR-016 accepted on slice 4; ADR-020 marked superseded in part (queue), ADR-002 noted as amended

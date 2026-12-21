@@ -26,7 +26,8 @@ Two gaps remain:
    `LANE=full` (plan + optional PRD) as today. No brief and no plan → block.
 2. **Auto poller** — `skills/core/cda-dev/scripts/orch-auto.sh` discovers Ready
    issues (skip `triage:ready-for-human`, skip open PR on the expected branch),
-   then calls `orch.sh --mode ready-pickup`. One run at a time (`flock`).
+   then calls `orch.sh --mode ready-pickup`. One run at a time (`flock`)
+   (*amended by ADR-032*: same semantics, held by the Rust lock module).
 3. **Service opt-in** — Ship **templates** for systemd user `service` + `timer`
    (not enabled by `install.sh`). Operator toggles with
    `systemctl --user start|stop cda-orch-auto.timer`. Prefer a dedicated host

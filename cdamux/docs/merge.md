@@ -1,0 +1,93 @@
+# `cdamux merge` — the one command that writes the default branch
+
+[ADR-032](../../foam/decisions/ADR-032-cdamux-merge-locks-queue.md), epic #680 ([PLAN-680](../../foam/plans/PLAN-680-cdamux-merge-locks-queue.md)).
+It ports `merge-lock.sh merge` (including the auto-rebase of #718) and the ADR-016 allowlist of
+`lib/meta.sh`. [ADR-016](../../foam/decisions/ADR-016-foam-first-kanban.md) names it as the merger.
+Workers never merge: the orchestrator (or the maintainer) calls it.
+
+```bash
+cdamux merge <repo> <pr>                       # meta PR: ADR-016 allowlist + review verdict
+cdamux merge --repo R <pr> --allow-paths any   # a maintainer's hand merge of a code PR
+cdamux merge <repo> <pr> --no-rebase           # refuse a PR behind the default branch
+cdamux merge --repo R -- CMD [ARGS…]           # run CMD under the merge lock (no PR)
+```
+
+## Flags
+
+| Flag | Meaning |
+| ---- | ------- |
+| `<repo> <pr>` | Repository (default: current directory) and PR number. `--repo R` may replace `<repo>`. |
+| `--allow-paths foam` | Default. Every path of the PR must be inside the ADR-016 allowlist, and the review verdict of the PR must be `approved` or `skipped` for the fetched head. |
+| `--allow-paths any` | Any path; no verdict is read. The maintainer's hand merge, as `merge-lock.sh merge`. |
+| `--no-rebase` | A PR behind `origin/<default>` is refused (the author rebases) instead of rebased. |
+| `-- CMD` | Run `CMD` in the repo root under the merge lock and exit with its status. |
+
+## Allowlist (ADR-016 decision 3)
+
+Allowed: `foam/board/**`, `prd/`, `plans/`, `foam/decisions/`, and other `foam/**` that does not
+change product status. Refused: `doc/`, `README*`, `skills/`, `cdamux/`, application code,
+`install.sh`, Nix modules, `foam/features/**`. The paths are checked on the file list GitHub
+reports **and** on the diff of the fetched head (`--no-renames`, so a rename out of a code path
+shows its old path); either outside the list refuses the merge before anything is rewritten.
+
+## Steps
+
+1. Take `<repo>/.orch/merge.lock` (`flock(2)`, bounded wait). Held past the bound: exit 75.
+2. Gate: the repository allows rebase merges, the PR is open and same-repo, the allowlist and the
+   verdict (default mode), `mergeable` (asked again while `UNKNOWN`), CI state. Empty checks count
+   as green only with `ORCH_ALLOW_NO_CHECKS=1` or `orch: allow-no-checks` in `AGENTS.md`.
+3. A PR behind `origin/<default>` is rebased in a temporary worktree, verified (light, or docs-only
+   skip), pushed with `--force-with-lease`, and its new head is waited for on GitHub; a conflict, a
+   red verify, a head moved meanwhile or a red CI on the new head refuses. The worktree is always
+   removed, SIGTERM included.
+4. `gh pr merge --rebase --match-head-commit <sha>`.
+5. Release the lock, then one `cdamux board reconcile --pr` (off with `ORCH_BOARD_RECONCILE=0` or
+   without `foam/board`); a failing reconcile is a warning, the merge stays exit 0.
+
+## Exit codes
+
+| rc | Meaning | Message |
+| -- | ------- | ------- |
+| 0 | Merged (the command of `-- CMD` returned 0) | `merge-lock: merged PR #N (<branch> at <sha>)` |
+| 1 | Refused: allowlist, verdict, CI, conflict, `--no-rebase` on a behind PR, no rebase merges, `mergeable=UNKNOWN`, `gh pr merge` failed | `merge-lock: PR #N not merged: <reason>` |
+| 2 | Usage: no PR number, a PR that is not a number | `merge-lock: need '<pr>' (or '<repo> <pr>') or -- CMD` |
+| 75 | Merge lock still held after `ORCH_MERGE_LOCK_WAIT` | `merge-lock: <repo>/.orch/merge.lock still held (ORCH_MERGE_LOCK_WAIT)` |
+| 128+N | A signal N stopped it (143 for SIGTERM); temp worktree removed | — |
+
+With `-- CMD` the rc of `CMD` is returned as is, after 75 on a held lock.
+
+## Environment
+
+| Variable | Default | Meaning |
+| -------- | ------- | ------- |
+| `ORCH_MERGE_LOCK_WAIT` | `ORCH_CI_TIMEOUT` + 900 | Seconds to wait for the merge lock. |
+| `ORCH_MERGEABLE_WAIT` | `60` | Seconds to ask again while `mergeable` is `UNKNOWN`. |
+| `ORCH_MERGE_REBASE_VERIFY` | repo verify-slice | Light verify after a rebase; `none` / `0` skips it. |
+| `ORCH_MERGE_REBASE_WAIT` | `60` | Seconds to wait for GitHub to show the rebased head. |
+| `ORCH_ALLOW_NO_CHECKS` | `0` | `1`: empty PR checks count as green. |
+| `ORCH_BOARD_RECONCILE` | on | `0`: no reconcile after the merge. |
+
+The rest (`ORCH_CI_TIMEOUT`, polls) is in [`doc/configuration.md`](../../doc/configuration.md).
+
+## Events
+
+Through the single append path ([`events.md`](events.md#event-log-v2-cdamux_homelog-journal-v-2)):
+`lock {name: merge, action: acquire|wait|release|refuse}` and `pr {action: update|checks|mergeable|merge}`
+with `number`, `head`, `allowlist`, `ok`, `reason`. A merge carries the idempotency key
+`pr.merge:<repo>#<n>:<sha>`. `cdamux proj locks` folds the lock events.
+
+## Review before a merge
+
+`cdamux merge` does not run the review; in default mode it reads the `review.verdict` event of the
+PR (ADR-033 decision 6). An orchestrator never calls it on an unreviewed PR (ADR-032 decision 7).
+
+## Tests
+
+`crates/cdamux-cli/tests/merge_cli.rs` runs the binary against a bare origin and a `gh` stub that
+really rebase-merges into it: the allowlist and verdict table, the rebase path, the lock (serialized
+merges, rc 75, dead holder), `-- CMD`, usage errors (rc 2), events, reconcile, and a scenario table
+run through `merge-lock.sh` and `cdamux merge` for the same rc and refusal text.
+`contention_across_run_and_merge_on_one_repo` is the epic acceptance: two runs on one repo (the
+second queued, then drained), a merge against a held merge lock (75), a behind PR rebased and
+merged, a meta PR inside and one outside the allowlist, and the fold of the log equal to the caches.
+No tmux, a clean `CDAMUX_HOME`.

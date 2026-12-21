@@ -1,6 +1,6 @@
 # PRD-680 — `cdamux merge`, run lock and job queue
 
-- **Status**: review
+- **Status**: shipped (slices #729–#732; ADR-032 and ADR-016 accepted 2026-12-21)
 - **GitHub**: [#680](https://github.com/chatondearu/ai-dev-kit/issues/680)
 - **Date**: 2026-12-19
 - **Tags**: #product #cdamux #autonomy

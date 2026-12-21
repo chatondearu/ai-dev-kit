@@ -11,7 +11,7 @@
 | 1 push guard replaceable | ADR-020 (untouched; already superseded by ADR-019 amendment 2026-12-10) | |
 | 2 host lab is not a product bug | ADR-020 (untouched) | `cdamux run` applies it as `verify.end.class=hostlab`, rc 5 (ADR-031 §4); the `orch.sh` rule stays until epic #681 |
 | 3 silent graph phase | ADR-031 §6, watchdog (#727) | replaced, with the 2026-12-15 (heavy wait) and 2026-12-19 (worktree edit) amendments; one table of thresholds, `[run.watchdog]` / `ORCH_SILENT_GRAPH_SECS` |
-| 4 exit 75 waits, then one retry | ADR-032 (#730) | replaced with the 2026-12-11 queue amendment; ADR-032 is still `proposed` until epic #680 closes |
+| 4 exit 75 waits, then one retry | ADR-032 (#730) | **superseded in part by ADR-032** (accepted 2026-12-21), with the 2026-12-11 queue amendment; the wait + one retry stays as the enqueue-failure fallback |
 | 5 heartbeat | ADR-031 §9, ported in #724 | unchanged behaviour: `ORCH_HEARTBEAT_SECS`, default 300 |
 | 2026-12-07 amendment, `kind=error` blocked notices | ADR-031 §9, ported in #724 | unchanged: `blocked` and `error` end notices stay `kind=error` |
 
@@ -110,6 +110,8 @@ Unchanged: heartbeats (decision 5), the exit 75 lock notices (decision 4) and th
 run-end message stay `kind=report`.
 
 ## Amendment 2026-12-11 — exit 75 enqueues for the holding run
+
+*Superseded in part by [[ADR-032-cdamux-merge-locks-queue|ADR-032]]: the queue and drain are `cdamux run --queue` / `cdamux run drain`.*
 
 Owner GO 2026-12-11 ([#549](https://github.com/chatondearu/ai-dev-kit/issues/549),
 [[../prd/PRD-549-orch-lock-queue|PRD-549]]). On 2026-12-10/11 three pr-fix

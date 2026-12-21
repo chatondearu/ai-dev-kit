@@ -1,8 +1,8 @@
 ---
 title: "docs(cdamux): ADR-032 and ADR-016 accepted, ADR-020 queue superseded in part, merge and queue docs, contention acceptance"
-status: ready
+status: in-progress
 priority: P2
-updated: 2026-12-19
+updated: 2026-12-21
 github_issue: 732
 blocked_by: [730, 731, 728]
 ---

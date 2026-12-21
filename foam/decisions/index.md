@@ -7,7 +7,7 @@ Status values: `proposed` | `accepted` | `deprecated` | `superseded`.
 | ID | Title | Status | Tags |
 | -- | ----- | ------ | ---- |
 | [[ADR-001-host-tools-vs-kit|ADR-001]] | Host tools stay outside the kit | accepted | #architecture #tooling |
-| [[ADR-002-orch-auto-and-fast-lane|ADR-002]] | Orch auto poller and fast-lane pickup | accepted | #architecture #tooling #autonomy |
+| [[ADR-002-orch-auto-and-fast-lane|ADR-002]] | Orch auto poller and fast-lane pickup | accepted ("one run at a time" amended by ADR-032) | #architecture #tooling #autonomy |
 | [[ADR-003-cda-aitools|ADR-003]] | cda.aitools companion (experimental) | accepted | #architecture #tooling #deployment |
 | [[ADR-004-cdamux|ADR-004]] | cdamux in-tree orchestrator | accepted | #architecture #tooling |
 | [[ADR-005-cda-graph-orchestration|ADR-005]] | CDA graph orchestration | accepted | #architecture #tooling #autonomy |
@@ -21,11 +21,11 @@ Status values: `proposed` | `accepted` | `deprecated` | `superseded`.
 | [[ADR-013-mise-alongside-nix-devshell|ADR-013]] | Mise alongside Nix for daily Node/Rust toolchain (amended 2026-12-10: per-repo-kind policy, worktree trust) | accepted | #architecture #tooling |
 | [[ADR-014-cdamux-dedicated-navigator-session|ADR-014]] | cdamux dedicated navigator session (replaces join-pane sidebar) | accepted | #architecture #tooling #cdamux |
 | [[ADR-015-global-and-nested-orchestrators|ADR-015]] | Global and nested cdamux orchestrators | accepted | #architecture #tooling #cdamux #autonomy |
-| [[ADR-016-foam-first-kanban|ADR-016]] | Foam-first kanban, optional GH issues, worker meta auto-merge | proposed | #architecture #tooling #autonomy #foam |
+| [[ADR-016-foam-first-kanban|ADR-016]] | Foam-first kanban, optional GH issues, worker meta auto-merge | accepted | #architecture #tooling #autonomy #foam |
 | [[ADR-017-worktree-build-cache-cleanup|ADR-017]] | Free build caches of finished worktrees; disk guard at spawn | accepted | #tooling #cdamux #disk |
 | [[ADR-018-message-delivery-wake-line|ADR-018]] | Message delivery: wake line and hook hand-over, never a pasted body | accepted | #architecture #cdamux #security |
 | [[ADR-019-worker-permission-boundary|ADR-019]] | Worker permission boundary: dontAsk + allowlist + push guard, no relay, tailnet token | accepted | #security #tooling #cdamux #autonomy |
-| [[ADR-020-orch-run-liveness|ADR-020]] | orch run liveness: visible runs, no host-lab fix loop | superseded in part by ADR-031 (3, 5) and ADR-032 (4) | #architecture #tooling #autonomy #cdamux |
+| [[ADR-020-orch-run-liveness|ADR-020]] | orch run liveness: visible runs, no host-lab fix loop | superseded in part by ADR-031 (3, 5) and ADR-032 (4, queue amendment) | #architecture #tooling #autonomy #cdamux |
 | [[ADR-021-cdamux-live-board|ADR-021]] | Live Board is a projection, not a second kanban | accepted | #architecture #cdamux #foam |
 | [[ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] | Fleet TUI: two top tabs, agent availability in `[agents.<id>]` | proposed | #architecture #cdamux #ux |
 | [[ADR-023-owner-presence-aware-delivery|ADR-023]] | Owner-presence-aware delivery and digest-first wakes | accepted | #architecture #cdamux #cost |
@@ -37,7 +37,7 @@ Status values: `proposed` | `accepted` | `deprecated` | `superseded`.
 | [[ADR-029-task-graph|ADR-029]] | The task graph lives in the event log (supersedes ADR-005 §2, §4) | proposed | #architecture #cdamux #autonomy |
 | [[ADR-030-agent-adapters|ADR-030]] | Agent adapters: one trait per client, ACP first (amends ADR-010 §2.4 and §7) | accepted | #architecture #cdamux #autonomy #cost |
 | [[ADR-031-cdamux-run|ADR-031]] | `cdamux run`: the worker loop moves to Rust (supersedes ADR-020 in part and ADR-024 §6 channel) | accepted | #architecture #cdamux #autonomy |
-| [[ADR-032-cdamux-merge-locks-queue|ADR-032]] | `cdamux merge`, run lock and job queue (supersedes ADR-020 queue in part, amends ADR-002 run lock; accepts ADR-016) | proposed | #architecture #cdamux #autonomy #security |
+| [[ADR-032-cdamux-merge-locks-queue|ADR-032]] | `cdamux merge`, run lock and job queue (supersedes ADR-020 queue in part, amends ADR-002 run lock; accepts ADR-016) | accepted | #architecture #cdamux #autonomy #security |
 | [[ADR-033-cdamux-run-parity-shim|ADR-033]] | `cdamux run` parity: review task kind, frontier, `--watch`, bash shims (amends ADR-006 and ADR-015, supersedes the ADR-002 poller) | proposed | #architecture #cdamux #autonomy |
 
 ## Template

@@ -1056,3 +1056,142 @@ fn cdamux_merge_and_merge_lock_sh_agree_on_exit_code_and_refusal_text() {
         assert!(!bash.1.is_empty(), "{name}: a refusal line was captured");
     }
 }
+
+// --- contention acceptance (PLAN-680 slice 4, #732) -------------------------------------------
+
+/// `cdamux run` side of the lab: same repo, same `CDAMUX_HOME`, a `gh` that fails at once so a
+/// drained worker never reaches the network. No tmux anywhere.
+fn run_cmd(lab: &Lab, args: &[&str]) -> std::process::Output {
+    let dead = lab.tmp.path().join("deadgh");
+    std::fs::create_dir_all(&dead).unwrap();
+    let gh = dead.join("gh");
+    std::fs::write(&gh, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(&gh, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    Command::new(env!("CARGO_BIN_EXE_cdamux"))
+        .args(args)
+        .current_dir(lab.tmp.path())
+        .envs(GIT_ENV)
+        .env("PATH", format!("{}:{}", dead.display(), std::env::var("PATH").unwrap_or_default()))
+        .env("CDAMUX_HOME", lab.home().join("cdamux"))
+        .env("HOME", lab.home())
+        .env("ORCH_QUEUE_POLL_SECS", "0.05")
+        .env("ORCH_PROGRESS", "0")
+        .env_remove("CDAMUX_AGENT_ID")
+        .env_remove("ORCH_RUN_ID")
+        .env_remove("GH_REPO")
+        .output()
+        .unwrap()
+}
+
+/// `orch.sh`'s run lock (`lib/lock.sh`), held by a background shell until killed.
+fn run_lock_holder(lab: &Lab, run: &str) -> Child {
+    let lib = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../skills/core/cda-dev/scripts/lib/lock.sh");
+    let mut child = Command::new("bash")
+        .args(["-c", "source \"$1\"; ORCH_REPO=\"$2\"; ORCH_RUN_ID=\"$3\"; orch_acquire_lock; echo ok; sleep 60", "_"])
+        .arg(lib)
+        .arg(lab.repo())
+        .arg(run)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    std::io::BufRead::read_line(&mut std::io::BufReader::new(child.stdout.take().unwrap()), &mut line).unwrap();
+    assert_eq!(line.trim(), "ok", "run lock holder did not take the lock");
+    child
+}
+
+/// `cdamux proj locks --json`, rebuilt from the log alone when `fresh` (cache deleted first).
+fn proj_locks(lab: &Lab, fresh: bool) -> String {
+    if fresh {
+        std::fs::remove_dir_all(lab.home().join("cdamux/proj")).ok();
+    }
+    String::from_utf8_lossy(&run_cmd(lab, &["proj", "locks", "--json"]).stdout).trim().to_string()
+}
+
+fn queued_jobs(lab: &Lab) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(lab.repo().join(".orch/queue"))
+        .map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".json")).collect())
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+/// One repo, one clean `CDAMUX_HOME`: a run holds the run lock and a second run is queued, a
+/// merge meets a held merge lock (waits, then 75), a PR behind the default branch is rebased and
+/// merged, a meta PR inside the allowlist merges and one outside is refused. At the end the fold
+/// of the log equals the lock and queue caches.
+#[test]
+fn contention_across_run_and_merge_on_one_repo() {
+    if !have("perl") || !have("bash") || !have("jq") {
+        return;
+    }
+    let lab = Lab::new();
+    let repo = lab.repo();
+    let r = repo.to_str().unwrap();
+
+    // 1. Two runs: the first holds the lock, the second is queued, then the drain runs it.
+    let mut holder = run_lock_holder(&lab, "run-a");
+    let held = run_cmd(&lab, &["run", "--repo", r, "--mode", "pr-fix", "--pr", "7", "--agent", "true"]);
+    assert_eq!(held.status.code(), Some(75), "{}", String::from_utf8_lossy(&held.stderr));
+    assert!(String::from_utf8_lossy(&held.stderr).contains("orch: lock held by run run-a ("));
+    let queued = run_cmd(&lab, &["run", "--queue", "--max-parallel", "1", "--repo", r, "--mode", "pr-fix", "--pr", "7", "--agent", "true"]);
+    assert_eq!(queued.status.code(), Some(0), "{}", String::from_utf8_lossy(&queued.stderr));
+    assert!(String::from_utf8_lossy(&queued.stdout).starts_with("queued for run run-a (job "));
+    let jobs = queued_jobs(&lab);
+    assert_eq!(jobs.len(), 1);
+    // While held and queued: the fold names the queued job, from the log alone.
+    let mid = proj_locks(&lab, true);
+    let v: Value = serde_json::from_str(&mid).unwrap();
+    let repo_locks = v.as_object().unwrap().values().next().unwrap().clone();
+    let keys: Vec<String> = repo_locks["queue"].as_object().unwrap().keys().map(|k| format!("{k}.json")).collect();
+    assert_eq!(keys, jobs, "{mid}");
+    assert_eq!(proj_locks(&lab, false), mid, "the cache equals the fold");
+
+    // 2. A merge while another merge holds the lock: waits the bound, then 75, nothing merged.
+    lab.pr_branch(1, "feat/behind", &[("a.txt", "a")]);
+    lab.pr_branch(2, "feat/meta", &[("foam/board/c.md", "card")]);
+    lab.pr_branch(3, "feat/mixed", &[("foam/board/d.md", "card"), ("skills/x.sh", "x")]);
+    lab.approve(2, "feat/meta");
+    let merge_holder = lab.hold_lock();
+    let t = Instant::now();
+    let r75 = lab.merge_with(1, &["--allow-paths", "any"], &[("ORCH_MERGE_LOCK_WAIT", "1")]);
+    assert_eq!(r75.rc, 75, "{}", r75.out);
+    assert!(t.elapsed() >= Duration::from_secs(1), "waited for the bound");
+    assert!(!lab.merged_by_gh());
+    kill(merge_holder);
+
+    // 3. A PR behind the default branch: rebased, then merged on the new head.
+    lab.sibling_push("b.txt", "b");
+    let old = lab.remote_head("feat/behind");
+    let ok = lab.merge(1);
+    assert_eq!(ok.rc, 0, "{}", ok.out);
+    assert_ne!(lab.remote_head("feat/behind"), old, "the branch was rebased");
+    assert!(lab.develop_has("a.txt") && lab.develop_has("b.txt"));
+
+    // 4. Meta PRs: one inside the allowlist merges, one outside is refused.
+    let meta = lab.merge_with(2, &[], &[]);
+    assert_eq!(meta.rc, 0, "{}", meta.out);
+    assert!(lab.develop_has("foam/board/c.md"));
+    let outside = lab.merge_with(3, &[], &[]);
+    assert_eq!(outside.rc, 1, "{}", outside.out);
+    assert!(outside.out.contains("outside ADR-016 allowlist"), "{}", outside.out);
+    assert!(!lab.develop_has("foam/board/d.md"), "a refused PR is not merged");
+
+    // 5. The holder goes away: the drain takes the run lock and runs the queued job.
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+    let drained = run_cmd(&lab, &["run", "drain", "--max-parallel", "1", "--repo", r]);
+    assert_eq!(drained.status.code(), Some(0), "{}", String::from_utf8_lossy(&drained.stderr));
+    assert!(String::from_utf8_lossy(&drained.stderr).contains("orch: queue: started #pr-7"));
+    assert!(queued_jobs(&lab).is_empty());
+
+    // 6. Nothing held, nothing queued; the fold of the log equals the caches, merge events included.
+    let cached = proj_locks(&lab, false);
+    assert_eq!(proj_locks(&lab, true), cached, "the fold of the log equals the caches");
+    assert_eq!(cached, "{}", "no lock held, no job queued");
+    let merge_locks: Vec<String> = lab.events("lock").iter().filter(|e| e["data"]["name"] == "merge").map(|e| e["data"]["action"].as_str().unwrap().to_string()).collect();
+    let (acq, rel) = (merge_locks.iter().filter(|a| *a == "acquire").count(), merge_locks.iter().filter(|a| *a == "release").count());
+    assert_eq!(acq, rel, "{merge_locks:?}");
+    let merged: Vec<u64> = lab.events("pr").iter().filter(|e| e["data"]["action"] == "merge" && e["data"]["ok"] == true).map(|e| e["data"]["number"].as_u64().unwrap()).collect();
+    assert_eq!(merged, [1, 2]);
+}

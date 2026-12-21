@@ -293,7 +293,7 @@ Always sync board status when those skills change PR/issue state.
 |--------------|-------------------------------------|
 | Card `foam/board/*.md` | Execution status (this skill) |
 | Optional `github_issue` | `foam/prd/PRD-NNN-*.md` source |
-| Epic / Done | `foam/features/shipped.md` (or `import-kanban.sh`) |
+| Epic / Done | `foam/board/` cards with `status: done` |
 | Implementation | `foam/plans/PLAN-NNN-*.md` |
 | Architecture choice | `foam/decisions/ADR-NNN-*.md` |
 

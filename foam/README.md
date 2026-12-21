@@ -9,7 +9,7 @@ Structured project memory for humans and AI agents. **Start at
 foam/           # Knowledge graph (wikilinks)
   decisions/    # Architecture Decision Records (ADRs)
   product/      # Vision, rules, documentation layout
-  features/     # Shipped / backlog (sync via import-kanban.sh)
+  out-of-scope.md # Features ruled out
   architecture/ # Topic guides linked to ADRs
   archive/      # Read-only historical notes (see archive/README.md)
   prd/          # Product Requirements Documents
@@ -21,9 +21,7 @@ foam/           # Knowledge graph (wikilinks)
 Installed via **ai-dev-kit** skill `cda-foam`:
 
 ```bash
-bash ~/.cursor/skills/cda-foam/scripts/init.sh
-bash ~/.cursor/skills/cda-foam/scripts/import-kanban.sh
-```
+bash ~/.cursor/skills/cda-foam/scripts/init.sh```
 
 ## Workflows
 

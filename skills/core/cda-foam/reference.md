@@ -44,7 +44,7 @@ task checklist, risks, test plan, verification before merge.
 Sections to maintain:
 
 1. How to use (link PRD/plan templates)
-2. Feature catalog → `features/`
+2. Out-of-scope register → `out-of-scope.md`
 3. Product notes
 4. Architecture notes
 5. ADR index table
@@ -76,12 +76,3 @@ personal data, or secrets.
 | `cda-plan` | `foam/plans/PLAN-*.md` | Implementation checklist |
 
 Link between them when useful; do not merge into one tree.
-
-## import-kanban.sh output
-
-Overwrites (regenerates):
-
-- `foam/features/shipped.md` — `state:CLOSED` issues
-- `foam/features/backlog.md` — open issues grouped by state
-
-Does not create ADRs automatically. Agent or human distills epics into ADRs/PRDs.

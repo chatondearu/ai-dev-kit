@@ -8,7 +8,6 @@ Map of Content (MOC). Start here before product or architecture decisions.
 2. **Implementation** → `cda-plan` → `foam/plans/PLAN-NNN-slug.md`.
 3. **Technical choice** → `foam/decisions/ADR-NNN-slug.md`.
 4. **Board** → [[board/README|foam/board/]] (ADR-016). Optional GH issue on a card; Projects is not SoT.
-5. **Sync shipped catalog** → `import-kanban.sh` still refreshes [[features/shipped|shipped]] / [[features/backlog|backlog]] from GitHub when issues exist.
 
 **Where files live:** [[product/documentation-layout|Documentation layout]] (do not add
 `docs/superpowers/` or PRDs/plans outside `foam/prd/` / `foam/plans/`,
@@ -21,9 +20,8 @@ Map of Content (MOC). Start here before product or architecture decisions.
 
 ## Features
 
-- [[features/index|Feature catalog]]
-- [[features/shipped|Shipped]]
-- [[features/backlog|Backlog]]
+- [[out-of-scope|Features ruled out]]
+- [[archive/features/index|Old feature catalog (archived)]]
 
 ## Architecture
 

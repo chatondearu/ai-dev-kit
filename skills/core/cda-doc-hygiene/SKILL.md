@@ -40,11 +40,10 @@ bash skills/core/cda-doc-hygiene/scripts/doc-hygiene.sh --check
 1. Run `--report`; cite each FAIL/WARN.
 2. **Fix violations** — never create `docs/superpowers/` or PRDs outside `foam/prd/`. A root
    `prd/` / `plans/` → `cda-foam/scripts/migrate-layout.sh <repo>` (ADR-025).
-3. Optional: `cda-foam` → `import-kanban.sh` if feature indexes are stale.
-4. Optional: user confirms → `--archive-done --dry-run`, then `--archive-done`;
+3. Optional: user confirms → `--archive-done --dry-run`, then `--archive-done`;
    update PRD/`AGENTS.md` links from `foam/plans/` to `foam/archive/plans/`.
-5. Do **not** delete shipped PRDs or merge plans without user approval.
-6. Runtime docs: **cda-docs** check mode if code changed.
+4. Do **not** delete shipped PRDs or merge plans without user approval.
+5. Runtime docs: **cda-docs** check mode if code changed.
 
 ## Bootstrap other repos
 
@@ -56,7 +55,7 @@ bash skills/core/cda-doc-hygiene/scripts/doc-hygiene.sh --check
 
 | Skill | Role |
 | ----- | ---- |
-| `cda-foam` | Layout source, import-kanban |
+| `cda-foam` | Layout source |
 | `cda-prd` / `cda-plan` | Create artifacts at correct paths |
 | `cda-docs` | Operator `doc/` sync |
 | `cda-dev` | Orch reads `foam/plans/PLAN-<id>-*`, not the archive |

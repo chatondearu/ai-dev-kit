@@ -17,4 +17,4 @@ _(One paragraph: problem solved, primary users.)_
 
 ## Related
 
-- [[../features/index|Feature catalog]]
+- [[../index|Map of Content]]

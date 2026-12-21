@@ -168,8 +168,6 @@ bash ~/.cursor/skills/cda-agents/scripts/setup-agents.sh \
 # Feature pipeline (issue #42 example):
 bash ~/.cursor/skills/cda-prd/scripts/new-prd.sh 42
 bash ~/.cursor/skills/cda-plan/scripts/new-plan.sh 42
-
-bash ~/.cursor/skills/cda-foam/scripts/import-kanban.sh
 ```
 
 Multi-subject chat batches (intake → epic PRD → N child plans → parallel PRs):

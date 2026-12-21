@@ -7,7 +7,7 @@
 # Never --admin, never force-push. Empty diffs fail closed.
 
 # True when $1 is an ADR-016 allowlist path (prefix rules). Fail closed otherwise.
-# foam/features/ is a product catalog (not "foam that does not change product status").
+# foam/features/ is removed (#765) and stays refused so stale branches cannot re-add it.
 orch_meta_path_allowed() {
   local p="${1#./}"
   case "$p" in

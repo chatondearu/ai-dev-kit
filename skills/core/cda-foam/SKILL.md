@@ -17,7 +17,7 @@ humans share the same memory:
 
 | Layer | Path | Role |
 | ----- | ---- | ---- |
-| **Foam graph** | `foam/` | MOC, ADRs, product notes, feature catalog |
+| **Foam graph** | `foam/` | MOC, ADRs, product notes, out-of-scope register |
 | **PRD** | `foam/prd/` | What / why per feature |
 | **Plan** | `foam/plans/` | How / when (checklist derived from PRD) |
 | **Kanban** | `foam/board/` | Execution status (ADR-016; use `cda-kanban`) |
@@ -58,9 +58,6 @@ bash "$(dirname "$0")/scripts/init.sh" --dry-run
 # scaffold (never commits — you git add/commit when ready)
 bash "$(dirname "$0")/scripts/init.sh"
 
-# import closed/open issues from GitHub into foam/features/
-bash "$(dirname "$0")/scripts/import-kanban.sh"
-
 # one-shot map of open GH issues → foam/board cards (not a loop)
 bash "$(dirname "$0")/scripts/import-board.sh"
 ```
@@ -84,7 +81,7 @@ Single source: `AGENTS.md`, rules and `cda-agents` summarize this and link here.
    ```
 5. If an issue, PR, ADR, or PRD already covers the topic — read it and
    **confront** the new proposal with recorded decisions. Cite sources.
-6. Check the **out-of-scope register** (`foam/features/out-of-scope.md`): if this
+6. Check the **out-of-scope register** (`foam/out-of-scope.md`): if this
    feature was already ruled out, surface that decision (and its reason) instead of
    re-proposing it. Reopen only as a conscious, justified exception.
 7. If the user requests something that **contradicts an accepted ADR**, cite the
@@ -108,7 +105,7 @@ Issue → PRD → plan → PR: see `cda-plan` § End-to-end feature pipeline.
 ### B2 — Rule a feature out of scope
 
 When a feature request is **declined** (not deferred — genuinely ruled out),
-append one entry to `foam/features/out-of-scope.md` (create it lazily) so the
+append one entry to `foam/out-of-scope.md` (create it lazily) so the
 decision is queryable and the same request doesn't resurface unchallenged:
 
 ```markdown
@@ -123,16 +120,6 @@ This is the dedup register the agent protocol checks before proposing. A *reject
 alternative within a decision* still belongs in that ADR's "alternatives rejected";
 out-of-scope.md is for whole features ruled beyond the product's scope. Don't dump
 every "not now" here — only conscious scope decisions worth defending later.
-
-### C — Sync shipped/backlog catalogs
-
-```bash
-bash scripts/import-kanban.sh          # refresh shipped + backlog indexes
-bash scripts/import-kanban.sh --dry-run
-```
-
-Regenerates `foam/features/shipped.md` and `foam/features/backlog.md` from
-`gh issue list`. Re-run after milestones or when onboarding a repo.
 
 ### C1 — One-shot map onto `foam/board/` (not a loop)
 
@@ -185,7 +172,7 @@ into ADRs and PRDs (do not dump every issue as an ADR).
 | Optional `github_issue` | PRD source (`cda-prd`) |
 | Status Ready | PRD `approved` + plan exists (`cda-plan`) |
 | Status Done | PRD `shipped`, plan `done` |
-| Epic / backlog | `foam/features/backlog.md` + PRDs |
+| Epic / backlog | `foam/board/` cards + PRDs |
 | Claim + branch | Plan checklist drives tasks |
 
 ## Layout (repo root)
@@ -197,7 +184,7 @@ foam/
   board/                # execution status (one file per card; ADR-016)
   decisions/            # ADRs
   product/                # vision, rules
-  features/               # shipped / backlog catalog
+  out-of-scope.md         # features ruled out
   architecture/           # topic guides (optional)
   prd/                    # PRDs (ADR-025)
   plans/                  # implementation plans

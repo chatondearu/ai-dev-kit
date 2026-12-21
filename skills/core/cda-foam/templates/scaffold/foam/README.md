@@ -10,7 +10,6 @@ foam/           # Knowledge graph (wikilinks)
   board/        # Execution status (one card per file)
   decisions/    # Architecture Decision Records (ADRs)
   product/      # Vision, rules
-  features/     # Shipped / backlog (sync via import-kanban.sh)
   architecture/ # Topic guides linked to ADRs
   prd/          # Product Requirements Documents
   plans/        # Implementation plans
@@ -21,9 +20,7 @@ foam/           # Knowledge graph (wikilinks)
 Installed via **ai-dev-kit** skill `cda-foam`:
 
 ```bash
-bash ~/.cursor/skills/cda-foam/scripts/init.sh
-bash ~/.cursor/skills/cda-foam/scripts/import-kanban.sh
-```
+bash ~/.cursor/skills/cda-foam/scripts/init.sh```
 
 ## Workflows
 

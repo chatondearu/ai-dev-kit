@@ -5,7 +5,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
-const GH: &str = r#"#!/bin/bash
+const GH: &str = r#"#!/usr/bin/env bash
 case "$*" in
   *"repo view"*) echo owner/repo ;;
   *"issue view"*"--json labels"*) case "$*" in *" 11 "*) echo '{"labels":[{"name":"triage:ready-for-human"}]}' ;; *) echo '{"labels":[]}' ;; esac ;;
@@ -16,7 +16,7 @@ case "$*" in
 esac
 "#;
 
-const BOARD: &str = r#"#!/bin/bash
+const BOARD: &str = r#"#!/usr/bin/env bash
 [ "$1" = list-ready ] || exit 1
 cat <<'JSON'
 [{"id":"10","title":"t10","priority":"P1","github_issue":"10"},

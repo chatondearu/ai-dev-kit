@@ -87,7 +87,7 @@ pub(crate) fn agents_allow_no_checks(repo: &Path) -> bool {
 
 // --- ADR-016 allowlist (`lib/meta.sh`) -------------------------------------------------
 
-/// True for an ADR-016 allowlist path; `foam/features/**` is a product catalog, never.
+/// True for an ADR-016 allowlist path; `foam/features/**` (removed, #765) stays refused so stale branches cannot re-add it.
 pub fn path_allowed(p: &str) -> bool {
     let p = p.strip_prefix("./").unwrap_or(p);
     let under = |dir: &str| p == dir || p.strip_prefix(dir).is_some_and(|r| r.starts_with('/'));

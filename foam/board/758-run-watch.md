@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): cdamux run --watch — Ready pickup tick under the global orchestrator, replaces orch-auto"
-status: in-review
+status: done
 priority: P2
 updated: 2026-12-21
 github_issue: 758

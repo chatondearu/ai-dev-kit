@@ -82,6 +82,8 @@ pub mod heavy;
 pub mod gate_batch;
 pub mod launch;
 pub mod grounding;
+pub mod run_cleanup;
+pub mod run_headless;
 pub mod run_issue;
 pub mod run_issue_host;
 pub mod run_loop;

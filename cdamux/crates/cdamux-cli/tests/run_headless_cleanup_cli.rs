@@ -1,0 +1,103 @@
+//! `cdamux run cleanup` and `cdamux run --mode headless` through the binary (translations of
+//! `test_orch_cleanup.sh` and `test_headless.sh`).
+
+use std::path::Path;
+use std::process::{Command, Output};
+
+fn git(dir: &Path, args: &[&str]) {
+    assert!(Command::new("git").arg("-C").arg(dir).args(args).status().unwrap().success());
+}
+
+fn repo() -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().canonicalize().unwrap();
+    for a in [&["init", "-q"][..], &["config", "user.email", "t@t"], &["config", "user.name", "t"], &["commit", "-q", "--allow-empty", "-m", "init"]] {
+        git(&repo, a);
+    }
+    (dir, repo)
+}
+
+fn cdamux(home: &Path) -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_cdamux"));
+    c.env("CDAMUX_HOME", home).env_remove("ORCH_AGENT").env_remove("ORCH_VERIFY").env_remove("ORCH_GRAPH_VERIFY");
+    c
+}
+
+fn write_exec(path: &Path, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(path, body).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn text(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
+}
+
+#[test]
+fn cleanup_is_dry_run_by_default_then_applies() {
+    let (d, repo) = repo();
+    let wt = repo.join(".orch/worktrees/1-issue-1");
+    git(&repo, &["worktree", "add", "-q", "-b", "feat/cleanup-test", wt.to_str().unwrap()]);
+    std::fs::create_dir_all(repo.join(".orch/worktrees/plain")).unwrap();
+
+    let out: Output = cdamux(d.path()).args(["run", "cleanup", "--repo"]).arg(&repo).output().unwrap();
+    assert!(out.status.success());
+    let so = text(&out.stdout);
+    assert!(so.contains("dry-run: would remove"), "{so}");
+    assert!(so.contains("skip (not a git worktree): plain"), "{so}");
+    assert!(wt.join(".git").exists(), "dry-run removed the worktree");
+
+    let out = cdamux(d.path()).args(["run", "cleanup", "--apply", "--repo"]).arg(&repo).output().unwrap();
+    assert!(out.status.success());
+    assert!(!wt.exists(), "worktree still present after --apply");
+    assert!(repo.join(".orch/worktrees/plain").exists());
+}
+
+#[test]
+fn headless_dry_run_writes_the_prompt_and_runs_nothing() {
+    let (d, repo) = repo();
+    std::fs::write(repo.join("AGENTS.md"), "verify: true\n").unwrap();
+    let out = cdamux(d.path()).args(["run", "--mode", "headless", "--prompt", "noop", "--agent", "exit 1", "--dry-run", "--repo"]).arg(&repo).output().unwrap();
+    let so = text(&out.stdout);
+    assert!(out.status.success(), "{so}{}", text(&out.stderr));
+    assert!(so.contains("verify[worker]: true"), "{so}");
+    assert!(so.contains("dry-run: skip agent invoke"), "{so}");
+    assert!(repo.join(".orch/headless/prompt.md").is_file());
+}
+
+#[test]
+fn headless_usage_errors_exit_2() {
+    let (d, repo) = repo();
+    for extra in [&[][..], &["--prompt", "x", "--sandbox"]] {
+        let out = cdamux(d.path()).args(["run", "--mode", "headless", "--agent", "true", "--repo"]).arg(&repo).args(extra).output().unwrap();
+        assert_eq!(out.status.code(), Some(2), "{extra:?}: {}", text(&out.stderr));
+    }
+}
+
+#[test]
+fn headless_run_passes_once_the_verifier_approves() {
+    let (d, repo) = repo();
+    std::fs::write(repo.join("AGENTS.md"), "verify: true\n").unwrap();
+    let agent = d.path().join("stub-agent");
+    write_exec(&agent, "#!/usr/bin/env bash\ncase \"$(cat)\" in *\"Verifier (grounding node)\"*) mkdir -p .orch; touch .orch/verifier-ok ;; esac\nexit 0\n");
+    // The verifier template ships with the kit: point the run at the repo's copy.
+    let tpl = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../skills/core/cda-dev/prompts/verifier.md");
+    let out = cdamux(d.path())
+        .args(["run", "--mode", "headless", "--prompt", "noop", "--max-iter", "1", "--agent"])
+        .arg(&agent)
+        .arg("--repo")
+        .arg(&repo)
+        .env("ORCH_VERIFIER_PROMPT", tpl)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}{}", text(&out.stdout), text(&out.stderr));
+    assert!(repo.join(".orch/verifier-prompt.md").is_file());
+}
+
+#[test]
+fn headless_crashing_agent_stops_with_4() {
+    let (d, repo) = repo();
+    std::fs::write(repo.join("AGENTS.md"), "verify: true\n").unwrap();
+    let out = cdamux(d.path()).args(["run", "--mode", "headless", "--prompt", "x", "--agent", "exit 3", "--repo"]).arg(&repo).output().unwrap();
+    assert_eq!(out.status.code(), Some(4), "{}", text(&out.stderr));
+}

@@ -11,6 +11,8 @@ cdamux run --repo R --issue N            # one issue: worktree → implement →
 cdamux run --repo R --issue N --dry-run  # print the resolved plan, spawn nothing
 cdamux run --repo R --mode pr-fix --pr N # fix an open same-repo PR (epic #681)
 cdamux run drain [--repo R]              # run the jobs queued behind the run lock (ADR-032)
+cdamux run --repo R --mode headless --prompt TEXT   # one agent + verify loop on R, no issue, PR or worktree
+cdamux run cleanup [--repo R] [--apply] [NAME...]   # list (default) or remove leftover .orch/worktrees
 ```
 
 ## Flags
@@ -22,6 +24,8 @@ cdamux run drain [--repo R]              # run the jobs queued behind the run lo
 | `--agent CMD` | Agent command of the run (a shell command, prompt on stdin); default `$ORCH_AGENT`, then the client resolution of [`client-parity.md`](client-parity.md). |
 | `--dry-run` | Print repo, branch, worktree, PRD, epic, constraints, `max_iter`, client, tier, the `verify` lines and `spec_ref`/`lane`; write nothing. Exit 1 when the issue has no spec. |
 | `--mode pr-fix --pr N` | Fix open PR `N` instead of an issue. `--mode` conflicts with `--issue`, `--pr` needs `--mode`. |
+| `--mode headless` | Port of `headless.sh`: needs `--prompt TEXT` or `--prompt-file FILE`, an agent, and `--repo` (default cwd); `--max-iter N` (default `$ORCH_MAX_ITER`, 10); `--dry-run` prints agent, repo, verify, prompt path and stops. The prompt goes to `<repo>/.orch/headless/prompt.md`; the loop is the one below (verify at `slice`, then the grounding verifier unless `ORCH_GRAPH_VERIFY=0`). No run lock, no PR. Exit 0 done, 1 cap, 2 usage, 4 stopped, 5 blocked. `--sandbox` (the old bwrap switch) is refused with exit 2: put the client's own sandbox flags in `--agent`. |
+| `cleanup [--apply] [NAME...]` | Port of `orch-cleanup.sh`: lists what `git worktree remove --force` would remove under `<repo>/.orch/worktrees` (dry-run by default); `--apply` removes. An entry without `.git` is skipped, names with a path separator are ignored. Exit 0. |
 | `--queue` | Run lock held: queue the job for the holder instead of exiting 75 (`--mode pr-fix`, ADR-032). |
 | `--max-parallel N` | Workers the lock holder runs at once for queued jobs (default 3). |
 
@@ -139,4 +143,4 @@ steer and second steer (rc 4), silent agent (rc 6), crashing agent (rc 4), stale
 (the stub `gh` answers CI, files and merge from the bare origin).
 Each failing case checks that the fold of the log equals the run caches. `run_queue_cli.rs` covers
 rc 75, `--queue`, `--max-parallel` and `run drain`; `merge_cli.rs` adds the run + merge contention
-acceptance (see [`merge.md`](merge.md#tests)); `pr_fix_cli.rs` covers `--mode pr-fix --pr`.
+acceptance (see [`merge.md`](merge.md#tests)); `pr_fix_cli.rs` covers `--mode pr-fix --pr`; `run_headless_cleanup_cli.rs` covers `--mode headless` and `run cleanup`.

@@ -275,6 +275,24 @@ fn tier_and_flags(
     Ok((tier, flags))
 }
 
+/// Print arguments that make the client stream its events: a [`Mode::Print`] run of the
+/// `worker` role (the other roles' logs are read as text) by a client that has a stream
+/// parser (ADR-030). `Some("")`: it streams already.
+fn stream_args(req: &LaunchReq<'_>) -> Option<&'static str> {
+    if req.mode != Mode::Print || req.role != "worker" {
+        return None;
+    }
+    adapter::get(&req.client.client)?.print_stream_args()
+}
+
+/// Append the `usage` a streamed run printed to the event log (the run loop writes its own
+/// `agent.exit`). Fail-open.
+fn ingest_run(req: &LaunchReq<'_>, output: &str) {
+    let Some(a) = adapter::get(&req.client.client) else { return };
+    let agent = req.agent_id.unwrap_or(req.host);
+    let _ = adapter::stream::ingest_kinds(a, agent, None, std::io::Cursor::new(output), &["usage"]);
+}
+
 /// The line `mode` runs and whether a sandbox wraps it. Refuses (one line) when the boundary
 /// cannot be rendered: a client never runs unguarded by accident.
 fn compose(req: &LaunchReq<'_>, flags: &str) -> Result<(String, bool), String> {
@@ -282,6 +300,10 @@ fn compose(req: &LaunchReq<'_>, flags: &str) -> Result<(String, bool), String> {
     let adapter = adapter::get(client);
     let base = &req.client.command;
     let print = req.mode != Mode::Interactive;
+    let flags = &match stream_args(req) {
+        Some(extra) => adapter::words(&[flags, extra]),
+        None => flags.to_string(),
+    };
     // The command a boundary wraps: print mode puts its own arguments after the executable.
     let (wrapped, stdin) = if print {
         let p = match adapter {
@@ -381,6 +403,9 @@ pub fn launch_watched(req: &LaunchReq<'_>, watch: Option<&Watch<'_>>) -> Result<
             (rc, output, None)
         }
     };
+    if stream_args(req).is_some() {
+        ingest_run(req, &output);
+    }
     Ok(RunHandle { rc, output, command: line, tier, launch_flags, sandbox, watched })
 }
 
@@ -759,6 +784,25 @@ mod tests {
             let got = adapter::get(name).unwrap().print_cmd(name, "-m x", f);
             assert_eq!((got.command, got.stdin.as_deref()), (want, stdin), "{name}");
         }
+    }
+
+    /// Only a print-mode worker of a client with a stream parser prints its stream (#909).
+    #[test]
+    fn a_print_worker_streams_and_other_runs_do_not() {
+        let _g = crate::paths::env_lock();
+        let agents = AgentsConfig::default();
+        let (prompt, cwd) = (Path::new("/p/prompt.md"), Path::new("/tmp"));
+        let (claude, codex, grok) = (client("claude"), client("codex"), client("grok"));
+        let r = req(&claude, &agents, prompt, cwd, Mode::Print);
+        assert_eq!(stream_args(&r), Some("--output-format stream-json --verbose"));
+        assert!(compose(&r, "-m x").unwrap().0.starts_with("claude -p -m x --output-format stream-json --verbose"));
+        let r = req(&codex, &agents, prompt, cwd, Mode::Print);
+        assert!(compose(&r, "-m x").unwrap().0.contains("-m x --json -"));
+        assert_eq!(stream_args(&req(&grok, &agents, prompt, cwd, Mode::Print)), None);
+        assert_eq!(stream_args(&req(&claude, &agents, prompt, cwd, Mode::Interactive)), None);
+        let mut r = req(&claude, &agents, prompt, cwd, Mode::Print);
+        r.role = "verifier";
+        assert_eq!(stream_args(&r), None);
     }
 
     #[test]

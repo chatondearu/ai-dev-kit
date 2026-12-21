@@ -362,6 +362,13 @@ estimated amount, never a billed one. The Gemini `settings.json` hooks block
 (`BeforeTool`, `AfterTool`, `SessionStart`, `SessionEnd` → `cda-hook`) is rendered and tested but
 not yet written into a worker's settings: that waits for the live check (#741).
 
+Usage (`cdamux cost`): besides ACP, a print-mode `worker` run (`cdamux run`) of
+Claude, Codex, Factory or Gemini logs one `usage` event per turn. Claude and Codex are launched
+with `--output-format stream-json --verbose` and `--json`; once the agent exits, `launch`
+ingests the stream (only `usage`: the run loop writes `agent.exit`), idempotent when read again.
+The worker log then holds JSON lines. Reviewer, verifier and pr-fix logs stay plain text.
+Limit: pane (interactive) workers run a TUI with no stream, so they record no `usage`.
+
 The spawn branch of a `cdamux worker spawn` worker (Claude, Codex, Grok, Cursor) is pinned
 on its agent doc. `cdamux restore` and `restart` refuse the worker when the record has no
 branch, which includes every worker spawned before the pin (spawn a new one), or when

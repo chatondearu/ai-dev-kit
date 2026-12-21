@@ -1,6 +1,6 @@
 ---
 title: "fix(cdamux): pane heuristics only for clients with neither hooks nor a stream"
-status: ready
+status: in-progress
 priority: P2
 updated: 2026-12-21
 github_issue: 908

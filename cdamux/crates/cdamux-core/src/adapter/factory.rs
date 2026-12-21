@@ -4,7 +4,7 @@
 //! cdamux owns the worktree. Hooks are the Claude ones (same hook names and stdin fields).
 
 use super::stream::Parsed;
-use super::{file_arg, words, AgentAdapter, BoundaryReq, PrintCmd, SpawnSpec};
+use super::{file_arg, words, AgentAdapter, BoundaryReq, Caps, PrintCmd, SpawnSpec};
 use crate::{AgentEntry, AgentsConfig};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -20,6 +20,9 @@ impl AgentAdapter for Factory {
     }
     fn config<'a>(&self, agents: &'a AgentsConfig) -> Option<&'a AgentEntry> {
         agents.factory.as_ref()
+    }
+    fn capabilities(&self) -> Caps {
+        Caps { stream: true, ..Caps::default() }
     }
     fn sandbox(&self, req: &BoundaryReq<'_>) -> Option<String> {
         crate::worker::factory_sandbox(req)

@@ -19,7 +19,7 @@ impl AgentAdapter for Claude {
         agents.claude.as_ref()
     }
     fn capabilities(&self) -> Caps {
-        Caps { preassigned_session_id: true, own_branch_rules: true, ..Caps::default() }
+        Caps { preassigned_session_id: true, own_branch_rules: true, reports_needs_input: true, ..Caps::default() }
     }
     fn sandbox(&self, req: &BoundaryReq<'_>) -> Option<String> {
         crate::worker::claude_sandbox(req)

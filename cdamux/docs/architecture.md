@@ -556,9 +556,14 @@ are kept. Highlights:
   `$CDAMUX_HOME/agents/<id>.json` (`status` field, written by opt-in hooks via
   `cdamux state append`); transitional `@cdamux_state` is next; else pane heuristics
   from `now - #{window_activity}` (tmux has no `pane_idle_time`). Unknown idle → Idle
-  (fail closed). Reported `idle`/`working` still run pane heuristics so Cursor
-  (no Trust/Auto-review hook; pre-exec events write `turn`) can become
-  `needs_input`. Reported `working` with a quiet
+  (fail closed). The pane **text** is read for prompts only when needed (ADR-030
+  decision 5, `Caps` of the adapter): never for a stream client (`acp`, `factory`),
+  and not for `claude` / `codex` once a status was reported (their hooks report
+  `needs_input`; hooks are opt-in, so with nothing reported the pane is still read).
+  Every other client, Cursor (no Trust/Auto-review hook; pre-exec events write
+  `turn`) and unknown ones included, can become `needs_input` from the pane, also
+  over a reported `idle`/`working`. Activity-based `working` / `idle` is unchanged.
+  Reported `working` with a quiet
   pane past `daemon.working_warn_seconds` (default 600) shows `working ⚠` without
   rewriting state. A live tmux host whose pane is only a shell / `mise` / `direnv`
   (agent CLI exited or never started) is marked `error` and the parent is inboxed

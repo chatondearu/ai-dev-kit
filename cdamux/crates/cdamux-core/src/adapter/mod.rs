@@ -28,6 +28,10 @@ pub struct Caps {
     pub trust_on_restore: bool,
     /// A worker gets own-branch rules, so a restore checks it is still on its spawn branch.
     pub own_branch_rules: bool,
+    /// Its status hooks report `needs_input`. Cursor has hooks without that event: `false`.
+    pub reports_needs_input: bool,
+    /// Its pane runs a structured stream (ACP, stream-json), not a TUI with prompts.
+    pub stream: bool,
 }
 
 /// What [`AgentAdapter::sandbox`] needs to wrap one worker's launch command.

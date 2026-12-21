@@ -1,6 +1,6 @@
 ---
 title: "fix(cdamux): cdamux run reads .steer files and gates a direct --issue on Blocked by"
-status: ready
+status: in-review
 priority: P2
 updated: 2026-12-21
 github_issue: 907
@@ -14,6 +14,6 @@ Plan: [[../plans/PLAN-907-run-steer-blocked-by|PLAN-907]]
 
 ## Acceptance
 
-- [ ] A `.steer` file relaunches once; a second stops the run with rc 4.
-- [ ] An open blocker on `--issue N` starts no worker and exits 1.
-- [ ] `bash scripts/verify.sh` green.
+- [x] A `.steer` file relaunches once; a second stops the run with rc 4.
+- [x] An open blocker on `--issue N` starts no worker and exits 1.
+- [x] `bash scripts/verify.sh` green.

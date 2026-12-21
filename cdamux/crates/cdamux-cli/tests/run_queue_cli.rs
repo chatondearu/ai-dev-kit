@@ -50,6 +50,8 @@ impl Lab {
             .env_remove("CDAMUX_AGENT_ID")
             .env_remove("ORCH_RUN_ID")
             .env_remove("GH_REPO")
+            // The failing `gh` stub would hold every numeric issue.
+            .env("ORCH_FRONTIER", "0")
             .current_dir(self.root.path());
         c.output().unwrap()
     }

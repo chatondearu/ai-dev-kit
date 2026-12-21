@@ -244,6 +244,14 @@ fn body(host: &dyn Host, cfg: &Cfg, task: Option<&str>, update: &dyn Fn(&[(&str,
             set_phase(phase);
             update(&[("message", json!(format!("{phase} {i}/{max}")))]);
             let since = events.as_ref().map_or(0, |(dir, _)| crate::log::last_seq(dir));
+            // The `.orch/run/<wid>.steer` shim: the worker id of a direct run is the issue id.
+            let scan = || {
+                if let Some((dir, t)) = &events {
+                    run_steer::shim_scan_at(dir, &cfg.repo.join(".orch/run"), &|wid| (wid == cfg.issue).then(|| t.to_string()));
+                }
+            };
+            // Scanned first, so a file written outside a hop is dropped with the other steers.
+            scan();
             if let Some((dir, t)) = &events {
                 run_steer::drop_pending_at(dir, t, 0);
             }
@@ -251,6 +259,7 @@ fn body(host: &dyn Host, cfg: &Cfg, task: Option<&str>, update: &dyn Fn(&[(&str,
                 if pending.borrow().is_some() {
                     return true;
                 }
+                scan();
                 let text = events.as_ref().and_then(|(dir, t)| run_steer::take_at(dir, t, &cfg.run, since));
                 text.map(|t| *pending.borrow_mut() = Some(t)).is_some()
             };

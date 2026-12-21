@@ -1606,6 +1606,13 @@ fn cmd_run(repo: Option<String>, issue: Option<String>, mode: Option<String>, pr
     // `verify.*` and `agent.exit` events read the run from here.
     std::env::set_var("ORCH_RUN_ID", &run);
     let lock_root = cdamux_core::merge::repo_root(&root);
+    // A queued job was gated when it was claimed (`--under-run`); only a direct run is gated here.
+    if lock.under_run.is_none() {
+        if let Some(why) = cdamux_core::queue::direct_held(&root, issue) {
+            eprintln!("run: holding #{issue}: blocked by {why}");
+            return ExitCode::from(1);
+        }
+    }
     let work = || {
         let base = run_issue_host::base_ref(&root);
         // A parent gets the heartbeat and the end notice (ADR-020 decision 5); none without one.

@@ -18,6 +18,9 @@ origin="$root/origin.git"
 echo "$*" >>"$root/gh.log"
 head() { git --git-dir="$origin" rev-parse "refs/heads/$br" 2>/dev/null || echo abc; }
 case "$*" in
+  *nameWithOwner*) echo o/r ;;
+  *"issue view 12 "*state*) echo OPEN ;;
+  *"issue view"*body*) echo '{"body":"Blocked by: #12"}' ;;
   *"pr list"*)
     if [ -n "${GH_STUB_STATE:-}" ]; then printf '[{"number":9,"state":"%s"}]' "$GH_STUB_STATE"
     elif [ -e "$root/pr-opened" ]; then echo '[{"number":7,"state":"OPEN"}]'
@@ -61,7 +64,12 @@ case "$(cat "$lab/prompts/$n")" in
 esac
 if [ "$n" -le "${STUB_STEER:-0}" ]; then
   id=$(grep '"type":"task.create"' "$CDAMUX_HOME/log/events.jsonl" | head -1 | grep -o '"task":"[^"]*"' | head -1 | cut -d'"' -f4)
-  "$CDAMUX_BIN" task steer "$id" "use the other API"
+  if [ -n "${STUB_STEER_FILE:-}" ]; then
+    mkdir -p "$lab/repo/.orch/run"
+    echo "use the other API" >"$lab/repo/.orch/run/card-1.steer"
+  else
+    "$CDAMUX_BIN" task steer "$id" "use the other API"
+  fi
   sleep 60
 fi
 [ -n "${STUB_SILENT:-}" ] && [ "$n" -eq 1 ] && sleep 60
@@ -297,6 +305,27 @@ fn a_second_steer_stops_the_run_with_rc_4() {
     assert_eq!(lab.prompts().len(), 2, "no open-PR step");
     assert_eq!(lab.agent_exit_classes(), ["steered", "steered"]);
     lab.fold_equals_caches();
+}
+
+#[test]
+fn a_steer_file_relaunches_once_and_a_second_stops_the_run() {
+    let lab = Lab::new();
+    let out = lab.run(&[("STUB_STEER", "2"), ("STUB_STEER_FILE", "1")]);
+    assert_eq!(out.status.code(), Some(4), "{}", text(&out.stderr));
+    let prompts = lab.prompts();
+    assert_eq!(prompts.len(), 2);
+    assert!(prompts[1].contains("## Correction") && prompts[1].contains("use the other API"), "{}", prompts[1]);
+    assert!(!lab.root().join("repo/.orch/run/card-1.steer").exists());
+}
+
+#[test]
+fn an_open_blocker_holds_a_direct_run_and_starts_no_worker() {
+    let lab = Lab::new();
+    let repo = lab.root().join("repo");
+    let out = lab.cdamux(&["run", "--issue", "7", "--repo", repo.to_str().unwrap()], &[]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    assert!(text(&out.stderr).contains("holding #7: blocked by 12"), "{}", text(&out.stderr));
+    assert!(lab.prompts().is_empty() && !lab.kinds().iter().any(|k| k == "run.start"));
 }
 
 #[test]

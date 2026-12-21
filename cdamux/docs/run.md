@@ -90,7 +90,14 @@ implement or fix agent runs: the agent is stopped (`agent.exit` class `steered`)
 once, same tier, with the text under a `## Correction` section of the prompt. It is not an iteration.
 A second steer stops the run with rc 4 (`steered twice; parent decides`). A steer that lands outside
 a hop is dropped (`task.steer.ack`, `consumed_by: dropped`). The `.orch/run/<wid>.steer` file stays
-a watched shim: it becomes one `task.steer` event and is removed.
+a watched shim: it becomes one `task.steer` event and is removed (`<wid>` is the issue id;
+`--mode pr-fix` does not read it).
+
+## Blocked by
+
+A direct `run --issue N` with an open `Blocked by:` issue starts no worker and exits 1, also when the
+blocker or the repo cannot be read. Skipped for a foam slug, with `ORCH_FRONTIER=0` or without `gh`,
+and for `--under-run` workers (the drain checks its jobs when `GH_REPO` is set).
 
 ## Silence
 

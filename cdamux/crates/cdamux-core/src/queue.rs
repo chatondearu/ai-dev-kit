@@ -675,6 +675,31 @@ pub fn default_held(ids: &[String]) -> Vec<(String, String)> {
     gh_held(&repo, ids)
 }
 
+/// The frontier gate of a direct `run --issue` (as `orch.sh`): why the issue is held, if it is.
+/// Skipped for a foam slug, with `ORCH_FRONTIER=0` or without `gh`. The repo comes from `root`.
+pub fn direct_held(root: &Path, issue: &str) -> Option<String> {
+    let numeric = !issue.is_empty() && issue.bytes().all(|b| b.is_ascii_digit());
+    if !numeric || std::env::var("ORCH_FRONTIER").is_ok_and(|v| v == "0") {
+        return None;
+    }
+    let view = Command::new("gh")
+        .args(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"])
+        .current_dir(root)
+        .env_remove("GH_REPO")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output();
+    let slug = match view {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim().to_string(),
+        _ => String::new(),
+    };
+    if slug.is_empty() {
+        return Some("cannot resolve the GitHub repo (gh auth?)".into());
+    }
+    gh_held(&slug, &[issue.to_string()]).pop().map(|(_, why)| why)
+}
+
 #[cfg(test)]
 #[path = "queue_tests.rs"]
 pub(crate) mod tests;

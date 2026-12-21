@@ -1,6 +1,6 @@
 ---
 title: "fix(cdamux): worker prompts must require Edit/Write and one plain command per call"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-21
 github_issue: 913

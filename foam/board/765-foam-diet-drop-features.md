@@ -1,6 +1,6 @@
 ---
 title: "chore(kit): foam diet — drop foam/features (archive, scaffold, Foam tab, import-kanban), allowlist keeps refusing it"
-status: ready
+status: in-progress
 priority: P2
 updated: 2026-12-21
 github_issue: 765

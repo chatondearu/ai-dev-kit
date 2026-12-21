@@ -61,6 +61,28 @@ lock; `--issue` queues a `ready-pickup` job) and to `run drain`. Rc 7 is the `or
 by a steer; `cdamux run` ends a steered run with 4 and never exits 7 (`run_steer::RC_STEERED` is kept for
 the `.steer` shim only).
 
+## Run lock and queue ([ADR-032](../../foam/decisions/ADR-032-cdamux-merge-locks-queue.md))
+
+One run per repo at a time. `cdamux run` (and `run drain`) takes `<repo>/.orch/orch.lock`
+(`flock(2)`, the run id in `orch.lock.run`; without `flock(1)` on PATH, the mkdir + owner-pid
+`orch.lock.d/` fallback with dead-pid takeover). These are the files of `orch.sh`, so a bash holder
+and a Rust holder exclude each other. The lock fd is not inherited: an agent never outlives the
+holder's release with the lock. A held lock exits 75 (`orch: lock held by run <id> (<path>)`).
+
+- `--queue` writes the job to `<repo>/.orch/queue/<job>.json` (atomic rename) and prints
+  `queued for run <id> (job <job>)`, exit 0. A job is data: env keys are an allowlist, ids a pattern;
+  a rejected file goes to `queue/bad/`.
+- The holder drains the queue into its pool (`--max-parallel`, default 3). `cdamux run drain
+  [--repo R] [--max-parallel N]` takes the lock when it is free, claims by rename into
+  `queue/claimed/<run>/`, requeues the claims of dead runs (not one whose worker is alive), runs the
+  jobs and sends each job's `done` / `blocked` / `error` lines to its requester. Held lock: exit 75,
+  the jobs stay. No detached waiter: the scheduler calls the drain, bounded by `ORCH_QUEUE_WAIT_SECS`
+  (default 14 400 s; `ORCH_QUEUE_POLL_SECS`, `ORCH_QUEUE_WAIT_POLL` set the polls).
+- Events: `lock {name: run}` and `queue {enqueue|claim|drop|drain}`. `cdamux proj locks [--json]` is
+  their fold (holders, then queued and claimed jobs); `.orch/orch.lock*` and `.orch/queue/` are the
+  cache, `cdamux proj rebuild` recreates the projection from the log alone.
+- The merge lock (`.orch/merge.lock`) is separate: see [`merge.md`](merge.md).
+
 ## Steer
 
 `cdamux task steer <task-id> <text>` appends `task.steer`. The loop consumes it only while an
@@ -109,4 +131,5 @@ stub `gh`): success with a fix hop and the open-PR step, failing verify (rc 4), 
 steer and second steer (rc 4), silent agent (rc 6), crashing agent (rc 4), stale merged PR, `--dry-run`; the ship pipeline stages are exercised there too
 (the stub `gh` answers CI, files and merge from the bare origin).
 Each failing case checks that the fold of the log equals the run caches. `run_queue_cli.rs` covers
-rc 75, `--queue`, `--max-parallel` and `run drain`; `pr_fix_cli.rs` covers `--mode pr-fix --pr`.
+rc 75, `--queue`, `--max-parallel` and `run drain`; `merge_cli.rs` adds the run + merge contention
+acceptance (see [`merge.md`](merge.md#tests)); `pr_fix_cli.rs` covers `--mode pr-fix --pr`.

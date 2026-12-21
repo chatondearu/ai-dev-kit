@@ -26,7 +26,7 @@ Planned 2026-12-19 from owner decision 7 and audit §7 rows 5–12:
 ## Acceptance notes (2026-12-20)
 
 - Decision 5: `cdamux run` ends a steered run with rc 4; rc 7 stays the `orch.sh` loop code and `run_steer::RC_STEERED` serves the `.steer` shim only.
-- Decision 1: the single-issue path does not take the run lock yet; the lock, queue and `--queue` are [[ADR-032-cdamux-merge-locks-queue|ADR-032]] (epic #680). The change to [[ADR-002-orch-auto-and-fast-lane|ADR-002]]'s one-run-per-repo rule is stated there.
+- Decision 1: the run lock, the job queue and `--queue` are [[ADR-032-cdamux-merge-locks-queue|ADR-032]] (accepted 2026-12-21, epic #680): `cdamux run` takes the run lock and exits 75 when it is held. The change to [[ADR-002-orch-auto-and-fast-lane|ADR-002]]'s one-run-per-repo rule is stated there.
 - [[ADR-024-failure-class-and-tiers|ADR-024]] §2 (classes) and §3 (tier table) and [[ADR-026-heavy-verify-lock|ADR-026]] are kept unchanged.
 - Operator reference: `cdamux/docs/run.md`.
 

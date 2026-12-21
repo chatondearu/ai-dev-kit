@@ -1,7 +1,8 @@
 # ADR-016 — Foam-first kanban, optional GitHub issues, worker meta auto-merge
 
-- **Status**: proposed
+- **Status**: accepted (2026-12-21)
 - **Date**: 2026-11-19
+- **Merger**: `cdamux merge` is the only command that writes the default branch ([[ADR-032-cdamux-merge-locks-queue|ADR-032]], accepted 2026-12-21). `merge-lock.sh` and `orch_merge_pr` stay as shims until epic #681. Allowlist and "workers never merge" are unchanged; review is enforced by the caller until #681 (ADR-032 decision 7).
 - **Tags**: #architecture #tooling #autonomy #foam
 - **GitHub**: [#404](https://github.com/chatondearu/ai-dev-kit/issues/404)
   (epic [#403](https://github.com/chatondearu/ai-dev-kit/issues/403))

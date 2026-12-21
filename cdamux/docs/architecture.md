@@ -557,9 +557,10 @@ are kept. Highlights:
   `cdamux state append`); transitional `@cdamux_state` is next; else pane heuristics
   from `now - #{window_activity}` (tmux has no `pane_idle_time`). Unknown idle → Idle
   (fail closed). The pane **text** is read for prompts only when needed (ADR-030
-  decision 5, `Caps` of the adapter): never for a stream client (`acp`, `factory`),
-  and not for `claude` / `codex` once a status was reported (their hooks report
-  `needs_input`; hooks are opt-in, so with nothing reported the pane is still read).
+  decision 5, `Caps` of the adapter): never for a stream client (`acp`), and not for
+  `claude` / `codex` once a hook wrote `turn` on the record (their hooks report
+  `needs_input`; hooks are opt-in and cdamux writes `status` itself). `factory`
+  keeps the pane check: it runs as a TUI when spawned without a prompt file.
   Every other client, Cursor (no Trust/Auto-review hook; pre-exec events write
   `turn`) and unknown ones included, can become `needs_input` from the pane, also
   over a reported `idle`/`working`. Activity-based `working` / `idle` is unchanged.

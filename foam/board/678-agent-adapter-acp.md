@@ -1,8 +1,8 @@
 ---
 title: "epic(cdamux): AgentAdapter trait, ACP adapter and usage capture"
-status: backlog
+status: done
 priority: P2
-updated: 2026-12-21
+updated: 2026-12-22
 github_issue: 678
 blocked_by: [673, 674, 908, 909]
 ---

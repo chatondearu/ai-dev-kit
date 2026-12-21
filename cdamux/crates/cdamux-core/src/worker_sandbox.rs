@@ -146,24 +146,38 @@ pub fn fluffmind_codex_entries(home: &Path) -> Vec<(String, &'static str)> {
 /// the binary as found and as resolved, and the prefix above a resolved `bin/`. A root that
 /// would be `/`, `$HOME`, an ancestor of it or `$CDAMUX_HOME` shrinks to the binary's dir.
 pub fn tool_roots(path: &std::ffi::OsStr, home: Option<&Path>) -> Vec<PathBuf> {
-    let cdh = crate::paths::cdamux_home().map(|p| crate::sandbox_profile::canonical(&p));
-    let home = home.map(crate::sandbox_profile::canonical);
-    let too_wide = |r: &Path| {
-        r.parent().is_none() || home.as_ref().is_some_and(|h| h.starts_with(r)) || cdh.as_ref().is_some_and(|c| c == r)
-    };
     let mut out = Vec::new();
     for dir in std::env::split_paths(path).filter(|d| d.is_absolute()) {
         for tool in BUILD_TOOLS {
-            let found = dir.join(tool);
-            let Ok(real) = found.canonicalize() else { continue };
-            let bin = real.parent().map(Path::to_path_buf);
-            let prefix = bin.as_ref().filter(|b| b.file_name().is_some_and(|n| n == "bin")).and_then(|b| b.parent().map(Path::to_path_buf));
-            let link_dir = found.parent().map(crate::sandbox_profile::canonical);
-            for r in [prefix.or(bin.clone()), bin, link_dir].into_iter().flatten() {
-                if !too_wide(&r) && !out.contains(&r) {
+            for r in tool_roots_of(&dir.join(tool), home) {
+                if !out.contains(&r) {
                     out.push(r);
                 }
             }
+        }
+    }
+    out
+}
+
+/// The [`tool_roots`] of one binary. A root holding a secret path or `$CDAMUX_HOME`
+/// (`~/.local` above `~/.local/bin`) counts as too wide too.
+pub fn tool_roots_of(found: &Path, home: Option<&Path>) -> Vec<PathBuf> {
+    let cdh = crate::paths::cdamux_home().map(|p| crate::sandbox_profile::canonical(&p));
+    let home = home.map(crate::sandbox_profile::canonical);
+    let too_wide = |r: &Path| {
+        r.parent().is_none()
+            || home.as_ref().is_some_and(|h| h.starts_with(r) || SANDBOX_SECRET_PATHS.iter().any(|s| h.join(s).starts_with(r)))
+            || cdh.as_ref().is_some_and(|c| c.starts_with(r))
+    };
+    let mut out = Vec::new();
+    let Ok(real) = found.canonicalize() else { return out };
+    let bin = real.parent().map(Path::to_path_buf);
+    let prefix = bin.as_ref().filter(|b| b.file_name().is_some_and(|n| n == "bin")).and_then(|b| b.parent().map(Path::to_path_buf));
+    let link_dir = found.parent().map(crate::sandbox_profile::canonical);
+    // The bin dir stands in for a prefix that is too wide.
+    for r in [prefix.or(bin.clone()), bin, link_dir].into_iter().flatten() {
+        if !too_wide(&r) && !out.contains(&r) {
+            out.push(r);
         }
     }
     out
@@ -198,6 +212,27 @@ pub fn readable_exceptions(home: &Path, extra: &[PathBuf]) -> Vec<PathBuf> {
         .collect();
     out.dedup();
     out
+}
+
+/// Why the client of `command`, found on `path`, could not start inside the Linux boundary
+/// (its resolved binary is outside the read set or masked), or `None`. A program not on `path`
+/// is left to the pane, whose `PATH` may differ.
+pub fn linux_client_refusal(command: &str, path: &std::ffi::OsStr, home: Option<&Path>) -> Option<String> {
+    let argv: Vec<String> = command.split_whitespace().map(String::from).collect();
+    let name = crate::exec_view::program(&argv)?;
+    let real = crate::exec_view::find(name, path)?.canonicalize().ok()?;
+    let system = crate::boundary::LINUX_SYSTEM_READ.iter().map(|p| crate::sandbox_profile::canonical(Path::new(p)));
+    let mut roots = system
+        .chain(home.map(|h| readable_exceptions(h, &[])).unwrap_or_default())
+        .chain(crate::exec_view::exec_roots(Some(name), path, home));
+    let visible = roots.any(|r| real.starts_with(r)) && !home.is_some_and(|h| crate::exec_view::is_secret(&real, h));
+    (!visible).then(|| {
+        format!(
+            "--guard=sandbox: {name} ({}) is outside what the worker can read, so it cannot start inside \
+             bubblewrap; install it outside $HOME's secret dirs (system-wide, npm prefix, ~/.local/bin)",
+            real.display()
+        )
+    })
 }
 
 /// `$CDAMUX_HOME/sandbox/<host>`.
@@ -344,6 +379,7 @@ pub fn sandbox_run(host: &str, agent_id: &str, argv: &[String]) -> Result<i32, S
         run_dir.join("b.sock"),
         sandbox_spec(&run, &dir, port, own_tty()),
     );
+    let env = client_env(&run, &dir, port)?;
     let mut cmd = if cfg!(target_os = "linux") {
         // Relay each loopback port the client may reach to a socket the namespace binds; a relay
         // that cannot start stops the run (never a shared network).
@@ -352,7 +388,8 @@ pub fn sandbox_run(host: &str, agent_id: &str, argv: &[String]) -> Result<i32, S
             crate::sandbox_fwd::serve_relay(p, &plan.fwd_socket(p)).map_err(|e| format!("loopback relay {p}: {e}"))?;
         }
         let mut c = Command::new("bwrap");
-        c.args(plan.bwrap(&run.cdamux, argv));
+        let path = env.iter().rev().find(|(k, _)| k == "PATH").map_or("", |(_, v)| v.as_str());
+        c.args(plan.bwrap(&run.cdamux, path.as_ref(), argv));
         c
     } else {
         let profile = plan.seatbelt().ok_or("a sandbox path cannot be written in the profile")?;
@@ -362,7 +399,6 @@ pub fn sandbox_run(host: &str, agent_id: &str, argv: &[String]) -> Result<i32, S
         c.arg("-f").arg(&profile_file).arg("--").args(argv);
         c
     };
-    let env = client_env(&run, &dir, port)?;
     let status = cmd
         .env_clear()
         .envs(env)

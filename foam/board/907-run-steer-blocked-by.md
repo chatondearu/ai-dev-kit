@@ -1,6 +1,6 @@
 ---
 title: "fix(cdamux): cdamux run reads .steer files and gates a direct --issue on Blocked by"
-status: in-review
+status: done
 priority: P2
 updated: 2026-12-21
 github_issue: 907

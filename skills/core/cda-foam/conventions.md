@@ -56,7 +56,7 @@ Record when:
 - Constraint will bind future work (transport, auth, storage, deploy)
 - Rejected alternative might be proposed again
 
-Do **not** create an ADR for every closed issue — use `foam/features/shipped.md`.
+Do **not** create an ADR for every closed issue — the board card records it.
 
 ## AGENTS.md
 

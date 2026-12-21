@@ -457,7 +457,7 @@ mod tests {
         let (_t, cwd) = fixture(&[
             ("decisions/ADR-001.md", "# one"),
             ("decisions/ADR-002.md", "# two"),
-            ("features/list.md", "[[ADR-001]]"),
+            ("guides/list.md", "[[ADR-001]]"),
             ("index.md", "# moc"),
         ]);
         let mut st = FoamState::load(&cwd);
@@ -465,7 +465,7 @@ mod tests {
         assert!(st.click_line(1));
         st.on_key(KeyCode::Char('j'));
         st.on_key(KeyCode::Char('j'));
-        assert_eq!(st.selected_file(), Some("foam/features/list.md"));
+        assert_eq!(st.selected_file(), Some("foam/guides/list.md"));
         // Header carries the temp path: pin it for a stable snapshot.
         let text = st.text.replacen(&format!("{}", st.project.display()), "<project>", 1);
         crate::test_render::assert_snapshot(

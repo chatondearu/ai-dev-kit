@@ -12,7 +12,7 @@
  Preview  Foam  Board  Review  Orch graph
 foam/ · <project>
   [+] decisions/
-  [-] features/
+  [-] guides/
 ▸       list.md
       index.md
 ── links ──

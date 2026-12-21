@@ -7,19 +7,13 @@ Map of Content (MOC). Start here before product or architecture decisions.
 1. **New feature** → `cda-prd` → `foam/prd/PRD-NNN-slug.md`, link ADRs.
 2. **Implementation** → `cda-plan` → `foam/plans/PLAN-NNN-slug.md`.
 3. **Technical choice** → `foam/decisions/ADR-NNN-slug.md`.
-4. **Sync kanban** → `import-kanban.sh` refreshes [[features/shipped|shipped]] / [[features/backlog|backlog]].
+4. **Board** → `foam/board/` (one card per file).
 
 **Layout verify:** skill **cda-doc-hygiene** → `doc-hygiene.sh --check`.
 
 ## Product
 
 - [[product/vision|Vision & positioning]]
-
-## Features
-
-- [[features/index|Feature catalog]]
-- [[features/shipped|Shipped]]
-- [[features/backlog|Backlog]]
 
 ## Architecture
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # foam-board.sh: list-ready from foam cards, claim/status, no Projects API.
 set -euo pipefail
+unset CDAMUX_AGENT_ID # run inside a worker, claim would hit the real cdamux state
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FIX="$(cd "$(dirname "$0")/fixtures/foam-board" && pwd)"
 # shellcheck source=../foam-board.sh

@@ -77,7 +77,7 @@ the issue body, updates `foam/index.md` PRD table when present.
 ## After approval
 
 - Hand off to **`cda-plan`** for `foam/plans/PLAN-NNN-slug.md`.
-- On ship: set status `shipped`; run `cda-foam/scripts/import-kanban.sh`.
+- On ship: set status `shipped`.
 
 ## Status values
 

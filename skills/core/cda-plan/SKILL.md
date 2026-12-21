@@ -59,7 +59,7 @@ Issue (Backlog)                         cda-kanban
   → PLAN-NNN                            cda-plan/scripts/new-plan.sh <issue#>
   → claim → In progress → branch → PR   cda-kanban B (PR body: Closes #NNN)
   → verify plan checklist + merge
-  → PRD shipped, plan done, import-kanban.sh, ADR if new technical choice
+  → PRD shipped, plan done, ADR if new technical choice
 ```
 
 ### Batch from chat (several subjects)
@@ -102,7 +102,6 @@ Chat list → intake Q&A → GO on epic breakdown
 
 - Plan status → `done`.
 - PRD status → `shipped`.
-- Run `cda-foam/scripts/import-kanban.sh`.
 - Sync `doc/` when the change touched public behavior, API, config/env,
   deployment, or architecture (`cda-docs`); record an ADR via
   `cda-foam` if it was an architectural decision.

@@ -33,7 +33,7 @@ Before implementing features or making technical/product/design decisions:
 ## After shipping or deciding
 
 - New technical choice → add or update an ADR.
-- Feature complete → update PRD status and `foam/features/shipped.md` (or re-run `import-kanban.sh`).
+- Feature complete → update PRD status.
 - Durable stack or workflow changes → update `AGENTS.md` § Project-specific notes.
 
 Skills: **cda-foam**, **cda-prd**, **cda-plan**,

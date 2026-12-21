@@ -21,7 +21,7 @@ must follow this sequence:
 3. For non-trivial scope, before coding a Kanban issue, `foam/prd/PRD-<n>-*.md` and
    `foam/plans/PLAN-<n>-*.md` exist (create the missing ones). A fast-lane Ready
    issue may use its triage agent brief instead (`cda-dev`, `cda-triage`).
-4. After shipping or deciding: update foam (ADR, PRD status, feature lists) and
+4. After shipping or deciding: update foam (ADR, PRD status) and
    refresh this file when stack or skills change.
 
 Skills: **cda-foam**, **cda-prd**, **cda-plan**,
@@ -38,8 +38,6 @@ Skills: **cda-foam**, **cda-prd**, **cda-plan**,
 | `foam/plans/` | Implementation checklists |
 | `foam/board/` | Kanban execution status (ADR-016) |
 
-Sync feature lists: `cda-foam/scripts/import-kanban.sh`.
-
 Cursor rule (if present): `.cursor/rules/product-memory.mdc`.
 
 ## Skills by context
@@ -47,7 +45,7 @@ Cursor rule (if present): `.cursor/rules/product-memory.mdc`.
 | When | Skill |
 | ---- | ----- |
 | Bootstrap / update this file | `cda-agents` |
-| ADRs, foam graph, import kanban | `cda-foam` |
+| ADRs, foam graph | `cda-foam` |
 | Project memory in a Fluffmind vault (`.fluffmind.toml` at the repo root) | `cda-fluffmind` |
 | PRD from Kanban issue | `cda-prd` |
 | Implementation plan from PRD | `cda-plan` |

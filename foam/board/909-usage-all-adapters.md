@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): usage events for claude, codex and factory workers"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-21
 github_issue: 909

@@ -150,11 +150,13 @@ impl Host for GhHost {
     fn gate(&self, id: &str) -> Option<String> {
         let numeric = id.chars().all(|c| c.is_ascii_digit());
         if numeric {
-            let Some(raw) = gh(&self.repo, &["issue", "view", id, "--repo", &self.slug, "--json", "labels"]) else {
+            let labels = gh(&self.repo, &["issue", "view", id, "--repo", &self.slug, "--json", "labels"])
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+                .and_then(|v| v["labels"].as_array().cloned());
+            let Some(labels) = labels else {
                 return Some("labels lookup failed; fail closed".into());
             };
-            let labels = serde_json::from_str::<serde_json::Value>(&raw).ok()?;
-            if labels["labels"].as_array()?.iter().any(|l| l["name"] == "triage:ready-for-human") {
+            if labels.iter().any(|l| l["name"] == "triage:ready-for-human") {
                 return Some("ready-for-human".into());
             }
             if let Some((_, why)) = crate::queue::gh_held(&self.slug, &[id.to_string()]).into_iter().next() {

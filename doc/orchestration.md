@@ -591,25 +591,35 @@ cdamux proj locks [--json]                                           # holders a
   its PR itself). A job enqueued just before the holder releases gets one more pass, so none is
   stranded.
 
-## AFK poller (`orch-auto`)
+## Ready pickup (`cdamux run --watch`)
 
-Discovers Ready cards from `foam/board/` (`cda-kanban` `foam-board.sh
-list-ready`; no GitHub Projects). Skips `triage:ready-for-human` and issues
-that already have an open PR on `feat/<id>-issue-<id>` when the card has
-`github_issue`. Then runs `orch.sh --mode ready-pickup`. If a label or PR
-lookup fails (rate limit, network), that GitHub-backed card is skipped (fail
-closed). Foam-only slugs skip those GitHub lookups.
+One tick (ADR-002, ADR-015 decision 1; replaces `orch-auto.sh`, which is not edited here and becomes a shim in the Phase C slices of #681):
+
+1. Lists Ready cards from `foam/board/` (`cda-kanban` `foam-board.sh list-ready --json`; no GitHub
+   Projects), ordered by priority (P0 first, board order within a priority).
+2. Skips, with a reason on stderr (`skip #<id> (<reason>)`): `triage:ready-for-human`, an open
+   blocker (`Blocked by:`), an open PR on `feat/<id>-issue-<id>`, a card without a resolvable spec
+   (same resolution as `cdamux task pick`), and a card claimed by another watcher. A failed
+   label, blocker or PR lookup skips the card (fail closed). Foam-only slugs skip the label and
+   blocker lookups.
+3. Claims up to the cap (`ORCH_MAX_PARALLEL`, default 1) with a lease (`task.claim`,
+   `ORCH_WATCH_LEASE_SECS`, default 6 h), so two concurrent watchers never start one issue; the
+   cards past the cap report `cap N reached`.
+4. Queues the claimed cards as one `ready-pickup` job and drains the queue (`cdamux run drain`
+   rules): the holder of the run lock drains it, else this tick does.
+
+No daemon: a timer or the orchestrator pane calls it. `--once` ends after one tick, otherwise it
+repeats every `ORCH_WATCH_POLL_SECS` (60). `--dry-run` (one tick) prints the ids that would
+start and claims nothing. `ORCH_AGENT` (or `--agent`) is required: exit 2 without, as there is no
+parent session to inherit a CLI from (ADR-010).
 
 ```bash
-bash "$SKILL/scripts/orch-auto.sh" --repo /path/to/repo --dry-run
-bash "$SKILL/scripts/orch-auto.sh" --repo /path/to/repo
+cdamux run --watch --once --dry-run --repo /path/to/repo
+cdamux run --watch --once --repo /path/to/repo
 ```
 
-Board listing uses `cda-kanban` `foam-board.sh list-ready`. Override path with
-`ORCH_FOAM_BOARD` (or legacy `ORCH_GH_BOARD`) if needed (tests / custom layout).
-
-One run at a time: lock on `<repo>/.orch/auto.lock` (`flock`, else the dir `auto.lock.d/`). Logs under
-`<repo>/.orch/auto/` (newest 50 kept). A second run exits 75 (EX_TEMPFAIL) when the lock is held, so a timer sees it did not run.
+Board listing uses `cda-kanban` `foam-board.sh`. Override the path with `ORCH_FOAM_BOARD` (or legacy
+`ORCH_GH_BOARD`) for tests or a custom layout.
 
 ### Systemd (opt-in)
 

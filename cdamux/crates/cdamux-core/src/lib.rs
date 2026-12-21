@@ -88,6 +88,7 @@ pub mod run_pr_fix;
 pub mod run_pr_fix_host;
 pub mod run_prep;
 pub mod run_steer;
+pub mod run_watch;
 pub mod task_pick;
 pub mod run_review;
 pub mod run_ship;

@@ -1,0 +1,89 @@
+//! `cdamux run --watch` end to end with a stub `gh` and a stub board: the exit code without an
+//! agent, and `--once --dry-run` listing the eligible ids without claiming or spawning.
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::process::Command;
+
+const GH: &str = r#"#!/bin/bash
+case "$*" in
+  *"repo view"*) echo owner/repo ;;
+  *"issue view"*"--json labels"*) case "$*" in *" 11 "*) echo '{"labels":[{"name":"triage:ready-for-human"}]}' ;; *) echo '{"labels":[]}' ;; esac ;;
+  *"issue view"*"--json body"*) echo '{"body":"Goal"}' ;;
+  *"issue view"*"--json comments"*) echo '{"comments":[]}' ;;
+  *"pr list"*"feat/12-"*) echo '[{"number":99}]' ;;
+  *"pr list"*) echo '[]' ;;
+esac
+"#;
+
+const BOARD: &str = r#"#!/bin/bash
+[ "$1" = list-ready ] || exit 1
+cat <<'JSON'
+[{"id":"10","title":"t10","priority":"P1","github_issue":"10"},
+ {"id":"11","title":"t11","priority":"P0","github_issue":"11"},
+ {"id":"12","title":"t12","priority":"P0","github_issue":"12"}]
+JSON
+"#;
+
+fn script(path: &Path, body: &str) {
+    std::fs::write(path, body).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn run(args: &[&str], agent: Option<&str>) -> (i32, String, String, std::path::PathBuf) {
+    let root = std::env::temp_dir().join(format!("watch-cli-{}-{}", std::process::id(), agent.unwrap_or("none")));
+    let _ = std::fs::remove_dir_all(&root);
+    let (bin, repo, home) = (root.join("bin"), root.join("repo"), root.join("home"));
+    for d in [&bin, &repo, &home] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    script(&bin.join("gh"), GH);
+    script(&root.join("board.sh"), BOARD);
+    // A card per issue: the spec resolves from it (no plan or brief needed).
+    let cards = repo.join("foam/board");
+    std::fs::create_dir_all(&cards).unwrap();
+    for n in [10, 11, 12] {
+        let text = format!("---\ntitle: t{n}\nstatus: ready\npriority: P1\ngithub_issue: {n}\n---\n\n## Goal\n\nx\n\n## Acceptance\n\n- [ ] y\n");
+        std::fs::write(cards.join(format!("{n}-card.md")), text).unwrap();
+    }
+    for a in [&["init", "-q"][..], &["add", "."][..], &["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "i"][..]] {
+        assert!(Command::new("git").current_dir(&repo).args(a).status().unwrap().success());
+    }
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_cdamux"));
+    cmd.args(["run", "--watch", "--repo"]).arg(&repo).args(args);
+    cmd.env("CDAMUX_HOME", &home).env("PATH", path).env("ORCH_FOAM_BOARD", root.join("board.sh"));
+    cmd.env_remove("CDAMUX_AGENT_ID").env_remove("ORCH_AGENT").env_remove("GH_REPO");
+    if let Some(a) = agent {
+        cmd.env("ORCH_AGENT", a);
+    }
+    let o = cmd.output().unwrap();
+    (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into(), String::from_utf8_lossy(&o.stderr).into(), home)
+}
+
+#[test]
+fn without_an_agent_it_exits_2() {
+    let (rc, _, err, _) = run(&["--once", "--dry-run"], None);
+    assert_eq!(rc, 2, "{err}");
+    assert!(err.contains("ORCH_AGENT is not set"), "{err}");
+}
+
+#[test]
+fn once_dry_run_lists_the_eligible_ids_and_claims_nothing() {
+    let (rc, out, err, home) = run(&["--once", "--dry-run"], Some("true"));
+    assert_eq!(rc, 0, "{err}");
+    assert_eq!(out.trim(), "10", "only #10 is eligible: {err}");
+    assert!(err.contains("skip #11 (ready-for-human)"), "{err}");
+    assert!(err.contains("skip #12 (open PR on feat/12-issue-12)"), "{err}");
+    let events: String = walk(&home).iter().filter_map(|p| std::fs::read_to_string(p).ok()).collect();
+    assert!(!events.contains("task.claim") && !events.contains("enqueue"), "nothing is claimed or queued");
+}
+
+fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .flat_map(|e| if e.path().is_dir() { walk(&e.path()) } else { vec![e.path()] })
+        .collect()
+}

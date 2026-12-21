@@ -65,6 +65,8 @@ One PR each. "Blocked by" lists hard dependencies only; numbers of #720–#732 a
 
 Order when unblocked: 1 ∥ 2 ∥ 3 ∥ 4 ∥ 5 ∥ 6 ∥ 7 (disjoint modules; 3 and 4 touch the task projection read side, rebase on each other), then 8, then 9 ∥ 10, then 11, then 12, then 13. Slices 3, 4 and 5 wait only for #677/#724 and #673; everything else waits for the run core (#724, #725) and for #730/#731 from epic #680. #731 gets an addendum so its rebase port carries the head poll of #744.
 
+Gaps found by the first attempt at slice 11 (2026-12-21), all blocking #760: [[PLAN-907-run-steer-blocked-by|#907]] (`.steer`, `Blocked by:`), [[PLAN-905-run-cleanup-headless|#905]] (`run cleanup`, headless), [[PLAN-906-run-flag-parity|#906]] (run flags). Suggested order 907 → 905 → 906: all three edit `cdamux-cli/src/main.rs`.
+
 ## Tasks
 
 - [ ] Slice 1 (#750)

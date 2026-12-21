@@ -1,10 +1,10 @@
 ---
 title: "refactor(kit): orch.sh, orch-lock-retry.sh, merge-lock.sh and orch-auto.sh become flag-mapping shims over cdamux"
-status: ready
+status: backlog
 priority: P2
 updated: 2026-12-21
 github_issue: 760
-blocked_by: [755, 756, 757, 758, 759, 726, 730]
+blocked_by: [755, 756, 757, 758, 759, 726, 730, 905, 906, 907]
 ---
 
 ## Goal

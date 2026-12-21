@@ -256,6 +256,11 @@ done/error notice to the parent. No review, no CI wait, no merge. Exit 0 done, 1
 6 silent agent. See cdamux/docs/run.md. \
 `--dry-run` prints the plan (context, client, tier, verify command) and spawns nothing; orch.sh stays the shipping \
 engine.\n\
+`--watch` is the Ready pickup tick (replaces `orch-auto.sh`): it lists the Ready cards, skips an open PR, an open \
+blocker, a missing spec and a card another watcher claimed (lease), claims up to `$ORCH_MAX_PARALLEL` (default 1) \
+in priority order, queues them as ready-pickup jobs and drains the queue. Each skip is on stderr with its reason; \
+`--dry-run` prints the ids that would start. `--once` ends after one tick, else it repeats every \
+`$ORCH_WATCH_POLL_SECS` (60). Needs an agent (`--agent` or `$ORCH_AGENT`, exit 2 without).\n\
 `--mode pr-fix --pr N` fixes an open same-repo PR: it refuses a fork, a head on the default branch, a merged or \
 closed PR and a diverged head; feeds the agent only the trusted change requests (quoted data); verifies the tree \
 as untrusted (allowlisted commands only); pushes through the worker helpers and posts the summary the agent wrote \
@@ -283,11 +288,17 @@ is left."
         #[arg(long, hide = true)]
         under_run: Option<String>,
         /// Issue number, or the slug of a foam card.
-        #[arg(long, required_unless_present = "mode")]
+        #[arg(long, required_unless_present_any = ["mode", "watch"])]
         issue: Option<String>,
         /// `pr-fix`: fix the PR given by `--pr`.
-        #[arg(long, value_parser = ["pr-fix"], requires = "pr", conflicts_with = "issue")]
+        #[arg(long, value_parser = ["pr-fix"], requires = "pr", conflicts_with_all = ["issue", "watch"])]
         mode: Option<String>,
+        /// Ready pickup: each tick starts the eligible Ready cards up to `$ORCH_MAX_PARALLEL` (default 1).
+        #[arg(long, conflicts_with_all = ["issue", "queue"])]
+        watch: bool,
+        /// `--watch`: one tick, then exit (the timer or the orchestrator pane calls it again).
+        #[arg(long, requires = "watch")]
+        once: bool,
         /// Pull request number (`--mode pr-fix`).
         #[arg(long, requires = "mode")]
         pr: Option<u64>,
@@ -1411,6 +1422,87 @@ fn cmd_run_pr_fix(repo: Option<String>, pr: u64, agent: Option<String>, lock: Ru
     }
 }
 
+/// `cdamux run --watch`: one Ready pickup tick (or a tick every `ORCH_WATCH_POLL_SECS`).
+fn cmd_run_watch(repo: Option<String>, agent: Option<String>, dry_run: bool, once: bool) -> ExitCode {
+    use cdamux_core::run_watch::{self, Outcome};
+    let agent = agent.or_else(|| std::env::var("ORCH_AGENT").ok()).filter(|a| !a.trim().is_empty());
+    // An AFK tick has no parent session to inherit a CLI from: never guess one (ADR-010).
+    let Some(agent) = agent else {
+        eprintln!("run --watch: ORCH_AGENT is not set; set it (or pass --agent), e.g. ORCH_AGENT=claude");
+        return ExitCode::from(2);
+    };
+    let root = cdamux_core::merge::repo_root(&repo_dir(repo));
+    let env_num = |k: &str| std::env::var(k).ok().and_then(|v| v.trim().parse::<u64>().ok()).filter(|n| *n > 0);
+    let cap = env_num("ORCH_MAX_PARALLEL").unwrap_or(1) as usize;
+    let lease_secs = env_num("ORCH_WATCH_LEASE_SECS").unwrap_or(run_watch::LEASE_SECS);
+    let poll = std::time::Duration::from_secs(env_num("ORCH_WATCH_POLL_SECS").unwrap_or(60));
+    let host = match run_watch::GhHost::new(&root) {
+        Ok(h) => h,
+        Err(e) => {
+            eprintln!("run --watch: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let owner = std::env::var("CDAMUX_AGENT_ID").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| format!("watch-{}", std::process::id()));
+    loop {
+        let opts = run_watch::Opts { cap, dry: dry_run, owner: &owner, lease_secs };
+        let rows = match run_watch::tick(&host, &opts) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("run --watch: {e}");
+                return ExitCode::from(1);
+            }
+        };
+        let mut ids = vec![];
+        for (id, out) in &rows {
+            match out {
+                Outcome::Start => ids.push(id.clone()),
+                Outcome::Skip(why) => eprintln!("skip #{id} ({why})"),
+            }
+        }
+        if ids.is_empty() {
+            eprintln!("run --watch: no eligible Ready cards");
+        } else if dry_run {
+            ids.iter().for_each(|id| println!("{id}"));
+        } else {
+            eprintln!("run --watch: starting {}", ids.join(" "));
+            let mut env = std::collections::BTreeMap::new();
+            for k in cdamux_core::queue::ENV_KEYS {
+                if let Ok(v) = std::env::var(k) {
+                    env.insert((*k).to_string(), v);
+                }
+            }
+            env.insert("ORCH_AGENT".into(), agent.clone());
+            let spec = cdamux_core::queue::JobSpec {
+                mode: "ready-pickup".into(),
+                pr: String::new(),
+                requester: std::env::var("CDAMUX_AGENT_ID").unwrap_or_default(),
+                env,
+                issues: ids,
+            };
+            let q = cdamux_core::queue::Queue::new(&root);
+            match q.enqueue(&spec) {
+                Ok(job) => eprintln!("run --watch: queued job {job}"),
+                Err(e) => {
+                    eprintln!("run --watch: cannot queue: {e}");
+                    return ExitCode::from(1);
+                }
+            }
+            // The holder of the run lock, if any, drains it; else this tick does, up to the cap.
+            let run = run_id();
+            match cdamux_core::run_drain::drain_once(&root, &run, &exe_spawner(&root, &run), cap) {
+                Ok(cdamux_core::run_drain::DrainEnd::Held(holder)) => eprintln!("run --watch: run {holder} holds the lock and drains the job"),
+                Ok(_) => {}
+                Err(e) => return lock_exit(&e),
+            }
+        }
+        if once || dry_run {
+            return ExitCode::SUCCESS;
+        }
+        std::thread::sleep(poll);
+    }
+}
+
 /// `cdamux run drain`: one pass as the holder, or the bounded waiter for `--job`.
 fn cmd_run_drain(repo: Option<String>, job: Option<String>, max_parallel: usize) -> ExitCode {
     use cdamux_core::run_drain::{self, DrainEnd};
@@ -1925,7 +2017,8 @@ fn main() -> ExitCode {
         Some(Commands::Run { command: Some(RunCommands::Drain { repo, job, max_parallel }), .. }) => {
             cmd_run_drain(repo, job, max_parallel)
         }
-        Some(Commands::Run { command: None, repo, issue, mode, pr, agent, dry_run, queue, max_parallel, under_run }) => {
+        Some(Commands::Run { command: None, repo, watch: true, once, agent, dry_run, .. }) => cmd_run_watch(repo, agent, dry_run, once),
+        Some(Commands::Run { command: None, repo, issue, mode, pr, agent, dry_run, queue, max_parallel, under_run, .. }) => {
             cmd_run(repo, issue, mode, pr, agent, dry_run, RunLock { queue, max_parallel, under_run })
         }
         Some(Commands::Merge { target, repo, no_rebase, allow_paths, cmd }) => {

@@ -41,11 +41,18 @@ pub struct Ingested {
 /// `ingest:<agent>:<stream session>:<line>:<event key>`, so a second ingest of the same
 /// stream appends nothing. The stream session is the `session_id` (Codex: `thread_id`) of
 /// the first line that carries one, so two runs of one agent never collide.
-pub fn ingest(
+pub fn ingest(adapter: &dyn AgentAdapter, agent: &str, task: Option<&str>, input: impl BufRead) -> io::Result<Ingested> {
+    ingest_kinds(adapter, agent, task, input, &[])
+}
+
+/// [`ingest`] restricted to the event types in `kinds` (empty: all). A run host that already
+/// writes its own `agent.exit` keeps only the `usage` of the stream.
+pub fn ingest_kinds(
     adapter: &dyn AgentAdapter,
     agent: &str,
     task: Option<&str>,
     input: impl BufRead,
+    kinds: &[&str],
 ) -> io::Result<Ingested> {
     let mut out = Ingested::default();
     let mut session = String::from("-");
@@ -57,7 +64,7 @@ pub fn ingest(
                 session = s;
             }
         }
-        for p in adapter.parse(&line) {
+        for p in adapter.parse(&line).into_iter().filter(|p| kinds.is_empty() || kinds.contains(&p.kind)) {
             let mut ev = NewEvent::new(p.kind, p.data).client(adapter.name()).actor_agent(agent);
             ev.task = task.map(String::from);
             ev.idem = Some(format!("ingest:{agent}:{session}:{n}:{}", p.key));

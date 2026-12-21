@@ -22,12 +22,12 @@ Print mode (`launch.rs`): request the stream format in `claude.rs` / `codex.rs` 
 
 ## Tasks
 
-- [ ] Stream format and ingest in print mode
-- [ ] Pane workers: hook capture or documented limit
+- [x] Stream format and ingest in print mode (worker role only: other roles' logs are read as text)
+- [x] Pane workers: documented limit (`doc/configuration.md`)
 
 ## Test plan
 
-- [ ] Fixture stream per client yields `usage` once, also when re-read.
+- [x] Fixture stream per client yields `usage` once, also when re-read (`adapter_stream.rs`, `adapter_gemini.rs`; launch wiring in `launch.rs` tests).
 
 ## Verification
 

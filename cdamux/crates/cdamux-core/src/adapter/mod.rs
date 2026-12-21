@@ -119,6 +119,12 @@ pub trait AgentAdapter: Sync {
     fn print_cmd(&self, command: &str, flags: &str, prompt_file: &Path) -> PrintCmd {
         PrintCmd::stdin(words(&[command, flags]), prompt_file)
     }
+    /// Extra print arguments that make a worker run print its line stream, which `launch`
+    /// then ingests (`usage`, `agent.exit`). `Some("")`: the client already streams in print
+    /// mode; `None` (default): plain text output, nothing to ingest.
+    fn print_stream_args(&self) -> Option<&'static str> {
+        None
+    }
 }
 
 /// A client's print-mode command line ([`AgentAdapter::print_cmd`]).

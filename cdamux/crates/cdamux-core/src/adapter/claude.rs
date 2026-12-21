@@ -37,6 +37,10 @@ impl AgentAdapter for Claude {
     fn print_cmd(&self, command: &str, flags: &str, prompt_file: &Path) -> PrintCmd {
         PrintCmd::stdin(words(&[command, "-p", flags]), prompt_file)
     }
+    /// `stream-json` in print mode needs `--verbose`.
+    fn print_stream_args(&self) -> Option<&'static str> {
+        Some("--output-format stream-json --verbose")
+    }
     fn parse(&self, line: &str) -> Vec<Parsed> {
         let Ok(v) = serde_json::from_str::<Value>(line) else { return Vec::new() };
         match (v["type"].as_str(), v["subtype"].as_str()) {

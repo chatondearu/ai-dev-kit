@@ -41,6 +41,10 @@ impl AgentAdapter for Factory {
     fn resume(&self, command: &str, id: &str) -> Option<String> {
         Some(format!("{command} -s {id}"))
     }
+    /// `print_cmd` already streams.
+    fn print_stream_args(&self) -> Option<&'static str> {
+        Some("")
+    }
     fn parse(&self, line: &str) -> Vec<Parsed> {
         let Ok(v) = serde_json::from_str::<Value>(line) else { return Vec::new() };
         match v["type"].as_str() {

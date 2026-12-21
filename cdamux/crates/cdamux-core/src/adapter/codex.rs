@@ -44,6 +44,9 @@ impl AgentAdapter for Codex {
     fn print_cmd(&self, command: &str, flags: &str, prompt_file: &Path) -> PrintCmd {
         PrintCmd::stdin(words(&[command, "exec --sandbox workspace-write", flags, "-"]), prompt_file)
     }
+    fn print_stream_args(&self) -> Option<&'static str> {
+        Some("--json")
+    }
     fn parse(&self, line: &str) -> Vec<Parsed> {
         let Ok(v) = serde_json::from_str::<Value>(line) else { return Vec::new() };
         match v["type"].as_str() {

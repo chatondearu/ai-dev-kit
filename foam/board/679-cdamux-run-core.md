@@ -1,8 +1,8 @@
 ---
 title: "epic(cdamux): cdamux run core — port the orch.sh worker loop"
-status: in-progress
+status: done
 priority: P2
-updated: 2026-12-20
+updated: 2026-12-21
 github_issue: 679
 blocked_by: []
 ---

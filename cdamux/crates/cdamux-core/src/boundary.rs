@@ -142,8 +142,9 @@ impl BoundaryPlan {
 }
 
 /// System roots a Linux client reads (missing ones are skipped by `--ro-bind-try`): the
-/// FHS dirs, `/etc` (certificates, resolver, passwd) and the Nix store.
-pub const LINUX_SYSTEM_READ: [&str; 8] = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc", "/nix"];
+/// FHS dirs, `/etc` (certificates, resolver, passwd), the Nix store and the NixOS system
+/// profile (`PATH` finds clients under `/run/current-system/sw/bin`).
+pub const LINUX_SYSTEM_READ: [&str; 9] = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc", "/nix", "/run/current-system"];
 
 #[cfg(test)]
 mod tests {
@@ -238,6 +239,16 @@ mod tests {
                 assert!(!got.iter().any(|a| a == "--share-net" || a.contains("github") || a == "/home"), "{client}: {got:?}");
             }
         }
+    }
+
+    /// On NixOS a client on `PATH` is a symlink under `/run/current-system`.
+    #[test]
+    fn bwrap_binds_the_nixos_system_profile_read_only() {
+        let (plan, _) = plan("claude", false);
+        let a = plan.bwrap(Path::new("/bin/cdamux"), &[]);
+        let p = "/run/current-system";
+        assert!(a.windows(3).any(|w| w == ["--ro-bind-try", p, p]), "{a:?}");
+        assert!(!a.windows(2).any(|w| w[0] == "--bind-try" && w[1].starts_with("/run")), "{a:?}");
     }
 
     #[test]

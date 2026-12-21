@@ -79,6 +79,13 @@ fn the_client_starts_and_the_boundary_holds() {
     // #746 3: an allowlisted domain through the proxy, not another.
     assert!(inside("curl -sS -m 20 -o /dev/null -w '%{http_code}' https://api.anthropic.com").0, "allowlisted");
     assert!(!inside("curl -sS -m 20 -o /dev/null https://example.com").0, "refused domain");
+    // A client with no config-dir override writes a `$HOME` that stays in memory.
+    let other = BoundaryPlan::new("factory", run.domains.clone(), false, dir.join("run/b.sock"), sandbox_spec(&run, &dir, port, None));
+    let mut args = other.bwrap(&cdamux, &path, &["claude".to_string()]);
+    args.pop();
+    args.extend(["sh", "-c", "touch \"$HOME/in-memory\""].map(String::from));
+    assert!(Command::new("bwrap").args(args).env("HOME", &home).status().unwrap().success(), "in-memory HOME");
+    assert!(!home.join("in-memory").exists());
     // #746 4: backticks are plain text inside the boundary.
     assert!(inside("git log --oneline --grep='`tick`' | grep '`tick`'").0, "git log | grep");
 }

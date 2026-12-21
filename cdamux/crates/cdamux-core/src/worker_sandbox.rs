@@ -15,6 +15,7 @@
 
 use crate::paths::cdamux_state_dir;
 use crate::boundary::BoundaryPlan;
+use crate::exec_view::Policy;
 use crate::sandbox_profile::SandboxSpec;
 use crate::sandbox_proxy::ProxyPolicy;
 use serde::{Deserialize, Serialize};
@@ -143,13 +144,14 @@ pub fn fluffmind_codex_entries(home: &Path) -> Vec<(String, &'static str)> {
 }
 
 /// The install root of each [`BUILD_TOOLS`] binary on `path` (the `PATH` value): the dir of
-/// the binary as found and as resolved, and the prefix above a resolved `bin/`. A root that
-/// would be `/`, `$HOME`, an ancestor of it or `$CDAMUX_HOME` shrinks to the binary's dir.
+/// the binary as found and as resolved, and the prefix above a resolved `bin/`, each only
+/// when [`Policy::allows`] it.
 pub fn tool_roots(path: &std::ffi::OsStr, home: Option<&Path>) -> Vec<PathBuf> {
+    let policy = Policy::host(home);
     let mut out = Vec::new();
     for dir in std::env::split_paths(path).filter(|d| d.is_absolute()) {
         for tool in BUILD_TOOLS {
-            for r in tool_roots_of(&dir.join(tool), home) {
+            for r in tool_roots_of(&dir.join(tool), &policy) {
                 if !out.contains(&r) {
                     out.push(r);
                 }
@@ -159,24 +161,19 @@ pub fn tool_roots(path: &std::ffi::OsStr, home: Option<&Path>) -> Vec<PathBuf> {
     out
 }
 
-/// The [`tool_roots`] of one binary. A root holding a secret path or `$CDAMUX_HOME`
-/// (`~/.local` above `~/.local/bin`) counts as too wide too.
-pub fn tool_roots_of(found: &Path, home: Option<&Path>) -> Vec<PathBuf> {
-    let cdh = crate::paths::cdamux_home().map(|p| crate::sandbox_profile::canonical(&p));
-    let home = home.map(crate::sandbox_profile::canonical);
-    let too_wide = |r: &Path| {
-        r.parent().is_none()
-            || home.as_ref().is_some_and(|h| h.starts_with(r) || SANDBOX_SECRET_PATHS.iter().any(|s| h.join(s).starts_with(r)))
-            || cdh.as_ref().is_some_and(|c| c.starts_with(r))
-    };
+/// The [`tool_roots`] of one binary; none when it is no executable or `policy` distrusts it.
+pub fn tool_roots_of(found: &Path, policy: &Policy) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let Ok(real) = found.canonicalize() else { return out };
+    if !crate::exec_view::is_exe(&real) || !policy.trusts(found) {
+        return out;
+    }
     let bin = real.parent().map(Path::to_path_buf);
     let prefix = bin.as_ref().filter(|b| b.file_name().is_some_and(|n| n == "bin")).and_then(|b| b.parent().map(Path::to_path_buf));
     let link_dir = found.parent().map(crate::sandbox_profile::canonical);
     // The bin dir stands in for a prefix that is too wide.
     for r in [prefix.or(bin.clone()), bin, link_dir].into_iter().flatten() {
-        if !too_wide(&r) && !out.contains(&r) {
+        if policy.allows(&r) && !out.contains(&r) {
             out.push(r);
         }
     }
@@ -201,10 +198,12 @@ pub fn developer_root() -> Option<PathBuf> {
 /// canonical.
 pub fn readable_exceptions(home: &Path, extra: &[PathBuf]) -> Vec<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
+    let policy = Policy::host(Some(home));
     let mut out: Vec<PathBuf> = TOOLCHAIN_READ
         .iter()
         .map(|d| home.join(d))
-        .filter(|p| p.exists())
+        // A toolchain dir linked to `$HOME`, a temp or a secret dir is not bound.
+        .filter(|p| p.exists() && policy.allows(&crate::sandbox_profile::canonical(p)))
         .chain(tool_roots(&path, Some(home)))
         .chain(developer_root())
         .chain(extra.iter().cloned())
@@ -224,7 +223,7 @@ pub fn linux_client_refusal(command: &str, path: &std::ffi::OsStr, home: Option<
     let system = crate::boundary::LINUX_SYSTEM_READ.iter().map(|p| crate::sandbox_profile::canonical(Path::new(p)));
     let mut roots = system
         .chain(home.map(|h| readable_exceptions(h, &[])).unwrap_or_default())
-        .chain(crate::exec_view::exec_roots(Some(name), path, home));
+        .chain(crate::exec_view::exec_roots(Some(name), path, &Policy::host(home)));
     let visible = roots.any(|r| real.starts_with(r)) && !home.is_some_and(|h| crate::exec_view::is_secret(&real, h));
     (!visible).then(|| {
         format!(

@@ -113,14 +113,21 @@ impl BoundaryPlan {
         let mut a: Vec<String> = ["--die-with-parent", "--unshare-all", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
             .map(String::from)
             .to_vec();
-        let mut bind = |flag: &str, p: &Path| a.extend([flag.to_string(), s(p), s(p)]);
         let program = exec_view::program(argv);
         let home = std::env::var_os("HOME").map(PathBuf::from);
+        // No config-dir override for these clients: an empty in-memory `$HOME` takes their state.
+        if HOME_IN_MEMORY.contains(&self.client.as_str()) {
+            if let Some(h) = home.as_deref().map(canonical).filter(|h| h.parent().is_some()) {
+                a.extend(["--tmpfs".into(), s(&h)]);
+            }
+        }
+        let mut bind = |flag: &str, p: &Path| a.extend([flag.to_string(), s(p), s(p)]);
+        let policy = exec_view::Policy::host(home.as_deref()).writable(&self.write_set().map(canonical).collect::<Vec<_>>());
         let roots: Vec<PathBuf> = LINUX_SYSTEM_READ
             .iter()
             .map(PathBuf::from)
             .chain(self.spec.readable.iter().map(|p| canonical(p)))
-            .chain(exec_view::exec_roots(program, path, home.as_deref()))
+            .chain(exec_view::exec_roots(program, path, &policy))
             .collect();
         for r in &roots {
             bind("--ro-bind-try", r);
@@ -156,6 +163,9 @@ impl BoundaryPlan {
         a
     }
 }
+
+/// Clients whose sandbox sets no config dir: they write their state under `$HOME`.
+const HOME_IN_MEMORY: [&str; 4] = ["cursor", "factory", "gemini", "acp"];
 
 /// System roots a Linux client reads (missing ones are skipped by `--ro-bind-try`): the
 /// FHS dirs, `/etc` (certificates, resolver, passwd), the Nix store and the NixOS system
@@ -224,10 +234,14 @@ mod tests {
 
     /// The argv of every client: the plan differs per client only in the proxy's allowlist, which
     /// the argv does not carry, so one golden covers them (proxy port 4242).
-    fn golden(argv: &[&str]) -> Vec<String> {
+    fn golden(client: &str, argv: &[&str]) -> Vec<String> {
         let mut v: Vec<String> = ["--die-with-parent", "--unshare-all", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
             .map(String::from)
             .to_vec();
+        if ["cursor", "factory"].contains(&client) {
+            let home = canonical(Path::new(&std::env::var_os("HOME").unwrap()));
+            v.extend(["--tmpfs".into(), home.to_string_lossy().into_owned()]);
+        }
         for r in LINUX_SYSTEM_READ.iter().chain(&["/state/sandbox/host/home", "/state/sandbox/host/tmp", "/state/sandbox/host/guard", "/state/sandbox/host/run", "/work/tree"]) {
             v.extend(["--ro-bind-try".into(), r.to_string(), r.to_string()]);
         }
@@ -251,7 +265,7 @@ mod tests {
                 plan.spec.denied.clear();
                 plan.spec.loopback_ports.clear();
                 let got = plan.bwrap(Path::new("/bin/cdamux"), OsStr::new(""), &argv);
-                assert_eq!(got, golden(&["claude", "--flag"]), "{client} web={web}");
+                assert_eq!(got, golden(client, &["claude", "--flag"]), "{client} web={web}");
                 assert!(!got.iter().any(|a| a == "--share-net" || a.contains("github") || a == "/home"), "{client}: {got:?}");
             }
         }

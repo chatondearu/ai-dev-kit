@@ -53,7 +53,7 @@ pub fn load_reported_status(agent_id: &str) -> Option<SessionState> {
     status_from_value(&value)
 }
 
-fn status_from_value(value: &Value) -> Option<SessionState> {
+pub(crate) fn status_from_value(value: &Value) -> Option<SessionState> {
     value
         .get("status")
         .and_then(|v| v.as_str())

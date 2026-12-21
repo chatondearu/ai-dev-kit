@@ -22,7 +22,8 @@ impl AgentAdapter for Factory {
         agents.factory.as_ref()
     }
     fn capabilities(&self) -> Caps {
-        Caps { stream: true, ..Caps::default() }
+        // No `stream`: without a prompt file the pane is the interactive TUI, with no hooks.
+        Caps::default()
     }
     fn sandbox(&self, req: &BoundaryReq<'_>) -> Option<String> {
         crate::worker::factory_sandbox(req)

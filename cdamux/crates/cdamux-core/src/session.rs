@@ -2,7 +2,7 @@
 
 use crate::adapter;
 use crate::agent_status::{
-    heuristic_applies, load_reported_status, parse_reported_status, resolve_display_status,
+    heuristic_applies, parse_reported_status, resolve_display_status, status_from_value,
     DEFAULT_WORKING_WARN_SECONDS,
 };
 use crate::client_name::normalize_client_name;
@@ -136,13 +136,14 @@ pub fn classify_session_ex(
 }
 
 /// Whether the pane text of `client` is read for prompts (ADR-030 decision 5). A stream
-/// never is. A client whose hooks report `needs_input` is not once a status was reported:
-/// hooks are opt-in, so with nothing reported the pane is the only signal (ADR-011 §3).
-fn reads_pane(client: Option<&str>, reported: Option<SessionState>) -> bool {
+/// never is. A client whose hooks report `needs_input` is not once a hook wrote `turn`:
+/// hooks are opt-in, and cdamux writes `status` itself, so only `turn` proves them
+/// (ADR-011 §3).
+fn reads_pane(client: Option<&str>, hooked: bool) -> bool {
     let caps = client
         .map(|c| adapter::capabilities(normalize_client_name(c)))
         .unwrap_or_default();
-    !(caps.stream || (caps.reports_needs_input && reported.is_some()))
+    !(caps.stream || (caps.reports_needs_input && hooked))
 }
 
 fn classify_with(
@@ -156,10 +157,9 @@ fn classify_with(
         .cdamux_id
         .as_deref()
         .and_then(|id| state_get(StateKind::Agents, id).ok().flatten());
-    let reported = info
-        .cdamux_id
-        .as_deref()
-        .and_then(load_reported_status)
+    let reported = record
+        .as_ref()
+        .and_then(status_from_value)
         .or_else(|| info.hook_state.as_deref().and_then(parse_hook_session_state));
     let client = record
         .as_ref()
@@ -171,7 +171,8 @@ fn classify_with(
         SessionState::Idle
     } else {
         // An empty tail leaves only the activity-based working / idle.
-        let tail = if reads_pane(client, reported) {
+        let hooked = record.as_ref().is_some_and(|r| r["turn"].is_string());
+        let tail = if reads_pane(client, hooked) {
             pane_tail(&session.name)
         } else {
             Some(String::new())
@@ -355,33 +356,51 @@ mod hook_tests {
     /// ADR-030 decision 5, one case per capability class, on a pane showing a prompt.
     #[test]
     fn pane_prompt_counts_only_without_a_stream_or_a_needs_input_hook() {
+        use crate::state::{state_set, StateKind};
         use SessionState::{Idle, NeedsInput};
         let _g = crate::paths::env_lock();
         let dir = tempfile::tempdir().unwrap();
         std::env::set_var("CDAMUX_HOME", dir.path());
         let session = TmuxSession { name: "s1".into(), ..Default::default() };
+        let shown = |info: SessionPaneInfo| {
+            classify_with(&session, &info, 3, 600, |_| Some("Waiting for your input:\n>".into())).0
+        };
         let cases = [
-            // (client, reported by a hook, shown)
-            (Some("claude"), Some("idle"), Idle),
-            (Some("claude"), None, NeedsInput), // hooks not installed
-            (Some("acp"), None, Idle),
-            (Some("factory"), Some("idle"), Idle),
-            (Some("cursor-agent"), Some("idle"), NeedsInput),
-            (Some("pi"), None, NeedsInput),
-            (None, None, NeedsInput),
+            // (client, `turn` written by a hook, shown)
+            (Some("claude"), true, Idle),
+            (Some("claude"), false, NeedsInput), // status written by cdamux, no hooks
+            (Some("codex"), true, Idle),
+            (Some("acp"), false, Idle),
+            (Some("factory"), false, NeedsInput), // interactive TUI
+            (Some("cursor-agent"), true, NeedsInput),
+            (Some("pi"), false, NeedsInput),
+            (None, false, NeedsInput),
         ];
-        for (client, reported, want) in cases {
+        for (i, (client, turn, want)) in cases.into_iter().enumerate() {
+            let id = format!("a-caps{i}");
+            let mut record = serde_json::json!({"id": id, "status": "idle"});
+            if turn {
+                record["turn"] = "ended".into();
+            }
+            state_set(StateKind::Agents, &id, &record).unwrap();
             let info = SessionPaneInfo {
                 idle_seconds: Some(60),
-                hook_state: reported.map(Into::into),
+                cdamux_id: Some(id),
                 cdamux_agent: client.map(Into::into),
                 ..Default::default()
             };
-            let (state, _) = classify_with(&session, &info, 3, 600, |_| {
-                Some("Waiting for your input:\n>".into())
-            });
-            assert_eq!(state, want, "{client:?} reported {reported:?}");
+            assert_eq!(shown(info), want, "{client:?} turn {turn}");
         }
+        // The record's `client` wins over the tmux label.
+        let record = serde_json::json!({"id": "a-rec", "client": "acp"});
+        state_set(StateKind::Agents, "a-rec", &record).unwrap();
+        let info = SessionPaneInfo {
+            idle_seconds: Some(60),
+            cdamux_id: Some("a-rec".into()),
+            cdamux_agent: Some("pi".into()),
+            ..Default::default()
+        };
+        assert_eq!(shown(info), Idle);
         std::env::remove_var("CDAMUX_HOME");
     }
 

@@ -23,7 +23,7 @@ impl AgentAdapter for Codex {
         agents.codex.as_ref()
     }
     fn capabilities(&self) -> Caps {
-        Caps { own_branch_rules: true, ..Caps::default() }
+        Caps { own_branch_rules: true, reports_needs_input: true, ..Caps::default() }
     }
     fn detect(&self, command: &str) -> Option<String> {
         crate::worker::codex_version_refusal(command)

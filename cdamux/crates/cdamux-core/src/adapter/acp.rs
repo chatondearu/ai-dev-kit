@@ -2,7 +2,7 @@
 //! from one `[agents.<name>] client = "acp"` block. The pane runs the `cdamux acp run`
 //! bridge, which starts the CLI (under the sandbox) and turns wake lines into prompt turns.
 
-use super::{AgentAdapter, BoundaryReq, SpawnSpec};
+use super::{AgentAdapter, BoundaryReq, Caps, SpawnSpec};
 use crate::worker::shell_single_quote;
 use crate::{AgentEntry, AgentsConfig};
 
@@ -15,6 +15,9 @@ impl AgentAdapter for Acp {
     /// No fixed slot: the blocks are the free `[agents.<name>]` ones ([`AgentsConfig::custom`]).
     fn config<'a>(&self, _agents: &'a AgentsConfig) -> Option<&'a AgentEntry> {
         None
+    }
+    fn capabilities(&self) -> Caps {
+        Caps { stream: true, ..Caps::default() }
     }
     fn sandbox(&self, req: &BoundaryReq<'_>) -> Option<String> {
         crate::worker::acp_sandbox(req)

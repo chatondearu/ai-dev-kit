@@ -87,11 +87,12 @@ pub(crate) fn agents_allow_no_checks(repo: &Path) -> bool {
 
 // --- ADR-016 allowlist (`lib/meta.sh`) -------------------------------------------------
 
-/// True for an ADR-016 allowlist path; `foam/features/**` (removed, #765) stays refused so stale branches cannot re-add it.
+/// True for an ADR-016 allowlist path. Never: `foam/out-of-scope.md` (product scope), and
+/// `foam/features/**` (removed, #765) so stale branches cannot re-add it.
 pub fn path_allowed(p: &str) -> bool {
     let p = p.strip_prefix("./").unwrap_or(p);
     let under = |dir: &str| p == dir || p.strip_prefix(dir).is_some_and(|r| r.starts_with('/'));
-    if p.is_empty() || under("foam/features") {
+    if p.is_empty() || p == "foam/out-of-scope.md" || under("foam/features") {
         return false;
     }
     under("prd") || under("plans") || under("foam")
@@ -668,7 +669,7 @@ mod tests {
         for ok in ["prd/PRD-403.md", "plans/PLAN-406.md", "foam/decisions/ADR-016.md", "foam/board/406.md", "foam/index.md", "foam/architecture/notes.md", "./foam/board/1.md"] {
             assert!(path_allowed(ok), "{ok}");
         }
-        for no in ["doc/orchestration.md", "README.md", "skills/core/cda-dev/SKILL.md", "foam/features/shipped.md", "foam/features/index.md", "foam/features", "cdamux/crates/cdamux-cli/src/main.rs", "install.sh", "foamy/x.md", "prdx/x.md", ""] {
+        for no in ["doc/orchestration.md", "README.md", "skills/core/cda-dev/SKILL.md", "foam/features/shipped.md", "foam/features/index.md", "foam/features", "foam/out-of-scope.md", "./foam/out-of-scope.md", "cdamux/crates/cdamux-cli/src/main.rs", "install.sh", "foamy/x.md", "prdx/x.md", ""] {
             assert!(!path_allowed(no), "{no}");
         }
         assert!(paths_allowlisted(&["prd/x.md", "foam/board/c.md"]));

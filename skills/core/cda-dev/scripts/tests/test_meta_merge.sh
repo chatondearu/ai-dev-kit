@@ -53,6 +53,7 @@ assert_eq "$(paths_rc 'foam/features/shipped.md')" "1" "shipped catalog rejected
 assert_eq "$(paths_rc 'foam/features/backlog.md')" "1" "backlog catalog rejected"
 assert_eq "$(paths_rc 'foam/features/out-of-scope.md')" "1" "out-of-scope catalog rejected"
 assert_eq "$(paths_rc 'foam/features/index.md')" "1" "features index catalog rejected"
+assert_eq "$(paths_rc 'foam/out-of-scope.md')" "1" "out-of-scope register rejected"
 assert_eq "$(paths_rc 'prd/x.md' 'skills/x.sh')" "1" "mixed list fail-closed"
 assert_eq "$(paths_rc)" "1" "empty list fail-closed"
 assert_eq "$(paths_rc 'cdamux/crates/cdamux-cli/src/main.rs')" "1" "cdamux crate rejected"

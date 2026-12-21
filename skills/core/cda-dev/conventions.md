@@ -115,7 +115,7 @@ wrote `approved` to its verdict file, **and** `gh pr checks` reports green
 (or the run is **blocked** with a documented reason). Then **merge only** if
 every path in the GitHub PR diff **and** the worktree merge-base…HEAD diff is
 the ADR-016 allowlist (`foam/board/**`, `prd/`, `plans/`, `foam/decisions/`,
-other foam except `foam/features/**`). The merge (`orch_merge_pr`) holds
+other foam except `foam/out-of-scope.md` and `foam/features/**`). The merge (`orch_merge_pr`) holds
 `.orch/merge.lock`, fetches `origin/<default>` (resolved, never assumed `main`),
 rebases + re-runs verify-gate + pushes the feature branch (lease on the old head)
 when it is behind, refuses `mergeable=UNKNOWN`, and runs

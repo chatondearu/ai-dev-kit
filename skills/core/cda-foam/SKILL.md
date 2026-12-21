@@ -81,7 +81,8 @@ Single source: `AGENTS.md`, rules and `cda-agents` summarize this and link here.
    ```
 5. If an issue, PR, ADR, or PRD already covers the topic — read it and
    **confront** the new proposal with recorded decisions. Cite sources.
-6. Check the **out-of-scope register** (`foam/out-of-scope.md`): if this
+6. Check the **out-of-scope register** (`foam/out-of-scope.md`; if absent, the
+   older `foam/features/out-of-scope.md`): if this
    feature was already ruled out, surface that decision (and its reason) instead of
    re-proposing it. Reopen only as a conscious, justified exception.
 7. If the user requests something that **contradicts an accepted ADR**, cite the
@@ -105,7 +106,8 @@ Issue → PRD → plan → PR: see `cda-plan` § End-to-end feature pipeline.
 ### B2 — Rule a feature out of scope
 
 When a feature request is **declined** (not deferred — genuinely ruled out),
-append one entry to `foam/out-of-scope.md` (create it lazily) so the
+append one entry to `foam/out-of-scope.md` (if absent, append to an existing
+`foam/features/out-of-scope.md`; with neither, create the former lazily) so the
 decision is queryable and the same request doesn't resurface unchallenged:
 
 ```markdown

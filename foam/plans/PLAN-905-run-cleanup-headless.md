@@ -22,14 +22,14 @@ Add the two commands that the `orch-cleanup.sh` and `headless.sh` shims need.
 
 ## Tasks
 
-- [ ] `run cleanup` with translated `test_orch_cleanup.sh`
-- [ ] `run --mode headless` (`--prompt`, `--prompt-file`, `--max-iter`, `--dry-run`)
-- [ ] Decide what `headless.sh --sandbox` maps to
+- [x] `run cleanup` with translated `test_orch_cleanup.sh`
+- [x] `run --mode headless` (`--prompt`, `--prompt-file`, `--max-iter`, `--dry-run`)
+- [x] Decide what `headless.sh --sandbox` maps to: refused with exit 2; the client's own sandbox flags go in `--agent` (the bwrap wrapper is not ported)
 
 ## Test plan
 
-- [ ] Dry-run removes nothing; non-worktree entries skipped; stub-agent headless run with a hard timeout.
+- [x] Dry-run removes nothing; non-worktree entries skipped; stub-agent headless run with a hard timeout.
 
 ## Verification
 
-- [ ] `bash scripts/verify.sh`
+- [x] `bash scripts/verify.sh`

@@ -93,6 +93,21 @@ already passes `--model` / `-m` is `pinned`. `--dry-run` adds a
 also include `--background-wait-timeout` (`ORCH_GROK_BG_WAIT`, default 3600) so a
 background verify longer than grok's 600 s default does not kill the worker.
 
+The `claude` rows name **aliases**, so Claude Code picks the model version:
+
+| Alias | Model | Claude Code |
+|-------|-------|-------------|
+| `opus` | Opus 5.6 (`claude-opus-5-6`) | 2.1.354 or later |
+| `sonnet` | Sonnet 5.6 (`claude-sonnet-5-6`) | 2.1.354 or later |
+| `fable` | Fable 5.2 (`claude-fable-5-2`) | 2.1.321 or later |
+
+An older CLI resolves an alias to an earlier model: run `claude update`, or update
+the package that provides `claude` (this repo does not pin it). In Claude apps
+gateway sessions the gateway sets `opus` and `sonnet`, and `fable` is Fable 5.
+`ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL` and
+`ANTHROPIC_DEFAULT_FABLE_MODEL` override an alias. Source:
+[Claude Code model configuration](https://code.claude.com/docs/en/model-config).
+
 **Failures** ([ADR-024](../foam/decisions/ADR-024-failure-class-and-tiers.md)): the loop
 does not raise the tier. An agent crash stops at once (`infra: …`, rc 4). A red
 verify or a failed grounding check retries once at the same tier, then stops

@@ -1,8 +1,8 @@
 ---
 title: "epic(cdamux): cdamux merge, run lock and job queue"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-21
+updated: 2026-12-22
 github_issue: 680
 blocked_by: [679]
 ---

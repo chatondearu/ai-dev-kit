@@ -22,8 +22,8 @@ Call `run_steer::shim_scan` from the interrupt poll of `run_issue.rs`. Gate `run
 
 ## Tasks
 
-- [ ] `.steer` scan in the run loop
-- [ ] Blocker gate on direct runs (`ORCH_FRONTIER=0` disables)
+- [x] `.steer` scan in the run loop
+- [x] Blocker gate on direct runs (`ORCH_FRONTIER=0` disables)
 
 ## Test plan
 

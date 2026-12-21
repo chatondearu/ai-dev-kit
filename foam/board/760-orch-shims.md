@@ -4,7 +4,7 @@ status: backlog
 priority: P2
 updated: 2026-12-21
 github_issue: 760
-blocked_by: [755, 756, 757, 758, 759, 726, 730, 905, 906, 907]
+blocked_by: [755, 756, 757, 758, 759, 726, 730, 905, 906, 907, 918]
 ---
 
 ## Goal

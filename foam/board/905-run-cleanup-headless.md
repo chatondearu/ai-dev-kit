@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): run cleanup and run --mode headless"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-21
 github_issue: 905

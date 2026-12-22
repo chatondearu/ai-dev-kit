@@ -3,7 +3,6 @@ title: "test(cdamux): tests must be hermetic under load and under an orch sessio
 status: in-review
 priority: P1
 updated: 2026-12-22
-github_issue: 969
 ---
 
 ## Goal
@@ -12,7 +11,9 @@ cdamux tests give the same result on a loaded host and inside an orch session as
 they do alone. Part of #681. Root-cause table: issue body. The ETXTBSY race is
 tracked in #599 and is out of scope here.
 
-Reconcile must not move this card to `done` until the pending acceptance runs pass.
+GitHub issue: #969. Reconcile must not move this card to `done` until the pending
+acceptance runs pass, so `github_issue: 969` is left out of the frontmatter (merged
+PR #970 closes #969). Restore that line once they pass.
 
 Note: blocker #972 was merging when this card moved to `ready`; check it is merged before starting.
 

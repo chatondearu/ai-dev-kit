@@ -1,10 +1,9 @@
 ---
 title: "chore(kit): archive the unreferenced skills (reference graph in the PR, about 20 of 52)"
-status: backlog
+status: ready
 priority: P2
-updated: 2026-12-19
+updated: 2026-12-22
 github_issue: 763
-blocked_by: [761]
 ---
 
 ## Goal

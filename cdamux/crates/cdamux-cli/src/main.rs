@@ -29,7 +29,7 @@ use cdamux_core::{
     refresh_board_index, resolve_spawn_repo, RefreshOptions,
     note_refs_for_projects, current_tmux_session, kill_tmux_session, list_panes_all, msg_send,
     parents_first, peek_worker, parse_unified_diff, resolve_agent_command,
-    is_done_record, last_global_orch_record, restore_one, restore_targets, reap_dead_agent_panes, restart_plan, session_registry, resolve_note_path, send_input,
+    is_done_record, last_global_orch_record, login_targets, restore_one, restore_targets, reap_dead_agent_panes, restart_plan, session_registry, resolve_note_path, send_input,
     find_live_global_orchestrator, run_gc_agents_only,
     session_name_for_path, spawn_orchestrator, spawn_tmux_session_ex, spawn_worker,
     worker_ls_line,
@@ -122,7 +122,8 @@ enum Commands {
         /// Every recorded session that is not live, parents before children.
         #[arg(long)]
         all: bool,
-        /// Last recorded global orchestrator and its resumable (non-done) workers (reboot path).
+        /// Last recorded global orchestrator and its in-flight (working / needs_input) workers
+        /// (reboot path).
         #[arg(long)]
         last_orch: bool,
     },
@@ -2200,7 +2201,7 @@ fn main() -> ExitCode {
     }
 
     match cli.command {
-        // Outside tmux: enter the home session (starts server → continuum can restore).
+        // Outside tmux: enter the home session (starts the server).
         None if std::env::var_os("TMUX").is_none() => enter_home_session(),
         None => tui::run_dashboard(),
         Some(Commands::Doctor) => cmd_doctor(),
@@ -4818,7 +4819,15 @@ fn cmd_restore(name: Option<String>, all: bool, last_orch: bool) -> ExitCode {
         match last_global_orch_record() {
             Some(rec) => {
                 println!("restore --last-orch: {}", rec.name);
-                restore_targets(&rec.name).unwrap_or_else(|| vec![rec])
+                let all = restore_targets(&rec.name).unwrap_or_else(|| vec![rec.clone()]);
+                let (in_flight, idle) = login_targets(&rec.name, all);
+                for r in &idle {
+                    println!(
+                        "{}: skipped (not in flight; `cdamux restore {}` revives it)",
+                        r.name, r.name
+                    );
+                }
+                in_flight
             }
             None => match find_live_global_orchestrator() {
                 Some((_, host)) => {

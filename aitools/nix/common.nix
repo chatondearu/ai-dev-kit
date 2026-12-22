@@ -142,7 +142,7 @@
     };
 
     persist = {
-      enable = lib.mkEnableOption "tmux-resurrect + continuum (recover sessions after reboot)";
+      enable = lib.mkEnableOption "tmux-resurrect + continuum (periodic save, manual restore)";
 
       saveInterval = lib.mkOption {
         type = lib.types.int;

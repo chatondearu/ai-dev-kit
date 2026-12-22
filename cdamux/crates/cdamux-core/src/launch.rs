@@ -225,6 +225,8 @@ pub struct LaunchReq<'a> {
     pub run: Option<&'a str>,
     /// `CDAMUX_AGENT_ID` the agent runs as, never the caller's; unset when `None`.
     pub agent_id: Option<&'a str>,
+    /// Extra environment of the agent.
+    pub env: &'a [(&'a str, &'a str)],
     pub guard: Guard,
     /// Run without a boundary, said loudly (`ORCH_UNGUARDED=1`).
     pub unguarded: bool,
@@ -320,6 +322,10 @@ fn compose(req: &LaunchReq<'_>, flags: &str) -> Result<(String, bool), String> {
     } else {
         match req.guard {
             Guard::Sandbox => {
+                // `sandbox-run` refuses an empty id a second after the spawn: say it now.
+                if req.agent_id.is_none() {
+                    return Err("orch: cdamux run agents cannot use --guard=sandbox yet (no agent id); set ORCH_GUARD=text (Claude only), or ORCH_UNGUARDED=1 to run without a boundary".into());
+                }
                 if let Some(why) = crate::worker::sandbox_refusal(client) {
                     return Err(format!("orch: {why}; set ORCH_UNGUARDED=1 to run it without a boundary"));
                 }
@@ -432,6 +438,7 @@ fn inline_command(line: &str, req: &LaunchReq<'_>) -> Command {
     let mut cmd = Command::new("bash");
     cmd.args(["-c", line]).current_dir(req.cwd).stdin(Stdio::null());
     cmd.env("CARGO_INCREMENTAL", agent_cargo_incremental());
+    cmd.envs(req.env.iter().copied());
     apply_agent_id(&mut cmd, req.agent_id);
     cmd
 }
@@ -504,6 +511,9 @@ fn runner_script(line: &str, req: &LaunchReq<'_>, log: &Path, rcf: &Path) -> Str
     match req.agent_id {
         Some(id) => s.push_str(&format!("export CDAMUX_AGENT_ID={}\n", shell_single_quote(id))),
         None => s.push_str("unset CDAMUX_AGENT_ID\n"),
+    }
+    for (k, v) in req.env {
+        s.push_str(&format!("export {k}={}\n", shell_single_quote(v)));
     }
     s.push_str(&format!(
         "bash -c {} 2>&1 | tee -a {}\necho \"${{PIPESTATUS[0]}}\" >{}\n",
@@ -733,6 +743,7 @@ mod tests {
             host: "w1",
             run: Some("r1"),
             agent_id: Some("a-w1"),
+            env: &[],
             guard: Guard::Sandbox,
             unguarded: true,
             web: false,
@@ -856,6 +867,12 @@ mod tests {
         assert!(err.contains("--guard=text covers Claude only"), "{err}");
         r.unguarded = true;
         assert_eq!(compose(&r, "").unwrap(), ("custom-stub < /p".to_string(), false));
+        // A sandboxed agent without an id would die after its spawn (#959).
+        let c = client("claude");
+        let mut r = req(&c, &agents, Path::new("/p"), tmp.path(), Mode::Print);
+        (r.unguarded, r.agent_id) = (false, None);
+        let err = compose(&r, "").unwrap_err();
+        assert!(err.contains("ORCH_GUARD=text"), "{err}");
     }
 
     #[test]

@@ -1,17 +1,17 @@
 //! The real [`Host`] of `cdamux run --mode pr-fix`: `gh` for the PR, `git worktree` for the
 //! checkout, the worker helpers of [`crate::worker_git`] for fetch and push (hardened git
 //! pinned to the git dirs recorded before the agent ran, ADR-019, ADR-028), the untrusted
-//! verify of [`crate::verify`] (#720). The agent is the shell command `--agent` /
-//! `ORCH_AGENT`, run in the worktree with the prompt on stdin; tiers and the sandbox wrap
-//! come with the launcher of slice 5b of #679.
+//! verify of [`crate::verify`] (#720). The agent is the client of `--agent` / `ORCH_AGENT`,
+//! launched in the worktree by [`crate::launch`] (boundary, trust preflight, tier, print mode).
 
+use crate::launch::{self, Probe};
+use crate::run_agent;
 use crate::run_loop::{self, AgentEnd, ExitClass, VerifyEnd};
 use crate::run_pr_fix::{Host, PrMeta};
 use crate::run_prep;
 use crate::run_steer::Target;
 use crate::task::{self, NewTask};
 use crate::verify::{self, Level, VerifyEnv};
-use crate::watchdog::{self, Watch, Watched};
 use crate::worker_git::{self, WorkerRepo};
 use serde_json::Value;
 use std::cell::RefCell;
@@ -198,41 +198,23 @@ impl Host for GhHost {
         // Hops after the first get the tail of the failed verify (`orch_verify_retry_prompt`).
         let input = if iter > 1 { verify::write_retry_prompt(prompt, wt, &log, false).unwrap_or_else(|_| prompt.to_path_buf()) } else { prompt.to_path_buf() };
         let head_ref = self.worker.borrow().as_ref().map(|w| w.git.branch.clone()).unwrap_or_default();
-        let rc = std::fs::File::open(&input)
-            .ok()
-            .and_then(|stdin| {
-                Command::new("bash")
-                    .arg("-c")
-                    .arg(&self.agent)
-                    .current_dir(wt)
-                    .env("ORCH_WT", wt)
-                    .env("ORCH_ROLE", "pr-fix")
-                    .env("ORCH_PUSH_BRANCH", head_ref)
-                    .stdin(stdin)
-                    .spawn()
-                    .ok()
-            })
-            .and_then(|mut child| {
-                // No silence bound here: the watch only polls `interrupt` (a steer) and stops the tree.
-                let watch = Watch {
-                    bound_ms: u64::MAX / 4,
-                    worktree: wt,
-                    log: &wt.join(".orch/verify.log"),
-                    events: None,
-                    run: None,
-                    agent: None,
-                    pane: &|| 0,
-                    paused: &|| false,
-                    interrupt,
-                };
-                match watchdog::watch_agent(&mut child, &watch) {
-                    Ok(Watched::Exited(rc)) => Some(rc),
-                    // A steer stopped the agent; the loop reads the class from the steer.
-                    Ok(_) => Some(1),
-                    Err(_) => None,
-                }
-            })
-            .unwrap_or(127);
+        let agents = crate::load_config().map(|c| c.agents).unwrap_or_default();
+        let wt_env = wt.to_string_lossy();
+        let env = [("ORCH_WT", wt_env.as_ref()), ("ORCH_ROLE", "pr-fix"), ("ORCH_PUSH_BRANCH", head_ref.as_str())];
+        // Outside the PR tree: a link committed there must not redirect what we write.
+        let name = wt.file_name().unwrap_or_default().to_string_lossy();
+        let agent_log = self.repo.join(format!(".orch/run/{name}-agent-{iter}.log"));
+        let rc = match launch::resolve_client("pr-fix", Some(&self.agent), &agents, &Probe::real()) {
+            // A steer stops the agent (rc 1); the loop reads the class from the steer.
+            Ok(client) => run_agent::run(
+                &run_agent::Hop { role: "pr-fix", client: &client, agents: &agents, repo: &self.repo, cwd: wt, prompt: &input, env: &env, log: &agent_log },
+                interrupt,
+            ),
+            Err(e) => {
+                eprintln!("run: {e}");
+                127
+            }
+        };
         AgentEnd { rc, agent_ok: wt.join(".orch/agent-ok").exists(), silent: None }
     }
 

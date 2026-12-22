@@ -393,8 +393,8 @@ heading: the latest `CHANGES_REQUESTED` review per author, unresolved review thr
 newer than the head commit (not the `<!-- orch:pr-fix-summary -->` summaries). Unreadable feedback
 is blocked; no feedback and green checks is `done: PR N nothing to fix (...)` without a worktree. The
 worktree `<R>/.orch/worktrees/pr-N-fix` must sit on the PR head commit (else `head diverged`). The loop
-above runs the agent (`--agent` or `ORCH_AGENT`, a shell command run in the worktree with the
-prompt on stdin) and an untrusted verify (the #720 allowlist; an AGENTS.md verify block with comment
+above runs the agent (`--agent` or `ORCH_AGENT`, launched in the worktree like an issue run's:
+today `ORCH_GUARD=text`, see [run.md](../cdamux/docs/run.md#agents-of-pr-fix-and-headless)) and an untrusted verify (the #720 allowlist; an AGENTS.md verify block with comment
 lines resolves). Then, through the worker helpers (hardened git pinned to the git dirs recorded
 before the agent ran), it checks that `origin/<head>` did not move, pushes, and posts
 `.orch/pr-fix-summary.md` (read without following links, sent on stdin to `gh pr comment

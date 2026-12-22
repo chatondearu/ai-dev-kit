@@ -97,6 +97,7 @@ fn request<'a>(
         host,
         run: Some("r1"),
         agent_id: Some("a-w1"),
+        env: &[],
         guard: Guard::Sandbox,
         unguarded: true,
         web: false,

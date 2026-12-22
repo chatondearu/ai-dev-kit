@@ -142,7 +142,7 @@ fn pick_pr(list: &serde_json::Value, head: Option<&str>) -> Option<Pr> {
     })
 }
 
-fn guard() -> Result<Guard, String> {
+pub(crate) fn guard() -> Result<Guard, String> {
     std::env::var("ORCH_GUARD").ok().filter(|g| !g.is_empty()).map_or(Ok(Guard::default()), |g| Guard::parse(&g))
 }
 
@@ -179,6 +179,7 @@ impl RunHost {
             host,
             run: Some(&self.run),
             agent_id: None,
+            env: &[],
             guard,
             unguarded: std::env::var("ORCH_UNGUARDED").as_deref() == Ok("1"),
             web: false,
@@ -321,6 +322,7 @@ impl Host for RunHost {
             host: &host,
             run: Some(&self.run),
             agent_id: None,
+            env: &[],
             guard,
             unguarded: std::env::var("ORCH_UNGUARDED").as_deref() == Ok("1"),
             web: false,

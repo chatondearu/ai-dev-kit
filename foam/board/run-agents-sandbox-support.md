@@ -30,4 +30,4 @@ Paths are under `cdamux/crates/cdamux-core/src/`.
 - [ ] A test covers the guarded launch of a run agent.
 - [ ] `bash scripts/verify.sh` green.
 
-Related: #959 (pr-fix and headless skip `launch::launch`). Routing them through it before this card would break them the same way.
+Related: #959 routed pr-fix and headless through `launch::launch`. Until this card, `launch` refuses the sandbox guard for an agent without an id, for issue runs too: remove that refusal in `launch.rs` here.

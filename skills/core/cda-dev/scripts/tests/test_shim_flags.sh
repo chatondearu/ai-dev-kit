@@ -39,6 +39,9 @@ orch-lock-retry.sh|--repo /r --mode pr-fix --pr 5|run --queue --repo /r --mode p
 orch-lock-retry.sh|--repo /r --issue 3 --agent x --max-iter 2 --fail-fast|run --queue --repo /r --issue 3 --agent x --max-iter 2 --fail-fast
 orch-lock-retry.sh|--repo /r --no-progress --no-graph --issue 3|run --queue --repo /r --issue 3
 orch-lock-retry.sh|--drain 20261211T101010Z-0000abcd --repo /r|run drain --job 20261211T101010Z-0000abcd --repo /r
+orch-lock-retry.sh|--repo /r --mode ready-pickup --issue 12 --issue 15|run --queue --repo /r --issue 12 --issue 15
+orch.sh|--repo /r --mode drain --help|run drain --help
+orch.sh|--mode drain -h|run drain --help
 orch-cleanup.sh|--repo /r|run cleanup --repo /r
 orch-cleanup.sh|--repo /r --apply a b|run cleanup --repo /r --apply a b
 orch-cleanup.sh|--dry-run|run cleanup --dry-run
@@ -75,7 +78,10 @@ for script in merge-lock.sh orch-auto.sh orch-lock-retry.sh orch-cleanup.sh head
   [ "$lines" -lt 40 ] && PASSES=$((PASSES + 1)) || { FAILS=$((FAILS + 1)); echo "FAIL $script has $lines lines" >&2; }
 done
 
-for bad in "--repo /r" "--gate-batch 1 --mode ready-pickup" "--mode bogus"; do
+rc=0; out="$(bash "$SCRIPTS/orch.sh" --repo /r --mode drain --dry-run)" || rc=$?
+assert_eq "$rc $out" "0 drain: nothing to plan in --dry-run" "orch.sh drain --dry-run starts nothing"
+for bad in "--repo /r" "--gate-batch 1 --mode ready-pickup" "--mode bogus" "--mode drain --sandbox" \
+  "--mode drain --issue 3" "--mode drain --dry-run --fail-fast"; do
   rc=0; bash "$SCRIPTS/orch.sh" $bad >/dev/null 2>&1 || rc=$?
   assert_eq "$rc" "2" "orch.sh $bad exits 2"
 done

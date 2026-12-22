@@ -14,7 +14,9 @@ if [ "${1:-}" = --drain ]; then
 fi
 while [ $# -gt 0 ]; do
   case "$1" in
-    --mode|--repo|--issue|--pr|--agent|--max-iter|--max-parallel|--graph-plan)
+    # ready-pickup is `cdamux run` without --mode (--mode takes pr-fix|headless only).
+    --mode) [ $# -ge 2 ] || die "$1 needs a value"; [ "$2" = ready-pickup ] || args+=("$1" "$2"); shift ;;
+--repo|--issue|--pr|--agent|--max-iter|--max-parallel|--graph-plan)
       [ $# -ge 2 ] || die "$1 needs a value"; args+=("$1" "$2"); shift ;;
     --fail-fast|--force-clean|--dry-run|--sandbox|-h|--help) args+=("$1") ;;
     --no-progress|--no-graph) ;; # accepted and dropped: cdamux has no such switch

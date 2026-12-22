@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # orch.sh --mode ready-pickup --issue N... | pr-fix --pr N | drain | intake | --gate-batch PR...
 #   -> cdamux run --issue N... | run --mode pr-fix --pr N | run drain | run gate-batch PR...
-# Shim (ADR-033 decision 8), kept one release. cdamux: $CDAMUX_BIN, else PATH; missing: exit 2.
-# --sandbox is refused by cdamux (exit 2); --no-progress/--no-graph are dropped. See `cdamux run --help`.
+# Shim (ADR-033 decision 8), one release. cdamux: $CDAMUX_BIN, else PATH; missing: exit 2. See `cdamux run --help`.
 set -euo pipefail
 die() { echo "orch: $1" >&2; exit 2; }
 bin="${CDAMUX_BIN:-cdamux}"
@@ -31,7 +30,9 @@ fi
 case "$mode" in
   ready-pickup) exec "$bin" run "${repo[@]+"${repo[@]}"}" "${args[@]+"${args[@]}"}" ;;
   pr-fix) exec "$bin" run --mode pr-fix "${repo[@]+"${repo[@]}"}" "${args[@]+"${args[@]}"}" ;;
-  drain) exec "$bin" run drain "${repo[@]+"${repo[@]}"}" ;;
+  drain) for a in ${args[@]+"${args[@]}"}; do case "$a" in -h|--help) exec "$bin" run drain --help ;; --dry-run) ;; *) die "drain does not take $a" ;; esac; done
+    [ -z "${args[*]-}" ] || { echo "drain: nothing to plan in --dry-run"; exit 0; }
+    exec "$bin" run drain "${repo[@]+"${repo[@]}"}" ;;
   "") case " ${args[*]-} " in *" --help "*|*" -h "*) exec "$bin" run --help ;; esac
       die "need --mode ready-pickup|pr-fix|drain|intake or --gate-batch" ;;
   *) die "unknown mode $mode" ;;

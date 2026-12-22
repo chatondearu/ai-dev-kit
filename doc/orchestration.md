@@ -415,7 +415,7 @@ script maps its flags to `cdamux` and `exec`s it, so the exit code is `cdamux`'s
 | --------- | -------- |
 | `--mode ready-pickup --issue N…` | `run --issue N…` |
 | `--mode pr-fix --pr N\|URL` | `run --mode pr-fix --pr N` |
-| `--mode drain` | `run drain` |
+| `--mode drain` | `run drain`; `--help` shows its help, `--dry-run` starts nothing (exit 0), other flags are refused (exit 2), except the dropped ones and `--max-parallel`/`--max-iter`, which only set the env (`run drain` does not read `ORCH_MAX_PARALLEL`) |
 | `--gate-batch PR…` | `run gate-batch PR…` |
 | `--mode intake` | prints that intake is skill-driven, exit 0 |
 | `--graph-plan F`, `--agent`, `--fail-fast`, `--force-clean`, `--dry-run`, `--repo` | same flag |

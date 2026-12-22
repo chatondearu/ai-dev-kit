@@ -201,7 +201,6 @@ fn grant(config: &Path, worktree: &Path) -> Result<(), String> {
 mod tests {
     use super::*;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
 
     struct Fixture {
         _tmp: tempfile::TempDir,

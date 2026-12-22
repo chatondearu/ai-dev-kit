@@ -28,18 +28,21 @@ Loops are for **convergence** (one PR, CI, TDD) — not for carrying a whole epi
 
 ## Cookbook
 
+`ORCH_GUARD=text` (Claude only) is needed today: run agents cannot use the default sandbox
+guard yet ([run.md](../../../cdamux/docs/run.md#agents-of-a-run)).
+
 ### 1 — Multi-issue ready pickup
 
 ```bash
-cdamux run --repo /path/to/project --issue 12 --issue 15
+ORCH_GUARD=text cdamux run --repo /path/to/project --issue 12 --issue 15
 # → task graph in the event log (`cdamux proj tasks`), cached in $CDAMUX_HOME/runs/<run_id>.json
 ```
 
 ### 2 — Grounding verifier (foam / plan)
 
 ```bash
-cdamux run --issue 12                       # verifier on by default
-ORCH_GRAPH_VERIFY=0 cdamux run --issue 12   # off
+ORCH_GUARD=text cdamux run --issue 12                       # verifier on by default
+ORCH_GUARD=text ORCH_GRAPH_VERIFY=0 cdamux run --issue 12   # off
 ```
 
 The verifier creates `.orch/verifier-ok` or `.orch/verifier-fail` in the worktree.
@@ -53,7 +56,7 @@ cp ~/.cursor/skills/cda-graph/templates/graph-plan.example.json foam/plans/graph
 bash ~/.cursor/skills/cda-graph/scripts/graph-plan-validate.sh foam/plans/graph/PLAN-42-tasks.json
 
 # One --issue only; tasks run one at a time, in `deps` order:
-cdamux run --issue 42 --graph-plan foam/plans/graph/PLAN-42-tasks.json
+ORCH_GUARD=text cdamux run --issue 42 --graph-plan foam/plans/graph/PLAN-42-tasks.json
 ```
 
 Each task writes `.orch/task-<id>-result.json` in the shared worktree.

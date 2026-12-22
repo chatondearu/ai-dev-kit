@@ -114,8 +114,13 @@ Dispatch:
 
 ```bash
 cdamux worker spawn <name> --repo <path|project> --prompt-file <spec.md>
-cdamux run --queue --repo <path> --issue 12 --issue 15
+ORCH_GUARD=text cdamux run --queue --repo <path> --issue 12 --issue 15
 ```
+
+Every `cdamux run` that launches an agent (`--issue`, `--mode`, `--watch`, `drain`)
+needs `ORCH_GUARD=text` for now: run agents cannot use the default sandbox guard.
+It covers Claude only; any other client needs `ORCH_UNGUARDED=1` (no boundary: ask
+the owner first). A queued job runs under the lock holder's guard.
 
 Several issues of one repo → one `cdamux run --queue --repo` call (background).
 When another run holds the lock, `--queue` queues the job for it, prints
@@ -132,7 +137,7 @@ Report per project (repo → workers → PRs); refs, not pasted transcripts.
 | Work | How |
 | ---- | --- |
 | Board card or issue with a plan or agent brief | **Always** a `cdamux run --queue` sub-run (below), every issue of the repo in one call. Never a hand-built chain of interactive writer / reviewer / fix workers. Lock held → `--queue` queues the job for the holding run, never spawn |
-| A PR that needs a fix | `cdamux run --queue --repo <repo> --mode pr-fix --pr <N> --agent "claude -p"` (`--agent` or `ORCH_AGENT` is required; no worker boundary yet, #959) |
+| A PR that needs a fix | `ORCH_GUARD=text cdamux run --queue --repo <repo> --mode pr-fix --pr <N> --agent claude` (`--agent` or `ORCH_AGENT` is required) |
 | Feature or fix in chat, no issue yet | One question round + GO here → **planner worker** (or fast-lane brief for small work, ADR-002) → then dispatch |
 | Research, spike, trivial fix, live operation | `cdamux worker spawn` with a spec (below) |
 | A quick lookup or answer | Do it yourself; no worker |
@@ -158,7 +163,7 @@ it runs for long. Issues run one at a time; put `ORCH_MAX_PARALLEL=3` in front t
 run up to three at once.
 
 ```bash
-cdamux run --queue --repo <repo> --issue 12 --issue 15
+ORCH_GUARD=text cdamux run --queue --repo <repo> --issue 12 --issue 15
 ```
 
 Its heartbeat is a `report` every 300 s. A cdamux with the wake policy
@@ -174,7 +179,7 @@ holder's parent, then one `report` `job <job> finished in run <id>`. An issue
 or PR already owned by a run gets one `report` `#N not queued: already in run
 <id>`: its outcome goes to whoever dispatched it first. A queued issue held by
 an open `Blocked by:` gets one `error`. If the holder dies, the job stays queued:
-run `cdamux run drain --repo <repo>` in the background (`cdamux proj locks` shows
+run `ORCH_GUARD=text cdamux run drain --repo <repo>` in the background (`cdamux proj locks` shows
 holders and queued jobs). A queued job does not carry `--graph-plan`: dispatch that
 one without `--queue`. Only when the job cannot be queued (unwritable queue) does
 the command wait for the release (`ORCH_QUEUE_WAIT_SECS`, default 4 h) and run

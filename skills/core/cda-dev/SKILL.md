@@ -134,18 +134,19 @@ for another CLI; then put the request on the `cdamux run` command line:
 "worker en codex" → `--agent codex`, "verifier en codex" →
 `ORCH_AGENT_VERIFIER=codex`, "tout en cursor" → `ORCH_AGENT=agent`. Role variables:
 `ORCH_AGENT_WORKER`, `ORCH_AGENT_REVIEWER`, `ORCH_AGENT_VERIFIER`. `--mode pr-fix` reads
-only `--agent` or `ORCH_AGENT` and needs one of them. Its agent, like `--mode headless`'s, is
-guarded as an issue run's: today set `ORCH_GUARD=text` (Claude only; run agents cannot use the
-sandbox yet).
+only `--agent` or `ORCH_AGENT` and needs one of them.
+Set `ORCH_GUARD=text` on every run that launches an agent (issue, pr-fix, headless, watch): run
+agents cannot use the default sandbox guard yet. It covers Claude only; another CLI (the `codex`
+examples above) needs `ORCH_UNGUARDED=1`, which runs it with no boundary: ask the user first.
 Check the worker client with `--dry-run` (`client: <cli> (<source>)`).
 
 ```bash
-cdamux run --issue 12 --issue 15
+ORCH_GUARD=text cdamux run --issue 12 --issue 15
 ORCH_GUARD=text cdamux run --mode pr-fix --pr 88 --agent claude
 cdamux run --issue 12 --dry-run
-cdamux run --issue 42 --graph-plan foam/plans/graph/issue-42.json
+ORCH_GUARD=text cdamux run --issue 42 --graph-plan foam/plans/graph/issue-42.json
 bash ~/.cursor/skills/cda-graph/scripts/graph-plan-validate.sh foam/plans/graph/issue-42.json
-ORCH_GRAPH_VERIFY=0 cdamux run --issue 12
+ORCH_GUARD=text ORCH_GRAPH_VERIFY=0 cdamux run --issue 12
 cdamux run gate-batch --repo "$REPO" 12 15 18
 ```
 
@@ -164,11 +165,11 @@ Opt-in poller: discover Ready cards and run `ready-pickup` (not headless):
 
 ```bash
 ORCH_AGENT=claude cdamux run --watch --once --repo /path/to/repo --dry-run
-ORCH_AGENT=claude cdamux run --watch --once --repo /path/to/repo
+ORCH_GUARD=text ORCH_AGENT=claude cdamux run --watch --once --repo /path/to/repo
 ```
 
-Systemd user templates: `templates/systemd/` — copy, set `ORCH_REPO` and
-`ORCH_AGENT` (required: no parent session to inherit from), then
+Systemd user templates: `templates/systemd/` — copy, set `ORCH_REPO`,
+`ORCH_AGENT` (required: no parent session to inherit from) and keep `ORCH_GUARD=text`, then
 `systemctl --user enable --now cda-orch-auto.timer` (stop the timer to free the
 machine). Prefer a dedicated host for AFK load. Units are **not** enabled by
 `install.sh`.

@@ -52,9 +52,10 @@ Master must:
 2. For each child ready to implement, dispatch workers via the harness:
 
    ```bash
-   cdamux run --issue <N>
+   ORCH_GUARD=text cdamux run --issue <N>
    ```
 
+   (Run agents cannot use the default sandbox guard yet; `text` covers Claude only.)
    (Skill-only fallback: use [worker.md](worker.md) with context filled manually.)
 
 Inside a **cdamux orchestrator**, a planner worker does step 1 (spawn with a

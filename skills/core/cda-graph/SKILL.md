@@ -1,10 +1,10 @@
 ---
 name: cda-graph
 description: >-
-  Reference for orch.sh graph features: intra-issue task fan-out (--graph-plan),
-  the integrator, the foam-grounded verifier, and the live run JSON
-  ($CDAMUX_HOME/runs/<run_id>.json). Use when writing or validating a graph plan,
-  reading a run's graph, or debugging a verifier/integrator step. To run issues,
+  Reference for `cdamux run` graph features: intra-issue tasks (--graph-plan),
+  the foam-grounded verifier, the task graph (`cdamux proj tasks`) and the live run
+  JSON ($CDAMUX_HOME/runs/<run_id>.json). Use when writing or validating a graph plan,
+  reading a run's graph, or debugging a verifier step. To run issues,
   use cda-dev; to drive interactive workers, use cda-orchestrator.
 ---
 
@@ -21,8 +21,8 @@ Operator reference: [doc/graph-orchestration.md](../../../doc/graph-orchestratio
 | **Motion** | Short bounded nodes: implement → verify → (optional) fix, same tier |
 | **Structure** | DAG: issues `Blocked by:`, plan tasks, foam ADRs |
 | **Fan-out** | One worker per disjoint scope (issue or `--graph-plan` task) |
-| **Fan-in** | Integrator reads structured JSON, writes `integrator-report.md` |
-| **Grounding** | Verifier node checks plan/ADR (`ORCH_GRAPH_VERIFY=1`) |
+| **Fan-in** | One `summary #N done\|blocked` line per issue (`cdamux run` runs no integrator agent) |
+| **Grounding** | Verifier node checks plan/ADR (on by default) |
 
 Loops are for **convergence** (one PR, CI, TDD) — not for carrying a whole epic in one chat.
 
@@ -31,18 +31,15 @@ Loops are for **convergence** (one PR, CI, TDD) — not for carrying a whole epi
 ### 1 — Multi-issue ready pickup
 
 ```bash
-SKILL=~/.cursor/skills/cda-dev   # or ${CLAUDE_CONFIG_DIR:-~/.claude}/skills/cda-dev
-export ORCH_REPO=/path/to/project
-cd "$ORCH_REPO"
-
-bash "$SKILL/scripts/orch.sh" --mode ready-pickup --issue 12 --issue 15
-# → $CDAMUX_HOME/runs/<run_id>.json via `cdamux state`, integrator when ≥2 issues
+cdamux run --repo /path/to/project --issue 12 --issue 15
+# → task graph in the event log (`cdamux proj tasks`), cached in $CDAMUX_HOME/runs/<run_id>.json
 ```
 
 ### 2 — Grounding verifier (foam / plan)
 
 ```bash
-ORCH_GRAPH_VERIFY=1 bash "$SKILL/scripts/orch.sh" --mode ready-pickup --issue 12
+cdamux run --issue 12                       # verifier on by default
+ORCH_GRAPH_VERIFY=0 cdamux run --issue 12   # off
 ```
 
 The verifier creates `.orch/verifier-ok` or `.orch/verifier-fail` in the worktree.
@@ -55,47 +52,31 @@ cp ~/.cursor/skills/cda-graph/templates/graph-plan.example.json foam/plans/graph
 
 bash ~/.cursor/skills/cda-graph/scripts/graph-plan-validate.sh foam/plans/graph/PLAN-42-tasks.json
 
-# Parallel when paths are disjoint (default ORCH_GRAPH_PLAN_PARALLEL=auto):
-bash "$SKILL/scripts/orch.sh" --mode ready-pickup --issue 42 \
-  --graph-plan foam/plans/graph/PLAN-42-tasks.json
-
-# Force sequential:
-ORCH_GRAPH_PLAN_PARALLEL=sequential bash "$SKILL/scripts/orch.sh" ...
+# One --issue only; tasks run one at a time, in `deps` order:
+cdamux run --issue 42 --graph-plan foam/plans/graph/PLAN-42-tasks.json
 ```
 
 Each task writes `.orch/task-<id>-result.json` in the shared worktree.
 
 `paths` is enforced: a file changed outside a task's `paths` marks that task `blocked` with reason `paths: <files>`.
 
-A task may list `deps` (ids of other tasks of the plan). `cdamux task plan FILE --run <run_id>` writes the tasks and their `depends` edges to the event log ([ADR-029](../../../foam/decisions/ADR-029-task-graph.md)); an unknown dep or a cycle is refused. `cdamux proj tasks` shows what is blocked. `orch.sh` does not read `deps` yet: it still orders by `paths`.
+A task may list `deps` (ids of other tasks of the plan). `cdamux run --graph-plan` writes the tasks and their `depends` edges to the event log ([ADR-029](../../../foam/decisions/ADR-029-task-graph.md)), as `cdamux task plan FILE --run <run_id>` does alone, then runs them in `deps` order; an unknown dep or a cycle is refused. `cdamux proj tasks` shows what is blocked.
 
 ### 4 — Watch the graph
 
 - **cdamux** TUI: Fleet → **project** or session → sidecar **Orch graph**; expand project for `⚙` worker Agents under `$CDAMUX_HOME/agents/`; `o` opens GitHub issue from `feat/<n>-*`; `g` = full-screen drawn DAG + steps bar of the selected worker (`G` cycles `group_by`)
-- `ORCH_TMUX=1` by default (set `0` for headless tests; ignored with `--sandbox`): workers run in tmux sessions `orch-<run>-<worker>` linked by `@cdamux_parent` / `@cdamux_run` / `@cdamux_role`, previewed live in Fleet; `ORCH_TMUX_KEEP=1` keeps them after exit. CLI sub-agents appear as child rows when `./install.sh --cdamux-hooks` is on ([ADR-007](../../../foam/decisions/ADR-007-cdamux-session-hierarchy.md))
+- `cdamux run` workers are print mode, with no tmux session: follow them with `cdamux proj progress`. CLI sub-agents appear as child rows when `./install.sh --cdamux-hooks` is on ([ADR-007](../../../foam/decisions/ADR-007-cdamux-session-hierarchy.md))
 - Hooks: `tmux set-option -t SESSION @cdamux_state running|waiting|done|error` (Fleet prefers over pane heuristics)
 - One run file per id: `$CDAMUX_HOME/runs/<run_id>.json` (`session`, `pid`); Fleet / API read that tree (no in-repo `.orch/graph` writers)
-- Finish: `orch_graph_finish` sets `status` / `ended_at` on the same run file (shown as recent runs when not live)
+- Finish: the run's end sets `status` / `ended_at` on the same run file (shown as recent runs when not live); `cdamux proj rebuild` recreates missing files from the log
 - **API**: `GET /v1/orch-graph?repo=` · `GET /v1/orch-status?repo=` · `GET /v1/orch-runs?repo=`
-
-### 5 — Disable graph file
-
-```bash
-bash "$SKILL/scripts/orch.sh" --no-graph --mode ready-pickup --issue 12
-# or ORCH_GRAPH=0
-```
 
 ## Harness flags (summary)
 
 | Flag / env | Effect |
 | ---------- | ------ |
-| `--no-graph` / `ORCH_GRAPH=0` | No live graph updates (same worker loop, verifier still runs) |
-| `ORCH_GRAPH_VERIFY=1` | Verifier agent after verify |
-| `ORCH_GRAPH_INTEGRATOR=1` | Integrator even for one issue |
-| `ORCH_GRAPH_PLAN_PARALLEL=auto` | Parallel graph-plan tasks if paths disjoint |
-| `ORCH_GRAPH_PLAN_PARALLEL=parallel` | Parallel; fail if paths overlap |
-| `ORCH_GRAPH_PLAN_MAX_PARALLEL` | Cap parallel plan tasks (default `ORCH_MAX_PARALLEL`) |
-| `--graph-plan FILE` | Intra-issue task fan-out; a task may set `tier` (`small\|medium\|large\|xxl`) as its start tier |
+| `ORCH_GRAPH_VERIFY=0` | No verifier agent (default: it runs on the open PR) |
+| `--graph-plan FILE` | Intra-issue tasks, one at a time; a task may set `tier` (`small\|medium\|large\|xxl`) as its start tier |
 | `ORCH_TIER` | Parent-chosen tier for this run. Infra stops. Quality retries once at this tier, then the run is blocked. The loop does not climb ([ADR-024](../../../foam/decisions/ADR-024-failure-class-and-tiers.md)) |
 
 ## JSON schemas
@@ -108,8 +89,8 @@ bash "$SKILL/scripts/orch.sh" --no-graph --mode ready-pickup --issue 12
 
 ## Cursor session fallback
 
-A cdamux orchestrator does not run this fallback. It dispatches `orch.sh` in the background and ends the turn.
-Without `orch.sh` (or when no agent CLI is available), a human session runs the **same pipeline**
+A cdamux orchestrator does not run this fallback. It dispatches `cdamux run` in the background and ends the turn.
+Without `cdamux` (or when no agent CLI is available), a human session runs the **same pipeline**
 as `cda-dev` via host Task/subagents or manual steps: provision worktrees,
 dispatch workers, verify, systematic review, open/update PRs, and CI watch.
 Use `cda-dev` prompts, ledger template, and hard rules — master never edits

@@ -47,7 +47,7 @@ the same path). The `contentHash` comes from the query or `note read`.
 |-------|------|
 | **`foam/board/`** | Status, priority, blockers (ADR-016). Glob `*.md`; skip `README.md` and `_*.md` |
 | **GitHub Issues** | Optional. Set `github_issue` for discussion, `Closes #N`, external trackers |
-| **GitHub Projects** | Not SoT. Do not call Projects in list-ready, orch-auto, or status moves |
+| **GitHub Projects** | Not SoT. Do not call Projects in list-ready, `cdamux run --watch`, or status moves |
 | **PRs** | Implementation + review; `Closes #N` only when the card has `github_issue` |
 
 Conventions (labels, branches, claim protocol): [conventions.md](conventions.md)
@@ -100,7 +100,7 @@ Pipeline context: `cda-plan` § End-to-end feature pipeline.
 6. Implement; commit with Conventional Commits; `Closes #N` only when `github_issue` is set
 7. Open PR (use `new-branch-and-pr` or `review-and-ship`)
 8. `foam-board.sh set-status <id> in-review` and commit the card
-9. After merge → `foam-board.sh reconcile --pr` moves every in-progress/in-review card whose PR merged into the default branch (on or after the card's `updated` day) to `done` on a foam-only PR that self-merges (ADR-016 §3b), then closes its `github_issue` if still open. orch.sh runs it after its merges and at run end; run it by hand after a maintainer merge.
+9. After merge → `foam-board.sh reconcile --pr` moves every in-progress/in-review card whose PR merged into the default branch (on or after the card's `updated` day) to `done` on a foam-only PR that self-merges (ADR-016 §3b), then closes its `github_issue` if still open. `cdamux merge` runs it after each merge; run it by hand only after a merge made without `cdamux merge`.
 
 ### C — Multi-agent coordination
 
@@ -117,7 +117,7 @@ Pipeline context: `cda-plan` § End-to-end feature pipeline.
 3. Move cards between Backlog ↔ Ready based on clarity
 4. Comment on issue with rationale (one short paragraph max)
 
-### E0 — List Ready (for orch-auto)
+### E0 — List Ready (for `cdamux run --watch`)
 
 ```bash
 ./scripts/foam-board.sh list-ready          # github_issue numbers or slugs; no Projects
@@ -127,8 +127,8 @@ Pipeline context: `cda-plan` § End-to-end feature pipeline.
 ./scripts/foam-board.sh render              # foam/board/_board.md: read-only Kanban view (Obsidian, Fluffmind)
 ```
 
-Used by `cda-dev` `orch-auto.sh` (AFK poller). Filtering `triage:ready-for-human`
-and open PRs (cards with `github_issue` only) is orch-auto’s job, not this helper.
+Used by `cdamux run --watch` (AFK poller). Filtering `triage:ready-for-human`
+and open PRs (cards with `github_issue` only) is the poller’s job, not this helper.
 
 `gh-board.sh list-ready` still exists for the opt-in GitHub-issue/Projects path
 and its tests; it is **not** the default Ready oracle.

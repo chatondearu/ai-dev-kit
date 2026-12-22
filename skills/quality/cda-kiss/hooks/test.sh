@@ -39,7 +39,7 @@ echo '{"prompt":"/kiss"}' | k mode-tracker >/dev/null
 echo '{"source":"startup"}' | KISS_MAP=0 k activate | grep -q "KISS MODE ACTIVE — level: full" || fail "/kiss did not re-enable"
 echo "kiss hooks: sticky off round trip passed"
 
-# Routing: on by default, silent inside orch.sh runs and with CDA_ROUTING=0,
+# Routing: on by default, silent inside cdamux runs and with CDA_ROUTING=0,
 # orchestrator block when CDA_ROLE=orchestrator, carried in Cursor's additional_context
 out="$(echo '{"source":"startup"}' | KISS_MAP=0 k activate)"
 echo "$out" | grep -q '`cda-dev`' || fail "routing does not name cda-dev"

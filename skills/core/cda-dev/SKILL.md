@@ -3,7 +3,7 @@ name: cda-dev
 description: >-
   Unified meta-orchestrator: intake, Ready pickup, or PR-fix through foam/kanban,
   git worktrees, verify loops, and CI-green PRs (ADR-016 meta auto-merge). Portable across
-  Cursor, Claude Code, and opencode via orch.sh harness or skill-only fallback.
+  Cursor, Claude Code, and opencode via `cdamux run` or skill-only fallback.
   Use for any feature or fix requested in chat (one subject or many), parallel
   features, or unblocking red CI.
 ---
@@ -22,7 +22,7 @@ not full worker diffs.
 | ----- | ---- | ------------ |
 | Resolve / artifacts | Mode-dependent bootstrap | `cda-foam`, `cda-prd`, `cda-plan`, `cda-kanban` |
 | Dispatch | Parallel workers in worktrees | [prompts/worker.md](prompts/worker.md), [prompts/reviewer.md](prompts/reviewer.md) |
-| Verify loop | Local verify + review + CI watch | `scripts/orch.sh`, `cda-review`, project `AGENTS.md` |
+| Verify loop | Local verify + review + CI watch | `cdamux run`, `cda-review`, project `AGENTS.md` |
 | Aggregate | Ledger + human report | [templates/run-ledger.md](templates/run-ledger.md) |
 
 Details: [conventions.md](conventions.md). Design:
@@ -63,7 +63,7 @@ Epic table: [templates/epic-breakdown.md](templates/epic-breakdown.md).
    worktree `git diff --name-only --no-renames` merge-base…HEAD is
    `foam/board/**`, `prd/`, `plans/`, `foam/decisions/`, or other foam that
    does not change product status (`foam/out-of-scope.md` and `foam/features/**` fail closed). Then
-   **orch.sh** `gh pr merge --rebase --match-head-commit` after verify +
+   **`cdamux run`** merges (`gh pr merge --rebase --match-head-commit`) after verify +
    independent review (verdict file = `approved`) + checks
    green-or-none, under the per-repo merge lock, after fetching the default
    branch (rebase + re-verify when behind; `mergeable=UNKNOWN` refused; a repo
@@ -71,10 +71,10 @@ Epic table: [templates/epic-breakdown.md](templates/epic-breakdown.md).
    Workers never merge themselves (ADR-006: writer self-review is not the
    gate). Any other path → leave the PR open: the maintainer merges it, or
    names the PR and the cdamux orchestrator runs
-   `scripts/merge-lock.sh --repo <repo> merge <N>` (ADR-016 amendment
+   `cdamux merge --repo <repo> --allow-paths any <N>` (ADR-016 amendment
    2026-12-07; it rebases a clean behind PR itself, refuses a conflict). Never a worker spawned to merge, never a merge nobody ordered.
    Never force-push to main/master.
-5. Harness uses portable bash / `git` / `gh` only — no proprietary IDE APIs.
+5. Harness uses `cdamux` / `git` / `gh` only — no proprietary IDE APIs.
 6. Do **not** invent product decisions to unblock; surface **BLOCKED**.
 7. A failure keeps the tier ([ADR-024](../../../foam/decisions/ADR-024-failure-class-and-tiers.md)).
    Infra stops. A product failure retries once at the same tier, then the run
@@ -91,10 +91,9 @@ Resolve context (repo, foam, board, agent CLI)
   → Frontier gating (hold children with an open `Blocked by:` issue)
   → Ownership check (non-overlapping paths when parallel)
   → Provision worktrees under .orch/worktrees/
-  → Dispatch workers (job pool, cap ORCH_MAX_PARALLEL=3, queue overflow)
+  → Dispatch workers (job pool, cap ORCH_MAX_PARALLEL, default 1, queue overflow)
   → Live graph in `$CDAMUX_HOME/runs/<run_id>.json` (skill `cda-graph`; cdamux Orch graph tab)
   → Per worker: graph nodes implement → verify → (optional) fix → grounding verifier
-  → Integrator synthesize when 2+ issues (OpenClaw-style fan-in)
   → Per worker: systematic review → open/update PR
   → CI loop (gh pr checks) until green or BLOCKED
   → ADR-016 allowlist → `gh pr merge`; else report mergeable PR (do not merge)
@@ -105,7 +104,7 @@ Verify oracle (order): project commands from `AGENTS.md` (host/Mise first;
 (critical/important fixed or BLOCKED) → remote CI green.
 Graph motion budget: one same-tier quality retry, then **BLOCKED** for the parent
 (ADR-024). `ORCH_MAX_ITER` (default 10) is only a ceiling: the loop stops after one quality retry anyway. It does not raise the model.
-`ORCH_GRAPH=0` disables graph file; `ORCH_GRAPH_VERIFY=1` enables foam-grounded verifier agent.
+The foam-grounded verifier agent is on by default; `ORCH_GRAPH_VERIFY=0` disables it.
 
 ### Optional design loop (`CDA_DESIGN_LOOP`)
 
@@ -120,30 +119,31 @@ UI path heuristic: `*.vue`, `*.tsx`, `*.jsx`, `*.css`, `*.scss`, or paths under 
 
 ## When to use the harness
 
-Prefer `scripts/orch.sh` when a supported agent CLI is on `PATH` (Cursor agent,
+Prefer `cdamux run` when `cdamux` and a supported agent CLI are on `PATH` (Cursor agent,
 `claude`, `opencode`, `codex`, or `ORCH_AGENT` / `--agent` override).
 A cdamux orchestrator (`CDA_ROLE=orchestrator`) starts it in the background and
 ends the turn. That pane does not watch the run.
 
 Workers inherit the CLI of this session (ADR-010). Set nothing unless the user asks
-for another CLI; then translate the request into env on the `orch.sh` command line:
-"verifier en codex" → `ORCH_AGENT_VERIFIER=codex`, "tout en cursor" →
-`ORCH_AGENT=agent`. Roles: `WORKER`, `REVIEWER`, `VERIFIER`, `INTEGRATOR`, `PR_FIX`.
-Check with `--dry-run` (`agent[<role>]: <cli> (<source>)`).
+for another CLI; then put the request on the `cdamux run` command line:
+"worker en codex" → `--agent codex`, "verifier en codex" →
+`ORCH_AGENT_VERIFIER=codex`, "tout en cursor" → `ORCH_AGENT=agent`. Role variables:
+`ORCH_AGENT_WORKER`, `ORCH_AGENT_REVIEWER`, `ORCH_AGENT_VERIFIER`. `--mode pr-fix` reads
+only `--agent` or `ORCH_AGENT`, needs one of them, and pipes the prompt to it as is (hence
+`claude -p`); like `--mode headless`, it has no worker boundary yet (#959).
+Check the worker client with `--dry-run` (`client: <cli> (<source>)`).
 
 ```bash
-SKILL=~/.cursor/skills/cda-dev   # or claude/opencode install path
-bash "$SKILL/scripts/orch.sh" --mode ready-pickup --issue 12 --issue 15
-bash "$SKILL/scripts/orch.sh" --mode pr-fix --pr 88 --sandbox
-bash "$SKILL/scripts/orch.sh" --mode ready-pickup --issue 12 --dry-run
-bash "$SKILL/scripts/orch.sh" --mode ready-pickup --issue 42 \
-  --graph-plan foam/plans/graph/issue-42.json
+cdamux run --issue 12 --issue 15
+cdamux run --mode pr-fix --pr 88 --agent "claude -p"
+cdamux run --issue 12 --dry-run
+cdamux run --issue 42 --graph-plan foam/plans/graph/issue-42.json
 bash ~/.cursor/skills/cda-graph/scripts/graph-plan-validate.sh foam/plans/graph/issue-42.json
-ORCH_GRAPH_VERIFY=1 bash "$SKILL/scripts/orch.sh" --mode ready-pickup --issue 12
-bash "$SKILL/scripts/orch.sh" --repo "$REPO" --gate-batch 12 15 18
+ORCH_GRAPH_VERIFY=0 cdamux run --issue 12
+cdamux run gate-batch --repo "$REPO" 12 15 18
 ```
 
-`--gate-batch` (not a `--mode`) merges those PR heads into
+`cdamux run gate-batch` merges those PR heads into
 `integration/<ORCH_RUN_ID>` and runs `verify-gate` once. Stdout is
 `verdict PR #<n> pass|fail|unknown`. A content conflict prints
 `conflict: PR #<a> #<b>` and stops. It does not merge PRs into the default
@@ -157,8 +157,8 @@ Graph cookbook: [doc/graph-orchestration.md](../../../doc/graph-orchestration.md
 Opt-in poller: discover Ready cards and run `ready-pickup` (not headless):
 
 ```bash
-bash "$SKILL/scripts/orch-auto.sh" --repo /path/to/repo --dry-run
-bash "$SKILL/scripts/orch-auto.sh" --repo /path/to/repo
+ORCH_AGENT=claude cdamux run --watch --once --repo /path/to/repo --dry-run
+ORCH_AGENT=claude cdamux run --watch --once --repo /path/to/repo
 ```
 
 Systemd user templates: `templates/systemd/` — copy, set `ORCH_REPO` and
@@ -172,17 +172,15 @@ machine). Prefer a dedicated host for AFK load. Units are **not** enabled by
 For a single prompt + verify loop against the current repo (no issue/PR):
 
 ```bash
-bash "$SKILL/scripts/headless.sh" --prompt "fix the flaky auth test" --dry-run
-bash "$SKILL/scripts/headless.sh" --prompt-file ./task.md --max-iter 5
+cdamux run --mode headless --agent "claude -p" --prompt "fix the flaky auth test" --dry-run
+cdamux run --mode headless --agent "claude -p" --prompt-file ./task.md --max-iter 5
 ```
 
 Host readiness (does not install packages): `./scripts/doctor.sh` from the kit root.
 
-On a TTY, workers show a live progress board (spinner + phase). Disable with
-`--no-progress` or `ORCH_PROGRESS=0`.
+`cdamux proj progress` prints the phase of each open task.
 
-Optional `--sandbox`: bubblewrap (Linux, off by default). If `bwrap` is missing,
-exit non-zero — do not continue unsandboxed.
+`--sandbox` is refused (exit 2): put the client's own sandbox flags in `--agent`.
 
 ## Skill-only fallback
 
@@ -196,9 +194,9 @@ ADR-016 allowlist after the review gate; no invented product decisions.
 ## Worker contract (master injects)
 
 Mode + issue#/PR#; plan path; epic PRD + ADRs; worktree path + branch; verify
-hints; max-iterations; sandbox on/off. Workers must not touch other worktrees,
+hints; max-iterations. Workers must not touch other worktrees,
 skip verify, expand scope beyond approved plan/PRD, or invent product
-decisions. They must not merge (spawned workers included). orch.sh merges
+decisions. They must not merge (spawned workers included). `cdamux run` merges
 after independent review + checks when the ADR-016 predicate is true.
 
 **BLOCKED:** ADR conflict, product ambiguity, missing secrets/access, ownership
@@ -232,6 +230,6 @@ collision, max iterations, CI red needing product/decision input.
 | Conventions | [conventions.md](conventions.md) |
 | Intake / worker / reviewer / pr-fix | [prompts/](prompts/) |
 | Ledger | [templates/run-ledger.md](templates/run-ledger.md) |
-| Harness | [scripts/orch.sh](scripts/orch.sh), [scripts/orch-auto.sh](scripts/orch-auto.sh) |
+| Harness | [cdamux/docs/run.md](../../../cdamux/docs/run.md), [cdamux/docs/merge.md](../../../cdamux/docs/merge.md). The old bash entry points (`scripts/orch.sh` and the others) are shims over `cdamux`, kept for one release |
 | Systemd templates | [templates/systemd/](templates/systemd/) |
 | ADR-002 | [foam/decisions/ADR-002-orch-auto-and-fast-lane.md](../../../foam/decisions/ADR-002-orch-auto-and-fast-lane.md) |

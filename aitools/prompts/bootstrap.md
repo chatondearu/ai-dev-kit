@@ -79,7 +79,7 @@ copy `aitools/templates/tmux.conf` into your tmux config manually.
 ### F — Verify orch cleanup exists
 
 ```bash
-bash skills/core/cda-dev/scripts/orch-cleanup.sh --help
+cdamux run cleanup --help
 ```
 
 ## Out of scope

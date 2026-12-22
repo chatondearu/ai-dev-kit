@@ -322,7 +322,7 @@ card_claim_day() {
 
 # Drift rows (card<TAB>id<TAB>status<TAB>pr) for in-progress|in-review cards whose PR,
 # listed in TSV file $1, merged on or after the card's claim day (a PR merged before
-# it is old work). A card's PR: head branch feat/<id>-issue-<id> (orch.sh), or a PR
+# it is old work). A card's PR: head branch feat/<id>-issue-<id> (cdamux run), or a PR
 # that closes the card's github_issue.
 reconcile_drift() {
   local prs="$1" f st id gi upd pr
@@ -607,7 +607,7 @@ main() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --root) OVR_ROOT="$2"; shift 2;;
-      --repo) shift 2;; # orch-auto used to pass owner/repo; foam glob uses cwd/--root
+      --repo) shift 2;; # the old poller passed owner/repo; foam glob uses cwd/--root
       --json) OUT_JSON=1; shift;;
       --write) reconcile_mode=write; shift;;
       --pr) reconcile_mode=pr; shift;;

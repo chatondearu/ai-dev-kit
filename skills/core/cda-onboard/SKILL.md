@@ -49,8 +49,8 @@ The script enforces these; never work around them by editing the file yourself.
 | Appending would not parse (the project's table already exists) | Block printed; the user merges it by hand |
 
 Allow entries come from the project's tooling and each one passes `cdamux config check`, so
-a bare runner (`pnpm`, `pnpm exec`, `npx`, `bash`) is never proposed. `orch.sh` workers do
-not read `[worker.projects]` yet.
+a bare runner (`pnpm`, `pnpm exec`, `npx`, `bash`) is never proposed. `cdamux run` workers
+read `[worker.projects]` only under `ORCH_GUARD=text`.
 
 `cdamux config check [--allow <entry>]… [--project <path>]` can be run on its own to
 validate hand-written entries.

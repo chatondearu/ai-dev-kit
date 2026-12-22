@@ -1,7 +1,7 @@
 # Model/effort tiers per agent CLI (ADR-010, amended by ADR-024). Columns: cli<TAB>tier<TAB>flags.
 # small < medium < large < xxl. The worker loop never climbs (ADR-024): the parent
 # sets ORCH_TIER. xxl is opt-in. `cursor` rows serve `agent`, `cursor-agent` and, in
-# orch.sh, a `grok` binary (argv0 detection); cdamux's own `grok` product id uses the
+# `lib/agents.sh`, a `grok` binary (argv0 detection); cdamux's own `grok` product id uses the
 # `grok` rows. Replace the whole table with ORCH_TIERS_FILE. A command that already
 # passes --model / -m skips this table.
 claude	small	--model sonnet --effort low

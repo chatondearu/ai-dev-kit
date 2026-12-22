@@ -1271,6 +1271,9 @@ only `git worktree remove --force` on a direct child of <repo>/.orch/worktrees r
         /// Remove for real (default: list only).
         #[arg(long)]
         apply: bool,
+        /// Accepted for `orch-cleanup.sh` parity: listing is already the default.
+        #[arg(long, conflicts_with = "apply")]
+        dry_run: bool,
         /// Only these entries of `.orch/worktrees` (default: all).
         names: Vec<String>,
     },
@@ -1299,6 +1302,7 @@ struct HeadlessOpts {
     prompt_file: Option<String>,
     max_iter: Option<u32>,
     sandbox: bool,
+    pr: Option<u64>,
 }
 
 /// `cdamux run --mode headless` (port of `headless.sh`): exit 0 done, 1 cap, 2 usage, 4 stopped, 5 blocked.
@@ -1311,6 +1315,9 @@ fn cmd_run_headless(repo: Option<String>, agent: Option<String>, dry_run: bool, 
     if o.sandbox {
         return usage("--sandbox is not supported by --mode headless; give --agent the client's own sandbox flags");
     }
+    if o.pr.is_some() {
+        return usage("--pr does not apply to --mode headless");
+    }
     let task = match (&o.prompt, &o.prompt_file) {
         (Some(t), None) => t.clone(),
         (None, Some(f)) => match std::fs::read_to_string(f) {
@@ -1319,8 +1326,15 @@ fn cmd_run_headless(repo: Option<String>, agent: Option<String>, dry_run: bool, 
         },
         _ => return usage("--mode headless needs --prompt or --prompt-file"),
     };
-    let Some(agent) = agent.or_else(|| std::env::var("ORCH_AGENT").ok()).filter(|a| !a.trim().is_empty()) else {
-        return usage("--mode headless needs an agent command (--agent or ORCH_AGENT)");
+    if task.trim().is_empty() {
+        return usage("--mode headless needs a non-empty prompt");
+    }
+    // Same resolution as `cdamux run --issue`: --agent, ORCH_AGENT_WORKER, ORCH_AGENT, parent session, PATH.
+    let agents = cdamux_core::load_config().map(|c| c.agents).unwrap_or_default();
+    let agent = match cdamux_core::run_issue_host::worker_client(&agents, agent.as_deref().filter(|a| !a.trim().is_empty())) {
+        Ok(c) if !c.command.trim().is_empty() => c.command,
+        Ok(_) => return usage("--mode headless needs an agent command (--agent or ORCH_AGENT)"),
+        Err(e) => return usage(&e),
     };
     let root = match repo_dir(repo).canonicalize() {
         Ok(r) => r,
@@ -2115,10 +2129,10 @@ fn main() -> ExitCode {
             cmd_run_drain(repo, job, max_parallel)
         }
         Some(Commands::Run { command: None, repo, watch: true, once, agent, dry_run, .. }) => cmd_run_watch(repo, agent, dry_run, once),
-        Some(Commands::Run { command: None, repo, mode: Some(m), agent, dry_run, prompt, prompt_file, max_iter, sandbox, .. }) if m == "headless" => {
-            cmd_run_headless(repo, agent, dry_run, HeadlessOpts { prompt, prompt_file, max_iter, sandbox })
+        Some(Commands::Run { command: None, repo, mode: Some(m), agent, dry_run, prompt, prompt_file, max_iter, sandbox, pr, .. }) if m == "headless" => {
+            cmd_run_headless(repo, agent, dry_run, HeadlessOpts { prompt, prompt_file, max_iter, sandbox, pr })
         }
-        Some(Commands::Run { command: Some(RunCommands::Cleanup { repo, apply, names }), .. }) => cmd_run_cleanup(repo, apply, &names),
+        Some(Commands::Run { command: Some(RunCommands::Cleanup { repo, apply, names, .. }), .. }) => cmd_run_cleanup(repo, apply, &names),
         Some(Commands::Run { command: None, repo, issue, mode, pr, agent, dry_run, queue, max_parallel, under_run, .. }) => {
             cmd_run(repo, issue, mode, pr, agent, dry_run, RunLock { queue, max_parallel, under_run })
         }

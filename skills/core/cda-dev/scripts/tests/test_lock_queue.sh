@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# PLAN-549 (ADR-020 decision 4, amended 2026-12-11): on exit 75 the launcher queues
-# the job for the run that holds .orch/orch.lock; the holder drains it into its pool
-# and the job's lines reach its requester. Units (lib/queue.sh), the launcher and its
-# drain waiter (fake orch), then real orch.sh holders. The #462 fallback (enqueue
-# fails) stays in test_lock_retry.sh.
+# PLAN-549 (ADR-020 decision 4, amended 2026-12-11): the holder of .orch/orch.lock drains
+# queued jobs into its pool and the job's lines reach its requester. Units (lib/queue.sh),
+# then real orch.sh holders. The launcher (`cdamux run --queue`), its drain waiter and the
+# #462 fallback are covered in Rust: run_drain_tests.rs, run_queue_cli.rs.
 set -euo pipefail
 TROOT="$(cd "$(dirname "$0")" && pwd)"
 SCRIPTS="$(cd "$TROOT/.." && pwd)"
@@ -188,134 +187,8 @@ unset CDAMUX_AGENT_ID ORCH_REPO ORCH_RUN_ID
 rm -rf "$U"
 
 ###############################################################################
-echo "# launcher: held lock → one job, 'queued for run', exit 0, one orch call"
-L="$TMP/lr"
-mkdir -p "$L/.orch"
-LOCK="$L/.orch/orch.lock"
-FAKE_LOG="$TMP/fake.log"
-cat >"$STUB/fake-orch" <<'EOF'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >>"$FAKE_LOG"
-case "$*" in
-  *"--mode drain"*) rm -f "$FAKE_REPO"/.orch/queue/*.json; exit 0 ;;
-esac
-printf 'orch: lock held by run %s (%s)\n' "$FAKE_RUN" "$FAKE_REPO/.orch/orch.lock" >&2
-exit 75
-EOF
-chmod +x "$STUB/fake-orch"
-export ORCH_LOCK_RETRY_BIN="$STUB/fake-orch" FAKE_LOG FAKE_REPO="$L" FAKE_RUN=20261211T101010Z
-
-hold_lock() {
-  rm -f "$TMP/held" "$TMP/release"
-  bash -c 'exec 8>"$1"; flock 8; touch "$2"; while [ ! -f "$3" ]; do sleep 0.05; done' \
-    _ "$LOCK" "$TMP/held" "$TMP/release" &
-  HOLDER=$!
-  wait_for '[ -f "$TMP/held" ]' 10 || fail "lock holder did not start"
-}
-release_lock() {
-  touch "$TMP/release"
-  wait "$HOLDER" 2>/dev/null || true
-  HOLDER=""
-}
-launch() { # args: requester, orch argv…
-  local req="$1"
-  shift
-  set +e
-  out="$(CDAMUX_AGENT_ID="$req" bash "$SCRIPTS/orch-lock-retry.sh" "$@" 2>"$TMP/launch.err")"
-  rc=$?
-  set -e
-}
-
-: >"$FAKE_LOG"
-hold_lock
-ORCH_SILENT_GRAPH_SECS=900 launch a-l1 --repo "$L" --mode ready-pickup --issue 1 --agent stub-agent --max-iter 3
-assert_eq "$rc" "0" "launcher exits 0 on a queued job"
-assert_contains "$out" "queued for run $FAKE_RUN" "stdout names the holding run"
-assert_eq "$(jobs_left "$L")" "1" "one job file"
-jf="$(find "$L/.orch/queue" -maxdepth 1 -name '*.json')"
-assert_eq "$(jq -c .env "$jf")" '{"ORCH_SILENT_GRAPH_SECS":"900","ORCH_AGENT":"stub-agent","ORCH_MAX_ITER":"3"}' "env allowlist + argv flags"
-assert_eq "$(jq -r .requester "$jf")" "a-l1" "requester is the caller"
-assert_eq "$(kinds a-l1 'queued job')" "report" "requester gets one queued report"
-sleep 0.6
-assert_eq "$(wc -l <"$FAKE_LOG" | tr -d ' ')" "1" "orch called once; no drain while a non-run holds the flock"
-
-echo "# waiter: lingering lock holder exits → exactly one drain run"
-release_lock
-wait_for '[ "$(jobs_left "$L")" = 0 ]' 20 || fail "drain waiter did not run the job"
-assert_eq "$(wc -l <"$FAKE_LOG" | tr -d ' ')" "2" "one drain run after release"
-assert_contains "$(tail -n 1 "$FAKE_LOG")" "--mode drain --repo $L" "the waiter runs orch.sh --mode drain"
-wait_for '! pgrep -f -- "--drain .* --repo $L" >/dev/null' 10 || fail "waiter did not exit once the job was gone"
-
-echo "# launcher: lock released between the 75 and the enqueue → the job still runs once"
-: >"$FAKE_LOG"
-launch a-l2 --repo "$L" --mode pr-fix --pr https://github.com/o/r/pull/58/
-assert_eq "$rc" "0" "queued"
-wait_for '[ "$(jobs_left "$L")" = 0 ]' 20 || fail "free lock: waiter did not drain"
-assert_eq "$(grep -c -- '--mode drain' "$FAKE_LOG")" "1" "one drain run"
-
-echo "# waiter: no live holder past ORCH_QUEUE_WAIT_SECS → one error, job kept"
-: >"$FAKE_LOG"
-hold_lock
-echo stuck-run >"$LOCK.run"
-ORCH_QUEUE_WAIT_SECS=1 launch a-l3 --repo "$L" --mode ready-pickup --issue 3
-wait_for '[ -n "$(kinds a-l3 "still queued")" ]' 20 || fail "no expiry error"
-assert_eq "$(kinds a-l3 'still queued')" "error" "requester gets one kind=error"
-assert_contains "$(inbox a-l3)" "lock held by run stuck-run" "error names the holding run"
-assert_eq "$(jobs_left "$L")" "1" "job stays queued for the next run"
-assert_eq "$(grep -c -- '--mode drain' "$FAKE_LOG" || true)" "0" "no drain while held"
-rm -f "$L"/.orch/queue/*.json
-
-echo "# waiter: a live holder past the bound (queued, then claimed) → no error"
-echo "$HOLDER" >"$L/.orch/queue/holder.pid"
-ORCH_QUEUE_WAIT_SECS=1 launch a-l4 --repo "$L" --mode ready-pickup --issue 4
-sleep 2.5
-assert_eq "$(kinds a-l4 'still queued')" "" "queued behind a live holder: no error"
-jf="$(find "$L/.orch/queue" -maxdepth 1 -name '*.json')"
-mkdir -p "$L/.orch/queue/claimed/run-live"
-mv "$jf" "$L/.orch/queue/claimed/run-live/"
-echo "$HOLDER" >"$L/.orch/queue/claimed/run-live/${jf##*/}.4.pid"
-rm -f "$L/.orch/queue/holder.pid"
-sleep 2.5
-assert_eq "$(kinds a-l4 'still queued')" "" "claimed with a live worker: no error"
-rm -rf "$L/.orch/queue/claimed"
-
-echo "# waiter: a second tick between two clock reads, live holder → no error"
-# Fake clock that advances one second on every read.
-mkdir -p "$TMP/clock"
-cat >"$TMP/clock/date" <<EOF
-#!/usr/bin/env bash
-[ "\$*" = +%s ] || exec "$(command -v date)" "\$@"
-n=\$(( \$(cat "$TMP/clock/n" 2>/dev/null || echo 0) + 1 ))
-echo "\$n" | tee "$TMP/clock/n"
-EOF
-chmod +x "$TMP/clock/date"
-echo "$HOLDER" >"$L/.orch/queue/holder.pid"
-PATH="$TMP/clock:$PATH" ORCH_QUEUE_WAIT_SECS=1 launch a-l6 --repo "$L" --mode ready-pickup --issue 6
-wait_for '[ "$(cat "$TMP/clock/n" 2>/dev/null || echo 0)" -ge 6 ]' 20 || fail "waiter did not read the clock"
-assert_eq "$(kinds a-l6 'still queued')" "" "clock tick with a live holder: no error"
-rm -f "$L"/.orch/queue/*.json "$L/.orch/queue/holder.pid"
-release_lock
-
-echo "# mkdir lock (no flock on PATH): enqueue, wait, drain once"
-NOFLOCK="$(orch_test_path_without "$TMP/nf" flock)"
-sleep 30 &
-SLEEPER=$!
-mkdir -p "$LOCK.d"
-echo "$SLEEPER" >"$LOCK.d/pid"
-echo mk-run >"$LOCK.d/run"
-: >"$FAKE_LOG"
-FAKE_RUN=mk-run PATH="$NOFLOCK" launch a-l5 --repo "$L" --mode ready-pickup --issue 5
-assert_eq "$rc" "0" "mkdir lock: queued"
-assert_contains "$out" "queued for run mk-run" "mkdir lock: names the run"
-sleep 0.6
-assert_eq "$(wc -l <"$FAKE_LOG" | tr -d ' ')" "1" "mkdir lock: no drain while the owner lives"
-kill "$SLEEPER" 2>/dev/null || true
-wait "$SLEEPER" 2>/dev/null || true
-SLEEPER=""
-wait_for '[ "$(jobs_left "$L")" = 0 ]' 20 || fail "mkdir lock: waiter did not drain after the owner died"
-assert_eq "$(grep -c -- '--mode drain' "$FAKE_LOG")" "1" "mkdir lock: one drain run"
-rm -rf "$LOCK.d"
-unset ORCH_LOCK_RETRY_BIN FAKE_LOG FAKE_REPO FAKE_RUN
+# The launcher and drain-waiter scenarios moved to Rust (the shim only maps flags):
+# cdamux-core run_drain_tests.rs and cdamux-cli tests/run_queue_cli.rs.
 
 ###############################################################################
 echo "# real orch.sh holders"
@@ -377,11 +250,12 @@ CDAMUX_AGENT_ID=a-holder ORCH_RUN_ID=hold-1 bash "$SCRIPTS/orch.sh" --repo "$R" 
 RUN_PID=$!
 set +m
 wait_for '[ -f "$TMP/agent1" ]' 120 || { fail "holder's own worker did not start"; cat "$TMP/hold1.log" >&2; }
-launch a-req --repo "$R" --mode ready-pickup --issue 2 --agent "$STUB/stub-agent"
-assert_eq "$rc" "0" "real 75 → queued"
-assert_contains "$out" "queued for run hold-1" "names the real holding run"
-launch a-req --repo "$R" --mode pr-fix --pr 78
-launch a-dup --repo "$R" --mode ready-pickup --issue 1
+# What `cdamux run --queue` writes on a held lock (its own tests: run_queue_cli.rs).
+export ORCH_REPO="$R"
+orch_queue_enqueue ready-pickup "" a-req "{\"ORCH_AGENT\":\"$STUB/stub-agent\"}" 2 >/dev/null
+orch_queue_enqueue pr-fix 78 a-req '{}' >/dev/null
+orch_queue_enqueue ready-pickup "" a-dup '{}' 1 >/dev/null
+unset ORCH_REPO
 wait_for '[ -n "$(kinds a-req "worker #2 done")" ] && [ -n "$(kinds a-req "worker #pr-78 done")" ]' 120 \
   || fail "queued jobs did not finish while the holder's worker runs"
 assert_eq "$(test -f "$GATE" && echo late || echo between-slots)" "between-slots" "drained while own #1 still runs"
@@ -403,7 +277,6 @@ assert_eq "$(jq -r .parent "$gf")/$(jq -r .status "$gf")" "a-holder/ok" "run JSO
 assert_eq "$(jobs_left "$R")" "0" "no job file left"
 assert_eq "$(test -d "$R/.orch/worktrees/2-issue-2" && echo kept || echo removed)" "removed" "queued worktree removed on success"
 assert_eq "$(grep -c 'summary #' "$TMP/hold1.log")" "3" "summary lines for #1, #2 and pr-78"
-wait_for '! pgrep -f -- "--drain .* --repo $R" >/dev/null' 20 || fail "launcher waiters did not exit"
 
 echo "# --mode drain: leftovers first, a dead run's claim requeued; no parent of its own"
 export ORCH_REPO="$R"

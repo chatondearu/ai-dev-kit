@@ -22,8 +22,11 @@ const BOARD: &str = r#"#!/usr/bin/env bash
 cat <<'JSON'
 [{"id":"10","title":"t10","priority":"P1","github_issue":"10"},
  {"id":"11","title":"t11","priority":"P0","github_issue":"11"},
- {"id":"12","title":"t12","priority":"P0","github_issue":"12"}]
+ {"id":"12","title":"t12","priority":"P0","github_issue":"12"}
 JSON
+# A foam-only card (no GitHub issue): a slug id.
+[ -z "$WATCH_SLUG" ] || echo ',{"id":"foam-only","title":"slug","priority":"P2"}'
+echo ']'
 "#;
 
 fn script(path: &Path, body: &str) {
@@ -37,7 +40,12 @@ fn run(args: &[&str], agent: Option<&str>) -> (i32, String, String, std::path::P
 
 /// `gh_fail`: the stub `gh` exits 1 on calls containing it.
 fn run_with(args: &[&str], agent: Option<&str>, gh_fail: &str) -> (i32, String, String, std::path::PathBuf) {
-    let tag = format!("{}{}", agent.unwrap_or("none"), gh_fail.replace(' ', "-"));
+    run_full(args, agent, gh_fail, false)
+}
+
+/// `slug`: the board also lists a foam-only card (no GitHub issue).
+fn run_full(args: &[&str], agent: Option<&str>, gh_fail: &str, slug: bool) -> (i32, String, String, std::path::PathBuf) {
+    let tag = format!("{}{}{}", agent.unwrap_or("none"), gh_fail.replace(' ', "-"), if slug { "-slug" } else { "" });
     let root = std::env::temp_dir().join(format!("watch-cli-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let (bin, repo, home) = (root.join("bin"), root.join("repo"), root.join("home"));
@@ -53,6 +61,7 @@ fn run_with(args: &[&str], agent: Option<&str>, gh_fail: &str) -> (i32, String, 
         let text = format!("---\ntitle: t{n}\nstatus: ready\npriority: P1\ngithub_issue: {n}\n---\n\n## Goal\n\nx\n\n## Acceptance\n\n- [ ] y\n");
         std::fs::write(cards.join(format!("{n}-card.md")), text).unwrap();
     }
+    std::fs::write(cards.join("foam-only.md"), "---\ntitle: slug\nstatus: ready\npriority: P2\n---\n\n## Goal\n\nx\n\n## Acceptance\n\n- [ ] y\n").unwrap();
     for a in [&["init", "-q"][..], &["add", "."][..], &["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "i"][..]] {
         assert!(Command::new("git").current_dir(&repo).args(a).status().unwrap().success());
     }
@@ -61,6 +70,7 @@ fn run_with(args: &[&str], agent: Option<&str>, gh_fail: &str) -> (i32, String, 
     cmd.args(["run", "--watch", "--repo"]).arg(&repo).args(args);
     cmd.env("CDAMUX_HOME", &home).env("PATH", path).env("ORCH_FOAM_BOARD", root.join("board.sh"));
     cmd.env_remove("CDAMUX_AGENT_ID").env_remove("ORCH_AGENT").env_remove("GH_REPO").env("GH_FAIL", gh_fail);
+    cmd.env("WATCH_SLUG", if slug { "1" } else { "" });
     if let Some(a) = agent {
         cmd.env("ORCH_AGENT", a);
     }
@@ -84,6 +94,15 @@ fn once_dry_run_lists_the_eligible_ids_and_claims_nothing() {
     assert!(err.contains("skip #12 (open PR on feat/12-issue-12)"), "{err}");
     let events: String = walk(&home).iter().filter_map(|p| std::fs::read_to_string(p).ok()).collect();
     assert!(!events.contains("task.claim") && !events.contains("enqueue"), "nothing is claimed or queued");
+}
+
+/// A foam-only slug skips the labels lookup (`gh issue view` would fail on it) but an open PR on
+/// its branch still holds it.
+#[test]
+fn a_foam_only_card_is_eligible_without_a_labels_lookup() {
+    let (rc, out, err, _) = run_full(&["--once", "--dry-run"], Some("true"), "issue view foam-only", true);
+    assert_eq!(rc, 0, "{err}");
+    assert_eq!(out.trim(), "10\nfoam-only", "{err}");
 }
 
 #[test]

@@ -557,6 +557,8 @@ fn move_markers(file: &Path, to_dir: &Path, ext: &str) {
 pub fn held_phrase(reason: &str) -> String {
     if reason == "body-fetch-failed" {
         "body fetch failed".into()
+    } else if reason == "repo-unresolved" {
+        "cannot resolve the GitHub repo (gh auth?)".into()
     } else if let Some(r) = reason.strip_prefix("missing:") {
         format!("blocker {} not found", if r.contains('/') { r.to_string() } else { format!("#{r}") })
     } else if reason.contains('/') {
@@ -665,37 +667,53 @@ pub fn gh_held(gh_repo: &str, ids: &[String]) -> Vec<(String, String)> {
     held
 }
 
-/// The queue's held check: `gh` when `GH_REPO` is set and `ORCH_FRONTIER` is not `0`
-/// (the `orch_queue_take` condition), else nothing is held.
+fn numeric_id(id: &str) -> bool {
+    !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// `gh repo view` of `root` (or the current directory): `None` without `gh`, `Some("")` when
+/// the repo cannot be resolved.
+fn repo_slug(root: Option<&Path>) -> Option<String> {
+    let mut cmd = Command::new("gh");
+    cmd.args(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"]).env_remove("GH_REPO").stdin(Stdio::null()).stderr(Stdio::null());
+    if let Some(root) = root {
+        cmd.current_dir(root);
+    }
+    match cmd.output() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Ok(o) if o.status.success() => Some(String::from_utf8_lossy(&o.stdout).trim().to_string()),
+        _ => Some(String::new()),
+    }
+}
+
+/// The queue's held check, unless `ORCH_FRONTIER=0`: `gh` against `GH_REPO`, else against the
+/// repo of the current directory (a numeric id only; the same gate as a direct run). Without
+/// `gh`, or when the repo cannot be resolved, nothing is held: a queue is not stuck by a
+/// directory that is no GitHub repo.
 pub fn default_held(ids: &[String]) -> Vec<(String, String)> {
-    let repo = std::env::var("GH_REPO").unwrap_or_default();
-    if repo.is_empty() || std::env::var("ORCH_FRONTIER").is_ok_and(|v| v == "0") {
+    if std::env::var("ORCH_FRONTIER").is_ok_and(|v| v == "0") {
         return vec![];
     }
-    gh_held(&repo, ids)
+    let repo = std::env::var("GH_REPO").unwrap_or_default();
+    if !repo.is_empty() {
+        return gh_held(&repo, ids);
+    }
+    let numeric: Vec<String> = ids.iter().filter(|i| numeric_id(i)).cloned().collect();
+    match repo_slug(None) {
+        Some(slug) if !slug.is_empty() && !numeric.is_empty() => gh_held(&slug, &numeric),
+        _ => vec![],
+    }
 }
 
 /// The frontier gate of a direct `run --issue` (as `orch.sh`): why the issue is held, if it is.
 /// Skipped for a foam slug, with `ORCH_FRONTIER=0` or without `gh`. The repo comes from `root`.
 pub fn direct_held(root: &Path, issue: &str) -> Option<String> {
-    let numeric = !issue.is_empty() && issue.bytes().all(|b| b.is_ascii_digit());
-    if !numeric || std::env::var("ORCH_FRONTIER").is_ok_and(|v| v == "0") {
+    if !numeric_id(issue) || std::env::var("ORCH_FRONTIER").is_ok_and(|v| v == "0") {
         return None;
     }
-    let view = Command::new("gh")
-        .args(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"])
-        .current_dir(root)
-        .env_remove("GH_REPO")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output();
-    let slug = match view {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
-        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim().to_string(),
-        _ => String::new(),
-    };
+    let slug = repo_slug(Some(root))?;
     if slug.is_empty() {
-        return Some("cannot resolve the GitHub repo (gh auth?)".into());
+        return Some("repo-unresolved".into());
     }
     gh_held(&slug, &[issue.to_string()]).pop().map(|(_, why)| why)
 }

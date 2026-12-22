@@ -20,6 +20,12 @@ pub trait Ship {
     /// One fix hop (agent, verify, push), true when it succeeded. `kind` is `grounding` or
     /// `review`; `round` is the review round that asked for it.
     fn fix(&self, wt: &Path, pr: u64, kind: &str, round: u32) -> bool;
+    /// Where the steers of a fix hop are read (`None`: fix hops are not steerable).
+    fn bind_steer(&self, _target: Option<crate::run_steer::Target>) {}
+    /// A second steer stopped a fix hop: the run ends with rc 4.
+    fn steered_twice(&self) -> bool {
+        false
+    }
     fn diff_class(&self, wt: &Path) -> Result<DiffClass, String>;
     /// `headRefOid` of the PR as GitHub shows it; empty when unreadable.
     fn head(&self, pr: u64) -> String;

@@ -421,7 +421,12 @@ child writing to `.orch/agent-<phase>-<iter>.log` and `watchdog::watch_agent` wa
 stops the agent and relaunches it with the correction (not an iteration; `agent.exit` class
 `steered`); the second steer ends the run (rc 4, no verify). Silence stops the agent tree at the
 `[run.watchdog]` bound: class `silent`, rc 6, no verify, no next hop. The open-PR step is watched
-with the fix bound. A steer outside an implement/fix hop is dropped.
+with the fix bound. A steer outside an implement/fix hop is dropped. The same rule (one relaunch,
+rc 4 on the second) holds for the agent of `cdamux run --mode pr-fix` (task `pr-fix <n>`, file
+`.orch/run/pr-<n>.steer`) and for the ship-fix hops of an issue run (the issue's task and file);
+both go through `run_steer::Steering::hop`. A queued job is gated on `Blocked by:` when it is
+drained: `GH_REPO` if set, else the repo `gh` resolves from the current directory
+(`ORCH_FRONTIER=0` disables the gate).
 
 The grounding verifier and the integrator (slice 2 of #681, `cdamux-core::grounding`) are task
 kinds of that loop, ported from `orch_graph_verifier_pass` and `orch_integrator_agent_run`:

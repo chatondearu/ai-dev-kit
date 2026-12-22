@@ -8,7 +8,9 @@
 
 use crate::run_loop::{self, AgentEnd, VerifyEnd};
 use crate::run_prep::render_prompt;
+use crate::run_steer::{Steering, Target, RC_STEERED_TWICE, STEERED_TWICE_REASON};
 use serde_json::Value;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -39,7 +41,13 @@ pub trait Host {
     fn checkout(&self, pr: u64, meta: &PrMeta) -> Result<PathBuf, String>;
     fn head_oid(&self, wt: &Path) -> Result<String, String>;
     fn prompt_template(&self) -> Result<String, String>;
-    fn agent(&self, wt: &Path, prompt: &Path, iter: u32) -> AgentEnd;
+    /// `interrupt` is polled while the agent runs: `true` means a steer arrived, stop it now.
+    fn agent(&self, wt: &Path, prompt: &Path, iter: u32, interrupt: &dyn Fn() -> bool) -> AgentEnd;
+    /// Where the steers of this run are read (`.orch/run/pr-<n>.steer` and `cdamux task
+    /// steer`); `None` leaves the agent unsteerable.
+    fn steer_target(&self, _pr: u64) -> Option<Target> {
+        None
+    }
     /// Every agent end with its class (`agent.exit` event).
     fn agent_exit(&self, wt: &Path, rc: i32, class: run_loop::ExitClass);
     /// Verify of an untrusted tree (#720 allowlist).
@@ -198,12 +206,33 @@ pub fn run(host: &dyn Host, pr: u64, max_iter: u32) -> Outcome {
     // A summary left by an earlier run must not be posted for this one.
     let _ = std::fs::remove_file(wt.join(SUMMARY_FILE));
 
+    // Steers (ADR-031 §4): the first relaunches the agent with a correction, the second stops.
+    let target = host.steer_target(pr);
+    let steering = Steering::default();
+    let current = RefCell::new(prompt.clone());
     let out = run_loop::run(
         max_iter,
-        |i| host.agent(&wt, &prompt, i),
+        |i| {
+            steering.hop(
+                target.as_ref(),
+                &wt,
+                &current,
+                &|cur, poll| host.agent(&wt, cur, i, poll),
+                &|rc| host.agent_exit(&wt, rc, run_loop::ExitClass::Steered),
+                &|| {},
+            )
+        },
         || host.verify(&wt),
-        |rc, class| host.agent_exit(&wt, rc, class),
+        // A second steer already wrote its `agent.exit` (steered).
+        |rc, class| {
+            if !steering.stopped() {
+                host.agent_exit(&wt, rc, class);
+            }
+        },
     );
+    if steering.stopped() {
+        return Outcome { rc: RC_STEERED_TWICE, message: format!("blocked: PR {pr} {STEERED_TWICE_REASON}") };
+    }
     if out.rc != run_loop::RC_DONE {
         return blocked(&format!("worker loop failed: {}", out.reason));
     }
@@ -340,6 +369,10 @@ mod tests {
         calls: RefCell<Vec<String>>,
         comments: RefCell<Vec<String>>,
         agent_runs: Cell<u32>,
+        /// One steer is written while each agent hop runs, while this holds any.
+        steers: RefCell<std::collections::VecDeque<String>>,
+        target: Option<Target>,
+        exits: RefCell<Vec<String>>,
     }
 
     impl Fake {
@@ -358,6 +391,9 @@ mod tests {
                 calls: RefCell::default(),
                 comments: RefCell::default(),
                 agent_runs: Cell::new(0),
+                steers: RefCell::default(),
+                target: None,
+                exits: RefCell::default(),
             }
         }
         fn called(&self, name: &str) -> bool {
@@ -388,8 +424,13 @@ mod tests {
         fn prompt_template(&self) -> Result<String, String> {
             Ok("PR {{PR}} push HEAD:refs/heads/{{HEAD_REF}}".into())
         }
-        fn agent(&self, wt: &Path, _: &Path, _: u32) -> AgentEnd {
+        fn agent(&self, wt: &Path, _: &Path, _: u32, interrupt: &dyn Fn() -> bool) -> AgentEnd {
             self.calls.borrow_mut().push("agent".into());
+            if let Some(text) = self.steers.borrow_mut().pop_front() {
+                crate::task::steer(&self.target.clone().unwrap().task, &text).unwrap();
+                assert!(interrupt(), "the steer is seen while the agent runs");
+                return AgentEnd { rc: 1, agent_ok: false, silent: None };
+            }
             self.agent_runs.set(self.agent_runs.get() + 1);
             if let Some(c) = self.agent_commit {
                 *self.head.borrow_mut() = c.into();
@@ -399,7 +440,12 @@ mod tests {
             }
             AgentEnd { rc: 0, agent_ok: false, silent: None }
         }
-        fn agent_exit(&self, _: &Path, _: i32, _: run_loop::ExitClass) {}
+        fn agent_exit(&self, _: &Path, rc: i32, class: run_loop::ExitClass) {
+            self.exits.borrow_mut().push(format!("{rc}:{}", class.as_str()));
+        }
+        fn steer_target(&self, _: u64) -> Option<Target> {
+            self.target.clone()
+        }
         fn verify(&self, _: &Path) -> VerifyEnd {
             self.calls.borrow_mut().push("verify".into());
             VerifyEnd { rc: self.verify.0, class: self.verify.1, detail: String::new() }
@@ -574,6 +620,46 @@ mod tests {
         let out = run(&f, 9, 3);
         assert_eq!(out, Outcome { rc: 0, message: "done: PR 9 no code change, summary posted".into() });
         assert!(!f.called("push") && f.called("comment"));
+    }
+
+    /// A fixture whose steers go through the real event log (the caller keeps a `TempHome`).
+    fn steerable(wt: &Path, steers: &[&str]) -> Fake {
+        let task = crate::task::create(crate::task::NewTask { title: "pr-fix".into(), ..Default::default() }).unwrap();
+        let mut f = Fake::new(wt);
+        f.feedback = Ok(mixed());
+        f.steers = RefCell::new(steers.iter().map(|s| s.to_string()).collect());
+        f.target = Some(Target {
+            dir: crate::log::log_dir().unwrap(),
+            task,
+            run: "r-test".into(),
+            run_dir: wt.join(".orch/run"),
+            wid: "pr-5".into(),
+        });
+        f
+    }
+
+    #[test]
+    fn a_first_steer_relaunches_the_agent_with_a_correction_not_as_an_iteration() {
+        let _home = crate::paths::TempHome::new();
+        let wt = tmp("steer1");
+        let f = steerable(&wt, &["keep the old API"]);
+        let out = run(&f, 5, 3);
+        assert_eq!(out.rc, 0, "{}", out.message);
+        assert_eq!(f.agent_runs.get(), 1, "the steered hop returns before the commit");
+        assert_eq!(f.exits.borrow()[0], "1:steered");
+        let prompt = std::fs::read_to_string(wt.join(".orch/steer-prompt.md")).unwrap();
+        assert!(prompt.contains("## Correction\nkeep the old API"), "{prompt}");
+    }
+
+    #[test]
+    fn a_second_steer_stops_the_run_with_rc_4_and_one_exit_per_hop() {
+        let _home = crate::paths::TempHome::new();
+        let wt = tmp("steer2");
+        let f = steerable(&wt, &["one", "two"]);
+        let out = run(&f, 5, 3);
+        assert_eq!(out, Outcome { rc: 4, message: "blocked: PR 5 steered twice; parent decides".into() });
+        assert_eq!(*f.exits.borrow(), ["1:steered", "1:steered"]);
+        assert!(!f.called("verify") && !f.called("push") && !f.called("comment"));
     }
 
     #[test]

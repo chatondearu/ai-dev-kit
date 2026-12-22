@@ -20,6 +20,8 @@ head() { git --git-dir="$origin" rev-parse "refs/heads/$br" 2>/dev/null || echo 
 case "$*" in
   *nameWithOwner*) echo o/r ;;
   *"issue view 12 "*state*) echo OPEN ;;
+  *"issue view 13 "*state*) exit 1 ;;
+  *"issue view 8 "*body*) echo '{"body":"Blocked by: #13"}' ;;
   *"issue view"*body*) echo '{"body":"Blocked by: #12"}' ;;
   *"pr list"*)
     if [ -n "${GH_STUB_STATE:-}" ]; then printf '[{"number":9,"state":"%s"}]' "$GH_STUB_STATE"
@@ -324,7 +326,17 @@ fn an_open_blocker_holds_a_direct_run_and_starts_no_worker() {
     let repo = lab.root().join("repo");
     let out = lab.cdamux(&["run", "--issue", "7", "--repo", repo.to_str().unwrap()], &[]);
     assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
-    assert!(text(&out.stderr).contains("holding #7: blocked by 12"), "{}", text(&out.stderr));
+    assert!(text(&out.stderr).contains("holding #7: blocked by open #12"), "{}", text(&out.stderr));
+    assert!(lab.prompts().is_empty() && !lab.kinds().iter().any(|k| k == "run.start"));
+}
+
+#[test]
+fn an_unreachable_blocker_holds_a_direct_run_and_starts_no_worker() {
+    let lab = Lab::new();
+    let repo = lab.root().join("repo");
+    let out = lab.cdamux(&["run", "--issue", "8", "--repo", repo.to_str().unwrap()], &[]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    assert!(text(&out.stderr).contains("holding #8: blocker #13 not found"), "{}", text(&out.stderr));
     assert!(lab.prompts().is_empty() && !lab.kinds().iter().any(|k| k == "run.start"));
 }
 

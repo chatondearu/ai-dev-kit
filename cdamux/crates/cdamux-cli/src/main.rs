@@ -1843,7 +1843,8 @@ fn run_issues_gated(
     // `verify.*` and `agent.exit` events read the run from here.
     std::env::set_var("ORCH_RUN_ID", &run);
     let lock_root = cdamux_core::merge::repo_root(&root);
-    // A queued job was gated when it was claimed (`--under-run`); only a direct run is gated here.
+    // A queued job was gated when it was claimed (`--under-run`, `queue::default_held`; `ORCH_FRONTIER=0`
+    // disables both); only a direct run is gated here.
     let mut held: Vec<(String, String)> = vec![];
     if lock.under_run.is_none() {
         for id in &issues {
@@ -1853,11 +1854,11 @@ fn run_issues_gated(
         }
     }
     if issues.len() == 1 && !held.is_empty() {
-        eprintln!("run: holding #{}: blocked by {}", held[0].0, held[0].1);
+        eprintln!("run: holding #{}: {}", held[0].0, cdamux_core::queue::held_phrase(&held[0].1));
         return ExitCode::from(1);
     }
     for (id, why) in &held {
-        eprintln!("orch: holding #{id} (blocked by {why})");
+        eprintln!("orch: holding #{id} ({})", cdamux_core::queue::held_phrase(why));
     }
     let issues: Vec<String> = issues.into_iter().filter(|i| !held.iter().any(|(h, _)| h == i)).collect();
     if issues.is_empty() {
@@ -1876,7 +1877,7 @@ fn run_issues_gated(
             }
         }
         for (id, why) in &held {
-            println!("summary #{id} blocked — blocked by {why}");
+            println!("summary #{id} blocked — {}", cdamux_core::queue::held_phrase(why));
         }
         u8::from(!held.is_empty() || issues.iter().any(|id| done.iter().all(|(d, rc)| d != id || *rc != 0)))
     };

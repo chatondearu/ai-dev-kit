@@ -8,7 +8,10 @@
 use crate::run_loop::{self, AgentEnd, ExitClass, VerifyEnd};
 use crate::run_pr_fix::{Host, PrMeta};
 use crate::run_prep;
+use crate::run_steer::Target;
+use crate::task::{self, NewTask};
 use crate::verify::{self, Level, VerifyEnv};
+use crate::watchdog::{self, Watch, Watched};
 use crate::worker_git::{self, WorkerRepo};
 use serde_json::Value;
 use std::cell::RefCell;
@@ -182,7 +185,15 @@ impl Host for GhHost {
             .ok_or_else(|| format!("no pr-fix prompt (tried {}; ORCH_PR_FIX_PROMPT overrides)", tried.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")))
     }
 
-    fn agent(&self, wt: &Path, prompt: &Path, iter: u32) -> AgentEnd {
+    fn steer_target(&self, pr: u64) -> Option<Target> {
+        let mut extra = serde_json::Map::new();
+        extra.insert("kind".into(), Value::from("pr-fix"));
+        let run = std::env::var("ORCH_RUN_ID").ok().filter(|r| !r.is_empty());
+        let task = task::create(NewTask { title: format!("pr-fix {pr}"), run: run.clone(), repo: Some(self.repo.display().to_string()), extra, ..Default::default() }).ok()?;
+        Some(Target { dir: crate::log::log_dir().ok()?, task, run: run.unwrap_or_default(), run_dir: self.repo.join(".orch/run"), wid: format!("pr-{pr}") })
+    }
+
+    fn agent(&self, wt: &Path, prompt: &Path, iter: u32, interrupt: &dyn Fn() -> bool) -> AgentEnd {
         let log = wt.join(".orch/verify.log");
         // Hops after the first get the tail of the failed verify (`orch_verify_retry_prompt`).
         let input = if iter > 1 { verify::write_retry_prompt(prompt, wt, &log, false).unwrap_or_else(|_| prompt.to_path_buf()) } else { prompt.to_path_buf() };
@@ -198,10 +209,29 @@ impl Host for GhHost {
                     .env("ORCH_ROLE", "pr-fix")
                     .env("ORCH_PUSH_BRANCH", head_ref)
                     .stdin(stdin)
-                    .status()
+                    .spawn()
                     .ok()
             })
-            .and_then(|s| s.code())
+            .and_then(|mut child| {
+                // No silence bound here: the watch only polls `interrupt` (a steer) and stops the tree.
+                let watch = Watch {
+                    bound_ms: u64::MAX / 4,
+                    worktree: wt,
+                    log: &wt.join(".orch/verify.log"),
+                    events: None,
+                    run: None,
+                    agent: None,
+                    pane: &|| 0,
+                    paused: &|| false,
+                    interrupt,
+                };
+                match watchdog::watch_agent(&mut child, &watch) {
+                    Ok(Watched::Exited(rc)) => Some(rc),
+                    // A steer stopped the agent; the loop reads the class from the steer.
+                    Ok(_) => Some(1),
+                    Err(_) => None,
+                }
+            })
             .unwrap_or(127);
         AgentEnd { rc, agent_ok: wt.join(".orch/agent-ok").exists(), silent: None }
     }

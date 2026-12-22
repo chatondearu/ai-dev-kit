@@ -70,6 +70,9 @@ fn run_full(args: &[&str], agent: Option<&str>, gh_fail: &str, slug: bool) -> (i
     cmd.args(["run", "--watch", "--repo"]).arg(&repo).args(args);
     cmd.env("CDAMUX_HOME", &home).env("PATH", path).env("ORCH_FOAM_BOARD", root.join("board.sh"));
     cmd.env_remove("CDAMUX_AGENT_ID").env_remove("ORCH_AGENT").env_remove("GH_REPO").env("GH_FAIL", gh_fail);
+    // Pin the cap and the watch knobs: the cap defaults to 1 and an orch session exports its own,
+    // so the foam-only test (two cards start) passed or failed with the caller's env.
+    cmd.env("ORCH_MAX_PARALLEL", "2").env_remove("ORCH_WATCH_LEASE_SECS").env_remove("ORCH_WATCH_POLL_SECS");
     cmd.env("WATCH_SLUG", if slug { "1" } else { "" });
     if let Some(a) = agent {
         cmd.env("ORCH_AGENT", a);

@@ -173,6 +173,8 @@ fn two_slots_let_two_gates_overlap() {
             .env("CDAMUX_HOME", lab.home.path())
             .env("ORCH_HEAVY_SLOTS", "2")
             .env_remove("ORCH_VERIFY")
+            // An orch session exports `untrusted`; `sleep 3` is not allowlisted and would be refused.
+            .env_remove("ORCH_VERIFY_TRUST")
             .env_remove("ORCH_RUN_ID")
             .stdout(Stdio::null())
             .stderr(Stdio::null())

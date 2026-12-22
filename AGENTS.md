@@ -5,7 +5,7 @@
 
 1. Follow the foam protocol (`cda-foam`): read `foam/index.md`, search ADRs/PRDs/plans and GitHub issues/PRs, confront the proposal.
 2. Chat feature/fix → `cda-dev` intake (`cda-dev/prompts/intake.md`); trivial fix (typo, one file ~20 lines): branch → commit → PR. Routing: `cdamux/crates/cda-hook/src/kiss.rs`.
-3. Non-trivial: `foam/prd/PRD-<n>-*.md` + `foam/plans/PLAN-<n>-*.md` before coding (fast lane: triage brief).
+3. Single-PR work: a `foam/board` card with `## Goal` and `## Acceptance` (or `## Done when`) is the contract; PRD + plan (`foam/prd/`, `foam/plans/`) only for multi-PR work or an architecture decision.
 4. After shipping: update foam and this file.
 
 <!-- /agents-setup:managed -->

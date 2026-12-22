@@ -15,6 +15,9 @@ foam/           # Knowledge graph (wikilinks)
   plans/        # Implementation plans
 ```
 
+Single-PR work: a `board/` card with `## Goal` and `## Acceptance` (or `## Done when`)
+is the contract; PRD + plan only for multi-PR work or an architecture decision.
+
 ## Bootstrap
 
 Installed via **ai-dev-kit** skill `cda-foam`:

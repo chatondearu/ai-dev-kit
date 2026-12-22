@@ -2,9 +2,8 @@
 name: cda-prd
 description: >-
   Draft or update Product Requirements Documents (PRD) under foam/prd/, linked to a
-  GitHub Kanban issue and foam ADRs. Use when scoping a feature, moving an issue
-  to Ready, writing product specs before implementation, or when the user asks
-  for a PRD.
+  GitHub Kanban issue and foam ADRs. Use when scoping work that spans several PRs
+  or decides architecture, or when the user asks for a PRD.
 ---
 
 # Foam PRD authoring
@@ -20,6 +19,10 @@ Turn a **Kanban issue** into a versioned **PRD** (`foam/prd/PRD-NNN-slug.md`) wi
 | PRD file | **creates / updates** | — |
 | ADR constraints | links + confront | `cda-foam` |
 | Implementation plan | pointer only | `cda-plan` |
+
+Single-PR work: a `foam/board` card with `## Goal` and `## Acceptance` (or
+`## Done when`) is the contract; PRD + plan only for multi-PR work or an
+architecture decision.
 
 ## Before writing
 
@@ -63,7 +66,7 @@ the issue body, updates `foam/index.md` PRD table when present.
 2. **PRD**: run `new-prd.sh <issue#>` or copy `foam/prd/template.md` → `foam/prd/PRD-NNN-slug.md`.
 3. Fill: problem, goals, non-goals, requirements, related ADRs (wikilinks).
 4. Set status: `draft` → `review` → `approved`.
-5. **Board**: move card to **Ready** only when PRD is `approved` (or explicitly waived for trivial scope).
+5. **Board**: move the slice cards to **Ready** only when the PRD is `approved`.
 6. Comment on issue with PRD path when ready for implementation.
 
 ## PRD quality bar

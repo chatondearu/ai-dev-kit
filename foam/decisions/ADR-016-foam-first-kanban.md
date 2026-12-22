@@ -3,9 +3,31 @@
 - **Status**: accepted (2026-12-21)
 - **Date**: 2026-11-19
 - **Merger**: `cdamux merge` is the only command that writes the default branch ([[ADR-032-cdamux-merge-locks-queue|ADR-032]], accepted 2026-12-21). `merge-lock.sh` and `orch_merge_pr` stay as shims until epic #681. Allowlist and "workers never merge" are unchanged; review is enforced by the caller until #681 (ADR-032 decision 7).
+- **Final wording 2026-12-22** ([#764](https://github.com/chatondearu/ai-dev-kit/issues/764)): see [Final wording](#final-wording-2026-12-22). Where older text below differs, that section wins.
 - **Tags**: #architecture #tooling #autonomy #foam
 - **GitHub**: [#404](https://github.com/chatondearu/ai-dev-kit/issues/404)
   (epic [#403](https://github.com/chatondearu/ai-dev-kit/issues/403))
+
+## Final wording 2026-12-22
+
+1. **The card is the contract.** Single-PR work: a `foam/board` card with `## Goal` and
+   `## Acceptance` (or `## Done when`) is the contract; PRD + plan only for multi-PR work
+   or an architecture decision. `doc-hygiene.sh --check` fails a `ready` card without that
+   section; `cdamux task pick` refuses it as a brief.
+2. **Git holds card status.** `foam/board/` is the record and git syncs it between machines.
+   Every other board view is a projection of it ([[ADR-021-cdamux-live-board|ADR-021]]).
+3. **`cdamux merge` is the merger** ([[ADR-032-cdamux-merge-locks-queue|ADR-032]]). Workers
+   never merge. By default it checks the allowlist on the PR files and on the worktree
+   diff; `--allow-paths any` is the maintainer's merge of any other PR.
+4. **Allowlist** (unchanged; one path outside it refuses the merge):
+
+   | Allow | Path |
+   | ----- | ---- |
+   | yes | `foam/**`, except the two rows below |
+   | yes | `prd/**`, `plans/**` (old layout, [[ADR-025-foam-holds-prd-and-plans|ADR-025]]) |
+   | no | `foam/out-of-scope.md` (product scope) |
+   | no | `foam/features/**` (removed; refused so that a stale branch cannot re-add it) |
+   | no | everything else: `doc/`, `README*`, `skills/`, `cdamux/`, code, `install.sh`, Nix modules |
 
 ## Context
 

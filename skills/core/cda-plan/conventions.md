@@ -17,11 +17,11 @@
 
 ## Claim protocol
 
-Only claim after plan exists (unless trivial issue). Follow
+Claim a `ready` card (single-PR work needs no plan). Follow
 `cda-kanban` workflow B: comment `Claimed for implementation.`,
 move card, create branch `<type>/<issue#>-<slug>`.
 
 ## PRD without plan
 
-Allowed only for trivial scope (single-file fix, no ADR impact). Document waiver
-in issue comment.
+Not a state to ship from: multi-PR work has both, single-PR work has neither (the
+card is the contract). `cda-doc-hygiene` warns on a plan with a single slice.

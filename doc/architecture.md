@@ -23,7 +23,7 @@ Boundary (accepted ADRs):
 flowchart TD
   issue[GitHub_issue] --> triage[cda_triage]
   triage -->|agent_brief| ready[Board_Ready]
-  triage -->|fuzzy_feature| prd[PRD_plus_PLAN]
+  triage -->|multi_PR_or_architecture| prd[PRD_plus_PLAN]
   prd --> ready
   ready --> auto[orch_auto_optional]
   ready --> orch[orch_ready_pickup]
@@ -44,11 +44,13 @@ Autonomy stops at a **mergeable, CI-green PR**. No auto-merge.
 | --------- | ---- | -------- |
 | `foam/plans/PLAN-<id>-*.md` exists ([ADR-025](../foam/decisions/ADR-025-foam-holds-prd-and-plans.md)) | `full` | Plan (+ epic PRD from `foam/prd/` when present) |
 | No plan; `OWNER`/`MEMBER`/`COLLABORATOR` comment contains `## Agent Brief` | `fast` | Agent brief only |
-| No plan, no trusted comment; foam card is `ready` and has `## Acceptance` | `fast` | The card (read from the worker worktree cut at `ORCH_BASE`; the only source for a slug id, which never calls `gh`) |
+| No plan, no trusted comment; foam card is `ready` and has `## Acceptance` or `## Done when` | `fast` | The card (read from the worker worktree cut at `ORCH_BASE`; the only source for a slug id, which never calls `gh`) |
 | No plan and no brief | — | Worker blocked |
 
-Bugs / bounded scope may go Ready with brief alone. Fuzzy enhancements still
-need PRD → plan before Ready.
+Single-PR work: a card with `## Goal` and `## Acceptance` (or `## Done when`) is the
+contract; PRD + plan only for multi-PR work or an architecture decision.
+`doc-hygiene.sh --check` fails a `ready` card without that section and warns on a plan
+with a single slice.
 
 ## Graph motion (ready-pickup)
 

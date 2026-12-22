@@ -58,5 +58,5 @@ gh issue close <n> --repo "$OWNER/$REPO" --comment "…"            # wontfix
   is the behavioral contract `cda-dev`'s worker implements. Keep it path-free and
   acceptance-driven (see SKILL.md, "durable, behavioral contracts").
   Without `foam/plans/PLAN-<id>-*`, orch runs **fast-lane** (`LANE=fast`); with a plan,
-  **full**. Fuzzy enhancements still get PRD + plan before Ready (ADR-002).
+  **full** (which work needs a PRD + plan: SKILL.md, `ready-for-agent`).
 - **Grill via `cda-grill`**; record domain/ADR updates through `cda-foam`.

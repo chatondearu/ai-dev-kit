@@ -16,14 +16,10 @@
 
 ## Issue → PRD mapping
 
-One primary PRD per issue for non-trivial features. Epics may spawn child issues
-each with their own PRD; link parent in PRD **Related project memory**.
-
-**Batch orchestrator exception** (`cda-dev`): one PRD on the
-**epic** issue only; children get plans (`foam/plans/PLAN-<child#>-…`) that cite the
-epic PRD — not separate child PRDs.
+One PRD on the **epic** issue. Its children are slices of the epic plan
+(`foam/plans/PLAN-<epic#>-…`), each a card with `## Acceptance` — no child PRDs.
 
 ## When to skip a PRD
 
-Trivial fixes (typos, one-line bug) — issue body is enough. Still search ADRs and
+Single-PR work: the card is the contract (SKILL.md § Role). Still search ADRs and
 open PRs before coding.

@@ -94,7 +94,9 @@ Single source: `AGENTS.md`, rules and `cda-agents` summarize this and link here.
 
 ### A — New feature
 
-Issue → PRD → plan → PR: see `cda-plan` § End-to-end feature pipeline.
+Single-PR work: a `foam/board` card with `## Goal` and `## Acceptance` (or
+`## Done when`) is the contract; PRD + plan only for multi-PR work or an
+architecture decision (`cda-plan` § End-to-end feature pipeline).
 
 ### B — Architecture decision
 
@@ -172,10 +174,10 @@ into ADRs and PRDs (do not dump every issue as an ADR).
 | ------ | ---- |
 | `foam/board/*.md` | Execution status (SoT) |
 | Optional `github_issue` | PRD source (`cda-prd`) |
-| Status Ready | PRD `approved` + plan exists (`cda-plan`) |
-| Status Done | PRD `shipped`, plan `done` |
+| Status Ready | Card has `## Acceptance`; multi-PR work also has an `approved` PRD + plan |
+| Status Done | Last slice: PRD `shipped`, plan `done` |
 | Epic / backlog | `foam/board/` cards + PRDs |
-| Claim + branch | Plan checklist drives tasks |
+| Claim + branch | The card's `## Acceptance` drives the work |
 
 ## Layout (repo root)
 

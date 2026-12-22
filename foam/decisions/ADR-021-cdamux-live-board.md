@@ -2,8 +2,22 @@
 
 - **Status**: accepted
 - **Date**: 2026-12-06
+- **Final wording 2026-12-22** ([#764](https://github.com/chatondearu/ai-dev-kit/issues/764)): see [Final wording](#final-wording-2026-12-22). Where older text below differs, that section wins.
 - **Tags**: #architecture #cdamux #foam
 - **GitHub**: [#482](https://github.com/chatondearu/ai-dev-kit/issues/482)
+
+## Final wording 2026-12-22
+
+1. **The board is a projection, never a store.** Foam cards in git are the record of card
+   status ([[ADR-016-foam-first-kanban|ADR-016]]); deleting a projection loses nothing.
+2. **`cdamux proj board` is the projection of the `tasks` log**
+   ([[ADR-029-task-graph|ADR-029]]): each task joined to its card on `card`. The latest
+   `board.card` event gives the column; a task without one takes its column from its status.
+3. **The live view adds agent status.** `GET /v1/board`, `cdamux board snapshot` and the
+   Fleet Board tab reduce local foam cards plus agent records with `columnOf` (decisions 1
+   to 5). They do not read `tasks`.
+4. **Views never write foam.** Cards move by `foam-board.sh claim|set-status` and by
+   `cdamux board reconcile`, which commits `status`/`updated` lines through a PR.
 
 ## Context
 

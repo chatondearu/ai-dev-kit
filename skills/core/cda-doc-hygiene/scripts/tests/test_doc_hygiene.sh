@@ -43,6 +43,30 @@ assert_rc 0 bash "$SCRIPT" --check "$TMP/good"
 assert_rc 1 bash "$SCRIPT" --check "$TMP/bad"
 assert_rc 1 bash "$SCRIPT" --check "$TMP/legacy"
 
+# ADR-016: a ready card needs `## Acceptance` or `## Done when`; other statuses are not linted.
+C="$TMP/cards"
+mkdir -p "$C/foam/board" "$C/foam/plans"
+printf '# index\n' >"$C/foam/index.md"
+card() { printf -- '---\nstatus: %s\npriority: P1\nupdated: 2026-01-01\n---\n\n## Goal\n\nx\n\n%s\n' "$2" "$3" >"$C/foam/board/$1.md"; }
+card 1-acceptance ready '## Acceptance'
+card 2-alias '"ready"' '## Done when'
+card 3-backlog backlog '## Notes'
+card _template ready '## Notes'
+assert_rc 0 bash "$SCRIPT" --check "$C"
+card 4-bare ready '## Acceptance criteria'
+assert_rc 1 bash "$SCRIPT" --check "$C"
+OUT="$(bash "$SCRIPT" --check "$C" 2>/dev/null || true)"
+assert_rc 0 test "$(grep '^FAIL' <<<"$OUT")" = 'FAIL: ready card without `## Acceptance` or `## Done when`: foam/board/4-bare.md'
+rm "$C/foam/board/4-bare.md"
+
+# A plan with one slice is a warning, never a failure; two slices are silent.
+printf '## Slices\n\n| Slice | Issue |\n| - | - |\n| 1 | #1 |\n\n## Tasks\n\n| 2 | x |\n' >"$C/foam/plans/PLAN-1-one.md"
+printf '## Slices\n\n| Slice | Issue |\n| - | - |\n| 1 | #1 |\n| 2 | #2 |\n' >"$C/foam/plans/PLAN-2-two.md"
+assert_rc 0 bash "$SCRIPT" --check "$C"
+OUT="$(bash "$SCRIPT" --check "$C")"
+assert_rc 0 grep -q 'optional ceremony: foam/plans/PLAN-1-one.md' <<<"$OUT"
+assert_rc 1 grep -q 'PLAN-2-two' <<<"$OUT"
+
 # --archive-done with a stub gh: closed plan moves and its links are rewritten (BSD sed safe).
 A="$TMP/arch"
 mkdir -p "$A/bin" "$A/repo/plans" "$A/repo/prd" "$A/repo/foam"

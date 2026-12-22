@@ -16,6 +16,10 @@ or every branch that re-renders it conflicts.
 
 Status flow: **Backlog → Ready → In progress → In review → Done**.
 
+Single-PR work: a card with `## Goal` and `## Acceptance` (or `## Done when`) is the
+contract; PRD + plan only for multi-PR work or an architecture decision.
+`doc-hygiene.sh --check` fails a `ready` card without that section.
+
 ## Frontmatter
 
 Copy [_template.md](_template.md). Required: `status`, `priority`, `updated`.

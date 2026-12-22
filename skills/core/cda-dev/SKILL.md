@@ -33,13 +33,17 @@ Details: [conventions.md](conventions.md). Design:
 
 | Mode | Trigger | Human GO | Bootstrap | Exit |
 | ---- | ------- | -------- | --------- | ---- |
-| `intake` | Feature/fix request in chat, one or more subjects | Yes (breakdown) | Epic issue (2+ children) + approved PRD + N≥1 Ready children + plans | PRs CI-green |
-| `ready-pickup` | Ready `foam/board` cards | No | Plan **or** agent brief / card with `## Acceptance` (fast-lane) | PRs CI-green |
+| `intake` | Feature/fix request in chat, one or more subjects | Yes (breakdown) | N≥1 Ready cards with `## Acceptance`; 2+ children: also epic issue + approved PRD + plan | PRs CI-green |
+| `ready-pickup` | Ready `foam/board` cards | No | Plan **or** agent brief / card with `## Acceptance` or `## Done when` (fast-lane) | PRs CI-green |
 | `pr-fix` | PR URL/number | No | None | Same PR CI-green, trusted review feedback addressed (none + green → no agent) |
+
+Single-PR work: a `foam/board` card with `## Goal` and `## Acceptance` (or
+`## Done when`) is the contract; PRD + plan only for multi-PR work or an
+architecture decision.
 
 **Lanes (ready-pickup):** if `foam/plans/PLAN-<id>-*` exists → `full` (plan/PRD).
 Else → `fast`; the brief is, in order, the trusted `## Agent Brief` comment (numeric
-ids only), then the `foam/board` card itself when it is `ready` and has a `## Acceptance`
+ids only), then the `foam/board` card itself when it is `ready` and has that contract
 section (read from the worker worktree, so only merged text counts; a slug never calls
 `gh issue`). Otherwise `blocked`. See foam ADR-002.
 
@@ -87,7 +91,7 @@ epic breakdown. English for GitHub / foam artifacts; match user language in chat
 
 ```
 Resolve context (repo, foam, board, agent CLI)
-  → Create missing artifacts (GO gate for intake): epic issue + `foam/prd/PRD-<n>-*.md` + child issues + `foam/plans/PLAN-<n>-*.md`
+  → Create missing artifacts (GO gate for intake): child cards with `## Acceptance`; 2+ children: epic issue + `foam/prd/PRD-<epic>-*.md` + `foam/plans/PLAN-<epic>-*.md`
   → Frontier gating (hold children with an open `Blocked by:` issue)
   → Ownership check (non-overlapping paths when parallel)
   → Provision worktrees under .orch/worktrees/
@@ -208,7 +212,7 @@ collision, max iterations, CI red needing product/decision input.
 | ----- | ---- |
 | `cda-foam` | ADRs, index, post-merge import |
 | `cda-prd` | Epic PRD (`intake`) |
-| `cda-plan` | Plan per child issue |
+| `cda-plan` | Epic plan, one slice per child (`intake`, 2+ children) |
 | `cda-kanban` | Issues, board, claim protocol |
 | `cda-commit` | Conventional Commits on worker branches |
 | `cda-review` | Systematic review before / with PR |

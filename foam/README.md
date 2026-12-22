@@ -7,6 +7,7 @@ Structured project memory for humans and AI agents. **Start at
 
 ```
 foam/           # Knowledge graph (wikilinks)
+  board/        # Execution status (one card per file)
   decisions/    # Architecture Decision Records (ADRs)
   product/      # Vision, rules, documentation layout
   out-of-scope.md # Features ruled out
@@ -15,6 +16,9 @@ foam/           # Knowledge graph (wikilinks)
   prd/          # Product Requirements Documents
   plans/        # Implementation plans
 ```
+
+Single-PR work: a `board/` card with `## Goal` and `## Acceptance` (or `## Done when`)
+is the contract; PRD + plan only for multi-PR work or an architecture decision.
 
 ## Bootstrap
 

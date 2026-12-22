@@ -4,10 +4,11 @@ Map of Content (MOC). Start here before product or architecture decisions.
 
 ## How to use
 
-1. **New feature** → `cda-prd` → `foam/prd/PRD-NNN-slug.md`, link ADRs.
-2. **Implementation** → `cda-plan` → `foam/plans/PLAN-NNN-slug.md`.
+1. **Single-PR work** → a [[board/README|foam/board/]] card with `## Goal` and `## Acceptance` (or
+   `## Done when`) is the contract (ADR-016). Optional GH issue on a card; Projects is not SoT.
+2. **Multi-PR work or an architecture decision** → `cda-prd` → `foam/prd/PRD-NNN-slug.md`,
+   then `cda-plan` → `foam/plans/PLAN-NNN-slug.md`, link ADRs.
 3. **Technical choice** → `foam/decisions/ADR-NNN-slug.md`.
-4. **Board** → [[board/README|foam/board/]] (ADR-016). Optional GH issue on a card; Projects is not SoT.
 
 **Where files live:** [[product/documentation-layout|Documentation layout]] (do not add
 `docs/superpowers/` or PRDs/plans outside `foam/prd/` / `foam/plans/`,

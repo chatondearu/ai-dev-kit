@@ -10,9 +10,10 @@ Before implementing features or making technical/product/design decisions:
 
 1. Follow the foam protocol: `cda-foam` § Protocol (read `AGENTS.md` +
    `foam/index.md`, search ADRs/PRDs/plans and GitHub issues/PRs, **confront**).
-2. If a PRD exists under `foam/prd/` for this work, follow it; if a plan exists
-   under `foam/plans/`, use it as the checklist (not yet migrated: root `prd/`,
-   `plans/`).
+2. Single-PR work: a `foam/board` card with `## Goal` and `## Acceptance` (or
+   `## Done when`) is the contract; PRD + plan only for multi-PR work or an
+   architecture decision. When they exist, follow the PRD and use the plan as the
+   checklist (not yet migrated: root `prd/`, `plans/`).
 3. **Paths:** PRD → `foam/prd/` only; plans → `foam/plans/` only; ADRs →
    `foam/decisions/`; operator docs → `doc/`; see
    `foam/product/documentation-layout.md`. Do not create `docs/superpowers/` or
@@ -25,7 +26,7 @@ Before implementing features or making technical/product/design decisions:
 ## Challenge the user when
 
 - The request **contradicts an accepted ADR** (status: accepted).
-- The change affects architecture without a PRD/plan for non-trivial scope.
+- The change spans several PRs or decides architecture without a PRD/plan.
 - A rejected alternative is documented in an ADR — cite it.
 - An open issue or PR already addresses the same topic — cite it.
 

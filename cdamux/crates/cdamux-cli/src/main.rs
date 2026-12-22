@@ -547,6 +547,12 @@ enum BoardCommands {
         /// One commit of status lines on a `board/reconcile-*` branch, a PR, merged under the lock.
         #[arg(long)]
         pr: bool,
+        /// List the drifted cards and the archive moves, change nothing (the default).
+        #[arg(long, conflicts_with_all = ["write", "pr"])]
+        dry_run: bool,
+        /// Keep finished plans and their PRD where they are (default: move to `foam/archive/`).
+        #[arg(long)]
+        no_archive: bool,
         /// Repo to reconcile (default: the current directory).
         #[arg(long)]
         repo: Option<PathBuf>,
@@ -4483,11 +4489,11 @@ fn cmd_board(command: Option<BoardCommands>) -> ExitCode {
         None => cmd_board_cat(),
         Some(BoardCommands::Refresh { pull }) => cmd_board_refresh(pull),
         Some(BoardCommands::Snapshot { scope }) => cmd_board_snapshot(scope),
-        Some(BoardCommands::Reconcile { write, pr, repo }) => {
+        Some(BoardCommands::Reconcile { write, pr, dry_run: _, no_archive, repo }) => {
             use cdamux_core::board_reconcile::{run, Mode};
             let mode = if pr { Mode::Pr } else if write { Mode::Write } else { Mode::Report };
             let dir = repo.unwrap_or_else(|| PathBuf::from("."));
-            match run(&dir, mode) {
+            match run(&dir, mode, !no_archive) {
                 Ok(lines) => {
                     lines.iter().for_each(|l| println!("{l}"));
                     ExitCode::SUCCESS

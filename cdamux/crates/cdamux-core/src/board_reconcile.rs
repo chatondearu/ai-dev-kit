@@ -7,7 +7,11 @@
 //! merge lock, then the cards' issues closed). A PR that stays open (checks not green) is landed
 //! by the next reconcile; a stale one is closed. Idempotent: once the cards are `done` on the
 //! default branch there is no drift, so the second run changes nothing.
+//!
+//! The same step archives finished plans and their PRDs (#766, `board_archive`), in the same
+//! commit, counting the drifted cards as `done`.
 
+use crate::board_archive::{self, link_neutral, Moves};
 use crate::board_index::{board_drift, foam_board_cards, gh_default_and_merged, rfc3339_now, BoardCard, BoardDrift, MergedPr};
 use crate::merge::{agents_allow_no_checks, classify_checks, repo_root, run_in, take_lock, Checks, Merger, Opts, Paths, Stop};
 use serde_json::Value;
@@ -26,30 +30,53 @@ pub enum Mode {
 
 /// Reconcile the board of `dir`'s repo. Every line of the result is a report line; an error
 /// means the board was left as it was.
-pub fn run(dir: &Path, mode: Mode) -> Result<Vec<String>, String> {
-    let repo = repo_root(dir);
+pub fn run(dir: &Path, mode: Mode, archive: bool) -> Result<Vec<String>, String> {
+    // Report and `--write` act on the work tree of `dir`, `--pr` on the main checkout.
+    let top = run_in(dir, "git", &["rev-parse", "--show-toplevel"]);
+    let repo = match mode {
+        Mode::Pr => repo_root(dir),
+        _ if top.ok => PathBuf::from(top.line()),
+        _ => dir.to_path_buf(),
+    };
     let (default, merged) = gh_default_and_merged(&repo)
         .ok_or("cannot read the default branch or the merged PRs (gh); board unchanged")?;
     if mode == Mode::Pr {
-        return land(&repo, &default, &merged);
+        return land(&repo, &default, &merged, archive);
     }
     let cards = foam_board_cards(&repo);
     let drift = board_drift(&cards, &merged);
-    let mut lines = report(&drift);
+    let moves = archive_moves(&repo, cards, &drift, archive);
+    let mut lines = report(&drift, &moves);
     if mode == Mode::Write {
         for d in &drift {
             mark_done(&card_path(&repo, &d.slug), &today())?;
         }
-        lines.push(format!("board: marked {} card(s) done in the work tree", drift.len()));
+        board_archive::apply(&repo, &moves)?;
+        lines.push(format!("board: marked {} card(s) done, archived {} file(s) in the work tree", drift.len(), moves.len()));
     }
     Ok(lines)
 }
 
-fn report(drift: &[BoardDrift]) -> Vec<String> {
-    if drift.is_empty() {
-        return vec!["board: no drift".into()];
+/// The archive moves once the drifted cards are `done`.
+fn archive_moves(root: &Path, mut cards: Vec<BoardCard>, drift: &[BoardDrift], archive: bool) -> Moves {
+    if !archive {
+        return Moves::new();
     }
-    drift.iter().map(|d| format!("drift\t{}\t{}\tPR #{}", d.slug, d.status, d.pr)).collect()
+    for card in &mut cards {
+        if drift.iter().any(|d| d.slug == card.slug) {
+            card.status = "done".into();
+        }
+    }
+    board_archive::plan_moves(root, &cards)
+}
+
+fn report(drift: &[BoardDrift], moves: &Moves) -> Vec<String> {
+    let mut lines: Vec<String> = drift.iter().map(|d| format!("drift\t{}\t{}\tPR #{}", d.slug, d.status, d.pr)).collect();
+    if lines.is_empty() {
+        lines.push("board: no drift".into());
+    }
+    lines.extend(moves.iter().map(|(from, to)| format!("archive\t{from}\t{to}")));
+    lines
 }
 
 fn card_path(root: &Path, slug: &str) -> PathBuf {
@@ -62,6 +89,10 @@ fn today() -> String {
 
 /// `status: done` and `updated: <day>` in the frontmatter; every other byte is kept.
 fn set_done(text: &str, day: &str) -> String {
+    set_status(text, "done", day)
+}
+
+fn set_status(text: &str, status: &str, day: &str) -> String {
     let mut fences = 0;
     text.split_inclusive('\n')
         .map(|line| {
@@ -70,7 +101,7 @@ fn set_done(text: &str, day: &str) -> String {
             }
             let eol = &line[line.trim_end_matches(['\r', '\n']).len()..];
             match (fences == 1, line.split_once(':').map(|(k, _)| k)) {
-                (true, Some("status")) => format!("status: done{eol}"),
+                (true, Some("status")) => format!("status: {status}{eol}"),
                 (true, Some("updated")) => format!("updated: {day}{eol}"),
                 _ => line.to_string(),
             }
@@ -83,16 +114,46 @@ fn mark_done(path: &Path, day: &str) -> Result<(), String> {
     fs::write(path, set_done(&text, day)).map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
-/// True when a diff touches `foam/board/` only and changes nothing but `status:` / `updated:`
-/// lines: the narrowest slice of the ADR-016 allowlist, checked before anything is published.
-fn status_only(names: &str, patch: &str) -> bool {
-    let paths: Vec<&str> = names.lines().filter(|l| !l.is_empty()).collect();
-    !paths.is_empty()
-        && paths.iter().all(|p| p.starts_with("foam/board/"))
-        && patch
-            .lines()
-            .filter(|l| l.starts_with(['+', '-']) && !l.starts_with("+++ ") && !l.starts_with("--- "))
-            .all(|l| l[1..].starts_with("status: ") || l[1..].starts_with("updated: "))
+/// The whole `base..head` diff is a reconcile: `status:` / `updated:` lines on cards, plans and
+/// PRDs moved into the archive, and link paths rewritten in Markdown. Checked before anything
+/// is published or merged.
+fn publishable(dir: &Path, base: &str, head: &str) -> Result<bool, String> {
+    let names = git_ok(dir, &["diff", "--name-status", "--no-renames", base, head])?;
+    let show = |rev: &str, path: &str| {
+        let o = run_in(dir, "git", &["show", &format!("{rev}:{path}")]);
+        o.ok.then_some(o.stdout).ok_or_else(|| format!("cannot read {rev}:{path}"))
+    };
+    let mut added: Vec<&str> = names.lines().filter_map(|l| l.strip_prefix("A\t")).collect();
+    for line in names.lines().filter(|l| !l.starts_with("A\t")) {
+        let ok = match line.split_once('\t') {
+            Some(("D", old)) if old.starts_with("foam/plans/") || old.starts_with("foam/prd/") => {
+                let new = old.replacen("foam/", "foam/archive/", 1);
+                match added.iter().position(|a| *a == new) {
+                    Some(i) => {
+                        added.swap_remove(i);
+                        link_neutral(&show(base, old)?) == link_neutral(&show(head, &new)?)
+                    }
+                    None => false,
+                }
+            }
+            Some(("M", path)) if path.ends_with(".md") => unchanged(path, &show(base, path)?, &show(head, path)?),
+            _ => false,
+        };
+        if !ok {
+            return Ok(false);
+        }
+    }
+    Ok(added.is_empty() && !names.is_empty())
+}
+
+/// Nothing but link paths differs; a board card may also change its `status:` / `updated:`.
+fn unchanged(path: &str, old: &str, new: &str) -> bool {
+    let card = path.starts_with("foam/board/");
+    let norm = |text: &str| {
+        let text = if card { set_status(text, "", "") } else { text.to_string() };
+        link_neutral(&text)
+    };
+    norm(old) == norm(new)
 }
 
 /// Temp worktree on `origin/<default>`, removed (with its branch) on drop.
@@ -124,25 +185,22 @@ fn git_ok(dir: &Path, args: &[&str]) -> Result<String, String> {
 }
 
 /// `--pr`: under the merge lock, land an open reconcile PR or open a new one.
-fn land(repo: &Path, default: &str, merged: &[MergedPr]) -> Result<Vec<String>, String> {
+fn land(repo: &Path, default: &str, merged: &[MergedPr], archive: bool) -> Result<Vec<String>, String> {
     let mut lock = take_lock(repo).map_err(|code| format!("merge lock not taken (exit {code})"))?;
-    let res = land_locked(repo, default, merged);
+    let res = land_locked(repo, default, merged, archive);
     lock.release();
     res
 }
 
-fn land_locked(repo: &Path, default: &str, merged: &[MergedPr]) -> Result<Vec<String>, String> {
+fn land_locked(repo: &Path, default: &str, merged: &[MergedPr], archive: bool) -> Result<Vec<String>, String> {
     git_ok(repo, &["fetch", "-q", "origin", default])?;
     let base = format!("origin/{default}");
     if let Some((num, head, body)) = open_reconcile_pr(repo) {
         git_ok(repo, &["fetch", "-q", "origin", &head])?;
         let origin_head = format!("origin/{head}");
         if run_in(repo, "git", &["merge-base", "--is-ancestor", &base, &origin_head]).ok {
-            let range = format!("{base}...{origin_head}");
-            let names = git_ok(repo, &["diff", "--name-only", "--no-renames", &range])?;
-            let patch = git_ok(repo, &["diff", "-U0", "--no-renames", &range])?;
-            if !status_only(&names, &patch) {
-                return Ok(vec![format!("board: reconcile PR #{num} holds more than status/updated lines; left for the maintainer")]);
+            if !publishable(repo, &base, &origin_head)? {
+                return Ok(vec![format!("board: reconcile PR #{num} holds more than a reconcile; left for the maintainer")]);
             }
             return Ok(vec![land_pr(repo, num, &issues_of(&body))]);
         }
@@ -153,45 +211,48 @@ fn land_locked(repo: &Path, default: &str, merged: &[MergedPr]) -> Result<Vec<St
             return Err(format!("cannot close stale reconcile PR #{num}"));
         }
     }
-    open_and_land(repo, default, merged, &base)
+    open_and_land(repo, default, merged, &base, archive)
 }
 
 /// New reconcile PR from the drift of `origin/<default>`'s cards, then one landing attempt.
-fn open_and_land(repo: &Path, default: &str, merged: &[MergedPr], base: &str) -> Result<Vec<String>, String> {
+fn open_and_land(repo: &Path, default: &str, merged: &[MergedPr], base: &str, archive: bool) -> Result<Vec<String>, String> {
     let orch = repo.join(".orch");
     fs::create_dir_all(&orch).map_err(|e| format!("cannot create {}: {e}", orch.display()))?;
     let mut wt = TempWt { repo: repo.to_path_buf(), path: orch.join(format!("board-reconcile.{}", std::process::id())), branch: None };
     git_ok(repo, &["worktree", "add", "-q", "--detach", &wt.path.display().to_string(), base])?;
     let cards = foam_board_cards(&wt.path);
     let drift = board_drift(&cards, merged);
-    if drift.is_empty() {
-        return Ok(report(&drift));
+    let moves = archive_moves(&wt.path, cards.clone(), &drift, archive);
+    if drift.is_empty() && moves.is_empty() {
+        return Ok(report(&drift, &moves));
     }
     let day = today();
     for d in &drift {
         mark_done(&card_path(&wt.path, &d.slug), &day)?;
     }
-    git_ok(&wt.path, &["add", "foam/board"])?;
-    let names = git_ok(&wt.path, &["diff", "--cached", "--name-only", "--no-renames", base])?;
-    let patch = git_ok(&wt.path, &["diff", "--cached", "-U0", "--no-renames", base])?;
-    if !status_only(&names, &patch) {
-        return Err("reconcile diff is not limited to foam/board status/updated lines; nothing published".into());
-    }
+    let rewritten = board_archive::apply(&wt.path, &moves)?;
+    let mut add = vec!["add", "--", "foam/board"];
+    add.extend(rewritten.iter().map(String::as_str));
+    git_ok(&wt.path, &add)?;
     let branch = format!("{BRANCH_PREFIX}{}-{}", day.replace('-', ""), std::process::id());
     git_ok(&wt.path, &["checkout", "-q", "-b", &branch])?;
     wt.branch = Some(branch.clone());
     git_ok(&wt.path, &["commit", "-q", "-m", COMMIT_MSG])?;
+    if !publishable(&wt.path, base, "HEAD")? {
+        return Err("reconcile commit holds more than statuses, moves and link paths; nothing published".into());
+    }
     git_ok(&wt.path, &["push", "-q", "origin", &format!("HEAD:refs/heads/{branch}")])?;
     let issues: Vec<u64> = drift.iter().filter_map(|d| issue_of(&cards, &d.slug)).collect();
     let rows: String = drift.iter().map(|d| format!("- {} (PR #{})\n", d.slug, d.pr)).collect();
+    let archived: String = moves.iter().map(|(from, to)| format!("- {from} -> {to}\n")).collect();
     let body = format!(
         "Cards whose PR is merged, moved to `done` by `cdamux board reconcile --pr` (ADR-016 §3b). \
-         Their GitHub issues close after this PR merges.\n\n{rows}\nIssues: {}\n",
+         Their GitHub issues close after this PR merges.\n\n{rows}{archived}\nIssues: {}\n",
         issues.iter().map(u64::to_string).collect::<Vec<_>>().join(" ")
     );
     let created = run_in(repo, "gh", &["pr", "create", "--base", default, "--head", &branch, "--title", COMMIT_MSG, "--body", &body]);
     let num = created.ok.then(|| pr_number(created.line())).flatten().ok_or("cannot open the reconcile PR")?;
-    let mut lines = report(&drift);
+    let mut lines = report(&drift, &moves);
     lines.push(land_pr(repo, num, &issues));
     Ok(lines)
 }
@@ -226,7 +287,7 @@ fn issues_of(body: &str) -> Vec<u64> {
 
 /// One attempt, no CI wait (the caller holds the merge lock): green checks, then the merge under
 /// the lock. A PR left open is retried by the next reconcile. The diff is already known to be
-/// status-only, stricter than the ADR-016 allowlist, so the verdict gate has nothing to read.
+/// `publishable` (no content change), so the verdict gate has nothing to read.
 fn land_pr(repo: &Path, num: u64, issues: &[u64]) -> String {
     let n = num.to_string();
     let checks = run_in(repo, "gh", &["pr", "checks", &n, "--json", "name,state,bucket"]);
@@ -272,12 +333,13 @@ mod tests {
     }
 
     #[test]
-    fn only_status_and_updated_lines_may_change() {
-        let ok = "diff --git a/foam/board/1.md b/foam/board/1.md\n--- a/foam/board/1.md\n+++ b/foam/board/1.md\n@@ -3 +3 @@\n-status: in-review\n+status: done\n-updated: 2026-12-01\n+updated: 2026-12-21\n";
-        assert!(status_only("foam/board/1.md\n", ok));
-        assert!(!status_only("", ""), "an empty diff is nothing to publish");
-        assert!(!status_only("foam/board/1.md\nREADME.md\n", ok), "path outside the board");
-        assert!(!status_only("foam/board/1.md\n", "-title: a\n+title: b\n"), "another line");
+    fn only_status_updated_and_link_paths_may_change() {
+        let done = set_done(CARD, "2026-12-21");
+        assert!(unchanged("foam/board/1.md", CARD, &done));
+        assert!(!unchanged("doc/a.md", CARD, &done), "status lines only count on a card");
+        assert!(!unchanged("foam/board/1.md", CARD, &done.replace("\"t\"", "\"u\"")), "another line");
+        assert!(unchanged("foam/index.md", "[[plans/PLAN-1]]", "[[archive/plans/PLAN-1]]"));
+        assert!(!unchanged("foam/index.md", "[[plans/PLAN-1]]", "[[plans/PLAN-2]]"));
     }
 
     #[test]

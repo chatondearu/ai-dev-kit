@@ -8,6 +8,7 @@ mod client_sandbox;
 mod agent_status;
 mod agents_util;
 mod board_index;
+pub mod board_archive;
 pub mod board_reconcile;
 pub mod progress;
 mod live_board;

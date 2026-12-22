@@ -45,6 +45,16 @@ bash skills/core/cda-doc-hygiene/scripts/doc-hygiene.sh --check
 4. Do **not** delete shipped PRDs or merge plans without user approval.
 5. Runtime docs: **cda-docs** check mode if code changed.
 
+## Finished plans archive themselves
+
+`cdamux board reconcile` (`--write` or `--pr`; `--dry-run` lists, `--no-archive` skips)
+moves a plan to `foam/archive/plans/` when every card it names is `done`: the `#N` of its
+`**GitHub**` line (`#A–#B` is a range) and of the `Issue` column of `## Slices`. A missing
+card or a slice without an issue keeps it. Its PRD (`**PRD**` line) moves to
+`foam/archive/prd/` with the last plan that names it. Links in tracked Markdown are
+rewritten; nothing is deleted. `--archive-done` above is the manual fallback for repos
+without cards (closed issue of a `PLAN-<n>`).
+
 ## Bootstrap other repos
 
 1. **cda-agents** → `setup-agents.sh --init-foam`
@@ -63,7 +73,7 @@ bash skills/core/cda-doc-hygiene/scripts/doc-hygiene.sh --check
 ## Checks (summary)
 
 - Forbidden: `docs/superpowers/`, `.superpowers/sdd`
-- `PRD-*.md` only under `foam/prd/` (+ skill templates)
+- `PRD-*.md` only under `foam/prd/` or `foam/archive/prd/` (+ skill templates)
 - `PLAN-*.md` only under `foam/plans/` or `foam/archive/plans/` (+ archive/)
 - A root `prd/` / `plans/` holding PRDs or plans is misplaced (one FAIL per
   directory)

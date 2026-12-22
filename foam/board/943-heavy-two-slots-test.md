@@ -1,6 +1,6 @@
 ---
 title: "test(cdamux): heavy_cli two_slots_let_two_gates_overlap fails on main"
-status: ready
+status: in-progress
 priority: P1
 github_issue: 943
 updated: 2026-12-22

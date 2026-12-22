@@ -1,6 +1,6 @@
 ---
 title: "fix(kit): orch-lock-retry drops --mode ready-pickup; orch.sh drain honours --dry-run and refuses leftover flags"
-status: in-review
+status: done
 priority: P1
 updated: 2026-12-22
 github_issue: 958

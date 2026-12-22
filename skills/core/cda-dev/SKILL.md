@@ -41,8 +41,9 @@ Single-PR work: a `foam/board` card with `## Goal` and `## Acceptance` (or
 `## Done when`) is the contract; PRD + plan only for multi-PR work or an
 architecture decision.
 
-**Lanes (ready-pickup):** if `foam/plans/PLAN-<id>-*` exists → `full` (plan/PRD).
-Else → `fast`; the brief is, in order, the trusted `## Agent Brief` comment (numeric
+**Lanes (ready-pickup):** if `foam/plans/PLAN-<id>-*` exists, or the `ready` card
+links a plan (`[[../plans/PLAN-<epic#>-slug]]`, how a child gets its epic plan) →
+`full` (plan/PRD). Else → `fast`; the brief is, in order, the trusted `## Agent Brief` comment (numeric
 ids only), then the `foam/board` card itself when it is `ready` and has that contract
 section (read from the worker worktree, so only merged text counts; a slug never calls
 `gh issue`). Otherwise `blocked`. See foam ADR-002.

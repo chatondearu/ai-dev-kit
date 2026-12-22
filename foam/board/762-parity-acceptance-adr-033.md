@@ -1,10 +1,9 @@
 ---
 title: "docs(cdamux): ADR-033 accepted, end-to-end parity acceptance through cdamux and the shims, ADR-006/015/002 changes"
-status: backlog
+status: ready
 priority: P2
-updated: 2026-12-19
+updated: 2026-12-22
 github_issue: 762
-blocked_by: [760, 950, 761, 732, 728]
 ---
 
 ## Goal

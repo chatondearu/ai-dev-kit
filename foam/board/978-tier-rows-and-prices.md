@@ -1,6 +1,6 @@
 ---
 title: "chore(cdamux): refresh non-Claude tier rows and the price table (tier policy slice 5)"
-status: backlog
+status: ready
 priority: P2
 updated: 2026-12-22
 github_issue: 978
@@ -10,7 +10,11 @@ github_issue: 978
 
 Correct the stale non-Claude tier rows and `prices.tsv`. Part of #973.
 
-Waits on two decisions in #973: the `gemini` rows, and who runs `cursor-agent --list-models`.
+Decisions in #973 (2026-12-22):
+
+- `gemini` rows move to `agy` (Antigravity); keep the old `gemini` rows, marked deprecated.
+- `cursor-agent --list-models` on the host lists `grok-4.7`, `grok-4.6`, `grok-4.5`, `claude-opus-5-6`, `claude-fable-5-2`, `gpt-6.x` and `gemini-4-*`, no suffixed `grok-4.7-*` slug: correct the rows to those names.
+- Q5: the orchestrator's own model is measured only in the pilot; nothing is changed.
 
 Study: [[../research/tier-policy-2026-12|tier policy]] § c.4 · brief: issue body
 

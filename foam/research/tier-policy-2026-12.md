@@ -300,6 +300,7 @@ Titles, scope and acceptance only. Order: 1 and 2 first; 3 and 4 can follow at o
 7. **`planner` and `research` as real roles** of `resolve_tier` (so a tier can be set per role by env or flag), or spawn-time guidance in the skill only?
 8. **Reviewer floor and small diffs.** ADR-033 skips review under 50 changed lines outside risk paths. Does the floor apply only where a review runs (recommended), or should small diffs get a cheap pass?
 9. **The orchestrator's own model.** The audit of 2026-12-18 measured $901 in 30 days, $780 of it on Opus, for the global orchestrator. It is outside this study's roles. Include it in the pilot?
+   **Decided 2026-12-22** (Q5 in #973): measured only in the pilot; nothing is changed.
 10. **Cursor and Grok slugs.** Who runs `cursor-agent --list-models` on the host, so the three `grok-4.7-*` rows can be confirmed or corrected?
 
 ## Sources

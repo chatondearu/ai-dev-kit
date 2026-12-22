@@ -47,7 +47,8 @@ Master must:
    `## Acceptance` (or `## Done when`) is the contract; PRD + plan only for multi-PR
    work or an architecture decision. So `cda-kanban` for one card per child, and in the
    second case the epic issue, `cda-prd` (epic PRD) and `cda-plan` (one epic plan,
-   one slice per child).
+   one slice per child); each child card then links its slice, or its worker never gets
+   the plan: `Plan: [[../plans/PLAN-<epic#>-slug]] § Slice <n>`.
 2. For each child ready to implement, dispatch workers via the harness:
 
    ```bash

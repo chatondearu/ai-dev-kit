@@ -71,7 +71,7 @@ Multi-PR work or an architecture decision:
 Epic issue (Backlog)                    cda-kanban
   → PRD draft → review → approved       cda-prd/scripts/new-prd.sh <epic#>
   → PLAN-NNN, one ## Slices row per PR  cda-plan/scripts/new-plan.sh <epic#>
-  → one card per slice, as above
+  → one card per slice, as above, + Plan: [[../plans/PLAN-NNN-slug]] § Slice <n>
   → PRD shipped, plan done, ADR if new technical choice
 ```
 

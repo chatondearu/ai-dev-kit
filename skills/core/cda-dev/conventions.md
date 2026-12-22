@@ -59,7 +59,16 @@ decision): its card is the contract.
 `foam/prd/PRD-<epic#>-slug.md` (epic)
 ```
 
-The child's card carries the same `## Goal` and `## Acceptance`.
+The child's card carries the same `## Goal` and `## Acceptance`, and **must link the
+epic plan** on its own line:
+
+```markdown
+Plan: [[../plans/PLAN-<epic#>-slug]] § Slice <n>
+```
+
+`cdamux task pick` reads the card, not the issue body: without this link the child runs
+in the `fast` lane and its worker never sees the plan, PRD or ADR constraints. Use the
+wikilink; a path in backticks is not resolved.
 
 Add `Blocked by: #<n>` on its own line when the child depends on another child
 in this repo, or `owner/repo#N` when the blocker is an issue in another repo

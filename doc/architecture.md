@@ -42,7 +42,7 @@ Autonomy stops at a **mergeable, CI-green PR**. No auto-merge.
 
 | Condition | Lane | Contract |
 | --------- | ---- | -------- |
-| `foam/plans/PLAN-<id>-*.md` exists ([ADR-025](../foam/decisions/ADR-025-foam-holds-prd-and-plans.md)) | `full` | Plan (+ epic PRD from `foam/prd/` when present) |
+| `foam/plans/PLAN-<id>-*.md` exists ([ADR-025](../foam/decisions/ADR-025-foam-holds-prd-and-plans.md)), or the `ready` card links a plan (`[[../plans/PLAN-<epic#>-slug]]`) | `full` | Plan (+ epic PRD from `foam/prd/` when present) |
 | No plan; `OWNER`/`MEMBER`/`COLLABORATOR` comment contains `## Agent Brief` | `fast` | Agent brief only |
 | No plan, no trusted comment; foam card is `ready` and has `## Acceptance` or `## Done when` | `fast` | The card (read from the worker worktree cut at `ORCH_BASE`; the only source for a slug id, which never calls `gh`) |
 | No plan and no brief | — | Worker blocked |

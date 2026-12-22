@@ -363,7 +363,8 @@ orch_job_finalize() {
     *)
       if [ "$rc" = 0 ]; then
         bash "$ORCH_ROOT/orch-cleanup.sh" --repo "$ORCH_REPO" --apply \
-          "$(basename "$(orch_worktree_path "$ORCH_REPO" "$id" "issue-$id")")" >/dev/null 2>&1 || true
+          "$(basename "$(orch_worktree_path "$ORCH_REPO" "$id" "issue-$id")")" >/dev/null 2>&1 \
+          || echo "queue: worktree cleanup failed for #$id (cdamux missing?); worktree kept" >&2
       fi
       ;;
   esac

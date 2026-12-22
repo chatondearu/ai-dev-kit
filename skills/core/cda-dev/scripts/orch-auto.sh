@@ -2,7 +2,7 @@
 # orch-auto.sh [--repo DIR] [--dry-run] [--max-parallel N]
 #   -> cdamux run --watch --once [--repo DIR] [--dry-run]   (N -> ORCH_MAX_PARALLEL)
 # Shim (ADR-033 decision 8), kept one release. Needs ORCH_AGENT. cdamux: $CDAMUX_BIN,
-# else PATH; missing or too old: exit 2. Rules and env: `cdamux run --help`.
+# else PATH; missing: exit 2. Rules and env: `cdamux run --help`.
 set -euo pipefail
 die() { echo "orch-auto: $1" >&2; exit 2; }
 bin="${CDAMUX_BIN:-cdamux}"

@@ -543,7 +543,8 @@ bash orch-lock-retry.sh --repo <repo> --mode ready-pickup --issue 12 --issue 15
   `ORCH_FORCE_CLEAN`, `ORCH_SILENT_GRAPH_SECS`, `ORCH_HEARTBEAT_SECS`,
   `ORCH_CI_TIMEOUT`, `ORCH_TIER`, `ORCH_TIER_MAX`). `--agent`, `--max-iter` and
   `--force-clean` map to that env; `--max-parallel`, `--fail-fast`,
-  `--no-progress` and `--no-graph` follow the holder. `--sandbox` and
+  follow the holder (the `orch-lock-retry.sh` shim accepts `--no-progress` and
+  `--no-graph` and drops them: cdamux has no such switch). `--sandbox` and
   `--graph-plan` are not queueable: those take the wait + one retry fallback, as
   does an unwritable queue. Invalid files move to `.orch/queue/bad/`.
 - **Drain**: the holder (ready-pickup, pr-fix, or `orch.sh --mode drain`) claims
@@ -613,7 +614,7 @@ cdamux proj locks [--json]                                           # holders a
 
 ## Ready pickup (`cdamux run --watch`)
 
-One tick (ADR-002, ADR-015 decision 1; replaces `orch-auto.sh`, which is not edited here and becomes a shim in the Phase C slices of #681):
+One tick (ADR-002, ADR-015 decision 1; replaces `orch-auto.sh`, which is now a shim over `cdamux run --watch`, ADR-033 decision 8):
 
 1. Lists Ready cards from `foam/board/` (`cda-kanban` `foam-board.sh list-ready --json`; no GitHub
    Projects), ordered by priority (P0 first, board order within a priority).

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # orch-cleanup.sh [--repo DIR] [--apply|--dry-run] [NAME...] -> cdamux run cleanup <same>
 # Shim (ADR-033 decision 8), kept one release. cdamux: $CDAMUX_BIN, else PATH;
-# missing or too old: exit 2. Rules and output: `cdamux run cleanup --help`.
+# missing: exit 2. Rules and output: `cdamux run cleanup --help`.
 set -euo pipefail
 die() { echo "orch-cleanup: $1" >&2; exit 2; }
 bin="${CDAMUX_BIN:-cdamux}"

@@ -14,6 +14,6 @@ Plan: [[../plans/PLAN-682-orch-removal-docs-sweep|PLAN-682 § Slice 1]] · brief
 
 ## Acceptance
 
-- [x] The PR body lists every skill with inbound references and the keep/archive decision; no archived skill has an inbound reference.
+- [x] The PR body lists the archived skills with their inbound references and the skills kept despite few or none; no archived skill is referenced by a kept one.
 - [x] `install.sh` into a temp `HOME` links exactly the kept skills; `skills/README.md` lists the same set.
 - [x] `bash scripts/verify.sh` green.

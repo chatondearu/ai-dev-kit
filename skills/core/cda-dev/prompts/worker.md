@@ -49,6 +49,11 @@ The guard denies these, and a denied write stops your run:
   acceptance criteria + out of scope). No PRD required. Do not invent product
   decisions beyond the brief.
 
+**Epic plan** (the plan has a `## Slices` table): only the row of `#{{ISSUE}}` and its
+slice section apply, and the contract is `## Acceptance` (or `## Done when`) of your
+card (`foam/board/{{ISSUE}}-*.md`, or `{{ISSUE}}.md`). The other slices are out of
+scope; the plan's constraints and ADRs still apply.
+
 In both lanes: discover files yourself (paths in briefs go stale). Verify by
 acceptance criteria. No scope expansion.
 When `CDA_GRAPHIFY=1` and `graphify-out/graph.json` exists, read

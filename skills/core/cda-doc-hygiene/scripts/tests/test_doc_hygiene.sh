@@ -62,10 +62,12 @@ rm "$C/foam/board/4-bare.md"
 # A plan with one slice is a warning, never a failure; two slices are silent.
 printf '## Slices\n\n| Slice | Issue |\n| - | - |\n| 1 | #1 |\n\n## Tasks\n\n| 2 | x |\n' >"$C/foam/plans/PLAN-1-one.md"
 printf '## Slices\n\n| Slice | Issue |\n| - | - |\n| 1 | #1 |\n| 2 | #2 |\n' >"$C/foam/plans/PLAN-2-two.md"
+printf -- '- **Decision**: [[../decisions/ADR-001-x]]\n\n## Slices\n\n| Slice | Issue |\n| - | - |\n| 1 | #1 |\n' >"$C/foam/plans/PLAN-3-adr.md"
 assert_rc 0 bash "$SCRIPT" --check "$C"
 OUT="$(bash "$SCRIPT" --check "$C")"
 assert_rc 0 grep -q 'optional ceremony: foam/plans/PLAN-1-one.md' <<<"$OUT"
 assert_rc 1 grep -q 'PLAN-2-two' <<<"$OUT"
+assert_rc 1 grep -q 'PLAN-3-adr' <<<"$OUT"
 
 # --archive-done with a stub gh: closed plan moves and its links are rewritten (BSD sed safe).
 A="$TMP/arch"

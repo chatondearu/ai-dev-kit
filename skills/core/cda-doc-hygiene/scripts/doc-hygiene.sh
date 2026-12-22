@@ -171,6 +171,8 @@ check_single_slice_plans() {
   local plan rows
   for plan in "$REPO"/foam/plans/PLAN-*.md; do
     [ -f "$plan" ] || continue
+    # A `**Decision**:` header line names the ADR the plan carries: one slice is fine then.
+    ! grep -q '^- \*\*Decision\*\*:.*ADR-' "$plan" || continue
     rows="$(awk '/^## /{ s = ($0 ~ /^## Slices[[:space:]]*$/) } s && /^\|[[:space:]]*[0-9]/{ n++ } END { print n + 0 }' "$plan")"
     [ "$rows" != 1 ] || warn "optional ceremony: ${plan#"$REPO"/} has a single slice (a card with \`## Acceptance\` is enough)"
   done

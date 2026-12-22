@@ -44,7 +44,9 @@ pub fn client_facts(client: &str) -> Option<ClientFacts> {
     use crate::worker_sandbox as ws;
     Some(match client {
         "claude" => ClientFacts {
-            domains: &["api.anthropic.com", "console.anthropic.com", "statsig.anthropic.com"],
+            // `platform.claude.com`: the first-run connectivity check and the OAuth token
+            // exchange / refresh (code.claude.com/docs/en/network-config).
+            domains: &["api.anthropic.com", "platform.claude.com", "console.anthropic.com", "statsig.anthropic.com"],
             key_env: "ANTHROPIC_API_KEY",
         },
         "codex" => ClientFacts { domains: &["api.openai.com", "auth.openai.com", "chatgpt.com"], key_env: "OPENAI_API_KEY" },
@@ -222,6 +224,14 @@ mod tests {
             assert!(!net.iter().any(|l| l.contains("(remote ip \"*") || l.contains("remote tcp")), "{client}: {net:?}");
             assert_eq!(plan.domains, client_facts(client).unwrap().domains, "{client}: allowlist");
             assert!(plan.domains.iter().all(|d| !d.contains("github")), "{client}: git stays behind the broker");
+        }
+    }
+
+    #[test]
+    fn claude_reaches_the_hosts_it_needs_to_start() {
+        let (plan, _) = plan("claude", false);
+        for host in ["api.anthropic.com", "platform.claude.com"] {
+            assert!(plan.domains.iter().any(|d| d == host), "{host}: {:?}", plan.domains);
         }
     }
 

@@ -157,6 +157,17 @@ The root is read-only. `cursor`, `factory`, `gemini` and `acp` set no config dir
 an empty in-memory `$HOME`: their writes there succeed and never reach the host (not
 live-checked with those clients).
 
+### `claude` under `--guard=sandbox`: hosts and login
+
+Without `--web` the proxy opens `api.anthropic.com`, `platform.claude.com` (first-run
+connectivity check, OAuth token exchange and refresh), `console.anthropic.com` and
+`statsig.anthropic.com`. The worker's `CLAUDE_CONFIG_DIR` is its own sandbox `home/`, and
+`~/.claude` is unreadable there: the maintainer's login does not carry over. Put a
+dedicated API key in `$CDAMUX_HOME/keys/claude` (one line); without it the client stops at
+its own login screen. `CLAUDE_CODE_OAUTH_TOKEN` is not passed into the sandbox. Not
+live-checked: the fresh config dir may also show first-run prompts (theme, API key
+confirmation) that an unattended worker cannot answer.
+
 ### `grok` (Grok Build) — cdamux OS sandbox (ADR-019 amendment 2026-12-08 (c))
 
 A new agent id. `cursor` runs inside the same sandbox with `--trust` and, unless `--web`,

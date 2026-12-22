@@ -14,7 +14,7 @@ agent-manager parity).
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../../foam/decisions/ADR-004-cdamux|ADR-004]] | tmux remains execution surface |
+| [[../../decisions/ADR-004-cdamux|ADR-004]] | tmux remains execution surface |
 
 ## Scope
 

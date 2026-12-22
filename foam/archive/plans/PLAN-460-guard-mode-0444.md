@@ -16,8 +16,8 @@ replace the file anyway, and must not leave the installed guard mode `0444`.
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-020-orch-run-liveness|ADR-020]] | Replace a `0444` destination; the installed guard is owner-writable |
-| [[../decisions/ADR-019-worker-permission-boundary|ADR-019]] | The two template copies stay identical; do not change guard rules |
+| [[../../decisions/ADR-020-orch-run-liveness|ADR-020]] | Replace a `0444` destination; the installed guard is owner-writable |
+| [[../../decisions/ADR-019-worker-permission-boundary|ADR-019]] | The two template copies stay identical; do not change guard rules |
 
 Do not violate accepted ADRs without superseding them.
 

@@ -3,7 +3,7 @@
 - **Status**: draft
 - **PRD**: none (one-PR slice; the card Acceptance and the issue body are the contract)
 - **GitHub**: [#788](https://github.com/chatondearu/ai-dev-kit/issues/788)
-- **Card**: [[../board/788-child-orch-asks-parent|788]]
+- **Card**: [[../../board/788-child-orch-asks-parent|788]]
 - **Date**: 2026-12-20
 
 ## Summary
@@ -14,10 +14,10 @@ A child project orchestrator (`cdamux orch new --child`) asked the owner questio
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]] | Depth ≤ 2; a child reports to its parent with `cdamux msg` (`report` / `done` / `ask`). This plan applies that rule to owner questions. |
-| [[../decisions/ADR-009-cdamux-session-restore-registry|ADR-009]] (amendment 2026-12-07) | `restart --fresh` first prompt = boot prompt + handoff; the child rule must survive it. |
-| [[../decisions/ADR-023-owner-presence-aware-delivery|ADR-023]] rule 4 | `digest` lists the caller's workers; child orchestrator rows extend it (amendment task below). |
-| [[../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] / [[../decisions/ADR-004-cdamux|ADR-004]] | cdamux owns agent records and messages; no new message kind. |
+| [[../../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]] | Depth ≤ 2; a child reports to its parent with `cdamux msg` (`report` / `done` / `ask`). This plan applies that rule to owner questions. |
+| [[../../decisions/ADR-009-cdamux-session-restore-registry|ADR-009]] (amendment 2026-12-07) | `restart --fresh` first prompt = boot prompt + handoff; the child rule must survive it. |
+| [[../../decisions/ADR-023-owner-presence-aware-delivery|ADR-023]] rule 4 | `digest` lists the caller's workers; child orchestrator rows extend it (amendment task below). |
+| [[../../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] / [[../../decisions/ADR-004-cdamux|ADR-004]] | cdamux owns agent records and messages; no new message kind. |
 
 ## Scope
 

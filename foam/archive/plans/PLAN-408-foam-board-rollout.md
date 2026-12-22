@@ -19,9 +19,9 @@ Blocked by: #405.
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-016-foam-first-kanban|ADR-016]] | Kit first; skip Beamy (`beamysoftware/*` and remotes identified as Beamy at runtime); no Projects SoT; no GH issues for the rollout itself; no host inventory in git |
-| [[../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]] | Project set from `cdamux projects` (runtime, not this file) |
-| [[../product/documentation-layout|documentation-layout]] | `foam/board/` only; no parallel kanban trees |
+| [[../../decisions/ADR-016-foam-first-kanban|ADR-016]] | Kit first; skip Beamy (`beamysoftware/*` and remotes identified as Beamy at runtime); no Projects SoT; no GH issues for the rollout itself; no host inventory in git |
+| [[../../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]] | Project set from `cdamux projects` (runtime, not this file) |
+| [[../../product/documentation-layout|documentation-layout]] | `foam/board/` only; no parallel kanban trees |
 
 Do not violate accepted ADRs without superseding them.
 

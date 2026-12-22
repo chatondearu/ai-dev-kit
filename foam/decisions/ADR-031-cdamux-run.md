@@ -47,6 +47,6 @@ Planned 2026-12-19 from owner decision 7 and audit §7 rows 5–12:
 
 ## References
 
-- Issue [#679](https://github.com/chatondearu/ai-dev-kit/issues/679), plan [[../plans/PLAN-679-cdamux-run-core|PLAN-679]], PRD [[../prd/PRD-679-cdamux-run-core|PRD-679]]
+- Issue [#679](https://github.com/chatondearu/ai-dev-kit/issues/679), plan [[../archive/plans/PLAN-679-cdamux-run-core|PLAN-679]], PRD [[../archive/prd/PRD-679-cdamux-run-core|PRD-679]]
 - `foam/research/system-audit-2026-12-18.md` §7, §9
 - `skills/core/cda-dev/scripts/{orch.sh,lib/graph.sh,lib/verify.sh,lib/agents.sh,lib/heavy-lock.sh}`

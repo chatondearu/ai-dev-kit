@@ -10,7 +10,7 @@ github_issue: 788
 
 A child project orchestrator sends owner questions as `--kind ask` to its parent, and the parent sees it in `digest` and `worker peek`. Must land with or before #769.
 
-Plan: [[../plans/PLAN-788-child-orch-asks-parent|PLAN-788]] · brief: the issue body
+Plan: [[../archive/plans/PLAN-788-child-orch-asks-parent|PLAN-788]] · brief: the issue body
 
 ## Acceptance
 

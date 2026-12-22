@@ -10,7 +10,7 @@ github_issue: 905
 
 The two commands the `orch-cleanup.sh` and `headless.sh` shims of #760 need.
 
-Plan: [[../plans/PLAN-905-run-cleanup-headless|PLAN-905]]
+Plan: [[../archive/plans/PLAN-905-run-cleanup-headless|PLAN-905]]
 
 ## Acceptance
 

@@ -1,6 +1,6 @@
 # `cdamux merge` — the one command that writes the default branch
 
-[ADR-032](../../foam/decisions/ADR-032-cdamux-merge-locks-queue.md), epic #680 ([PLAN-680](../../foam/plans/PLAN-680-cdamux-merge-locks-queue.md)).
+[ADR-032](../../foam/decisions/ADR-032-cdamux-merge-locks-queue.md), epic #680 ([PLAN-680](../../foam/archive/plans/PLAN-680-cdamux-merge-locks-queue.md)).
 It ports `merge-lock.sh merge` (including the auto-rebase of #718) and the ADR-016 allowlist of
 `lib/meta.sh`. [ADR-016](../../foam/decisions/ADR-016-foam-first-kanban.md) names it as the merger.
 Workers never merge: the orchestrator (or the maintainer) calls it.
@@ -42,7 +42,8 @@ shows its old path); either outside the list refuses the merge before anything i
    removed, SIGTERM included.
 4. `gh pr merge --rebase --match-head-commit <sha>`.
 5. Release the lock, then one `cdamux board reconcile --pr` (off with `ORCH_BOARD_RECONCILE=0` or
-   without `foam/board`); a failing reconcile is a warning, the merge stays exit 0.
+   without `foam/board`); a failing reconcile is a warning, the merge stays exit 0. The reconcile
+   also archives finished plans and their PRD (`doc/orchestration.md`).
 
 ## Exit codes
 

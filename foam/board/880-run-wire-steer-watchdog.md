@@ -11,7 +11,7 @@ blocked_by: []
 
 `run_steer` and `watchdog::watch_agent` exist but `cdamux run` never calls them: `launch::launch` blocks until the agent ends, so `silent` is always `None`, rc 6/7 are unreachable and a hung agent runs forever. Also: run's `pr()` takes the first OPEN or MERGED PR of `feat/N-issue-N`, so a stale merged partial PR ends a rerun as "merged by maintainer" with no work. Follow-up to epic #679, found in the #874 review.
 
-Plan: [[../plans/PLAN-679-cdamux-run-core|PLAN-679 § Slices 7-8]] · brief: first comment of the issue
+Plan: [[../archive/plans/PLAN-679-cdamux-run-core|PLAN-679 § Slices 7-8]] · brief: first comment of the issue
 
 ## Acceptance
 

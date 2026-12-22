@@ -10,7 +10,7 @@ github_issue: 721
 
 One Rust resolver for the tier of a role (`--tier` > `--tier-<role>` > default) and `cdamux tier resolve`. Slice 2 of epic #679.
 
-Plan: [[../plans/PLAN-679-cdamux-run-core|PLAN-679 § Slice 2]] · brief: the issue body
+Plan: [[../archive/plans/PLAN-679-cdamux-run-core|PLAN-679 § Slice 2]] · brief: the issue body
 
 ## Acceptance
 

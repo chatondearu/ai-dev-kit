@@ -11,7 +11,7 @@ blocked_by: [729]
 
 `cdamux merge <repo> <n>`: the one command that writes the default branch, with `merge-lock.sh` semantics and the #718 rebase ported. Slice 3 of epic #680 (risk H, tests first).
 
-Plan: [[../plans/PLAN-680-cdamux-merge-locks-queue|PLAN-680 § Slice 3]] · brief: the issue body
+Plan: [[../archive/plans/PLAN-680-cdamux-merge-locks-queue|PLAN-680 § Slice 3]] · brief: the issue body
 
 ## Acceptance
 

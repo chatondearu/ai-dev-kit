@@ -13,7 +13,7 @@ Serialize `ready-pickup` / `pr-fix` with flock (like orch-auto); remove dead por
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../../foam/decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | One auto run at a time; orch itself should not race with it |
+| [[../../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | One auto run at a time; orch itself should not race with it |
 
 ## Scope
 

@@ -15,4 +15,4 @@ One `AgentAdapter` trait, ACP adapter first, then native adapters; `usage` event
 
 - [x] Planned 2026-12-19 into slices #695, #696, #697, #699, #700, #701, #702, #703, #704, #705: [[../plans/PLAN-678-agent-adapter-acp|PLAN-678]] · [[../prd/PRD-678-agent-adapter-acp|PRD-678]] · ADR-030 (proposed).
 - [ ] All slices merged; epic closed.
-- [ ] Gaps closed: [[../plans/PLAN-908-pane-heuristics-caps|#908]], [[../plans/PLAN-909-usage-all-adapters|#909]].
+- [ ] Gaps closed: [[../archive/plans/PLAN-908-pane-heuristics-caps|#908]], [[../archive/plans/PLAN-909-usage-all-adapters|#909]].

@@ -13,7 +13,7 @@ Per-project markdown notes viewable from cdamux (skzv Notes / Teep inspiration).
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../../foam/decisions/ADR-004-cdamux|ADR-004]] | Local files only; no cloud sync v1 |
+| [[../../decisions/ADR-004-cdamux|ADR-004]] | Local files only; no cloud sync v1 |
 
 ## Scope
 

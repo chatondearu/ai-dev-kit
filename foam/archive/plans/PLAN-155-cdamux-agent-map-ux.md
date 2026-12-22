@@ -15,9 +15,9 @@ with `graph-node.sh` so the run is visible in the cdamux Orch graph sidecar
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | headless orch stays default; no auto-merge |
-| [[../decisions/ADR-004-cdamux|ADR-004]] | tmux is the source of truth; cdamux reads it directly |
-| [[../decisions/ADR-005-cda-graph-orchestration|ADR-005]] | graph files are the contract (`current.json`, `status.json`) |
+| [[../../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | headless orch stays default; no auto-merge |
+| [[../../decisions/ADR-004-cdamux|ADR-004]] | tmux is the source of truth; cdamux reads it directly |
+| [[../../decisions/ADR-005-cda-graph-orchestration|ADR-005]] | graph files are the contract (`current.json`, `status.json`) |
 
 ## Tasks
 

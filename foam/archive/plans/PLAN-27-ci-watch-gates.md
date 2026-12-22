@@ -13,7 +13,7 @@ Fail CI watch immediately on `fail`; treat empty checks as blocked unless `ORCH_
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../../foam/decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | Autonomy stops at CI-green + mergeable; empty checks are not green |
+| [[../../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | Autonomy stops at CI-green + mergeable; empty checks are not green |
 
 ## Scope
 

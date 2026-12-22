@@ -1,7 +1,7 @@
 # PLAN-905 — `cdamux run cleanup` and `cdamux run --mode headless`
 
 - **Status**: draft
-- **PRD**: [[../prd/PRD-681-orch-parity-shim|PRD-681]]
+- **PRD**: [[../../prd/PRD-681-orch-parity-shim|PRD-681]]
 - **GitHub**: [#905](https://github.com/chatondearu/ai-dev-kit/issues/905) (blocks #760)
 - **Date**: 2026-12-21
 
@@ -13,8 +13,8 @@ Add the two commands that the `orch-cleanup.sh` and `headless.sh` shims need.
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] | Decision 8 names both commands; test first; exit codes kept |
-| [[../decisions/ADR-013-mise-alongside-nix-devshell|ADR-013]] | No `nix develop` wrapping |
+| [[../../decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] | Decision 8 names both commands; test first; exit codes kept |
+| [[../../decisions/ADR-013-mise-alongside-nix-devshell|ADR-013]] | No `nix develop` wrapping |
 
 ## Technical approach
 

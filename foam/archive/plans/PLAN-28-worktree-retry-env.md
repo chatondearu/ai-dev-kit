@@ -13,7 +13,7 @@ Reuse or replace leftover worktrees on AFK retry; copy `.env` only when `ORCH_CO
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../../foam/decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | orch-auto must retry Ready cards without human cleanup |
+| [[../../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | orch-auto must retry Ready cards without human cleanup |
 
 ## Scope
 

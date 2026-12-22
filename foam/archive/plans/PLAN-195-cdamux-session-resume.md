@@ -14,9 +14,9 @@ R1 lays the registry; R2 and R3 run in parallel on R1; R4 runs on R3.
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | no auto-merge; nothing enabled by plain `install.sh` |
-| [[../decisions/ADR-004-cdamux|ADR-004]] | tmux is the truth for what runs — the registry is never read to decide liveness (amended by [[../decisions/ADR-009-cdamux-session-restore-registry|ADR-009]]) |
-| [[../decisions/ADR-007-cdamux-session-hierarchy|ADR-007]] | links stay tmux options; hooks share `cdamux/hooks/ledger.js`, opt-in `--cdamux-hooks`, fail-open, local only |
+| [[../../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | no auto-merge; nothing enabled by plain `install.sh` |
+| [[../../decisions/ADR-004-cdamux|ADR-004]] | tmux is the truth for what runs — the registry is never read to decide liveness (amended by [[../../decisions/ADR-009-cdamux-session-restore-registry|ADR-009]]) |
+| [[../../decisions/ADR-007-cdamux-session-hierarchy|ADR-007]] | links stay tmux options; hooks share `cdamux/hooks/ledger.js`, opt-in `--cdamux-hooks`, fail-open, local only |
 
 ## Tasks
 

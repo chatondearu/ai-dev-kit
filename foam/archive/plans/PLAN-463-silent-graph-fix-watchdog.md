@@ -18,8 +18,8 @@ Blocked by: #461 (same worker loop; land after the lab classifier).
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-020-orch-run-liveness|ADR-020]] | 900 s default; silence is missing bytes; one `kind=report`; stop the next hop |
-| [[../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] | Do not reuse the "already blocked for 15 min → one reminder" timer, and do not rely on `working ⚠` alone |
+| [[../../decisions/ADR-020-orch-run-liveness|ADR-020]] | 900 s default; silence is missing bytes; one `kind=report`; stop the next hop |
+| [[../../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] | Do not reuse the "already blocked for 15 min → one reminder" timer, and do not rely on `working ⚠` alone |
 
 Do not violate accepted ADRs without superseding them.
 

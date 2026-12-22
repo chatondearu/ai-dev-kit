@@ -4,7 +4,7 @@
 - **GitHub**: [#72](https://github.com/chatondearu/ai-dev-kit/issues/72)
 - **PRD**: [PRD-72](../../prd/PRD-72-cdamux-worktree-session-chrome.md)
 - **Parent epic**: [#40](https://github.com/chatondearu/ai-dev-kit/issues/40)
-- **ADR**: [ADR-003](../../foam/decisions/ADR-003-cda-aitools.md) — no auto-bridge to `.orch/worktrees/`; explicit paths only
+- **ADR**: [ADR-003](../../decisions/ADR-003-cda-aitools.md) — no auto-bridge to `.orch/worktrees/`; explicit paths only
 
 ## Problem
 

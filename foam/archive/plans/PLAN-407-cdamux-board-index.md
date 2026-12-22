@@ -18,10 +18,10 @@ Blocked by: #404 (card contract). Parallel with #405 (crates vs skills).
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-016-foam-first-kanban|ADR-016]] | Path `$CDAMUX_HOME/board-index.json`; skip Beamy; missing foam = report, no crash |
-| [[../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] | State root, `cat`/`jq` readable, atomic write (tmp + rename); no second store |
-| [[../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]] | Discovery matches `cdamux projects`; global orch is the primary reader |
-| [[../decisions/ADR-004-cdamux|ADR-004]] | Local filesystem only |
+| [[../../decisions/ADR-016-foam-first-kanban|ADR-016]] | Path `$CDAMUX_HOME/board-index.json`; skip Beamy; missing foam = report, no crash |
+| [[../../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] | State root, `cat`/`jq` readable, atomic write (tmp + rename); no second store |
+| [[../../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]] | Discovery matches `cdamux projects`; global orch is the primary reader |
+| [[../../decisions/ADR-004-cdamux|ADR-004]] | Local filesystem only |
 | `cdamux/AGENTS.md` | Tests on throwaway tmux/state dirs only; never live `$CDAMUX_HOME` |
 
 Do not violate accepted ADRs without superseding them.

@@ -16,10 +16,10 @@ used because its gates and lock are among the bugs.
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | orch-auto opt-in; no auto-merge |
-| [[../decisions/ADR-004-cdamux|ADR-004]] | tmux is the source of truth; tailnet-only, never `0.0.0.0` |
-| [[../decisions/ADR-005-cda-graph-orchestration|ADR-005]] | workers → integrator → verifier |
-| [[../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]] | reviewer + verifier fail closed — H1 amends it (markers cleared per pass, both loop modes) |
+| [[../../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | orch-auto opt-in; no auto-merge |
+| [[../../decisions/ADR-004-cdamux|ADR-004]] | tmux is the source of truth; tailnet-only, never `0.0.0.0` |
+| [[../../decisions/ADR-005-cda-graph-orchestration|ADR-005]] | workers → integrator → verifier |
+| [[../../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]] | reviewer + verifier fail closed — H1 amends it (markers cleared per pass, both loop modes) |
 
 ## Tasks
 

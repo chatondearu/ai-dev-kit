@@ -15,10 +15,10 @@ schema. Link #265 as overlap only.
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-016-foam-first-kanban|ADR-016]] (this issue) | 1 card = 1 file; optional GH issues; no Projects SoT; meta auto-merge allowlist; `$CDAMUX_HOME/board-index.json` is a cache |
-| [[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | Amend Ready listing + narrow "no auto-merge"; keep fast-lane / poller |
-| [[../decisions/ADR-012-foam-browser-replaces-notes-sidecar|ADR-012]] | Foam browser stays read-only Fleet UI; do not reopen #265 |
-| [[../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] | Index lives under `$CDAMUX_HOME`; files readable with `cat`/`jq` |
+| [[../../decisions/ADR-016-foam-first-kanban|ADR-016]] (this issue) | 1 card = 1 file; optional GH issues; no Projects SoT; meta auto-merge allowlist; `$CDAMUX_HOME/board-index.json` is a cache |
+| [[../../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | Amend Ready listing + narrow "no auto-merge"; keep fast-lane / poller |
+| [[../../decisions/ADR-012-foam-browser-replaces-notes-sidecar|ADR-012]] | Foam browser stays read-only Fleet UI; do not reopen #265 |
+| [[../../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] | Index lives under `$CDAMUX_HOME`; files readable with `cat`/`jq` |
 
 Do not violate accepted ADRs without superseding them.
 

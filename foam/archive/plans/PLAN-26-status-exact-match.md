@@ -13,8 +13,8 @@ Replace soft `contains` Status matching with case-insensitive exact match only; 
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../../foam/decisions/ADR-001-host-tools-vs-kit|ADR-001]] | Board helper stays kit-side; no host installs |
-| [[../../foam/decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | list-ready must keep feeding orch-auto correctly |
+| [[../../decisions/ADR-001-host-tools-vs-kit|ADR-001]] | Board helper stays kit-side; no host installs |
+| [[../../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | list-ready must keep feeding orch-auto correctly |
 
 ## Scope
 

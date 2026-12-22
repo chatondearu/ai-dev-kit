@@ -18,10 +18,10 @@ Blocked by: #404 (ADR + card contract on main).
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-016-foam-first-kanban|ADR-016]] | Foam is SoT; glob cards; no Projects in the default Ready path; optional `github_issue` |
-| [[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | orch-auto still polls Ready and calls `orch.sh --mode ready-pickup`; only the Ready *oracle* changes |
-| [[../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]] | Global orch reads `$CDAMUX_HOME/board-index.json` (file from #407; this issue wires the skill) |
-| [[../decisions/ADR-001-host-tools-vs-kit|ADR-001]] | Foam board works with git + `gh` for opt-in issues; do not require cdamux for per-repo list-ready |
+| [[../../decisions/ADR-016-foam-first-kanban|ADR-016]] | Foam is SoT; glob cards; no Projects in the default Ready path; optional `github_issue` |
+| [[../../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | orch-auto still polls Ready and calls `orch.sh --mode ready-pickup`; only the Ready *oracle* changes |
+| [[../../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]] | Global orch reads `$CDAMUX_HOME/board-index.json` (file from #407; this issue wires the skill) |
+| [[../../decisions/ADR-001-host-tools-vs-kit|ADR-001]] | Foam board works with git + `gh` for opt-in issues; do not require cdamux for per-repo list-ready |
 
 Do not violate accepted ADRs without superseding them.
 

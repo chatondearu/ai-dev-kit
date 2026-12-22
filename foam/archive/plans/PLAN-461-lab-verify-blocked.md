@@ -16,9 +16,9 @@ the same command still enters graph-fix.
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-020-orch-run-liveness|ADR-020]] | Lab / compose / daemon step → `blocked` + `kind=report`; product failures still fix |
-| [[../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]] | A missing verify command stays `blocked`; do not weaken that gate |
-| [[../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] | Parent text for this case is `kind=report`, not the blocked-phase `kind=error` mapping |
+| [[../../decisions/ADR-020-orch-run-liveness|ADR-020]] | Lab / compose / daemon step → `blocked` + `kind=report`; product failures still fix |
+| [[../../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]] | A missing verify command stays `blocked`; do not weaken that gate |
+| [[../../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] | Parent text for this case is `kind=report`, not the blocked-phase `kind=error` mapping |
 
 Do not violate accepted ADRs without superseding them.
 

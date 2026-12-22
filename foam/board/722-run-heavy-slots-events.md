@@ -11,7 +11,7 @@ blocked_by: [720]
 
 Heavy verify steps take a host-wide slot through `cdamux verify`, same slot files, `lock{heavy}` events. Slice 3 of epic #679.
 
-Plan: [[../plans/PLAN-679-cdamux-run-core|PLAN-679 § Slice 3]] · brief: the issue body
+Plan: [[../archive/plans/PLAN-679-cdamux-run-core|PLAN-679 § Slice 3]] · brief: the issue body
 
 ## Acceptance
 

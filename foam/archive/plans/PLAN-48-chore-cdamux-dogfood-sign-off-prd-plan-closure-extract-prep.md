@@ -14,8 +14,8 @@ Human dogfood on maintainer host; mark PRD/plans done; validate extract checklis
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../../foam/decisions/ADR-003-cda-aitools|ADR-003]] | No default aitools package |
-| [[../../foam/decisions/ADR-004-cdamux|ADR-004]] | Extract only after dogfood metrics |
+| [[../../decisions/ADR-003-cda-aitools|ADR-003]] | No default aitools package |
+| [[../../decisions/ADR-004-cdamux|ADR-004]] | Extract only after dogfood metrics |
 
 ## Scope
 

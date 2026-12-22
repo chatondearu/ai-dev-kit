@@ -18,9 +18,9 @@ entry only.
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-013-mise-alongside-nix-devshell|ADR-013]] amendment 2026-12-10 | Rule 6: trust only owner project roots and worktree roots under them; inherit, never mint. Rules 1–2: `mise.toml` → one outer `mise exec`, else nix |
-| [[../decisions/ADR-019-worker-permission-boundary|ADR-019]] | No new worker allowlist entries; preflight runs in orch.sh / cdamux, not in the worker |
-| [[../decisions/ADR-003-cda-aitools|ADR-003]] | Trust option is opt-in, off by default; never enabled by `install.sh` |
+| [[../../decisions/ADR-013-mise-alongside-nix-devshell|ADR-013]] amendment 2026-12-10 | Rule 6: trust only owner project roots and worktree roots under them; inherit, never mint. Rules 1–2: `mise.toml` → one outer `mise exec`, else nix |
+| [[../../decisions/ADR-019-worker-permission-boundary|ADR-019]] | No new worker allowlist entries; preflight runs in orch.sh / cdamux, not in the worker |
+| [[../../decisions/ADR-003-cda-aitools|ADR-003]] | Trust option is opt-in, off by default; never enabled by `install.sh` |
 | AGENTS.md gotcha | Tests and workers never write the real `~/.claude.json` / user config |
 
 Do not violate accepted ADRs without superseding them.

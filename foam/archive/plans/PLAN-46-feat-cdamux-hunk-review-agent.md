@@ -14,7 +14,7 @@ agent session via the send pipeline (#43).
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../../foam/decisions/ADR-004-cdamux|ADR-004]] | v1 feature; depends on dashboard + send |
+| [[../../decisions/ADR-004-cdamux|ADR-004]] | v1 feature; depends on dashboard + send |
 
 ## Scope
 

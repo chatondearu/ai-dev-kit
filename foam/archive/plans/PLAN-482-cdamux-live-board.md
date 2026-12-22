@@ -16,13 +16,13 @@ stays the resume cache.
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-021-cdamux-live-board|ADR-021]] | Projection only. Never write foam from the overlay. Done cap 20. Join on project + `github_issue` |
-| [[../decisions/ADR-016-foam-first-kanban|ADR-016]] | `foam/board` is SoT. Do not change the index schema. Do not call GitHub Projects. Beamy stays skipped. Refresh stays read-only |
-| [[../decisions/ADR-012-foam-browser-replaces-notes-sidecar|ADR-012]] | Foam tab stays. Board is a sibling. No write path, no extra root |
-| [[../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] | Live status from agent records. Events stay `v: 1` on the journal. No new state file |
-| [[../decisions/ADR-019-worker-permission-boundary|ADR-019]] | `X-Cdamux-Token` on `GET /v1/board`, same as other `/v1/*` |
-| [[../decisions/ADR-004-cdamux|ADR-004]] | Local filesystem only |
-| [[../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]] | Project set matches `cdamux projects` minus Beamy |
+| [[../../decisions/ADR-021-cdamux-live-board|ADR-021]] | Projection only. Never write foam from the overlay. Done cap 20. Join on project + `github_issue` |
+| [[../../decisions/ADR-016-foam-first-kanban|ADR-016]] | `foam/board` is SoT. Do not change the index schema. Do not call GitHub Projects. Beamy stays skipped. Refresh stays read-only |
+| [[../../decisions/ADR-012-foam-browser-replaces-notes-sidecar|ADR-012]] | Foam tab stays. Board is a sibling. No write path, no extra root |
+| [[../../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] | Live status from agent records. Events stay `v: 1` on the journal. No new state file |
+| [[../../decisions/ADR-019-worker-permission-boundary|ADR-019]] | `X-Cdamux-Token` on `GET /v1/board`, same as other `/v1/*` |
+| [[../../decisions/ADR-004-cdamux|ADR-004]] | Local filesystem only |
+| [[../../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]] | Project set matches `cdamux projects` minus Beamy |
 
 Do not violate accepted ADRs without superseding them.
 

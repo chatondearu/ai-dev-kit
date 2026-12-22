@@ -18,8 +18,8 @@ extract (not in this plan).
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../../foam/decisions/ADR-004-cdamux\|ADR-004]] | cdamux stays in-tree CLI+daemon; no `install.sh` enable |
-| [[../../foam/decisions/ADR-003-cda-aitools\|ADR-003]] | aitools / orch worktrees not auto-bridged; roots are explicit config |
+| [[../../decisions/ADR-004-cdamux\|ADR-004]] | cdamux stays in-tree CLI+daemon; no `install.sh` enable |
+| [[../../decisions/ADR-003-cda-aitools\|ADR-003]] | aitools / orch worktrees not auto-bridged; roots are explicit config |
 
 Do not violate accepted ADRs without superseding them.
 

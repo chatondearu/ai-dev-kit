@@ -11,7 +11,7 @@ blocked_by: [724]
 
 `task.steer` consumed by the loop at the same point as today; the `.steer` file stays through a watcher. Slice 7 of epic #679.
 
-Plan: [[../plans/PLAN-679-cdamux-run-core|PLAN-679 § Slice 7]] · brief: the issue body
+Plan: [[../archive/plans/PLAN-679-cdamux-run-core|PLAN-679 § Slice 7]] · brief: the issue body
 
 ## Acceptance
 

@@ -16,9 +16,9 @@ the account is stored on the agent state doc so `cdamux restore` relaunches on i
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-019-worker-permission-boundary|ADR-019]] | The client stays `claude`: `with_worker_permissions` must still render and apply the boundary. An account dir must not widen the worker allowlist. Record the decision on account settings as an amendment |
-| [[../decisions/ADR-010-worker-cli-inheritance-and-tiers|ADR-010]] | A worker inherits from its caller unless overridden: same rule for the account |
-| [[../decisions/ADR-009-cdamux-session-restore-registry|ADR-009]] | Restore must reproduce the launch; old registries and state docs still load |
+| [[../../decisions/ADR-019-worker-permission-boundary|ADR-019]] | The client stays `claude`: `with_worker_permissions` must still render and apply the boundary. An account dir must not widen the worker allowlist. Record the decision on account settings as an amendment |
+| [[../../decisions/ADR-010-worker-cli-inheritance-and-tiers|ADR-010]] | A worker inherits from its caller unless overridden: same rule for the account |
+| [[../../decisions/ADR-009-cdamux-session-restore-registry|ADR-009]] | Restore must reproduce the launch; old registries and state docs still load |
 
 Do not violate accepted ADRs without superseding them.
 

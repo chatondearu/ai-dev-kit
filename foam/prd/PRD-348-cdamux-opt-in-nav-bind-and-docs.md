@@ -63,4 +63,4 @@ Epic #334 shipped `cdamux nav`, dismiss `d`, and kill hygiene, but:
 
 ## Implementation pointer
 
-[[../plans/PLAN-349-feat-aitools-install-opt-in-cdamux-nav-bind|PLAN-349]], [[../plans/PLAN-350-docs-cdamux-kit-nav-dismiss-hygiene|PLAN-350]]
+[[../plans/PLAN-349-feat-aitools-install-opt-in-cdamux-nav-bind|PLAN-349]], [[../archive/plans/PLAN-350-docs-cdamux-kit-nav-dismiss-hygiene|PLAN-350]]

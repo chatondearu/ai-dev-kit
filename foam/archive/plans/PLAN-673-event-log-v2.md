@@ -1,7 +1,7 @@
 # PLAN-673 — Event log v2 and single append path
 
 - **Status**: draft
-- **PRD**: [[../prd/PRD-cdamux-single-source-of-truth|PRD]]
+- **PRD**: [[../../prd/PRD-cdamux-single-source-of-truth|PRD]]
 - **GitHub**: [#673](https://github.com/chatondearu/ai-dev-kit/issues/673)
 - **Date**: 2026-12-18
 
@@ -13,9 +13,9 @@ Journal `v: 2` under `$CDAMUX_HOME/log/`, one `cdamux log append` path, `proj/sn
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-027-event-log-source-of-truth|ADR-027]] | One append path; caches rebuildable; inbox file stays as cache; retention 30 d + open tasks; snapshot per 500 events and per writer |
-| [[../decisions/ADR-018-message-delivery-wake-line|ADR-018]] | Wake line and hook hand-over unchanged |
-| [[../decisions/ADR-023-owner-presence-aware-delivery|ADR-023]] | Digest-first wakes unchanged; `report` never wakes alone |
+| [[../../decisions/ADR-027-event-log-source-of-truth|ADR-027]] | One append path; caches rebuildable; inbox file stays as cache; retention 30 d + open tasks; snapshot per 500 events and per writer |
+| [[../../decisions/ADR-018-message-delivery-wake-line|ADR-018]] | Wake line and hook hand-over unchanged |
+| [[../../decisions/ADR-023-owner-presence-aware-delivery|ADR-023]] | Digest-first wakes unchanged; `report` never wakes alone |
 
 ## Scope
 

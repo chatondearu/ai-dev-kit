@@ -10,7 +10,7 @@ github_issue: 673
 
 One append-only event log is the source of truth; every writer appends through `cdamux log append`; `orch.sh` writes to it.
 
-Plan: [[../plans/PLAN-673-event-log-v2|PLAN-673]] · PRD: [[../prd/PRD-cdamux-single-source-of-truth|PRD]] · ADR-027
+Plan: [[../archive/plans/PLAN-673-event-log-v2|PLAN-673]] · PRD: [[../prd/PRD-cdamux-single-source-of-truth|PRD]] · ADR-027
 
 ## Acceptance
 

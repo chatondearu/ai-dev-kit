@@ -10,7 +10,7 @@ github_issue: 530
 
 Rule, skill `nix-develop-shell` and worker preamble carry the ADR-013 amendment 2026-12-10 (rules 1–4); the amendment itself shipped with PRD-530.
 
-Fast lane: the issue body is the brief. PRD: [[../prd/PRD-530-toolchain-policy-and-worktree-trust|PRD-530]]
+Fast lane: the issue body is the brief. PRD: [[../archive/prd/PRD-530-toolchain-policy-and-worktree-trust|PRD-530]]
 
 ## Acceptance
 

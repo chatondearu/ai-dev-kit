@@ -193,7 +193,7 @@ failure does not change the merge exit status. `merge-lock.sh -- CMD` only holds
 the lock. Every `gh` call of
 the merge path runs in the worktree (or `--repo`), never an inherited `GH_REPO`.
 
-**`cdamux merge`** ([PLAN-680](../foam/plans/PLAN-680-cdamux-merge-locks-queue.md) slice 3,
+**`cdamux merge`** ([PLAN-680](../foam/archive/plans/PLAN-680-cdamux-merge-locks-queue.md) slice 3,
 [ADR-032](../foam/decisions/ADR-032-cdamux-merge-locks-queue.md)) is `merge-lock.sh merge`
 and the ADR-016 meta gate in Rust; `merge-lock.sh` is now a shim over it.
 `cdamux merge <repo> <n>` (or `--repo R <n>`, repo defaults to the current directory;
@@ -228,11 +228,17 @@ in Rust, with the drift rule of the live board: an `in-progress|in-review` card 
 merged into the default branch on or after its `updated` day (head `feat/<id>-issue-<id>`, or
 the PR closes the card's `github_issue`). No flag reports (`drift<TAB>card<TAB>status<TAB>PR #n`),
 `--write` marks the cards `done` in the work tree, `--pr` takes the merge lock, cuts a temp
-worktree of `origin/<default>`, makes **one commit** of `status`/`updated` lines (refused unless the
-diff is that and nothing else, under `foam/board/`), opens a `board/reconcile-*` PR, merges it
+worktree of `origin/<default>`, makes **one commit**, opens a `board/reconcile-*` PR, merges it
 when its checks are green and closes the cards' issues. Checks not green: the PR stays open and
 the next run lands it (a stale one, behind the default branch, is closed). Once the cards are
-`done` there is no drift, so a second run is a no-op. Card format, `ORCH_*` names and the `.steer`
+`done` there is no drift, so a second run is a no-op.
+
+The same commit archives finished plans ([#766](https://github.com/chatondearu/ai-dev-kit/issues/766)):
+when every card a plan names (`**GitHub**` line, `Issue` column of `## Slices`) is `done`, it moves
+to `foam/archive/plans/`, its PRD to `foam/archive/prd/` with the last plan naming it, and links in
+tracked Markdown follow. `--dry-run` lists drift and moves; `--no-archive` skips the moves. The
+commit is refused unless it holds only card `status`/`updated` lines, those moves and link paths.
+Card format, `ORCH_*` names and the `.steer`
 path are unchanged; `.orch/run` keeps the worker logs and `.steer` files only: worker phase,
 message, agent (`cli|model|effort|tier`) and phase history come from the `tasks` projection
 (`cdamux proj tasks`, `cdamux proj progress`).
@@ -293,7 +299,7 @@ a slot.
 `ORCH_VERIFY` overrides every role. `--dry-run` prints `verify[worker]:`,
 `verify[pr]:` and `verify[gate]:`.
 
-**`cdamux verify`** ([PLAN-679](../foam/plans/PLAN-679-cdamux-run-core.md) slice 1)
+**`cdamux verify`** ([PLAN-679](../foam/archive/plans/PLAN-679-cdamux-run-core.md) slice 1)
 is the same resolution, allowlist and failure classes in Rust; `lib/verify.sh` stays
 the shipping engine. `cdamux verify --level slice|pr|gate [--repo DIR] [--trust untrusted]
 [--log FILE]` resolves the command, runs it under `bash -euo pipefail -c` in the repo,
@@ -305,7 +311,7 @@ when `--trust` is not given. `--print` prints the three `verify[...]:` lines.
 `<W>/.orch/worker-prompt-retry.md` as `orch_verify_retry_prompt` (`--verifier`:
 `orch_verifier_retry_prompt`) and prints its path.
 
-**`cdamux run --repo R --issue N [--agent CMD] [--dry-run]`** ([PLAN-679](../foam/plans/PLAN-679-cdamux-run-core.md)
+**`cdamux run --repo R --issue N [--agent CMD] [--dry-run]`** ([PLAN-679](../foam/archive/plans/PLAN-679-cdamux-run-core.md)
 slices 5a and 5b, [PLAN-681](../foam/plans/PLAN-681-orch-parity-shim.md) slice 8) runs one issue
 from a worktree to a pull request and then ships it: implement, verify, fix, open the PR, grounding
 verifier, review by diff class, CI watch and, for a meta PR only, `cdamux merge` (step 5 below).
@@ -425,7 +431,7 @@ script maps its flags to `cdamux` and `exec`s it, so the exit code is `cdamux`'s
 
 Not carried over: the bash SIGINT/SIGTERM trap and the `orch.sh --help` text (use `cdamux run --help`).
 
-**Steer** ([PLAN-679](../foam/plans/PLAN-679-cdamux-run-core.md) slice 7; supersedes ADR-024 §6):
+**Steer** ([PLAN-679](../foam/archive/plans/PLAN-679-cdamux-run-core.md) slice 7; supersedes ADR-024 §6):
 `cdamux task steer <task> "text"` appends `task.steer`. The module `cdamux-core::run_steer` is what
 the loop calls: `take_at` consumes the oldest pending steer of the task while an implement or fix
 agent runs and appends `task.steer.ack` (`steer`, `consumed_by`, `idem` per steer, so a retried
@@ -590,7 +596,7 @@ bash orch-lock-retry.sh --repo <repo> --mode ready-pickup --issue 12 --issue 15
 - Tuning: `ORCH_QUEUE_POLL_SECS` (holder poll, default 1),
   `ORCH_QUEUE_WAIT_POLL` (waiter poll, default 2).
 
-#### `cdamux run` holder and queue ([PLAN-680](../foam/plans/PLAN-680-cdamux-merge-locks-queue.md) slice 2, [ADR-032](../foam/decisions/ADR-032-cdamux-merge-locks-queue.md))
+#### `cdamux run` holder and queue ([PLAN-680](../foam/archive/plans/PLAN-680-cdamux-merge-locks-queue.md) slice 2, [ADR-032](../foam/decisions/ADR-032-cdamux-merge-locks-queue.md))
 
 `cdamux run --mode pr-fix` and `cdamux run --issue N` take the same `.orch/orch.lock` as
 `orch.sh`, so the two engines exclude each other on the same files; a worker never starts twice

@@ -18,9 +18,9 @@ Blocked by: #463 (same parent-report surface; land after the watchdog).
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-020-orch-run-liveness|ADR-020]] | Default 300 s; phase + age + issue ids; only when a parent id is set |
-| [[../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] | Keep the per-worker terminal message and the run-end message |
-| [[../decisions/ADR-018-message-delivery-wake-line|ADR-018]] | One short line, inside the inbox limit |
+| [[../../decisions/ADR-020-orch-run-liveness|ADR-020]] | Default 300 s; phase + age + issue ids; only when a parent id is set |
+| [[../../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] | Keep the per-worker terminal message and the run-end message |
+| [[../../decisions/ADR-018-message-delivery-wake-line|ADR-018]] | One short line, inside the inbox limit |
 
 Do not violate accepted ADRs without superseding them.
 

@@ -1,6 +1,6 @@
 # `cdamux run` — one issue from a worktree to an open PR
 
-[ADR-031](../../foam/decisions/ADR-031-cdamux-run.md), epic #679 ([PLAN-679](../../foam/plans/PLAN-679-cdamux-run-core.md)).
+[ADR-031](../../foam/decisions/ADR-031-cdamux-run.md), epic #679 ([PLAN-679](../../foam/archive/plans/PLAN-679-cdamux-run-core.md)).
 `cdamux run` is the Rust engine that replaced the worker loop of `orch.sh`
 ([ADR-033](../../foam/decisions/ADR-033-cdamux-run-parity-shim.md), epic #681). After "open the PR" it
 ships the PR ([Ship](#ship)). `orch.sh` and its companion scripts are now [shims](#shims) over it.

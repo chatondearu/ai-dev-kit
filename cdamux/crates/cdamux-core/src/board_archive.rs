@@ -229,7 +229,7 @@ fn rewrite(text: &str, from: &str, to: &str, moves: &Moves, exists: &dyn Fn(&str
 
 /// What a rewrite may not change: the text without the path segments a move adds or drops.
 pub fn link_neutral(text: &str) -> String {
-    ["../", "archive/", "plans/", "prd/", "foam/"].iter().fold(text.to_string(), |t, seg| t.replace(seg, ""))
+    ["../", "./", "archive/", "plans/", "prd/", "foam/"].iter().fold(text.to_string(), |t, seg| t.replace(seg, ""))
 }
 
 /// `git mv` the files and rewrite the links of the tracked Markdown files. Returns the paths
@@ -295,6 +295,9 @@ mod tests {
             "[[../../decisions/ADR-1|a]] [s](../../plans/PLAN-2-y.md#t) [d](../../../cdamux/) [n](NOPE.md)\n[r]: ../../decisions/ADR-1.md\n"
         );
         assert_eq!(link_neutral(&moved), link_neutral(plan), "only link paths changed");
+        let dotted = rewrite("[s](./PLAN-2-y.md)", "foam/plans/PLAN-1-x.md", "foam/archive/plans/PLAN-1-x.md", &moves, &exists);
+        assert_eq!(dotted, "[s](../../plans/PLAN-2-y.md)");
+        assert_eq!(link_neutral(&dotted), link_neutral("[s](./PLAN-2-y.md)"), "a `./` link stays publishable");
         let other = "[[../decisions/ADR-1]] resolved by a fallback base\n";
         assert_eq!(rewrite(other, "skills/t/a.md", "skills/t/a.md", &moves, &exists), other, "no moved end");
     }

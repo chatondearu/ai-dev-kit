@@ -764,8 +764,8 @@ Operator curl examples: [tailnet-api.md](tailnet-api.md).
   records whose agent reported `done` / `error` (`skipped (agent done or error; …)`; restore
   it by name to revive it). `--last-orch` prunes unrestorable agent stubs (not `runs/`) then
   restores a live `scope=global` orch if one is up, else the newest recorded global orch,
-  its `working` / `needs_input` workers and the orchestrators above them (`login_targets`,
-  reboot oneshot). Restoring an
+  plus every `working` / `needs_input` session and the sessions above them, with or without
+  a global record (`login_targets`, reboot oneshot). Restoring an
   **orchestrator** by name also restores its workers (registry `parent` host links and
   agent-state `parent` ids), minus `done` workers, parents first — same per-session status lines and exit 1 if
   any fail. One line per session (`restored`, `fresh (no id)`, `fresh (no resume command)`,

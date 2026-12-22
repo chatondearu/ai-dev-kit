@@ -115,10 +115,10 @@ client-specific).
 [#479](https://github.com/chatondearu/ai-dev-kit/issues/479): a login brought every
 pane back, finished and idle ones included. Amends §7.
 
-- `cdamux restore --last-orch` restores the global orchestrator, its agents reporting
-  `working` or `needs_input`, and the orchestrators above them (they wait on their
-  reports). `idle`, `blocked` and status-less sessions stay dormant; `restore <name>`
-  revives one.
+- `cdamux restore --last-orch` restores the global orchestrator, every recorded session
+  reporting `working` or `needs_input` (under it or not), and the sessions above them
+  (they wait on their reports). No global record does not stop the rest. `idle`,
+  `blocked` and status-less sessions stay dormant; `restore <name>` revives one.
 - A record without `cdamux_id` takes the status of the agent doc with the same `host`.
 - The kit's tmux persist fragment sets `@continuum-restore off` (save only).
 

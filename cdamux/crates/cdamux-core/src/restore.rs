@@ -555,21 +555,27 @@ pub fn is_done_record(rec: &SessionRecord) -> bool {
     )
 }
 
-/// Split the global orchestrator's subtree for `restore --last-orch` into `(restored,
-/// left dormant)`, order kept. Restored: `root`, agents in flight (`working` /
-/// `needs_input`), and the orchestrators above them, which wait on their reports.
+/// Split every session record for `restore --last-orch` into `(restored, left dormant)`,
+/// parents first. Restored: `root` (the recorded global orchestrator, if any), agents in
+/// flight (`working` / `needs_input`), and the sessions above them, which wait on their
+/// reports. Another global orchestrator is never restored (ADR-015: one live global).
 pub fn login_targets(
-    root: &str,
-    records: Vec<SessionRecord>,
+    root: Option<&str>,
+    mut records: Vec<SessionRecord>,
 ) -> (Vec<SessionRecord>, Vec<SessionRecord>) {
+    fill_missing_host_parents(&mut records);
+    let records = parents_first(records);
+    let is_root = |r: &SessionRecord| root == Some(r.name.as_str());
+    let eligible = |r: &SessionRecord| !record_scope_is_global(r) && !is_done_record(r);
     let mut keep: HashSet<String> = records
         .iter()
         .filter(|r| {
-            r.name == root
-                || matches!(
-                    record_status(r),
-                    Some(SessionState::Working | SessionState::NeedsInput)
-                )
+            is_root(r)
+                || (eligible(r)
+                    && matches!(
+                        record_status(r),
+                        Some(SessionState::Working | SessionState::NeedsInput)
+                    ))
         })
         .map(|r| r.name.clone())
         .collect();
@@ -582,9 +588,11 @@ pub fn login_targets(
             .collect();
         let above: Vec<String> = records
             .iter()
-            .filter(|r| r.role == "orchestrator" && !keep.contains(&r.name))
+            .filter(|r| !keep.contains(&r.name) && eligible(r))
+            // An agent parent gets the reports, whatever its role. A host parent may only
+            // be the fork source: orchestrators only.
             .filter(|r| {
-                hosts.contains(r.name.as_str())
+                (r.role == "orchestrator" && hosts.contains(r.name.as_str()))
                     || r.cdamux_id.as_ref().is_some_and(|id| ids.contains(id))
             })
             .map(|r| r.name.clone())
@@ -1600,11 +1608,31 @@ mod tests {
             agent("blocked", "worker", "a-root", "blocked"),
             rec("no-status", "claude", None, Some("root")),
         ];
-        let (kept, skipped) = login_targets("root", records);
+        let (kept, skipped) = login_targets(Some("root"), records);
+        let names = |v: Vec<SessionRecord>| {
+            let mut n: Vec<String> = v.into_iter().map(|r| r.name).collect();
+            n.sort();
+            n
+        };
+        assert_eq!(names(kept), ["asking", "busy-orch", "root", "working"]);
+        assert_eq!(names(skipped), ["blocked", "idle", "idle-orch", "no-status"]);
+
+        // No global record: a parentless orchestrator and a plain session with workers.
+        let records = vec![
+            agent("lone-orch", "orchestrator", "", "idle"),
+            agent("lone-worker", "worker", "a-lone-orch", "working"),
+            agent("plain", "agent", "", "idle"),
+            agent("plain-worker", "worker", "a-plain", "working"),
+            agent("done-orch", "orchestrator", "", "done"),
+            agent("orphan", "worker", "a-done-orch", "working"),
+        ];
+        let (kept, skipped) = login_targets(None, records);
         std::env::remove_var("CDAMUX_HOME");
-        let names = |v: Vec<SessionRecord>| v.into_iter().map(|r| r.name).collect::<Vec<_>>();
-        assert_eq!(names(kept), ["root", "busy-orch", "working", "asking"]);
-        assert_eq!(names(skipped), ["idle-orch", "idle", "blocked", "no-status"]);
+        assert_eq!(
+            names(kept),
+            ["lone-orch", "lone-worker", "orphan", "plain", "plain-worker"]
+        );
+        assert_eq!(names(skipped), ["done-orch"]);
     }
 
     /// `restore_one` and `restore_fresh` share it: a respawned `error` agent is `idle`.

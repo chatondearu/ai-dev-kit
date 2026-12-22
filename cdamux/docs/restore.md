@@ -28,7 +28,7 @@ agents (restore by name still works). Never deletes the live global orch.
 ```bash
 cdamux restore <name>       # one session; orch name expands to non-done workers
 cdamux restore --all        # every recorded non-done session, parents first
-cdamux restore --last-orch  # prune unrestorable, then last global orch + in-flight workers
+cdamux restore --last-orch  # prune unrestorable, then global orch + in-flight sessions
 ```
 
 Resume command comes from the registry `agent_session_id` and `[agents.<id>].resume`
@@ -103,9 +103,11 @@ ExecStart=/run/current-system/sw/bin/cdamux restore --last-orch
 
 That prunes unrestorable **agent** stubs (not `runs/`), then restores a live
 `scope=global` orchestrator if one is already up (ADR-015), else the newest
-recorded global orch and its workers **in flight** (`working` / `needs_input`), plus
-any project orchestrator above one of them. `idle`, `blocked` and status-less sessions
-stay dormant (`skipped (not in flight; …)`); `cdamux restore <name>` revives one. Point
+recorded global orch, plus every recorded session **in flight** (`working` /
+`needs_input`), under it or not, and the sessions above them (agent parent, or host
+orchestrator; never `done` / `error`, never a second global). With no global record the
+in-flight ones are still restored; exit 1 only when there is nothing to restore and no
+global orch is live. `idle`, `blocked` and status-less sessions stay dormant (`skipped (not in flight; …)`); `cdamux restore <name>` revives one. Point
 `cdamux-restore-dormant` at `--last-orch` rather than `--all` (`--all` would respawn
 every idle recorded worker).
 

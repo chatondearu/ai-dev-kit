@@ -227,7 +227,7 @@ cannot be listed. `cdamux orch new` runs it first. One state home: export
 `CDAMUX_HOME` (e.g. `/cda/cdamux`) everywhere; spawned panes inherit it, and
 `cdamux state migrate-home [--apply]` archives the legacy `~/.local/state/cdamux`.
 `cdamux restore --last-orch` prunes unrestorable stubs then restores the last
-global orchestrator and its in-flight workers (see [cdamux/docs/restore.md](../cdamux/docs/restore.md)).
+global orchestrator and every in-flight session (see [cdamux/docs/restore.md](../cdamux/docs/restore.md)).
 Layout, ids, delivery and restore: [cdamux/docs/architecture.md](../cdamux/docs/architecture.md)
 § State root.
 

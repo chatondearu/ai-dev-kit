@@ -35,11 +35,11 @@ Map of Content (MOC). Start here before product or architecture decisions.
 Index: [[decisions/index|All ADRs]]
 
 - [[decisions/ADR-001-host-tools-vs-kit|ADR-001 — Host tools stay outside the kit]]
-- [[decisions/ADR-002-orch-auto-and-fast-lane|ADR-002 — Orch auto poller and fast-lane]]
+- [[decisions/ADR-002-orch-auto-and-fast-lane|ADR-002 — Orch auto poller and fast-lane]] (poller superseded in part by ADR-033)
 - [[decisions/ADR-003-cda-aitools|ADR-003 — cda.aitools companion (experimental)]]
 - [[decisions/ADR-004-cdamux|ADR-004 — cdamux in-tree orchestrator]]
 - [[decisions/ADR-005-cda-graph-orchestration|ADR-005 — CDA graph orchestration]]
-- [[decisions/ADR-006-review-gate-fail-closed-verify|ADR-006 — Independent review gate and fail-closed verify]]
+- [[decisions/ADR-006-review-gate-fail-closed-verify|ADR-006 — Independent review gate and fail-closed verify]] (amended by ADR-033)
 - [[decisions/ADR-007-cdamux-session-hierarchy|ADR-007 — cdamux session hierarchy]]
 - [[decisions/ADR-008-graphify-code-graph|ADR-008 — Graphify code graph via cda.aitools]]
 - [[decisions/ADR-009-cdamux-session-restore-registry|ADR-009 — cdamux session restore registry]]
@@ -57,6 +57,7 @@ Index: [[decisions/index|All ADRs]]
 - [[decisions/ADR-021-cdamux-live-board|ADR-021 — Live Board is a projection]]
 - [[decisions/ADR-024-failure-class-and-tiers|ADR-024 — Failure class and four tiers]]
 - [[decisions/ADR-026-heavy-verify-lock|ADR-026 — Host-wide lock for heavy verify steps]]
+- [[decisions/ADR-033-cdamux-run-parity-shim|ADR-033 — `cdamux run` parity and the bash shims]]
 - [[board/README|Foam board]] (execution status; ADR-016)
 - [[graph/README|Foam machine graph + orch overlay]]
 - [[handoff/2026-12-21-kit-plan|Handoff 2026-12-21]] (ai-dev-kit improvement plan paused: status, critical path, resume)
@@ -66,7 +67,7 @@ Index: [[decisions/index|All ADRs]]
 | PRD | Status |
 | --- | ------ |
 | [[prd/PRD-682-orch-removal-docs-sweep|PRD-682]] remove orch.sh, docs sweep, skill triage, foam diet (plan: [[plans/PLAN-682-orch-removal-docs-sweep|PLAN-682]]; slices #763–#770) | review |
-| [[prd/PRD-681-orch-parity-shim|PRD-681]] orch.sh parity (review, frontier, pr-fix, watch) and shims; [[decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] (plan: [[plans/PLAN-681-orch-parity-shim|PLAN-681]]; slices #750–#762) | review |
+| [[prd/PRD-681-orch-parity-shim|PRD-681]] orch.sh parity (review, frontier, pr-fix, watch) and shims; [[decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] (plan: [[plans/PLAN-681-orch-parity-shim|PLAN-681]]; slices #750–#762) | done |
 | [[prd/PRD-worker-flow-round-2|PRD worker flow round 2]] `orch.sh` parity, one kit source, verifier waivers, git fail-fast (plans: [[plans/PLAN-worker-flow-parity-permissions|parity]], [[plans/PLAN-orch-foam-card-brief-resolve|card brief]], [[plans/PLAN-kit-single-source-nix-hooks|single source]], [[plans/PLAN-verifier-waivers-skip-design|waivers]], [[plans/PLAN-git-fail-fast-network|git]], [[plans/PLAN-worker-flow-acceptance-run|acceptance]]) | approved |
 | [[prd/PRD-533-node-free-kit-hooks|PRD-533]] node-free kit hooks: `cda-hook` replaces every JS hook and guard (plans: [[plans/PLAN-534-cda-hook-worker-guards|PLAN-534]], [[plans/PLAN-535-cda-hook-cdamux-hooks|PLAN-535]], [[plans/PLAN-536-cda-hook-kiss-hooks|PLAN-536]]) | approved |
 | [[prd/PRD-worker-readonly-allowlist|PRD worker read-only allowlist]] workers run read-only commands unattended (plan: [[plans/PLAN-worker-readonly-allowlist|PLAN]]; blocked by 534) | approved |

@@ -1,10 +1,9 @@
 # `cdamux run` — one issue from a worktree to an open PR
 
 [ADR-031](../../foam/decisions/ADR-031-cdamux-run.md), epic #679 ([PLAN-679](../../foam/plans/PLAN-679-cdamux-run-core.md)).
-`cdamux run` is the Rust port of the worker loop of `orch.sh`. After "open the PR" it ships the PR
-(grounding verifier, review gate, CI watch, merge for a meta PR only: ADR-033 decision 6, #757); the
-pipeline is in [`doc/orchestration.md`](../../doc/orchestration.md). `orch.sh` stays the shell entry
-point until the shims of epic #682 (see [What stays in `orch.sh`](#what-stays-in-orchsh)).
+`cdamux run` is the Rust engine that replaced the worker loop of `orch.sh`
+([ADR-033](../../foam/decisions/ADR-033-cdamux-run-parity-shim.md), epic #681). After "open the PR" it
+ships the PR ([Ship](#ship)). `orch.sh` and its companion scripts are now [shims](#shims) over it.
 
 ```bash
 cdamux run --repo R --issue N            # one issue: worktree → implement → verify → fix → open PR → ship
@@ -48,9 +47,62 @@ silence bound per phase when `ORCH_SILENT_GRAPH_SECS` is unset (default 900 s).
    stop. `hostlab` failure: blocked, never retried. The loop never raises the tier.
 4. Green loop: if no PR exists for the head, one agent step opens it through the worker helpers
    (`cdamux worker push`, `cdamux worker pr-create`). A PR merged mid-run ends the run as done.
-5. Ship, on an open PR: grounding verifier, review gate by diff class, CI watch, then `cdamux merge`
-   for a meta (ADR-016 allowlist) PR only. A code PR ends `in-review` (rc 0). A stop here is
-   `blocked` (rc 1, or 4 / 5 for a failed verifier); details in `doc/orchestration.md`.
+5. [Ship](#ship), on an open PR.
+
+## Ship
+
+1. **Grounding verifier** (a `verify` task; off with `ORCH_GRAPH_VERIFY=0`; prompt `verifier.md`).
+   One fix hop, then `blocked: quality: grounding verifier failed` (rc 4). A missing prompt blocks
+   (rc 5).
+2. **Review gate** by diff class (below).
+3. **CI watch** (`cdamux pr watch`): a red, absent or timed-out CI blocks. A PR merged by the
+   maintainer during the watch ends done.
+4. **Merge**, for a PR inside the ADR-016 allowlist only: [`cdamux merge`](merge.md), which checks the
+   verdict against the head sha, then reconciles the board. A code PR ends `in-review` (rc 0).
+
+### Review gate
+
+A `kind=review` child task and a `review.verdict` event (`approved`, `changes_requested`, `skipped`,
+`error`) that carries the head sha it judged. An independent reviewer (fresh agent, `reviewer.md`)
+runs above 50 changed lines (`ORCH_REVIEW_MIN_LINES`), on a binary file, or when the diff touches a
+risk path (`ORCH_REVIEW_RISK_PATHS`, default `cdamux/crates`, `scripts`, `.github`, `hooks`); else the
+verdict is `skipped` with the diff class as reason. `changes_requested` gets one fix hop and one
+re-review, then `blocked: review: changes_requested`. No verdict, an unreadable one, a crashed
+reviewer or a stale sha is `error`: blocked at once, no fix hop.
+
+## Frontier and watch
+
+`Blocked by:` is parsed into `task.edge depends` when a task is created; `cdamux task frontier` lists
+what is ready and why the rest waits. A blocker that cannot be read holds the issue.
+
+`cdamux run --watch [--once] [--dry-run]` is one Ready-pickup tick, not a daemon; without `--once` it
+repeats every `ORCH_WATCH_POLL_SECS` (60). It lists the Ready cards by priority, skips those with the
+`triage:ready-for-human` label, an open blocker, an open PR on the issue branch or no resolvable spec,
+claims up to `ORCH_MAX_PARALLEL` (default 1) with a lease (`ORCH_WATCH_LEASE_SECS`, 6 h) and runs them
+through the queue. Every skipped card has its reason on stderr; a failed lookup skips (fail closed).
+It needs `--agent` or `ORCH_AGENT` (exit 2). Run it from the global orchestrator pane or a timer.
+
+## pr-fix
+
+`cdamux run --mode pr-fix --pr N` fixes an open same-repo PR with trusted change requests or red CI;
+with neither it is done without an agent. It refuses a fork, a head on the default branch, a merged or
+closed PR and a diverged head. Only trusted feedback reaches the prompt, as quoted data. The tree is
+verified as untrusted (allowlisted commands only), pushed through the worker helpers (https / ssh
+origin only), and `.orch/pr-fix-summary.md` is posted as a comment. It never merges. Exit 0 done,
+1 blocked, 2 usage, 4 steered twice.
+
+## gate-batch
+
+`cdamux run gate-batch PR...` merges the PR heads, in order, into `integration/<run id>` in a
+throwaway worktree and runs `verify-gate` once. On red it checks the base, then adds one PR at a time.
+It never writes the default branch or a PR branch. Stdout: `integration: <branch>`, then
+`verdict PR #<n> pass|fail|unknown`. Exit 0 all pass, 1 fail, 2 usage, 3 merge conflict.
+
+## Board reconcile
+
+`cdamux board reconcile [--write|--pr]` moves an `in-progress` or `in-review` card whose PR merged to
+`done`. `--pr` lands the `status` / `updated` lines as one foam-only PR under the merge lock and closes
+the issues; `cdamux merge` runs it after a successful merge (`ORCH_BOARD_RECONCILE=0` skips it).
 
 ## Exit codes
 
@@ -132,12 +184,23 @@ See [`events.md`](events.md) for the payloads.
 With `CDAMUX_AGENT_ID` set the run also sends its parent a `kind=report` heartbeat every
 `ORCH_HEARTBEAT_SECS` naming the phase, and an end notice: `done`, or `error` for a blocked run.
 
-## What stays in `orch.sh`
+## Shims
 
-The shell entry points until the shims of epic #682: integrator, parallel task fan-out, frontier, fast
-lane, `gate-batch`, `--watch`, reconcile, and the `doc/` operator flow. `orch.sh` and `cdamux run` share the contract
-(`ORCH_*` names, exit codes, `tiers.tsv`, `$CDAMUX_HOME/heavy/`, `.orch/orch.lock`), so either can be
-used on one repo.
+The scripts of `skills/core/cda-dev/scripts/` map their old flags to `cdamux` and keep no logic of
+their own. They are kept for one release; epic #682 deletes them. `cdamux` is `$CDAMUX_BIN`, else on
+`PATH`; missing: exit 2. Exit codes are those of `cdamux`.
+
+| Script | Command |
+| ------ | ------- |
+| `orch.sh --mode ready-pickup` / `pr-fix` / `drain`, `--gate-batch` | `cdamux run`, `run --mode pr-fix`, `run drain`, `run gate-batch` |
+| `orch-lock-retry.sh` | `cdamux run --queue` (`--drain JOB`: `run drain --job JOB`) |
+| `merge-lock.sh` | `cdamux merge` (`merge PR` adds `--allow-paths any`) |
+| `orch-auto.sh` | `cdamux run --watch --once` |
+| `orch-cleanup.sh` | `cdamux run cleanup` |
+| `headless.sh` | `cdamux run --mode headless` |
+
+Dropped: `--sandbox` (exit 2), parallel `--graph-plan` tasks and the integrator agent (ADR-033
+decision 8).
 
 ## Tests
 
@@ -148,3 +211,6 @@ steer and second steer (rc 4), silent agent (rc 6), crashing agent (rc 4), stale
 Each failing case checks that the fold of the log equals the run caches. `run_queue_cli.rs` covers
 rc 75, `--queue`, `--max-parallel` and `run drain`; `merge_cli.rs` adds the run + merge contention
 acceptance (see [`merge.md`](merge.md#tests)); `pr_fix_cli.rs` covers `--mode pr-fix --pr`; `run_headless_cleanup_cli.rs` covers `--mode headless` and `run cleanup`; `run_flags_cli.rs` covers repeated `--issue`, `--fail-fast`, `--graph-plan` and `--sandbox`.
+`parity_acceptance.rs` is the acceptance of epic #681: one board through frontier, queue, verifier,
+review, CI, meta merge, reconcile, pr-fix, gate-batch and hand merge, once through `cdamux` and once
+through the shims.

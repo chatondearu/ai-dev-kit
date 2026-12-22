@@ -1,6 +1,6 @@
 # ADR-033 — `cdamux run` parity: review, frontier, watch, and the bash shims
 
-- **Status**: proposed
+- **Status**: accepted (2026-12-22, #762)
 - **Date**: 2026-12-19
 - **Tags**: #architecture #cdamux #autonomy
 - **Amends**: [[ADR-006-review-gate-fail-closed-verify|ADR-006]] (the review gate becomes a task kind, tiered by diff class; fail-closed rules kept).
@@ -41,3 +41,9 @@ Planned 2026-12-19 from audit §7 rows 13–18, 22–25 and Phase C:
 - **Positive**: one engine and one log for review, frontier, watch and merge; the shims keep old callers alive; epic #682 can delete code safely.
 - **Negative**: one release with both entry paths; the review thresholds are a policy to tune.
 - **Follow-up**: #750–#762 implement it; ADR accepted on #762; ADR-006 amended and ADR-002 marked superseded in part there.
+
+## As built (accepted 2026-12-22, #762)
+
+- Decision 6: the verdict check of `cdamux merge` applies to its default mode (ADR-016 allowlist).
+  `--allow-paths any` is the maintainer's hand merge and reads no verdict (also `merge-lock.sh merge`).
+- Acceptance: `cdamux/crates/cdamux-cli/tests/parity_acceptance.rs`, through `cdamux` and the shims.

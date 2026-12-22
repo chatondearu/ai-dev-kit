@@ -1,6 +1,6 @@
 # ADR-006 — Independent review gate and fail-closed verify
 
-- **Status**: accepted
+- **Status**: accepted (amended by [[ADR-033-cdamux-run-parity-shim|ADR-033]])
 - **Date**: 2026-11-01
 - **Tags**: #architecture #tooling #quality #autonomy
 
@@ -71,6 +71,13 @@ lazy worker is caught by nobody before the operator opens the PR.
 
 ## Amendments
 
+- **2026-12-22** (#762, [[ADR-033-cdamux-run-parity-shim|ADR-033]] decisions 1-2), decision 1: the
+  review gate is a task kind of `cdamux run` (`task.create kind=review`, `review.verdict` with the
+  judged head sha), not a step of `orch_ready_pickup_one`, and it is tiered by diff class. The
+  independent reviewer runs above 50 changed lines or on a risk path; a smaller diff gets `skipped`
+  with the class as reason. The fail-closed rules are kept: one fix hop, one re-review, and no verdict
+  or a stale sha is `error` (blocked, no fix hop, amendment 2026-12-20). `cdamux merge` in its default
+  mode refuses a PR without an `approved` or `skipped` verdict on its head.
 - **2026-12-14** ([#634](https://github.com/chatondearu/ai-dev-kit/issues/634)):
   `orch_resolve_verify` takes a role. `worker` and `pr-fix` use `verify-slice`,
   `pr` uses `verify-pr`, `gate` uses `verify-gate` (an `AGENTS.md` line, else

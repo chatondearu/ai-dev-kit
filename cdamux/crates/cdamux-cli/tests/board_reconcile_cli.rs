@@ -174,8 +174,13 @@ fn add_plans(lab: &Lab) {
         ("foam/plans/PLAN-1-done.md", plan("#1", "PRD-1-x")),
         ("foam/plans/PLAN-2-partial.md", plan("#1, #2", "PRD-2-y")),
         ("foam/plans/PLAN-4-missing.md", plan("#1 — slices #99", "PRD-2-y")),
-        ("foam/prd/PRD-1-x.md", "# PRD 1\n".to_string()),
-        ("foam/prd/PRD-2-y.md", "# PRD 2\n".to_string()),
+        ("foam/prd/PRD-1-x.md", "# PRD 1\n- **GitHub**: #1\n".to_string()),
+        ("foam/prd/PRD-2-y.md", "# PRD 2\n- **GitHub**: #1\n".to_string()),
+        // Plans done, but the epic card is missing (PRD-5) or still ready (PRD-6): the PRD stays.
+        ("foam/plans/PLAN-5-epic-missing.md", plan("#1", "PRD-5-m")),
+        ("foam/plans/PLAN-6-epic-open.md", plan("#1", "PRD-6-o")),
+        ("foam/prd/PRD-5-m.md", "# PRD 5\n- **GitHub**: #55\n".to_string()),
+        ("foam/prd/PRD-6-o.md", "# PRD 6\n- **GitHub**: #3\n".to_string()),
         ("foam/index.md", "[[plans/PLAN-1-done\\|one]] [[prd/PRD-1-x]] [[plans/PLAN-2-partial]]\n".to_string()),
         ("doc/a.md", "[plan](../foam/plans/PLAN-1-done.md)\n".to_string()),
     ] {
@@ -200,6 +205,8 @@ fn a_finished_plan_is_archived_in_the_reconcile_commit_once() {
     assert!(out.status.success(), "{}", text(&out));
     assert!(text(&out).contains(moves) && text(&out).contains("foam/archive/prd/PRD-1-x.md"), "{}", text(&out));
     assert!(!text(&out).contains("PLAN-2") && !text(&out).contains("PLAN-4") && !text(&out).contains("PRD-2"), "{}", text(&out));
+    assert!(text(&out).contains("PLAN-5-epic-missing") && text(&out).contains("PLAN-6-epic-open"), "{}", text(&out));
+    assert!(!text(&out).contains("PRD-5") && !text(&out).contains("PRD-6"), "an open epic keeps its PRD: {}", text(&out));
     assert_eq!(git(&lab.repo(), &["status", "--porcelain", "--", "foam", "doc"]), "", "--dry-run changes nothing");
     let skipped = lab.reconcile(&["--no-archive"]);
     assert!(!text(&skipped).contains("archive\t"), "{}", text(&skipped));
@@ -212,7 +219,7 @@ fn a_finished_plan_is_archived_in_the_reconcile_commit_once() {
     let show = |path: &str| git(&origin, &["show", &format!("refs/heads/main:{path}")]);
     assert_eq!(
         git(&origin, &["diff", "--name-status", "--no-renames", "refs/heads/main~1", "refs/heads/main"]),
-        "M\tdoc/a.md\nA\tfoam/archive/plans/PLAN-1-done.md\nA\tfoam/archive/prd/PRD-1-x.md\nM\tfoam/board/1.md\nM\tfoam/index.md\nD\tfoam/plans/PLAN-1-done.md\nD\tfoam/prd/PRD-1-x.md"
+        "M\tdoc/a.md\nA\tfoam/archive/plans/PLAN-1-done.md\nA\tfoam/archive/plans/PLAN-5-epic-missing.md\nA\tfoam/archive/plans/PLAN-6-epic-open.md\nA\tfoam/archive/prd/PRD-1-x.md\nM\tfoam/board/1.md\nM\tfoam/index.md\nD\tfoam/plans/PLAN-1-done.md\nD\tfoam/plans/PLAN-5-epic-missing.md\nD\tfoam/plans/PLAN-6-epic-open.md\nD\tfoam/prd/PRD-1-x.md"
     );
     assert_eq!(show("foam/index.md"), "[[archive/plans/PLAN-1-done\\|one]] [[archive/prd/PRD-1-x]] [[plans/PLAN-2-partial]]");
     assert_eq!(show("doc/a.md"), "[plan](../foam/archive/plans/PLAN-1-done.md)");

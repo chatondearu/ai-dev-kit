@@ -178,6 +178,9 @@ impl Lab {
             .env_remove("CDAMUX_AGENT_ID")
             .env_remove("ORCH_RUN_ID")
             .env_remove("ORCH_AGENT_WORKER")
+            // An orchestrated verify runs with the parent's tier set.
+            .env_remove("ORCH_TIER")
+            .env_remove("ORCH_TIER_WORKER")
             .envs(env.iter().copied())
             .output()
             .unwrap()

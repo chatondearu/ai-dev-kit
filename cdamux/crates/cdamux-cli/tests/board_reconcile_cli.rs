@@ -166,6 +166,67 @@ fn one_commit_with_two_changed_lines_then_a_second_run_is_a_no_op() {
     assert_eq!(lab.gh_log().matches("pr create").count(), before, "and opens no PR");
 }
 
+/// Adds a finished plan (card 1, done by this run), a partial one and one naming a missing card.
+fn add_plans(lab: &Lab) {
+    let repo = lab.repo();
+    let plan = |issues: &str, prd: &str| format!("- **PRD**: [[../prd/{prd}|p]]\n- **GitHub**: {issues}\n\n[c](../board/1.md)\n");
+    for (path, body) in [
+        ("foam/plans/PLAN-1-done.md", plan("#1", "PRD-1-x")),
+        ("foam/plans/PLAN-2-partial.md", plan("#1, #2", "PRD-2-y")),
+        ("foam/plans/PLAN-4-missing.md", plan("#1 — slices #99", "PRD-2-y")),
+        ("foam/prd/PRD-1-x.md", "# PRD 1\n".to_string()),
+        ("foam/prd/PRD-2-y.md", "# PRD 2\n".to_string()),
+        ("foam/index.md", "[[plans/PLAN-1-done\\|one]] [[prd/PRD-1-x]] [[plans/PLAN-2-partial]]\n".to_string()),
+        ("doc/a.md", "[plan](../foam/plans/PLAN-1-done.md)\n".to_string()),
+    ] {
+        std::fs::create_dir_all(repo.join(path).parent().unwrap()).unwrap();
+        std::fs::write(repo.join(path), body).unwrap();
+    }
+    // The finishing card links its own plan: one diff with a status and a link change.
+    let linked = card("in-review", 1) + "[[../plans/PLAN-1-done]]\n";
+    std::fs::write(repo.join("foam/board/1.md"), linked).unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-qm", "plans"]);
+    git(&repo, &["push", "-q", "origin", "main"]);
+}
+
+#[test]
+fn a_finished_plan_is_archived_in_the_reconcile_commit_once() {
+    let lab = Lab::new("green");
+    add_plans(&lab);
+    let moves = "archive\tfoam/plans/PLAN-1-done.md\tfoam/archive/plans/PLAN-1-done.md";
+
+    let out = lab.reconcile(&["--dry-run"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains(moves) && text(&out).contains("foam/archive/prd/PRD-1-x.md"), "{}", text(&out));
+    assert!(!text(&out).contains("PLAN-2") && !text(&out).contains("PLAN-4") && !text(&out).contains("PRD-2"), "{}", text(&out));
+    assert_eq!(git(&lab.repo(), &["status", "--porcelain", "--", "foam", "doc"]), "", "--dry-run changes nothing");
+    let skipped = lab.reconcile(&["--no-archive"]);
+    assert!(!text(&skipped).contains("archive\t"), "{}", text(&skipped));
+
+    let out = lab.reconcile(&["--pr"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("merged reconcile PR #9"), "{}", text(&out));
+    assert_eq!(lab.commits(), 3, "one reconcile commit");
+    let origin = lab.origin();
+    let show = |path: &str| git(&origin, &["show", &format!("refs/heads/main:{path}")]);
+    assert_eq!(
+        git(&origin, &["diff", "--name-status", "--no-renames", "refs/heads/main~1", "refs/heads/main"]),
+        "M\tdoc/a.md\nA\tfoam/archive/plans/PLAN-1-done.md\nA\tfoam/archive/prd/PRD-1-x.md\nM\tfoam/board/1.md\nM\tfoam/index.md\nD\tfoam/plans/PLAN-1-done.md\nD\tfoam/prd/PRD-1-x.md"
+    );
+    assert_eq!(show("foam/index.md"), "[[archive/plans/PLAN-1-done\\|one]] [[archive/prd/PRD-1-x]] [[plans/PLAN-2-partial]]");
+    assert_eq!(show("doc/a.md"), "[plan](../foam/archive/plans/PLAN-1-done.md)");
+    let plan = show("foam/archive/plans/PLAN-1-done.md");
+    assert!(plan.contains("[[../prd/PRD-1-x|p]]") && plan.contains("[c](../../board/1.md)"), "{plan}");
+
+    let linked = show("foam/board/1.md");
+    assert!(linked.contains("status: done") && linked.contains("[[../archive/plans/PLAN-1-done]]"), "{linked}");
+
+    let again = lab.reconcile(&["--pr"]);
+    assert!(text(&again).contains("no drift") && !text(&again).contains("archive\t"), "{}", text(&again));
+    assert_eq!(lab.commits(), 3, "the second run changes nothing");
+}
+
 #[test]
 fn a_pr_left_open_for_pending_checks_is_landed_by_the_next_run() {
     let lab = Lab::new("pending");

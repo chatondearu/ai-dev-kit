@@ -595,7 +595,7 @@ fn board_reconcile(repo: &Path) {
     if std::env::var("ORCH_BOARD_RECONCILE").is_ok_and(|v| v == "0") || !repo.join("foam/board").is_dir() {
         return;
     }
-    match crate::board_reconcile::run(repo, crate::board_reconcile::Mode::Pr) {
+    match crate::board_reconcile::run(repo, crate::board_reconcile::Mode::Pr, true) {
         // Diagnostics here: stdout stays the merge result.
         Ok(lines) => lines.iter().for_each(|l| eprintln!("{l}")),
         Err(e) => eprintln!("orch: board reconcile failed ({e}); run `cdamux board reconcile --pr` in {}", repo.display()),

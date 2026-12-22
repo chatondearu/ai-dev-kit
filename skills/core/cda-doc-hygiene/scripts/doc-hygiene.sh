@@ -59,7 +59,7 @@ plan_path_ok() {
 prd_path_ok() {
   local rel="$1"
   case "$rel" in
-    foam/prd/PRD-*|foam/prd/template.md) return 0 ;;
+    foam/prd/PRD-*|foam/prd/template.md|foam/archive/prd/PRD-*) return 0 ;;
     prd/PRD-*|prd/template.md) return 0 ;;
     skills/*/templates/*) return 0 ;;
   esac

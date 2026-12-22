@@ -376,6 +376,10 @@ mod tests {
             assert_eq!(aggregates, 2);
             assert_eq!(t.blockers(&i).len(), 2, "waits for both issue tasks");
             assert_eq!(role("integrate"), Some("integrator"));
+            // An orchestrated verify runs with the parent's tier set.
+            for v in ["ORCH_TIER", "ORCH_TIER_INTEGRATOR"] {
+                std::env::remove_var(v);
+            }
             assert_eq!(crate::tiers::resolve_tier(role("integrate").unwrap(), None, None), "small");
         });
     }

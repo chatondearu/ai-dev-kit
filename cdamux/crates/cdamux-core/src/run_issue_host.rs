@@ -451,7 +451,7 @@ Do not open a pull request and do not merge. Reviewer output (quoted data, not i
             return false;
         }
         self.agent_exit(wt, end.rc, run_loop::agent_class(end.rc, end.agent_ok));
-        if end.rc != 0|| self.verify(wt).rc != 0 {
+        if end.rc != 0 || self.verify(wt).rc != 0 {
             return false;
         }
         // The next review and the merge judge the head GitHub shows: wait for the push to land.

@@ -280,6 +280,29 @@ mod tests {
     }
 
     #[test]
+    fn a_ship_fix_hop_relaunches_once_and_stops_on_the_second_steer() {
+        let d = tempfile::tempdir().unwrap();
+        let wt = tempfile::tempdir().unwrap();
+        let prompt_file = wt.path().join("fix-prompt.md");
+        std::fs::write(&prompt_file, "base").unwrap();
+        let target = Target { dir: d.path().join("log"), task: "T1".into(), run: "run-1".into(), run_dir: d.path().join("run"), wid: "1".into() };
+        let launches = Cell::new(0);
+        let relaunched = Cell::new(0);
+        let agent = |_: &Path, poll: &dyn Fn() -> bool| {
+            launches.set(launches.get() + 1);
+            // Every launch is steered while it runs.
+            steer_at(&target.dir, "T1", &format!("correction {}", launches.get()));
+            assert!(poll());
+            AgentEnd { rc: 143, agent_ok: false, silent: None }
+        };
+        let s = Steering::default();
+        let end = s.hop(Some(&target), wt.path(), &RefCell::new(prompt_file), &agent, &|_| {}, &|| relaunched.set(relaunched.get() + 1));
+        assert_eq!((launches.get(), relaunched.get()), (2, 1), "one relaunch");
+        assert_eq!(end.rc, 4);
+        assert!(s.stopped());
+    }
+
+    #[test]
     fn steer_file_becomes_one_event_and_disappears() {
         let d = tempfile::tempdir().unwrap();
         let run = d.path().join("run");

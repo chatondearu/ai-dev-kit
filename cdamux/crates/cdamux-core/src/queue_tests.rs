@@ -147,6 +147,28 @@ fn a_queued_issue_held_by_an_open_blocker_gets_one_error_and_does_not_run() {
 }
 
 #[test]
+fn orch_frontier_zero_disables_the_drain_gate() {
+    let _home = TempHome::new();
+    let stub = tempfile::tempdir().unwrap();
+    let gh = stub.path().join("gh");
+    fs::write(&gh, "#!/bin/sh\ncase \"$*\" in\n  *\"--json body\"*) echo '{\"body\":\"Blocked by: #9\"}' ;;\n  *\"--json state\"*) echo OPEN ;;\n  *) exit 0 ;;\nesac\n").unwrap();
+    fs::set_permissions(&gh, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::set_var("PATH", std::env::join_paths(std::iter::once(stub.path().to_path_buf()).chain(std::env::split_paths(&path))).unwrap());
+    std::env::set_var("GH_REPO", "stub/repo");
+    let ids = vec!["20".to_string()];
+    std::env::remove_var("ORCH_FRONTIER");
+    let gated = default_held(&ids);
+    std::env::set_var("ORCH_FRONTIER", "0");
+    let open = default_held(&ids);
+    std::env::remove_var("ORCH_FRONTIER");
+    std::env::remove_var("GH_REPO");
+    std::env::set_var("PATH", path);
+    assert_eq!(gated.len(), 1, "the blocker holds #20");
+    assert!(open.is_empty(), "ORCH_FRONTIER=0 skips the gate");
+}
+
+#[test]
 fn ids_are_checked_on_bytes_so_a_hostile_job_file_cannot_panic_the_holder() {
     assert!(valid_job_id("20261211T000000Z-0000abcd"));
     // 25 bytes, with a multi-byte character straddling byte 8.

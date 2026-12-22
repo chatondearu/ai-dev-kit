@@ -1,7 +1,7 @@
 //! Restore recorded sessions (ADR-009): recreate a dormant session from its registry
 //! record and resume the agent on the same conversation when the agent supports it.
 
-use crate::agent_status::load_reported_status;
+use crate::agent_status::{load_reported_status, status_from_value};
 use crate::client_name::normalize_client_name;
 use crate::msg::msg_send;
 use crate::orch::{find_live_global_orchestrator, ORCH_SCOPE_GLOBAL};
@@ -13,7 +13,7 @@ use crate::spawn::{
     agent_entry, default_shell_command, resolve_agent_command, respawn_recorded,
     with_claude_session_id, SpawnError, SpawnOutcome,
 };
-use crate::state::{state_append, state_get, StateKind};
+use crate::state::{state_append, state_get, state_list, StateKind};
 use crate::state_gc::is_gc_agent_status;
 use crate::tmux::SessionPaneInfo;
 use crate::AgentsConfig;
@@ -532,14 +532,69 @@ pub fn restore_subtree(root: SessionRecord, all: Vec<SessionRecord>) -> Vec<Sess
     parents_first(out)
 }
 
+/// Reported status of the record's agent. A record without `cdamux_id` is matched to the
+/// agent docs by `host` (the newest status wins).
+fn record_status(rec: &SessionRecord) -> Option<SessionState> {
+    if let Some(id) = rec.cdamux_id.as_deref() {
+        return load_reported_status(id);
+    }
+    state_list(StateKind::Agents)
+        .into_iter()
+        .filter(|(.., v)| v.get("host").and_then(|h| h.as_str()) == Some(rec.name.as_str()))
+        .max_by_key(|(.., v)| v.get("status_ts").and_then(|t| t.as_u64()))
+        .and_then(|(.., v)| status_from_value(&v))
+}
+
 /// True when the record's agent is finished: `done` (`cdamux msg --kind done`) or
 /// `error` (crashed, finalized). Bulk restores (`--all`, an orchestrator's subtree)
 /// leave it dormant (L7); `cdamux restore <name>` still revives it.
 pub fn is_done_record(rec: &SessionRecord) -> bool {
     matches!(
-        rec.cdamux_id.as_deref().and_then(load_reported_status),
+        record_status(rec),
         Some(SessionState::Done | SessionState::Error)
     )
+}
+
+/// Split the global orchestrator's subtree for `restore --last-orch` into `(restored,
+/// left dormant)`, order kept. Restored: `root`, agents in flight (`working` /
+/// `needs_input`), and the orchestrators above them, which wait on their reports.
+pub fn login_targets(
+    root: &str,
+    records: Vec<SessionRecord>,
+) -> (Vec<SessionRecord>, Vec<SessionRecord>) {
+    let mut keep: HashSet<String> = records
+        .iter()
+        .filter(|r| {
+            r.name == root
+                || matches!(
+                    record_status(r),
+                    Some(SessionState::Working | SessionState::NeedsInput)
+                )
+        })
+        .map(|r| r.name.clone())
+        .collect();
+    loop {
+        let kept = || records.iter().filter(|r| keep.contains(&r.name));
+        let hosts: HashSet<&str> = kept().filter_map(|r| r.parent.as_deref()).collect();
+        let ids: HashSet<String> = kept()
+            .filter_map(|r| state_get(StateKind::Agents, r.cdamux_id.as_deref()?).ok()?)
+            .filter_map(|v| v.get("parent")?.as_str().map(str::to_string))
+            .collect();
+        let above: Vec<String> = records
+            .iter()
+            .filter(|r| r.role == "orchestrator" && !keep.contains(&r.name))
+            .filter(|r| {
+                hosts.contains(r.name.as_str())
+                    || r.cdamux_id.as_ref().is_some_and(|id| ids.contains(id))
+            })
+            .map(|r| r.name.clone())
+            .collect();
+        if above.is_empty() {
+            break;
+        }
+        keep.extend(above);
+    }
+    records.into_iter().partition(|r| keep.contains(&r.name))
 }
 
 /// Registry record of the most recently updated `scope=global` orchestrator, if any.
@@ -1505,7 +1560,51 @@ mod tests {
         assert!(!is_done_record(&with_id("c-idle", "a-idle")));
         assert!(!is_done_record(&with_id("c-none", "a-missing")));
         assert!(!is_done_record(&rec("c-noid", "claude", None, None)));
+        // No `cdamux_id`: matched by `host`.
+        state_set(
+            StateKind::Agents,
+            "a-host",
+            &serde_json::json!({"id": "a-host", "host": "c-noid", "status": "done"}),
+        )
+        .unwrap();
+        assert!(is_done_record(&rec("c-noid", "claude", None, None)));
         std::env::remove_var("CDAMUX_HOME");
+    }
+
+    #[test]
+    fn login_targets_keeps_root_in_flight_and_their_orchestrators() {
+        let _g = env_lock();
+        let dir = tempfile::tempdir().unwrap();
+        std::env::set_var("CDAMUX_HOME", dir.path());
+        let agent = |name: &str, role: &str, parent: &str, status: &str| {
+            let id = format!("a-{name}");
+            state_set(
+                StateKind::Agents,
+                &id,
+                &serde_json::json!({"id": id, "host": name, "parent": parent, "status": status}),
+            )
+            .unwrap();
+            SessionRecord {
+                role: role.into(),
+                cdamux_id: Some(id),
+                ..rec(name, "claude", None, None)
+            }
+        };
+        let records = vec![
+            agent("root", "orchestrator", "", "idle"),
+            agent("busy-orch", "orchestrator", "a-root", "idle"),
+            agent("idle-orch", "orchestrator", "a-root", "idle"),
+            agent("working", "worker", "a-busy-orch", "working"),
+            agent("asking", "worker", "a-root", "needs_input"),
+            agent("idle", "worker", "a-root", "idle"),
+            agent("blocked", "worker", "a-root", "blocked"),
+            rec("no-status", "claude", None, Some("root")),
+        ];
+        let (kept, skipped) = login_targets("root", records);
+        std::env::remove_var("CDAMUX_HOME");
+        let names = |v: Vec<SessionRecord>| v.into_iter().map(|r| r.name).collect::<Vec<_>>();
+        assert_eq!(names(kept), ["root", "busy-orch", "working", "asking"]);
+        assert_eq!(names(skipped), ["idle-orch", "idle", "blocked", "no-status"]);
     }
 
     /// `restore_one` and `restore_fresh` share it: a respawned `error` agent is `idle`.

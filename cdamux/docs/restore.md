@@ -28,7 +28,7 @@ agents (restore by name still works). Never deletes the live global orch.
 ```bash
 cdamux restore <name>       # one session; orch name expands to non-done workers
 cdamux restore --all        # every recorded non-done session, parents first
-cdamux restore --last-orch  # prune unrestorable, then last global orch + workers
+cdamux restore --last-orch  # prune unrestorable, then last global orch + in-flight workers
 ```
 
 Resume command comes from the registry `agent_session_id` and `[agents.<id>].resume`
@@ -48,10 +48,10 @@ A session spawned with `--tier` / `--model` (`worker spawn`, `orch new`) keeps t
 flags: they are stored on its agent record (`launch_flags`) and put back on the resume
 or fresh command by `restore` and `restart` (ADR-010 amendment 2026-12-07).
 
-`--all` skips `status=done` (`skipped (agent done; …)`) only when the registry
-row has `cdamux_id` and `agents/<id>.json` reports `done`/`error`
-(`is_done_record`). Missing id → restored. Restore that name to revive a skipped
-session.
+`--all` skips agents reporting `done`/`error` (`is_done_record`): read from
+`agents/<id>.json`, or, when the registry row has no `cdamux_id`, from the agent doc
+whose `host` is the session name. No matching doc → restored. Restore that name to
+revive a skipped session.
 
 ## Fresh conversation
 
@@ -103,16 +103,16 @@ ExecStart=/run/current-system/sw/bin/cdamux restore --last-orch
 
 That prunes unrestorable **agent** stubs (not `runs/`), then restores a live
 `scope=global` orchestrator if one is already up (ADR-015), else the newest
-recorded global orch and its resumable workers. Point `cdamux-restore-dormant`
-at `--last-orch` rather than `--all` (`--all` would respawn every idle recorded
-worker).
+recorded global orch and its workers **in flight** (`working` / `needs_input`), plus
+any project orchestrator above one of them. `idle`, `blocked` and status-less sessions
+stay dormant (`skipped (not in flight; …)`); `cdamux restore <name>` revives one. Point
+`cdamux-restore-dormant` at `--last-orch` rather than `--all` (`--all` would respawn
+every idle recorded worker).
 
-Do not also turn on `cda.aitools.tmux.persist` continuum restore
-(`@continuum-restore on` in `aitools/templates/tmux-persist.conf`). Continuum
-revives every saved pane in one burst, including `status=done`. ADR-009 rejected
-resurrect/continuum as the session restore path; PRD-195 lists tmux-start
-auto-restore as a non-goal. Persist **save** without restore is still fine for
-the home session (PLAN-177).
+`cda.aitools.tmux.persist` saves only: `aitools/templates/tmux-persist.conf` sets
+`@continuum-restore off`, because continuum revives every saved pane in one burst,
+`status=done` included. ADR-009 rejected resurrect/continuum as the session restore
+path. A running tmux server keeps the old value until it reloads its config or restarts.
 
 A stub with empty `host` and no `sessions/*.json` cannot come back — prune it.
 

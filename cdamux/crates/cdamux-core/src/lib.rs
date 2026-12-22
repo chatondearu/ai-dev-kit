@@ -209,7 +209,7 @@ pub use state_gc::{
     DEFAULT_RETENTION_DAYS,
 };
 pub use restore::{
-    dormant, is_busy_state, is_done_record, last_global_orch_record, parents_first,
+    dormant, is_busy_state, is_done_record, last_global_orch_record, login_targets, parents_first,
     pick_global_orch_record, reap_dead_agent_panes, alert_long_blocked, tick_long_blocked, BLOCKED_ALERT_SECS, restart_plan, restore_one, restore_subtree,
     restore_targets, resume_command, RestoreError, RestoreOutcome, DEAD_AGENT_PANE_SECS,
 };

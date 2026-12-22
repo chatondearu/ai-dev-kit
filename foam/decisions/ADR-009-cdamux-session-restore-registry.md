@@ -110,6 +110,18 @@ Rejected: a new `orch rotate` command (one more verb for what is a restart); cle
 the conversation in place (`/clear` typed into the pane: a body in a pane, ADR-018, and
 client-specific).
 
+## Amendment 2026-12-23 — login restores in-flight workers only
+
+[#479](https://github.com/chatondearu/ai-dev-kit/issues/479): a login brought every
+pane back, finished and idle ones included. Amends §7.
+
+- `cdamux restore --last-orch` restores the global orchestrator, its agents reporting
+  `working` or `needs_input`, and the orchestrators above them (they wait on their
+  reports). `idle`, `blocked` and status-less sessions stay dormant; `restore <name>`
+  revives one.
+- A record without `cdamux_id` takes the status of the agent doc with the same `host`.
+- The kit's tmux persist fragment sets `@continuum-restore off` (save only).
+
 ## References
 
 - `cdamux/crates/cdamux-core/src/session_registry.rs`, `spawn.rs`, `subagent_ledger.rs`

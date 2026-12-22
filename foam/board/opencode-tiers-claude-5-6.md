@@ -1,8 +1,8 @@
 ---
 title: "chore(kit): move opencode tier rows to the current Claude models"
-status: ready
+status: in-review
 priority: P3
-updated: 2026-12-21
+updated: 2026-12-22
 github_issue: 923
 ---
 

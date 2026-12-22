@@ -1,6 +1,6 @@
 ---
 title: "fix(cdamux): pr-fix and headless agents run through launch::launch (ADR-019 boundary)"
-status: in-review
+status: done
 priority: P1
 updated: 2026-12-22
 github_issue: 959

@@ -141,6 +141,16 @@ mod tests {
     }
 
     #[test]
+    fn kit_table_prices_claude_5_models() {
+        let kit = PriceTable::layered(None);
+        for (model, out) in [("claude-opus-5-6", 20.0), ("claude-sonnet-5-6", 10.0), ("claude-fable-5-2", 40.0)] {
+            let mut u = json!({"model":model,"output":1_000_000,"unit":"tokens","source":"result"});
+            estimate(&mut u, &kit);
+            assert!((u["amount"].as_f64().unwrap() - out).abs() < 1e-9, "{model}");
+        }
+    }
+
+    #[test]
     fn user_rows_override_the_kit_table() {
         let kit = PriceTable::layered(None);
         let mut u = json!({"model":"gpt-5-codex","output":1_000_000,"unit":"tokens","source":"hook"});

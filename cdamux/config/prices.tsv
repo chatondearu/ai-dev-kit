@@ -3,7 +3,10 @@
 # when a client reports tokens and no amount (the event then gets `source: estimate`).
 # List prices, not invoices: override a row, or add one, in $CDAMUX_HOME/prices.tsv
 # (a user row wins over the same model here). A model absent from both tables gets no amount.
-claude-opus-4-1	15.00	1.50	75.00
+claude-fable-5-2	8.00	0.20	40.00
+claude-opus-5-6	4.00	0.20	20.00
+claude-sonnet-5-6	2.00	0.10	10.00
+claude-opus-4-115.00	1.50	75.00
 claude-sonnet-4-5	3.00	0.30	15.00
 claude-haiku-4-5	1.00	0.10	5.00
 gpt-5	1.25	0.125	10.00

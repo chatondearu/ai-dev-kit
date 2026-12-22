@@ -194,7 +194,7 @@ mod tests {
             // (client, spawn, resume, tier `small`)
             ("claude", format!("c {word} --session-id u1"), Some("c --resume i1"), Some("--model sonnet --effort low")),
             ("cursor", format!("c {word}"), Some("c --resume=i1"), Some("--model composer-2.5")),
-            ("opencode", format!("c --prompt {word}"), Some("c --session i1"), Some("-m anthropic/claude-sonnet-5-5 --variant low")),
+            ("opencode", format!("c --prompt {word}"), Some("c --session i1"), Some("-m anthropic/claude-sonnet-5-6 --variant low")),
             ("codex", format!("c {word}"), Some("c resume i1"), Some("-m gpt-6-luna -c model_reasoning_effort=medium")),
             ("antigravity", format!("c -i {word}"), Some("c --conversation i1"), Some("--effort low")),
             ("gemini", format!("c -i {word}"), Some("c --resume i1"), Some("-m gemini-2.5-flash")),

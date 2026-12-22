@@ -1747,6 +1747,10 @@ fn cmd_run(repo: Option<String>, issues: Vec<String>, mode: Option<String>, pr: 
         None => None,
     };
     if let (true, Some(text), Some(f)) = (dry_run, &plan_text, &opts.graph_plan) {
+        if let Err(e) = cdamux_core::run_graph_plan::parse(text, &issues[0]) {
+            eprintln!("{e}");
+            return ExitCode::from(1);
+        }
         println!("graph-plan issue={} file={f}", issues[0]);
         println!("{text}");
         return ExitCode::SUCCESS;
@@ -1906,13 +1910,19 @@ fn run_issues_gated(
             notify,
         };
         let host = run_issue_host::RunHost::new(root.clone(), issue, &run, base, client, agents);
-        if let Some(text) = &plan_text {
-            if let Err(e) = cdamux_core::run_graph_plan::run(&host, text, issue, &run, &root, max_iter) {
-                eprintln!("{e}");
-                return 1;
-            }
-        }
-        let report = run_issue::execute(&host, &cfg);
+        // The plan runs inside `prepare`, under the run events and the heartbeat of `execute`.
+        let plan_host = plan_text.as_ref().map(|text| cdamux_core::run_graph_plan::PlanHost {
+            inner: &host,
+            text: text.clone(),
+            issue: issue.to_string(),
+            run: run.clone(),
+            repo: root.clone(),
+            max_iter,
+        });
+        let report = match &plan_host {
+            Some(h) => run_issue::execute(h, &cfg),
+            None => run_issue::execute(&host, &cfg),
+        };
         if report.rc == 0 {
             println!("{}", report.message);
             if opts.force_clean {

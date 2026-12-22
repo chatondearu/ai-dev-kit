@@ -2116,6 +2116,31 @@ mod tests {
     }
 
     #[test]
+    fn worker_settings_allow_only_help_and_dry_run_of_run_task_merge() {
+        let s = worker_settings_json("worker/r1/x", "dev", "/w/t", "", "/h/cda-hook", false).unwrap();
+        let v: Value = serde_json::from_str(&s).unwrap();
+        let rules: Vec<&str> = v["permissions"]["allow"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|r| ["run", "task", "merge"].iter().any(|c| r.starts_with(&format!("Bash(cdamux {c} "))))
+            .collect();
+        assert!(rules.contains(&"Bash(cdamux run --dry-run *)") && rules.contains(&"Bash(cdamux merge --help)"));
+        for r in rules {
+            // A wildcard only after a leading --dry-run: `-- x --dry-run` would reach a real run.
+            let help = r.ends_with(" --help)") && !r.contains('*');
+            let dry = r.ends_with(" --dry-run)") || r.ends_with(" --dry-run *)");
+            assert!(help || dry, "too broad: {r}");
+        }
+        assert_eq!(
+            WORKER_SETTINGS_TEMPLATE,
+            include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../skills/core/cda-dev/templates/worker-settings.json")),
+            "the two templates are copies"
+        );
+    }
+
+    #[test]
     fn worker_settings_extra_fill_skills_home_and_planner() {
         let render = |kit: &str, extra: &SettingsExtra| {
             let s = worker_settings_json_with("feat/a", "dev", "/w/t", kit, "/h/cda-hook", false, extra).unwrap();

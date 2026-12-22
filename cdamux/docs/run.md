@@ -84,7 +84,7 @@ It needs `--agent` or `ORCH_AGENT` (exit 2). Run it from the global orchestrator
 
 ## pr-fix
 
-`cdamux run --mode pr-fix --pr N` fixes an open same-repo PR with trusted change requests or red CI;
+`cdamux run --mode pr-fix --pr N` fixes an open same-repo PR with trusted feedback or red CI;
 with neither it is done without an agent. It refuses a fork, a head on the default branch, a merged or
 closed PR and a diverged head. Only trusted feedback reaches the prompt, as quoted data. The tree is
 verified as untrusted (allowlisted commands only), pushed through the worker helpers (https / ssh

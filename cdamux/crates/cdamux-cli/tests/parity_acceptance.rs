@@ -66,7 +66,7 @@ case "$*" in
     if [ -e "$root/red-$n" ]; then echo '[{"name":"ci","state":"FAILURE","bucket":"fail"}]'; exit 1; fi
     echo '[{"name":"ci","state":"SUCCESS","bucket":"pass"}]' ;;
   "pr diff"*--name-only*) git --git-dir="$origin" diff --name-only --no-renames "main...$(br "$n")" ;;
-  "pr checkout"*) git fetch -q origin "$(br "$n")" && git checkout -q "$(br "$n")" && git config --worktree core.bare false ;;
+  "pr checkout"*) git fetch -q origin "$(br "$n")" && git checkout -q "$(br "$n")" ;;
   "pr merge"*)
     set -e
     gc="$root/gh-clone"; rm -rf "$gc"; git clone -q "$origin" "$gc"
@@ -167,9 +167,7 @@ impl Lab {
         git(&root, &["init", "-q", "--bare", "-b", "main", origin.to_str().unwrap()]);
         git(&repo, &["init", "-q", "-b", "main"]);
         git(&repo, &["config", "user.email", "t@t"]);
-        git(&repo, &["config", "user.name", "t"]);
-        git(&repo, &["config", "extensions.worktreeConfig", "true"]);
-        for (issue, priority) in [(10, "P2"), (11, "P1"), (12, "P0")] {
+        git(&repo, &["config", "user.name", "t"]);        for (issue, priority) in [(10, "P2"), (11, "P1"), (12, "P0")] {
             let card = format!("---\ntitle: \"card {issue}\"\nstatus: ready\npriority: {priority}\nupdated: 2026-01-01\ngithub_issue: {issue}\n---\n\n## Goal\n\nx\n\n## Acceptance\n\n- [ ] y\n");
             std::fs::write(repo.join(format!("foam/board/{issue}-card.md")), card).unwrap();
         }

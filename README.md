@@ -44,7 +44,7 @@ ai-dev-kit/
 │   ├── core/                    # cda-* project workflow
 │   ├── dev/                     # dev environment
 │   ├── quality/                 # code quality & review
-│   ├── productivity/            # focus & progress (cda-reflect)
+│   ├── productivity/            # focus & progress (cda-goal, cda-reflect)
 │   ├── design/                  # UI / design
 │   └── tools/                   # external tools
 ├── rules/                       # Global user rules → Cursor + Claude (assembled)

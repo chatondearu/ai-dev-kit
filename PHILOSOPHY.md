@@ -77,11 +77,12 @@ site. We audited its hooks before re-authoring — local-only, no network, fail-
 The maintainer has ADHD, so the kit shapes its own output for that reader:
 `rules/02-adhd-output.md` (next action first, numbered steps, state restated,
 wins made visible — always-on via `CLAUDE.md` (Claude Code) or pasted into Cursor Rules for AI, no hook),
-an anti-loop rule in `cda-kiss`, and `cda-reflect` (from nadja). Archived under
-[`archive/skills/`](archive/skills/README.md): `cda-standing`, `cda-goal`, `cda-nopanic`, and
-the helpers adapted from [pm-claude-skills](https://github.com/mohitagw15856/pm-claude-skills)
-(`cda-where`, `cda-overwhelm`, `cda-hyperfocus`, `cda-body-double`, `cda-unstuck`) — rebuilt
-to read the user's own evidence (transcripts, git, notes) instead of asking them to remember.
+`cda-goal` (pin the task, catch drift), an anti-loop rule in `cda-kiss`, and
+personal-use helpers adapted from [pm-claude-skills](https://github.com/mohitagw15856/pm-claude-skills)
+and nadja (`cda-where`, `cda-overwhelm`, `cda-hyperfocus`, `cda-body-double`,
+`cda-reflect`, `cda-nopanic`) — rebuilt to read the user's own evidence
+(transcripts, git, notes) instead of asking them to remember. Archived under
+[`archive/skills/`](archive/skills/README.md): `cda-standing` and `cda-unstuck`.
 None of these upstreams ships automation; we kept it that way — they plug into
 existing routines instead of adding cron jobs.
 

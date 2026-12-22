@@ -11,7 +11,7 @@ Kit-owned workflow skills use the **`cda-`** prefix so they are easy to spot.
 | **core** | `core/` | `cda-explore`, `cda-triage`, `cda-foam`, `cda-fluffmind`, `cda-prd`, `cda-plan`, `cda-dev`, `cda-graph`, `cda-kanban`, `cda-agents`, `cda-doc-hygiene`, `cda-orchestrator`, `cda-orch-improve`, `cda-onboard` |
 | **dev** | `dev/` | `nix-develop-shell`, `nix-direnv-setup` |
 | **quality** | `quality/` | `cda-review`, `cda-commit`, `cda-docs`, `cda-tdd`, `cda-diagnose`, `cda-grill`, `cda-codebase`, `cda-architecture`, `cda-writing`, `cda-retro`, `cda-prototype`, `cda-kiss` (always-on via hooks), `cda-kiss-audit` |
-| **productivity** | `productivity/` | `cda-reflect` (ADHD-friendly, see below) |
+| **productivity** | `productivity/` | `cda-goal`, `cda-where`, `cda-overwhelm`, `cda-hyperfocus`, `cda-body-double`, `cda-reflect`, `cda-nopanic` (ADHD-friendly, see below) |
 | **design** | `design/` | `cda-design` (router: bold, taste, brand, audit), `cda-design-loop`, `cda-design-principles` |
 | **tools** | `tools/` | `cda-context7`, `cda-floorplan`, `cda-browser` |
 

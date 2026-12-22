@@ -334,6 +334,19 @@ pub fn record_reply(input: &Value) {
     }
 }
 
+/// Turn end of a Claude agent: hand the transcript path to `cdamux events usage` (tokens of
+/// the turn). Never fails the turn; a timed-out call is caught up by the next one.
+pub fn record_usage(input: &Value) {
+    let Some(id) = resolve_agent_id() else { return };
+    if input["transcript_path"].as_str().is_none_or(str::is_empty) {
+        return;
+    }
+    let ran = proc::run("cdamux", &["events", "usage", &id], Some(&input.to_string()), false, 1000);
+    if !ran.ok() {
+        hook_log(Some(&id), "usage_failed", &[]);
+    }
+}
+
 /// Turn end of an orchestrator: paste the next queued `cdamux say` prompt (docs/say.md).
 /// The queue file is checked first so an empty queue costs no process.
 pub fn drain_say() {

@@ -414,6 +414,9 @@ pub fn append_guarded_at(
 /// Append to `$CDAMUX_HOME/log`.
 pub fn append(mut ev: NewEvent) -> io::Result<Appended> {
     if ev.kind == "usage" {
+        if let Some(agent) = ev.actor.get("agent").and_then(|a| a.as_str()) {
+            crate::usage::stamp(&mut ev.data, agent);
+        }
         crate::usage::estimate(&mut ev.data, &crate::usage::PriceTable::load());
     }
     append_at(&log_dir()?, ev, now_ms(), SEAL_BYTES)

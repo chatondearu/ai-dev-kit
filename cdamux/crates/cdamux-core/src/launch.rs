@@ -275,11 +275,10 @@ fn tier_and_flags(
     Ok((tier, flags))
 }
 
-/// Print arguments that make the client stream its events: a [`Mode::Print`] run of the
-/// `worker` role (the other roles' logs are read as text) by a client that has a stream
-/// parser (ADR-030). `Some("")`: it streams already.
+/// Print arguments that make the client stream its events: a [`Mode::Print`] run by a client
+/// that has a stream parser (ADR-030). `Some("")`: it streams already.
 fn stream_args(req: &LaunchReq<'_>) -> Option<&'static str> {
-    if req.mode != Mode::Print || req.role != "worker" {
+    if req.mode != Mode::Print {
         return None;
     }
     adapter::get(&req.client.client)?.print_stream_args()
@@ -287,10 +286,11 @@ fn stream_args(req: &LaunchReq<'_>) -> Option<&'static str> {
 
 /// Append the `usage` a streamed run printed to the event log (the run loop writes its own
 /// `agent.exit`). Fail-open.
-fn ingest_run(req: &LaunchReq<'_>, output: &str) {
+fn ingest_run(req: &LaunchReq<'_>, tier: &str, output: &str) {
     let Some(a) = adapter::get(&req.client.client) else { return };
     let agent = req.agent_id.unwrap_or(req.host);
-    let _ = adapter::stream::ingest_kinds(a, agent, None, std::io::Cursor::new(output), &["usage"]);
+    let stamp = [("role", req.role), ("tier", tier)];
+    let _ = adapter::stream::ingest_kinds(a, agent, None, std::io::Cursor::new(output), &["usage"], &stamp);
 }
 
 /// The line `mode` runs and whether a sandbox wraps it. Refuses (one line) when the boundary
@@ -392,7 +392,7 @@ pub fn launch_watched(req: &LaunchReq<'_>, watch: Option<&Watch<'_>>) -> Result<
     }
     ev.actor.insert("role".into(), json!(req.role));
     emit(ev);
-    let (rc, output, watched) = match (req.mode, watch) {
+    let (rc, mut output, watched) = match (req.mode, watch) {
         (Mode::Print, Some(w)) => run_watched(&line, req, w)?,
         (Mode::Print, None) => {
             let (rc, output) = run_inline(&line, req)?;
@@ -404,7 +404,11 @@ pub fn launch_watched(req: &LaunchReq<'_>, watch: Option<&Watch<'_>>) -> Result<
         }
     };
     if stream_args(req).is_some() {
-        ingest_run(req, &output);
+        ingest_run(req, &tier, &output);
+        // The reviewer's log is quoted into the fix prompt: keep it text.
+        if let Some(a) = adapter.filter(|_| req.role != "worker") {
+            output = adapter::stream::plain_text(a, &output);
+        }
     }
     Ok(RunHandle { rc, output, command: line, tier, launch_flags, sandbox, watched })
 }
@@ -785,9 +789,9 @@ mod tests {
         }
     }
 
-    /// Only a print-mode worker of a client with a stream parser prints its stream (#909).
+    /// Only a print-mode run of a client with a stream parser prints its stream (#909, #974).
     #[test]
-    fn a_print_worker_streams_and_other_runs_do_not() {
+    fn a_print_run_streams_and_an_interactive_one_does_not() {
         let _g = crate::paths::env_lock();
         let agents = AgentsConfig::default();
         let (prompt, cwd) = (Path::new("/p/prompt.md"), Path::new("/tmp"));
@@ -801,7 +805,10 @@ mod tests {
         assert_eq!(stream_args(&req(&claude, &agents, prompt, cwd, Mode::Interactive)), None);
         let mut r = req(&claude, &agents, prompt, cwd, Mode::Print);
         r.role = "verifier";
-        assert_eq!(stream_args(&r), None);
+        assert_eq!(stream_args(&r), Some("--output-format stream-json --verbose"));
+        // Its log stays text: the message and the stderr lines, not the JSON.
+        let out = "warn: x\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"LGTM\"}]}}\n{\"type\":\"result\"}\n";
+        assert_eq!(adapter::stream::plain_text(adapter::get("claude").unwrap(), out), "warn: x\nLGTM\n");
     }
 
     #[test]

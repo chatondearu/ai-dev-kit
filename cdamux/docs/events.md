@@ -248,11 +248,18 @@ is `actor.agent` (`--agent`), the task the envelope's `task` (`--task`), both wh
 | `unit` | `usd`, `tokens` (no money reported), `credits` or `acu` |
 | `amount?` | Cost in `unit`; absent when `unit` is `tokens` |
 | `source` | `result` (client's final result), `hook`, or `estimate` (computed from the price table) |
+| `role?`, `tier?` | Role and tier name (`pinned` for a fixed model). A `cdamux run` print run sets them; else they are read from the agent record |
+
+**Writers.** `cdamux run` print runs ingest the stream of every role. An interactive Claude
+worker's `Stop` hook runs `cdamux events usage <agent>`, which reads what its transcript
+gained (one `usage` per model, `source: hook`, priced by the table; cache writes count in
+`input`). Not recorded: subagent transcripts, other interactive TUIs, `--guard=sandbox`
+workers (the broker drops the transcript path), and `run --pr` / headless agent commands.
 
 ```bash
 cdamux log append --type usage --agent a-w1 --task 696 \
   --data '{"model":"gpt-5-codex","input":120000,"cached":40000,"output":3000,"unit":"tokens","source":"hook"}'
-cdamux cost [--since 2026-12-01] [--by agent|task|day] [--json]
+cdamux cost [--since 2026-12-01] [--by agent|task|day|role|tier|role-tier] [--json]
 cdamux proj cost    # same report; the name of the projection
 ```
 
@@ -263,7 +270,7 @@ never repriced. `prices.tsv` (`model<TAB>input<TAB>cached<TAB>output`, USD per m
 tokens) ships in `cdamux/config/`; rows of `$CDAMUX_HOME/prices.tsv` win per model and add new
 ones. The kit prices are list prices: override the ones you pay differently.
 
-**Projection.** `cost` sums `usage` events per (UTC day, agent, task); `--by` and `--since`
+**Projection.** `cost` sums `usage` events per (UTC day, agent, task, role, tier); `--by` and `--since`
 (a UTC date) regroup that table, and every unit is summed apart (`usd`, `credits`, `acu`), so
 mixed clients never add up to a meaningless number. A missing agent or task shows as `-`.
 The cache `$CDAMUX_HOME/proj/cost.json` holds its own cursor, so a read folds only new

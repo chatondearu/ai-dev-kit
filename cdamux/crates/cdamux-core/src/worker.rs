@@ -1947,6 +1947,14 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
 
     let agent_id = resolve_spawned_agent_id(&host);
 
+    // Stamped on the worker's `usage` events (#974); none when the model is inherited.
+    if let Some(tier) = req.launch.map(|l| match l {
+        crate::tiers::Launch::Tier(t) => t,
+        crate::tiers::Launch::Model(_) => "pinned",
+    }) {
+        let _ = state_append(StateKind::Agents, &agent_id, &json!({ "tier": tier }));
+    }
+
     if let Some(repo) = target_repo {
         // `cwd` = the worktree cdamux created: `worker clean` only touches registered ones.
         let mut doc = json!({ "repo": repo.display().to_string() });

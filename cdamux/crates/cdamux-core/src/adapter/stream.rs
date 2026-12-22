@@ -42,17 +42,45 @@ pub struct Ingested {
 /// stream appends nothing. The stream session is the `session_id` (Codex: `thread_id`) of
 /// the first line that carries one, so two runs of one agent never collide.
 pub fn ingest(adapter: &dyn AgentAdapter, agent: &str, task: Option<&str>, input: impl BufRead) -> io::Result<Ingested> {
-    ingest_kinds(adapter, agent, task, input, &[])
+    ingest_kinds(adapter, agent, task, input, &[], &[])
+}
+
+/// The assistant text of a print-mode `output`, for a log that is read as text: lines that
+/// are not JSON (stderr) stay. Returns `output` as is when the stream holds no text.
+pub fn plain_text(adapter: &dyn AgentAdapter, output: &str) -> String {
+    let mut out = String::new();
+    let mut found = false;
+    for line in output.lines() {
+        if serde_json::from_str::<Value>(line).is_err() {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        for p in adapter.parse(line).iter().filter(|p| p.kind == "agent.turn") {
+            if let Some(text) = p.data["text"].as_str() {
+                found = true;
+                out.push_str(text);
+                out.push('\n');
+            }
+        }
+    }
+    if found {
+        out
+    } else {
+        output.to_string()
+    }
 }
 
 /// [`ingest`] restricted to the event types in `kinds` (empty: all). A run host that already
-/// writes its own `agent.exit` keeps only the `usage` of the stream.
+/// writes its own `agent.exit` keeps only the `usage` of the stream. `stamp` adds fields to
+/// every event's `data` (the run's role and tier).
 pub fn ingest_kinds(
     adapter: &dyn AgentAdapter,
     agent: &str,
     task: Option<&str>,
     input: impl BufRead,
     kinds: &[&str],
+    stamp: &[(&str, &str)],
 ) -> io::Result<Ingested> {
     let mut out = Ingested::default();
     let mut session = String::from("-");
@@ -65,7 +93,11 @@ pub fn ingest_kinds(
             }
         }
         for p in adapter.parse(&line).into_iter().filter(|p| kinds.is_empty() || kinds.contains(&p.kind)) {
-            let mut ev = NewEvent::new(p.kind, p.data).client(adapter.name()).actor_agent(agent);
+            let mut data = p.data;
+            for (k, v) in stamp {
+                data[*k] = (*v).into();
+            }
+            let mut ev = NewEvent::new(p.kind, data).client(adapter.name()).actor_agent(agent);
             ev.task = task.map(String::from);
             ev.idem = Some(format!("ingest:{agent}:{session}:{n}:{}", p.key));
             match log::append(ev) {

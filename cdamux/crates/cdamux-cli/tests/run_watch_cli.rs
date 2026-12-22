@@ -6,6 +6,7 @@ use std::path::Path;
 use std::process::Command;
 
 const GH: &str = r#"#!/usr/bin/env bash
+[ -n "$GH_FAIL" ] && case "$*" in *"$GH_FAIL"*) exit 1 ;; esac
 case "$*" in
   *"repo view"*) echo owner/repo ;;
   *"issue view"*"--json labels"*) case "$*" in *" 11 "*) echo '{"labels":[{"name":"triage:ready-for-human"}]}' ;; *) echo '{"labels":[]}' ;; esac ;;
@@ -31,7 +32,13 @@ fn script(path: &Path, body: &str) {
 }
 
 fn run(args: &[&str], agent: Option<&str>) -> (i32, String, String, std::path::PathBuf) {
-    let root = std::env::temp_dir().join(format!("watch-cli-{}-{}", std::process::id(), agent.unwrap_or("none")));
+    run_with(args, agent, "")
+}
+
+/// `gh_fail`: the stub `gh` exits 1 on calls containing it.
+fn run_with(args: &[&str], agent: Option<&str>, gh_fail: &str) -> (i32, String, String, std::path::PathBuf) {
+    let tag = format!("{}{}", agent.unwrap_or("none"), gh_fail.replace(' ', "-"));
+    let root = std::env::temp_dir().join(format!("watch-cli-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let (bin, repo, home) = (root.join("bin"), root.join("repo"), root.join("home"));
     for d in [&bin, &repo, &home] {
@@ -53,7 +60,7 @@ fn run(args: &[&str], agent: Option<&str>) -> (i32, String, String, std::path::P
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_cdamux"));
     cmd.args(["run", "--watch", "--repo"]).arg(&repo).args(args);
     cmd.env("CDAMUX_HOME", &home).env("PATH", path).env("ORCH_FOAM_BOARD", root.join("board.sh"));
-    cmd.env_remove("CDAMUX_AGENT_ID").env_remove("ORCH_AGENT").env_remove("GH_REPO");
+    cmd.env_remove("CDAMUX_AGENT_ID").env_remove("ORCH_AGENT").env_remove("GH_REPO").env("GH_FAIL", gh_fail);
     if let Some(a) = agent {
         cmd.env("ORCH_AGENT", a);
     }
@@ -77,6 +84,16 @@ fn once_dry_run_lists_the_eligible_ids_and_claims_nothing() {
     assert!(err.contains("skip #12 (open PR on feat/12-issue-12)"), "{err}");
     let events: String = walk(&home).iter().filter_map(|p| std::fs::read_to_string(p).ok()).collect();
     assert!(!events.contains("task.claim") && !events.contains("enqueue"), "nothing is claimed or queued");
+}
+
+#[test]
+fn a_failed_lookup_starts_nothing() {
+    for (gh_fail, why) in [("--json labels", "labels lookup failed"), ("pr list", "open-PR lookup failed")] {
+        let (rc, out, err, _) = run_with(&["--once", "--dry-run"], Some("true"), gh_fail);
+        assert_eq!(rc, 0, "{err}");
+        assert_eq!(out.trim(), "", "nothing starts: {err}");
+        assert!(err.contains(&format!("skip #10 ({why}; fail closed)")), "{err}");
+    }
 }
 
 fn walk(dir: &Path) -> Vec<std::path::PathBuf> {

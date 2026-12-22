@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Flag table of the cdamux shims (ADR-033 decision 8): old argv -> cdamux argv, the
+# exit code is cdamux's, and a missing cdamux exits 2.
+set -euo pipefail
+TROOT="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=helpers.sh
+source "$TROOT/helpers.sh"
+SCRIPTS="$(cd "$TROOT/.." && pwd)"
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+# Prints its argv and the flag-mapped env, then exits $FAKE_RC.
+cat >"$TMP/cdamux" <<'EOF'
+#!/usr/bin/env bash
+printf '%s' "$*"
+[ -z "${ORCH_MAX_PARALLEL:-}" ] || printf ' [max=%s]' "$ORCH_MAX_PARALLEL"
+echo
+exit "${FAKE_RC:-0}"
+EOF
+chmod +x "$TMP/cdamux"
+export CDAMUX_BIN="$TMP/cdamux"
+unset ORCH_MAX_PARALLEL
+
+# script | old argv | cdamux argv
+while IFS='|' read -r script old want; do
+  # shellcheck disable=SC2086 # the table argv has no spaces inside a word
+  got="$(bash "$SCRIPTS/$script" $old)"
+  assert_eq "$got" "$want" "$script $old"
+done <<'EOF'
+merge-lock.sh|--repo /r merge 88|merge --repo /r --allow-paths any 88
+merge-lock.sh|merge 88|merge --repo . --allow-paths any 88
+merge-lock.sh|--repo /r -- git status|merge --repo /r -- git status
+merge-lock.sh|--help|merge --repo . --help
+orch-auto.sh|--repo /r --dry-run|run --watch --once --repo /r --dry-run
+orch-auto.sh|--repo /r|run --watch --once --repo /r
+orch-auto.sh|--max-parallel 2|run --watch --once [max=2]
+orch-auto.sh|--help|run --watch --once --help
+EOF
+
+for script in merge-lock.sh orch-auto.sh; do
+  argv=(--repo /r)
+  [ "$script" != merge-lock.sh ] || argv+=(merge 1)
+  rc=0; FAKE_RC=75 bash "$SCRIPTS/$script" "${argv[@]}" >/dev/null || rc=$?
+  assert_eq "$rc" "75" "$script keeps the exit code of cdamux"
+  rc=0; out="$(CDAMUX_BIN="$TMP/absent" bash "$SCRIPTS/$script" "${argv[@]}" 2>&1)" || rc=$?
+  assert_eq "$rc" "2" "$script without cdamux exits 2"
+  assert_contains "$out" "cdamux not found" "$script names what is missing"
+  rc=0; bash "$SCRIPTS/$script" --bogus >/dev/null 2>&1 || rc=$?
+  assert_eq "$rc" "2" "$script unknown flag exits 2"
+  lines="$(wc -l <"$SCRIPTS/$script" | tr -d ' ')"
+  [ "$lines" -lt 40 ] && PASSES=$((PASSES + 1)) || { FAILS=$((FAILS + 1)); echo "FAIL $script has $lines lines" >&2; }
+done
+
+summary

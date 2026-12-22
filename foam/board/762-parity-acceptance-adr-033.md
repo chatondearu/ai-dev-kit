@@ -1,6 +1,6 @@
 ---
 title: "docs(cdamux): ADR-033 accepted, end-to-end parity acceptance through cdamux and the shims, ADR-006/015/002 changes"
-status: ready
+status: in-review
 priority: P2
 updated: 2026-12-22
 github_issue: 762
@@ -16,6 +16,6 @@ Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 13]] · brief: firs
 
 ## Acceptance
 
-- [ ] The acceptance run passes on macOS and Linux fixtures, through `cdamux` and through the shims.
-- [ ] ADR-033 `accepted`; ADR-006 amended; ADR-002 superseded in part; indexes updated.
-- [ ] The #681 card is `done`; `bash scripts/verify.sh` green.
+- [ ] The acceptance run passes on macOS and Linux fixtures, through `cdamux` and through the shims. (Linux passes; macOS not run.)
+- [x] ADR-033 `accepted`; ADR-006 amended; ADR-002 superseded in part; indexes updated.
+- [x] The #681 card is `done`; `bash scripts/verify.sh` green.

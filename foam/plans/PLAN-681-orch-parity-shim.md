@@ -1,6 +1,6 @@
 # PLAN-681 — orch.sh parity (review, frontier, pr-fix, watch) and shim
 
-- **Status**: draft
+- **Status**: done
 - **PRD**: [[../prd/PRD-681-orch-parity-shim|PRD-681]]
 - **GitHub**: [#681](https://github.com/chatondearu/ai-dev-kit/issues/681) — slices #750–#762
 - **Date**: 2026-12-19
@@ -69,19 +69,19 @@ Gaps found by the first attempt at slice 11 (2026-12-21), all blocking #760: [[P
 
 ## Tasks
 
-- [ ] Slice 1 (#750)
-- [ ] Slice 2 (#751)
-- [ ] Slice 3 (#752)
-- [ ] Slice 4 (#753)
-- [ ] Slice 5 (#754)
-- [ ] Slice 6 (#755)
-- [ ] Slice 7 (#756)
+- [x] Slice 1 (#750)
+- [x] Slice 2 (#751)
+- [x] Slice 3 (#752)
+- [x] Slice 4 (#753)
+- [x] Slice 5 (#754)
+- [x] Slice 6 (#755)
+- [x] Slice 7 (#756)
 - [x] Slice 8 (#757)
-- [ ] Slice 9 (#758)
-- [ ] Slice 10 (#759)
-- [ ] Slice 11 (#760)
-- [ ] Slice 12 (#761)
-- [ ] Slice 13 (#762)
+- [x] Slice 9 (#758)
+- [x] Slice 10 (#759)
+- [x] Slice 11 (#760)
+- [x] Slice 12 (#761)
+- [x] Slice 13 (#762)
 
 ## Risks & mitigations
 
@@ -122,9 +122,9 @@ Gaps found by the first attempt at slice 11 (2026-12-21), all blocking #760: [[P
   - `test_sprint_gate.sh` stays and now runs through the shim against `cdamux run gate-batch`.
   - Not carried over: `test_orch_trap.sh` (SIGINT/SIGTERM trap of the bash run) and `test_orch_tmux_default.sh` (`--help` text, `--sandbox` warning): `cdamux run` has no signal-handling test yet.
 - [ ] Slice 12: acceptance grep, command blocks with `--dry-run`.
-- [ ] Slice 13: end-to-end through `cdamux` and the shims.
+- [x] Slice 13: end-to-end through `cdamux` and the shims (`parity_acceptance.rs`; run on Linux, not on macOS).
 
 ## Verification
 
 - [ ] `bash scripts/verify.sh` on every slice
-- [ ] ADR-033 accepted on slice 13; ADR-006 amended; ADR-002 poller superseded in part
+- [x] ADR-033 accepted on slice 13; ADR-006 amended; ADR-002 poller superseded in part

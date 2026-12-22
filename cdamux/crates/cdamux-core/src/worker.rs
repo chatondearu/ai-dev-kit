@@ -2056,8 +2056,7 @@ mod tests {
         let current = allow("c-new");
         // A cda-hook older than the template lets everything through.
         let old = bin.path().join("cda-hook");
-        std::fs::write(&old, "#!/bin/sh\nexit 0\n").unwrap();
-        std::fs::set_permissions(&old, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        crate::write_exe(&old, "#!/bin/sh\nexit 0\n");
         std::env::set_var("CDA_HOOK", &old);
         let stale = allow("c-old");
         use_test_cda_hook();
@@ -2957,8 +2956,7 @@ console.log('plugin ok');
         let dir = tempfile::tempdir().unwrap();
         let fake = |name: &str, out: &str| {
             let p = dir.path().join(name);
-            std::fs::write(&p, format!("#!/bin/sh\necho '{out}'\n")).unwrap();
-            std::fs::set_permissions(&p, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+            crate::write_exe(&p, &format!("#!/bin/sh\necho '{out}'\n"));
             p.to_string_lossy().into_owned()
         };
         assert_eq!(codex_version_refusal(&format!("{} -m gpt-5", fake("new", "codex-cli 0.173.1"))), None);

@@ -670,6 +670,7 @@ fn civil_from_days(days: i64) -> (i32, u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hermetic::Command;
     use std::fs;
     use tempfile::tempdir;
 

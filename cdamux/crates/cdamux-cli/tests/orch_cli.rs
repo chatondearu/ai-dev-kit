@@ -1,6 +1,6 @@
 //! Binary smoke for `cdamux orch new`.
 
-use std::process::Command;
+use cdamux_core::hermetic::Command;
 
 #[test]
 fn orch_new_help_lists_skill() {

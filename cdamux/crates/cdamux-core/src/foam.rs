@@ -578,8 +578,8 @@ pub fn preview_foam_raw(project: &Path, foam_rel: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hermetic::Command;
     use std::fs;
-    use std::process::Command;
     use tempfile::tempdir;
 
     fn init_git(dir: &Path) {

@@ -1,8 +1,9 @@
 //! `cdamux run cleanup` and `cdamux run --mode headless` through the binary (translations of
 //! `test_orch_cleanup.sh` and `test_headless.sh`).
 
+use cdamux_core::hermetic::Command;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 fn git(dir: &Path, args: &[&str]) {
     assert!(Command::new("git").arg("-C").arg(dir).args(args).status().unwrap().success());
@@ -17,7 +18,7 @@ fn repo() -> (tempfile::TempDir, std::path::PathBuf) {
     (dir, repo)
 }
 
-fn cdamux(home: &Path) -> Command {
+fn cdamux(home: &Path) -> std::process::Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_cdamux"));
     c.env("CDAMUX_HOME", home).env_remove("ORCH_AGENT").env_remove("ORCH_VERIFY").env_remove("ORCH_GRAPH_VERIFY");
     c

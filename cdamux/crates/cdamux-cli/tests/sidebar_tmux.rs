@@ -1,6 +1,6 @@
 //! Deprecated `cdamux sidebar` prints a redirect to `cdamux nav` (#337).
 
-use std::process::Command;
+use cdamux_core::hermetic::Command;
 
 #[test]
 fn sidebar_prints_deprecation_and_exits_nonzero() {

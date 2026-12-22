@@ -6,8 +6,12 @@ use std::fs;
 use std::io::Write;
 use std::os::unix::fs::symlink;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use tempfile::{tempdir, TempDir};
+
+#[path = "../../cdamux-core/src/hermetic.rs"]
+mod hermetic;
+use hermetic::Command;
 
 const BIN: &str = env!("CARGO_BIN_EXE_cda-hook");
 const BOARD: &str = "skills/core/cda-kanban/scripts/foam-board.sh";

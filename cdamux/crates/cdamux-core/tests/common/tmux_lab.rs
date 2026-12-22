@@ -4,8 +4,9 @@
 //! `claude`. Call [`hermetic`] before the first tmux command, and install
 //! [`TmuxLab::script`] as the `tmux` wrapper. Drop runs `kill-server` on panic too.
 
+use cdamux_core::hermetic::Command;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 static NEXT: AtomicU32 = AtomicU32::new(0);

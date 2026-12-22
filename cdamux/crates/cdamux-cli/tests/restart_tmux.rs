@@ -3,11 +3,11 @@
 //! idle one restarted, and the current session restarted last by the detached child
 //! after its own pane (and the CLI in it) is gone.
 
+use cdamux_core::hermetic::Command;
 use cdamux_core::{
-    session_registry, spawn_tmux_session_ex, spawn_tmux_session_with_layout, PaneLayout, SpawnExtra,
+    env_lock, session_registry, spawn_tmux_session_ex, spawn_tmux_session_with_layout, PaneLayout, SpawnExtra,
 };
 use std::path::Path;
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 #[path = "../../cdamux-core/tests/common/tmux_lab.rs"]
@@ -44,6 +44,7 @@ fn restart_all_skips_busy_and_restarts_current_session_last() {
         eprintln!("tmux not on PATH: skipped");
         return;
     };
+    let _lock = env_lock();
     let tmp = tmux_lab::short_tempdir();
     // Wrapper so every tmux call (ours, the CLI's, the detached child's) hits a private `-L` server.
     let bin = tmp.path().join("bin");

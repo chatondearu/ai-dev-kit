@@ -357,15 +357,25 @@ mod tests {
         (t, primary, cfg)
     }
 
-    fn real_hooks() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../hooks/cdamux-hooks")
+    /// The real wiring script in a hooks dir of its own, with a stub `cda-hook` (call under
+    /// `env_lock`): it links `cda-hook` next to itself, which parallel runs of the checkout share.
+    fn own_hooks(root: &Path) -> PathBuf {
+        let hooks = root.join("cdamux/hooks");
+        std::fs::create_dir_all(&hooks).unwrap();
+        crate::write_exe(&hooks.join("cdamux-hooks"), include_str!("../../../hooks/cdamux-hooks"));
+        let stub = root.join("cda-hook-stub");
+        crate::write_exe(&stub, "#!/bin/sh\nexit 0\n");
+        std::env::set_var("CDA_HOOK", &stub);
+        hooks.join("cdamux-hooks")
     }
 
     #[test]
     fn add_links_wires_registers_and_second_run_is_a_noop() {
+        let _g = crate::paths::env_lock();
         let (t, primary, cfg) = setup();
         let dir = t.path().join("perso");
-        let add = || account_add(&cfg, &primary, Some(&real_hooks()), "perso", dir.to_str().unwrap()).unwrap();
+        let hooks = own_hooks(t.path());
+        let add = || account_add(&cfg, &primary, Some(&hooks), "perso", dir.to_str().unwrap()).unwrap();
         let first = add();
         // Shared files linked when the primary has them; absent ones (agents/) are skipped.
         assert!(dir.join("skills").is_symlink() && dir.join("CLAUDE.md").is_symlink());

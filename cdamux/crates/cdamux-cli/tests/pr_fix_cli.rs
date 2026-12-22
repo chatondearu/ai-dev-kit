@@ -1,8 +1,9 @@
 //! `cdamux run --mode pr-fix` through the binary with a `gh` stub (translation of
 //! `test_pr_fix_gate.sh`: a refused PR never reaches the agent or the checkout).
 
+use cdamux_core::hermetic::Command;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 const GH: &str = r#"#!/usr/bin/env bash
 case "$*" in

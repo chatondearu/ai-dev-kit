@@ -3,8 +3,9 @@
 //! `updated`) on the default branch, the second run is a no-op, and a PR left open for pending
 //! checks is landed by the next run. A bare origin and a `gh` stub that really rebase-merges.
 
+use cdamux_core::hermetic::Command;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 const GIT_ENV: [(&str, &str); 4] =
     [("GIT_AUTHOR_NAME", "t"), ("GIT_AUTHOR_EMAIL", "t@t"), ("GIT_COMMITTER_NAME", "t"), ("GIT_COMMITTER_EMAIL", "t@t")];

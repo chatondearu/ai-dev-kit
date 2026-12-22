@@ -1,13 +1,14 @@
 //! Sidebar pane follows one client across three sessions on a throwaway tmux server
 //! (cdamux/AGENTS.md § Testing against tmux), with a second client left untouched.
 
+use cdamux_core::hermetic::Command;
 use cdamux_core::{
     client_session, env_lock, find_sidebar, focus_main_pane, follow_session, spawn_sidebar,
     SidebarSide,
 };
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 
 #[path = "common/tmux_lab.rs"]
 mod tmux_lab;

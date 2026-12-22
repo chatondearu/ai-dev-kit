@@ -6,7 +6,7 @@ use cdamux_core::{
     env_lock, orch_boot_prompt, orch_boot_prompt_global, spawn_orchestrator, state_get,
     AgentsConfig, AgentEntry, OrchNewRequest, StateKind, ORCH_SCOPE_GLOBAL,
 };
-use std::process::Command;
+use cdamux_core::hermetic::Command;
 use std::time::{Duration, Instant};
 
 #[path = "common/tmux_lab.rs"]

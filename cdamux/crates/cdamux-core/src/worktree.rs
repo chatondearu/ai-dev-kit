@@ -366,6 +366,7 @@ fn git_output(path: &Path, args: &[&str]) -> Result<String, WorktreeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hermetic::Command;
 
     #[test]
     fn worktree_add_enospc_is_one_line() {

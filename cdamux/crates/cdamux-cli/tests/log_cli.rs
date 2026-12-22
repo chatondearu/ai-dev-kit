@@ -1,8 +1,8 @@
 //! Binary smoke test for `cdamux log append` (ADR-027) under a temp CDAMUX_HOME: the
 //! envelope, idempotency, fail-open exit codes, and every `msg` kind journaled.
 
+use cdamux_core::hermetic::Command;
 use serde_json::Value;
-use std::process::Command;
 
 fn events(home: &std::path::Path) -> Vec<Value> {
     std::fs::read_to_string(home.join("log/events.jsonl"))

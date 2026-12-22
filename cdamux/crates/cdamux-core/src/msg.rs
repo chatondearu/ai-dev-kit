@@ -1131,6 +1131,7 @@ pub fn format_unread_digest(msgs: &[Message]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hermetic::Command;
     use crate::paths::TempHome;
     use crate::state::{initial_agent_value, state_set};
 
@@ -1145,7 +1146,7 @@ mod tests {
         let fd = held.as_raw_fd();
         // SAFETY: plain flock on an fd this test owns.
         assert_eq!(unsafe { libc::flock(fd, libc::LOCK_EX | libc::LOCK_NB) }, 0);
-        let mut cmd = std::process::Command::new("sleep");
+        let mut cmd = Command::new("sleep");
         cmd.arg("30");
         // Like a shell `exec 8>lock`, but only in this child: dup2 leaves fd 8 inheritable
         // across exec. Clearing close-on-exec in the test process would leak the fd into

@@ -6,7 +6,7 @@ use cdamux_core::{
     env_lock, list_workers, msg_send, peek_worker, spawn_worker, state_get, state_set, AgentsConfig,
     AgentEntry, StateKind, WorkerSpawnRequest, DEFAULT_WAKE_QUIET_SECS,
 };
-use std::process::Command;
+use cdamux_core::hermetic::Command;
 use std::time::{Duration, Instant};
 
 #[path = "common/tmux_lab.rs"]

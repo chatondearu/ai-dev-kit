@@ -1,9 +1,10 @@
 //! `cdamux nav` on a throwaway tmux server: opening the navigator does not add
 //! panes to an agent session; switch-client reaches the nav session.
 
+use cdamux_core::hermetic::Command;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
 #[path = "../../cdamux-core/tests/common/tmux_lab.rs"]

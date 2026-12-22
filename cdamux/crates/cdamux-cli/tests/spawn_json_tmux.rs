@@ -2,8 +2,9 @@
 //! § Testing against tmux): one JSON line for an agent and for `shell`; refusals exit 1
 //! with a reason that names no path, without picking, prompting or calling tmux.
 
+use cdamux_core::hermetic::Command;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 #[path = "../../cdamux-core/tests/common/tmux_lab.rs"]
 mod tmux_lab;

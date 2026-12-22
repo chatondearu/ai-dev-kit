@@ -1,6 +1,6 @@
 //! Binary smoke test for `cdamux msg send|read` under a temp CDAMUX_HOME.
 
-use std::process::Command;
+use cdamux_core::hermetic::Command;
 
 #[test]
 fn msg_send_read_ack_and_ask_status() {

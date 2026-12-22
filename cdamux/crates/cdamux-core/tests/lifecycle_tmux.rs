@@ -9,8 +9,8 @@ use cdamux_core::{
     spawn_orchestrator, spawn_tmux_session_with_layout, spawn_worker, state_get, state_set, AgentEntry, AgentsConfig,
     OrchError, OrchNewRequest, PaneLayout, StateKind, WorkerError, WorkerSpawnRequest,
 };
+use cdamux_core::hermetic::Command;
 use std::path::Path;
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 #[path = "common/tmux_lab.rs"]

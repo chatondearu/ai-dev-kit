@@ -3,11 +3,11 @@
 //! kill leaves a stray pane. Same lab as `kill_detach_tmux.rs`: `TMUX_TMPDIR` plus `-L`.
 
 use cdamux_core::boundary::Guard;
+use cdamux_core::hermetic::Command;
 use cdamux_core::launch::{launch, resolve_client, LaunchReq, Mode, Probe};
 use cdamux_core::{env_lock, AgentsConfig};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 #[path = "common/tmux_lab.rs"]

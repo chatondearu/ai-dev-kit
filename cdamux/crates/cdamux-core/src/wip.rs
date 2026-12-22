@@ -141,6 +141,7 @@ impl WipSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hermetic::Command;
     use crate::paths::env_lock;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;

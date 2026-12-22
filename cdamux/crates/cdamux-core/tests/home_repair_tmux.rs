@@ -1,8 +1,8 @@
 //! `ensure_home_session` respawns a home pane restored as a plain shell
 //! (resurrect / continuum) and leaves any other foreground command alone.
 
+use cdamux_core::hermetic::Command;
 use cdamux_core::{ensure_home_session, env_lock};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 #[path = "common/tmux_lab.rs"]

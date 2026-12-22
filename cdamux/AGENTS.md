@@ -50,6 +50,15 @@ routine build/test in `nix develop -c` — that saturates disk. Only after a rea
 `command not found` / wrong version may you use one outer
 `mise exec` / `mise run`, or as last resort one `nix develop -c` batch.
 
+## Hermetic tests (#969)
+
+- Tests spawn with `cdamux_core::hermetic::Command`, not `std::process::Command`: it drops
+  the `ORCH_*`, `CDAMUX_*` and `CDA_*` variables of a surrounding orch session, except
+  `CDAMUX_HOME` (`scripts/check-hermetic-home.sh` needs its sentinel) and
+  `CDAMUX_UPDATE_SNAPSHOTS`. `tests/hermetic_env.rs` enforces it.
+- A test that reads these variables in-process holds `env_lock()` or `TempHome`.
+- Write fake executables with `hermetic::write_exe` (no ETXTBSY under load).
+
 ## Testing against tmux
 
 A worker once killed the operator's live tmux server. Rules:

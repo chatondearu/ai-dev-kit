@@ -2,7 +2,7 @@
 //! `detach-on-destroy` is `next` (tmux 3.7.x bug).
 
 use cdamux_core::{env_lock, kill_tmux_session, spawn_tmux_session_with_layout, PaneLayout};
-use std::process::Command;
+use cdamux_core::hermetic::Command;
 use std::time::{Duration, Instant};
 
 #[path = "common/tmux_lab.rs"]

@@ -1992,6 +1992,7 @@ pub(crate) fn use_test_cda_hook() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hermetic::Command;
 
     #[test]
     fn sandbox_refuses_any_resolved_account_not_only_the_flag() {
@@ -3117,7 +3118,7 @@ console.log('plugin ok');
 
     #[test]
     fn refuse_if_at_cap_errors_when_live_at_cap() {
-        if std::process::Command::new("tmux")
+        if Command::new("tmux")
             .arg("-V")
             .output()
             .map(|o| !o.status.success())
@@ -3133,7 +3134,7 @@ console.log('plugin ok');
         std::env::set_var("CDAMUX_HOME", home.path());
         std::env::remove_var("TMUX");
         assert!(
-            std::process::Command::new("tmux")
+            Command::new("tmux")
                 .args(["new-session", "-d", "-s", "live-w", "sleep", "60"])
                 .status()
                 .unwrap()
@@ -3147,14 +3148,14 @@ console.log('plugin ok');
         )
         .unwrap();
         let err = refuse_if_at_cap(1);
-        let sock = std::process::Command::new("tmux")
+        let sock = Command::new("tmux")
             .args(["display-message", "-p", "#{socket_path}"])
             .output()
             .ok()
             .and_then(|o| String::from_utf8(o.stdout).ok())
             .unwrap_or_default();
         if sock.contains(tmux_dir.path().to_str().unwrap_or("___")) {
-            let _ = std::process::Command::new("tmux")
+            let _ = Command::new("tmux")
                 .args(["kill-server"])
                 .status();
         }

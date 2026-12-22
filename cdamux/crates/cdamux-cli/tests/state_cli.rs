@@ -1,7 +1,7 @@
 //! Binary smoke test for `cdamux state set|get|append|gc` under a temp CDAMUX_HOME.
 
+use cdamux_core::hermetic::Command;
 use std::fs;
-use std::process::Command;
 use std::time::{Duration, SystemTime};
 
 /// Private tmux server under the test's temp dir (gc now needs a reachable server and

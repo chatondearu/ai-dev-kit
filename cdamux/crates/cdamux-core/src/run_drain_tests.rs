@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::fold;
+use crate::hermetic::Command;
 use crate::paths::TempHome;
 use crate::queue::tests::{kinds, mkjob, no_held, queue, queue_events, spec};
 use std::fs;

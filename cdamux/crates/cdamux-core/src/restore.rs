@@ -811,6 +811,7 @@ pub fn alert_long_blocked(now: u64) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hermetic::Command;
     use crate::paths::env_lock;
     use crate::spawn::PaneLayout;
     use crate::state::{initial_agent_value, state_append, state_set, StateKind};
@@ -974,7 +975,7 @@ mod tests {
         std::env::set_var("CDAMUX_HOME", home.path());
         crate::worker::use_test_cda_hook();
         let git = |args: &[&str]| {
-            let ok = std::process::Command::new("git").arg("-C").arg(wt.path()).args(args).status().unwrap();
+            let ok = Command::new("git").arg("-C").arg(wt.path()).args(args).status().unwrap();
             assert!(ok.success(), "git {args:?}");
         };
         git(&["init", "-q", "-b", "worker/r1/x"]);

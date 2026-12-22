@@ -18,6 +18,7 @@ mod digest;
 mod events;
 pub mod fold;
 mod foam;
+pub mod hermetic;
 mod home_migrate;
 mod hooklog;
 mod markdown;
@@ -1087,21 +1088,8 @@ fn walk_git(dir: &Path, label: &str, max_depth: u32, depth: u32, out: &mut Vec<P
     }
 }
 
-/// A fake executable for tests, written by a child shell: this process never holds a write fd
-/// that a parallel test's fork could inherit, which would fail the exec with ETXTBSY.
 #[cfg(test)]
-pub(crate) fn write_exe(path: &std::path::Path, body: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    // `printf` is a builtin: no PATH lookup, so tests that change PATH do not matter.
-    let status = std::process::Command::new("/bin/sh")
-        .args(["-c", "printf %s \"$2\" > \"$1\"", "sh"])
-        .arg(path)
-        .arg(body)
-        .status()
-        .unwrap();
-    assert!(status.success(), "write {}", path.display());
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
+pub(crate) use hermetic::write_exe;
 
 #[cfg(test)]
 mod tests {
@@ -1341,7 +1329,7 @@ preview_max_lines = 200
 
     fn init_git_repo(dir: &Path) {
         fs::create_dir_all(dir).unwrap();
-        assert!(std::process::Command::new("git")
+        assert!(crate::hermetic::Command::new("git")
             .args(["-C", dir.to_str().unwrap(), "init", "-b", "main"])
             .status()
             .unwrap()

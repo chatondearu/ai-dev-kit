@@ -3,9 +3,10 @@
 //! merged mid-run, open-PR step) are also unit-tested in `run_issue.rs`; here the whole path
 //! is walked, event log included.
 
+use cdamux_core::hermetic::{write_exe, Command};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 const CARD: &str = "---\ntitle: \"Card one\"\nstatus: ready\n---\n\n## Goal\n\nMake feature.txt.\n\n## Acceptance\n\n- [ ] feature.txt exists\n";
 const ISSUE: &str = "card-1";
@@ -79,12 +80,6 @@ if [ "$n" -ge "${STUB_FIX_AT:-1}" ]; then mkdir -p "$(dirname "$file")"; echo ok
 exit 0
 "#;
 
-fn write_exec(path: &Path, body: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::write(path, body).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-
 fn git(dir: &Path, args: &[&str]) {
     let ok = Command::new("git")
         .arg("-C")
@@ -116,12 +111,12 @@ impl Lab {
         // The stub's "PR" is a marker file: only the open-PR step (the helpers in real life) makes it.
         // The rest answers the pipeline from the bare origin: CI green, the PR's files and head,
         // and `pr merge` rebasing the branch onto main there, like GitHub.
-        write_exec(&bin.join("gh"), &GH_STUB.replace("@ROOT@", &root.display().to_string()).replace("@BRANCH@", BRANCH));
+        write_exe(&bin.join("gh"), &GH_STUB.replace("@ROOT@", &root.display().to_string()).replace("@BRANCH@", BRANCH));
         // Hop N writes STUB_FILE (feature.txt) only from hop STUB_FIX_AT on; the open-PR prompt makes
         // the "PR" (and, with STUB_PUSH, commits and pushes the file); a reviewer approves.
         // STUB_STEER=k: the first k hops write a steer for the run's task, then hang until the loop
         // stops them. STUB_SILENT=1: the first hop hangs with no output and no edit.
-        write_exec(&bin.join("stub-agent"), &AGENT_STUB.replace("@ROOT@", &root.display().to_string()));
+        write_exe(&bin.join("stub-agent"), &AGENT_STUB.replace("@ROOT@", &root.display().to_string()));
         std::fs::write(root.join("worker.md"), "Implement issue {{ISSUE}} ({{LANE}}) in {{WORKTREE}} on {{BRANCH}}.\n").unwrap();
         std::fs::write(root.join("reviewer.md"), "Review #{{ISSUE}} in {{WORKTREE}}.\nVerdict file: {{VERDICT_FILE}}\n").unwrap();
 
@@ -174,13 +169,6 @@ impl Lab {
             .env("ORCH_MERGEABLE_WAIT", "0")
             .env("ORCH_MERGE_REBASE_VERIFY", "none")
             .env("ORCH_BOARD_RECONCILE", "0")
-            .env_remove("ORCH_REVIEW_MIN_LINES")
-            .env_remove("CDAMUX_AGENT_ID")
-            .env_remove("ORCH_RUN_ID")
-            .env_remove("ORCH_AGENT_WORKER")
-            // An orchestrated verify runs with the parent's tier set.
-            .env_remove("ORCH_TIER")
-            .env_remove("ORCH_TIER_WORKER")
             .envs(env.iter().copied())
             .output()
             .unwrap()
@@ -359,7 +347,7 @@ fn a_silent_agent_is_stopped_at_the_threshold_with_rc_6() {
 fn a_crashing_agent_is_infra_rc_4() {
     let lab = Lab::new();
     let crash = lab.root().join("bin/crash-agent");
-    write_exec(&crash, "#!/usr/bin/env bash\ncat >/dev/null\nexit 3\n");
+    write_exe(&crash, "#!/usr/bin/env bash\ncat >/dev/null\nexit 3\n");
     let out = lab.run(&[("ORCH_AGENT", crash.to_str().unwrap())]);
     assert_eq!(out.status.code(), Some(4), "{}", text(&out.stderr));
     assert!(text(&out.stderr).contains("blocked: infra: agent exited 3"), "{}", text(&out.stderr));
@@ -427,6 +415,11 @@ fn a_stale_merged_pr_of_the_branch_does_not_end_a_rerun() {
     assert_eq!(out.status.code(), Some(1), "{all}");
     assert!(all.contains("no PR for branch") && !all.contains("merged by maintainer"), "{all}");
     assert!(!lab.prompts().is_empty(), "the agent ran: the stale PR did not end the run");
+}
+
+#[test]
+fn run_tests_pass_inside_an_orch_session() {
+    cdamux_core::hermetic::passes_inside_an_orch_session("run_tests_pass_inside_an_orch_session");
 }
 
 #[test]

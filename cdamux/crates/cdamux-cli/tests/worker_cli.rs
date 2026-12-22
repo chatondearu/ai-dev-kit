@@ -1,6 +1,6 @@
 //! Binary smoke for `cdamux worker ls|peek` error paths.
 
-use std::process::Command;
+use cdamux_core::hermetic::Command;
 
 #[test]
 fn worker_requires_cdamux_agent_id() {

@@ -1,7 +1,8 @@
 //! Binary smoke test for `cdamux task pick` and `cdamux run --dry-run` (slug ids: no gh call).
 
+use cdamux_core::hermetic::Command;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 fn git(d: &Path, args: &[&str]) {
     let ok = Command::new("git")

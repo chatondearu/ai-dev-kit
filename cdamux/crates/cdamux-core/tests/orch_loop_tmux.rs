@@ -9,7 +9,7 @@ use cdamux_core::{
     spawn_worker, state_append, state_get, AgentEntry, AgentsConfig, OrchNewRequest, StateKind,
     WorkerSpawnRequest,
 };
-use std::process::Command;
+use cdamux_core::hermetic::Command;
 use std::time::{Duration, Instant};
 
 #[path = "common/tmux_lab.rs"]

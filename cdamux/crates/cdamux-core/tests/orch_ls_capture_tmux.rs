@@ -1,12 +1,12 @@
 //! `list_orchestrators` (`cdamux orch ls`) and read-only `capture_session` (#388)
 //! on a throwaway tmux server + temp CDAMUX_HOME.
 
+use cdamux_core::hermetic::Command;
 use cdamux_core::{
     capture_session, env_lock, find_live_global_orchestrator, list_orchestrators, state_set,
     CaptureError, StateKind,
 };
 use serde_json::json;
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 #[path = "common/tmux_lab.rs"]

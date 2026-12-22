@@ -1,7 +1,8 @@
 //! `elevate` ask kind (#663) through the binary under a temp CDAMUX_HOME: request format,
 //! human-only answer, reply format, and the unchanged plain `ask`.
 
-use std::process::{Command, Output};
+use cdamux_core::hermetic::Command;
+use std::process::Output;
 
 #[test]
 fn elevate_request_answer_and_human_only() {

@@ -512,7 +512,7 @@ pub fn clean_worktrees(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::Command;
+    use crate::hermetic::Command;
 
     #[test]
     fn validate_disposable_refuses_absolute_and_parent() {

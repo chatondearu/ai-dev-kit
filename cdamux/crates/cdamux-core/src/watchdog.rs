@@ -301,10 +301,10 @@ pub fn silence_report(repo: &Path, run: &str, wid: &str, phase: Phase, iter: u32
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hermetic::Command;
     use crate::paths::env_lock;
     use crate::run_loop::{self, AgentEnd, ExitClass, VerifyEnd};
     use std::cell::RefCell;
-    use std::process::Command;
 
     fn sig(log_bytes: u64, pane_bytes: u64, tool_calls: u64) -> Signals {
         Signals { log_bytes, pane_bytes, tool_calls }

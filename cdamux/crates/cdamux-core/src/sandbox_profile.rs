@@ -167,7 +167,7 @@ pub fn seatbelt_profile(spec: &SandboxSpec) -> Option<String> {
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
-    use std::process::Command;
+    use crate::hermetic::Command;
 
     /// Run `script` with bash under the profile; true when it exits 0.
     fn sandboxed(profile: &str, script: &str, env: &[(&str, &str)]) -> bool {

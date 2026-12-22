@@ -1,8 +1,8 @@
 //! `cdamux tier resolve` equals `orch_agent_tier` of `lib/agents.sh` on every tier row
 //! and every precedence level (PLAN-679 slice 2).
 
+use cdamux_core::hermetic::Command;
 use std::path::PathBuf;
-use std::process::Command;
 
 fn agents_sh() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -36,7 +36,7 @@ fn bash(command: &str, role: &str, env: &[(&str, &str)]) -> String {
 
 #[test]
 fn matches_bash_on_every_tier_row() {
-    if Command::new("bash").arg("-c").arg("echo ${BASH_VERSINFO[0]}").output().map_or(true, |o| o.stdout.as_slice() < b"4") {
+    if Command::new("bash").arg("-c").arg("echo ${BASH_VERSINFO[0]}").output().map_or(true, |o| o.stdout.as_slice() < &b"4"[..]) {
         return; // `${var^^}` in lib/agents.sh needs bash 4+
     }
     let clis = ["claude", "cursor", "agent", "cursor-agent", "grok", "opencode", "codex", "agy", "antigravity", "custom-stub"];

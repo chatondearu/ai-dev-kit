@@ -118,6 +118,7 @@ pub fn remove_worktree(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hermetic::Command;
 
     fn git(dir: &Path, args: &[&str]) {
         let out = Command::new("git")

@@ -316,9 +316,10 @@ fn write_run(lock: &Path, run: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hermetic::Command;
     use crate::log::log_dir;
     use crate::paths::TempHome;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
 
     fn events(name_filter: &str) -> Vec<serde_json::Value> {
         let dir = log_dir().unwrap();

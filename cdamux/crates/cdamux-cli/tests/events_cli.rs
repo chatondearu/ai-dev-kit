@@ -1,8 +1,9 @@
 //! Binary smoke test for `cdamux events` under a temp CDAMUX_HOME: replay, cursor,
 //! follow, the turn-end reply hook, and inbox ack cursors left untouched.
 
+use cdamux_core::hermetic::Command;
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::mpsc;
 use std::time::Duration;
 

@@ -200,6 +200,7 @@ fn grant(config: &Path, worktree: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hermetic::Command;
     use std::fs;
 
     struct Fixture {

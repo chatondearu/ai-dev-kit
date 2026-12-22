@@ -5,8 +5,8 @@
 use cdamux_core::{
     dispatch_tailnet_request, env_lock, LiveTailnetBackend, ProjectsConfig, SessionsConfig,
 };
+use cdamux_core::hermetic::Command;
 use std::path::Path;
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 #[path = "common/tmux_lab.rs"]

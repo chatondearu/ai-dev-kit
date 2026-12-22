@@ -2,6 +2,7 @@
 //! below the launcher, plus both directions of the bash/Rust file compatibility.
 
 use super::*;
+use crate::hermetic::Command;
 use crate::paths::TempHome;
 use std::sync::Mutex;
 

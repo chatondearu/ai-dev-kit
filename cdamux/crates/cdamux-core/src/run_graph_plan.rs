@@ -168,6 +168,7 @@ impl Host for PlanHost<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hermetic::Command;
     use crate::paths::TempHome;
     use crate::run_issue::Prepared;
     use crate::run_loop::{AgentEnd, ExitClass, VerifyEnd};

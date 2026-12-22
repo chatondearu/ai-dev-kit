@@ -131,6 +131,9 @@ impl Hook {
         // unknown kind and other clients keep the per-kind wake policy above.
         let owner = claude && ledger::read_agent_field(id, "role").as_deref() == Some("orchestrator");
         let turn_end = ev == "Stop" || ev == "stop";
+        if ev == "Stop" && claude {
+            ledger::record_usage(input);
+        }
         let pending = if turn_end { ledger::read_unread_messages(id) } else { Vec::new() };
         let last_kind = if ev == "Stop" && owner { ledger::read_agent_field(id, "turn_kind") } else { None };
         let owner_turn = matches!(last_kind.as_deref(), Some("human" | "say"));

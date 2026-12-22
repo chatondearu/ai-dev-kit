@@ -57,6 +57,82 @@ pub struct Usage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub amount: Option<f64>,
     pub source: Source,
+    /// Who spent it: the role and the tier name it ran at (`pinned` for a fixed model).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tier: Option<String>,
+}
+
+/// Fill `role` and `tier` of a `usage` event from the record of its agent, when the writer
+/// did not say (hook, ACP, `adapter ingest`).
+pub fn stamp(data: &mut Value, agent: &str) {
+    let Ok(Some(rec)) = crate::state::state_get(crate::state::StateKind::Agents, agent) else { return };
+    let Some(data) = data.as_object_mut() else { return };
+    for key in ["role", "tier"] {
+        if let Some(v) = rec.get(key).and_then(Value::as_str).filter(|v| !v.is_empty()) {
+            data.entry(key).or_insert_with(|| v.into());
+        }
+    }
+}
+
+/// Turn end of an interactive Claude agent (`cdamux events usage`): a TUI prints no stream,
+/// so its tokens come from the transcript the hook names. One `usage` per model for the
+/// messages added since the last call; `usage_mark` on the agent record holds how far the
+/// transcript was read, so a transcript that lags the hook is caught up at the next turn.
+pub fn record_transcript(agent: &str, payload: &Value) -> std::io::Result<()> {
+    use std::io::{Read, Seek, SeekFrom};
+    let kind = crate::state::StateKind::Agents;
+    let Some(path) = payload["transcript_path"].as_str().filter(|p| !p.is_empty()) else { return Ok(()) };
+    let Some(rec) = crate::state::state_get(kind, agent)? else { return Ok(()) };
+    let mark = &rec["usage_mark"];
+    let same = mark["path"] == path;
+    let from = if same { mark["offset"].as_u64().unwrap_or(0) } else { 0 };
+    let mut file = std::fs::File::open(path)?;
+    file.seek(SeekFrom::Start(from))?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    // A half-written last line waits for the next call.
+    let end = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+    let last = mark["last_id"].as_str().filter(|_| same).unwrap_or_default();
+    let (by_model, last_id) = transcript_usage(&String::from_utf8_lossy(&bytes[..end]), last);
+    for (model, [input, cached, output]) in by_model {
+        let data = serde_json::json!({
+            "turn_id": last_id, "model": model, "input": input, "cached": cached, "output": output,
+            "unit": "tokens", "source": "hook",
+        });
+        let mut ev = crate::log::NewEvent::new("usage", data).client("claude").actor_agent(agent);
+        ev.idem = Some(format!("usage:{agent}:{last_id}:{model}"));
+        crate::log::append(ev)?;
+    }
+    let mark = serde_json::json!({"path": path, "offset": from + end as u64, "last_id": last_id});
+    crate::state::state_append(kind, agent, &serde_json::json!({ "usage_mark": mark }))?;
+    Ok(())
+}
+
+/// `[input, cached, output]` per model of a Claude JSONL transcript, and the id of its last
+/// counted message. A message is written once per content block: the last copy counts.
+/// `input` includes the cache writes (they are uncached input).
+fn transcript_usage(jsonl: &str, counted: &str) -> (std::collections::BTreeMap<String, [u64; 3]>, String) {
+    let mut messages = HashMap::new();
+    let mut last_id = counted.to_string();
+    for v in jsonl.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
+        let m = &v["message"];
+        let (Some(id), Some(model), true) = (m["id"].as_str(), m["model"].as_str(), m["usage"].is_object()) else { continue };
+        if id == counted || model == "<synthetic>" {
+            continue;
+        }
+        let n = |k: &str| m["usage"][k].as_u64().unwrap_or(0);
+        let counts = [n("input_tokens") + n("cache_creation_input_tokens"), n("cache_read_input_tokens"), n("output_tokens")];
+        messages.insert(id.to_string(), (model.to_string(), counts));
+        last_id = id.to_string();
+    }
+    let mut by_model = std::collections::BTreeMap::new();
+    for (model, counts) in messages.into_values() {
+        let total: &mut [u64; 3] = by_model.entry(model).or_default();
+        total.iter_mut().zip(counts).for_each(|(t, c)| *t += c);
+    }
+    (by_model, last_id)
 }
 
 /// Prices per million tokens by lowercase model id.
@@ -155,6 +231,33 @@ mod tests {
             let got = kit.0.get(model).unwrap_or_else(|| panic!("{model} missing"));
             assert_eq!(got, &want, "{model}");
         }
+    }
+
+    #[test]
+    fn transcript_turns_are_counted_once_with_the_role_and_tier_of_the_agent() {
+        crate::paths::TempHome::with(|home| {
+            let kind = crate::state::StateKind::Agents;
+            crate::state::state_set(kind, "a-w1", &json!({"id": "a-w1", "role": "worker", "tier": "large"})).unwrap();
+            let line = |id: &str, out: u64| {
+                format!("{}\n", json!({"message": {"id": id, "model": "claude-opus-5-6", "usage": {
+                    "input_tokens": 1, "cache_creation_input_tokens": 2, "cache_read_input_tokens": 10, "output_tokens": out}}}))
+            };
+            let path = home.join("t.jsonl");
+            let hook = json!({ "transcript_path": path });
+            // Two copies of one message, then a half-written line.
+            std::fs::write(&path, format!("{}{}{{\"mess", line("m1", 1), line("m1", 5))).unwrap();
+            record_transcript("a-w1", &hook).unwrap();
+            record_transcript("a-w1", &hook).unwrap();
+            std::fs::write(&path, format!("{}{}{}", line("m1", 1), line("m1", 5), line("m2", 7))).unwrap();
+            record_transcript("a-w1", &hook).unwrap();
+            let events = crate::log::read_since(&crate::log::log_dir().unwrap(), 0);
+            let got: Vec<&Value> = events.iter().filter(|e| e["type"] == "usage").map(|e| &e["data"]).collect();
+            assert_eq!(got.len(), 2, "{got:?}");
+            assert_eq!((got[0]["input"].as_u64(), got[0]["cached"].as_u64(), got[0]["output"].as_u64()), (Some(3), Some(10), Some(5)));
+            assert_eq!(got[1]["output"].as_u64(), Some(7));
+            assert_eq!((got[0]["role"].as_str(), got[0]["tier"].as_str()), (Some("worker"), Some("large")));
+            assert_eq!(got[0]["model"], "claude-opus-5-6");
+        });
     }
 
     #[test]

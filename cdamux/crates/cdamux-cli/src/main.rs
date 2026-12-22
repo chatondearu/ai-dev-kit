@@ -975,6 +975,12 @@ enum EventsCommands {
         /// Agent id; no-op unless its role is `orchestrator`.
         agent: String,
     },
+    /// Turn-end hook of a Claude agent: log the `usage` its transcript gained (hook JSON on stdin).
+    #[command(hide = true)]
+    Usage {
+        /// Agent id; no-op without an agent record.
+        agent: String,
+    },
 }
 
 #[derive(clap::Args)]
@@ -982,7 +988,7 @@ struct CostArgs {
     /// Only days on or after this UTC date (`YYYY-MM-DD`).
     #[arg(long)]
     since: Option<String>,
-    /// Group by `agent` (default), `task` or `day`.
+    /// Group by `agent` (default), `task`, `day`, `role`, `tier` or `role-tier`.
     #[arg(long, default_value = "agent")]
     by: String,
     /// One JSON array instead of the table.
@@ -2449,6 +2455,10 @@ fn main() -> ExitCode {
             ..
         }) => cmd_events_reply(&agent),
         Some(Commands::Events {
+            command: Some(EventsCommands::Usage { agent }),
+            ..
+        }) => cmd_events_usage(&agent),
+        Some(Commands::Events {
             command: None,
             follow,
             since,
@@ -3513,10 +3523,21 @@ fn cmd_events_reply(agent: &str) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn cmd_events_usage(agent: &str) -> ExitCode {
+    let mut input = String::new();
+    let _ = io::stdin().read_to_string(&mut input);
+    let payload = serde_json::from_str(&input).unwrap_or(serde_json::Value::Null);
+    // Fail-open, like `events reply`.
+    if let Err(e) = cdamux_core::usage::record_transcript(agent, &payload) {
+        eprintln!("events usage: {e}");
+    }
+    ExitCode::SUCCESS
+}
+
 fn cmd_cost(a: &CostArgs) -> ExitCode {
     use cdamux_core::proj::{self, By};
     let Some(by) = By::parse(&a.by) else {
-        eprintln!("cost: --by must be agent, task or day");
+        eprintln!("cost: --by must be agent, task, day, role, tier or role-tier");
         return ExitCode::from(2);
     };
     let Some(home) = cdamux_core::cdamux_home() else {

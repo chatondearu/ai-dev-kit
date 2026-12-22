@@ -32,7 +32,7 @@ fn fixture_yields_ordered_events_with_usd_usage_and_exit_class() {
     let usage = stream::parse_stream(claude, FULL).into_iter().find(|p| p.kind == "usage").unwrap().data;
     assert_eq!((usage["unit"].as_str(), usage["source"].as_str()), (Some("usd"), Some("result")));
     assert_eq!(usage["amount"].as_f64(), Some(0.0123));
-    assert_eq!((usage["input"].as_u64(), usage["cached"].as_u64(), usage["output"].as_u64()), (Some(10), Some(500), Some(40)));
+    assert_eq!((usage["input"].as_u64(), usage["cached"].as_u64(), usage["output"].as_u64()), (Some(110), Some(500), Some(40)), "input includes the cache writes");
     assert_eq!(usage["model"].as_str(), Some("claude-sonnet-5-5"));
 }
 

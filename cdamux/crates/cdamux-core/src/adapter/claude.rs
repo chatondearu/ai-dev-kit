@@ -124,9 +124,12 @@ fn exit_class(subtype: &str, is_error: bool) -> &'static str {
 fn usage(v: &Value) -> Option<Value> {
     let u = v.get("usage").filter(|u| u.is_object())?;
     let n = |k: &str| u[k].as_u64().unwrap_or(0);
-    let model = v["modelUsage"].as_object().and_then(|m| m.keys().next().cloned());
+    // `modelUsage` also lists the helper models: the one that wrote the most is the run's.
+    let model = v["modelUsage"]
+        .as_object()
+        .and_then(|m| m.iter().max_by_key(|(_, u)| u["outputTokens"].as_u64()).map(|(k, _)| k.clone()));
     let mut d = json!({
-        "input": n("input_tokens"),
+        "input": n("input_tokens") + n("cache_creation_input_tokens"),
         "cached": n("cache_read_input_tokens"),
         "output": n("output_tokens"),
         "unit": "tokens",

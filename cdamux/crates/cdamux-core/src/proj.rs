@@ -174,12 +174,18 @@ impl Totals {
     }
 }
 
-/// One cost cell: the fold key is the full triple, so any `--by` and `--since` derives from it.
+/// One cost cell: the fold key is every field but the totals, so any `--by` and `--since`
+/// derives from it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CostRow {
     pub day: String,
     pub agent: String,
     pub task: String,
+    /// Absent from a cache written before #974.
+    #[serde(default = "none")]
+    pub role: String,
+    #[serde(default = "none")]
+    pub tier: String,
     #[serde(flatten)]
     pub totals: Totals,
 }
@@ -195,16 +201,32 @@ pub enum By {
     Agent,
     Task,
     Day,
+    Role,
+    Tier,
+    /// `role/tier`.
+    RoleTier,
+}
+
+fn none() -> String {
+    NONE.to_string()
 }
 
 impl By {
+    const ALL: [(&'static str, Self); 6] = [
+        ("agent", Self::Agent),
+        ("task", Self::Task),
+        ("day", Self::Day),
+        ("role", Self::Role),
+        ("tier", Self::Tier),
+        ("role-tier", Self::RoleTier),
+    ];
+
     pub fn parse(s: &str) -> Option<Self> {
-        match s {
-            "agent" => Some(Self::Agent),
-            "task" => Some(Self::Task),
-            "day" => Some(Self::Day),
-            _ => None,
-        }
+        Self::ALL.iter().find(|(n, _)| *n == s).map(|(_, b)| *b)
+    }
+
+    fn name(self) -> &'static str {
+        Self::ALL.iter().find(|(_, b)| *b == self).map_or("", |(n, _)| n)
     }
 }
 
@@ -224,9 +246,9 @@ fn utc_day(ts_ms: u64) -> String {
 impl CostState {
     /// Fold events (any order of types; only `usage` counts) and advance the cursor.
     pub fn fold(&mut self, events: &[Value]) {
-        let mut cells: BTreeMap<(String, String, String), Totals> = std::mem::take(&mut self.rows)
+        let mut cells: BTreeMap<[String; 5], Totals> = std::mem::take(&mut self.rows)
             .into_iter()
-            .map(|r| ((r.day, r.agent, r.task), r.totals))
+            .map(|r| ([r.day, r.agent, r.task, r.role, r.tier], r.totals))
             .collect();
         for ev in events {
             self.cursor = self.cursor.max(ev["seq"].as_u64().unwrap_or(0));
@@ -236,7 +258,13 @@ impl CostState {
             // A payload this version cannot read is ignored, like an unknown type.
             let Ok(u) = serde_json::from_value::<Usage>(ev["data"].clone()) else { continue };
             let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).unwrap_or(NONE).to_string();
-            let key = (utc_day(ev["ts"].as_u64().unwrap_or(0)), text(&ev["actor"]["agent"]), text(&ev["task"]));
+            let key = [
+                utc_day(ev["ts"].as_u64().unwrap_or(0)),
+                text(&ev["actor"]["agent"]),
+                text(&ev["task"]),
+                text(&ev["data"]["role"]),
+                text(&ev["data"]["tier"]),
+            ];
             let cell = cells.entry(key).or_default();
             cell.input += u.input;
             cell.cached += u.cached;
@@ -245,21 +273,27 @@ impl CostState {
                 *cell.amounts.entry(u.unit.as_str().to_string()).or_default() += a;
             }
         }
-        self.rows = cells.into_iter().map(|((day, agent, task), totals)| CostRow { day, agent, task, totals }).collect();
+        self.rows = cells
+            .into_iter()
+            .map(|([day, agent, task, role, tier], totals)| CostRow { day, agent, task, role, tier, totals })
+            .collect();
     }
 
     /// Rows on or after `since` (`YYYY-MM-DD`) summed by `by`, sorted by key.
     pub fn group(&self, since: Option<&str>, by: By) -> Vec<(String, Totals)> {
-        let mut out: BTreeMap<&str, Totals> = BTreeMap::new();
+        let mut out: BTreeMap<String, Totals> = BTreeMap::new();
         for r in self.rows.iter().filter(|r| since.is_none_or(|s| r.day.as_str() >= s)) {
             let key = match by {
-                By::Agent => &r.agent,
-                By::Task => &r.task,
-                By::Day => &r.day,
+                By::Agent => r.agent.clone(),
+                By::Task => r.task.clone(),
+                By::Day => r.day.clone(),
+                By::Role => r.role.clone(),
+                By::Tier => r.tier.clone(),
+                By::RoleTier => format!("{}/{}", r.role, r.tier),
             };
             out.entry(key).or_default().add(&r.totals);
         }
-        out.into_iter().map(|(k, t)| (k.to_string(), t)).collect()
+        out.into_iter().collect()
     }
 }
 
@@ -288,11 +322,7 @@ pub fn refresh_cost(home: &Path) -> CostState {
 
 /// One-screen table: key, token counts, amount per unit.
 pub fn render(groups: &[(String, Totals)], by: By) -> String {
-    let head = match by {
-        By::Agent => "agent",
-        By::Task => "task",
-        By::Day => "day",
-    };
+    let head = by.name();
     let mut out = format!("{head:<24} {:>12} {:>12} {:>12}  cost\n", "input", "cached", "output");
     let mut total = Totals::default();
     let line = |key: &str, t: &Totals| {
@@ -312,11 +342,7 @@ pub fn render(groups: &[(String, Totals)], by: By) -> String {
 }
 
 pub fn rows_json(groups: &[(String, Totals)], by: By) -> io::Result<String> {
-    let key = match by {
-        By::Agent => "agent",
-        By::Task => "task",
-        By::Day => "day",
-    };
+    let key = by.name();
     let rows: Vec<Value> = groups
         .iter()
         .map(|(k, t)| {
@@ -386,6 +412,10 @@ mod tests {
 
     const DAY: u64 = 86_400_000;
 
+    fn d_ms() -> u64 {
+        20_806 * DAY
+    }
+
     fn usage(log: &Path, ts: u64, agent: &str, task: Option<&str>, data: Value) {
         let mut ev = NewEvent::new("usage", data).actor_agent(agent);
         ev.task = task.map(str::to_string);
@@ -429,7 +459,13 @@ mod tests {
         assert_eq!(days.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["2026-12-18", "2026-12-19"]);
         assert!((usd(&days[0].1) - 0.75).abs() < 1e-9);
         assert!((usd(&days[1].1) - 1.0).abs() < 1e-9);
-        assert_eq!(s.group(Some("2026-12-19"), By::Agent).len(), 2);
+        let mut s = s;
+        let ev = json!({"type": "usage", "seq": 99, "ts": d_ms(), "data": {"input": 9, "unit": "tokens", "source": "result", "role": "reviewer", "tier": "large"}});
+        s.fold(&[ev]);
+        let roles = s.group(None, By::parse("role-tier").unwrap());
+        assert_eq!(roles.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["-/-", "reviewer/large"]);
+        assert_eq!(roles[1].1.input, 9);
+        assert_eq!(s.group(Some("2026-12-19"), By::Agent).len(), 3);
         assert!(s.group(Some("2026-12-20"), By::Agent).is_empty());
     }
 

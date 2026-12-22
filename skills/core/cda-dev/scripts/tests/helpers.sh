@@ -200,7 +200,26 @@ case "${1:-}" in
     mkdir -p "${CDAMUX_HOME:?}/log"
     printf '%s\n' "$*" >>"$CDAMUX_HOME/log/stub-append.log"
     ;;
-  *) echo "stub: only state|msg|log" >&2; exit 2;;
+  run)
+    # `run cleanup --repo R --apply NAME...`: orch.sh's worktree removal; the real one is
+    # covered by cdamux-cli/tests/run_headless_cleanup_cli.rs.
+    shift
+    [ "${1:-}" = cleanup ] || { echo "stub: only run cleanup" >&2; exit 2; }
+    shift
+    repo="." names=()
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --repo) repo="${2:-}"; shift 2;;
+        --apply) shift;;
+        *) names+=("$1"); shift;;
+      esac
+    done
+    for n in ${names[@]+"${names[@]}"}; do
+      git -C "$repo" worktree remove --force "$repo/.orch/worktrees/$n" 2>/dev/null \
+        && echo "removed $repo/.orch/worktrees/$n"
+    done
+    ;;
+  *) echo "stub: only state|msg|log|run cleanup" >&2; exit 2;;
 esac
 EOF
   chmod +x "$root/bin/cdamux"

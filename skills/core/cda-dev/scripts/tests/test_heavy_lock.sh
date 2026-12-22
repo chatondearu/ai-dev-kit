@@ -121,7 +121,6 @@ else
   printf 'FAIL heavy prefix dropped the command off the allowlist\n' >&2
 fi
 assert_contains "$(cat "$SCRIPTS/orch.sh")" 'source "$ROOT/lib/heavy-lock.sh"' "orch.sh sources the heavy lock"
-assert_contains "$(cat "$SCRIPTS/headless.sh")" 'source "$ROOT/lib/heavy-lock.sh"' "headless.sh sources the heavy lock"
 assert_contains "$(cat "$SCRIPTS/lib/verify.sh")" "orch_heavy_exec" "verify runs heavy steps through the lock"
 assert_contains "$(cat "$REPO/doc/orchestration.md")" "ORCH_HEAVY_SLOTS" "orchestration.md documents the lock"
 assert_contains "$(cat "$REPO/doc/configuration.md")" "ORCH_HEAVY_SLOTS" "configuration.md documents ORCH_HEAVY_SLOTS"

@@ -108,7 +108,13 @@ Gaps found by the first attempt at slice 11 (2026-12-21), all blocking #760: [[P
 - [x] Slice 8: `test_meta_merge.sh` caller cases, end-to-end loop, verdict table.
 - [ ] Slice 9: `test_orch_auto.sh`, five-card fixture, concurrent ticks.
 - [ ] Slice 10: `test_progress.sh`, `test_merge_lock_reconcile.sh`, `test_orch_cleanup.sh`, disk guard.
-- [ ] Slice 11: flag table, same-exit-code scenarios, shim-surface suites.
+- [ ] Slice 11 (#760, part 1; `orch.sh` is a separate issue): flag table, same-exit-code scenarios, shim-surface suites in `test_shim_flags.sh` for `merge-lock.sh`, `orch-auto.sh`, `orch-lock-retry.sh`, `orch-cleanup.sh`, `headless.sh`. Deleted bash suites and the Rust test that covers each:
+  - `test_merge_lock_reconcile.sh` → `merge_cli.rs`: `a_successful_merge_reconciles_once_after_the_lock_is_released` (the post-merge `orch_board_reconcile` after the lock release), `a_refused_merge_a_cmd_and_a_held_lock_do_not_reconcile`, `a_failing_reconcile_is_a_warning_the_merge_stays_exit_0`, `reconcile_is_off_with_the_env_or_without_a_board`, `help_names_the_reconcile_the_allowlist_and_the_exit_codes`.
+  - `test_orch_auto.sh` → `run_watch_cli.rs`: `without_an_agent_it_exits_2`, `once_dry_run_lists_the_eligible_ids_and_claims_nothing` (human label, open PR), `a_failed_lookup_starts_nothing` (fail closed), `a_foam_only_card_is_eligible_without_a_labels_lookup`; `run_watch.rs`: `two_concurrent_ticks_start_each_issue_once`. Not carried over by design: the 50-log cap (`cdamux run --watch` writes no `.orch/auto` logs) and exit 75 on a held lock (a tick queues its job for the holder).
+  - `test_headless.sh` → `run_headless_cleanup_cli.rs`: `headless_dry_run_writes_the_prompt_and_runs_nothing`, `headless_usage_errors_exit_2`, `headless_run_passes_once_the_verifier_approves`.
+  - `test_orch_cleanup.sh` → `run_headless_cleanup_cli.rs`: `cleanup_is_dry_run_by_default_then_applies`, `cleanup_accepts_dry_run_and_refuses_it_with_apply`.
+  - `test_lock_retry.sh` (#462 fallback) → `run_drain_tests.rs`: `a_failed_enqueue_waits_for_the_lock_then_runs_once`, `a_wait_that_ends_held_reports_and_stops_without_a_third_try`, `a_held_lock_exits_75_naming_the_holder_and_starts_no_worker`.
+  - launcher and drain-waiter sections of `test_lock_queue.sh` → `run_drain_tests.rs`: `queue_flag_enqueues_for_the_holder_and_reports_to_the_requester`, `the_waiter_tells_the_requester_once_when_no_live_holder_remains_past_the_bound`, `the_waiter_does_not_expire_behind_a_live_holder`; `run_queue_cli.rs`: `queue_flag_queues_for_the_holder_and_a_drain_runs_the_job`.
 - [ ] Slice 12: acceptance grep, command blocks with `--dry-run`.
 - [ ] Slice 13: end-to-end through `cdamux` and the shims.
 

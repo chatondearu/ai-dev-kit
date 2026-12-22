@@ -2,9 +2,13 @@
 title: "test(orch): live acceptance of the writer flow for both worker kinds"
 status: ready
 priority: P1
-updated: 2026-12-11
+updated: 2026-12-23
 blocked_by: [worker-flow-parity, orch-foam-card-brief, kit-single-source, verifier-waivers, git-fail-fast]
 ---
+
+**Triage 2026-12-23 — blocked** by [[verifier-waivers]] and [[git-fail-fast]] (the other
+three are done). The `orch.sh` ready-pickup worker below is now `cdamux run`; its agents
+cannot run under the default sandbox yet ([[run-agents-sandbox-support]]).
 
 ## Goal
 

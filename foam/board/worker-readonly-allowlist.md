@@ -2,9 +2,15 @@
 title: "fix(cdamux): workers run read-only commands unattended (allowlist audit)"
 status: ready
 priority: P1
-updated: 2026-12-12
+updated: 2026-12-23
 blocked_by: [534, worker-flow-parity]
 ---
+
+**Triage 2026-12-23 — unsure, kept ready; maintainer decision needed.** Its blockers are
+done. ADR-028 makes the sandbox the default and keeps `--guard=text` for one release only,
+so most of this card widens a guard due for removal. But text-guard workers are still in
+use and still denied (also in this triage run). Decide: drop it, or cut it to the denied
+read shapes.
 
 ## Goal
 

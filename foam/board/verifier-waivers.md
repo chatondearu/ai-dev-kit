@@ -2,9 +2,14 @@
 title: "fix(orch): verifier accepts known conditional skips, maintainer waivers and a missing browser"
 status: ready
 priority: P1
-updated: 2026-12-14
+updated: 2026-12-23
 blocked_by: [worker-flow-parity, orch-foam-card-brief]
 ---
+
+**Triage 2026-12-23 — valid, unblocked.** `skills/core/cda-dev/prompts/verifier.md` still
+fails every added `.skip(`; no waiver file exists in `cdamux/crates`. The plan targets
+`lib/graph.sh` and `orch.sh` (now a shim): retarget to `cdamux-core` (`grounding.rs`,
+`run_issue_host.rs`) before coding.
 
 ## Goal
 

@@ -1,10 +1,14 @@
 ---
 title: "docs(cda-orchestrator): maintainer one-liners, from-wip, kill --force, msg escalated"
-status: ready
+status: in-review
 priority: P2
-updated: 2026-12-10
+updated: 2026-12-23
 blocked_by: [worker-wip-handoff]
 ---
+
+**Triage 2026-12-23 — valid, PR #553 open since 2026-12-14.** The skill on the default
+branch names `msg escalated` only. Before merging: rebase, and state that `--from-wip`
+needs `--guard=text` (`worker.rs`).
 
 ## Goal
 

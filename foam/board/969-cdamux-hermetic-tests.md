@@ -1,6 +1,6 @@
 ---
 title: "test(cdamux): tests must be hermetic under load and under an orch session"
-status: backlog
+status: ready
 priority: P1
 updated: 2026-12-22
 github_issue: 969
@@ -11,6 +11,8 @@ github_issue: 969
 cdamux tests give the same result on a loaded host and inside an orch session as
 they do alone. Part of #681. Root-cause table: issue body. The ETXTBSY race is
 tracked in #599 and is out of scope here.
+
+Note: blocker #972 was merging when this card moved to `ready`; check it is merged before starting.
 
 Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681]] · brief: issue body
 

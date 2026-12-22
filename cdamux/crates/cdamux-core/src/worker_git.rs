@@ -284,6 +284,38 @@ fn check_git_dirs(repo: &WorkerRepo) -> Result<(), String> {
     std::iter::once(c.join("objects")).chain(own).chain(files).try_for_each(|p| refuse_links(&p))
 }
 
+fn unreadable_config(e: impl std::fmt::Display) -> String {
+    format!("repo config could not be read ({e}): refused")
+}
+
+/// Every key of config `scope` is in the allowlist.
+fn check_config_scope(repo: &WorkerRepo, scope: &str) -> Result<(), String> {
+    let keys = run(hardened_git(repo, None).args(["config", scope, "--list", "--name-only"])).map_err(unreadable_config)?;
+    match keys.lines().find(|k| !local_key_ok(k)) {
+        Some(bad) => Err(format!("repo config key {bad} is outside the worker allowlist: refused")),
+        None => Ok(()),
+    }
+}
+
+/// Whether git reads `<gitdir>/config.worktree`: `extensions.worktreeConfig` is on and the
+/// file exists. Without the extension git ignores the file, and `git config --worktree` fails
+/// in a linked worktree; with it and no file, that command fails too.
+fn reads_worktree_config(repo: &WorkerRepo) -> Result<bool, String> {
+    let out = hardened_git(repo, None)
+        .args(["config", "--local", "--type=bool", "--get", "extensions.worktreeConfig"])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(unreadable_config)?;
+    match out.status.code() {
+        Some(0) if String::from_utf8_lossy(&out.stdout).trim() == "true" => {
+            repo.git.gitdir.join("config.worktree").try_exists().map_err(unreadable_config)
+        }
+        // 1: the key is unset.
+        Some(0 | 1) => Ok(false),
+        _ => Err(unreadable_config(String::from_utf8_lossy(&out.stderr).trim())),
+    }
+}
+
 /// Why `repo` may not be handed to git outside the sandbox: a link in its git dirs
 /// ([`check_git_dirs`]), a local config key outside the allowlist (repo config and
 /// `config.worktree`; a config git cannot read refuses too), a nested `.git` (dir, file or
@@ -292,13 +324,10 @@ pub fn check_repo(repo: &WorkerRepo) -> Result<(), String> {
     let wt = &repo.worktree;
     check_git_dirs(repo)?;
     // Config next: no other git runs on a config outside the allowlist.
-    for scope in ["--local", "--worktree"] {
-        // `--worktree` without extensions.worktreeConfig reads the same file as --local.
-        let keys = run(hardened_git(repo, None).args(["config", scope, "--list", "--name-only"]))
-            .map_err(|e| format!("repo config could not be read ({e}): refused"))?;
-        if let Some(bad) = keys.lines().find(|k| !local_key_ok(k)) {
-            return Err(format!("repo config key {bad} is outside the worker allowlist: refused"));
-        }
+    check_config_scope(repo, "--local")?;
+    // After --local passed: it decides whether git reads config.worktree at all.
+    if reads_worktree_config(repo)? {
+        check_config_scope(repo, "--worktree")?;
     }
     let mut stack = vec![wt.to_path_buf()];
     while let Some(dir) = stack.pop() {
@@ -767,6 +796,45 @@ mod tests {
         }
         assert!(check_repo(&repo).is_ok());
         assert!(!pwned.exists(), "no filter ran");
+    }
+
+    /// `repo` moved to a linked worktree (own gitdir, shared common dir), on the same branch.
+    fn linked(t: &tempfile::TempDir, repo: WorkerRepo) -> WorkerRepo {
+        let main = repo.worktree.clone();
+        let wt = t.path().join("linked");
+        git(&main, &["switch", "-q", "main"]);
+        git(&main, &["worktree", "add", "-q", wt.to_str().unwrap(), "worker/r1/w"]);
+        let wt = wt.canonicalize().unwrap();
+        let common = main.join(".git");
+        let gitdir = common.join("worktrees/linked");
+        let rec = WorkerGitRecord { gitdir, common, ..repo.git };
+        WorkerRepo { worktree: wt, git: rec, default: repo.default }
+    }
+
+    #[test]
+    fn linked_worktree_reads_the_worktree_scope_only_when_git_does() {
+        let (t, repo, _origin) = fixture();
+        let repo = linked(&t, repo);
+        let wt = repo.worktree.clone();
+        let file = repo.git.gitdir.join("config.worktree");
+        // Extension off: `git config --worktree` is refused by git here, and git reads no file.
+        assert_eq!(check_repo(&repo), Ok(()));
+        assert!(push_impl(&repo, false, true).is_ok());
+        assert!(fetch_impl(&repo, true).is_ok());
+        fs::write(&file, "[core]\n\tsshCommand = touch /tmp/x\n").unwrap();
+        assert_eq!(check_repo(&repo), Ok(()), "not read by git without the extension");
+        // Extension on: the file git now reads is held to the allowlist, and must parse.
+        git(&wt, &["config", "extensions.worktreeConfig", "true"]);
+        assert!(check_repo(&repo).unwrap_err().contains("core.sshcommand"));
+        assert!(push_impl(&repo, false, true).unwrap_err().contains("core.sshcommand"));
+        assert!(fetch_impl(&repo, true).unwrap_err().contains("core.sshcommand"));
+        fs::write(&file, "[[[broken\n").unwrap();
+        assert!(check_repo(&repo).unwrap_err().contains("could not be read"));
+        fs::remove_file(&file).unwrap();
+        assert_eq!(check_repo(&repo), Ok(()), "extension on, no config.worktree");
+        // An extension value git cannot parse fails closed.
+        git(&wt, &["config", "extensions.worktreeConfig", "maybe"]);
+        assert!(check_repo(&repo).unwrap_err().contains("could not be read"));
     }
 
     #[test]

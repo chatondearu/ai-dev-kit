@@ -11,4 +11,4 @@ blocked_by: [514]
 
 Link the chosen account's `auth.json` into the Codex worker's own `CODEX_HOME`.
 
-Plan: [[../archive/plans/PLAN-517-cdamux-codex-account|PLAN-517]] · PRD: [[../archive/prd/PRD-513-cdamux-agent-accounts|PRD-513]]
+Plan: [[../archive/plans/PLAN-517-cdamux-codex-account|PLAN-517]] · PRD: [[../prd/PRD-513-cdamux-agent-accounts|PRD-513]]

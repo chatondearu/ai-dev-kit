@@ -60,8 +60,8 @@ Claude Code already keeps one login per config dir (macOS keychain entry suffixe
 
 ## Related project memory
 
-- ADRs: [[../../decisions/ADR-019-worker-permission-boundary|ADR-019]] (worker boundary, Codex own `CODEX_HOME`), [[../../decisions/ADR-010-worker-cli-inheritance-and-tiers|ADR-010]] (inheritance), [[../../decisions/ADR-009-cdamux-session-restore-registry|ADR-009]] (restore), [[../../decisions/ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] (agent availability, New session modal)
-- Plans: [[../../plans/PLAN-213-cdamux-nix-hooks|PLAN-213]] (`cdamux-hooks wire` per config dir)
+- ADRs: [[../decisions/ADR-019-worker-permission-boundary|ADR-019]] (worker boundary, Codex own `CODEX_HOME`), [[../decisions/ADR-010-worker-cli-inheritance-and-tiers|ADR-010]] (inheritance), [[../decisions/ADR-009-cdamux-session-restore-registry|ADR-009]] (restore), [[../decisions/ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] (agent availability, New session modal)
+- Plans: [[../plans/PLAN-213-cdamux-nix-hooks|PLAN-213]] (`cdamux-hooks wire` per config dir)
 - Code: `cdamux/crates/cdamux-core/src/worker.rs` (`with_worker_permissions`, `with_codex_boundary`, `spawn_worker`), `restore.rs` (`guarded`), `lib.rs` (`AgentsConfig`, `AgentEntry`), `client_name.rs`
 
 ## Open questions
@@ -76,4 +76,4 @@ Claude Code already keeps one login per config dir (macOS keychain entry suffixe
 
 ## Implementation pointer
 
-Children: [[../plans/PLAN-514-cdamux-claude-account-per-worker|PLAN-514]] (first, tracer bullet), [[../plans/PLAN-515-cdamux-account-add-list|PLAN-515]], [[../plans/PLAN-516-cdamux-account-in-fleet|PLAN-516]], [[../plans/PLAN-517-cdamux-codex-account|PLAN-517]]. 515–517 are blocked by 514.
+Children: [[../archive/plans/PLAN-514-cdamux-claude-account-per-worker|PLAN-514]] (first, tracer bullet), [[../archive/plans/PLAN-515-cdamux-account-add-list|PLAN-515]], [[../archive/plans/PLAN-516-cdamux-account-in-fleet|PLAN-516]], [[../archive/plans/PLAN-517-cdamux-codex-account|PLAN-517]]. 515–517 are blocked by 514.

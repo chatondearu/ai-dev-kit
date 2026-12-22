@@ -11,4 +11,4 @@ blocked_by: [514]
 
 Account label in Fleet, account dropdown in the New session modal.
 
-Plan: [[../archive/plans/PLAN-516-cdamux-account-in-fleet|PLAN-516]] · PRD: [[../archive/prd/PRD-513-cdamux-agent-accounts|PRD-513]]
+Plan: [[../archive/plans/PLAN-516-cdamux-account-in-fleet|PLAN-516]] · PRD: [[../prd/PRD-513-cdamux-agent-accounts|PRD-513]]

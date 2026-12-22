@@ -1,7 +1,7 @@
 # PLAN-462 — fix(orch): retry exit 75 only after the repo lock is released
 
 - **Status**: in-review
-- **PRD**: [[../prd/PRD-459-orch-run-liveness|PRD-459]]
+- **PRD**: [[../../prd/PRD-459-orch-run-liveness|PRD-459]]
 - **GitHub**: [#462](https://github.com/chatondearu/ai-dev-kit/issues/462)
 - **Date**: 2026-12-03
 

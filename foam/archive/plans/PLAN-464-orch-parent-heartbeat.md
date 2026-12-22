@@ -1,7 +1,7 @@
 # PLAN-464 — feat(orch): heartbeat print-mode runs to the parent orchestrator
 
 - **Status**: done
-- **PRD**: [[../prd/PRD-459-orch-run-liveness|PRD-459]]
+- **PRD**: [[../../prd/PRD-459-orch-run-liveness|PRD-459]]
 - **GitHub**: [#464](https://github.com/chatondearu/ai-dev-kit/issues/464)
 - **Date**: 2026-12-03
 

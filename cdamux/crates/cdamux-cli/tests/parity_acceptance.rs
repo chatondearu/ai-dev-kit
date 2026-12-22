@@ -167,7 +167,8 @@ impl Lab {
         git(&root, &["init", "-q", "--bare", "-b", "main", origin.to_str().unwrap()]);
         git(&repo, &["init", "-q", "-b", "main"]);
         git(&repo, &["config", "user.email", "t@t"]);
-        git(&repo, &["config", "user.name", "t"]);        for (issue, priority) in [(10, "P2"), (11, "P1"), (12, "P0")] {
+        git(&repo, &["config", "user.name", "t"]);
+        for(issue, priority) in [(10, "P2"), (11, "P1"), (12, "P0")] {
             let card = format!("---\ntitle: \"card {issue}\"\nstatus: ready\npriority: {priority}\nupdated: 2026-01-01\ngithub_issue: {issue}\n---\n\n## Goal\n\nx\n\n## Acceptance\n\n- [ ] y\n");
             std::fs::write(repo.join(format!("foam/board/{issue}-card.md")), card).unwrap();
         }

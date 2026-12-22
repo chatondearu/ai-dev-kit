@@ -1,6 +1,6 @@
 # PRD-681 — orch.sh parity (review, frontier, pr-fix, watch) and shim
 
-- **Status**: done
+- **Status**: review
 - **GitHub**: [#681](https://github.com/chatondearu/ai-dev-kit/issues/681)
 - **Date**: 2026-12-19
 - **Tags**: #product #cdamux #autonomy

@@ -67,7 +67,7 @@ Index: [[decisions/index|All ADRs]]
 | PRD | Status |
 | --- | ------ |
 | [[prd/PRD-682-orch-removal-docs-sweep|PRD-682]] remove orch.sh, docs sweep, skill triage, foam diet (plan: [[plans/PLAN-682-orch-removal-docs-sweep|PLAN-682]]; slices #763–#770) | review |
-| [[prd/PRD-681-orch-parity-shim|PRD-681]] orch.sh parity (review, frontier, pr-fix, watch) and shims; [[decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] (plan: [[plans/PLAN-681-orch-parity-shim|PLAN-681]]; slices #750–#762) | done |
+| [[prd/PRD-681-orch-parity-shim|PRD-681]] orch.sh parity (review, frontier, pr-fix, watch) and shims; [[decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] (plan: [[plans/PLAN-681-orch-parity-shim|PLAN-681]]; slices #750–#762) | review |
 | [[prd/PRD-worker-flow-round-2|PRD worker flow round 2]] `orch.sh` parity, one kit source, verifier waivers, git fail-fast (plans: [[plans/PLAN-worker-flow-parity-permissions|parity]], [[plans/PLAN-orch-foam-card-brief-resolve|card brief]], [[plans/PLAN-kit-single-source-nix-hooks|single source]], [[plans/PLAN-verifier-waivers-skip-design|waivers]], [[plans/PLAN-git-fail-fast-network|git]], [[plans/PLAN-worker-flow-acceptance-run|acceptance]]) | approved |
 | [[prd/PRD-533-node-free-kit-hooks|PRD-533]] node-free kit hooks: `cda-hook` replaces every JS hook and guard (plans: [[plans/PLAN-534-cda-hook-worker-guards|PLAN-534]], [[plans/PLAN-535-cda-hook-cdamux-hooks|PLAN-535]], [[plans/PLAN-536-cda-hook-kiss-hooks|PLAN-536]]) | approved |
 | [[prd/PRD-worker-readonly-allowlist|PRD worker read-only allowlist]] workers run read-only commands unattended (plan: [[plans/PLAN-worker-readonly-allowlist|PLAN]]; blocked by 534) | approved |

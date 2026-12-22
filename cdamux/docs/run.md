@@ -72,8 +72,9 @@ reviewer or a stale sha is `error`: blocked at once, no fix hop.
 
 ## Frontier and watch
 
-`Blocked by:` is parsed into `task.edge depends` when a task is created; `cdamux task frontier` lists
-what is ready and why the rest waits. A blocker that cannot be read holds the issue.
+`cdamux task create --body` turns `Blocked by:` lines into `task.edge depends`; `cdamux task frontier`
+lists what is ready and why the rest waits. `run` and `run --watch` do not use those edges: they read
+the issue's `Blocked by:` line live through `gh`. A blocker that cannot be read holds the issue.
 
 `cdamux run --watch [--once] [--dry-run]` is one Ready-pickup tick, not a daemon; without `--once` it
 repeats every `ORCH_WATCH_POLL_SECS` (60). It lists the Ready cards by priority, skips those with the
@@ -150,8 +151,8 @@ implement or fix agent runs: the agent is stopped (`agent.exit` class `steered`)
 once, same tier, with the text under a `## Correction` section of the prompt. It is not an iteration.
 A second steer stops the run with rc 4 (`steered twice; parent decides`). A steer that lands outside
 a hop is dropped (`task.steer.ack`, `consumed_by: dropped`). The `.orch/run/<wid>.steer` file stays
-a watched shim: it becomes one `task.steer` event and is removed (`<wid>` is the issue id;
-`--mode pr-fix` does not read it).
+a watched shim: it becomes one `task.steer` event and is removed (`<wid>` is the issue id, or
+`pr-<N>` for `--mode pr-fix`).
 
 ## Blocked by
 

@@ -585,7 +585,6 @@ fn kill_session(session: &str) {
 mod tests {
     use super::*;
     use std::collections::HashMap;
-    use std::os::unix::fs::PermissionsExt;
 
     /// A world: env map, a `PATH` dir holding stub CLIs, a process table.
     struct World {

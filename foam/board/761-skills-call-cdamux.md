@@ -1,10 +1,9 @@
 ---
 title: "docs(kit): skills, prompts, routing and rules call cdamux run|merge|task instead of the bash scripts"
-status: backlog
+status: ready
 priority: P2
-updated: 2026-12-19
+updated: 2026-12-22
 github_issue: 761
-blocked_by: [760, 950]
 ---
 
 ## Goal

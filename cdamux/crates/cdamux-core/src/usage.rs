@@ -141,12 +141,19 @@ mod tests {
     }
 
     #[test]
-    fn kit_table_prices_claude_5_models() {
+    fn kit_table_prices_claude_models_on_every_column() {
+        // `parse` skips malformed rows silently, so a lost tab must fail here.
+        let rows = KIT_PRICES.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()).count();
         let kit = PriceTable::layered(None);
-        for (model, out) in [("claude-opus-5-6", 20.0), ("claude-sonnet-5-6", 10.0), ("claude-fable-5-2", 40.0)] {
-            let mut u = json!({"model":model,"output":1_000_000,"unit":"tokens","source":"result"});
-            estimate(&mut u, &kit);
-            assert!((u["amount"].as_f64().unwrap() - out).abs() < 1e-9, "{model}");
+        assert_eq!(kit.0.len(), rows, "a kit row is malformed (lost tab?)");
+        for (model, want) in [
+            ("claude-fable-5-2", [8.0, 0.2, 40.0]),
+            ("claude-opus-5-6", [4.0, 0.2, 20.0]),
+            ("claude-sonnet-5-6", [2.0, 0.1, 10.0]),
+            ("claude-opus-4-1", [15.0, 1.5, 75.0]),
+        ] {
+            let got = kit.0.get(model).unwrap_or_else(|| panic!("{model} missing"));
+            assert_eq!(got, &want, "{model}");
         }
     }
 

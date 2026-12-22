@@ -290,7 +290,8 @@ the 13 `Write` denials of the audit were these files outside the worktree).
 ADR-028), so no client is refused for lack of a text guard; the Claude-only rule of ADR-019
 amendment 2026-12-07 (b) applies to `--guard=text` alone. A client whose sandbox cannot be
 rendered is refused unless `ORCH_UNGUARDED=1`. The agents of `--mode pr-fix` and
-`--mode headless` still run their command without a boundary (#959). Codex limits (amendment 2026-12-08 residuals): not run
+`--mode headless` take the same path (#959). Run agents have no agent id yet, so
+`--guard=sandbox` is refused for them: use `ORCH_GUARD=text` ([`run.md`](run.md)). Codex limits (amendment 2026-12-08 residuals): not run
 live (Codex not installed on the build host); spawn / restore refuse `codex --version`
 below `codex-cli 0.173.0` (hook `onFailure`); permission profiles are Beta; keyring logins
 are not shared with the worker's `CODEX_HOME`; sandboxed tooling has no network or cache

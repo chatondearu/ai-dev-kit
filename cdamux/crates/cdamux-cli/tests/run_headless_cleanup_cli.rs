@@ -20,7 +20,8 @@ fn repo() -> (tempfile::TempDir, std::path::PathBuf) {
 
 fn cdamux(home: &Path) -> std::process::Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_cdamux"));
-    c.env("CDAMUX_HOME", home).env_remove("ORCH_AGENT").env_remove("ORCH_VERIFY").env_remove("ORCH_GRAPH_VERIFY");
+    // The stub agents are no known client: no boundary to give them (`run_guarded_cli.rs`).
+    c.env("CDAMUX_HOME", home).env("ORCH_UNGUARDED", "1").env_remove("ORCH_AGENT").env_remove("ORCH_VERIFY").env_remove("ORCH_GRAPH_VERIFY");
     c
 }
 

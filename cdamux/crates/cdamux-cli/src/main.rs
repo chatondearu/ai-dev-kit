@@ -1352,8 +1352,8 @@ fn cmd_run_headless(repo: Option<String>, agent: Option<String>, dry_run: bool, 
     }
     // Same resolution as `cdamux run --issue`: --agent, ORCH_AGENT_WORKER, ORCH_AGENT, parent session, PATH.
     let agents = cdamux_core::load_config().map(|c| c.agents).unwrap_or_default();
-    let agent = match cdamux_core::run_issue_host::worker_client(&agents, agent.as_deref().filter(|a| !a.trim().is_empty())) {
-        Ok(c) if !c.command.trim().is_empty() => c.command,
+    let client = match cdamux_core::run_issue_host::worker_client(&agents, agent.as_deref().filter(|a| !a.trim().is_empty())) {
+        Ok(c) if !c.command.trim().is_empty() => c,
         Ok(_) => return usage("--mode headless needs an agent command (--agent or ORCH_AGENT)"),
         Err(e) => return usage(&e),
     };
@@ -1366,7 +1366,7 @@ fn cmd_run_headless(repo: Option<String>, agent: Option<String>, dry_run: bool, 
         Ok(p) => p,
         Err(e) => return usage(&e),
     };
-    println!("agent: {agent}");
+    println!("agent: {}", client.command);
     println!("repo:  {}", root.display());
     for l in cdamux_core::verify::print_lines(&root, &cdamux_core::verify::VerifyEnv::from_env()) {
         println!("verify: {l}");
@@ -1377,7 +1377,7 @@ fn cmd_run_headless(repo: Option<String>, agent: Option<String>, dry_run: bool, 
         println!("dry-run: skip agent invoke");
         return ExitCode::SUCCESS;
     }
-    let out = run_headless::run(&root, &agent, &prompt, max_iter);
+    let out = run_headless::run(&root, &client, &agents, &prompt, max_iter);
     if out.rc != 0 {
         eprintln!("{}", out.reason);
     }

@@ -134,13 +134,14 @@ for another CLI; then put the request on the `cdamux run` command line:
 "worker en codex" → `--agent codex`, "verifier en codex" →
 `ORCH_AGENT_VERIFIER=codex`, "tout en cursor" → `ORCH_AGENT=agent`. Role variables:
 `ORCH_AGENT_WORKER`, `ORCH_AGENT_REVIEWER`, `ORCH_AGENT_VERIFIER`. `--mode pr-fix` reads
-only `--agent` or `ORCH_AGENT`, needs one of them, and pipes the prompt to it as is (hence
-`claude -p`); like `--mode headless`, it has no worker boundary yet (#959).
+only `--agent` or `ORCH_AGENT` and needs one of them. Its agent, like `--mode headless`'s, is
+guarded as an issue run's: today set `ORCH_GUARD=text` (Claude only; run agents cannot use the
+sandbox yet).
 Check the worker client with `--dry-run` (`client: <cli> (<source>)`).
 
 ```bash
 cdamux run --issue 12 --issue 15
-cdamux run --mode pr-fix --pr 88 --agent "claude -p"
+ORCH_GUARD=text cdamux run --mode pr-fix --pr 88 --agent claude
 cdamux run --issue 12 --dry-run
 cdamux run --issue 42 --graph-plan foam/plans/graph/issue-42.json
 bash ~/.cursor/skills/cda-graph/scripts/graph-plan-validate.sh foam/plans/graph/issue-42.json
@@ -177,8 +178,8 @@ machine). Prefer a dedicated host for AFK load. Units are **not** enabled by
 For a single prompt + verify loop against the current repo (no issue/PR):
 
 ```bash
-cdamux run --mode headless --agent "claude -p" --prompt "fix the flaky auth test" --dry-run
-cdamux run --mode headless --agent "claude -p" --prompt-file ./task.md --max-iter 5
+cdamux run --mode headless --agent claude --prompt "fix the flaky auth test" --dry-run
+ORCH_GUARD=text cdamux run --mode headless --agent claude --prompt-file ./task.md --max-iter 5
 ```
 
 Host readiness (does not install packages): `./scripts/doctor.sh` from the kit root.

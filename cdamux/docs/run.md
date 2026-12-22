@@ -24,10 +24,10 @@ cdamux run cleanup [--repo R] [--apply] [NAME...]   # list (default) or remove l
 | `--force-clean` | Remove the worktree of an issue that ended done (default: kept). |
 | `--graph-plan FILE` | One `--issue` only (else exit 2). The plan's tasks (`{issue?, tasks: [{id, prompt, paths?, deps?, tier?}]}`) are created with `task plan` (ADR-029), then the agent runs each in the issue worktree in `deps` order and may only touch its `paths` (a prefix, or a `*` suffix; else the issue is blocked, exit 1). `.orch/graph-plan-complete` then tells the issue run to do review, PR and CI only. A missing file exits 1, a plan for another issue or a bad `tier` exits 1. `--dry-run` prints `graph-plan issue=N file=F` and the file. Differences from bash: tasks always run one at a time (`ORCH_GRAPH_PLAN_PARALLEL` is ignored), and the integrator agent does not run. |
 | `--sandbox` | Not supported (the old bwrap switch): refused with exit 2; put the client's own sandbox flags in `--agent` ([ADR-033](../../foam/decisions/ADR-033-cdamux-run-parity-shim.md) decision 8). |
-| `--agent CMD` | Agent command of the run (a shell command, prompt on stdin); default `$ORCH_AGENT`, then the client resolution of [`client-parity.md`](client-parity.md). |
+| `--agent CMD` | Client of the run and its flags ([pr-fix and headless](#agents-of-pr-fix-and-headless)); default `$ORCH_AGENT`, then the client resolution of [`client-parity.md`](client-parity.md). |
 | `--dry-run` | Print repo, branch, worktree, PRD, epic, constraints, `max_iter`, client, tier, the `verify` lines and `spec_ref`/`lane`; write nothing. Exit 1 when the issue has no spec. |
 | `--mode pr-fix --pr N` | Fix open PR `N` instead of an issue. `--mode` conflicts with `--issue`, `--pr` needs `--mode`. |
-| `--mode headless` | Port of `headless.sh`: needs `--prompt TEXT` or `--prompt-file FILE`, a non-empty prompt, an agent (same resolution as `run --issue`: `--agent`, `ORCH_AGENT_WORKER`, `ORCH_AGENT`, parent session, first CLI on `PATH`), and `--repo` (default cwd); `--pr` is refused (exit 2); `--max-iter N` (default `$ORCH_MAX_ITER`, 10); `--dry-run` prints agent, repo, verify, prompt path and stops. The prompt goes to `<repo>/.orch/headless/prompt.md`; the loop is the one below (verify at `slice`, then the grounding verifier unless `ORCH_GRAPH_VERIFY=0`). No run lock, no PR. Exit 0 done, 1 cap, 2 usage, 4 stopped, 5 blocked. `--sandbox` (the old bwrap switch) is refused with exit 2: put the client's own sandbox flags in `--agent`. |
+| `--mode headless` | Port of `headless.sh`: needs `--prompt TEXT` or `--prompt-file FILE`, a non-empty prompt, an agent (same resolution as `run --issue`: `--agent`, `ORCH_AGENT_WORKER`, `ORCH_AGENT`, parent session, first CLI on `PATH`), and `--repo` (default cwd); `--pr` is refused (exit 2); `--max-iter N` (default `$ORCH_MAX_ITER`, 10); `--dry-run` prints agent, repo, verify, prompt path and stops. Its agent is [guarded](#agents-of-pr-fix-and-headless). The prompt goes to `<repo>/.orch/headless/prompt.md`; the loop is the one below (verify at `slice`, then the grounding verifier unless `ORCH_GRAPH_VERIFY=0`). No run lock, no PR. Exit 0 done, 1 cap, 2 usage, 4 stopped, 5 blocked. `--sandbox` (the old bwrap switch) is refused with exit 2: put the client's own sandbox flags in `--agent`. |
 | `cleanup [--apply \| --dry-run] [NAME...]` | Port of `orch-cleanup.sh`: lists what `git worktree remove --force` would remove under `<repo>/.orch/worktrees` (dry-run by default); `--apply` removes. An entry without `.git` is skipped, names with a path separator are ignored. Exit 0. |
 | `--queue` | Run lock held: queue the job for the holder instead of exiting 75 (`--mode pr-fix`, ADR-032). |
 | `--max-parallel N` | Workers the lock holder runs at once for queued jobs (default 3). |
@@ -91,6 +91,22 @@ closed PR and a diverged head. Only trusted feedback reaches the prompt, as quot
 verified as untrusted (allowlisted commands only), pushed through the worker helpers (https / ssh
 origin only), and `.orch/pr-fix-summary.md` is posted as a comment. It never merges. Exit 0 done,
 1 blocked, 2 usage, 4 steered twice.
+
+## Agents of pr-fix and headless
+
+Both launch their agent like an issue run (`launch::launch`, #959): tier flags, print mode, the
+boundary of `$ORCH_GUARD` and the trust preflight.
+
+- `ORCH_GUARD=text` is needed today, for Claude only. The default guard, `sandbox`, is refused:
+  run agents have no agent id yet (issue runs too). Any other client needs `ORCH_UNGUARDED=1` (no
+  boundary).
+- `--agent` names the client and its flags (`claude`); cdamux adds the print arguments. Do not add
+  a print subcommand (`codex`, not `codex exec`). A shell command that is no known client needs
+  `ORCH_UNGUARDED=1`.
+- Claude must trust the repository (run `claude` in it once).
+- A queued pr-fix job does not carry `ORCH_GUARD` or `ORCH_UNGUARDED`: it uses the lock holder's.
+- The agent's output goes to a log, named on stderr (`.orch/headless/<role>.log`,
+  `.orch/run/pr-<N>-fix-agent-<hop>.log`), no longer to the terminal.
 
 ## gate-batch
 

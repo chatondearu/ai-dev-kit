@@ -126,12 +126,10 @@ fn a_queued_issue_held_by_an_open_blocker_gets_one_error_and_does_not_run() {
     let repo = tempfile::tempdir().unwrap();
     let stub = tempfile::tempdir().unwrap();
     let gh = stub.path().join("gh");
-    fs::write(
+    crate::write_exe(
         &gh,
         "#!/bin/sh\ncase \"$*\" in\n  *\"issue view 20 \"*\"--json body\"*) echo '{\"body\":\"Blocked by: #9\"}' ;;\n  *\"issue view 9 \"*\"--json state\"*) echo OPEN ;;\n  *\"issue view\"*\"--json body\"*) echo '{\"body\":\"\"}' ;;\n  *) exit 0 ;;\nesac\n",
-    )
-    .unwrap();
-    fs::set_permissions(&gh, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    );
     let path = std::env::var_os("PATH").unwrap_or_default();
     std::env::set_var("PATH", std::env::join_paths(std::iter::once(stub.path().to_path_buf()).chain(std::env::split_paths(&path))).unwrap());
     fn held(ids: &[String]) -> Vec<(String, String)> {
@@ -151,8 +149,7 @@ fn orch_frontier_zero_disables_the_drain_gate() {
     let _home = TempHome::new();
     let stub = tempfile::tempdir().unwrap();
     let gh = stub.path().join("gh");
-    fs::write(&gh, "#!/bin/sh\ncase \"$*\" in\n  *\"--json body\"*) echo '{\"body\":\"Blocked by: #9\"}' ;;\n  *\"--json state\"*) echo OPEN ;;\n  *) exit 0 ;;\nesac\n").unwrap();
-    fs::set_permissions(&gh, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    crate::write_exe(&gh, "#!/bin/sh\ncase \"$*\" in\n  *\"--json body\"*) echo '{\"body\":\"Blocked by: #9\"}' ;;\n  *\"--json state\"*) echo OPEN ;;\n  *) exit 0 ;;\nesac\n");
     let path = std::env::var_os("PATH").unwrap_or_default();
     std::env::set_var("PATH", std::env::join_paths(std::iter::once(stub.path().to_path_buf()).chain(std::env::split_paths(&path))).unwrap());
     std::env::set_var("GH_REPO", "stub/repo");

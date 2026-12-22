@@ -599,8 +599,7 @@ mod tests {
             let bin = tempfile::tempdir().unwrap();
             for c in clis {
                 let f = bin.path().join(c);
-                std::fs::write(&f, "#!/bin/sh\n").unwrap();
-                std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+                crate::write_exe(&f, "#!/bin/sh\n");
             }
             Self { env: HashMap::new(), bin, ps: HashMap::new() }
         }
@@ -856,8 +855,7 @@ mod tests {
         let agents = AgentsConfig::default();
         let run = |script: &str, interrupt: &dyn Fn() -> bool| {
             let stub = tmp.path().join("stub");
-            std::fs::write(&stub, format!("#!/bin/sh\n{script}\n")).unwrap();
-            std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::write_exe(&stub, &format!("#!/bin/sh\n{script}\n"));
             let c = client(&stub.to_string_lossy());
             let r = req(&c, &agents, &prompt, wt.path(), Mode::Print);
             let log = tmp.path().join("agent.log");
@@ -878,8 +876,7 @@ mod tests {
         let home = crate::TempHome::new();
         let tmp = tempfile::tempdir().unwrap();
         let stub = tmp.path().join("stub");
-        std::fs::write(&stub, "#!/bin/sh\necho \"stub-out aid=$CDAMUX_AGENT_ID ci=$CARGO_INCREMENTAL $*\"; cat; exit 7\n").unwrap();
-        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::write_exe(&stub, "#!/bin/sh\necho \"stub-out aid=$CDAMUX_AGENT_ID ci=$CARGO_INCREMENTAL $*\"; cat; exit 7\n");
         let prompt = tmp.path().join("prompt.md");
         std::fs::write(&prompt, "prompt-body").unwrap();
         let agents = AgentsConfig::default();

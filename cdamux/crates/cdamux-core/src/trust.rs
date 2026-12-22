@@ -260,8 +260,7 @@ mod tests {
         fs::write(bin.join("out"), out).unwrap();
         // Shell builtins only: PATH holds nothing but the fake.
         let script = format!("#!/bin/sh\nwhile IFS= read -r l; do echo \"$l\"; done <'{}'\n", bin.join("out").display());
-        fs::write(bin.join(tool), script).unwrap();
-        fs::set_permissions(bin.join(tool), fs::Permissions::from_mode(0o755)).unwrap();
+        crate::write_exe(&bin.join(tool), &script);
         TrustEnv { path: Some(bin.into_os_string()), ..TrustEnv::default() }
     }
 

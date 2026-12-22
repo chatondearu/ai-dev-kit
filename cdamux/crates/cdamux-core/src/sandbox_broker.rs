@@ -285,8 +285,7 @@ mod tests {
     /// A fake cdamux / cda-hook that prints its args, cwd, agent id and stdin.
     fn fake(dir: &Path) -> PathBuf {
         let p = dir.join("fake");
-        std::fs::write(&p, "#!/bin/sh\necho \"args=$* cwd=$(pwd -P) id=$CDAMUX_AGENT_ID broker=${CDAMUX_BROKER:-none}\"\ncat\n").unwrap();
-        std::fs::set_permissions(&p, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        crate::write_exe(&p, "#!/bin/sh\necho \"args=$* cwd=$(pwd -P) id=$CDAMUX_AGENT_ID broker=${CDAMUX_BROKER:-none}\"\ncat\n");
         p
     }
 

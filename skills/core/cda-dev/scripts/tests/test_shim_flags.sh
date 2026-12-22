@@ -37,6 +37,7 @@ orch-auto.sh|--max-parallel 2|run --watch --once [max=2]
 orch-auto.sh|--help|run --watch --once --help
 orch-lock-retry.sh|--repo /r --mode pr-fix --pr 5|run --queue --repo /r --mode pr-fix --pr 5
 orch-lock-retry.sh|--repo /r --issue 3 --agent x --max-iter 2 --fail-fast|run --queue --repo /r --issue 3 --agent x --max-iter 2 --fail-fast
+orch-lock-retry.sh|--repo /r --no-progress --no-graph --issue 3|run --queue --repo /r --issue 3
 orch-lock-retry.sh|--drain 20261211T101010Z-0000abcd --repo /r|run drain --job 20261211T101010Z-0000abcd --repo /r
 orch-cleanup.sh|--repo /r|run cleanup --repo /r
 orch-cleanup.sh|--repo /r --apply a b|run cleanup --repo /r --apply a b

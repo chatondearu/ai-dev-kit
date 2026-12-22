@@ -907,7 +907,8 @@ orch_cleanup_done() {
       names+=("$(basename "$(orch_worktree_path "$REPO" "$id" "issue-$id")")")
     fi
   done
-  [ "${#names[@]}" -eq 0 ] || bash "$ROOT/orch-cleanup.sh" --repo "$REPO" --apply "${names[@]}" || true
+  [ "${#names[@]}" -eq 0 ] || bash "$ROOT/orch-cleanup.sh" --repo "$REPO" --apply "${names[@]}" \
+    || echo "orch: worktree cleanup failed (cdamux missing?); worktrees kept" >&2
   orch_free_build_dirs "$REPO"
 }
 

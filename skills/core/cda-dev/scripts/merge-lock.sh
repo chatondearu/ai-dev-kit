@@ -2,7 +2,7 @@
 # merge-lock.sh --repo DIR merge PR     -> cdamux merge --repo DIR --allow-paths any PR
 # merge-lock.sh --repo DIR -- CMD...    -> cdamux merge --repo DIR -- CMD...
 # Shim (ADR-033 decision 8), kept one release. cdamux: $CDAMUX_BIN, else PATH;
-# missing or too old: exit 2. Rules and env: `cdamux merge --help`.
+# missing: exit 2. Rules and env: `cdamux merge --help`.
 set -euo pipefail
 die() { echo "merge-lock: $1" >&2; exit 2; }
 bin="${CDAMUX_BIN:-cdamux}"

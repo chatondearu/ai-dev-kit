@@ -2,7 +2,7 @@
 # orch-lock-retry.sh <orch.sh argv>          -> cdamux run --queue <argv>
 # orch-lock-retry.sh --drain JOB --repo DIR  -> cdamux run drain --job JOB --repo DIR
 # Shim (ADR-033 decision 8), kept one release. cdamux: $CDAMUX_BIN, else PATH;
-# missing or too old: exit 2. Queue rules and env: `cdamux run --help`.
+# missing: exit 2. Queue rules and env: `cdamux run --help`.
 set -euo pipefail
 die() { echo "orch-lock-retry: $1" >&2; exit 2; }
 bin="${CDAMUX_BIN:-cdamux}"
@@ -17,6 +17,7 @@ while [ $# -gt 0 ]; do
     --mode|--repo|--issue|--pr|--agent|--max-iter|--max-parallel|--graph-plan)
       [ $# -ge 2 ] || die "$1 needs a value"; args+=("$1" "$2"); shift ;;
     --fail-fast|--force-clean|--dry-run|--sandbox|-h|--help) args+=("$1") ;;
+    --no-progress|--no-graph) ;; # accepted and dropped: cdamux has no such switch
     *) die "unknown option $1" ;;
   esac
   shift

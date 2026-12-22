@@ -122,8 +122,8 @@ enum Commands {
         /// Every recorded session that is not live, parents before children.
         #[arg(long)]
         all: bool,
-        /// Last recorded global orchestrator and its in-flight (working / needs_input) workers
-        /// (reboot path).
+        /// Last recorded global orchestrator and every in-flight (working / needs_input) session,
+        /// with the sessions above them (reboot path).
         #[arg(long)]
         last_orch: bool,
     },
@@ -4816,30 +4816,30 @@ fn cmd_restore(name: Option<String>, all: bool, last_orch: bool) -> ExitCode {
         }
     }
     let records = if last_orch {
-        match last_global_orch_record() {
-            Some(rec) => {
-                println!("restore --last-orch: {}", rec.name);
-                let all = restore_targets(&rec.name).unwrap_or_else(|| vec![rec.clone()]);
-                let (in_flight, idle) = login_targets(&rec.name, all);
-                for r in &idle {
-                    println!(
-                        "{}: skipped (not in flight; `cdamux restore {}` revives it)",
-                        r.name, r.name
-                    );
-                }
-                in_flight
-            }
-            None => match find_live_global_orchestrator() {
-                Some((_, host)) => {
-                    println!("restore --last-orch: {host} (already live)");
-                    return ExitCode::SUCCESS;
-                }
+        let root = last_global_orch_record().map(|r| r.name);
+        if let Some(name) = &root {
+            println!("restore --last-orch: {name}");
+        }
+        let (in_flight, dormant) = login_targets(root.as_deref(), session_registry::load_all());
+        for r in &dormant {
+            println!(
+                "{}: skipped (not in flight; `cdamux restore {}` revives it)",
+                r.name, r.name
+            );
+        }
+        // No global record: in-flight work is still restored.
+        if root.is_none() {
+            match find_live_global_orchestrator() {
+                Some((_, host)) => println!("restore --last-orch: {host} (already live)"),
                 None => {
                     eprintln!("restore: no recorded global orchestrator");
-                    return ExitCode::from(1);
+                    if in_flight.is_empty() {
+                        return ExitCode::from(1);
+                    }
                 }
-            },
+            }
         }
+        in_flight
     } else if all {
         let (done, rest): (Vec<_>, Vec<_>) =
             session_registry::load_all().into_iter().partition(is_done_record);

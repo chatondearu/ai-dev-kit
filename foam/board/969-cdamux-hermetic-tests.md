@@ -1,6 +1,6 @@
 ---
 title: "test(cdamux): tests must be hermetic under load and under an orch session"
-status: in-review
+status: done
 priority: P1
 updated: 2026-12-22
 github_issue: 969

@@ -13,6 +13,7 @@ export CDAMUX_BIN="${CDA_HOOK%/cda-hook}/cdamux"
 
 for t in skills/core/cda-dev/scripts/tests/test_*.sh \
   scripts/tests/test_doctor.sh \
+  scripts/tests/test_install_skills.sh \
   scripts/tests/test_onboard_audit.sh \
   scripts/tests/test_aitools_nix.sh \
   skills/core/cda-kanban/scripts/tests/test_closest_status.sh \

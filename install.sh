@@ -15,7 +15,8 @@
 # not copied — paste rules/*.md into Cursor Settings → Rules for AI manually.
 # Claude: assembled rules/ → claude/CLAUDE.md → ${CLAUDE_CONFIG_DIR:-~/.claude}/CLAUDE.md
 # Skills may live in nested folders (skills/core/foo/); installers flatten by
-# skill directory name (each dir containing SKILL.md).
+# skill directory name (each dir containing SKILL.md). archive/skills/ is never linked;
+# links to a skill that left skills/ are removed.
 #
 # Idempotent: re-running fixes/refreshes links. Existing non-symlink targets are
 # backed up to <target>.bak-<timestamp> unless --force is given.
@@ -125,6 +126,18 @@ link_skill_tree() {
     if [ "$UNINSTALL" = 1 ]; then unlink_one "$skill_dir" "$destdir/$skill_name"
     else link_one "$skill_dir" "$destdir/$skill_name"; fi
   done < <(find "$srcdir" -name SKILL.md -type f 2>/dev/null | sort)
+  prune_skill_links "$srcdir" "$destdir"
+}
+
+# Drop links left by a skill since archived or renamed: they point into $srcdir, at nothing.
+prune_skill_links() {
+  local srcdir="$1" destdir="$2" link
+  for link in "$destdir"/*; do
+    [ -L "$link" ] && [ ! -e "$link" ] || continue
+    case "$(readlink "$link")" in
+      "$srcdir"/*) run "rm \"$link\""; log "rm   $link (skill no longer in the kit)";;
+    esac
+  done
 }
 
 assemble_claude_md() {

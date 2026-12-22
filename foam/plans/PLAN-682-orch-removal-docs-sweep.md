@@ -54,7 +54,7 @@ Order when unblocked: 1 ∥ 2 ∥ 3 (disjoint areas: skills, foam rules/skills t
 
 ## Tasks
 
-- [ ] Slice 1 (#763)
+- [x] Slice 1 (#763)
 - [x] Slice 2 (#764)
 - [ ] Slice 3 (#765)
 - [ ] Slice 4 (#766)

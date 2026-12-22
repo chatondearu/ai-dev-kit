@@ -33,7 +33,8 @@ _(Layers / packages / key files.)_
 
 ## Slices
 
-One PR each. A single slice needs no plan: use a card.
+One PR each. A single slice needs no plan: use a card. Exception: an architecture
+decision; add `- **Decision**: [[../decisions/ADR-NNN-slug]]` to the header.
 
 | Slice | Issue | Blocked by | Tasks |
 | ----- | ----- | ---------- | ----- |

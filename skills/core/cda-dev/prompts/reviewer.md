@@ -26,6 +26,11 @@ cases, testability; read touched code **and its callers**) is defined once in
 including its proof rule and § Refute before the verdict.
 Gate items specific to cda-dev:
 
+**Epic plan** (the plan has a `## Slices` table): only the row of `#{{ISSUE}}` and its
+slice section apply, and the contract is `## Acceptance` (or `## Done when`) of the card
+(`foam/board/{{ISSUE}}-*.md`, or `{{ISSUE}}.md`). Read "plan" in items 1 and 3 that way:
+other slices are not missing work. The plan's constraints and ADRs still apply.
+
 1. **Spec compliance** — every plan task maps to a hunk in the diff and every hunk maps to a plan task or the PRD; no silent scope creep
 2. **ADR compliance** — No violation of cited constraints without a new ADR
 3. **Tests** — each acceptance criterion in the plan names a test that exercises it; the verification commands were run (output shown)

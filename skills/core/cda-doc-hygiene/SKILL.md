@@ -71,5 +71,6 @@ bash skills/core/cda-doc-hygiene/scripts/doc-hygiene.sh --check
 - A `ready` card in `foam/board/` has `## Acceptance` or `## Done when`: the card is
   the contract (ADR-016). Other statuses are not linted
 - Warning only: a plan whose `## Slices` table has one row is optional ceremony
-  (PRD + plan are for multi-PR work or an architecture decision)
+  (PRD + plan are for multi-PR work or an architecture decision). No warning when a
+  `- **Decision**: [[../decisions/ADR-…]]` header line names the decision it carries
 - If `foam/`: require `foam/index.md`; warn if layout doc missing

@@ -372,7 +372,9 @@ With `CDAMUX_AGENT_ID` set (the parent) the run also sends a `kind=report` every
 issues=<N>`; the first one waits a full period and the timer stops before the end notice. No parent,
 no heartbeat. The agent is `--agent`, else `ORCH_AGENT_WORKER` / `ORCH_AGENT`, else the parent's
 client, else the first CLI on `PATH`; it runs through `launch::launch` (tier, boundary, trust
-preflight; `ORCH_GUARD=text|sandbox`, `ORCH_UNGUARDED=1`).
+preflight; `ORCH_GUARD=text|sandbox`, `ORCH_UNGUARDED=1`). Today every run, queue and watch
+command below needs `ORCH_GUARD=text` (Claude only): the default `sandbox` is refused for run
+agents ([run.md](../cdamux/docs/run.md#agents-of-a-run)).
 
 The failure class of the loop (slice 6, `cdamux-core::run_loop`, ADR-024 §2) ports
 `orch_graph_worker` and `orch_loop_failure_kind`. Every agent end appends `agent.exit` with
@@ -394,7 +396,7 @@ newer than the head commit (not the `<!-- orch:pr-fix-summary -->` summaries). U
 is blocked; no feedback and green checks is `done: PR N nothing to fix (...)` without a worktree. The
 worktree `<R>/.orch/worktrees/pr-N-fix` must sit on the PR head commit (else `head diverged`). The loop
 above runs the agent (`--agent` or `ORCH_AGENT`, launched in the worktree like an issue run's:
-today `ORCH_GUARD=text`, see [run.md](../cdamux/docs/run.md#agents-of-pr-fix-and-headless)) and an untrusted verify (the #720 allowlist; an AGENTS.md verify block with comment
+today `ORCH_GUARD=text`, see [run.md](../cdamux/docs/run.md#agents-of-a-run)) and an untrusted verify (the #720 allowlist; an AGENTS.md verify block with comment
 lines resolves). Then, through the worker helpers (hardened git pinned to the git dirs recorded
 before the agent ran), it checks that `origin/<head>` did not move, pushes, and posts
 `.orch/pr-fix-summary.md` (read without following links, sent on stdin to `gh pr comment

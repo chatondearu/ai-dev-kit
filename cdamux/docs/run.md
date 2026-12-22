@@ -20,7 +20,11 @@ cdamux run cleanup [--repo R] [--apply] [NAME...]   # list (default) or remove l
 | Flag | Meaning |
 | ---- | ------- |
 | `--repo R` | Repository (default: current directory). |
-| `--issue N` | Issue number, or the slug of a foam card. Required unless `--mode`. |
+| `--issue N` | Issue number, or the slug of a foam card. Required unless `--mode`. Repeat it to run several under one run lock: each issue is a child `cdamux run --under-run`, `$ORCH_MAX_PARALLEL` at once (default 1). A held issue (open blocker) is skipped with `orch: holding #N (...)`; none left is exit 1. Ends with one `summary #N done\|blocked` line per issue; exit 1 when any is blocked or held. |
+| `--fail-fast` | Several `--issue`: no new issue starts after the first failure; running ones finish; exit 1, no summary (as `orch.sh`). |
+| `--force-clean` | Remove the worktree of an issue that ended done (default: kept). |
+| `--graph-plan FILE` | One `--issue` only (else exit 2). The plan's tasks (`{issue?, tasks: [{id, prompt, paths?, deps?, tier?}]}`) are created with `task plan` (ADR-029), then the agent runs each in the issue worktree in `deps` order and may only touch its `paths` (a prefix, or a `*` suffix; else the issue is blocked, exit 1). `.orch/graph-plan-complete` then tells the issue run to do review, PR and CI only. A missing file exits 1, a plan for another issue or a bad `tier` exits 1. `--dry-run` prints `graph-plan issue=N file=F` and the file. Differences from bash: tasks always run one at a time (`ORCH_GRAPH_PLAN_PARALLEL` is ignored), and the integrator agent does not run. |
+| `--sandbox` | Not supported (the old bwrap switch): refused with exit 2; put the client's own sandbox flags in `--agent` ([ADR-033](../../foam/decisions/ADR-033-cdamux-run-parity-shim.md) decision 8). |
 | `--agent CMD` | Agent command of the run (a shell command, prompt on stdin); default `$ORCH_AGENT`, then the client resolution of [`client-parity.md`](client-parity.md). |
 | `--dry-run` | Print repo, branch, worktree, PRD, epic, constraints, `max_iter`, client, tier, the `verify` lines and `spec_ref`/`lane`; write nothing. Exit 1 when the issue has no spec. |
 | `--mode pr-fix --pr N` | Fix open PR `N` instead of an issue. `--mode` conflicts with `--issue`, `--pr` needs `--mode`. |
@@ -130,7 +134,7 @@ With `CDAMUX_AGENT_ID` set the run also sends its parent a `kind=report` heartbe
 
 ## What stays in `orch.sh`
 
-The shell entry points until the shims of epic #682: integrator and task fan-out, frontier, fast
+The shell entry points until the shims of epic #682: integrator, parallel task fan-out, frontier, fast
 lane, `gate-batch`, `--watch`, reconcile, and the `doc/` operator flow. `orch.sh` and `cdamux run` share the contract
 (`ORCH_*` names, exit codes, `tiers.tsv`, `$CDAMUX_HOME/heavy/`, `.orch/orch.lock`), so either can be
 used on one repo.
@@ -143,4 +147,4 @@ steer and second steer (rc 4), silent agent (rc 6), crashing agent (rc 4), stale
 (the stub `gh` answers CI, files and merge from the bare origin).
 Each failing case checks that the fold of the log equals the run caches. `run_queue_cli.rs` covers
 rc 75, `--queue`, `--max-parallel` and `run drain`; `merge_cli.rs` adds the run + merge contention
-acceptance (see [`merge.md`](merge.md#tests)); `pr_fix_cli.rs` covers `--mode pr-fix --pr`; `run_headless_cleanup_cli.rs` covers `--mode headless` and `run cleanup`.
+acceptance (see [`merge.md`](merge.md#tests)); `pr_fix_cli.rs` covers `--mode pr-fix --pr`; `run_headless_cleanup_cli.rs` covers `--mode headless` and `run cleanup`; `run_flags_cli.rs` covers repeated `--issue`, `--fail-fast`, `--graph-plan` and `--sandbox`.

@@ -23,16 +23,16 @@ Multi-issue reuses the pool of `run_drain.rs` (own ids vs queued jobs) and the i
 
 ## Tasks
 
-- [ ] Decide `--sandbox` (wrap verify, or amend ADR-033)
-- [ ] Repeated `--issue`, `--fail-fast`, summary
-- [ ] `--graph-plan`
-- [ ] `--force-clean`
+- [x] Decide `--sandbox`: refused with exit 2, recorded in ADR-033
+- [x] Repeated `--issue`, `--fail-fast`, summary
+- [x] `--graph-plan` (sequential, no integrator agent; recorded in ADR-033)
+- [x] `--force-clean`
 
 One PR per task group if the diff grows large.
 
 ## Test plan
 
-- [ ] Translate the multi-issue and `test_graph_plan*.sh` cases; stub agents with hard timeouts.
+- [x] `run_flags_cli.rs` (multi-issue, fail-fast, graph-plan, sandbox) and `run_graph_plan.rs` unit tests; stub agent `exit 1`.
 
 ## Verification
 

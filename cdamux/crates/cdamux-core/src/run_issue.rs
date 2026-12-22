@@ -10,10 +10,10 @@
 use crate::log::{emit, NewEvent};
 use crate::run_loop::{self, agent_class, AgentEnd, ExitClass, Outcome, VerifyEnd, RC_DONE};
 use crate::run_ship::{self, Ship};
-use crate::run_steer::{self, Decision, SteerBudget, RC_STEERED_TWICE, STEERED_TWICE_REASON};
+use crate::run_steer::{self, RC_STEERED_TWICE, STEERED_TWICE_REASON};
 use crate::task::{self, NewTask};
 use serde_json::{json, Map, Value};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -231,10 +231,15 @@ fn body(host: &dyn Host, cfg: &Cfg, task: Option<&str>, update: &dyn Fn(&[(&str,
     let merged = || matches!(host.pr(&cfg.branch), Ok(Some(pr)) if pr.state == "MERGED");
     // Steers (ADR-031 §4): consumed while an implement/fix agent runs. The first relaunches the
     // agent with a correction, the second stops the run. One that lands outside a hop is dropped.
-    let events = crate::log::log_dir().ok().zip(task);
-    let budget = RefCell::new(SteerBudget::default());
-    let steered_twice = Cell::new(false);
-    let pending: RefCell<Option<String>> = RefCell::default();
+    let target = crate::log::log_dir().ok().zip(task).map(|(dir, t)| run_steer::Target {
+        dir,
+        task: t.to_string(),
+        run: cfg.run.clone(),
+        run_dir: cfg.repo.join(".orch/run"),
+        // The worker id of a direct run is the issue id.
+        wid: cfg.issue.clone(),
+    });
+    let steering = run_steer::Steering::default();
     let prompt = RefCell::new(prep.prompt.clone());
     let mut out = run_loop::run_with(
         max,
@@ -243,49 +248,14 @@ fn body(host: &dyn Host, cfg: &Cfg, task: Option<&str>, update: &dyn Fn(&[(&str,
             let phase = if i == 1 { "implement" } else { "fix" };
             set_phase(phase);
             update(&[("message", json!(format!("{phase} {i}/{max}")))]);
-            let since = events.as_ref().map_or(0, |(dir, _)| crate::log::last_seq(dir));
-            // The `.orch/run/<wid>.steer` shim: the worker id of a direct run is the issue id.
-            let scan = || {
-                if let Some((dir, t)) = &events {
-                    run_steer::shim_scan_at(dir, &cfg.repo.join(".orch/run"), &|wid| (wid == cfg.issue).then(|| t.to_string()));
-                }
-            };
-            // Scanned first, so a file written outside a hop is dropped with the other steers.
-            scan();
-            if let Some((dir, t)) = &events {
-                run_steer::drop_pending_at(dir, t, 0);
-            }
-            let poll = || {
-                if pending.borrow().is_some() {
-                    return true;
-                }
-                scan();
-                let text = events.as_ref().and_then(|(dir, t)| run_steer::take_at(dir, t, &cfg.run, since));
-                text.map(|t| *pending.borrow_mut() = Some(t)).is_some()
-            };
-            loop {
-                let cur = prompt.borrow().clone();
-                let end = host.agent(&Step { wt: &prep.wt, prompt: &cur, iter: i, max, phase, interrupt: &poll });
-                let Some(text) = pending.borrow_mut().take() else { return end };
-                host.agent_exit(&prep.wt, end.rc, ExitClass::Steered);
-                let base = std::fs::read_to_string(&cur).unwrap_or_default();
-                let decision = budget.borrow_mut().apply(&base, &text);
-                match decision {
-                    Decision::Relaunch { prompt: corrected } => {
-                        let next = prep.wt.join(".orch/steer-prompt.md");
-                        let written = std::fs::create_dir_all(prep.wt.join(".orch")).and_then(|()| std::fs::write(&next, corrected));
-                        if written.is_err() {
-                            return AgentEnd { rc: 1, agent_ok: false, silent: None };
-                        }
-                        *prompt.borrow_mut() = next;
-                        update(&[("message", json!(format!("{phase} {i}/{max} (steered)")))]);
-                    }
-                    Decision::Stop { rc, .. } => {
-                        steered_twice.set(true);
-                        return AgentEnd { rc, agent_ok: false, silent: None };
-                    }
-                }
-            }
+            steering.hop(
+                target.as_ref(),
+                &prep.wt,
+                &prompt,
+                &|cur, poll| host.agent(&Step { wt: &prep.wt, prompt: cur, iter: i, max, phase, interrupt: poll }),
+                &|rc| host.agent_exit(&prep.wt, rc, ExitClass::Steered),
+                &|| update(&[("message", json!(format!("{phase} {i}/{max} (steered)")))]),
+            )
         },
         || {
             set_phase("verify");
@@ -293,12 +263,12 @@ fn body(host: &dyn Host, cfg: &Cfg, task: Option<&str>, update: &dyn Fn(&[(&str,
         },
         // A second steer already wrote its `agent.exit` (steered) above.
         |rc, class| {
-            if !steered_twice.get() {
+            if !steering.stopped() {
                 host.agent_exit(&prep.wt, rc, class);
             }
         },
     );
-    if steered_twice.get() {
+    if steering.stopped() {
         out = Outcome { rc: RC_STEERED_TWICE, reason: STEERED_TWICE_REASON.into() };
     }
     if out.rc != RC_DONE {
@@ -322,7 +292,12 @@ fn body(host: &dyn Host, cfg: &Cfg, task: Option<&str>, update: &dyn Fn(&[(&str,
             wt: &prep.wt,
             verifier: run_ship::verifier_on(),
         };
+        ship.bind_steer(target.clone());
         let s = run_ship::ship(ship, &cx);
+        // A second steer of a ship-fix hop stops the run, as in the implement/fix loop.
+        if ship.steered_twice() {
+            return Report { rc: RC_STEERED_TWICE, message: format!("blocked: {STEERED_TWICE_REASON}"), pr: Some(pr.number), task: None };
+        }
         Report { rc: s.rc, message: s.message, pr: Some(pr.number), task: None }
     };
     if out.reason == MERGED_REASON {

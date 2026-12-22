@@ -5,9 +5,11 @@
 //! file keeps working through [`shim_scan`].
 
 use crate::log::{self, NewEvent};
+use crate::run_loop::AgentEnd;
 use serde_json::json;
+use std::cell::{Cell, RefCell};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// A correction is cut to this many bytes (on a char boundary).
 pub const MAX_CORRECTION_BYTES: usize = 2048;
@@ -146,6 +148,85 @@ pub fn shim_scan_at(dir: &Path, run_dir: &Path, resolve: &dyn Fn(&str) -> Option
         }
     }
     n
+}
+
+/// Where the steers of a run are read: the event log of `task`, and the
+/// `.orch/run/<wid>.steer` shim of worker `wid`.
+#[derive(Debug, Clone)]
+pub struct Target {
+    pub dir: PathBuf,
+    pub task: String,
+    pub run: String,
+    pub run_dir: PathBuf,
+    pub wid: String,
+}
+
+/// Steer state of one run, shared by every agent hop of it: the first steer relaunches the
+/// agent with a correction, the second stops the run.
+#[derive(Default)]
+pub struct Steering {
+    budget: RefCell<SteerBudget>,
+    twice: Cell<bool>,
+}
+
+/// An agent hop: gets the prompt to run and the interrupt to poll.
+pub type AgentFn<'a> = &'a dyn Fn(&Path, &dyn Fn() -> bool) -> AgentEnd;
+
+impl Steering {
+    /// A second steer stopped the run (rc [`RC_STEERED_TWICE`]).
+    pub fn stopped(&self) -> bool {
+        self.twice.get()
+    }
+
+    /// One agent hop with steers (ADR-031 §4). `steered(rc)` runs when a steer ended an agent,
+    /// `relaunched()` when it is started again with the correction. Without a `target` the hop
+    /// runs once, as before. `prompt` holds the prompt to run and keeps a corrected one.
+    pub fn hop(&self, target: Option<&Target>, wt: &Path, prompt: &RefCell<PathBuf>, agent: AgentFn, steered: &dyn Fn(i32), relaunched: &dyn Fn()) -> AgentEnd {
+        let since = target.map_or(0, |t| log::last_seq(&t.dir));
+        // The `.orch/run/<wid>.steer` shim.
+        let scan = || {
+            if let Some(t) = target {
+                shim_scan_at(&t.dir, &t.run_dir, &|wid| (wid == t.wid).then(|| t.task.clone()));
+            }
+        };
+        // Scanned first, so a file written outside a hop is dropped with the other steers.
+        scan();
+        if let Some(t) = target {
+            drop_pending_at(&t.dir, &t.task, 0);
+        }
+        let pending: RefCell<Option<String>> = RefCell::default();
+        let poll = || {
+            if pending.borrow().is_some() {
+                return true;
+            }
+            scan();
+            let text = target.and_then(|t| take_at(&t.dir, &t.task, &t.run, since));
+            text.map(|t| *pending.borrow_mut() = Some(t)).is_some()
+        };
+        loop {
+            let cur = prompt.borrow().clone();
+            let end = agent(&cur, &poll);
+            let Some(text) = pending.borrow_mut().take() else { return end };
+            steered(end.rc);
+            let base = std::fs::read_to_string(&cur).unwrap_or_default();
+            let decision = self.budget.borrow_mut().apply(&base, &text);
+            match decision {
+                Decision::Relaunch { prompt: corrected } => {
+                    let next = wt.join(".orch/steer-prompt.md");
+                    let written = std::fs::create_dir_all(wt.join(".orch")).and_then(|()| std::fs::write(&next, corrected));
+                    if written.is_err() {
+                        return AgentEnd { rc: 1, agent_ok: false, silent: None };
+                    }
+                    *prompt.borrow_mut() = next;
+                    relaunched();
+                }
+                Decision::Stop { rc, .. } => {
+                    self.twice.set(true);
+                    return AgentEnd { rc, agent_ok: false, silent: None };
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

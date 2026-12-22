@@ -40,6 +40,11 @@ impl Lab {
     }
 
     fn cdamux(&self, args: &[&str]) -> Output {
+        self.cdamux_frontier(args, false)
+    }
+
+    /// `frontier`: leave `ORCH_FRONTIER` unset, so the `Blocked by:` gate runs.
+    fn cdamux_frontier(&self, args: &[&str], frontier: bool) -> Output {
         let path = format!("{}:{}", self.stub.display(), std::env::var("PATH").unwrap_or_default());
         let mut c = Command::new(env!("CARGO_BIN_EXE_cdamux"));
         c.args(args)
@@ -53,7 +58,17 @@ impl Lab {
             // The failing `gh` stub would hold every numeric issue.
             .env("ORCH_FRONTIER", "0")
             .current_dir(self.root.path());
+        if frontier {
+            c.env_remove("ORCH_FRONTIER");
+        }
         c.output().unwrap()
+    }
+
+    /// A `gh` that knows one open blocker: #42 is `Blocked by: #12`, and #12 is open.
+    fn blocker_gh(&self) {
+        let gh = self.stub.join("gh");
+        let script = "#!/bin/sh\ncase \"$*\" in\n  *nameWithOwner*) echo o/r ;;\n  *\"issue view 12 \"*state*) echo OPEN ;;\n  *\"issue view 42 \"*body*) echo '{\"body\":\"Blocked by: #12\"}' ;;\n  *) exit 1 ;;\nesac\n";
+        std::fs::write(gh, script).unwrap();
     }
 
     /// `orch.sh`'s lock (`lib/lock.sh`), held by a background shell until killed.
@@ -130,6 +145,28 @@ fn an_issue_run_exits_75_on_a_held_lock_and_queues_a_ready_pickup_job() {
     assert_eq!(queued.len(), 1);
     let job: Value = serde_json::from_str(&std::fs::read_to_string(repo.join(".orch/queue").join(&queued[0])).unwrap()).unwrap();
     assert_eq!((job["mode"].as_str(), job["issues"][0].as_str(), job["env"]["ORCH_AGENT"].as_str()), (Some("ready-pickup"), Some("42"), Some("true")));
+}
+
+/// With `GH_REPO` unset the drain resolves the repo through `gh`: a queued job with an open
+/// blocker starts no worker (#918); `ORCH_FRONTIER=0` still disables the gate.
+#[test]
+fn a_drained_job_with_an_open_blocker_is_held_without_gh_repo() {
+    if !have("bash") {
+        return;
+    }
+    let lab = Lab::new();
+    let mut holder = lab.bash_holder("bash-run");
+    let repo = lab.repo();
+    let r = repo.to_str().unwrap();
+    let out = lab.cdamux(&["run", "--queue", "--repo", r, "--issue", "42", "--agent", "true"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+
+    lab.blocker_gh();
+    let drained = lab.cdamux_frontier(&["run", "drain", "--max-parallel", "1", "--repo", r], true);
+    assert!(stderr(&drained).contains("orch: queue: holding #42 (blocked by open #12)"), "{}", stderr(&drained));
+    assert!(!stderr(&drained).contains("started #42"), "{}", stderr(&drained));
 }
 
 #[test]

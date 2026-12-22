@@ -64,12 +64,9 @@ fn assistant(v: &Value) -> Vec<Parsed> {
     let mut out = Vec::new();
     if !text.is_empty() {
         let truncated = text.chars().count() > TEXT_MAX;
-        let text: String = text.chars().take(TEXT_MAX).collect();
-        out.push(Parsed::new(
-            "agent.turn",
-            "text",
-            json!({"phase": "end", "turn_id": msg["id"], "text": text, "truncated": truncated}),
-        ));
+        let cut: String = text.chars().take(TEXT_MAX).collect();
+        let data = json!({"phase": "end", "turn_id": msg["id"], "text": cut, "truncated": truncated});
+        out.push(Parsed::new("agent.turn", "text", data).with_full(&text));
     }
     for b in blocks.iter().filter(|b| b["type"] == "tool_use") {
         let id = b["id"].as_str().unwrap_or_default();

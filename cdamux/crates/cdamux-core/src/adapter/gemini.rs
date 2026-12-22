@@ -91,8 +91,8 @@ fn message(v: &Value) -> Vec<Parsed> {
         return Vec::new();
     }
     let truncated = text.chars().count() > TEXT_MAX;
-    let text: String = text.chars().take(TEXT_MAX).collect();
-    vec![Parsed::new("agent.turn", "text", json!({"phase": "end", "text": text, "truncated": truncated}))]
+    let cut: String = text.chars().take(TEXT_MAX).collect();
+    vec![Parsed::new("agent.turn", "text", json!({"phase": "end", "text": cut, "truncated": truncated})).with_full(text)]
 }
 
 /// The outcome of one tool run (`phase: result`), without a decision of its own.

@@ -15,11 +15,19 @@ pub struct Parsed {
     pub kind: &'static str,
     pub data: Value,
     pub key: String,
+    /// The whole assistant text when `data.text` was cut to fit the log; never logged.
+    pub full: Option<String>,
 }
 
 impl Parsed {
     pub fn new(kind: &'static str, key: impl Into<String>, data: Value) -> Self {
-        Self { kind, data, key: key.into() }
+        Self { kind, data, key: key.into(), full: None }
+    }
+
+    /// Keep `text` uncut for [`plain_text`] when `data.text` is shorter.
+    pub fn with_full(mut self, text: &str) -> Self {
+        self.full = (self.data["text"].as_str() != Some(text)).then(|| text.to_string());
+        self
     }
 }
 
@@ -46,7 +54,8 @@ pub fn ingest(adapter: &dyn AgentAdapter, agent: &str, task: Option<&str>, input
 }
 
 /// The assistant text of a print-mode `output`, for a log that is read as text: lines that
-/// are not JSON (stderr) stay. Returns `output` as is when the stream holds no text.
+/// are not JSON (stderr) stay, and so does the line of a failed exit (its error text).
+/// Returns `output` as is when the stream holds no text.
 pub fn plain_text(adapter: &dyn AgentAdapter, output: &str) -> String {
     let mut out = String::new();
     let mut found = false;
@@ -56,8 +65,11 @@ pub fn plain_text(adapter: &dyn AgentAdapter, output: &str) -> String {
             out.push('\n');
             continue;
         }
-        for p in adapter.parse(line).iter().filter(|p| p.kind == "agent.turn") {
-            if let Some(text) = p.data["text"].as_str() {
+        for p in adapter.parse(line) {
+            if p.kind == "agent.exit" && p.data["class"] != "ok" {
+                out.push_str(line);
+                out.push('\n');
+            } else if let Some(text) = p.full.as_deref().or(p.data["text"].as_str()) {
                 found = true;
                 out.push_str(text);
                 out.push('\n');

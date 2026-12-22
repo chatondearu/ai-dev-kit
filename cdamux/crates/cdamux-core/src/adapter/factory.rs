@@ -100,8 +100,9 @@ fn message(v: &Value) -> Vec<Parsed> {
         return Vec::new();
     }
     let truncated = text.chars().count() > TEXT_MAX;
-    let text: String = text.chars().take(TEXT_MAX).collect();
-    vec![Parsed::new("agent.turn", "text", json!({"phase": "end", "turn_id": v["id"], "text": text, "truncated": truncated}))]
+    let cut: String = text.chars().take(TEXT_MAX).collect();
+    let data = json!({"phase": "end", "turn_id": v["id"], "text": cut, "truncated": truncated});
+    vec![Parsed::new("agent.turn", "text", data).with_full(text)]
 }
 
 /// One `usage` when the completion reports credits, then `agent.exit`.

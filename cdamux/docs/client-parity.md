@@ -352,11 +352,9 @@ hook of the user's wired hooks, copied into the worker's `CODEX_HOME`.
 | `install.sh --cdamux-hooks` | yes | yes | yes | **yes (this change**: was skipped though the header named it) | yes |
 | Nix `cdamux-hooks` activation | yes (`claudeConfigDir` passed) | yes | yes | yes, default `~/.codex` only (no `CODEX_HOME`) | yes, default `~/.gemini` only |
 
-Skills that need Claude-only features without a fallback: `cda-where` and
-`cda-hyperfocus` (read `~/.claude/projects` transcripts); `cda-architecture`,
-`cda-standards`, `cda-grill`, `cda-explore`, `cda-codebase`, `cda-retro` (sub-agents /
-Skill tool). With a fallback: `cda-review`, `cda-floorplan`, `cda-orchestrator`,
-`cda-body-double`. Card `kit-codex-first-class`.
+Skills that need Claude-only features without a fallback: `cda-architecture`,
+`cda-grill`, `cda-explore`, `cda-codebase`, `cda-retro` (sub-agents / Skill tool). With a
+fallback: `cda-review`, `cda-floorplan`, `cda-orchestrator`. Card `kit-codex-first-class`.
 
 opencode v2 (2.4.x) replaced the plugin API (`Plugin.define`, `ctx.tool.hook`) and the
 permission format; `opencode-subagent.js` and `kiss.mjs` are v1-shaped. Card

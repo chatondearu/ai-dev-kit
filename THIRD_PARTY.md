@@ -19,7 +19,7 @@ Kit-authored modes: `modes/brand.md`, `modes/bold.md`.
 
 These skills were re-written to fit the kit; the ideas and some wording come from
 the upstreams below (MIT unless the table says otherwise). See [`PHILOSOPHY.md`](PHILOSOPHY.md) for what each
-contributed.
+contributed. Some are archived ([`archive/skills/`](archive/skills/README.md)); the credit stays.
 
 | Upstream | License | Adapted into |
 | -------- | ------- | ------------ |

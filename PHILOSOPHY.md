@@ -45,9 +45,8 @@ credited below and in [`THIRD_PARTY.md`](THIRD_PARTY.md).
 The engineering-practice backbone. Directly adapted into the kit:
 
 - **Practices** → `cda-tdd`, `cda-diagnose`, `cda-grill`, `cda-prototype`, `cda-retro`,
-  `cda-wizard`, `cda-writing`, `cda-codebase`,
-  `cda-architecture`, and `cda-standards` (the two-axis
-  Standards ∥ Spec review).
+  `cda-writing`, `cda-codebase`, `cda-architecture`; archived: `cda-wizard` and
+  `cda-standards` (the two-axis Standards ∥ Spec review).
 - **Pipeline ideas folded into `cda-*`**: tracer-bullet tickets with first-class
   **blocking edges / frontier** dispatch (`cda-dev`), durable **agent-ready
   behavioral briefs** (`cda-dev`, `cda-triage`), the **out-of-scope register**
@@ -78,12 +77,11 @@ site. We audited its hooks before re-authoring — local-only, no network, fail-
 The maintainer has ADHD, so the kit shapes its own output for that reader:
 `rules/02-adhd-output.md` (next action first, numbered steps, state restated,
 wins made visible — always-on via `CLAUDE.md` (Claude Code) or pasted into Cursor Rules for AI, no hook),
-`cda-standing` (weekly progress against your own trailing month, every number
-sourced), `cda-goal` (pin the task, catch drift), an anti-loop rule in `cda-kiss`, and
-personal-use helpers adapted from [pm-claude-skills](https://github.com/mohitagw15856/pm-claude-skills)
-and nadja (`cda-where`, `cda-overwhelm`, `cda-hyperfocus`, `cda-body-double`,
-`cda-unstuck`, `cda-reflect`, `cda-nopanic`) — rebuilt to read the user's own
-evidence (transcripts, git, notes) instead of asking them to remember.
+an anti-loop rule in `cda-kiss`, and `cda-reflect` (from nadja). Archived under
+[`archive/skills/`](archive/skills/README.md): `cda-standing`, `cda-goal`, `cda-nopanic`, and
+the helpers adapted from [pm-claude-skills](https://github.com/mohitagw15856/pm-claude-skills)
+(`cda-where`, `cda-overwhelm`, `cda-hyperfocus`, `cda-body-double`, `cda-unstuck`) — rebuilt
+to read the user's own evidence (transcripts, git, notes) instead of asking them to remember.
 None of these upstreams ships automation; we kept it that way — they plug into
 existing routines instead of adding cron jobs.
 

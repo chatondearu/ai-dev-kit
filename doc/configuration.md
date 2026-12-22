@@ -504,7 +504,9 @@ Ensure agent CLIs and `gh` are on `PATH` for the user systemd session.
 
 `./install.sh` symlinks skills (and Cursor agents/plugins) into each enabled
 tool's config dir. Override roots with `CURSOR_HOME`, `CLAUDE_CONFIG_DIR`, and
-`XDG_CONFIG_HOME` (opencode).
+`XDG_CONFIG_HOME` (opencode). It links every skill under `skills/` and removes dangling
+links to a skill that left it (archived under `archive/skills/`, or renamed); other links
+are kept.
 
 Opt-in companion flags (never on by plain install):
 

@@ -180,7 +180,8 @@ pub fn acquire() -> io::Result<Hold> {
             waiting = Some(mark_wait());
             lock_event("wait", &dir, pid);
         }
-        std::thread::sleep(POLL);
+        // Pid-derived jitter: two waiters that dropped each other must not retry in lockstep.
+        std::thread::sleep(POLL + Duration::from_millis(u64::from(pid % 8) * 7));
     }
 }
 

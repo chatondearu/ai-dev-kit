@@ -196,7 +196,8 @@ orch_heavy_acquire() {
       return 0
     fi
     _orch_heavy_mark_wait
-    sleep 0.05 || { _orch_heavy_unmark_wait; return 1; }
+    # pid-derived jitter (0.05-0.09 s) so two waiters do not retry in lockstep
+    sleep "0.0$((5 + $$ % 5))" || { _orch_heavy_unmark_wait; return 1; }
   done
 }
 

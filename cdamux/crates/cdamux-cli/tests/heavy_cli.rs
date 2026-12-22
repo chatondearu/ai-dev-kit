@@ -164,7 +164,8 @@ fn cdamux_holder_makes_bash_wait() {
 
 #[test]
 fn two_slots_let_two_gates_overlap() {
-    let lab = Lab::new("verify-gate: sleep 1\n");
+    // Long gate: under load, process start must not eat the overlap window.
+    let lab = Lab::new("verify-gate: sleep 3\n");
     let spawn = || {
         Command::new(env!("CARGO_BIN_EXE_cdamux"))
             .args(["verify", "--level", "gate", "--repo"])
@@ -180,6 +181,11 @@ fn two_slots_let_two_gates_overlap() {
     };
     let (mut a, mut b) = (spawn(), spawn());
     let slots = || std::fs::read_dir(lab.heavy()).map_or(0, |rd| rd.flatten().filter(|e| e.path().join("pid").is_file()).count());
-    assert!(until(|| slots() == 2), "both gates hold a slot at once");
+    let seen = until(|| slots() == 2);
+    let dump = || {
+        let ls: Vec<_> = std::fs::read_dir(lab.heavy()).map(|rd| rd.flatten().map(|e| e.file_name()).collect()).unwrap_or_default();
+        format!("heavy/: {ls:?}\nlock events: {:#?}", lab.locks())
+    };
+    assert!(seen, "both gates hold a slot at once\n{}", dump());
     assert!(finished(&mut a) && finished(&mut b));
 }

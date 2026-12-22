@@ -42,14 +42,28 @@ orch-lock-retry.sh|--drain 20261211T101010Z-0000abcd --repo /r|run drain --job 2
 orch-cleanup.sh|--repo /r|run cleanup --repo /r
 orch-cleanup.sh|--repo /r --apply a b|run cleanup --repo /r --apply a b
 orch-cleanup.sh|--dry-run|run cleanup --dry-run
+orch.sh|--repo /r --mode ready-pickup --issue 12 --issue 15|run --repo /r --issue 12 --issue 15
+orch.sh|--mode ready-pickup --issue 12 --dry-run|run --issue 12 --dry-run
+orch.sh|--mode ready-pickup --issue card-ok --agent x --fail-fast --force-clean|run --issue card-ok --agent x --fail-fast --force-clean
+orch.sh|--mode ready-pickup --issue 7 --graph-plan p.json --dry-run|run --issue 7 --graph-plan p.json --dry-run
+orch.sh|--mode ready-pickup --issue 1 --max-parallel 2 --max-iter 4 --no-progress --no-graph|run --issue 1 [max=2]
+orch.sh|--mode pr-fix --pr 88|run --mode pr-fix --pr 88
+orch.sh|--mode pr-fix --pr 88 --sandbox|run --mode pr-fix --pr 88 --sandbox
+orch.sh|--repo /r --mode pr-fix --pr https://github.com/o/r/pull/88|run --mode pr-fix --repo /r --pr 88
+orch.sh|--repo /r --mode drain|run drain --repo /r
+orch.sh|--repo /r --gate-batch 12 15 18|run gate-batch --repo /r 12 15 18
+orch.sh|--repo /r --dry-run --gate-batch 9 8|run gate-batch --repo /r --dry-run 9 8
+orch.sh|--mode ready-pickup --issue 1 --help|run --issue 1 --help
+orch.sh|--help|run --help
 headless.sh|--repo /r --prompt fix --max-iter 3 --dry-run|run --mode headless --repo /r --prompt fix --max-iter 3 --dry-run
 headless.sh|--prompt-file t.md --agent x|run --mode headless --prompt-file t.md --agent x
 headless.sh|--sandbox --prompt p|run --mode headless --sandbox --prompt p
 EOF
 
-for script in merge-lock.sh orch-auto.sh orch-lock-retry.sh orch-cleanup.sh headless.sh; do
+for script in merge-lock.sh orch-auto.sh orch-lock-retry.sh orch-cleanup.sh headless.sh orch.sh; do
   argv=(--repo /r)
   [ "$script" != merge-lock.sh ] || argv+=(merge 1)
+  [ "$script" != orch.sh ] || argv+=(--mode ready-pickup --issue 1)
   rc=0; FAKE_RC=75 bash "$SCRIPTS/$script" "${argv[@]}" >/dev/null || rc=$?
   assert_eq "$rc" "75" "$script keeps the exit code of cdamux"
   rc=0; out="$(CDAMUX_BIN="$TMP/absent" bash "$SCRIPTS/$script" "${argv[@]}" 2>&1)" || rc=$?
@@ -60,5 +74,13 @@ for script in merge-lock.sh orch-auto.sh orch-lock-retry.sh orch-cleanup.sh head
   lines="$(wc -l <"$SCRIPTS/$script" | tr -d ' ')"
   [ "$lines" -lt 40 ] && PASSES=$((PASSES + 1)) || { FAILS=$((FAILS + 1)); echo "FAIL $script has $lines lines" >&2; }
 done
+
+for bad in "--repo /r" "--gate-batch 1 --mode ready-pickup" "--mode bogus"; do
+  rc=0; bash "$SCRIPTS/orch.sh" $bad >/dev/null 2>&1 || rc=$?
+  assert_eq "$rc" "2" "orch.sh $bad exits 2"
+done
+rc=0; out="$(CDAMUX_BIN="$TMP/absent" bash "$SCRIPTS/orch.sh" --mode intake 2>&1)" || rc=$?
+assert_eq "$rc" "0" "orch.sh intake needs no cdamux"
+assert_contains "$out" "skill-driven" "orch.sh intake explains itself"
 
 summary

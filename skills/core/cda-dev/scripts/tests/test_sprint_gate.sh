@@ -101,7 +101,7 @@ assert_wt_inside() {
 
 echo "# usage"
 help="$(bash "$SCRIPTS/orch.sh" --help)"
-assert_contains "$help" "--gate-batch" "help lists --gate-batch"
+assert_contains "$help" "gate-batch" "help lists gate-batch"
 set +e
 bash "$SCRIPTS/orch.sh" --gate-batch >"$TMP/no-pr.out" 2>"$TMP/no-pr.err"
 rc_none=$?
@@ -111,11 +111,11 @@ bash "$SCRIPTS/orch.sh" --gate-batch 1 abc >"$TMP/bad.out" 2>"$TMP/bad.err"
 rc_bad=$?
 set -e
 assert_eq "$rc_none" "2" "no PR exits 2"
-assert_contains "$(cat "$TMP/no-pr.err")" "need --gate-batch" "no PR names the flag"
+assert_contains "$(cat "$TMP/no-pr.err")" "<PRS>" "no PR names the argument"
 assert_eq "$rc_mix" "2" "--mode with --gate-batch exits 2"
 assert_contains "$(cat "$TMP/mix.err")" "does not combine" "mode mix is refused"
 assert_eq "$rc_bad" "2" "non-numeric PR exits 2"
-assert_contains "$(cat "$TMP/bad.err")" "not a PR number" "bad token is named"
+assert_contains "$(cat "$TMP/bad.err")" "invalid value 'abc'" "bad token is named"
 
 echo "# green: one gate, merge commits, default branch untouched"
 G="$TMP/green"

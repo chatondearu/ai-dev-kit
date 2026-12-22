@@ -195,7 +195,7 @@ the merge path runs in the worktree (or `--repo`), never an inherited `GH_REPO`.
 
 **`cdamux merge`** ([PLAN-680](../foam/plans/PLAN-680-cdamux-merge-locks-queue.md) slice 3,
 [ADR-032](../foam/decisions/ADR-032-cdamux-merge-locks-queue.md)) is `merge-lock.sh merge`
-and the ADR-016 meta gate in Rust; the bash files stay the shipping engine until the shim.
+and the ADR-016 meta gate in Rust; `merge-lock.sh` is now a shim over it.
 `cdamux merge <repo> <n>` (or `--repo R <n>`, repo defaults to the current directory;
 a linked worktree resolves to its main checkout) takes `.orch/merge.lock`, then applies
 the rules above with the same exit codes (0 merged, 1 refused, 2 usage, 75 lock held after
@@ -309,7 +309,7 @@ when `--trust` is not given. `--print` prints the three `verify[...]:` lines.
 slices 5a and 5b, [PLAN-681](../foam/plans/PLAN-681-orch-parity-shim.md) slice 8) runs one issue
 from a worktree to a pull request and then ships it: implement, verify, fix, open the PR, grounding
 verifier, review by diff class, CI watch and, for a meta PR only, `cdamux merge` (step 5 below).
-A code PR ends `in-review`; `orch.sh` stays the shipping engine until the shims of epic #682.
+A code PR ends `in-review`. `orch.sh` is a flag-mapping shim over it (see **`orch.sh` shim** below).
 
 `--dry-run` prints the branch (`feat/<N>-issue-<N>`), the worktree
 (`<R>/.orch/worktrees/<N>-issue-<N>`), the run context (PRD under `foam/prd/`, epic from the
@@ -405,7 +405,25 @@ from `--base` (default `HEAD`), never from the working tree (ADR-006). It prints
 `--wt` it also writes `<W>/.orch/brief.md` and `<W>/.orch/spec.json`. `--check` writes nothing and
 lists, per id, each missing piece with its fix; exit 1 when any id has no spec. `cdamux run
 --dry-run` prints the same `spec_ref` and `lane`, and exits 1 with the missing pieces when there
-is none. `orch.sh` keeps its own copy until the shims of epic #682.
+is none.
+
+**`orch.sh` shim** ([ADR-033](../foam/decisions/ADR-033-cdamux-run-parity-shim.md) decision 8, #950): the
+script maps its flags to `cdamux` and `exec`s it, so the exit code is `cdamux`'s. `cdamux` comes from
+`$CDAMUX_BIN`, else `PATH`; without it the shim exits 2. It stays one release.
+
+| `orch.sh` | `cdamux` |
+| --------- | -------- |
+| `--mode ready-pickup --issue N…` | `run --issue N…` |
+| `--mode pr-fix --pr N\|URL` | `run --mode pr-fix --pr N` |
+| `--mode drain` | `run drain` |
+| `--gate-batch PR…` | `run gate-batch PR…` |
+| `--mode intake` | prints that intake is skill-driven, exit 0 |
+| `--graph-plan F`, `--agent`, `--fail-fast`, `--force-clean`, `--dry-run`, `--repo` | same flag |
+| `--max-parallel N`, `--max-iter N` | `ORCH_MAX_PARALLEL`, `ORCH_MAX_ITER` |
+| `--no-progress`, `--no-graph` | accepted and dropped |
+| `--sandbox` | refused by `cdamux` (exit 2) |
+
+Not carried over: the bash SIGINT/SIGTERM trap and the `orch.sh --help` text (use `cdamux run --help`).
 
 **Steer** ([PLAN-679](../foam/plans/PLAN-679-cdamux-run-core.md) slice 7; supersedes ADR-024 §6):
 `cdamux task steer <task> "text"` appends `task.steer`. The module `cdamux-core::run_steer` is what

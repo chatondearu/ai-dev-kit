@@ -1,6 +1,6 @@
 ---
 title: "refactor(kit): orch.sh becomes a flag-mapping shim over cdamux run"
-status: ready
+status: in-progress
 priority: P2
 updated: 2026-12-22
 github_issue: 950

@@ -287,9 +287,9 @@ is left."
         /// Internal: this worker runs under the lock of the holder run `<id>`.
         #[arg(long, hide = true)]
         under_run: Option<String>,
-        /// Issue number, or the slug of a foam card.
+        /// Issue number, or the slug of a foam card; repeat it to run several (`$ORCH_MAX_PARALLEL` at once, default 1).
         #[arg(long, required_unless_present_any = ["mode", "watch"])]
-        issue: Option<String>,
+        issue: Vec<String>,
         /// `pr-fix`: fix the PR given by `--pr`. `headless`: one agent + verify loop on `--repo`, no issue or PR.
         #[arg(long, value_parser = ["pr-fix", "headless"], conflicts_with_all = ["issue", "watch"])]
         mode: Option<String>,
@@ -302,9 +302,18 @@ is left."
         /// `--mode headless`: verify retries (default `$ORCH_MAX_ITER`, else 10).
         #[arg(long, requires = "mode")]
         max_iter: Option<u32>,
-        /// `--mode headless`: not supported (see `cdamux/docs/run.md`); refused with exit 2.
-        #[arg(long, requires = "mode")]
+        /// Not supported (see `cdamux/docs/run.md`, ADR-033 decision 8); refused with exit 2.
+        #[arg(long)]
         sandbox: bool,
+        /// `--issue`: with several issues, stop starting new ones after the first failure (exit 1).
+        #[arg(long, conflicts_with_all = ["mode", "watch"])]
+        fail_fast: bool,
+        /// `--issue`: remove the worktree of an issue that ended done.
+        #[arg(long, conflicts_with_all = ["mode", "watch"])]
+        force_clean: bool,
+        /// `--issue`: run the tasks of this graph plan (JSON) in the worktree first, then ship the issue.
+        #[arg(long, value_name = "FILE", requires = "issue", conflicts_with_all = ["mode", "watch"])]
+        graph_plan: Option<String>,
         /// Ready pickup: each tick starts the eligible Ready cards up to `$ORCH_MAX_PARALLEL` (default 1).
         #[arg(long, conflicts_with_all = ["issue", "queue"])]
         watch: bool,
@@ -1641,8 +1650,78 @@ fn cmd_run_drain(repo: Option<String>, job: Option<String>, max_parallel: usize)
     }
 }
 
-fn cmd_run(repo: Option<String>, issue: Option<String>, mode: Option<String>, pr: Option<u64>, agent: Option<String>, dry_run: bool, lock: RunLock) -> ExitCode {
-    use cdamux_core::run_prep;
+/// Flags of `cdamux run --issue` beyond the lock and queue ones.
+struct RunOpts {
+    sandbox: bool,
+    fail_fast: bool,
+    force_clean: bool,
+    graph_plan: Option<String>,
+}
+
+/// Start `cdamux run --issue <id> --under-run <run>` as a child of the holder.
+fn spawn_issue(root: &std::path::Path, run: &str, id: &str, agent: Option<&str>, force_clean: bool) -> std::io::Result<std::process::Child> {
+    let mut c = std::process::Command::new(std::env::current_exe().unwrap_or_else(|_| "cdamux".into()));
+    c.arg("run").arg("--repo").arg(root).args(["--under-run", run, "--issue", id]);
+    if let Some(a) = agent {
+        c.args(["--agent", a]);
+    }
+    if force_clean {
+        c.arg("--force-clean");
+    }
+    for k in cdamux_core::queue::RUN_VARS {
+        c.env_remove(k);
+    }
+    c.env("ORCH_RUN_ID", run).stdin(std::process::Stdio::null()).spawn()
+}
+
+/// The own issues of a multi-issue run, `max_p` at a time (`orch.sh` pool); returns the exit code
+/// of each issue that started. `--fail-fast` stops starting issues after the first failure.
+fn run_issues(root: &std::path::Path, run: &str, ids: &[String], agent: Option<&str>, o: &RunOpts, max_p: usize) -> Vec<(String, i32)> {
+    let mut running: Vec<(String, std::process::Child)> = vec![];
+    let mut done: Vec<(String, i32)> = vec![];
+    let reap = |running: &mut Vec<(String, std::process::Child)>, done: &mut Vec<(String, i32)>| {
+        let mut i = 0;
+        let before = done.len();
+        while i < running.len() {
+            match running[i].1.try_wait() {
+                Ok(None) => i += 1,
+                st => {
+                    let (id, _) = running.remove(i);
+                    done.push((id, st.ok().flatten().and_then(|s| s.code()).unwrap_or(1)));
+                }
+            }
+        }
+        if done.len() == before && !running.is_empty() {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+    };
+    for id in ids {
+        while running.len() >= max_p {
+            reap(&mut running, &mut done);
+        }
+        if o.fail_fast && done.iter().any(|(_, rc)| *rc != 0) {
+            break;
+        }
+        match spawn_issue(root, run, id, agent, o.force_clean) {
+            Ok(child) => running.push((id.clone(), child)),
+            Err(e) => {
+                eprintln!("run: cannot start #{id}: {e}");
+                done.push((id.clone(), 127));
+            }
+        }
+    }
+    while !running.is_empty() {
+        reap(&mut running, &mut done);
+    }
+    done
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cmd_run(repo: Option<String>, issues: Vec<String>, mode: Option<String>, pr: Option<u64>, agent: Option<String>, dry_run: bool, lock: RunLock, opts: RunOpts) -> ExitCode {
+    if opts.sandbox {
+        eprintln!("run: --sandbox is not supported by cdamux run (ADR-033 decision 8); use the client's own sandbox flags in --agent");
+        return ExitCode::from(2);
+    }
     if let (Some(_), Some(pr)) = (mode, pr) {
         if dry_run {
             eprintln!("run: --dry-run does not apply to --mode pr-fix");
@@ -1650,14 +1729,49 @@ fn cmd_run(repo: Option<String>, issue: Option<String>, mode: Option<String>, pr
         }
         return cmd_run_pr_fix(repo, pr, agent, lock);
     }
-    use cdamux_core::{run_issue, run_issue_host};
-    let issue = issue.unwrap_or_default();
-    let issue = issue.as_str();
+    use cdamux_core::run_issue_host;
     let root = repo_dir(repo);
+    // The plan is read once, before the lock: a missing file starts nothing.
+    let plan_text = match &opts.graph_plan {
+        Some(_) if issues.len() != 1 => {
+            eprintln!("graph-plan requires exactly one --issue");
+            return ExitCode::from(2);
+        }
+        Some(f) => match std::fs::read_to_string(f) {
+            Ok(t) => Some(t),
+            Err(_) => {
+                eprintln!("graph-plan: missing file {f}");
+                return ExitCode::from(1);
+            }
+        },
+        None => None,
+    };
+    if let (true, Some(text), Some(f)) = (dry_run, &plan_text, &opts.graph_plan) {
+        println!("graph-plan issue={} file={f}", issues[0]);
+        println!("{text}");
+        return ExitCode::SUCCESS;
+    }
     let agents = cdamux_core::load_config().map(|c| c.agents).unwrap_or_default();
     let client = run_issue_host::worker_client(&agents, agent.as_deref());
     let max_iter = std::env::var("ORCH_MAX_ITER").ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(10);
     if dry_run {
+        let mut rc = 0;
+        for issue in &issues {
+            let r = dry_run_issue(&root, issue, max_iter, &client);
+            if r != ExitCode::SUCCESS {
+                rc = 1;
+            }
+        }
+        return ExitCode::from(rc);
+    }
+    run_issues_gated(root, issues, agent, lock, opts, plan_text, agents, client, max_iter)
+}
+
+/// `--dry-run` of one issue: the plan, spawning nothing.
+fn dry_run_issue(root: &std::path::Path, issue: &str, max_iter: u32, client: &Result<cdamux_core::launch::Resolved, String>) -> ExitCode {
+    use cdamux_core::{run_issue_host, run_prep};
+    let root = root.to_path_buf();
+    {
         let ctx = run_prep::resolve_context(&root, issue, "");
         let slug = run_issue_host::slug_of(issue);
         println!("repo: {}", root.display());
@@ -1668,7 +1782,7 @@ fn cmd_run(repo: Option<String>, issue: Option<String>, mode: Option<String>, pr
         println!("epic: {}", ctx.epic);
         println!("constraints: {}", ctx.constraints);
         println!("max_iter: {max_iter}");
-        match &client {
+        match client {
             Ok(c) => {
                 let pinned = c.command.split_whitespace().any(|w| w == "--model" || w == "-m" || w.starts_with("--model="));
                 println!("client: {} ({})", c.client, c.source.as_str());
@@ -1681,7 +1795,7 @@ fn cmd_run(repo: Option<String>, issue: Option<String>, mode: Option<String>, pr
             println!("verify: {l}");
         }
         // Same resolution as `cdamux task pick`, written once by the real run.
-        return match pick_spec(&root, None, issue, "HEAD") {
+        match pick_spec(&root, None, issue, "HEAD") {
             Ok(s) => {
                 println!("spec_ref: {}", s.spec_ref);
                 println!("lane: {}", s.lane.as_str());
@@ -1692,9 +1806,24 @@ fn cmd_run(repo: Option<String>, issue: Option<String>, mode: Option<String>, pr
                 pieces.iter().for_each(|p| eprintln!("  - {p}"));
                 ExitCode::from(1)
             }
-        };
+        }
     }
+}
 
+/// The real run of `issues` under the run lock (or queued for its holder).
+#[allow(clippy::too_many_arguments)]
+fn run_issues_gated(
+    root: std::path::PathBuf,
+    issues: Vec<String>,
+    agent: Option<String>,
+    lock: RunLock,
+    opts: RunOpts,
+    plan_text: Option<String>,
+    agents: cdamux_core::AgentsConfig,
+    client: Result<cdamux_core::launch::Resolved, String>,
+    max_iter: u32,
+) -> ExitCode {
+    use cdamux_core::{run_issue, run_issue_host};
     let client = match client {
         Ok(c) => c,
         Err(e) => {
@@ -1711,13 +1840,48 @@ fn cmd_run(repo: Option<String>, issue: Option<String>, mode: Option<String>, pr
     std::env::set_var("ORCH_RUN_ID", &run);
     let lock_root = cdamux_core::merge::repo_root(&root);
     // A queued job was gated when it was claimed (`--under-run`); only a direct run is gated here.
+    let mut held: Vec<(String, String)> = vec![];
     if lock.under_run.is_none() {
-        if let Some(why) = cdamux_core::queue::direct_held(&root, issue) {
-            eprintln!("run: holding #{issue}: blocked by {why}");
-            return ExitCode::from(1);
+        for id in &issues {
+            if let Some(why) = cdamux_core::queue::direct_held(&root, id) {
+                held.push((id.clone(), why));
+            }
         }
     }
+    if issues.len() == 1 && !held.is_empty() {
+        eprintln!("run: holding #{}: blocked by {}", held[0].0, held[0].1);
+        return ExitCode::from(1);
+    }
+    for (id, why) in &held {
+        eprintln!("orch: holding #{id} (blocked by {why})");
+    }
+    let issues: Vec<String> = issues.into_iter().filter(|i| !held.iter().any(|(h, _)| h == i)).collect();
+    if issues.is_empty() {
+        eprintln!("orch: no frontier — every requested issue is blocked");
+        return ExitCode::from(1);
+    }
+    let many = |max_p: usize| {
+        let done = run_issues(&root, &run, &issues, agent.as_deref(), &opts, max_p);
+        if opts.fail_fast && done.iter().any(|(_, rc)| *rc != 0) {
+            return 1u8;
+        }
+        for id in &issues {
+            match done.iter().find(|(d, _)| d == id) {
+                Some((_, 0)) => println!("summary #{id} done"),
+                _ => println!("summary #{id} blocked"),
+            }
+        }
+        for (id, why) in &held {
+            println!("summary #{id} blocked — blocked by {why}");
+        }
+        u8::from(!held.is_empty() || issues.iter().any(|id| done.iter().all(|(d, rc)| d != id || *rc != 0)))
+    };
     let work = || {
+        if issues.len() > 1 {
+            let max_p = std::env::var("ORCH_MAX_PARALLEL").ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(1);
+            return many(max_p);
+        }
+        let issue = issues[0].as_str();
         let base = run_issue_host::base_ref(&root);
         // A parent gets the heartbeat and the end notice (ADR-020 decision 5); none without one.
         let parent = std::env::var("CDAMUX_AGENT_ID").ok().filter(|p| !p.is_empty());
@@ -1742,9 +1906,20 @@ fn cmd_run(repo: Option<String>, issue: Option<String>, mode: Option<String>, pr
             notify,
         };
         let host = run_issue_host::RunHost::new(root.clone(), issue, &run, base, client, agents);
+        if let Some(text) = &plan_text {
+            if let Err(e) = cdamux_core::run_graph_plan::run(&host, text, issue, &run, &root, max_iter) {
+                eprintln!("{e}");
+                return 1;
+            }
+        }
         let report = run_issue::execute(&host, &cfg);
         if report.rc == 0 {
             println!("{}", report.message);
+            if opts.force_clean {
+                let name = cdamux_core::run_prep::worktree_path(&root, issue, &run_issue_host::slug_of(issue)).file_name().map(|n| n.to_string_lossy().into_owned());
+                let rep = cdamux_core::run_cleanup::run(&root, &name.into_iter().collect::<Vec<_>>(), true);
+                rep.warnings.iter().for_each(|w| eprintln!("{w}"));
+            }
         } else {
             eprintln!("{}", report.message);
         }
@@ -1773,7 +1948,7 @@ fn cmd_run(repo: Option<String>, issue: Option<String>, mode: Option<String>, pr
             pr: String::new(),
             requester: std::env::var("CDAMUX_AGENT_ID").unwrap_or_default(),
             env,
-            issues: vec![issue.to_string()],
+            issues: issues.clone(),
         }
     });
     let spawner = exe_spawner(&lock_root, &run);
@@ -1783,7 +1958,7 @@ fn cmd_run(repo: Option<String>, issue: Option<String>, mode: Option<String>, pr
         run: &run,
         spec: spec.as_ref(),
         spawner: &spawner,
-        own_ids: vec![issue.to_string()],
+        own_ids: issues.clone(),
         max_parallel: lock.max_parallel,
         wait,
     };
@@ -2133,8 +2308,8 @@ fn main() -> ExitCode {
             cmd_run_headless(repo, agent, dry_run, HeadlessOpts { prompt, prompt_file, max_iter, sandbox, pr })
         }
         Some(Commands::Run { command: Some(RunCommands::Cleanup { repo, apply, names, .. }), .. }) => cmd_run_cleanup(repo, apply, &names),
-        Some(Commands::Run { command: None, repo, issue, mode, pr, agent, dry_run, queue, max_parallel, under_run, .. }) => {
-            cmd_run(repo, issue, mode, pr, agent, dry_run, RunLock { queue, max_parallel, under_run })
+        Some(Commands::Run { command: None, repo, issue, mode, pr, agent, dry_run, queue, max_parallel, under_run, sandbox, fail_fast, force_clean, graph_plan, .. }) => {
+            cmd_run(repo, issue, mode, pr, agent, dry_run, RunLock { queue, max_parallel, under_run }, RunOpts { sandbox, fail_fast, force_clean, graph_plan })
         }
         Some(Commands::Merge { target, repo, no_rebase, allow_paths, cmd }) => {
             cmd_merge(target, repo, no_rebase, &allow_paths, &cmd)

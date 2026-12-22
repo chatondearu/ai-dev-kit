@@ -12,6 +12,8 @@ cdamux tests give the same result on a loaded host and inside an orch session as
 they do alone. Part of #681. Root-cause table: issue body. The ETXTBSY race is
 tracked in #599 and is out of scope here.
 
+Reconcile must not move this card to `done` until the pending acceptance runs pass.
+
 Note: blocker #972 was merging when this card moved to `ready`; check it is merged before starting.
 
 Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681]] · brief: issue body

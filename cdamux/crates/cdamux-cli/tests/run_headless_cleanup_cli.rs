@@ -101,3 +101,34 @@ fn headless_crashing_agent_stops_with_4() {
     let out = cdamux(d.path()).args(["run", "--mode", "headless", "--prompt", "x", "--agent", "exit 3", "--repo"]).arg(&repo).output().unwrap();
     assert_eq!(out.status.code(), Some(4), "{}", text(&out.stderr));
 }
+
+#[test]
+fn cleanup_accepts_dry_run_and_refuses_it_with_apply() {
+    let (d, repo) = repo();
+    let out = cdamux(d.path()).args(["run", "cleanup", "--dry-run", "--repo"]).arg(&repo).output().unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let out = cdamux(d.path()).args(["run", "cleanup", "--dry-run", "--apply", "--repo"]).arg(&repo).output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn headless_rejects_pr_and_an_empty_prompt() {
+    let (d, repo) = repo();
+    for extra in [&["--prompt", "x", "--pr", "1"][..], &["--prompt", ""]] {
+        let out = cdamux(d.path()).args(["run", "--mode", "headless", "--agent", "true", "--dry-run", "--repo"]).arg(&repo).args(extra).output().unwrap();
+        assert_eq!(out.status.code(), Some(2), "{extra:?}: {}", text(&out.stderr));
+    }
+}
+
+#[test]
+fn headless_detects_the_agent_without_flag_or_env() {
+    let (d, repo) = repo();
+    std::fs::write(repo.join("AGENTS.md"), "verify: true\n").unwrap();
+    let bin = d.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    write_exec(&bin.join("claude"), "#!/bin/sh\nexit 0\n");
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+    let out = cdamux(d.path()).env("PATH", path).args(["run", "--mode", "headless", "--prompt", "noop", "--dry-run", "--repo"]).arg(&repo).output().unwrap();
+    assert!(out.status.success(), "{}{}", text(&out.stdout), text(&out.stderr));
+    assert!(text(&out.stdout).contains("agent: "), "{}", text(&out.stdout));
+}

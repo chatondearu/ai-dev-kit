@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): cdamux run flag parity — repeated --issue, --sandbox, --graph-plan"
-status: in-review
+status: done
 priority: P2
 updated: 2026-12-22
 github_issue: 906

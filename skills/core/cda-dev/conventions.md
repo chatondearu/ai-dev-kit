@@ -121,19 +121,18 @@ rebases + re-runs verify-gate + pushes the feature branch (lease on the old head
 when it is behind, refuses `mergeable=UNKNOWN`, and runs
 `gh pr merge --rebase --match-head-commit <verified HEAD>`. A repo without
 rebase merges or any failed step is an `error`, not `done`. Merges by hand go
-through `scripts/merge-lock.sh --repo <repo> merge <N>` (same lock, fetch, a
-clean behind PR rebased + light-verified + pushed by the script, a conflict
+through `cdamux merge --repo <repo> --allow-paths any <N>` (same lock, fetch, a
+clean behind PR rebased + light-verified + pushed by the command, a conflict
 refused, `--rebase --match-head-commit`; after a successful merge the
-lock is released and `orch_board_reconcile` runs once). Otherwise leave the PR open for the maintainer. Never force-push to the default branch.
+lock is released and `cdamux board reconcile --pr` runs once). Otherwise leave the PR open for the maintainer. Never force-push to the default branch.
 
 PR status reports: list PRs with `state` in the output
 (`--json number,state,title`), a header line between chained listings; before
 calling a PR stuck or unmerged, read `gh pr view <n> --json state,mergedAt,mergeable`
 (`mergeable: UNKNOWN` on a `MERGED` PR is normal).
 
-In cdamux state (ADR-011 §3), `orch.sh` reports a wait (held by a dependency, no verify
-command, infra or quality block (ADR-024), no CI checks, not mergeable) as `blocked` and a failure (worktree,
-agent loop, review fix, missing PR, red CI, no worker status) as `error`.
+A `cdamux run` that does not end done leaves its task `blocked` with the reason in the
+message, and tells its parent once with `kind=error`.
 
 ## Ready-pickup flow (ADR-006)
 
@@ -206,40 +205,34 @@ Add `.orch/` to `.gitignore` in target repos so worktrees and ledger artifacts s
 Prune leftovers (dry-run default):
 
 ```bash
-bash scripts/orch-cleanup.sh --repo DIR --dry-run
-bash scripts/orch-cleanup.sh --repo DIR --apply
+cdamux run cleanup --repo DIR --dry-run
+cdamux run cleanup --repo DIR --apply
 ```
 
 ## Environment defaults
 
 | Variable | Default | Meaning |
 | -------- | ------- | ------- |
-| `ORCH_MAX_PARALLEL` | `3` | Max concurrent workers |
+| `ORCH_MAX_PARALLEL` | `1` | Concurrent workers of one `cdamux run` with several `--issue`, and cards per `--watch` tick; jobs drained from the queue use `--max-parallel` (default 3) |
 | `ORCH_MAX_ITER` | `10` | Ceiling on verify/fix attempts per worker; the loop allows one quality retry (ADR-024) |
-| `ORCH_PROGRESS` | `auto` | TTY live board when stderr is a TTY; `0` / `--no-progress` = plain logs |
 | `ORCH_FRONTIER` | `auto` | Frontier gating on blocking edges; `0` = dispatch every requested issue regardless of blockers |
 | `ORCH_ALLOW_NO_CHECKS` | `0` | If `1`, empty `gh pr checks` counts as green. Else empty → fail-fast `none`. Also: `orch: allow-no-checks` in `AGENTS.md`. |
 | `ORCH_COPY_ENV` | `0` | If `1`, copy repo `.env` into each worktree |
 | `ORCH_MIN_FREE_GIB` | `40` | Refuse a new worktree below this free space (GiB) plus the checkout size, or when `df` fails; `0` = off (ADR-017) |
-| `ORCH_BOARD_RECONCILE` | `1` | `foam-board.sh reconcile --pr` at run start, after an ADR-016 merge, after `merge-lock.sh merge` releases the lock, and at run end; `0` = off (ADR-016 §3b) |
+| `ORCH_BOARD_RECONCILE` | `1` | `cdamux board reconcile --pr` after `cdamux merge` releases the lock; `0` = off (ADR-016 §3b) |
 | `ORCH_VERIFY` | _(unset)_ | Override verify command for every role (must be allowlisted when `ORCH_VERIFY_TRUST=untrusted`) |
 | `ORCH_VERIFY_TRUST` | `trusted` | `untrusted` in pr-fix: refuse a non-allowlisted command. An explicit level the allowlist rejects falls through to the legacy command when that one is allowlisted (`bash scripts/check.sh`, `bash scripts/verify.sh`) |
 | `ORCH_ALLOW_NO_VERIFY` | `0` | Set by orch from `orch: allow-no-verify` in the issue body (trusted author only): missing verify command → `true` instead of `blocked` |
-| `ORCH_TMUX` | `1` | Workers in tmux by default; `0` or `--sandbox` = headless |
-| `ORCH_GRAPH` | `1` | Publish run graph under `$CDAMUX_HOME/runs/` via `cdamux state` (see `cda-graph`) |
-| `ORCH_GRAPH_VERIFY` | `1` | Grounding verifier agent after a green verify; `0` disables (ADR-006) |
-| `ORCH_GRAPH_PLAN_PARALLEL` | `auto` | `--graph-plan` task parallelism |
+| `ORCH_GRAPH_VERIFY` | `1` | Grounding verifier agent on the open PR; `0` disables (ADR-006) |
 
 Graph orchestration cookbook: [doc/graph-orchestration.md](../../../doc/graph-orchestration.md).
 
 ## Parallelism
 
-- Default concurrent cap: **3** (`ORCH_MAX_PARALLEL`).
-- When `ORCH_MAX_PARALLEL` **> 1**, `orch.sh` runs a **job pool** (up to N
-  concurrent workers, overflow queued) and **git worktrees are required**.
-- With `ORCH_MAX_PARALLEL=1`, workers run strictly sequentially.
-- **`--graph-plan`**: tasks share one worktree; parallel only when every task
-  `paths` prefix is disjoint (`graph-plan-validate.sh`). Default `ORCH_GRAPH_PLAN_PARALLEL=auto`.
+- Default concurrent cap: **1** (`ORCH_MAX_PARALLEL`): workers run one after the other.
+- When `ORCH_MAX_PARALLEL` **> 1**, `cdamux run` runs a **job pool** (up to N
+  concurrent workers, overflow queued), one git worktree per issue.
+- **`--graph-plan`**: tasks share one worktree and run one at a time, in `deps` order.
 - **Path overlap → stack, don't fan-out.** If two children will touch the same
   paths (or the same feature surface), do **not** dispatch them in parallel from
   the same `main`. Prefer a `Blocked by:` chain (B waits for A to merge) or an
@@ -257,7 +250,7 @@ on B's body:
 Blocked by: #<A>
 ```
 
-`orch.sh` computes the dispatchable **frontier** before every `ready-pickup` run:
+`cdamux run` computes the dispatchable **frontier** before every `--issue` run:
 a requested child is dispatched only when **every** issue on its `Blocked by:`
 line is closed. Tokens are same-repo `#N` and cross-repo `owner/repo#N`
 (`gh issue view N --repo owner/repo`). Children with an open blocker are **held**

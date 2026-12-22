@@ -47,7 +47,7 @@ Master must:
 2. For each child ready to implement, dispatch workers via the harness:
 
    ```bash
-   orch.sh --mode ready-pickup --issue <N>
+   cdamux run --issue <N>
    ```
 
    (Skill-only fallback: use [worker.md](worker.md) with context filled manually.)

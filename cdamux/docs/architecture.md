@@ -714,11 +714,12 @@ Operator curl examples: [tailnet-api.md](tailnet-api.md).
   The Orch graph tab and the full-screen Graph view (`g`) draw a layered DAG
   (`cdamux-core::orch_graph_layout`, longest-path layers over `edges` + `parent`)
   and fall back to the indented text tree when the layers do not fit the width.
-  Execution of the single-issue path moved to cdamux (ADR-031, reversing ADR-005 for that
-  path): `cdamux run --repo R --issue N` starts the worker, runs the implement / verify / fix
-  loop and opens the PR, appending every fact to the log first ([`run.md`](run.md)). Everything
-  after "open the PR" (review, verifier, integrator, frontier, PR watch, merge queue driver)
-  stays in `orch.sh` until epics #681 and #682.
+  Execution lives in cdamux (ADR-031 and ADR-033, reversing ADR-005): `cdamux run --repo R
+  --issue N` starts the worker, runs the implement / verify / fix loop, opens the PR and ships
+  it (verifier, review gate, CI watch, merge of a meta PR), appending every fact to the log
+  first ([`run.md`](run.md)). Frontier, `gate-batch`, `--watch` and the queue drain are
+  `cdamux run` too. `orch.sh` is a flag-mapping shim over it, kept for one release (epic #682
+  deletes it).
 - **Restore registry** ([ADR-009](../../foam/decisions/ADR-009-cdamux-session-restore-registry.md)):
   spawn and fork write `$CDAMUX_HOME/sessions/<session>.json`
   (`/` → `_`, atomic tmp + rename; home session and orch workers excluded). A snapshot

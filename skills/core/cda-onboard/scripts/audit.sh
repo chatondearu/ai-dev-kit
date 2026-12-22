@@ -269,7 +269,7 @@ else
           ADD="${ADD:+$ADD, }\"$entry\""
         fi
       done <<<"$(candidates | awk '!seen[$0]++')"
-      [ -z "$ADD$present" ] || item cdamux unsupported 'orch.sh workers ignore [worker.projects] (card worker-readonly-allowlist)'
+      [ -z "$ADD$present" ] || item cdamux unsupported 'cdamux run workers ignore [worker.projects] unless ORCH_GUARD=text (card worker-readonly-allowlist)'
 
       esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
       case "$MAIN" in

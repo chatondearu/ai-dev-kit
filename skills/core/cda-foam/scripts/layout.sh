@@ -2,7 +2,7 @@
 # shellcheck shell=bash
 # Source-only. Where PRDs and plans are read from (ADR-025): foam/<kind>/ only.
 # A root <kind>/ is the old layout (scripts/migrate-layout.sh). New files go to foam/<kind>/.
-# The orch_ prefix is required: orch.sh only exports orch_* functions to its workers.
+# The orch_ prefix is required: the bash harness only exports orch_* functions to its workers.
 
 # orch_layout_find <prd|plans> <glob> <root>... : print the first match under
 # foam/<kind>/ of a root before the next root. Prints nothing (still 0) when there is none.

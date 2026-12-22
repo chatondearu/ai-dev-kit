@@ -23,10 +23,10 @@ PR, its report file and its one `done` line. Kill the session once that is read.
 - Exception: `git fetch` and `git pull --ff-only` on the current checkout when
   the human asks or Ready listing would be stale.
 - Merge only when the maintainer names the PR in an explicit order, and only
-  with `merge-lock.sh` (Done → ready to merge). Never merge unprompted. Never
+  with `cdamux merge` (Done → ready to merge). Never merge unprompted. Never
   spawn a worker to merge.
 - Every change goes to a worker. Quick lookups and answers only — no coding.
-- You are a dispatcher: question round + GO, then spawn / `orch.sh`, then stop.
+- You are a dispatcher: question round + GO, then spawn / `cdamux run`, then stop.
 - Never spawn host IDE sub-agents (`Task`, Claude `Agent`, etc.).
 - Never call host IDE question forms (`AskQuestion`, equivalent Cursor/Claude structured-question tools).
 
@@ -43,7 +43,7 @@ Then end the turn.
 
 | Turn | Trigger | Allowed | Not allowed |
 | ---- | ------- | ------- | ----------- |
-| Dispatch | The maintainer asks for work | Board index (below), `cdamux digest` once, one question round, GO, specs, one spawn or `orch-lock-retry.sh` call per repo, one line back | Reading product source; pre-merge checks "to be sure" |
+| Dispatch | The maintainer asks for work | Board index (below), `cdamux digest` once, one question round, GO, specs, one spawn or `cdamux run --queue` call per repo, one line back | Reading product source; pre-merge checks "to be sure" |
 | Ack | A `📨` wake line or a turn-end hand-over | Read the inbox once; one action per message (Events). **Three tool calls at most.** | Board refresh, `worker ls`, `digest`, re-reading this skill, a `--ref` file beyond its first 30 lines, any repo read |
 | Status | The maintainer asks where things stand | `cdamux digest` once (≤ 1 KB: unread counts, due asks, one line per worker with status, live/dormant, age, last message, intent, PR + checks, cost, awaiting ask); one line per worker back | `worker ls` + `board refresh`, peeking every worker |
 
@@ -62,7 +62,7 @@ with no prose writes no line to their feed). Never one line per worker message.
 
 Dispatch, tell the maintainer "dispatched", then **end the turn**. Never
 `sleep`, foreground `AwaitShell` loops, or `gh pr checks --watch` /
-`orch.sh | tee` in the foreground. The `📨 N messages` wake line (`cdamux msg`) wakes
+`cdamux run | tee` in the foreground. The `📨 N messages` wake line (`cdamux msg`) wakes
 you; the messages themselves arrive in your prompt through the hooks.
 
 ## Board index (dispatch turns only)
@@ -96,8 +96,8 @@ cdamux orch new --child --path <path|project>
 ```
 
 It gets `parent` = you, its own run, and project boot prompt (ADR-015 depth ≤ 2:
-you cannot nest further). For fewer issues use `orch-lock-retry.sh --repo <path>`
-(it runs `orch.sh`) or `worker spawn --repo` directly.
+you cannot nest further). For fewer issues use `cdamux run --queue --repo <path>`
+or `worker spawn --repo` directly.
 
 **If you are that project orchestrator**, your parent hears from you only:
 
@@ -114,13 +114,13 @@ Dispatch:
 
 ```bash
 cdamux worker spawn <name> --repo <path|project> --prompt-file <spec.md>
-bash "$CDA_DEV/scripts/orch-lock-retry.sh" --mode ready-pickup --repo <path> --issue 12 --issue 15
+cdamux run --queue --repo <path> --issue 12 --issue 15
 ```
 
-Several issues of one repo → one `orch-lock-retry.sh --repo` call (background).
-On exit 75 that launcher queues the job for the run holding the lock, prints
+Several issues of one repo → one `cdamux run --queue --repo` call (background).
+When another run holds the lock, `--queue` queues the job for it, prints
 `queued for run <id>` and exits 0 (below). This turn does not start another
-`orch.sh` and does not sleep. Never spawn workers on 75 (below). Respect
+`cdamux run` and does not sleep. Never spawn workers on a held lock (below). Respect
 `[orchestrator].max_workers`: on the cap error, run `cdamux worker reap`, retry
 once, then wait or report — no retry loop.
 On the `low disk` error, run `cdamux worker clean` (finished worktrees only) and retry
@@ -131,8 +131,8 @@ Report per project (repo → workers → PRs); refs, not pasted transcripts.
 
 | Work | How |
 | ---- | --- |
-| Board card or issue with a plan or agent brief | **Always** an `orch-lock-retry.sh` sub-run (below), every issue of the repo in one call. Never a hand-built chain of interactive writer / reviewer / fix workers. Exit 75 → the launcher queues the job for the holding run, never spawn |
-| A PR that needs a fix | `orch-lock-retry.sh --mode pr-fix --pr <N>` |
+| Board card or issue with a plan or agent brief | **Always** a `cdamux run --queue` sub-run (below), every issue of the repo in one call. Never a hand-built chain of interactive writer / reviewer / fix workers. Lock held → `--queue` queues the job for the holding run, never spawn |
+| A PR that needs a fix | `cdamux run --queue --repo <repo> --mode pr-fix --pr <N> --agent "claude -p"` (`--agent` or `ORCH_AGENT` is required; no worker boundary yet, #959) |
 | Feature or fix in chat, no issue yet | One question round + GO here → **planner worker** (or fast-lane brief for small work, ADR-002) → then dispatch |
 | Research, spike, trivial fix, live operation | `cdamux worker spawn` with a spec (below) |
 | A quick lookup or answer | Do it yourself; no worker |
@@ -150,48 +150,52 @@ Messages: no report; ask, error, one done
 Report: issue numbers (and PRD/plan paths)
 ```
 
-Then dispatch those issues (`orch-lock-retry.sh` or `worker spawn`).
+Then dispatch those issues (`cdamux run --queue` or `worker spawn`).
 
-`orch.sh` sub-run: one `orch-lock-retry.sh` call per repo with every issue,
+`cdamux run` sub-run: one `cdamux run --queue` call per repo with every issue,
 **in the background** (Claude Code `run_in_background`; elsewhere `setsid … &`):
-it runs for long and kills its workers if cut off. `CDA_DEV` is the `cda-dev`
-skill folder (`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/cda-dev` in Claude Code).
+it runs for long. Issues run one at a time; put `ORCH_MAX_PARALLEL=3` in front to
+run up to three at once.
 
 ```bash
-bash "$CDA_DEV/scripts/orch-lock-retry.sh" --mode ready-pickup --repo <repo> --issue 12 --issue 15
+cdamux run --queue --repo <repo> --issue 12 --issue 15
 ```
 
 Its heartbeat is a `report` every 300 s. A cdamux with the wake policy
 (`cdamux msg due` exists) lets them ride the next wake. On an older cdamux each
 one wakes you: put `ORCH_HEARTBEAT_SECS=1800` in front of the launch line.
 
-Exit **75** (per-repo lock held): another run already holds `.orch/orch.lock`.
-The launcher writes the job to `.orch/queue/`, prints `queued for run <id>`,
+Per-repo lock held: another run already holds `.orch/orch.lock` (without `--queue`
+that is exit **75**). `--queue` writes the job to `.orch/queue/`, prints `queued for run <id>`,
 sends you one `kind=report` (`queued job <job> for run <id>`) and exits 0
 (ADR-020 amendment 2026-12-11). The holding run drains the job into its pool;
 that job's `done` / `blocked` / `error` lines come to **you**, not to the
 holder's parent, then one `report` `job <job> finished in run <id>`. An issue
 or PR already owned by a run gets one `report` `#N not queued: already in run
 <id>`: its outcome goes to whoever dispatched it first. A queued issue held by
-an open `Blocked by:` gets one `error`. If the holder dies, a detached waiter
-runs `orch.sh --mode drain` once the lock is free; with no live holder and no
-live worker for `ORCH_QUEUE_WAIT_SECS` (default 4 h) you get one `error` and the
-job stays queued. Only when the job cannot be queued (`--sandbox`,
-`--graph-plan`, unwritable queue) does the launcher fall back to: report `lock
-held by run <id>`, wait for the release, run `orch.sh` once; a second 75 reports
-and stops. On Linux that line names the holder pid and command; `(not an
-orch.sh)` means a leftover process keeps the lock: escalate it, do not kill it.
+an open `Blocked by:` gets one `error`. If the holder dies, the job stays queued:
+run `cdamux run drain --repo <repo>` in the background (`cdamux proj locks` shows
+holders and queued jobs). A queued job does not carry `--graph-plan`: dispatch that
+one without `--queue`. Only when the job cannot be queued (unwritable queue) does
+the command wait for the release (`ORCH_QUEUE_WAIT_SECS`, default 4 h) and run
+once; still held → exit 75. On Linux the `lock held` line names the holder pid and
+command; a command that is not a `cdamux run` is a leftover process
+keeping the lock: escalate it, do not kill it.
 This turn does not retry and does not `sleep`. Never spawn workers
 for those issues as a fallback: two workers on one issue race each other's PRs.
 
-One message per worker (`done` / `blocked` / `error`) and one at run end reach
-your inbox. An `orch.sh` worker is print mode and does not read that inbox.
-While it runs, write one correction to `<repo>/.orch/run/<worker-id>.steer`
-(the issue number, or `task-<id>` while a graph-plan task is the live worker —
-same stem as its `.log`; a pr-fix run uses `worker.steer`, shared by all pr-fix
-runs of the repo). Write to a temp file, then `mv` it into place. It stops that
-attempt, appends the text, and continues once at the same tier. A second steer,
-or a correction after the run has ended, is `pr-fix`.
+One message per worker (`done` / `error`) reaches your inbox. A `cdamux run`
+worker is print mode and does not read that inbox. While its implement or fix
+agent runs, send one correction to its task:
+
+```bash
+cdamux proj tasks                     # `<task-id> · <status> · <title> · #<issue>`
+cdamux task steer <task-id> "<correction>"
+```
+
+It stops that attempt, appends the text, and continues once at the same tier. A
+steer outside an implement or fix agent is dropped; a second one stops the run.
+A second correction, or one after the run has ended, is `pr-fix`.
 
 One worker per disjoint scope. Never start a second worker on the same scope:
 `peek` the first one.
@@ -254,7 +258,7 @@ worker how to report, verify, self-review and open a PR.
 
 ## Relay (maintainer → worker)
 
-Spawned workers: `cdamux msg send --kind relay` (table below). An `orch.sh` worker does not read that inbox. While it runs, write one correction to `<repo>/.orch/run/<worker-id>.steer` (issue number, or `task-<id>` for the live graph-plan task). It continues once at the same tier. A second correction, or one after the run ended, is `pr-fix`.
+Spawned workers: `cdamux msg send --kind relay` (table below). A `cdamux run` worker does not read that inbox: use `cdamux task steer` (Route the work).
 
 | Case | Action |
 | ---- | ------ |
@@ -333,8 +337,8 @@ handed over; everything else waits for the wake.
 | `done` with a PR from a spawned writer, checks green | One reviewer worker (Done → ready to merge) |
 | Review says Request Changes | Relay to the writer once if the wake rule allows, else `pr-fix` and kill the writer |
 | Re-review after the fix | Same reviewer if the wake rule allows, else a new one whose spec carries the earlier findings. Still failing → escalate. No third round |
-| PR approved and green | Add it to the "ready to merge" line. Do not run the pre-merge checks by hand: `merge-lock.sh merge` refuses an unsafe PR |
-| The maintainer names PRs to merge | `merge-lock.sh --repo <repo> merge <N>`, one PR at a time, then `cdamux worker reap` |
+| PR approved and green | Add it to the "ready to merge" line. Do not run the pre-merge checks by hand: `cdamux merge` refuses an unsafe PR |
+| The maintainer names PRs to merge | `cdamux merge --repo <repo> --allow-paths any <N>`, one PR at a time, then `cdamux worker reap` |
 | PR merged or closed | Same turn: `cdamux worker reap` (writer, reviewers, fix workers of that PR) |
 | `done` from a worker with no PR | Read the first 30 lines of its report, then kill it in the same turn |
 | Follow-up on merged work | New worker, five-line spec citing the report or runbook; or `pr-fix` |
@@ -360,8 +364,8 @@ it yourself (ADR-019).
 
 ## Done → ready to merge
 
-**Pre-merge rule** — the same one `orch.sh` applies before its own merges
-(`orch_merge_pr`), and the one `merge-lock.sh merge` enforces. A PR is "ready to
+**Pre-merge rule** — the same one `cdamux run` applies before its own merges
+and `cdamux merge` enforces. A PR is "ready to
 merge" only when all of these hold:
 
 1. Resolve the repo's **default branch** — never assume `main`:
@@ -369,7 +373,7 @@ merge" only when all of these hold:
 2. `git fetch origin <default>`. If the PR head does not contain
    `origin/<default>` (`git merge-base --is-ancestor origin/<default> <head>`
    fails, or `gh pr view --json mergeStateStatus` says `BEHIND`), the PR is
-   **not** ready as is. `merge-lock.sh merge` rebases a clean behind PR itself;
+   **not** ready as is. `cdamux merge` rebases a clean behind PR itself;
    when it refuses (conflict, red verify, fork), its worker rebases on
    `origin/<default>`, re-runs the repo verify and pushes with a lease
    (`git push --force-with-lease=refs/heads/<own>:<remote head before the rebase> origin HEAD:refs/heads/<own>`).
@@ -386,10 +390,11 @@ merge" only when all of these hold:
 run, one PR at a time:
 
 ```bash
-bash "$CDA_DEV/scripts/merge-lock.sh" --repo <repo> merge <N>
+cdamux merge --repo <repo> --allow-paths any <N>
 ```
 
-Under the lock orch.sh holds for its own merges it fetches, rebases a PR that is
+`--allow-paths any` is the maintainer's order: without it only ADR-016 foam paths
+merge. Under the lock `cdamux run` holds for its own merges it fetches, rebases a PR that is
 only behind `origin/<base>` (temp worktree, light verify, leased update, wait for
 `MERGEABLE` on the new head), refuses repos without rebase merges and
 non-`MERGEABLE` PRs, then runs
@@ -399,11 +404,11 @@ light verify is red goes back to its worker (or `pr-fix`). Never `gh pr merge` d
 a merge the maintainer did not order by PR number. "Approved and green" is not
 an order.
 
-**From an `orch.sh` worker**: its PR already passed verify, the review gate and
-CI. If orch.sh already merged it (ADR-016 allowlist), report merged. A merge
+**From a `cdamux run` worker**: its PR already passed verify, the review gate and
+CI. If `cdamux run` already merged it (ADR-016 allowlist), report merged. A merge
 failure is an `error`, never `done`. Otherwise list it ready to merge.
 `blocked` / `error` → read the `ref`, then
-`orch-lock-retry.sh --mode pr-fix --pr <N>` (background) or escalate.
+`pr-fix` (Route the work, in the background) or escalate.
 
 **From a spawned worker**, on `done` with a PR:
 

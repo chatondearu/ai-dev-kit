@@ -275,11 +275,11 @@ Wired for Claude under `--guard=sandbox` (`with_sandbox_guard`): 15 extra `deny`
 sandbox's own temp dir (`<sandbox>/tmp/report.md`, `commit-msg.txt`, inside the write set;
 the 13 `Write` denials of the audit were these files outside the worktree).
 
-ADR-019 amendment 2026-12-07 (b). orch.sh (`lib/agents.sh` `orch_agent_boundary`) still
-runs the text guard, so its rule is unchanged:
-only the `claude` on PATH runs; any other CLI (Codex included: orch.sh workers have no
-cdamux worker record for the network helpers), custom `ORCH_AGENT` or other `claude`
-binary needs `ORCH_UNGUARDED=1`. Codex limits (amendment 2026-12-08 residuals): not run
+`cdamux run --issue` agents get the same boundary as `worker spawn` (`--guard=sandbox`,
+ADR-028), so no client is refused for lack of a text guard; the Claude-only rule of ADR-019
+amendment 2026-12-07 (b) applies to `--guard=text` alone. A client whose sandbox cannot be
+rendered is refused unless `ORCH_UNGUARDED=1`. The agents of `--mode pr-fix` and
+`--mode headless` still run their command without a boundary (#959). Codex limits (amendment 2026-12-08 residuals): not run
 live (Codex not installed on the build host); spawn / restore refuse `codex --version`
 below `codex-cli 0.173.0` (hook `onFailure`); permission profiles are Beta; keyring logins
 are not shared with the worker's `CODEX_HOME`; sandboxed tooling has no network or cache
@@ -322,7 +322,7 @@ adapter, the boundary of `--guard` (`sandbox` by default; `ORCH_UNGUARDED=1` run
 said on stderr), the trust preflight, an `agent.spawn` event, then the agent: the adapter's
 `spawn` line in a tmux session through the replay runner (`Mode::Interactive`, the line
 `worker spawn` types), or the print-mode line inline (`Mode::Print`) or in a pane
-(`Mode::PrintInPane`). `orch.sh` keeps `lib/agents.sh` until the shims of epic #682.
+(`Mode::PrintInPane`).
 `cdamux run` ([`run.md`](run.md)) is the caller: it launches each hop through the adapter of
 the resolved client, so the rows above are the clients it can drive.
 

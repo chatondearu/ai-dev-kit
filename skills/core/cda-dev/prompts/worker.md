@@ -175,5 +175,5 @@ Do not invent product decisions. Do not merge yourself. Do not start another chi
 - Force-push to main/master
 - Closing the epic parent issue
 - Skipping tests or review to “finish faster”
-- Merging the PR yourself (orch.sh merges ADR-016 allowlist diffs after
+- Merging the PR yourself (`cdamux run` merges ADR-016 allowlist diffs after
   verify + independent review + checks; otherwise the maintainer merges)

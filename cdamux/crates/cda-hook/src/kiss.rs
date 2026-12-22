@@ -30,7 +30,7 @@ const MORE_MARKER: &str = "<!-- kiss:more -->";
 
 /// Lane routing, injected at session start on every host: rules/ never reach Cursor (no
 /// global rules file), and a passive rule line alone is skipped. Mirrors
-/// rules/01-project-workflow.md step 3. Silent inside orch.sh runs. Source of the routing
+/// rules/01-project-workflow.md step 3. Silent inside `cdamux run` workers. Source of the routing
 /// rule: AGENTS / rules / product-memory link here.
 pub const ROUTING: &str = "CDA ROUTING — pick the lane before editing:
 - Feature/fix request in chat → skill `cda-dev` intake first.

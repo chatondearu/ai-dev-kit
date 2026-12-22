@@ -67,14 +67,22 @@ fn plan_issues(text: &str) -> Option<BTreeSet<u64>> {
     Some(issues)
 }
 
-/// Every named issue has a card, and all its cards are `done`.
-fn finished(text: &str, cards: &[BoardCard]) -> bool {
-    plan_issues(text).is_some_and(|issues| {
-        issues.iter().all(|n| {
-            let mut of_issue = cards.iter().filter(|c| c.github_issue == Some(*n)).peekable();
-            of_issue.peek().is_some() && of_issue.all(|c| c.status == "done")
-        })
+/// Every issue has a card, and all its cards are `done`.
+fn all_done(issues: &BTreeSet<u64>, cards: &[BoardCard]) -> bool {
+    issues.iter().all(|n| {
+        let mut of_issue = cards.iter().filter(|c| c.github_issue == Some(*n)).peekable();
+        of_issue.peek().is_some() && of_issue.all(|c| c.status == "done")
     })
+}
+
+fn finished(text: &str, cards: &[BoardCard]) -> bool {
+    plan_issues(text).is_some_and(|issues| all_done(&issues, cards))
+}
+
+/// A PRD may outlive its plans: its own `**GitHub**` line (the epic) must be done too.
+fn prd_done(text: &str, cards: &[BoardCard]) -> bool {
+    let issues: BTreeSet<u64> = header(text, "GitHub").map(issue_refs).unwrap_or_default().into_iter().collect();
+    !issues.is_empty() && all_done(&issues, cards)
 }
 
 /// The PRD file name (without `.md`) of a plan's `**PRD**` line.
@@ -114,7 +122,8 @@ pub fn plan_moves(root: &Path, cards: &[BoardCard]) -> Moves {
     for prd in done_prds.difference(&live_prds) {
         let from = format!("foam/prd/{prd}.md");
         let to = format!("foam/archive/prd/{prd}.md");
-        if !tracked(root, &from).is_empty() && free(&to) {
+        let done = fs::read_to_string(root.join(&from)).is_ok_and(|text| prd_done(&text, cards));
+        if done && !tracked(root, &from).is_empty() && free(&to) {
             moves.insert(from, to);
         }
     }
@@ -205,8 +214,33 @@ fn retarget(t: &str, wiki: bool, from: &str, to: &str, moves: &Moves, exists: &d
     Some(rel)
 }
 
+/// Path mentions in prose: `plans/PLAN-…` and `prd/PRD-…`, with or without `foam/`. A longer
+/// path (`../plans/…`, `archive/plans/…`) is left alone.
+fn mentions(text: &str, moves: &Moves) -> String {
+    let word = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_');
+    let mut out = text.to_string();
+    for old in moves.keys() {
+        let Some(short) = old.strip_prefix("foam/").and_then(|p| p.strip_suffix(".md")) else { continue };
+        let mut next = String::with_capacity(out.len());
+        let mut done = 0;
+        for (at, found) in out.match_indices(short) {
+            let before = &out[..at];
+            let longer_path = before.ends_with('/') && !before.ends_with("foam/");
+            if longer_path || before.ends_with(word) || out[at + found.len()..].starts_with(word) {
+                continue;
+            }
+            next.push_str(&out[done..at]);
+            next.push_str("archive/");
+            done = at;
+        }
+        next.push_str(&out[done..]);
+        out = next;
+    }
+    out
+}
+
 /// `text` of the file moving `from -> to` (equal when it stays) with its links and its
-/// `foam/{plans,prd}/…` path mentions pointing at the new places.
+/// path mentions pointing at the new places.
 fn rewrite(text: &str, from: &str, to: &str, moves: &Moves, exists: &dyn Fn(&str) -> bool) -> String {
     let mut out = String::with_capacity(text.len());
     let mut done = 0;
@@ -214,16 +248,13 @@ fn rewrite(text: &str, from: &str, to: &str, moves: &Moves, exists: &dyn Fn(&str
         if start < done {
             continue;
         }
-        if let Some(new) = retarget(&text[start..end], wiki, from, to, moves, exists) {
-            out.push_str(&text[done..start]);
-            out.push_str(&new);
-            done = end;
-        }
+        // Targets are resolved as links, everything between them as prose.
+        out.push_str(&mentions(&text[done..start], moves));
+        let target = &text[start..end];
+        out.push_str(&retarget(target, wiki, from, to, moves, exists).unwrap_or_else(|| target.to_string()));
+        done = end;
     }
-    out.push_str(&text[done..]);
-    for (old, new) in moves {
-        out = out.replace(old, new);
-    }
+    out.push_str(&mentions(&text[done..], moves));
     out
 }
 
@@ -298,6 +329,14 @@ mod tests {
         let dotted = rewrite("[s](./PLAN-2-y.md)", "foam/plans/PLAN-1-x.md", "foam/archive/plans/PLAN-1-x.md", &moves, &exists);
         assert_eq!(dotted, "[s](../../plans/PLAN-2-y.md)");
         assert_eq!(link_neutral(&dotted), link_neutral("[s](./PLAN-2-y.md)"), "a `./` link stays publishable");
+        let prose = "`plans/PLAN-1-x.md` foam/plans/PLAN-1-x § plans/PLAN-1-x-more ../plans/PLAN-1-x\n";
+        assert_eq!(
+            rewrite(prose, "doc/a.md", "doc/a.md", &moves, &exists),
+            "`archive/plans/PLAN-1-x.md` foam/archive/plans/PLAN-1-x § plans/PLAN-1-x-more ../plans/PLAN-1-x\n"
+        );
+        let readme = "[p](plans/PLAN-1-x.md)";
+        let fixed = rewrite(readme, "foam/index.md", "foam/index.md", &moves, &exists);
+        assert_eq!(fixed, "[p](archive/plans/PLAN-1-x.md)", "a link gets one `archive/`");
         let other = "[[../decisions/ADR-1]] resolved by a fallback base\n";
         assert_eq!(rewrite(other, "skills/t/a.md", "skills/t/a.md", &moves, &exists), other, "no moved end");
     }

@@ -27,7 +27,8 @@ GH_OWNER=my-org                      # scope gh PR searches
 
 Archived skills live under [`archive/skills/`](../archive/skills/README.md): not linked, and
 `install.sh` removes the links an earlier run left. A skill nothing else in the kit references
-is a candidate for the archive.
+is a candidate for the archive, except the ADHD support skills `PRD-skill-routing` keeps
+model-invocable.
 
 Add a new skill under the best-fitting category and to the table above
 (`scripts/tests/test_install_skills.sh` compares both). Re-run `./install.sh` after

@@ -1073,7 +1073,7 @@ mod tests {
             "---\nstatus: ready\npriority: P1\nupdated: 2026-12-01\ntitle: ready\ngithub_issue: 1\n---\n",
         )
         .unwrap();
-        assert!(std::process::Command::new("git")
+        assert!(crate::hermetic::Command::new("git")
             .args(["-C", kit.to_str().unwrap(), "init", "-b", "main"])
             .status()
             .unwrap()

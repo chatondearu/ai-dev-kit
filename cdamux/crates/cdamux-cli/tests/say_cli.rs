@@ -1,8 +1,9 @@
 //! Binary smoke test for `cdamux say` and `cdamux msg answer` under a temp CDAMUX_HOME
 //! (no tmux: the orchestrator is busy, so `say` queues).
 
+use cdamux_core::hermetic::Command;
 use std::io::Write;
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 #[test]
 fn say_and_msg_answer_exit_codes_json_and_events() {

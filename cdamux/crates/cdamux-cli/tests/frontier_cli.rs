@@ -1,9 +1,9 @@
 //! `cdamux task frontier` against `lib/frontier.sh` on one fixture table (ADR-029, slice 3
 //! of #681): same ids, same reasons, both reading the same stubbed `gh`.
 
+use cdamux_core::hermetic::Command;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::process::Command;
 
 /// (issue, issue body): the shared fixture. #12 and owner/kit#15 are closed, #15 and
 /// owner/kit#16 open, owner/missing and #99 unreachable.

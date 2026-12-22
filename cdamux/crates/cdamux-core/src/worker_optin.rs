@@ -145,6 +145,7 @@ pub(crate) fn customize_settings(settings: String, prefixes: &[String]) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hermetic::Command;
     use crate::WorkerProject;
 
     #[test]
@@ -189,7 +190,7 @@ mod tests {
     fn only_the_listed_project_gets_its_prefixes() {
         let (repo, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         for d in [repo.path(), other.path()] {
-            let ok = std::process::Command::new("git").arg("-C").arg(d).args(["init", "-q"]).status().unwrap();
+            let ok = Command::new("git").arg("-C").arg(d).args(["init", "-q"]).status().unwrap();
             assert!(ok.success());
         }
         let with = |allow: &str| WorkerConfig {

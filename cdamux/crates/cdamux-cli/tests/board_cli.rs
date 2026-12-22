@@ -1,7 +1,7 @@
 //! Binary smoke for `cdamux board` / `cdamux board refresh` on throwaway CDAMUX_HOME.
 
+use cdamux_core::hermetic::Command;
 use std::fs;
-use std::process::Command;
 
 fn init_git(dir: &std::path::Path) {
     fs::create_dir_all(dir).unwrap();

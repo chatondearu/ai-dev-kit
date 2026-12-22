@@ -591,6 +591,7 @@ pub fn worker_pr_create(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hermetic::Command;
 
     fn git(dir: &Path, args: &[&str]) {
         let ok = Command::new("git")

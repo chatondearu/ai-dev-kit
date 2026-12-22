@@ -1,8 +1,9 @@
 //! `cdamux worker spawn --from-wip` through the binary, on a throwaway tmux server.
 
+use cdamux_core::hermetic::Command;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 #[path = "../../cdamux-core/tests/common/tmux_lab.rs"]
 mod tmux_lab;

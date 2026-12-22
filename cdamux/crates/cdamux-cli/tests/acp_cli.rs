@@ -2,9 +2,10 @@
 //! bridge. The first prompt file and each stdin line (a wake line) are one `session/prompt`
 //! turn; the log gets `usage`, `agent.turn` per turn and one `agent.exit` at the end.
 
+use cdamux_core::hermetic::Command;
 use serde_json::Value;
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// Answers `initialize`, `session/new` and `session/prompt` (one text chunk, a usage update,
 /// `end_turn`); each prompt's text is appended to `$PROMPTS`.

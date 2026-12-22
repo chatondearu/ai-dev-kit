@@ -2,9 +2,10 @@
 //! the untrusted allowlist through the binary, the `verify.start` / `verify.end` pair with
 //! its class, and the retry prompt. The resolution table itself is in `verify.rs`.
 
+use cdamux_core::hermetic::Command;
 use serde_json::Value;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 struct Lab {
     home: tempfile::TempDir,

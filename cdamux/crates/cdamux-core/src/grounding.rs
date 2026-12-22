@@ -194,11 +194,11 @@ pub fn create_integrate_task(children: &[String], run: Option<&str>, repo: Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hermetic::Command;
     use crate::paths::TempHome;
     use crate::run_loop::{self, AgentEnd};
     use crate::task::Tasks;
     use std::cell::Cell;
-    use std::process::Command;
 
     fn tmp(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("cdamux-grounding-{tag}-{}", std::process::id()));

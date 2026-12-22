@@ -4,8 +4,8 @@
 #[path = "common/tmux_lab.rs"]
 mod tmux_lab;
 
+use cdamux_core::hermetic::Command;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 fn which(bin: &str) -> Option<String> {

@@ -8,8 +8,8 @@ use cdamux_core::{
     spawn_tmux_session_with_layout, state_append, state_get, AgentEntry, AgentsConfig, PaneLayout,
     RestoreOutcome, SpawnExtra, StateKind,
 };
+use cdamux_core::hermetic::Command;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 #[path = "common/tmux_lab.rs"]

@@ -712,7 +712,8 @@ pub fn agy_env(home: &Path, user_home: Option<&Path>) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sandbox_profile::seatbelt_profile;
+    #[cfg(target_os = "macos")]
+    use crate::{hermetic::Command, sandbox_profile::seatbelt_profile};
 
     /// The host's real toolchains (real `$HOME`, `PATH`) build under the worker profile with
     /// reads closed by default: cargo (offline, a crate without deps), node, pnpm when

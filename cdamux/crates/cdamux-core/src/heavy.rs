@@ -213,6 +213,7 @@ fn unmark_wait(prev: Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hermetic::Command;
 
     fn pidfile(dir: &Path, i: u32, pid: u32) {
         let d = dir.join(format!("slot-{i}.{pid}"));

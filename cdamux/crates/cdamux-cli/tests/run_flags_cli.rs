@@ -1,8 +1,9 @@
 //! `cdamux run --issue` flag parity with `orch.sh` (PLAN-906): repeated `--issue`, `--fail-fast`,
 //! `--graph-plan`, `--sandbox`. A stub agent that fails keeps every case hermetic and fast.
 
+use cdamux_core::hermetic::Command;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 fn repo() -> (tempfile::TempDir, std::path::PathBuf) {
     let dir = tempfile::tempdir().unwrap();

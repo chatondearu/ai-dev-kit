@@ -584,6 +584,7 @@ fn kill_session(session: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hermetic::Command;
     use std::collections::HashMap;
 
     /// A world: env map, a `PATH` dir holding stub CLIs, a process table.

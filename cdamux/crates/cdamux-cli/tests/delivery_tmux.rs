@@ -6,9 +6,10 @@
 //! Each fake agent pane runs a shell loop that appends every submitted line to a log file:
 //! the log is what the agent would have received as a prompt.
 
+use cdamux_core::hermetic::Command;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 use std::time::{Duration, Instant};
 
 #[path = "../../cdamux-core/tests/common/tmux_lab.rs"]
@@ -52,7 +53,7 @@ impl Lab {
         self.tmp.path().join("home")
     }
 
-    fn cmd(&self, program: &str) -> Command {
+    fn cmd(&self, program: &str) -> std::process::Command {
         let mut c = Command::new(program);
         c.env("PATH", &self.path)
             .env("TMUX_TMPDIR", self.tmp.path())

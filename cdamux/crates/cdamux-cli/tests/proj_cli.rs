@@ -1,8 +1,8 @@
 //! Binary smoke test for `cdamux proj` (snapshot + cache writers) and `cdamux events --v1`
 //! (ADR-027) under a temp CDAMUX_HOME.
 
+use cdamux_core::hermetic::Command;
 use serde_json::Value;
-use std::process::Command;
 
 #[test]
 fn proj_rebuilds_the_caches_and_events_v1_reads_the_log() {

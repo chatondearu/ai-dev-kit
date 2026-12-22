@@ -2,8 +2,9 @@
 //! § Testing against tmux): one JSON line, the restore record and the agent `host`
 //! follow; refusals exit 1 with one stderr line that names no path.
 
+use cdamux_core::hermetic::{write_exe, Command};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 #[path = "../../cdamux-core/tests/common/tmux_lab.rs"]
 mod tmux_lab;
@@ -29,10 +30,7 @@ fn sandbox(body: &str) -> Sandbox {
     let tmp = tmux_lab::short_tempdir();
     let bin = tmp.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
-    let wrapper = bin.join("tmux");
-    std::fs::write(&wrapper, format!("#!/bin/sh\n{body}\n")).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_exe(&bin.join("tmux"), &format!("#!/bin/sh\n{body}\n"));
     let project = tmp.path().join("root/proj");
     std::fs::create_dir_all(&project).unwrap();
     std::fs::create_dir_all(tmp.path().join("home")).unwrap();
@@ -75,6 +73,11 @@ fn assert_refused(sb: &Sandbox, args: &[&str], want: &str) {
 }
 
 #[test]
+fn rename_tests_pass_inside_an_orch_session() {
+    cdamux_core::hermetic::passes_inside_an_orch_session("rename_tests_pass_inside_an_orch_session");
+}
+
+#[test]
 fn invalid_names_are_refused_before_tmux() {
     let sb = sandbox("touch \"$(dirname \"$0\")/called\"; exit 1");
     let refusal = "rename: invalid session name (no dot, colon, slash or control character)";
@@ -101,7 +104,7 @@ fn renames_as_one_json_line_and_refuses_missing_or_taken() {
     let sb = sandbox("exit 1");
     let server = tmux_lab::TmuxLab::new(&real_tmux, "rename-json", sb.tmp.path());
     std::fs::create_dir_all(sb.tmp.path().join("config")).unwrap();
-    std::fs::write(sb.tmp.path().join("bin/tmux"), server.script("/dev/null")).unwrap();
+    write_exe(&sb.tmp.path().join("bin/tmux"), &server.script("/dev/null"));
     let tmux = |args: &[&str]| -> String {
         let out = Command::new("tmux")
             .args(args)

@@ -2,10 +2,11 @@
 //! (ADR-030): the whole spawn path (client lookup, sandbox, first prompt, `acp run` typed in
 //! the pane) with a fake ACP CLI in shell. A `msg send` is a second `session/prompt` turn.
 
+use cdamux_core::hermetic::Command;
 use serde_json::Value;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 use std::time::{Duration, Instant};
 
 #[path = "../../cdamux-core/tests/common/tmux_lab.rs"]

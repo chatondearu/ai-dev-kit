@@ -1,9 +1,9 @@
 //! `cdamux run --watch` end to end with a stub `gh` and a stub board: the exit code without an
 //! agent, and `--once --dry-run` listing the eligible ids without claiming or spawning.
 
+use cdamux_core::hermetic::Command;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::process::Command;
 
 const GH: &str = r#"#!/usr/bin/env bash
 [ -n "$GH_FAIL" ] && case "$*" in *"$GH_FAIL"*) exit 1 ;; esac

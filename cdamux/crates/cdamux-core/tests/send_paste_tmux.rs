@@ -2,9 +2,9 @@
 //! tmux): a `\r` inside the text never submits it, and no paste buffer (which may hold a
 //! secret) is left behind after a send, whether it succeeded or failed.
 
+use cdamux_core::hermetic::Command;
 use cdamux_core::{env_lock, send_line_to_session, send_to_session};
 use std::path::Path;
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 #[path = "common/tmux_lab.rs"]

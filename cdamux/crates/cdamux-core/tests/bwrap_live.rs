@@ -5,10 +5,10 @@
 #![cfg(target_os = "linux")]
 
 use cdamux_core::boundary::BoundaryPlan;
+use cdamux_core::hermetic::Command;
 use cdamux_core::sandbox_proxy::{start_proxy, ProxyPolicy};
 use cdamux_core::worker_sandbox::{readable_exceptions, sandbox_spec, SandboxRun};
 use std::path::PathBuf;
-use std::process::Command;
 
 #[test]
 #[ignore = "needs a real bubblewrap host"]

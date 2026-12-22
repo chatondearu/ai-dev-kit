@@ -67,6 +67,7 @@ fn remove_worktree(repo: &Path, path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hermetic::Command;
 
     fn git(dir: &Path, args: &[&str]) {
         assert!(Command::new("git").arg("-C").arg(dir).args(args).status().unwrap().success());

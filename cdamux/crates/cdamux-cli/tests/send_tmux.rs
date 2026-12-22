@@ -2,8 +2,9 @@
 //! § Testing against tmux): C-c interrupts a running command, refused keys and unknown
 //! panes exit 2, a missing session reports `session_not_found`.
 
+use cdamux_core::hermetic::Command;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 use std::time::{Duration, Instant};
 
 #[path = "../../cdamux-core/tests/common/tmux_lab.rs"]

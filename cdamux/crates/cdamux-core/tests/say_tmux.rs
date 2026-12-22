@@ -1,8 +1,8 @@
 //! `say` paste / queue / drain on a throwaway tmux server (cdamux/AGENTS.md): the pane
 //! runs `cat`, so whatever is pasted shows up in `capture-pane`.
 
+use cdamux_core::hermetic::Command;
 use cdamux_core::{env_lock, say, say_drain, state_append, state_set, SayOutcome, StateKind};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 #[path = "common/tmux_lab.rs"]

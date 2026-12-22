@@ -4,9 +4,10 @@
 //! rebase-merges into it, plus a scenario table run through `merge-lock.sh` and `cdamux merge`
 //! for the same exit code and refusal text. The default branch is `develop`, never assumed main.
 
+use cdamux_core::hermetic::Command;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
 const GIT_ENV: [(&str, &str); 4] =
@@ -173,7 +174,7 @@ impl Lab {
         self.gh_log().contains("pr merge")
     }
 
-    fn command(&self, args: &[&str]) -> Command {
+    fn command(&self, args: &[&str]) -> std::process::Command {
         let mut c = Command::new(env!("CARGO_BIN_EXE_cdamux"));
         c.arg("merge").args(args).current_dir(self.tmp.path().join("cwd")).envs(GIT_ENV);
         let path = format!("{}:{}", self.stub().display(), std::env::var("PATH").unwrap_or_default());

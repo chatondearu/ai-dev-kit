@@ -5,6 +5,8 @@ use std::io;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+use crate::hermetic::session_vars;
+
 /// `$CDAMUX_HOME`, else `${XDG_STATE_HOME:-~/.local/state}/cdamux`.
 /// `None` when neither `CDAMUX_HOME`, `XDG_STATE_HOME`, nor `HOME` can resolve a base.
 pub fn cdamux_home() -> Option<PathBuf> {
@@ -51,10 +53,43 @@ pub fn private_file_options() -> OpenOptions {
     o
 }
 
-/// Serialise tests (unit + integration) that mutate process env (`CDAMUX_HOME`, `PATH`, …).
-pub fn env_lock() -> std::sync::MutexGuard<'static, ()> {
+/// Serialise tests (unit + integration) that read or mutate process env (`CDAMUX_HOME`, `PATH`,
+/// …). The variables of a surrounding orch session are gone while the guard lives (#969).
+pub fn env_lock() -> EnvGuard {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    let lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    EnvGuard { _hidden: HiddenSession::new(), _lock: lock }
+}
+
+/// Guard of [`env_lock`]. Field order matters: the variables are back before the lock is free.
+#[must_use]
+pub struct EnvGuard {
+    _hidden: HiddenSession,
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+/// Removes the session variables; drop puts them back and removes what the test left behind.
+struct HiddenSession(Vec<(std::ffi::OsString, std::ffi::OsString)>);
+
+impl HiddenSession {
+    fn new() -> Self {
+        let vars = session_vars();
+        for (k, _) in &vars {
+            std::env::remove_var(k);
+        }
+        Self(vars)
+    }
+}
+
+impl Drop for HiddenSession {
+    fn drop(&mut self) {
+        for (k, _) in session_vars() {
+            std::env::remove_var(k);
+        }
+        for (k, v) in self.0.drain(..) {
+            std::env::set_var(k, v);
+        }
+    }
 }
 
 /// Test fixture (#675): holds [`env_lock`], points `CDAMUX_HOME` at a fresh dir under the OS
@@ -63,7 +98,7 @@ pub fn env_lock() -> std::sync::MutexGuard<'static, ()> {
 pub struct TempHome {
     dir: PathBuf,
     prev: Option<std::ffi::OsString>,
-    _guard: std::sync::MutexGuard<'static, ()>,
+    _guard: EnvGuard,
 }
 
 impl TempHome {
@@ -124,6 +159,18 @@ mod tests {
         }
         assert!(!dir.exists());
         assert_ne!(cdamux_home().as_deref(), Some(dir.as_path()));
+    }
+
+    #[test]
+    fn env_lock_hides_the_session_variables_then_restores_them() {
+        let _g = env_lock();
+        assert_eq!(session_vars(), []);
+        std::env::set_var("ORCH_TIER", "large");
+        let hidden = HiddenSession::new();
+        assert_eq!(session_vars(), []);
+        std::env::set_var("ORCH_LEFT_BEHIND", "1");
+        drop(hidden);
+        assert_eq!(session_vars(), [("ORCH_TIER".into(), "large".into())]);
     }
 
     #[test]

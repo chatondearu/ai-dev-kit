@@ -7,7 +7,11 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
+
+#[path = "../../cdamux-core/src/hermetic.rs"]
+mod hermetic;
+use hermetic::Command;
 
 const BIN: &str = env!("CARGO_BIN_EXE_cda-hook");
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");

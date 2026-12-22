@@ -4,10 +4,11 @@
 //! exclude each other on the same files. Every command runs in a temp repo and a temp
 //! `CDAMUX_HOME`: never the real repo's lock.
 
+use cdamux_core::hermetic::Command;
 use serde_json::Value;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, Output, Stdio};
 
 fn have(bin: &str) -> bool {
     Command::new("sh").args(["-c", &format!("command -v {bin}")]).output().is_ok_and(|o| o.status.success())

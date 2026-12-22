@@ -9,9 +9,9 @@
 //! mergeable answers first), `mergeable` (answer, default MERGEABLE), `merged-after` (the
 //! PR reads MERGED from that call on), `state` (fixed PR state).
 
+use cdamux_core::hermetic::Command;
 use serde_json::Value;
 use std::path::PathBuf;
-use std::process::Command;
 
 const PASS: &str = r#"[{"name":"ci","state":"SUCCESS","bucket":"pass"}]"#;
 const FAIL: &str = r#"[{"name":"ci","state":"FAILURE","bucket":"fail"}]"#;

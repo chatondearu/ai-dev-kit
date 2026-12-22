@@ -3,9 +3,10 @@
 //! (a slot held by `lib/heavy-lock.sh` makes `cdamux verify` wait, and the reverse), since
 //! both engines share `$CDAMUX_HOME/heavy`.
 
+use cdamux_core::hermetic::Command;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
 fn heavy_sh() -> PathBuf {

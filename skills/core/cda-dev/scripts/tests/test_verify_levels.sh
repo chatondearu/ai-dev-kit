@@ -99,20 +99,6 @@ assert_contains "$printed" "verify[gate]: echo gate-cmd" "print gate"
 none="$(orch_print_verify "$TMP/levels-only")"
 assert_contains "$none" "verify[pr]: (none)" "print (none) when that role has no command"
 
-REPO="$TMP/dry"
-mkdir -p "$REPO"
-cat >"$REPO/AGENTS.md" <<'EOF'
-verify-slice: echo dry-slice
-verify-gate: echo dry-gate
-EOF
-set +e
-dry="$(ORCH_AGENT=true ORCH_TMUX=0 bash "$SCRIPTS/orch.sh" --repo "$REPO" --mode ready-pickup --issue 1 --dry-run --no-progress 2>&1)"
-dry_rc=$?
-set -e
-assert_eq "$dry_rc" "0" "dry-run exits 0"
-assert_contains "$dry" "verify[worker]: echo dry-slice" "dry-run verify[worker]"
-assert_contains "$dry" "verify[gate]: echo dry-gate" "dry-run verify[gate]"
-
 echo "# 6. worker loop runs slice then pr, never gate"
 # shellcheck source=../lib/agents.sh
 source "$TROOT/../lib/agents.sh"
@@ -235,68 +221,6 @@ assert_eq "$rc_both" "1" "untrusted still refuses when the legacy command is not
 if [ -e "$U3/pwned.log" ]; then
   FAILS=$((FAILS + 1))
   printf 'FAIL refused verify must not run\n' >&2
-else
-  PASSES=$((PASSES + 1))
-fi
-
-echo "# 8. ready-pickup runs verify-gate once on an up-to-date product diff"
-# No origin, so the branch is not behind. AGENTS.md is outside the ADR-016
-# allowlist, so meta-merge skips. The gate command records that .orch/verify.log
-# did not grow and did not contain the gate token.
-MARK="$TMP/gate-mark"
-G="$TMP/gate-repo"
-mkdir -p "$G/foam/plans" "$G/foam/prd"
-printf 'plan\n' >"$G/foam/plans/PLAN-77-test.md"
-printf 'prd\n' >"$G/foam/prd/PRD-77-test.md"
-cat >"$G/AGENTS.md" <<EOF
-verify-slice: printf 'slice\\n'
-verify-pr: printf 'pr\\n'
-verify-gate: sz=\$(wc -c < .orch/verify.log | tr -d '[:space:]'); printf 'gate-marker\\n'; sz2=\$(wc -c < .orch/verify.log | tr -d '[:space:]'); if grep -q gate-marker .orch/verify.log; then printf 'in-worker-log\\n' >> '$MARK'; fi; printf '%s %s\\n' "\$sz" "\$sz2" >> '$MARK'
-EOF
-git -C "$G" init -q
-git -C "$G" config user.email t@t
-git -C "$G" config user.name t
-git -C "$G" add -A
-git -C "$G" commit -qm init
-STUB="$TMP/gate-stub"
-mkdir -p "$STUB"
-cat >"$STUB/stub-agent" <<'EOF'
-#!/usr/bin/env bash
-prompt="$(cat)"
-case "$prompt" in
-  *"Reviewer prompt"*)
-    printf '%s\n' approved >"$(printf '%s\n' "$prompt" | sed -n 's/^Verdict file: //p' | head -n 1)"
-    ;;
-esac
-exit 0
-EOF
-chmod +x "$STUB/stub-agent"
-cat >"$STUB/gh" <<'EOF'
-#!/usr/bin/env bash
-case "$*" in
-  *"issue view"*"--json body"*) printf '%s\n' "Goal" ;;
-  *"api repos/"*"/issues/"*) echo OWNER ;;
-  *"issue view"*) echo "Test Issue" ;;
-  *"pr list"*) echo '[{"number":55,"state":"OPEN"}]' ;;
-  *"pr checks"*) echo '[{"name":"ci","state":"SUCCESS","bucket":"pass"}]' ;;
-  *"pr view"*) echo '{"mergeable":"MERGEABLE","state":"OPEN","headRefName":"feat/77-issue-77"}' ;;
-  *) exit 0 ;;
-esac
-EOF
-chmod +x "$STUB/gh"
-set +e
-gate_out="$(PATH="$STUB:$PATH" ORCH_AGENT="$STUB/stub-agent" ORCH_PROGRESS=0 ORCH_FRONTIER=0 \
-  ORCH_GRAPH=0 ORCH_GRAPH_VERIFY=0 \
-  bash "$SCRIPTS/orch.sh" --repo "$G" --mode ready-pickup --issue 77 --max-parallel 1 \
-  --agent "$STUB/stub-agent" 2>&1)"
-gate_rc=$?
-set -e
-assert_eq "$gate_rc" "0" "up-to-date product issue still finishes"
-assert_contains "$gate_out" "done: issue 77 (PR 55 checks green, mergeable=MERGEABLE)" "meta-merge skipped, PR left open"
-assert_eq "$(cat "$MARK")" "3 3" "verify-gate ran once and did not write the worker log"
-if grep -q in-worker-log "$MARK"; then
-  FAILS=$((FAILS + 1))
-  printf 'FAIL gate token must not be in the worker log\n' >&2
 else
   PASSES=$((PASSES + 1))
 fi

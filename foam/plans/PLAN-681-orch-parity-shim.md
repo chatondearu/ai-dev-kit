@@ -115,6 +115,12 @@ Gaps found by the first attempt at slice 11 (2026-12-21), all blocking #760: [[P
   - `test_orch_cleanup.sh` → `run_headless_cleanup_cli.rs`: `cleanup_is_dry_run_by_default_then_applies`, `cleanup_accepts_dry_run_and_refuses_it_with_apply`.
   - `test_lock_retry.sh` (#462 fallback) → `run_drain_tests.rs`: `a_failed_enqueue_waits_for_the_lock_then_runs_once`, `a_wait_that_ends_held_reports_and_stops_without_a_third_try`, `a_held_lock_exits_75_naming_the_holder_and_starts_no_worker`.
   - launcher and drain-waiter sections of `test_lock_queue.sh` → `run_drain_tests.rs`: `queue_flag_enqueues_for_the_holder_and_reports_to_the_requester`, `the_waiter_tells_the_requester_once_when_no_live_holder_remains_past_the_bound`, `the_waiter_does_not_expire_behind_a_live_holder`; `run_queue_cli.rs`: `queue_flag_queues_for_the_holder_and_a_drain_runs_the_job`.
+- [x] Slice 11, part 2 (#950): `orch.sh` is a 37-line shim; its rows are in `test_shim_flags.sh` (every form found by grep in `skills/`, `doc/`, `cdamux/prompts/`). The bash suites that drove `orch.sh` end to end are deleted or cut to their library cases; what covers them:
+  - `test_verify_gate.sh` §3-3e (review gate, allow-no-verify), `test_pr_merged_midrun.sh` ready-pickup stubs, `test_meta_merge.sh` orch.sh sections, `test_verify_levels.sh` §5 dry-run and §8 gate-once, `smoke_orch_dry.sh` → `run_cli.rs` (`a_fix_hop_and_the_open_pr_step_end_with_a_branch_a_green_verify_and_a_pr`, `an_open_blocker_holds_a_direct_run_and_starts_no_worker`), `run_flags_cli.rs` (`repeated_issue_runs_each_and_summarises`, `fail_fast_starts_no_issue_after_the_first_failure`, `graph_plan_needs_one_issue_and_a_file`, `sandbox_is_refused_with_exit_2`), `pr_watch_cli.rs`, `merge_cli.rs`.
+  - `test_pr_fix_feedback.sh`, `test_pr_fix_gate.sh`, `test_pr_fix_graph_finish.sh` → `pr_fix_cli.rs`.
+  - holder sections of `test_lock_queue.sh`, `test_lock.sh`, `test_lock_fd_leak.sh` → `run_queue_cli.rs`, `run_drain_tests.rs`.
+  - `test_sprint_gate.sh` stays and now runs through the shim against `cdamux run gate-batch`.
+  - Not carried over: `test_orch_trap.sh` (SIGINT/SIGTERM trap of the bash run) and `test_orch_tmux_default.sh` (`--help` text, `--sandbox` warning): `cdamux run` has no signal-handling test yet.
 - [ ] Slice 12: acceptance grep, command blocks with `--dry-run`.
 - [ ] Slice 13: end-to-end through `cdamux` and the shims.
 

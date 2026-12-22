@@ -72,8 +72,9 @@ fn item(it: &Value) -> Vec<Parsed> {
                 return Vec::new();
             }
             let truncated = text.chars().count() > TEXT_MAX;
-            let text: String = text.chars().take(TEXT_MAX).collect();
-            return vec![Parsed::new("agent.turn", "text", json!({"phase": "end", "turn_id": id, "text": text, "truncated": truncated}))];
+            let cut: String = text.chars().take(TEXT_MAX).collect();
+            let data = json!({"phase": "end", "turn_id": id, "text": cut, "truncated": truncated});
+            return vec![Parsed::new("agent.turn", "text", data).with_full(text)];
         }
         Some("command_execution") => "shell".to_string(),
         Some("file_change") => "apply_patch".to_string(),

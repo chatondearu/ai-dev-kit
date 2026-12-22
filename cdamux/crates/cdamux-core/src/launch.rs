@@ -807,8 +807,14 @@ mod tests {
         r.role = "verifier";
         assert_eq!(stream_args(&r), Some("--output-format stream-json --verbose"));
         // Its log stays text: the message and the stderr lines, not the JSON.
-        let out = "warn: x\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"LGTM\"}]}}\n{\"type\":\"result\"}\n";
+        let out = "warn: x\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"LGTM\"}]}}\n{\"type\":\"result\",\"subtype\":\"success\"}\n";
         assert_eq!(adapter::stream::plain_text(adapter::get("claude").unwrap(), out), "warn: x\nLGTM\n");
+        // Past the log's cap the whole message stays, and a failed result keeps its error.
+        let long = format!("{}REVIEW: ok", "f".repeat(4000));
+        let failed = r#"{"type":"result","subtype":"error_during_execution","result":"API down"}"#;
+        let msg = json!({"type": "assistant", "message": {"content": [{"type": "text", "text": long}]}});
+        let got = adapter::stream::plain_text(adapter::get("claude").unwrap(), &format!("{msg}\n{failed}\n"));
+        assert_eq!(got, format!("{long}\n{failed}\n"));
     }
 
     #[test]

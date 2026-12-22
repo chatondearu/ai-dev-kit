@@ -76,6 +76,9 @@ pub fn stamp(data: &mut Value, agent: &str) {
     }
 }
 
+/// Most bytes of a transcript read by one [`record_transcript`] call.
+const TRANSCRIPT_CHUNK: u64 = 4 << 20;
+
 /// Turn end of an interactive Claude agent (`cdamux events usage`): a TUI prints no stream,
 /// so its tokens come from the transcript the hook names. One `usage` per model for the
 /// messages added since the last call; `usage_mark` on the agent record holds how far the
@@ -90,10 +93,12 @@ pub fn record_transcript(agent: &str, payload: &Value) -> std::io::Result<()> {
     let from = if same { mark["offset"].as_u64().unwrap_or(0) } else { 0 };
     let mut file = std::fs::File::open(path)?;
     file.seek(SeekFrom::Start(from))?;
+    // Bounded, so the hook's 1 s is enough: a long transcript is caught up turn by turn.
     let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
-    // A half-written last line waits for the next call.
-    let end = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+    file.take(TRANSCRIPT_CHUNK).read_to_end(&mut bytes)?;
+    // A half-written last line waits for the next call; a line longer than a chunk is skipped.
+    let full = bytes.len() as u64 == TRANSCRIPT_CHUNK;
+    let end = bytes.iter().rposition(|b| *b == b'\n').map_or(if full { bytes.len() } else { 0 }, |i| i + 1);
     let last = mark["last_id"].as_str().filter(|_| same).unwrap_or_default();
     let (by_model, last_id) = transcript_usage(&String::from_utf8_lossy(&bytes[..end]), last);
     for (model, [input, cached, output]) in by_model {

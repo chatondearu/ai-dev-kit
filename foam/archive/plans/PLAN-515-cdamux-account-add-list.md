@@ -1,7 +1,7 @@
 # PLAN-515 — feat(cdamux): account add|list prepares an account dir and wires hooks
 
 - **Status**: draft
-- **PRD**: [[../prd/PRD-513-cdamux-agent-accounts|PRD-513]]
+- **PRD**: [[../../prd/PRD-513-cdamux-agent-accounts|PRD-513]]
 - **GitHub**: [#515](https://github.com/chatondearu/ai-dev-kit/issues/515)
 - **Date**: 2026-12-09
 - **Blocked by**: [#514](https://github.com/chatondearu/ai-dev-kit/issues/514) (config shape, resolver and agent-doc field come from there)
@@ -15,7 +15,7 @@
 | ADR | Constraint |
 | --- | ---------- |
 | [[../../decisions/ADR-019-worker-permission-boundary|ADR-019]] | The worker boundary is never widened; reuse the account resolver of #514 |
-| [[../prd/PRD-513-cdamux-agent-accounts|PRD-513]] | cdamux never runs a login, reads or copies credentials |
+| [[../../prd/PRD-513-cdamux-agent-accounts|PRD-513]] | cdamux never runs a login, reads or copies credentials |
 
 ## Scope
 

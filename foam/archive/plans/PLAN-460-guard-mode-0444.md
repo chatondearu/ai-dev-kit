@@ -1,7 +1,7 @@
 # PLAN-460 — fix(orch): replace a mode-0444 worker push guard on re-spawn
 
 - **Status**: implemented
-- **PRD**: [[../prd/PRD-459-orch-run-liveness|PRD-459]]
+- **PRD**: [[../../prd/PRD-459-orch-run-liveness|PRD-459]]
 - **GitHub**: [#460](https://github.com/chatondearu/ai-dev-kit/issues/460)
 - **Date**: 2026-12-03
 

@@ -53,7 +53,7 @@ for #331/#332 exited 75 and retried while that lock was still held.
 
 ### Non-functional
 
-- [ ] Parent lines stay within the inbox limit ([[../../decisions/ADR-018-message-delivery-wake-line|ADR-018]])
+- [ ] Parent lines stay within the inbox limit ([[../decisions/ADR-018-message-delivery-wake-line|ADR-018]])
 - [ ] `kind=report` for the lab and silence cases, even though the issue status is `blocked`
 - [ ] Silence is missing pane/log bytes, not an unchanged phase label
 - [ ] Tests use short stand-ins for the 900 s and 300 s bounds
@@ -85,8 +85,8 @@ they are.
 
 ## Related project memory
 
-- ADRs: [[../../decisions/ADR-020-orch-run-liveness|ADR-020]], [[../../decisions/ADR-011-cdamux-unified-state-model|ADR-011]], [[../../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]], [[../../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]], [[../../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]], [[../../decisions/ADR-018-message-delivery-wake-line|ADR-018]], [[../../decisions/ADR-019-worker-permission-boundary|ADR-019]]
-- Follow-on #471: [[../../decisions/ADR-016-foam-first-kanban|ADR-016]] §3b
+- ADRs: [[../decisions/ADR-020-orch-run-liveness|ADR-020]], [[../decisions/ADR-011-cdamux-unified-state-model|ADR-011]], [[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]], [[../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]], [[../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]], [[../decisions/ADR-018-message-delivery-wake-line|ADR-018]], [[../decisions/ADR-019-worker-permission-boundary|ADR-019]]
+- Follow-on #471: [[../decisions/ADR-016-foam-first-kanban|ADR-016]] §3b
 - Prior epic: [[PRD-356-orchestrator-actually-orchestrates|PRD-356]] (no worker-spawn fallback on exit 75)
 - Open, not duplicates: [#273](https://github.com/chatondearu/ai-dev-kit/issues/273), [#277](https://github.com/chatondearu/ai-dev-kit/issues/277), [#278](https://github.com/chatondearu/ai-dev-kit/issues/278)
 

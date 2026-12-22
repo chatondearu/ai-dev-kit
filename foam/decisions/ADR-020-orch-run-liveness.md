@@ -159,6 +159,6 @@ sibling worker wrote a newer status.
 
 ## References
 
-- Epic [#459](https://github.com/chatondearu/ai-dev-kit/issues/459), [[../archive/prd/PRD-459-orch-run-liveness|PRD-459]]
+- Epic [#459](https://github.com/chatondearu/ai-dev-kit/issues/459), [[../prd/PRD-459-orch-run-liveness|PRD-459]]
 - Children [#460](https://github.com/chatondearu/ai-dev-kit/issues/460) [#461](https://github.com/chatondearu/ai-dev-kit/issues/461) [#462](https://github.com/chatondearu/ai-dev-kit/issues/462) [#463](https://github.com/chatondearu/ai-dev-kit/issues/463) [#464](https://github.com/chatondearu/ai-dev-kit/issues/464)
 - [[ADR-019-worker-permission-boundary|ADR-019]], [[ADR-015-global-and-nested-orchestrators|ADR-015]]

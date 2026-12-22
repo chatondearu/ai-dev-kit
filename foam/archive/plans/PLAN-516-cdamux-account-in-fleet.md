@@ -1,7 +1,7 @@
 # PLAN-516 — feat(cdamux): show and pick a worker's account in Fleet and New session
 
 - **Status**: in-review
-- **PRD**: [[../prd/PRD-513-cdamux-agent-accounts|PRD-513]]
+- **PRD**: [[../../prd/PRD-513-cdamux-agent-accounts|PRD-513]]
 - **GitHub**: [#516](https://github.com/chatondearu/ai-dev-kit/issues/516)
 - **Date**: 2026-12-09
 - **Blocked by**: [#514](https://github.com/chatondearu/ai-dev-kit/issues/514) (config shape, resolver and agent-doc field come from there)
@@ -15,7 +15,7 @@ Fleet (TUI and web) shows the account label of each Claude worker; the New sessi
 | ADR | Constraint |
 | --- | ---------- |
 | [[../../decisions/ADR-019-worker-permission-boundary|ADR-019]] | The worker boundary is never widened; reuse the account resolver of #514 |
-| [[../prd/PRD-513-cdamux-agent-accounts|PRD-513]] | cdamux never runs a login, reads or copies credentials |
+| [[../../prd/PRD-513-cdamux-agent-accounts|PRD-513]] | cdamux never runs a login, reads or copies credentials |
 
 ## Scope
 

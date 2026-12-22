@@ -1,7 +1,7 @@
 # PLAN-514 — feat(cdamux): run a Claude worker on a chosen account
 
 - **Status**: in-progress
-- **PRD**: [[../prd/PRD-513-cdamux-agent-accounts|PRD-513]]
+- **PRD**: [[../../prd/PRD-513-cdamux-agent-accounts|PRD-513]]
 - **GitHub**: [#514](https://github.com/chatondearu/ai-dev-kit/issues/514)
 - **Date**: 2026-12-09
 

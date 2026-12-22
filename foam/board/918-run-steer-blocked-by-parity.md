@@ -1,8 +1,8 @@
 ---
 title: "fix(cdamux): steer and Blocked by parity for pr-fix, ship-fix and drained jobs"
-status: ready
+status: in-progress
 priority: P2
-updated: 2026-12-21
+updated: 2026-12-22
 github_issue: 918
 blocked_by: [907]
 ---

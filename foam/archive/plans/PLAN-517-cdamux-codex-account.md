@@ -14,7 +14,7 @@ Codex workers already run on their own `CODEX_HOME` and cdamux links the user's 
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-019-worker-permission-boundary|ADR-019]] | The worker boundary is never widened; reuse the account resolver of #514 |
+| [[../../decisions/ADR-019-worker-permission-boundary|ADR-019]] | The worker boundary is never widened; reuse the account resolver of #514 |
 | [[../prd/PRD-513-cdamux-agent-accounts|PRD-513]] | cdamux never runs a login, reads or copies credentials |
 
 ## Scope

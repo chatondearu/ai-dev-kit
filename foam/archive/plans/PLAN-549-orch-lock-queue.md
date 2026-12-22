@@ -18,11 +18,11 @@ one retry stays as the fallback when enqueue fails.
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | Still one run per repo: only the lock holder drains |
-| [[../decisions/ADR-020-orch-run-liveness|ADR-020]] | Decision 4 amended 2026-12-11: enqueue first, wait + one retry as fallback; no worker spawn on 75; orch-auto and merge lock unchanged |
-| [[../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] §5 | One terminal parent line per worker per run (marker); the parent is now per job |
-| [[../decisions/ADR-018-message-delivery-wake-line|ADR-018]] | `queued` / duplicate notices fit the inbox limit; `done` / `error` wake, `report` does not. The duplicate notice is `report`: it is not an outcome and asks for no action |
-| [[../prd/PRD-356-orchestrator-actually-orchestrates|PRD-356]] / #360 | Never `cdamux worker spawn` as a lock fallback |
+| [[../../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | Still one run per repo: only the lock holder drains |
+| [[../../decisions/ADR-020-orch-run-liveness|ADR-020]] | Decision 4 amended 2026-12-11: enqueue first, wait + one retry as fallback; no worker spawn on 75; orch-auto and merge lock unchanged |
+| [[../../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] §5 | One terminal parent line per worker per run (marker); the parent is now per job |
+| [[../../decisions/ADR-018-message-delivery-wake-line|ADR-018]] | `queued` / duplicate notices fit the inbox limit; `done` / `error` wake, `report` does not. The duplicate notice is `report`: it is not an outcome and asks for no action |
+| [[../../prd/PRD-356-orchestrator-actually-orchestrates|PRD-356]] / #360 | Never `cdamux worker spawn` as a lock fallback |
 
 Do not violate accepted ADRs without superseding them.
 

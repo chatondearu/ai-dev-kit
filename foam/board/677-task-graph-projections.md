@@ -11,7 +11,7 @@ blocked_by: [673]
 
 `cdamux task ...` writes `task.*` events; `tasks` and `board` projections and `digest` v2 read them.
 
-Plan: [[../plans/PLAN-677-task-graph-projections|PLAN-677]] · PRD: [[../prd/PRD-cdamux-single-source-of-truth|PRD]] · ADR-029
+Plan: [[../archive/plans/PLAN-677-task-graph-projections|PLAN-677]] · PRD: [[../prd/PRD-cdamux-single-source-of-truth|PRD]] · ADR-029
 
 ## Acceptance
 

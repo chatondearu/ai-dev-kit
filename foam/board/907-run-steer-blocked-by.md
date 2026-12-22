@@ -10,7 +10,7 @@ github_issue: 907
 
 Wire the ported steer shim and blocker gate into `cdamux run`.
 
-Plan: [[../plans/PLAN-907-run-steer-blocked-by|PLAN-907]]
+Plan: [[../archive/plans/PLAN-907-run-steer-blocked-by|PLAN-907]]
 
 ## Acceptance
 

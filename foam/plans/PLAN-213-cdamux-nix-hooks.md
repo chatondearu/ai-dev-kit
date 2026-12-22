@@ -2,7 +2,7 @@
 
 - **Status**: done
 - **GitHub**: [#213](https://github.com/chatondearu/ai-dev-kit/issues/213)
-- **Related**: [[../prd/PRD-195-cdamux-session-resume|PRD-195]]
+- **Related**: [[../archive/prd/PRD-195-cdamux-session-resume|PRD-195]]
 - **Date**: 2026-11-10
 
 ## Summary

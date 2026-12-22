@@ -1,7 +1,7 @@
 # PLAN-350 — docs: nav, dismiss, hygiene, sidebar deprecation
 
 - **Status**: ready
-- **PRD**: [[../prd/PRD-348-cdamux-opt-in-nav-bind-and-docs|PRD-348]]
+- **PRD**: [[../../prd/PRD-348-cdamux-opt-in-nav-bind-and-docs|PRD-348]]
 - **GitHub**: [#350](https://github.com/chatondearu/ai-dev-kit/issues/350)
 - **Blocked by**: #349
 - **Date**: 2026-11-14
@@ -14,8 +14,8 @@ Align kit and cdamux operator docs with shipped #334 and the #349 opt-in nav bin
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-014-cdamux-dedicated-navigator-session|ADR-014]] | Nav is dedicated session; sidebar deprecated |
-| [[../decisions/ADR-001-host-tools-vs-kit|ADR-001]] | Example/opt-in binds only |
+| [[../../decisions/ADR-014-cdamux-dedicated-navigator-session|ADR-014]] | Nav is dedicated session; sidebar deprecated |
+| [[../../decisions/ADR-001-host-tools-vs-kit|ADR-001]] | Example/opt-in binds only |
 
 Do not violate accepted ADRs without superseding them.
 

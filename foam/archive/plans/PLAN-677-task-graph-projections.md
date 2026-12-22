@@ -1,7 +1,7 @@
 # PLAN-677 — Task graph, projections and digest v2
 
 - **Status**: done
-- **PRD**: [[../prd/PRD-cdamux-single-source-of-truth|PRD]]
+- **PRD**: [[../../prd/PRD-cdamux-single-source-of-truth|PRD]]
 - **GitHub**: [#677](https://github.com/chatondearu/ai-dev-kit/issues/677) — blocked by [#673](https://github.com/chatondearu/ai-dev-kit/issues/673)
 - **Date**: 2026-12-18
 
@@ -13,10 +13,10 @@
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-029-task-graph|ADR-029]] | Task id = ULID; `Blocked by:` parsed once at create; projections only |
-| [[../decisions/ADR-027-event-log-source-of-truth|ADR-027]] | Everything goes through `cdamux log append`; needs slice 1 |
-| [[../decisions/ADR-021-cdamux-live-board|ADR-021]] | Board stays a projection; git cards stay the cross-machine mirror |
-| [[../decisions/ADR-016-foam-first-kanban|ADR-016]] | Card frontmatter and `foam-board.sh` semantics unchanged |
+| [[../../decisions/ADR-029-task-graph|ADR-029]] | Task id = ULID; `Blocked by:` parsed once at create; projections only |
+| [[../../decisions/ADR-027-event-log-source-of-truth|ADR-027]] | Everything goes through `cdamux log append`; needs slice 1 |
+| [[../../decisions/ADR-021-cdamux-live-board|ADR-021]] | Board stays a projection; git cards stay the cross-machine mirror |
+| [[../../decisions/ADR-016-foam-first-kanban|ADR-016]] | Card frontmatter and `foam-board.sh` semantics unchanged |
 
 ## Scope
 

@@ -11,7 +11,7 @@ blocked_by: [721, 697]
 
 Launch one agent run for a role through the `AgentAdapter`: client precedence, trust preflight, settings, tmux runner. Slice 4 of epic #679.
 
-Plan: [[../plans/PLAN-679-cdamux-run-core|PLAN-679 § Slice 4]] · brief: the issue body
+Plan: [[../archive/plans/PLAN-679-cdamux-run-core|PLAN-679 § Slice 4]] · brief: the issue body
 
 ## Acceptance
 

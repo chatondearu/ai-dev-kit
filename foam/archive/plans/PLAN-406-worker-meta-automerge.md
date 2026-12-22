@@ -17,9 +17,9 @@ Blocked by: #405 (same `cda-dev` surface; stack, do not fan-out).
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-016-foam-first-kanban|ADR-016]] | Allowlist + fail closed; worker `gh pr merge`; no ruleset/app |
-| [[../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]] | Independent review still required before merge; reviewer/verifier never merge |
-| [[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | "No auto-merge" narrowed to non-allowlist diffs; poller still does not merge product PRs |
+| [[../../decisions/ADR-016-foam-first-kanban|ADR-016]] | Allowlist + fail closed; worker `gh pr merge`; no ruleset/app |
+| [[../../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]] | Independent review still required before merge; reviewer/verifier never merge |
+| [[../../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | "No auto-merge" narrowed to non-allowlist diffs; poller still does not merge product PRs |
 
 Do not violate accepted ADRs without superseding them.
 

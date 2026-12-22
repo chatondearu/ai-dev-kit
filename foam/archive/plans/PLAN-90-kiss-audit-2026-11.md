@@ -18,10 +18,10 @@ auto-merges.
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-001-host-tools-vs-kit|ADR-001]] | `headless.sh` never opens PRs from issues; host tools stay outside the kit |
-| [[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | `orch-auto` is opt-in, never enabled by `install.sh`; no auto-merge |
-| [[../decisions/ADR-004-cdamux|ADR-004]] | tmux is the source of truth; daemon optional; tailnet-only exposure, never `0.0.0.0` |
-| [[../decisions/ADR-005-cda-graph-orchestration|ADR-005]] | Graph = workers → integrator → verifier; verifier grounds on plan/ADR |
+| [[../../decisions/ADR-001-host-tools-vs-kit|ADR-001]] | `headless.sh` never opens PRs from issues; host tools stay outside the kit |
+| [[../../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | `orch-auto` is opt-in, never enabled by `install.sh`; no auto-merge |
+| [[../../decisions/ADR-004-cdamux|ADR-004]] | tmux is the source of truth; daemon optional; tailnet-only exposure, never `0.0.0.0` |
+| [[../../decisions/ADR-005-cda-graph-orchestration|ADR-005]] | Graph = workers → integrator → verifier; verifier grounds on plan/ADR |
 
 Do not violate accepted ADRs without superseding them. Task H2 adds **ADR-006**
 (independent review gate + fail-closed verify) because it changes the orch

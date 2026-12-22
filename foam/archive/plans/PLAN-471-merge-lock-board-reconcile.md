@@ -17,8 +17,8 @@ the same rebase merge, and it returns without that call, so cards stay
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-016-foam-first-kanban|ADR-016]] §3b | Reuse `orch_board_reconcile`. It no-ops when `ORCH_BOARD_RECONCILE=0` or the repo has no `foam/board`, and it never fails the caller. One try; a board PR left open is the next reconcile's job |
-| [[../decisions/ADR-016-foam-first-kanban|ADR-016]] amendment | The merge lock is per repo. The reconcile foam PR takes that lock itself, so this process must already have released it |
+| [[../../decisions/ADR-016-foam-first-kanban|ADR-016]] §3b | Reuse `orch_board_reconcile`. It no-ops when `ORCH_BOARD_RECONCILE=0` or the repo has no `foam/board`, and it never fails the caller. One try; a board PR left open is the next reconcile's job |
+| [[../../decisions/ADR-016-foam-first-kanban|ADR-016]] amendment | The merge lock is per repo. The reconcile foam PR takes that lock itself, so this process must already have released it |
 | [[../prd/PRD-459-orch-run-liveness|PRD-459]] | Do not change merge-lock acquire, wait, or release. That non-goal is lock semantics, not this post-release call |
 
 Do not violate accepted ADRs without superseding them. Record the new caller in ADR-016 §3b; do not add a second reconcile.

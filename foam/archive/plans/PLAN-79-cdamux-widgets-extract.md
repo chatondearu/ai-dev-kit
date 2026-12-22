@@ -16,7 +16,7 @@ share TextInput with rename. Ratatui only; no new crate.
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../../foam/decisions/ADR-004-cdamux\|ADR-004]] | in-tree cdamux-cli; no install.sh enable |
+| [[../../decisions/ADR-004-cdamux\|ADR-004]] | in-tree cdamux-cli; no install.sh enable |
 
 ## Scope
 

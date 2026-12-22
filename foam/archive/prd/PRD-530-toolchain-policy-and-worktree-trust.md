@@ -85,7 +85,7 @@ messages quote the final rule text.
 
 ## Related project memory
 
-- ADRs: [[../decisions/ADR-013-mise-alongside-nix-devshell|ADR-013]] (amended), [[../decisions/ADR-019-worker-permission-boundary|ADR-019]], [[../decisions/ADR-003-cda-aitools|ADR-003]], [[../decisions/ADR-009-cdamux-session-restore-registry|ADR-009]]
+- ADRs: [[../../decisions/ADR-013-mise-alongside-nix-devshell|ADR-013]] (amended), [[../../decisions/ADR-019-worker-permission-boundary|ADR-019]], [[../../decisions/ADR-003-cda-aitools|ADR-003]], [[../../decisions/ADR-009-cdamux-session-restore-registry|ADR-009]]
 - Prior: [[PRD-290-mise-alongside-nix|PRD-290]], #441 (Cursor `--trust`)
 - Not duplicates: #479 (which sessions login restore revives)
 

@@ -7,7 +7,7 @@
 
 ## Problem
 
-The loop that turns an issue into a verified PR lives only in bash (`orch.sh`, `lib/graph.sh`, `lib/verify.sh`, `lib/agents.sh`, `lib/heavy-lock.sh`: about 2 400 lines and 50 test files). It writes the log only through a thin `lib/log.sh` (epic #673), cannot use the adapters of epic #678, and keeps two silence timers, a steer file and a failure-class table that Rust cannot see. Every later step (merge, parity, removal) needs the loop in Rust first. Source: [[../research/system-audit-2026-12-18|system audit]] §7 rows 5–12, §9 slice 7.
+The loop that turns an issue into a verified PR lives only in bash (`orch.sh`, `lib/graph.sh`, `lib/verify.sh`, `lib/agents.sh`, `lib/heavy-lock.sh`: about 2 400 lines and 50 test files). It writes the log only through a thin `lib/log.sh` (epic #673), cannot use the adapters of epic #678, and keeps two silence timers, a steer file and a failure-class table that Rust cannot see. Every later step (merge, parity, removal) needs the loop in Rust first. Source: [[../../research/system-audit-2026-12-18|system audit]] §7 rows 5–12, §9 slice 7.
 
 ## Goals
 
@@ -37,7 +37,7 @@ The loop that turns an issue into a verified PR lives only in bash (`orch.sh`, `
 
 ### Functional
 
-- [ ] Decisions of [[../decisions/ADR-031-cdamux-run|ADR-031]] hold as written.
+- [ ] Decisions of [[../../decisions/ADR-031-cdamux-run|ADR-031]] hold as written.
 - [ ] Verify precedence: `ORCH_VERIFY` > AGENTS.md levels > `.cda/verify.toml` > heuristics > fail closed.
 - [ ] Loop exit codes 0 / 4 / 5 / 6 / 7 and their reasons are the bash ones; `agent.exit.class` ∈ `ok|infra|quality|steered|silent|killed`; `verify.end.class` ∈ `ok|product|hostlab` (no shared word with the agent `infra`).
 - [ ] A second steer stops the run (`steered twice; parent decides`, rc 4), as `lib/graph.sh` does; unchanged behaviour.
@@ -52,9 +52,9 @@ The loop that turns an issue into a verified PR lives only in bash (`orch.sh`, `
 
 ## Related project memory
 
-- ADRs: [[../decisions/ADR-031-cdamux-run|ADR-031]], [[../decisions/ADR-027-event-log-source-of-truth|ADR-027]], [[../decisions/ADR-028-effect-based-worker-boundary|ADR-028]], [[../decisions/ADR-029-task-graph|ADR-029]], [[../decisions/ADR-030-agent-adapters|ADR-030]], [[../decisions/ADR-020-orch-run-liveness|ADR-020]], [[../decisions/ADR-024-failure-class-and-tiers|ADR-024]], [[../decisions/ADR-026-heavy-verify-lock|ADR-026]]
+- ADRs: [[../../decisions/ADR-031-cdamux-run|ADR-031]], [[../../decisions/ADR-027-event-log-source-of-truth|ADR-027]], [[../../decisions/ADR-028-effect-based-worker-boundary|ADR-028]], [[../../decisions/ADR-029-task-graph|ADR-029]], [[../../decisions/ADR-030-agent-adapters|ADR-030]], [[../../decisions/ADR-020-orch-run-liveness|ADR-020]], [[../../decisions/ADR-024-failure-class-and-tiers|ADR-024]], [[../../decisions/ADR-026-heavy-verify-lock|ADR-026]]
 - PRD: [[PRD-cdamux-single-source-of-truth|PRD cdamux single source of truth]], [[PRD-678-agent-adapter-acp|PRD-678]]
-- Research: [[../research/system-audit-2026-12-18|system-audit-2026-12-18]]
+- Research: [[../../research/system-audit-2026-12-18|system-audit-2026-12-18]]
 
 ## Open questions
 

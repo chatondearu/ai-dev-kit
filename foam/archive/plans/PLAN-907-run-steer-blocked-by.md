@@ -1,7 +1,7 @@
 # PLAN-907 — wire `.steer` reading and `Blocked by:` gating into `cdamux run`
 
 - **Status**: draft
-- **PRD**: [[../prd/PRD-681-orch-parity-shim|PRD-681]]
+- **PRD**: [[../../prd/PRD-681-orch-parity-shim|PRD-681]]
 - **GitHub**: [#907](https://github.com/chatondearu/ai-dev-kit/issues/907) (blocks #760)
 - **Date**: 2026-12-21
 
@@ -13,8 +13,8 @@ Both behaviours are ported but not called by a direct run.
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] | `.orch/run/<wid>.steer` kept; unreachable blocker waits |
-| [[../decisions/ADR-027-event-log-source-of-truth|ADR-027]] | Steers go through the single append path |
+| [[../../decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] | `.orch/run/<wid>.steer` kept; unreachable blocker waits |
+| [[../../decisions/ADR-027-event-log-source-of-truth|ADR-027]] | Steers go through the single append path |
 
 ## Technical approach
 

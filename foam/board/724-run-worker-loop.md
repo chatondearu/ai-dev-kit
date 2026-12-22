@@ -11,7 +11,7 @@ blocked_by: [720, 723, 677]
 
 `cdamux run --repo R --issue N`: implement, verify, fix, open the PR, all as events. Slice 5 of epic #679 (the core, risk H).
 
-Plan: [[../plans/PLAN-679-cdamux-run-core|PLAN-679 § Slice 5]] · brief: the issue body
+Plan: [[../archive/plans/PLAN-679-cdamux-run-core|PLAN-679 § Slice 5]] · brief: the issue body
 
 ## Acceptance
 

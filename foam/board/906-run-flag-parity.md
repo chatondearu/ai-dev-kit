@@ -10,7 +10,7 @@ github_issue: 906
 
 `cdamux run` accepts what the `orch.sh` shim of #760 has to map.
 
-Plan: [[../plans/PLAN-906-run-flag-parity|PLAN-906]]
+Plan: [[../archive/plans/PLAN-906-run-flag-parity|PLAN-906]]
 
 ## Acceptance
 

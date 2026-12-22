@@ -13,15 +13,15 @@
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-031-cdamux-run|ADR-031]] | Accepted in slice #728 (2026-12-20); supersedes ADR-020 in part (decision 3, silence amendments; heartbeat ported in #724, queue to ADR-032) and the ADR-024 §6 channel |
-| [[../decisions/ADR-027-event-log-source-of-truth|ADR-027]] | Every fact is appended through `cdamux log append`, fail-open; needs #673 |
-| [[../decisions/ADR-029-task-graph|ADR-029]] | A run is a task (`task.create`, `task.update`, `task.steer`); needs #677 |
-| [[../decisions/ADR-028-effect-based-worker-boundary|ADR-028]] | Launch wraps the cdamux sandbox; push and PR only through the worker helpers |
-| [[../decisions/ADR-030-agent-adapters|ADR-030]] | No `match` on a client name; launch and tier flags come from the adapter |
-| [[../decisions/ADR-024-failure-class-and-tiers|ADR-024]] | §2 classes and §3 tier table kept; the loop never raises the tier; §6 steer channel superseded, one-steer-then-stop limit kept. Grounding-verifier class is epic #681 |
-| [[../decisions/ADR-026-heavy-verify-lock|ADR-026]] | Kept: same slot files, events added |
-| [[../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]] | Verify fails closed when no command resolves |
-| [[../decisions/ADR-013-mise-alongside-nix-devshell|ADR-013]] | No `nix develop` wrapping in code or tests |
+| [[../../decisions/ADR-031-cdamux-run|ADR-031]] | Accepted in slice #728 (2026-12-20); supersedes ADR-020 in part (decision 3, silence amendments; heartbeat ported in #724, queue to ADR-032) and the ADR-024 §6 channel |
+| [[../../decisions/ADR-027-event-log-source-of-truth|ADR-027]] | Every fact is appended through `cdamux log append`, fail-open; needs #673 |
+| [[../../decisions/ADR-029-task-graph|ADR-029]] | A run is a task (`task.create`, `task.update`, `task.steer`); needs #677 |
+| [[../../decisions/ADR-028-effect-based-worker-boundary|ADR-028]] | Launch wraps the cdamux sandbox; push and PR only through the worker helpers |
+| [[../../decisions/ADR-030-agent-adapters|ADR-030]] | No `match` on a client name; launch and tier flags come from the adapter |
+| [[../../decisions/ADR-024-failure-class-and-tiers|ADR-024]] | §2 classes and §3 tier table kept; the loop never raises the tier; §6 steer channel superseded, one-steer-then-stop limit kept. Grounding-verifier class is epic #681 |
+| [[../../decisions/ADR-026-heavy-verify-lock|ADR-026]] | Kept: same slot files, events added |
+| [[../../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]] | Verify fails closed when no command resolves |
+| [[../../decisions/ADR-013-mise-alongside-nix-devshell|ADR-013]] | No `nix develop` wrapping in code or tests |
 
 Do not violate accepted ADRs without superseding them.
 

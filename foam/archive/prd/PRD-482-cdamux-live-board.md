@@ -117,8 +117,8 @@ Apply in this order (the accepted reducer):
 
 ## Related project memory
 
-- ADRs: [[../decisions/ADR-021-cdamux-live-board|ADR-021]], [[../decisions/ADR-016-foam-first-kanban|ADR-016]], [[../decisions/ADR-012-foam-browser-replaces-notes-sidecar|ADR-012]], [[../decisions/ADR-011-cdamux-unified-state-model|ADR-011]], [[../decisions/ADR-019-worker-permission-boundary|ADR-019]], [[../decisions/ADR-004-cdamux|ADR-004]], [[../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]]
-- Note: [[../architecture/live-board|Live Board]]
+- ADRs: [[../../decisions/ADR-021-cdamux-live-board|ADR-021]], [[../../decisions/ADR-016-foam-first-kanban|ADR-016]], [[../../decisions/ADR-012-foam-browser-replaces-notes-sidecar|ADR-012]], [[../../decisions/ADR-011-cdamux-unified-state-model|ADR-011]], [[../../decisions/ADR-019-worker-permission-boundary|ADR-019]], [[../../decisions/ADR-004-cdamux|ADR-004]], [[../../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]]
+- Note: [[../../architecture/live-board|Live Board]]
 - Operator docs to update in the implementation PR (not this spec): `cdamux/docs/tailnet-api.md`, `cdamux/docs/events.md`, `cdamux/docs/dogfood.md`
 - Closed siblings, do not reopen: [#265](https://github.com/chatondearu/ai-dev-kit/issues/265) Foam tab, [#407](https://github.com/chatondearu/ai-dev-kit/issues/407) board-index cache, [#403](https://github.com/chatondearu/ai-dev-kit/issues/403) / [#404](https://github.com/chatondearu/ai-dev-kit/issues/404) ADR-016
 - Not [#459](https://github.com/chatondearu/ai-dev-kit/issues/459) (run liveness) and not [#273](https://github.com/chatondearu/ai-dev-kit/issues/273) (signal hygiene)

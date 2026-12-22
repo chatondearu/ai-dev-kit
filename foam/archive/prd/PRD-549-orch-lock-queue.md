@@ -7,9 +7,9 @@
 
 ## Problem
 
-One `orch.sh` run per repo holds `.orch/orch.lock` ([[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]]).
+One `orch.sh` run per repo holds `.orch/orch.lock` ([[../../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]]).
 A second dispatch exits 75; since #462 the launcher waits for release, then
-retries once ([[../decisions/ADR-020-orch-run-liveness|ADR-020]] decision 4).
+retries once ([[../../decisions/ADR-020-orch-run-liveness|ADR-020]] decision 4).
 On 2026-12-10/11, three pr-fix runs (#540, #541, #542) waited hours behind
 another session's ready-pickup run on the same lock. One launcher hit a second
 75 and gave up, so its job was lost. The active run had free pool slots the
@@ -55,14 +55,14 @@ whole time.
 ### Non-functional
 
 - [ ] Job files are validated before use (mode enum, numeric PR, issue id pattern, env allowlist); never `eval`ed
-- [ ] Parent lines stay within the inbox limit ([[../decisions/ADR-018-message-delivery-wake-line|ADR-018]])
+- [ ] Parent lines stay within the inbox limit ([[../../decisions/ADR-018-message-delivery-wake-line|ADR-018]])
 - [ ] Bash + `jq` only, same as `orch.sh`; works with the mkdir lock fallback (no `flock`)
 - [ ] Tests use a fixture lock holder and a fake orch binary, as `test_lock_retry.sh`
 - [ ] Verify: `bash scripts/verify.sh`
 
 ## Related project memory
 
-- ADRs: [[../decisions/ADR-020-orch-run-liveness|ADR-020]] (decision 4, amended 2026-12-11), [[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]], [[../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] §5, [[../decisions/ADR-018-message-delivery-wake-line|ADR-018]], [[../decisions/ADR-019-worker-permission-boundary|ADR-019]]
+- ADRs: [[../../decisions/ADR-020-orch-run-liveness|ADR-020]] (decision 4, amended 2026-12-11), [[../../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]], [[../../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] §5, [[../../decisions/ADR-018-message-delivery-wake-line|ADR-018]], [[../../decisions/ADR-019-worker-permission-boundary|ADR-019]]
 - Prior: [[PRD-459-orch-run-liveness|PRD-459]] / #462 (exit 75 waits, one retry)
 
 ## Open questions

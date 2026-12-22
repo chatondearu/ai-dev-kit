@@ -72,4 +72,4 @@ Decided earlier: one engine (full cdamux; orch.sh ported, then shimmed, then rem
 
 ## Implementation pointer
 
-[[../plans/PLAN-673-event-log-v2|PLAN-673]] · [[../plans/PLAN-674-effect-based-boundary|PLAN-674]] · [[../plans/PLAN-677-task-graph-projections|PLAN-677]] · slices #675 and #676 use their issue brief (fast lane).
+[[../archive/plans/PLAN-673-event-log-v2|PLAN-673]] · [[../plans/PLAN-674-effect-based-boundary|PLAN-674]] · [[../archive/plans/PLAN-677-task-graph-projections|PLAN-677]] · slices #675 and #676 use their issue brief (fast lane).

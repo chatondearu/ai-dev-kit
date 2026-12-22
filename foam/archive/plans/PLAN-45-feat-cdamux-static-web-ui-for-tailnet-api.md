@@ -13,7 +13,7 @@ Minimal browser UI on tailnet: session list, pane preview, send form — consume
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../../foam/decisions/ADR-004-cdamux|ADR-004]] | No telemetry; tailnet-only |
+| [[../../decisions/ADR-004-cdamux|ADR-004]] | No telemetry; tailnet-only |
 
 ## Scope
 

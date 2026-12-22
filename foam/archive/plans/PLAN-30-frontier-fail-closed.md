@@ -13,7 +13,7 @@ Hold an issue when `gh` cannot load its body instead of treating missing blocker
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../../foam/decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | Frontier gating must not silently clear dependencies |
+| [[../../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | Frontier gating must not silently clear dependencies |
 
 ## Scope
 

@@ -40,6 +40,6 @@ Planned 2026-12-19 from audit §7 rows 19–21:
 
 ## References
 
-- Issue [#680](https://github.com/chatondearu/ai-dev-kit/issues/680), plan [[../plans/PLAN-680-cdamux-merge-locks-queue|PLAN-680]], PRD [[../prd/PRD-680-cdamux-merge-locks-queue|PRD-680]]
+- Issue [#680](https://github.com/chatondearu/ai-dev-kit/issues/680), plan [[../archive/plans/PLAN-680-cdamux-merge-locks-queue|PLAN-680]], PRD [[../archive/prd/PRD-680-cdamux-merge-locks-queue|PRD-680]]
 - `foam/research/system-audit-2026-12-18.md` §7 rows 19–21, §9
 - `skills/core/cda-dev/scripts/{merge-lock.sh,orch-lock-retry.sh,lib/lock.sh,lib/queue.sh,lib/meta.sh}`

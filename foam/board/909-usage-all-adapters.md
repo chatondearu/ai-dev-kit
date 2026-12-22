@@ -10,7 +10,7 @@ github_issue: 909
 
 `cdamux cost` covers every client, not only ACP (epic #678, PRD-678).
 
-Plan: [[../plans/PLAN-909-usage-all-adapters|PLAN-909]]
+Plan: [[../archive/plans/PLAN-909-usage-all-adapters|PLAN-909]]
 
 ## Acceptance
 

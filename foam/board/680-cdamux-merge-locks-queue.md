@@ -13,6 +13,6 @@ blocked_by: [679]
 
 ## Acceptance
 
-- [x] Planned 2026-12-19 into slices #729, #730, #731, #732: [[../plans/PLAN-680-cdamux-merge-locks-queue|PLAN-680]] · [[../prd/PRD-680-cdamux-merge-locks-queue|PRD-680]] · ADR-032 (accepted 2026-12-21).
+- [x] Planned 2026-12-19 into slices #729, #730, #731, #732: [[../archive/plans/PLAN-680-cdamux-merge-locks-queue|PLAN-680]] · [[../archive/prd/PRD-680-cdamux-merge-locks-queue|PRD-680]] · ADR-032 (accepted 2026-12-21).
 - [x] Slices #729, #730, #731 merged; #732 (acceptance, ADR-032 and ADR-016 accepted, docs) in review.
 - [ ] #732 merged; epic closed by the maintainer.

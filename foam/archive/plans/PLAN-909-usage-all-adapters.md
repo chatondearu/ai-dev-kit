@@ -1,7 +1,7 @@
 # PLAN-909 — `usage` events for claude, codex and factory workers
 
 - **Status**: draft
-- **PRD**: [[../prd/PRD-678-agent-adapter-acp|PRD-678]]
+- **PRD**: [[../../prd/PRD-678-agent-adapter-acp|PRD-678]]
 - **GitHub**: [#909](https://github.com/chatondearu/ai-dev-kit/issues/909) (blocks closing #678)
 - **Date**: 2026-12-21
 
@@ -13,8 +13,8 @@ Only the ACP path records usage, so `cdamux cost` misses the other clients.
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-030-agent-adapters|ADR-030]] | One `usage` event per turn from each adapter that reports it |
-| [[../decisions/ADR-027-event-log-source-of-truth|ADR-027]] | Single append path, fail-open, idempotent |
+| [[../../decisions/ADR-030-agent-adapters|ADR-030]] | One `usage` event per turn from each adapter that reports it |
+| [[../../decisions/ADR-027-event-log-source-of-truth|ADR-027]] | Single append path, fail-open, idempotent |
 
 ## Technical approach
 

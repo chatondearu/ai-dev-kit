@@ -11,7 +11,7 @@ blocked_by: [673]
 
 One lock module on the files `orch.sh` uses, with `lock` events. Slice 1 of epic #680. The exit-75 wiring of `cdamux run` moved to #730 (needs #724).
 
-Plan: [[../plans/PLAN-680-cdamux-merge-locks-queue|PLAN-680 § Slice 1]] · brief: the issue body
+Plan: [[../archive/plans/PLAN-680-cdamux-merge-locks-queue|PLAN-680 § Slice 1]] · brief: the issue body
 
 ## Acceptance
 

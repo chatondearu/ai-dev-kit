@@ -11,7 +11,7 @@ blocked_by: [722, 725]
 
 One detector for the run loop and interactive workers; two timers become one. Slice 8 of epic #679.
 
-Plan: [[../plans/PLAN-679-cdamux-run-core|PLAN-679 § Slice 8]] · brief: the issue body
+Plan: [[../archive/plans/PLAN-679-cdamux-run-core|PLAN-679 § Slice 8]] · brief: the issue body
 
 ## Acceptance
 

@@ -11,7 +11,7 @@ blocked_by: [673]
 
 `cdamux verify --level slice|pr|gate` with the 5-step resolution of `lib/verify.sh`, failure class and `verify.*` events. Slice 1 of epic #679.
 
-Plan: [[../plans/PLAN-679-cdamux-run-core|PLAN-679 § Slice 1]] · brief: the issue body
+Plan: [[../archive/plans/PLAN-679-cdamux-run-core|PLAN-679 § Slice 1]] · brief: the issue body
 
 ## Acceptance
 

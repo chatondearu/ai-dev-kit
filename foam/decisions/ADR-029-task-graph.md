@@ -37,5 +37,5 @@ Owner decisions of 2026-12-18:
 
 ## References
 
-- Issue [#677](https://github.com/chatondearu/ai-dev-kit/issues/677), plan [[../plans/PLAN-677-task-graph-projections|PLAN-677]]
+- Issue [#677](https://github.com/chatondearu/ai-dev-kit/issues/677), plan [[../archive/plans/PLAN-677-task-graph-projections|PLAN-677]]
 - `cdamux/crates/cdamux-core/src/orch_graph.rs`, `skills/core/cda-graph/templates/graph-plan.schema.json`

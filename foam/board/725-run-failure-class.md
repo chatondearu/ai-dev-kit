@@ -11,7 +11,7 @@ blocked_by: [724]
 
 The run loop acts on the failure class; every agent exit carries `agent.exit.class`. Slice 6 of epic #679.
 
-Plan: [[../plans/PLAN-679-cdamux-run-core|PLAN-679 § Slice 6]] · brief: the issue body
+Plan: [[../archive/plans/PLAN-679-cdamux-run-core|PLAN-679 § Slice 6]] · brief: the issue body
 
 ## Acceptance
 

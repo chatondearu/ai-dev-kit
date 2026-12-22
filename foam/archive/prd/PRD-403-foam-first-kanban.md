@@ -80,16 +80,16 @@ merge click.
 
 ## Related project memory
 
-- ADRs: [[../decisions/ADR-016-foam-first-kanban|ADR-016]],
-  [[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]],
-  [[../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]],
-  [[../decisions/ADR-011-cdamux-unified-state-model|ADR-011]],
-  [[../decisions/ADR-012-foam-browser-replaces-notes-sidecar|ADR-012]],
-  [[../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]]
+- ADRs: [[../../decisions/ADR-016-foam-first-kanban|ADR-016]],
+  [[../../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]],
+  [[../../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]],
+  [[../../decisions/ADR-011-cdamux-unified-state-model|ADR-011]],
+  [[../../decisions/ADR-012-foam-browser-replaces-notes-sidecar|ADR-012]],
+  [[../../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]]
 - Foam browser epic: [#265](https://github.com/chatondearu/ai-dev-kit/issues/265)
   / [[PRD-265-cdamux-foam-browser|PRD-265]] — overlap only (browse vs board SoT)
-- Board contract: [[../board/README|foam/board/README]]
-- Layout: [[../product/documentation-layout|documentation-layout]]
+- Board contract: [[../../board/README|foam/board/README]]
+- Layout: [[../../product/documentation-layout|documentation-layout]]
 - Plans: [[../plans/PLAN-404-adr-016-foam-first-kanban|PLAN-404]],
   [[../plans/PLAN-405-skills-foam-board|PLAN-405]],
   [[../plans/PLAN-406-worker-meta-automerge|PLAN-406]],

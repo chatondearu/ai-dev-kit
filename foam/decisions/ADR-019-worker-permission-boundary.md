@@ -1142,7 +1142,7 @@ rule and is denied; nothing is open.
   declares", so pipelines are an allowlist by name, per role:
   - community / shared pipelines (`rtk pipeline add github:…`): forbidden everywhere;
   - built-in "make the agent write less": on everywhere; delivered as the kit rule
-    [`rules/04-terse-output.md`](../../rules/04-terse-output.md), not by rtk (decided
+    [`rules/02-adhd-output.md`](../../rules/02-adhd-output.md), not by rtk (decided
     2026-12-13: rtk's directive needs `rtk init`);
   - built-in "compress everything the agent reads": interactive sessions and
     orchestrators only; **off for every worker** (a compressed read can hide the exact

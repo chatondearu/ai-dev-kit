@@ -1,15 +1,15 @@
 # PLAN-786 — cdamux design system aligned with the 2026-12-19 UI prototype
 
 - **Status**: draft
-- **PRD**: none (one PR; source: [`cdamux-ui-review-2026-12-19.md` §7](../research/cdamux-ui-review-2026-12-19.md))
+- **PRD**: none (one PR; source: [`cdamux-ui-review-2026-12-19.md` §7](../../research/cdamux-ui-review-2026-12-19.md))
 - **GitHub**: [#786](https://github.com/chatondearu/ai-dev-kit/issues/786)
 - **Date**: 2026-12-20
 - **Why a plan for one PR**: the card Acceptance is the contract (#764). This plan only holds the token values, the call-site list and the test detail that do not fit a card; it adds no requirement.
 
 ## Summary
 
-The prototype [`cdamux-ui-review-2026-12-19.html`](../research/cdamux-ui-review-2026-12-19.html) and its
-screenshots [`cdamux-ui-review-shots/after-*.png`](../research/cdamux-ui-review-shots/README.md) (PR #739) are
+The prototype [`cdamux-ui-review-2026-12-19.html`](../../research/cdamux-ui-review-2026-12-19.html) and its
+screenshots [`cdamux-ui-review-shots/after-*.png`](../../research/cdamux-ui-review-shots/README.md) (PR #739) are
 the reference look of the cdamux TUI (owner, 2026-12-20). This slice does three things:
 
 - Writes `cdamux/DESIGN.md`, which names the prototype as the target and turns it into terminal rules.
@@ -23,8 +23,8 @@ new widgets then use the roles from the start.
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-004-cdamux|ADR-004]] | Rust, minimal dependencies: no theme or colour crate |
-| [[../decisions/ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] | Fleet + Settings screens stay. No screen or keymap change in this slice |
+| [[../../decisions/ADR-004-cdamux|ADR-004]] | Rust, minimal dependencies: no theme or colour crate |
+| [[../../decisions/ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] | Fleet + Settings screens stay. No screen or keymap change in this slice |
 
 Do not violate accepted ADRs without superseding them.
 

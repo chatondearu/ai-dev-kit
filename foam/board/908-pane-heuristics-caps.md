@@ -10,7 +10,7 @@ github_issue: 908
 
 ADR-030 decision 5 (epic #678).
 
-Plan: [[../plans/PLAN-908-pane-heuristics-caps|PLAN-908]]
+Plan: [[../archive/plans/PLAN-908-pane-heuristics-caps|PLAN-908]]
 
 ## Acceptance
 

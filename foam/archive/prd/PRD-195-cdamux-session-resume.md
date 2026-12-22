@@ -8,7 +8,7 @@
 ## Problem
 
 cdamux spawns agent sessions on tmux and keeps no record outside tmux
-([[../decisions/ADR-004-cdamux|ADR-004]]: "tmux is the database"). When a tmux
+([[../../decisions/ADR-004-cdamux|ADR-004]]: "tmux is the database"). When a tmux
 window is killed by mistake, when the machine reboots, or when the operator wants to
 restart every agent so it reloads an updated kit (skills, hooks, config), the session
 is gone and the agent conversation has to be found and resumed by hand — or is lost.
@@ -54,5 +54,5 @@ See [[../plans/PLAN-195-cdamux-session-resume|PLAN-195]] — one child issue per
 ## Links
 
 - Plan: [[../plans/PLAN-195-cdamux-session-resume|PLAN-195]]
-- ADRs: [[../decisions/ADR-004-cdamux|ADR-004]], [[../decisions/ADR-007-cdamux-session-hierarchy|ADR-007]], [[../decisions/ADR-009-cdamux-session-restore-registry|ADR-009]]
+- ADRs: [[../../decisions/ADR-004-cdamux|ADR-004]], [[../../decisions/ADR-007-cdamux-session-hierarchy|ADR-007]], [[../../decisions/ADR-009-cdamux-session-restore-registry|ADR-009]]
 - Related: [[PRD-155-cdamux-agent-map-ux|PRD-155]]

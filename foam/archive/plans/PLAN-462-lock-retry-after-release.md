@@ -16,9 +16,9 @@ the same command once.
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-020-orch-run-liveness|ADR-020]] | Wait for release, one retry, report the holding run id |
-| [[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | Still one run at a time; do not take the lock from a live holder |
-| [[../prd/PRD-356-orchestrator-actually-orchestrates|PRD-356]] / #360 | Do not spawn workers as the exit-75 fallback |
+| [[../../decisions/ADR-020-orch-run-liveness|ADR-020]] | Wait for release, one retry, report the holding run id |
+| [[../../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | Still one run at a time; do not take the lock from a live holder |
+| [[../../prd/PRD-356-orchestrator-actually-orchestrates|PRD-356]] / #360 | Do not spawn workers as the exit-75 fallback |
 
 Do not violate accepted ADRs without superseding them.
 

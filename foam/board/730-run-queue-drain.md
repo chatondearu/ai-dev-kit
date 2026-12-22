@@ -11,7 +11,7 @@ blocked_by: [729, 719, 724]
 
 A held lock queues the job; the drain is a command, not a daemon; requesters keep their lines. Slice 2 of epic #680.
 
-Plan: [[../plans/PLAN-680-cdamux-merge-locks-queue|PLAN-680 § Slice 2]] · brief: the issue body
+Plan: [[../archive/plans/PLAN-680-cdamux-merge-locks-queue|PLAN-680 § Slice 2]] · brief: the issue body
 
 ## Acceptance
 

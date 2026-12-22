@@ -1,7 +1,7 @@
 # PLAN-906 — `cdamux run` flag parity with `orch.sh`
 
 - **Status**: in-review
-- **PRD**: [[../prd/PRD-681-orch-parity-shim|PRD-681]]
+- **PRD**: [[../../prd/PRD-681-orch-parity-shim|PRD-681]]
 - **GitHub**: [#906](https://github.com/chatondearu/ai-dev-kit/issues/906) (blocks #760)
 - **Date**: 2026-12-21
 
@@ -13,9 +13,9 @@ Repeated `--issue`, `--graph-plan`, `--sandbox`, `--fail-fast`, `--force-clean`.
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] | Flags keep bash behaviour and exit codes; a dropped one is recorded there |
-| [[../decisions/ADR-028-effect-based-worker-boundary|ADR-028]] | Never weaken the worker boundary |
-| [[../decisions/ADR-029-task-graph|ADR-029]] | Graph plan goes through `task plan` edges |
+| [[../../decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] | Flags keep bash behaviour and exit codes; a dropped one is recorded there |
+| [[../../decisions/ADR-028-effect-based-worker-boundary|ADR-028]] | Never weaken the worker boundary |
+| [[../../decisions/ADR-029-task-graph|ADR-029]] | Graph plan goes through `task plan` edges |
 
 ## Technical approach
 

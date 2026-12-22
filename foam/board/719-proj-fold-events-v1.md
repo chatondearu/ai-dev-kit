@@ -11,7 +11,7 @@ blocked_by: []
 
 Make the event log readable: fold it into a snapshot, rebuild the caches from it, and keep the v1 feed working. ADR-027 decisions 2, 3 and 6.
 
-Plan: [[../plans/PLAN-673-event-log-v2|PLAN-673]] (open tasks) · brief: the issue body
+Plan: [[../archive/plans/PLAN-673-event-log-v2|PLAN-673]] (open tasks) · brief: the issue body
 
 ## Acceptance
 

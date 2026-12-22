@@ -13,14 +13,14 @@ One lock module (run, merge), the job queue with a drain command, and `cdamux me
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-032-cdamux-merge-locks-queue|ADR-032]] | Proposed with this plan; accepted in slice #732; supersedes ADR-020 decision 4 and its 2026-12-11 queue amendment in part, amends the ADR-002 run lock (same semantics) |
-| [[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | "One run at a time (`flock`)" kept; it has no queue (the queue is the ADR-020 amendment) |
-| [[../decisions/ADR-016-foam-first-kanban|ADR-016]] | Accepted in slice #732 with `cdamux merge` as the merger; allowlist and "workers never merge" unchanged |
-| [[../decisions/ADR-031-cdamux-run|ADR-031]] | `cdamux run` exists (slice #724) before it can exit 75 on a held lock (wired in slice #730, not in the lock module) |
-| [[../decisions/ADR-027-event-log-source-of-truth|ADR-027]] | `lock`, `queue`, `pr` events through the single append path; `locks` projection on the fold of #719 |
-| [[../decisions/ADR-020-orch-run-liveness|ADR-020]] | Decision 4 (queue on exit 75, amended 2026-12-11) and the exit-75 notices ported here; the rest is split by ADR-031 |
-| [[../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]] | The review gate stays in bash (`lib/meta.sh:69` checks the verdict before calling the merge) until epic #681; `cdamux merge` refuses on allowlist, CI and lock only (ADR-032 decision 7) |
-| [[../decisions/ADR-013-mise-alongside-nix-devshell|ADR-013]] | No `nix develop` wrapping in code or tests |
+| [[../../decisions/ADR-032-cdamux-merge-locks-queue|ADR-032]] | Proposed with this plan; accepted in slice #732; supersedes ADR-020 decision 4 and its 2026-12-11 queue amendment in part, amends the ADR-002 run lock (same semantics) |
+| [[../../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | "One run at a time (`flock`)" kept; it has no queue (the queue is the ADR-020 amendment) |
+| [[../../decisions/ADR-016-foam-first-kanban|ADR-016]] | Accepted in slice #732 with `cdamux merge` as the merger; allowlist and "workers never merge" unchanged |
+| [[../../decisions/ADR-031-cdamux-run|ADR-031]] | `cdamux run` exists (slice #724) before it can exit 75 on a held lock (wired in slice #730, not in the lock module) |
+| [[../../decisions/ADR-027-event-log-source-of-truth|ADR-027]] | `lock`, `queue`, `pr` events through the single append path; `locks` projection on the fold of #719 |
+| [[../../decisions/ADR-020-orch-run-liveness|ADR-020]] | Decision 4 (queue on exit 75, amended 2026-12-11) and the exit-75 notices ported here; the rest is split by ADR-031 |
+| [[../../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]] | The review gate stays in bash (`lib/meta.sh:69` checks the verdict before calling the merge) until epic #681; `cdamux merge` refuses on allowlist, CI and lock only (ADR-032 decision 7) |
+| [[../../decisions/ADR-013-mise-alongside-nix-devshell|ADR-013]] | No `nix develop` wrapping in code or tests |
 
 Do not violate accepted ADRs without superseding them.
 

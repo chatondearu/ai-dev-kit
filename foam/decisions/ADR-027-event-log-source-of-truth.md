@@ -38,5 +38,5 @@ Owner decisions of 2026-12-18:
 
 ## References
 
-- Issue [#673](https://github.com/chatondearu/ai-dev-kit/issues/673), plan [[../plans/PLAN-673-event-log-v2|PLAN-673]], PRD [[../prd/PRD-cdamux-single-source-of-truth|PRD]]
+- Issue [#673](https://github.com/chatondearu/ai-dev-kit/issues/673), plan [[../archive/plans/PLAN-673-event-log-v2|PLAN-673]], PRD [[../prd/PRD-cdamux-single-source-of-truth|PRD]]
 - `cdamux/docs/events.md`, `cdamux/crates/cdamux-core/src/{events,state,msg}.rs`

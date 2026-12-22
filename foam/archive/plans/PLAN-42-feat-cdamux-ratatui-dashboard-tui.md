@@ -14,8 +14,8 @@ spawn entry; `cdamux --pick` remains skim-only for tmux popups.
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../../foam/decisions/ADR-004-cdamux|ADR-004]] | CLI + optional daemon; no telemetry |
-| [[../../foam/decisions/ADR-003-cda-aitools|ADR-003]] | No aitools enable |
+| [[../../decisions/ADR-004-cdamux|ADR-004]] | CLI + optional daemon; no telemetry |
+| [[../../decisions/ADR-003-cda-aitools|ADR-003]] | No aitools enable |
 
 ## Scope
 

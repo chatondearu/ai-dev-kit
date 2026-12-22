@@ -7,7 +7,7 @@
 
 ## Problem
 
-The only path that writes the default branch, the per-repo run lock and the job queue are bash (`merge-lock.sh`, `lib/meta.sh`, `lib/lock.sh`, `lib/queue.sh`, `orch-lock-retry.sh`: about 1 000 lines and about 2 000 lines of tests). Two engines cannot be safe against each other until the locks are one module, and the queue today needs a detached waiter process. ADR-016 (foam-first kanban, meta auto-merge) is still `proposed` because its merger is a script. Source: [[../research/system-audit-2026-12-18|system audit]] §7 rows 19–21, §9 slice 8.
+The only path that writes the default branch, the per-repo run lock and the job queue are bash (`merge-lock.sh`, `lib/meta.sh`, `lib/lock.sh`, `lib/queue.sh`, `orch-lock-retry.sh`: about 1 000 lines and about 2 000 lines of tests). Two engines cannot be safe against each other until the locks are one module, and the queue today needs a detached waiter process. ADR-016 (foam-first kanban, meta auto-merge) is still `proposed` because its merger is a script. Source: [[../../research/system-audit-2026-12-18|system audit]] §7 rows 19–21, §9 slice 8.
 
 ## Goals
 
@@ -37,7 +37,7 @@ The only path that writes the default branch, the per-repo run lock and the job 
 
 ### Functional
 
-- [ ] Decisions of [[../decisions/ADR-032-cdamux-merge-locks-queue|ADR-032]] hold as written.
+- [ ] Decisions of [[../../decisions/ADR-032-cdamux-merge-locks-queue|ADR-032]] hold as written.
 - [ ] Review before merge stays with the bash caller until epic #681 (ADR-032 decision 7); `cdamux merge` is not a review gate.
 - [ ] Exit codes: run lock held 75; merge 0 merged, 1 refused, 2 usage, 75 merge lock held.
 - [ ] Contract kept: `.orch/orch.lock` (+ `.run`), `.orch/merge.lock`, `.orch/queue/` layout, `orch: allow-no-checks` marker, `ORCH_MERGE_LOCK_WAIT`, `ORCH_QUEUE_ENV_KEYS` allowlist.
@@ -51,9 +51,9 @@ The only path that writes the default branch, the per-repo run lock and the job 
 
 ## Related project memory
 
-- ADRs: [[../decisions/ADR-032-cdamux-merge-locks-queue|ADR-032]], [[../decisions/ADR-016-foam-first-kanban|ADR-016]], [[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]], [[../decisions/ADR-020-orch-run-liveness|ADR-020]] (decision 4, amendment 2026-12-11), [[../decisions/ADR-027-event-log-source-of-truth|ADR-027]], [[../decisions/ADR-031-cdamux-run|ADR-031]]
+- ADRs: [[../../decisions/ADR-032-cdamux-merge-locks-queue|ADR-032]], [[../../decisions/ADR-016-foam-first-kanban|ADR-016]], [[../../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]], [[../../decisions/ADR-020-orch-run-liveness|ADR-020]] (decision 4, amendment 2026-12-11), [[../../decisions/ADR-027-event-log-source-of-truth|ADR-027]], [[../../decisions/ADR-031-cdamux-run|ADR-031]]
 - PRDs: [[PRD-679-cdamux-run-core|PRD-679]], [[PRD-549-orch-lock-queue|PRD-549]]
-- Research: [[../research/system-audit-2026-12-18|system-audit-2026-12-18]]
+- Research: [[../../research/system-audit-2026-12-18|system-audit-2026-12-18]]
 
 ## Open questions
 

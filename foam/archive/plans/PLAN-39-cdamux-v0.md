@@ -14,9 +14,9 @@ minimal daemon + CLI stubs, then iterate toward pick/spawn/multi-root per PRD-39
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../../foam/decisions/ADR-001-host-tools-vs-kit|ADR-001]] | Not wired into `install.sh` |
-| [[../../foam/decisions/ADR-003-cda-aitools|ADR-003]] | skzv/ccmux remains default in `aitools/` until cdamux dogfood |
-| [[../../foam/decisions/ADR-004-cdamux|ADR-004]] | In-tree until v0; then extract repo |
+| [[../../decisions/ADR-001-host-tools-vs-kit|ADR-001]] | Not wired into `install.sh` |
+| [[../../decisions/ADR-003-cda-aitools|ADR-003]] | skzv/ccmux remains default in `aitools/` until cdamux dogfood |
+| [[../../decisions/ADR-004-cdamux|ADR-004]] | In-tree until v0; then extract repo |
 
 ## Scope
 

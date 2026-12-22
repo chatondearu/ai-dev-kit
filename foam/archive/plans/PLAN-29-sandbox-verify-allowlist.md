@@ -13,7 +13,7 @@
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../../foam/decisions/ADR-001-host-tools-vs-kit|ADR-001]] | Optional sandbox stays opt-in; fail closed when requested |
+| [[../../decisions/ADR-001-host-tools-vs-kit|ADR-001]] | Optional sandbox stays opt-in; fail closed when requested |
 
 ## Scope
 

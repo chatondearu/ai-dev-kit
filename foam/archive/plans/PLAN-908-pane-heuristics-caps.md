@@ -1,7 +1,7 @@
 # PLAN-908 — pane heuristics only for clients with neither hooks nor a stream
 
 - **Status**: draft
-- **PRD**: [[../prd/PRD-678-agent-adapter-acp|PRD-678]]
+- **PRD**: [[../../prd/PRD-678-agent-adapter-acp|PRD-678]]
 - **GitHub**: [#908](https://github.com/chatondearu/ai-dev-kit/issues/908) (blocks closing #678)
 - **Date**: 2026-12-21
 
@@ -13,8 +13,8 @@ Implement ADR-030 decision 5.
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-030-agent-adapters|ADR-030]] | Decision 5: heuristics are the last resort |
-| [[../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] | §3: Cursor still becomes `needs_input` from the pane |
+| [[../../decisions/ADR-030-agent-adapters|ADR-030]] | Decision 5: heuristics are the last resort |
+| [[../../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] | §3: Cursor still becomes `needs_input` from the pane |
 
 ## Technical approach
 

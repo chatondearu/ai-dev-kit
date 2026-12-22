@@ -11,7 +11,7 @@ blocked_by: [722, 724, 726, 727, 880]
 
 Close epic #679: end-to-end acceptance, ADR-031 accepted, ADR-020 superseded in part (decision 3 and silence amendments; decision 5 heartbeat ported in #724; decision 4 in epic #680) and ADR-024 §6 channel superseded, `cdamux/docs/run.md`. Slice 9 of epic #679.
 
-Plan: [[../plans/PLAN-679-cdamux-run-core|PLAN-679 § Slice 9]] · brief: the issue body
+Plan: [[../archive/plans/PLAN-679-cdamux-run-core|PLAN-679 § Slice 9]] · brief: the issue body
 
 ## Acceptance
 

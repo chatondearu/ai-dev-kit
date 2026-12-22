@@ -14,7 +14,7 @@ for health, session list, pane tail, and send.
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../../foam/decisions/ADR-004-cdamux|ADR-004]] | No public `0.0.0.0` bind by default |
+| [[../../decisions/ADR-004-cdamux|ADR-004]] | No public `0.0.0.0` bind by default |
 | ADR-001 | Optional host tool |
 
 ## Scope

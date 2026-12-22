@@ -89,6 +89,8 @@ pub fn run(host: &dyn Host, text: &str, issue: &str, run: &str, repo: &Path, max
     task::plan(text, Some(run), Some(&repo.display().to_string())).map_err(|e| format!("graph-plan: {e}"))?;
     let prep = host.prepare().map_err(|e| format!("graph-plan: cannot prepare issue {issue}: {e}"))?;
     let wt = &prep.wt;
+    // A marker left by an earlier run must not tell this one its tasks already ran.
+    let _ = std::fs::remove_file(wt.join(COMPLETE_MARKER));
     let never = || false;
     for (i, t) in tasks.iter().enumerate() {
         let file = wt.join(format!(".orch/task-{}-prompt.md", t.id));
@@ -130,9 +132,116 @@ pub fn run(host: &dyn Host, text: &str, issue: &str, run: &str, repo: &Path, max
     Ok(())
 }
 
+/// Runs the plan inside [`Host::prepare`], so a plan failure is a blocked run: `run.start`,
+/// `run.end`, the `error` notice and the heartbeat of `run_issue::execute` all cover it.
+pub struct PlanHost<'a> {
+    pub inner: &'a dyn Host,
+    pub text: String,
+    pub issue: String,
+    pub run: String,
+    pub repo: std::path::PathBuf,
+    pub max_iter: u32,
+}
+
+impl Host for PlanHost<'_> {
+    fn prepare(&self) -> Result<crate::run_issue::Prepared, String> {
+        run(self.inner, &self.text, &self.issue, &self.run, &self.repo, self.max_iter)?;
+        self.inner.prepare()
+    }
+    fn pr(&self, branch: &str) -> Result<Option<crate::run_issue::Pr>, String> {
+        self.inner.pr(branch)
+    }
+    fn agent(&self, step: &Step) -> crate::run_loop::AgentEnd {
+        self.inner.agent(step)
+    }
+    fn agent_exit(&self, wt: &Path, rc: i32, class: crate::run_loop::ExitClass) {
+        self.inner.agent_exit(wt, rc, class)
+    }
+    fn verify(&self, wt: &Path) -> crate::run_loop::VerifyEnd {
+        self.inner.verify(wt)
+    }
+    fn ship(&self) -> Option<&dyn crate::run_ship::Ship> {
+        self.inner.ship()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::paths::TempHome;
+    use crate::run_issue::Prepared;
+    use crate::run_loop::{AgentEnd, ExitClass, VerifyEnd};
+    use std::cell::RefCell;
+    use std::path::PathBuf;
+
+    /// Agent stub: writes `file` in the worktree on every hop and records `ORCH_TIER`.
+    struct Stub {
+        dir: tempfile::TempDir,
+        file: &'static str,
+        rc: i32,
+        tiers: RefCell<Vec<Option<String>>>,
+    }
+
+    impl Stub {
+        fn new(file: &'static str, rc: i32) -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let git = |a: &[&str]| assert!(Command::new("git").arg("-C").arg(dir.path()).args(a).output().unwrap().status.success());
+            git(&["init", "-q"]);
+            git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
+            Self { dir, file, rc, tiers: RefCell::default() }
+        }
+    }
+
+    impl Host for Stub {
+        fn prepare(&self) -> Result<Prepared, String> {
+            std::fs::create_dir_all(self.dir.path().join(".orch")).unwrap();
+            Ok(Prepared { wt: self.dir.path().to_path_buf(), prompt: PathBuf::new(), title: "t".into() })
+        }
+        fn pr(&self, _: &str) -> Result<Option<crate::run_issue::Pr>, String> {
+            Ok(None)
+        }
+        fn agent(&self, s: &Step) -> AgentEnd {
+            self.tiers.borrow_mut().push(std::env::var("ORCH_TIER").ok());
+            let f = s.wt.join(self.file);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, "x").unwrap();
+            AgentEnd { rc: self.rc, agent_ok: false, silent: None }
+        }
+        fn agent_exit(&self, _: &Path, _: i32, _: ExitClass) {}
+        fn verify(&self, _: &Path) -> VerifyEnd {
+            VerifyEnd { rc: 0, class: "ok", detail: String::new() }
+        }
+    }
+
+    const ONE: &str = r#"{"tasks": [{"id": "a", "prompt": "p", "paths": ["docs/"], "tier": "small"}]}"#;
+    /// No tier: tests that run in parallel with the tier one must not touch `ORCH_TIER`.
+    const UNTIERED: &str = r#"{"tasks": [{"id": "a", "prompt": "p", "paths": ["docs/"]}]}"#;
+
+    #[test]
+    fn a_task_writing_outside_its_paths_blocks_the_run() {
+        let _home = TempHome::new();
+        let host = Stub::new("src/x.rs", 0);
+        let err = run(&host, UNTIERED, "1", "r-gp1", Path::new("/repo"), 3).unwrap_err();
+        assert!(err.contains("task a blocked, files outside paths: src/x.rs"), "{err}");
+        assert!(!host.dir.path().join(COMPLETE_MARKER).exists());
+    }
+
+    #[test]
+    fn a_failing_agent_blocks_the_run() {
+        let _home = TempHome::new();
+        let host = Stub::new("docs/x.md", 3);
+        assert!(run(&host, UNTIERED, "1", "r-gp2", Path::new("/repo"), 3).unwrap_err().contains("agent rc 3"));
+    }
+
+    #[test]
+    fn a_done_plan_writes_the_marker_and_restores_the_tier() {
+        let _home = TempHome::new();
+        let host = Stub::new("docs/x.md", 0);
+        std::fs::create_dir_all(host.dir.path().join(".orch")).unwrap();
+        run(&host, ONE, "1", "r-gp3", Path::new("/repo"), 3).unwrap();
+        assert!(host.dir.path().join(COMPLETE_MARKER).exists());
+        assert_eq!(*host.tiers.borrow(), [Some("small".to_string())]);
+    }
 
     const PLAN: &str = r#"{"issue": 7, "tasks": [
         {"id": "b", "prompt": "second", "paths": ["src/"], "deps": ["a"]},

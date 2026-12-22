@@ -257,8 +257,11 @@ impl Host for RunHost {
             ],
         );
         let mut prompt = prompt;
-        if wt.join(crate::run_graph_plan::COMPLETE_MARKER).exists() {
+        let marker = wt.join(crate::run_graph_plan::COMPLETE_MARKER);
+        if marker.exists() {
             prompt.push_str("\n\n## Graph plan\nImplementation tasks already ran via --graph-plan. Complete review, PR, and CI only.\n");
+            // One run only: a rerun on this worktree must not inherit it.
+            let _ = std::fs::remove_file(&marker);
         }
         let path = wt.join(".orch/worker-prompt.md");
         std::fs::create_dir_all(wt.join(".orch")).and_then(|()| std::fs::write(&path, prompt)).map_err(|e| e.to_string())?;

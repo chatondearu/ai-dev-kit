@@ -1,0 +1,22 @@
+---
+title: "test(cdamux): tests must be hermetic under load and under an orch session"
+status: backlog
+priority: P1
+updated: 2026-12-22
+github_issue: 969
+---
+
+## Goal
+
+cdamux tests give the same result on a loaded host and inside an orch session as
+they do alone. Part of #681. Root-cause table: issue body. The ETXTBSY race is
+tracked in #599 and is out of scope here.
+
+Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681]] · brief: issue body
+
+## Acceptance
+
+- [ ] A shared helper strips `ORCH_*`, `CDAMUX_*` and `CDA_*` from every `Command` spawned by `cdamux-cli` tests, and a guard test fails if a test spawns without it.
+- [ ] `rename_json_tmux` and `run_cli` `dry_run_prints_the_resolved_plan_and_spawns_nothing` are fixed or isolated (own tmux socket and tmp dir).
+- [ ] `cargo test` passes 10 times under `ORCH_VERIFY_TRUST=untrusted ORCH_MAX_PARALLEL=1`, and with 3 verifies in parallel.
+- [ ] Any test still flaky is listed in a follow-up issue.

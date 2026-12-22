@@ -4,8 +4,8 @@
 
 | Mode | Requires | Creates |
 | ---- | -------- | ------- |
-| `intake` | User GO on epic breakdown | Epic issue, approved PRD, Ready children, plans |
-| `ready-pickup` | Ready issues + existing PRD/plan | Nothing (validate only) |
+| `intake` | User GO on epic breakdown | Ready child cards; 2+ children: epic issue, approved PRD, plan |
+| `ready-pickup` | Ready cards with `## Acceptance` (or a brief / plan) | Nothing (validate only) |
 | `pr-fix` | Open PR number/URL | Nothing (validate only) |
 
 ## Foam vs Kanban mapping (batch mode)
@@ -14,12 +14,12 @@
 | ----- | -------- | ---- |
 | Epic | Parent GitHub issue | Umbrella; lists children; not claimed by workers |
 | Product spec | **One** `foam/prd/PRD-<epic#>-slug.md` | Status `approved` after user GO |
-| Work units | Child issues | Status **Ready** before dispatch |
-| Implementation | `foam/plans/PLAN-<child#>-slug.md` per child | Cite epic PRD + ADRs in constraints |
+| Implementation | **One** `foam/plans/PLAN-<epic#>-slug.md` | One `## Slices` row per child; ADRs in constraints |
+| Work units | Child cards (+ optional issues) | The contract: `## Goal` + `## Acceptance`; **Ready** before dispatch |
 | Execution | `foam/board` card status | Ready → In progress → In review → Done |
 
-Unlike a solo feature (1 issue ↔ 1 PRD), batch mode keeps **one PRD on the epic**.
-Children do not get separate PRDs unless the user later splits the epic.
+A single child has no epic, PRD or plan (unless it carries an architecture
+decision): its card is the contract.
 
 ## Parent / child issues
 
@@ -49,15 +49,17 @@ Children do not get separate PRDs unless the user later splits the epic.
 ## Goal
 …
 
-## Acceptance criteria
+## Acceptance
 - [ ] …
 
 ## Plan
-`foam/plans/PLAN-<child#>-slug.md`
+`foam/plans/PLAN-<epic#>-slug.md` § Slice <n>
 
 ## PRD
 `foam/prd/PRD-<epic#>-slug.md` (epic)
 ```
+
+The child's card carries the same `## Goal` and `## Acceptance`.
 
 Add `Blocked by: #<n>` on its own line when the child depends on another child
 in this repo, or `owner/repo#N` when the blocker is an issue in another repo

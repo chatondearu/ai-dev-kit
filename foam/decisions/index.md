@@ -21,12 +21,12 @@ Status values: `proposed` | `accepted` | `deprecated` | `superseded`.
 | [[ADR-013-mise-alongside-nix-devshell|ADR-013]] | Mise alongside Nix for daily Node/Rust toolchain (amended 2026-12-10: per-repo-kind policy, worktree trust) | accepted | #architecture #tooling |
 | [[ADR-014-cdamux-dedicated-navigator-session|ADR-014]] | cdamux dedicated navigator session (replaces join-pane sidebar) | accepted | #architecture #tooling #cdamux |
 | [[ADR-015-global-and-nested-orchestrators|ADR-015]] | Global and nested cdamux orchestrators | accepted | #architecture #tooling #cdamux #autonomy |
-| [[ADR-016-foam-first-kanban|ADR-016]] | Foam-first kanban, optional GH issues, worker meta auto-merge | accepted | #architecture #tooling #autonomy #foam |
+| [[ADR-016-foam-first-kanban|ADR-016]] | Foam-first kanban: the card is the contract, optional GH issues, meta auto-merge by `cdamux merge` | accepted (final wording 2026-12-22) | #architecture #tooling #autonomy #foam |
 | [[ADR-017-worktree-build-cache-cleanup|ADR-017]] | Free build caches of finished worktrees; disk guard at spawn | accepted | #tooling #cdamux #disk |
 | [[ADR-018-message-delivery-wake-line|ADR-018]] | Message delivery: wake line and hook hand-over, never a pasted body | accepted | #architecture #cdamux #security |
 | [[ADR-019-worker-permission-boundary|ADR-019]] | Worker permission boundary: dontAsk + allowlist + push guard, no relay, tailnet token | accepted | #security #tooling #cdamux #autonomy |
 | [[ADR-020-orch-run-liveness|ADR-020]] | orch run liveness: visible runs, no host-lab fix loop | superseded in part by ADR-031 (3, 5) and ADR-032 (4, queue amendment) | #architecture #tooling #autonomy #cdamux |
-| [[ADR-021-cdamux-live-board|ADR-021]] | Live Board is a projection, not a second kanban | accepted | #architecture #cdamux #foam |
+| [[ADR-021-cdamux-live-board|ADR-021]] | Live Board is a projection, not a second kanban (`proj board` folds the `tasks` log, ADR-029) | accepted (final wording 2026-12-22) | #architecture #cdamux #foam |
 | [[ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] | Fleet TUI: two top tabs, agent availability in `[agents.<id>]` | proposed | #architecture #cdamux #ux |
 | [[ADR-023-owner-presence-aware-delivery|ADR-023]] | Owner-presence-aware delivery and digest-first wakes | accepted | #architecture #cdamux #cost |
 | [[ADR-024-failure-class-and-tiers|ADR-024]] | Failure class decides the next tier; the parent chooses | accepted (§6 channel superseded by ADR-031; §2, §3 kept) | #architecture #tooling #autonomy #cost |

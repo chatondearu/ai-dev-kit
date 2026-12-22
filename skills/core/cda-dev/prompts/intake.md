@@ -43,7 +43,11 @@ Write the breakdown table in **English** (artifact); chat in the user’s langua
 
 Master must:
 
-1. Run `cda-kanban` (epic + child issues, board state), `cda-prd` (epic PRD) and `cda-plan` (one plan per child).
+1. Write the contracts. Single-PR work: a `foam/board` card with `## Goal` and
+   `## Acceptance` (or `## Done when`) is the contract; PRD + plan only for multi-PR
+   work or an architecture decision. So `cda-kanban` for one card per child, and in the
+   second case the epic issue, `cda-prd` (epic PRD) and `cda-plan` (one epic plan,
+   one slice per child).
 2. For each child ready to implement, dispatch workers via the harness:
 
    ```bash

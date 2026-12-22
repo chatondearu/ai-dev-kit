@@ -11,6 +11,7 @@ updated: 2026-11-19
 
 One sentence.
 
+<!-- Required once `status: ready`: this section is the contract. `## Done when` is accepted too. -->
 ## Acceptance
 
 - [ ] …

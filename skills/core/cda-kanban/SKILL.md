@@ -65,12 +65,16 @@ Backlog → Ready → In progress → In review → Done
 | Status | Meaning | Who moves |
 |--------|---------|-----------|
 | **Backlog** | Idea captured, not ready | Planner / human |
-| **Ready** | Scoped, can be picked up | Planner |
+| **Ready** | Scoped, can be picked up: the card has its contract section | Planner |
 | **In progress** | Branch open, active work | Implementing agent |
 | **In review** | PR open, awaiting merge | Implementing agent after PR |
 | **Done** | Merged + verified | Agent after merge (or human) |
 
 Status lives on the card file (`status:` in frontmatter). Do not invent a second kanban.
+
+Single-PR work: a `foam/board` card with `## Goal` and `## Acceptance` (or
+`## Done when`) is the contract; PRD + plan only for multi-PR work or an
+architecture decision. `cda-doc-hygiene` fails a `ready` card without that section.
 
 ## Core workflows
 
@@ -268,8 +272,8 @@ Then add `Status`, `Priority`, `Size` single-select fields in the GitHub UI (or 
 
 When the user gives several subjects in chat and wants foam-aware parallel
 delivery to open PRs, do **not** invent an ad-hoc multi-claim loop here. Hand
-off to **`cda-dev`** (intake → GO → epic issue + PRD → N Ready
-children → parallel claim/branch/PR). This skill still owns board IDs, claim
+off to **`cda-dev`** (intake → GO → epic issue + PRD + plan → N Ready
+cards → parallel claim/branch/PR). This skill still owns board IDs, claim
 protocol, and status transitions used by those workers.
 
 Always sync board status when those skills change PR/issue state.
@@ -294,7 +298,7 @@ Always sync board status when those skills change PR/issue state.
 | Card `foam/board/*.md` | Execution status (this skill) |
 | Optional `github_issue` | `foam/prd/PRD-NNN-*.md` source |
 | Epic / Done | `foam/board/` cards with `status: done` |
-| Implementation | `foam/plans/PLAN-NNN-*.md` |
+| Implementation | The card's `## Acceptance`; `foam/plans/PLAN-NNN-*.md` for multi-PR work |
 | Architecture choice | `foam/decisions/ADR-NNN-*.md` |
 
 One-shot map of existing GH issues → cards: `cda-foam` `import-board.sh` (not a loop).

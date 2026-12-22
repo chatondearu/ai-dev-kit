@@ -150,6 +150,32 @@ check_broken_plan_refs() {
   done < <(find "$REPO" -name '*.md' 2>/dev/null)
 }
 
+# ADR-016: a ready card is the contract. Same headings as `cdamux task pick` (card_brief).
+check_ready_cards() {
+  local card status
+  for card in "$REPO"/foam/board/*.md; do
+    [ -f "$card" ] || continue
+    case "$(basename "$card")" in README.md|_*) continue ;; esac
+    status="$(awk '
+      /^---[[:space:]]*$/ { if (++c == 2) exit; next }
+      c == 1 && /^status:/ { sub(/^status:/, ""); gsub(/["\047[:space:]]/, ""); print; exit }
+    ' "$card")"
+    [ "$status" = ready ] || continue
+    grep -Eq '^## (Acceptance|Done when)[[:space:]]*$' "$card" \
+      || fail "ready card without \`## Acceptance\` or \`## Done when\`: ${card#"$REPO"/}"
+  done
+}
+
+# A plan is for multi-PR work: one row in its `## Slices` table means the card was enough.
+check_single_slice_plans() {
+  local plan rows
+  for plan in "$REPO"/foam/plans/PLAN-*.md; do
+    [ -f "$plan" ] || continue
+    rows="$(awk '/^## /{ s = ($0 ~ /^## Slices[[:space:]]*$/) } s && /^\|[[:space:]]*[0-9]/{ n++ } END { print n + 0 }' "$plan")"
+    [ "$rows" != 1 ] || warn "optional ceremony: ${plan#"$REPO"/} has a single slice (a card with \`## Acceptance\` is enough)"
+  done
+}
+
 check_gh_archive_candidates() {
   [ "$WITH_GH" = 1 ] || return 0
   command -v gh >/dev/null 2>&1 || { warn "--gh: gh not on PATH"; return 0; }
@@ -238,6 +264,8 @@ run_checks() {
   check_misplaced_prds
   check_misplaced_plans
   check_broken_plan_refs
+  check_ready_cards
+  check_single_slice_plans
   check_gh_archive_candidates
 }
 

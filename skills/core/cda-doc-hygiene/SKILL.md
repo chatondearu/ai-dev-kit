@@ -68,4 +68,8 @@ bash skills/core/cda-doc-hygiene/scripts/doc-hygiene.sh --check
 - A root `prd/` / `plans/` holding PRDs or plans is misplaced (one FAIL per
   directory)
 - Broken backtick links to missing `plans/PLAN-*.md`
+- A `ready` card in `foam/board/` has `## Acceptance` or `## Done when`: the card is
+  the contract (ADR-016). Other statuses are not linted
+- Warning only: a plan whose `## Slices` table has one row is optional ceremony
+  (PRD + plan are for multi-PR work or an architecture decision)
 - If `foam/`: require `foam/index.md`; warn if layout doc missing

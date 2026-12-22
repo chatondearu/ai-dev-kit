@@ -1,6 +1,6 @@
 ---
 title: "docs(kit): foam diet — a card with Acceptance is the contract, PRD and plan only for multi-PR work (ADR-016/021 final wording)"
-status: ready
+status: in-progress
 priority: P2
 updated: 2026-12-22
 github_issue: 764

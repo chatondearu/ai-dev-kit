@@ -3,8 +3,8 @@ name: cda-plan
 description: >-
   Create or update implementation plans under foam/plans/ from an approved PRD and
   GitHub Kanban issue. Links ADR constraints from foam, produces a task checklist
-  before coding. Use when a PRD is approved, picking up Ready work, or when the
-  user asks for an implementation plan.
+  before coding. Use when the PRD of multi-PR or architecture work is approved, or
+  when the user asks for an implementation plan.
 ---
 
 # Foam plan authoring
@@ -13,6 +13,10 @@ description: >-
 
 Turn an **approved PRD** + **Kanban issue** into an implementation **plan**
 (`foam/plans/PLAN-NNN-slug.md`) with ADR constraints and a verifiable task checklist.
+
+Single-PR work: a `foam/board` card with `## Goal` and `## Acceptance` (or
+`## Done when`) is the contract; PRD + plan only for multi-PR work or an
+architecture decision.
 
 | Step | Skill |
 | ---- | ----- |
@@ -24,7 +28,7 @@ Turn an **approved PRD** + **Kanban issue** into an implementation **plan**
 
 ## Before writing
 
-1. Confirm PRD exists and status is `approved` (or user waived for small scope).
+1. Confirm PRD exists and status is `approved`.
 2. Read the PRD and linked ADRs in `foam/decisions/`.
 3. Search open PRs for the same issue: `gh pr list --search "#NNN"`.
 4. Do not start coding until the plan checklist reflects real scope.
@@ -52,13 +56,22 @@ Requires `foam/prd/PRD-42-*.md` (create with `cda-prd/scripts/new-prd.sh` first)
 
 ## End-to-end feature pipeline
 
+Single-PR work:
+
 ```
-Issue (Backlog)                         cda-kanban
-  → PRD draft → review → approved       cda-prd/scripts/new-prd.sh <issue#>
+Card with ## Goal + ## Acceptance       cda-kanban
   → Board: Ready
-  → PLAN-NNN                            cda-plan/scripts/new-plan.sh <issue#>
-  → claim → In progress → branch → PR   cda-kanban B (PR body: Closes #NNN)
-  → verify plan checklist + merge
+  → claim → In progress → branch → PR   cda-kanban B
+  → verify ## Acceptance + merge
+```
+
+Multi-PR work or an architecture decision:
+
+```
+Epic issue (Backlog)                    cda-kanban
+  → PRD draft → review → approved       cda-prd/scripts/new-prd.sh <epic#>
+  → PLAN-NNN, one ## Slices row per PR  cda-plan/scripts/new-plan.sh <epic#>
+  → one card per slice, as above
   → PRD shipped, plan done, ADR if new technical choice
 ```
 
@@ -69,8 +82,8 @@ When the user lists multiple subjects to analyze and implement in one run, use
 
 ```
 Chat list → intake Q&A → GO on epic breakdown
-  → epic issue + approved PRD
-  → N child issues (Ready) + N plans (this skill per child)
+  → epic issue + approved PRD + one plan (2+ children)
+  → N child cards with ## Acceptance (Ready)
   → parallel workers → PRs open
 ```
 

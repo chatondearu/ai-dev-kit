@@ -31,6 +31,15 @@ Do not violate accepted ADRs without superseding them.
 
 _(Layers / packages / key files.)_
 
+## Slices
+
+One PR each. A single slice needs no plan: use a card.
+
+| Slice | Issue | Blocked by | Tasks |
+| ----- | ----- | ---------- | ----- |
+| 1 | #… | none | … |
+| 2 | #… | 1 | … |
+
 ## Tasks
 
 - [ ] …

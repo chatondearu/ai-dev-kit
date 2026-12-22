@@ -4,10 +4,11 @@ Map of Content (MOC). Start here before product or architecture decisions.
 
 ## How to use
 
-1. **New feature** → `cda-prd` → `foam/prd/PRD-NNN-slug.md`, link ADRs.
-2. **Implementation** → `cda-plan` → `foam/plans/PLAN-NNN-slug.md`.
+1. **Single-PR work** → a `foam/board/` card (one per file) with `## Goal` and
+   `## Acceptance` (or `## Done when`) is the contract.
+2. **Multi-PR work or an architecture decision** → `cda-prd` → `foam/prd/PRD-NNN-slug.md`,
+   then `cda-plan` → `foam/plans/PLAN-NNN-slug.md`, link ADRs.
 3. **Technical choice** → `foam/decisions/ADR-NNN-slug.md`.
-4. **Board** → `foam/board/` (one card per file).
 
 **Layout verify:** skill **cda-doc-hygiene** → `doc-hygiene.sh --check`.
 

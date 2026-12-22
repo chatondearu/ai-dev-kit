@@ -75,7 +75,7 @@ Examples:
 
 ## Definition of done (issue)
 
-- Acceptance criteria in the issue body checked
+- `## Acceptance` (or `## Done when`) of the card checked
 - Project build / tests pass locally
 - PR merged to the default branch
 - Board card **Done**

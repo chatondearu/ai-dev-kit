@@ -2,9 +2,14 @@
 title: "fix(orch): network git fails fast instead of hanging on the HTTPS credential helper"
 status: ready
 priority: P2
-updated: 2026-12-11
+updated: 2026-12-23
 blocked_by: [worker-flow-parity]
 ---
+
+**Triage 2026-12-23 — valid, narrower, unblocked.** `GIT_TERMINAL_PROMPT=0` is set and the
+spawn-time fetch is bounded (`worktree.rs`). `worker push|fetch` (`worker_git.rs`) still has
+no time limit. The bash-harness part is moot (#767); check `cdamux run` / `merge` network
+calls instead.
 
 ## Goal
 

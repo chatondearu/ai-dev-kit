@@ -1,9 +1,14 @@
 ---
 title: "fix(orch): pr-fix workers run in tmux and register with cdamux"
-status: ready
+status: backlog
 priority: P2
-updated: 2026-12-11
+updated: 2026-12-23
 ---
+
+**Triage 2026-12-23 — obsolete, replaced by `cdamux run --mode pr-fix`.** The launcher
+described below is gone. The gap remains in part: `run_pr_fix_host.rs` runs `bash -c
+<agent>`, with no tmux and no record. #959 routes it through `launch::launch` (tmux); it
+does not ask for a `digest` / `peek` entry.
 
 ## Goal
 

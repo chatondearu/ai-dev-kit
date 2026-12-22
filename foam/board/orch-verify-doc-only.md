@@ -1,9 +1,14 @@
 ---
 title: "perf(cda-dev): skip the full verify after a doc-only review fix"
-status: ready
+status: backlog
 priority: P2
-updated: 2026-12-11
+updated: 2026-12-23
 ---
+
+**Triage 2026-12-23 — obsolete as written; needs a new brief.** `orch_graph_worker` is no
+longer called (`orch.sh` is a shim, #767 deletes `lib/`). The need may remain: `cdamux run`
+has no docs-only verify scope in its loop (only `merge.rs` skips verify on a docs-only
+diff). Re-brief against `run_issue.rs` if still wanted.
 
 ## Goal
 

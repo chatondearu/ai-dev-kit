@@ -2,9 +2,12 @@
 title: "feat(cda-hook): session-start line when kit or cdamux changed since onboarding"
 status: ready
 priority: P2
-updated: 2026-12-12
+updated: 2026-12-23
 blocked_by: [onboard-audit]
 ---
+
+**Triage 2026-12-23 — valid, unblocked.** `audit.sh` writes `kit_rev` and
+`cdamux_version`; nothing in `cdamux/crates` reads `onboard.json`.
 
 ## Goal
 

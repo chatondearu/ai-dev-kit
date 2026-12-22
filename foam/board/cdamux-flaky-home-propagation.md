@@ -2,8 +2,13 @@
 title: "test(cdamux): cdamux tmux integration tests fail on main (5 files)"
 status: ready
 priority: P1
-updated: 2026-12-13
+updated: 2026-12-23
 ---
+
+**Triage 2026-12-23 — likely done, host run missing.** `961baa34` (temp `HOME` /
+`XDG_CONFIG_HOME`, `/bin/sh` test server) postdates the evidence below. The five files ran
+5 times in a row inside a worker (text guard): 10 tests passed each time. Left: the same
+5 runs on the host, then `done`.
 
 ## Goal
 

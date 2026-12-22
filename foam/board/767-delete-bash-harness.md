@@ -2,10 +2,13 @@
 title: "chore(kit): delete the bash orchestration harness (orch.sh, lib, merge-lock, queue scripts) and its tests"
 status: ready
 priority: P2
-updated: 2026-12-22
+updated: 2026-12-23
 github_issue: 767
-blocked_by: [762]
+blocked_by: [762, cdamux-release-cadence]
 ---
+
+**Triage 2026-12-23 — blocked.** #762 is closed. Still missing: a release that ships the
+shims ([[cdamux-release-cadence]], no tag yet) and the maintainer's confirmation on #767.
 
 ## Goal
 

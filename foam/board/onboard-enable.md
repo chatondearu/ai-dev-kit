@@ -2,9 +2,13 @@
 title: "feat(skills): cda-onboard enable <module> — idempotent, reversible recipes"
 status: ready
 priority: P2
-updated: 2026-12-12
+updated: 2026-12-23
 blocked_by: [onboard-audit]
 ---
+
+**Triage 2026-12-23 — valid, unblocked.** `onboard-audit` is done;
+`skills/core/cda-onboard/SKILL.md` still says `enable` is not available and there is no
+recipe file.
 
 ## Goal
 

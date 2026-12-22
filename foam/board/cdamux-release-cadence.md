@@ -2,8 +2,11 @@
 title: "chore(cdamux): periodic release step so the live build is identifiable"
 status: ready
 priority: P2
-updated: 2026-12-11
+updated: 2026-12-23
 ---
+
+**Triage 2026-12-23 — valid.** `cdamux/Cargo.toml` is still `0.0.1` and the repo has no
+tag. It now also gates [[767-delete-bash-harness]] (one release with the shims).
 
 ## Goal
 

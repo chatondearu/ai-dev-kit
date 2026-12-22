@@ -1,9 +1,14 @@
 ---
 title: "fix(orch): a finished run leaves no blocked worker (no stale 15-min alert)"
-status: ready
+status: backlog
 priority: P2
-updated: 2026-12-11
+updated: 2026-12-23
 ---
+
+**Triage 2026-12-23 — obsolete.** The blocked worker record came from the bash harness
+(`lib/cdamux_state.sh`, `lib/graph.sh`), which `orch.sh` no longer calls and #767 deletes.
+`cdamux run` records a task (`run_issue.rs`), not a `role=worker` agent, so
+`alert_long_blocked` has nothing to alert on. Read from code, not reproduced.
 
 ## Goal
 

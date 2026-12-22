@@ -7,11 +7,11 @@ Status values: `proposed` | `accepted` | `deprecated` | `superseded`.
 | ID | Title | Status | Tags |
 | -- | ----- | ------ | ---- |
 | [[ADR-001-host-tools-vs-kit|ADR-001]] | Host tools stay outside the kit | accepted | #architecture #tooling |
-| [[ADR-002-orch-auto-and-fast-lane|ADR-002]] | Orch auto poller and fast-lane pickup | accepted ("one run at a time" amended by ADR-032) | #architecture #tooling #autonomy |
+| [[ADR-002-orch-auto-and-fast-lane|ADR-002]] | Orch auto poller and fast-lane pickup | accepted ("one run at a time" amended by ADR-032; poller superseded in part by ADR-033) | #architecture #tooling #autonomy |
 | [[ADR-003-cda-aitools|ADR-003]] | cda.aitools companion (experimental) | accepted | #architecture #tooling #deployment |
 | [[ADR-004-cdamux|ADR-004]] | cdamux in-tree orchestrator | accepted | #architecture #tooling |
 | [[ADR-005-cda-graph-orchestration|ADR-005]] | CDA graph orchestration | accepted | #architecture #tooling #autonomy |
-| [[ADR-006-review-gate-fail-closed-verify|ADR-006]] | Independent review gate and fail-closed verify | accepted | #architecture #tooling #quality #autonomy |
+| [[ADR-006-review-gate-fail-closed-verify|ADR-006]] | Independent review gate and fail-closed verify | accepted (amended by ADR-033) | #architecture #tooling #quality #autonomy |
 | [[ADR-007-cdamux-session-hierarchy|ADR-007]] | cdamux session hierarchy: tmux links, tmux workers, sub-agent ledger | accepted | #architecture #tooling #autonomy |
 | [[ADR-008-graphify-code-graph|ADR-008]] | Graphify code graph via cda.aitools | accepted | #architecture #tooling #deployment |
 | [[ADR-009-cdamux-session-restore-registry|ADR-009]] | cdamux session restore registry | accepted | #architecture #tooling #resilience |
@@ -38,7 +38,7 @@ Status values: `proposed` | `accepted` | `deprecated` | `superseded`.
 | [[ADR-030-agent-adapters|ADR-030]] | Agent adapters: one trait per client, ACP first (amends ADR-010 §2.4 and §7) | accepted | #architecture #cdamux #autonomy #cost |
 | [[ADR-031-cdamux-run|ADR-031]] | `cdamux run`: the worker loop moves to Rust (supersedes ADR-020 in part and ADR-024 §6 channel) | accepted | #architecture #cdamux #autonomy |
 | [[ADR-032-cdamux-merge-locks-queue|ADR-032]] | `cdamux merge`, run lock and job queue (supersedes ADR-020 queue in part, amends ADR-002 run lock; accepts ADR-016) | accepted | #architecture #cdamux #autonomy #security |
-| [[ADR-033-cdamux-run-parity-shim|ADR-033]] | `cdamux run` parity: review task kind, frontier, `--watch`, bash shims (amends ADR-006 and ADR-015, supersedes the ADR-002 poller) | proposed | #architecture #cdamux #autonomy |
+| [[ADR-033-cdamux-run-parity-shim|ADR-033]] | `cdamux run` parity: review task kind, frontier, `--watch`, bash shims (amends ADR-006, supersedes the ADR-002 poller in part) | accepted | #architecture #cdamux #autonomy |
 
 ## Template
 

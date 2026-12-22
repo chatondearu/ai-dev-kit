@@ -1,6 +1,7 @@
 # ADR-002 — Orch auto poller and fast-lane pickup
 
-- **Status**: accepted
+- **Status**: accepted; the `orch-auto` poller and its systemd template (decisions 2-3) superseded in
+  part by [[ADR-033-cdamux-run-parity-shim|ADR-033]]
 - **Date**: 2026-10-18
 - **Tags**: #architecture #tooling #autonomy
 
@@ -67,6 +68,11 @@ Two gaps remain:
   worktree cut at `ORCH_BASE` (`origin/<default>`) before the worker runs, so only merged
   text becomes the contract. No brief, no plan and no such card → block. See
   [[../plans/PLAN-orch-foam-card-brief-resolve|PLAN orch-foam-card-brief-resolve]].
+
+- **Superseded in part by [[ADR-033-cdamux-run-parity-shim|ADR-033]]** (2026-12-22, #762): the
+  poller is one tick of `cdamux run --watch` (decision 7), run by the global orchestrator or a timer;
+  `orch-auto.sh` is a shim over `run --watch --once` for one release. The fast lane (decision 1) and
+  headless (decision 4) stand.
 
 ## References
 

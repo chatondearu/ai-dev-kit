@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): foam diet — board reconcile archives finished plans and their PRD"
-status: in-review
+status: done
 priority: P2
 updated: 2026-12-22
 github_issue: 766

@@ -1008,6 +1008,7 @@ fn scenario(name: &str, bash: bool) -> (i32, String) {
     let mut cmd = if bash {
         let mut c = Command::new("bash");
         c.arg(merge_lock_sh()).args(["--repo", repo.to_str().unwrap(), "merge", "1"]);
+        c.env("CDAMUX_BIN", env!("CARGO_BIN_EXE_cdamux"));
         c.current_dir(lab.tmp.path().join("cwd"));
         // The same environment `cdamux merge` gets from the lab.
         let probe = lab.command(&[]);

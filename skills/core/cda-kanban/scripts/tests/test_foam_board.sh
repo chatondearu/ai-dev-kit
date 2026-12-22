@@ -14,6 +14,8 @@ assert_eq() {
 }
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+# Never claim or close tasks in the caller's real event log (a worker sets CDAMUX_AGENT_ID).
+export CDAMUX_HOME="$TMP/cdamux"; unset CDAMUX_AGENT_ID
 cp -R "$FIX/." "$TMP/repo"
 mkdir -p "$TMP/bin"
 

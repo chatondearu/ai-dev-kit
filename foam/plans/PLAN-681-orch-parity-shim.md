@@ -1,6 +1,6 @@
 # PLAN-681 — orch.sh parity (review, frontier, pr-fix, watch) and shim
 
-- **Status**: done
+- **Status**: draft (slices done; the epic stays open until #959, #960 and #961 are done)
 - **PRD**: [[../prd/PRD-681-orch-parity-shim|PRD-681]]
 - **GitHub**: [#681](https://github.com/chatondearu/ai-dev-kit/issues/681) — slices #750–#762
 - **Date**: 2026-12-19

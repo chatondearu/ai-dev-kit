@@ -16,6 +16,6 @@ Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 13]] · brief: firs
 
 ## Acceptance
 
-- [ ] The acceptance run passes on macOS and Linux fixtures, through `cdamux` and through the shims. (Linux passes; macOS not run.)
+- [ ] The acceptance run passes on macOS and Linux fixtures, through `cdamux` and through the shims. (Linux passes; macOS waived by the maintainer, tracked on [[macos-parity-run]].)
 - [x] ADR-033 `accepted`; ADR-006 amended; ADR-002 superseded in part; indexes updated.
-- [x] The #681 card is `done`; `bash scripts/verify.sh` green.
+- [ ] The #681 card is `done`; `bash scripts/verify.sh` green. (Verify green; the maintainer keeps epic #681 open until #959, #960 and #961 are done.)

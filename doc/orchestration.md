@@ -108,6 +108,22 @@ gateway sessions the gateway sets `opus` and `sonnet`, and `fable` is Fable 5.
 `ANTHROPIC_DEFAULT_FABLE_MODEL` override an alias. Source:
 [Claude Code model configuration](https://code.claude.com/docs/en/model-config).
 
+`cdamux run` checks what an alias resolved to against this table, from the
+`model` of the CLI's `system/init` event, and warns on a mismatch (it does not
+refuse; an `ANTHROPIC_DEFAULT_*_MODEL` override or a gateway model warns too):
+
+- `--dry-run` starts a one-turn `claude -p` for the worker's alias, stops it at
+  that event and prints `model: <id>` or `model mismatch: …` (it may cost one
+  small request). The CLI starts in `/`, so the repository's own settings are not
+  read, and never from a worker session, which may run `--dry-run` but must not
+  start a process through it.
+- A real run reads the event of its own stream, warns when the agent call ends
+  and records the id as `resolved_model` on the run's `usage` event (a call
+  stopped before its result has none).
+
+Interactive spawns (`worker spawn`, `orch new`) are not checked; their `usage`
+events carry the model of the transcript.
+
 **Failures** ([ADR-024](../foam/decisions/ADR-024-failure-class-and-tiers.md)): the loop
 does not raise the tier. An agent crash stops at once (`infra: …`, rc 4). A red
 verify or a failed grounding check retries once at the same tier, then stops

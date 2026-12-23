@@ -254,7 +254,8 @@ helpers), then the grounding verifier, review by diff class, `verify-gate` when 
 ADR-016 meta PR only, the merge; run.* and task.* events, and with CDAMUX_AGENT_ID a heartbeat \
 (ORCH_HEARTBEAT_SECS, default 300) and a done/error notice to the parent. Exit 0 done, 1 cap, no PR or blocked \
 by review, gate, CI or merge, 4 stopped, 5 blocked, 6 silent agent. See cdamux/docs/run.md. \
-`--dry-run` prints the plan (context, client, tier, verify command) and spawns nothing.\n\
+`--dry-run` prints the plan (context, client, tier, verify command) and spawns no agent;\n\
+with claude it asks the CLI which model the tier's alias resolves to and warns on a mismatch.\n\
 `--watch` is the Ready pickup tick (replaces `orch-auto.sh`): it lists the Ready cards, skips an open PR, an open \
 blocker, a missing spec and a card another watcher claimed (lease), claims up to `$ORCH_MAX_PARALLEL` (default 1) \
 in priority order, queues them as ready-pickup jobs and drains the queue. Each skip is on stderr with its reason; \
@@ -1860,7 +1861,13 @@ fn dry_run_issue(root: &std::path::Path, issue: &str, max_iter: u32, client: &Re
             Ok(c) => {
                 let pinned = c.command.split_whitespace().any(|w| w == "--model" || w == "-m" || w.starts_with("--model="));
                 println!("client: {} ({})", c.client, c.source.as_str());
-                println!("tier: {}", if pinned { "pinned".to_string() } else { cdamux_core::resolve_tier("worker", None, None) });
+                let tier = if pinned { "pinned".to_string() } else { cdamux_core::resolve_tier("worker", None, None) };
+                println!("tier: {tier}");
+                // The one process a dry run starts: the claude CLI, to read what its alias resolves to.
+                let flags = cdamux_core::launch_flags(&c.client, cdamux_core::Launch::Tier(&tier)).unwrap_or_default();
+                if let Some(line) = cdamux_core::model_guard::dry_run_line(&c.client, &c.command, &flags) {
+                    println!("{line}");
+                }
             }
             Err(e) => println!("client: unresolved ({e})"),
         }

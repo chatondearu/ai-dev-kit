@@ -470,3 +470,26 @@ fn dry_run_prints_the_resolved_plan_and_spawns_nothing() {
     }
     assert!(!lab.worktree().exists() && lab.prompts().is_empty() && lab.kinds().is_empty(), "a dry run writes nothing");
 }
+
+#[test]
+fn dry_run_prints_a_claude_alias_resolved_to_an_older_model() {
+    let lab = Lab::new();
+    let claude = lab.root().join("bin/claude");
+    write_exe(
+        &claude,
+        "#!/usr/bin/env bash\necho '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\",\"model\":\"claude-sonnet-5-5\"}'\n",
+    );
+    let repo = lab.root().join("repo");
+    let dry = |extra: &[(&str, &str)]| {
+        let mut env = vec![("ORCH_AGENT", claude.to_str().unwrap())];
+        env.extend_from_slice(extra);
+        let out = lab.cdamux(&["run", "--issue", ISSUE, "--repo", repo.to_str().unwrap(), "--dry-run"], &env);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        text(&out.stdout)
+    };
+    let so = dry(&[]);
+    assert!(so.contains("model mismatch: `sonnet` resolved to claude-sonnet-5-5, the tier expects claude-sonnet-5-6"), "{so}");
+    // A worker may run `--dry-run`, and `--agent` names any file: nothing is started for it.
+    let so = dry(&[("CDAMUX_AGENT_ID", "a-worker")]);
+    assert!(so.contains("not checked (a worker session starts no CLI)") && !so.contains("claude-sonnet-5-5"), "{so}");
+}

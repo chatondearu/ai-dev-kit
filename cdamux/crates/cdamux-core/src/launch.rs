@@ -287,11 +287,19 @@ fn stream_args(req: &LaunchReq<'_>) -> Option<&'static str> {
 }
 
 /// Append the `usage` a streamed run printed to the event log (the run loop writes its own
-/// `agent.exit`). Fail-open.
-fn ingest_run(req: &LaunchReq<'_>, tier: &str, output: &str) {
+/// `agent.exit`), with the model the CLI resolved at start (#975), and warn when that is not
+/// the tier's. Fail-open.
+fn ingest_run(req: &LaunchReq<'_>, tier: &str, flags: &str, output: &str) {
     let Some(a) = adapter::get(&req.client.client) else { return };
     let agent = req.agent_id.unwrap_or(req.host);
-    let stamp = [("role", req.role), ("tier", tier)];
+    let model = crate::model_guard::init_model(&req.client.client, output);
+    let mut stamp = vec![("role", req.role), ("tier", tier)];
+    if let Some(m) = &model {
+        stamp.push(("resolved_model", m));
+        if let Some(why) = crate::model_guard::mismatch(flags, m).filter(|_| req.client.client == "claude") {
+            eprintln!("orch: WARNING {} {why}", req.role);
+        }
+    }
     let _ = adapter::stream::ingest_kinds(a, agent, None, std::io::Cursor::new(output), &["usage"], &stamp);
 }
 
@@ -410,7 +418,7 @@ pub fn launch_watched(req: &LaunchReq<'_>, watch: Option<&Watch<'_>>) -> Result<
         }
     };
     if stream_args(req).is_some() {
-        ingest_run(req, &tier, &output);
+        ingest_run(req, &tier, &flags, &output);
         // The reviewer's log is quoted into the fix prompt: keep it text.
         if let Some(a) = adapter.filter(|_| req.role != "worker") {
             output = adapter::stream::plain_text(a, &output);
@@ -826,6 +834,25 @@ mod tests {
         let msg = json!({"type": "assistant", "message": {"content": [{"type": "text", "text": long}]}});
         let got = adapter::stream::plain_text(adapter::get("claude").unwrap(), &format!("{msg}\n{failed}\n"));
         assert_eq!(got, format!("{long}\n{failed}\n"));
+    }
+
+    #[test]
+    fn a_print_run_records_the_model_the_cli_resolved() {
+        let _home = crate::TempHome::new();
+        std::env::remove_var("ORCH_TIERS_FILE");
+        let tmp = tempfile::tempdir().unwrap();
+        let stub = tmp.path().join("claude");
+        crate::hermetic::write_exe(
+            &stub,
+            "#!/usr/bin/env bash\ncat >/dev/null\necho '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\",\"model\":\"claude-sonnet-5-5\"}'\necho '{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"s\",\"usage\":{\"input_tokens\":1,\"output_tokens\":2}}'\n",
+        );
+        let prompt = tmp.path().join("prompt.md");
+        std::fs::write(&prompt, "hi").unwrap();
+        let agents = AgentsConfig::default();
+        let c = client(stub.to_str().unwrap());
+        launch(&req(&c, &agents, &prompt, tmp.path(), Mode::Print)).unwrap();
+        let events = std::fs::read_to_string(crate::log::log_dir().unwrap().join("events.jsonl")).unwrap();
+        assert!(events.contains(r#""resolved_model":"claude-sonnet-5-5""#), "{events}");
     }
 
     #[test]

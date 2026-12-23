@@ -20,6 +20,7 @@ use crate::sandbox_profile::SandboxSpec;
 use crate::sandbox_proxy::ProxyPolicy;
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -332,6 +333,13 @@ fn client_env(run: &SandboxRun, dir: &Path, port: u16) -> Result<Vec<(String, St
         ("TEMP".into(), tmp),
     ]);
     if let (Some(file), Some(var)) = (&run.key_file, &run.key_env) {
+        // The subscription token is a long-lived login: refuse it when others can read it.
+        if var == CLAUDE_TOKEN_ENV {
+            let mode = fs::metadata(file).map_err(|e| format!("token file {}: {e}", file.display()))?.permissions().mode() & 0o777;
+            if mode & 0o077 != 0 {
+                return Err(format!("token file {} is mode {mode:o}; chmod 600 it", file.display()));
+            }
+        }
         let key = fs::read_to_string(file).map_err(|e| format!("API key file {}: {e}", file.display()))?;
         let key = key.trim();
         if key.is_empty() || key.contains(['\n', '\0']) {
@@ -340,6 +348,51 @@ fn client_env(run: &SandboxRun, dir: &Path, port: u16) -> Result<Vec<(String, St
         env.push((var.clone(), key.to_string()));
     }
     Ok(env)
+}
+
+/// Variable of the `claude setup-token` subscription token
+/// (code.claude.com/docs/en/authentication), and its file under `$CDAMUX_HOME/keys/`.
+pub const CLAUDE_TOKEN_ENV: &str = "CLAUDE_CODE_OAUTH_TOKEN";
+pub const CLAUDE_TOKEN_FILE: &str = "claude-oauth";
+
+/// Answer Claude Code's first-run screens in `<home>/.claude.json` (`home` is the worker's
+/// `CLAUDE_CONFIG_DIR`): onboarding (theme picker and login), folder trust of `wt` and of the
+/// main checkout of a linked worktree, and the approval of `api_key`. Other keys are kept.
+fn seed_claude_state(home: &Path, wt: &Path, api_key: Option<&str>) -> std::io::Result<()> {
+    use serde_json::{json, Value};
+    let file = home.join(".claude.json");
+    // The worker can write `home`: never follow a link it left there (read outside the sandbox).
+    let old = match fs::symlink_metadata(&file) {
+        Ok(m) if m.is_file() => fs::read_to_string(&file).ok(),
+        _ => None,
+    };
+    let mut doc = old
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({}));
+    let object = |v: &mut Value| {
+        if !v.is_object() {
+            *v = json!({});
+        }
+    };
+    doc["hasCompletedOnboarding"] = json!(true);
+    object(&mut doc["projects"]);
+    // `<wt>/.git` of a linked worktree: `gitdir: <main>/.git/worktrees/<name>`.
+    let main = fs::read_to_string(wt.join(".git")).ok().and_then(|s| {
+        let gitdir = PathBuf::from(s.strip_prefix("gitdir:")?.trim());
+        gitdir.ancestors().find(|a| a.ends_with(".git")).and_then(Path::parent).map(Path::to_path_buf)
+    });
+    for dir in std::iter::once(wt.to_path_buf()).chain(main) {
+        let project = &mut doc["projects"][dir.to_string_lossy().as_ref()];
+        object(project);
+        project["hasTrustDialogAccepted"] = json!(true);
+    }
+    if let Some(key) = api_key {
+        // Claude records an approved key by its last 20 characters.
+        let tail: String = key.chars().skip(key.chars().count().saturating_sub(20)).collect();
+        doc["customApiKeyResponses"] = json!({ "approved": [tail], "rejected": [] });
+    }
+    crate::state::write_atomic(&file, doc.to_string().as_bytes())
 }
 
 /// `cdamux worker sandbox-run <host> -- <argv>`: run `argv` under the worker's sandbox and
@@ -379,6 +432,11 @@ pub fn sandbox_run(host: &str, agent_id: &str, argv: &[String]) -> Result<i32, S
         sandbox_spec(&run, &dir, port, own_tty()),
     );
     let env = client_env(&run, &dir, port)?;
+    if run.client == "claude" {
+        let api_key = env.iter().rev().find(|(k, _)| k == "ANTHROPIC_API_KEY").map(|(_, v)| v.as_str());
+        // `env_clear` below: this can only be the dedicated key, never the pane's.
+        seed_claude_state(&dir.join("home"), &run.worktree, api_key).map_err(|e| format!("claude first-run state: {e}"))?;
+    }
     let mut cmd = if cfg!(target_os = "linux") {
         // Relay each loopback port the client may reach to a socket the namespace binds; a relay
         // that cannot start stops the run (never a shared network).
@@ -714,6 +772,64 @@ mod tests {
     use super::*;
     #[cfg(target_os = "macos")]
     use crate::{hermetic::Command, sandbox_profile::seatbelt_profile};
+
+    #[test]
+    fn claude_first_run_state_answers_every_screen_and_follows_no_link() {
+        let t = tempfile::tempdir().unwrap();
+        let (home, wt) = (t.path().join("home"), t.path().join("wt"));
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&wt).unwrap();
+        fs::write(wt.join(".git"), "gitdir: /repo/.git/worktrees/wt\n").unwrap();
+        // A link the worker left in its home: its target is neither read nor written.
+        let outside = t.path().join("outside");
+        fs::write(&outside, r#"{"secret":1}"#).unwrap();
+        std::os::unix::fs::symlink(&outside, home.join(".claude.json")).unwrap();
+        let read = || serde_json::from_str::<serde_json::Value>(&fs::read_to_string(home.join(".claude.json")).unwrap()).unwrap();
+        seed_claude_state(&home, &wt, None).unwrap();
+        let doc = read();
+        assert_eq!(doc["hasCompletedOnboarding"], true);
+        for dir in [wt.to_str().unwrap(), "/repo"] {
+            assert_eq!(doc["projects"][dir]["hasTrustDialogAccepted"], true, "{dir}");
+        }
+        assert!(doc.get("secret").is_none() && doc.get("customApiKeyResponses").is_none());
+        assert_eq!(fs::read_to_string(&outside).unwrap(), r#"{"secret":1}"#);
+        // What the client wrote itself is kept; the key is recorded by its tail only.
+        fs::write(home.join(".claude.json"), r#"{"numStartups":3}"#).unwrap();
+        seed_claude_state(&home, &wt, Some("sk-ant-api03-HEAD-01234567890123456789")).unwrap();
+        let doc = read();
+        assert_eq!(doc["numStartups"], 3);
+        assert_eq!(doc["customApiKeyResponses"]["approved"][0], "01234567890123456789");
+    }
+
+    #[test]
+    fn claude_token_reaches_the_env_only_from_a_private_file() {
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join(CLAUDE_TOKEN_FILE);
+        fs::write(&file, "tok-123\n").unwrap();
+        let run = SandboxRun {
+            client: "claude".into(),
+            worktree: t.path().into(),
+            web: false,
+            domains: Vec::new(),
+            env: Vec::new(),
+            key_file: Some(file.clone()),
+            key_env: Some(CLAUDE_TOKEN_ENV.into()),
+            read_only: Vec::new(),
+            git_write: Vec::new(),
+            git_read_only: Vec::new(),
+            cda_hook: "/bin/cda-hook".into(),
+            cdamux: "/bin/cdamux".into(),
+            readable: Vec::new(),
+            writable: Vec::new(),
+        };
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+        let err = client_env(&run, t.path(), 1).unwrap_err();
+        assert!(err.contains("chmod 600") && !err.contains("tok-123"), "{err}");
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        let env = client_env(&run, t.path(), 1).unwrap();
+        assert!(env.contains(&(CLAUDE_TOKEN_ENV.to_string(), "tok-123".to_string())));
+        assert!(!serde_json::to_string(&run).unwrap().contains("tok-123"), "never in spec.json");
+    }
 
     /// The host's real toolchains (real `$HOME`, `PATH`) build under the worker profile with
     /// reads closed by default: cargo (offline, a crate without deps), node, pnpm when

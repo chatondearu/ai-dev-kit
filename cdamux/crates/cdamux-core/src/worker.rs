@@ -1044,6 +1044,14 @@ fn with_native_sandbox(
     // The dedicated key, when the owner provided one (else the client logs in by itself).
     run.key_file = cdamux_state_dir("keys").map(|d| d.join(client)).filter(|p| p.is_file() && !facts.key_env.is_empty());
     run.key_env = run.key_file.is_some().then(|| facts.key_env.to_string());
+    // Claude only: a subscription token wins over an API key file. One variable is passed,
+    // since `ANTHROPIC_API_KEY` would take precedence inside the client.
+    if client == "claude" {
+        if let Some(token) = cdamux_state_dir("keys").map(|d| d.join(ws::CLAUDE_TOKEN_FILE)).filter(|p| p.is_file()) {
+            run.key_file = Some(token);
+            run.key_env = Some(ws::CLAUDE_TOKEN_ENV.into());
+        }
+    }
     run.read_only = ws::guard_read_only(&run.worktree);
     sandbox_launch(&dir, &run, req.host, &inner, &flags)
 }

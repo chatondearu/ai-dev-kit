@@ -342,8 +342,9 @@ to a Seatbelt profile (macOS) or bubblewrap (Linux). Writes stay in the worktree
 dirs, the worker's sandbox dir and the build temp dirs; the network is the CONNECT proxy
 (the client's own domains, or any host with `--web`) and the broker, so git over the network
 stays behind `cdamux worker push|fetch|pr-create`. The client's dedicated key is read from
-`$CDAMUX_HOME/keys/<client>` when present; a Claude worker needs it, its config dir being
-empty (hosts and login: `cdamux/docs/client-parity.md`). No client gets a text guard inside it: Claude's
+`$CDAMUX_HOME/keys/<client>` when present; a Claude worker needs it or a `claude
+setup-token` subscription token in `$CDAMUX_HOME/keys/claude-oauth` (mode 0600, wins over
+the key), its config dir being empty (hosts and login: `cdamux/docs/client-parity.md`). No client gets a text guard inside it: Claude's
 settings allow every shell command but 15 deny patterns, and Codex keeps its exec-policy
 rules (Codex runs with `--sandbox danger-full-access`: its own Seatbelt cannot nest). The
 flag is recorded on the agent, so `cdamux restore` keeps the sandbox. Not combinable with

@@ -40,6 +40,10 @@ pub struct FocusNode {
     pub checks: Option<String>,
     /// Epoch ms a task reached its terminal status.
     pub finished_at: Option<u64>,
+    /// Epoch ms the claim of a task lapses; `None` when unclaimed.
+    pub lease_until: Option<u64>,
+    /// The run of a task is over.
+    pub run_ended: bool,
     /// Record status of the agent holding a task node (`msg ask` writes `blocked` there only).
     pub holder: Option<String>,
     /// An ask of the agent is unanswered; set by the caller, which reads the inboxes.
@@ -48,7 +52,7 @@ pub struct FocusNode {
 
 impl FocusNode {
     fn new(id: String, kind: FocusKind) -> Self {
-        Self { id, kind, title: String::new(), status: String::new(), role: None, run: None, agent: None, parent: None, repo: None, card: None, issue: None, pr: None, checks: None, finished_at: None, holder: None, asking: false }
+        Self { id, kind, title: String::new(), status: String::new(), role: None, run: None, agent: None, parent: None, repo: None, card: None, issue: None, pr: None, checks: None, finished_at: None, lease_until: None, run_ended: false, holder: None, asking: false }
     }
 
     /// Waiting for a human.
@@ -111,6 +115,8 @@ impl FocusGraph {
             n.pr = t.pr;
             n.checks = t.checks.clone();
             n.finished_at = t.finished_at;
+            n.lease_until = t.lease_until;
+            n.run_ended = t.run.as_deref().is_some_and(|r| tasks.run_ended(r));
             index.insert(n.id.clone(), g.nodes.len());
             g.nodes.push(n);
         }

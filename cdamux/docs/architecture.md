@@ -620,6 +620,8 @@ are kept. Highlights:
   live agent, one lane per project); `v` switches, global is the default when the
   selection has no node. Full screen (`g`): `f` cycles the global filter (all, active,
   blocked and asks), `+` / `-` change the card size.
+  An unfinished task is hidden when no live claim or owner holds it and its run ended
+  (`run.end`) or its claim lapsed (PLAN-1005); a task never claimed of no ended run stays.
 - `[graph] done_hours` (default 6, `0` hides them; in Settings): how long a finished
   task stays on the global graph. Finished tasks linked only to each other are counted
   in the lane header. `runs/*.json` files are not read by the global view. An agent

@@ -227,12 +227,12 @@ pub(crate) fn fixture_children_rows() -> Vec<TreeRow> {
     ]
 }
 
-/// Run ids of [`fixture_runs`]: orch.sh timestamps and a graph-node.sh `-<pid>` id.
+/// Run ids of [`fixture_runs`]: bash harness timestamps and a graph-node.sh `-<pid>` id.
 pub(crate) const RUN_MAIN: &str = "20261103T100000Z";
 pub(crate) const RUN_42: &str = "cursor-fallback-20261103T110000Z-4242";
 pub(crate) const RUN_HEADLESS: &str = "20261103T090000Z";
 
-/// Two sessions each owning a live run, one headless run (orch-auto), and Agents
+/// Two sessions each owning a live run, one headless run (the watcher), and Agents
 /// workers of `alpha-main`'s run, one of them in a worker tmux session tagged with that run.
 pub(crate) fn fixture_runs() -> (ProjectSessionTree, StatusCache) {
     let s = |name: &str, state, agent: &str, parent: Option<&str>, run: Option<&str>| EnrichedSession {

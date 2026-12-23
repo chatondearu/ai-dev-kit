@@ -53,7 +53,8 @@ The verifier creates `.orch/verifier-ok` or `.orch/verifier-fail` in the worktre
 # Copy and edit:
 cp ~/.cursor/skills/cda-graph/templates/graph-plan.example.json foam/plans/graph/PLAN-42-tasks.json
 
-bash ~/.cursor/skills/cda-graph/scripts/graph-plan-validate.sh foam/plans/graph/PLAN-42-tasks.json
+# Validate (plan shape, tiers, deps), nothing runs:
+cdamux run --issue 42 --graph-plan foam/plans/graph/PLAN-42-tasks.json --dry-run
 
 # One --issue only; tasks run one at a time, in `deps` order:
 ORCH_GUARD=text cdamux run --issue 42 --graph-plan foam/plans/graph/PLAN-42-tasks.json
@@ -99,33 +100,16 @@ dispatch workers, verify, systematic review, open/update PRs, and CI watch.
 Use `cda-dev` prompts, ledger template, and hard rules — master never edits
 product source; do not merge or invent product decisions.
 
-**Do not hand-write** graph files. Use `graph-node.sh` (same
-`init`/`node`/`edge`/`finish`; publishes via `cdamux state` under `$CDAMUX_HOME`). `init` starts
-a new run and prints its file; `node` / `edge` / `finish` target `--run-id`, else
-`$ORCH_RUN_ID`, else the newest live run of the current tmux session (outside tmux,
-pass `--run-id <basename of the init output>`):
-
-```bash
-G=~/.cursor/skills/cda-graph/scripts/graph-node.sh
-bash "$G" init --repo .
-bash "$G" node --id integrator --kind integrator --phase pending --status queued --message "awaiting tasks"
-# one node per parallel Task (disjoint scopes):
-bash "$G" node --id task-api --kind worker --phase implement --status running --message "API" --parent integrator
-# … after each Task finishes:
-bash "$G" node --id task-api --kind worker --phase done --status done --message "ok" --parent integrator
-bash "$G" finish --outcome ok
-```
+The fallback writes no run file; do not hand-write one.
 
 Steps:
 
-1. `graph-node.sh init`, provision worktrees, then dispatch parallel Task
-   subagents (one disjoint scope / worktree each).
-2. Each Task implements in its worktree, runs verify, writes
+1. Provision worktrees, then dispatch parallel Task subagents (one disjoint
+   scope / worktree each).
+2. Each Task implements in its worktree, runs verify, and writes
    `.orch/worker-result.json` / task result JSON per
-   [worker-result.schema.json](../cda-dev/templates/worker-result.schema.json),
-   and updates its graph node via `graph-node.sh node`.
-3. One integrator subagent + `cda-review` on the combined diff; then
-   `graph-node.sh finish`.
+   [worker-result.schema.json](../cda-dev/templates/worker-result.schema.json).
+3. One integrator subagent + `cda-review` on the combined diff.
 4. Open/update PRs and watch CI (`gh pr checks --watch`) until green; do not
    merge.
 

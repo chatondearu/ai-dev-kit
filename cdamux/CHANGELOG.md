@@ -3,6 +3,13 @@
 One section per release, newest first. How to cut one:
 [release step](https://github.com/chatondearu/ai-dev-kit/blob/cdamux-v0.1.0/cdamux/docs/release.md).
 
+## Unreleased
+
+- The bash harness is removed (#767): use `cdamux run` and `cdamux merge`.
+- `foam-board.sh reconcile` now needs `cdamux` and also archives finished plans.
+- `cda-graph`'s `graph-node.sh` and `graph-plan-validate.sh` are removed. The validator's
+  disjoint-paths check is lost; `cdamux run --graph-plan FILE --dry-run` validates the rest.
+
 ## 0.1.0
 
 First tagged release. Earlier builds all reported `0.0.1`.
@@ -20,9 +27,8 @@ First tagged release. Earlier builds all reported `0.0.1`.
 - `cdamux run` needs `ORCH_GUARD=text` for Claude; the default guard is refused there.
   Another client needs `ORCH_UNGUARDED=1`, which means no boundary
   ([run](https://github.com/chatondearu/ai-dev-kit/blob/cdamux-v0.1.0/cdamux/docs/run.md#agents-of-a-run)).
-- `orch.sh`, `orch-lock-retry.sh`, `merge-lock.sh`, `orch-auto.sh`, `orch-cleanup.sh` and
-  `headless.sh` are shims over `cdamux` (#760), kept for this release only. #767 then
-  deletes the bash harness.
+- The bash harness scripts are shims over `cdamux` (#760), kept for this release only. #767
+  then deletes the bash harness.
 
 ### Known limits
 

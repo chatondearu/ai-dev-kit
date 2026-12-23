@@ -98,10 +98,10 @@ assert_eq "$rc_gf" "0" "doctor OK with graphify stub"
 assert_contains "$out_gf" "ok   graphify" "reports graphify ok"
 assert_contains "$out_gf" "ok   CDA_GRAPHIFY=1" "reports CDA_GRAPHIFY"
 
-# Stock bash < 4 (macOS /bin/bash 3.2): doctor itself must run and warn that orch needs 4+
+# Stock bash < 4 (macOS /bin/bash 3.2): doctor itself must run.
 if [ -x /bin/bash ] && [ "$(/bin/bash -c 'echo ${BASH_VERSINFO[0]}')" -lt 4 ]; then
   out3="$(PATH="$DPATH" HOME="$FAKE/home" CURSOR_HOME="$FAKE/home/.cursor" /bin/bash "$ROOT/scripts/doctor.sh" 2>&1)"
-  assert_contains "$out3" "orch.sh needs bash 4+" "warns on bash < 4"
+  assert_contains "$out3" "result: OK" "runs on bash < 4"
 fi
 
 # Cursor model ids in the tier table (ADR-010): warn on a missing id, never fail.

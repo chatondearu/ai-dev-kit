@@ -126,14 +126,14 @@ The source of truth of [ADR-027](../../foam/decisions/ADR-027-event-log-source-o
 Every writer appends through one path, `cdamux log append`; the `v: 1` feed above is
 unchanged and every item it carries is also appended here (mapped, see below).
 Status of the migration: the appender, the journaling of every `msg` kind and `msg.ack`,
-and the `orch.sh` writer (`run.start`, `run.end`, `agent.spawn`, `agent.status`) are in;
+and the run writers (`run.start`, `run.end`, `agent.spawn`, `agent.status`) are in;
 the `task.*` commands, the `tasks` / `board` projections and the `usage` event with the
 `cost` projection (below) are in; so are the `proj` snapshot fold, the `agents/` / `inbox/` /
 `runs/` cache writers and `events --v1` (below). The `v: 1` file is still the default feed
 of `cdamux events`; `--v1` reads the same feed from the log.
 
 ```bash
-cdamux log append --type run.start --run r1 --client orch.sh \
+cdamux log append --type run.start --run r1 --client orch \
   --idem run.start:r1 --data '{"mode":"ready-pickup"}'   # prints the seq
 cdamux log append --type msg --data @msg.json             # payload from a file
 ```
@@ -175,10 +175,10 @@ are produced today.
 | ---------- | ------ |
 | `msg.rs` `append_message` (every inbox, every kind, `report` included) | `msg` (`idem: msg:<id>`), `msg.ack` on `msg read --ack` (`idem: msg.ack:<id>`) |
 | every `v: 1` feed item (`events::emit`) | `msg`; `status` → `agent.status`, or `agent.turn` when `tool_only`; `reply` → `agent.turn`; `lifecycle` → `agent.spawn`, `agent.archive`, or `agent.exit` (`kill` / `dismiss` carry `class: killed`); `human`, `delivered`, `board.card`, `board.scope` unchanged |
-| `lock.rs` `acquire_run` (`cdamux run`, `cdamux run drain`) / `acquire_merge` (`cdamux merge`) | `lock` `{name: run\|merge, action: acquire\|release\|wait\|refuse, path, holder}`; `run` = the holder's run id; `holder` = the `/proc` scan line, empty when none. Same files as `orch.sh`: `.orch/orch.lock` (+ `.run`, or `.orch/orch.lock.d/{pid,run}` without `flock(1)`), `.orch/merge.lock` |
-| `queue.rs` (`cdamux run --queue`, the holder's drain) | `queue` `{action: enqueue\|claim\|drop\|drain, job: {id, mode, issues[], pr, requester}}` with `repo`: `enqueue` = a job written (or a dead run's claim requeued, `requeued_from`); `claim` = a holder took it (`run` = that run); `drop` = it left without running (rejected to `bad/`, every id owned elsewhere or held by an open blocker; `reason`); `drain` = its last worker ended. An `orch.sh` writer logs none: its jobs appear at their `claim` |
+| `lock.rs` `acquire_run` (`cdamux run`, `cdamux run drain`) / `acquire_merge` (`cdamux merge`) | `lock` `{name: run\|merge, action: acquire\|release\|wait\|refuse, path, holder}`; `run` = the holder's run id; `holder` = the `/proc` scan line, empty when none. Files: `.orch/orch.lock` (+ `.run`, or `.orch/orch.lock.d/{pid,run}` without `flock(1)`), `.orch/merge.lock` |
+| `queue.rs` (`cdamux run --queue`, the holder's drain) | `queue` `{action: enqueue\|claim\|drop\|drain, job: {id, mode, issues[], pr, requester}}` with `repo`: `enqueue` = a job written (or a dead run's claim requeued, `requeued_from`); `claim` = a holder took it (`run` = that run); `drop` = it left without running (rejected to `bad/`, every id owned elsewhere or held by an open blocker; `reason`); `drain` = its last worker ended. |
 | `merge.rs` (`cdamux merge`) | `pr` `{action: update\|checks\|mergeable\|merge, number, head, allowlist, …}` with `repo`: `update` = a behind PR rebased and published (`from` = the old head); `checks` `{state}` = CI on the new head; `mergeable` `{mergeable, ok}`; `merge` `{ok, reason?}`, the only one with an idempotency key, `pr.merge:<repo>#<n>:<sha>` (success only). `lock {name: merge}` events come from `lock.rs` above. See [`merge.md`](merge.md) |
-| `orch.sh` `lib/log.sh` | `run.start`, `run.end`, `agent.spawn` (once per agent), `agent.status` (once per phase and run) |
+| `run_loop.rs` / `cdamux run` | `run.start`, `run.end`, `agent.spawn` (once per agent), `agent.status` (once per phase and run) |
 | `cdamux tier decide` (`escalation.rs`) | `tier.decide` `{subject, from, to, class: spec\|effort\|capability}`, `actor.agent` = the parent (ADR-024 §7); a refused decision writes nothing |
 | `cdamux task ...` (`task.rs`) | `task.create`, `task.update`, `task.edge`, `task.claim`, `task.steer` |
 | `verify.rs` (`cdamux verify`, the run loop) | `verify.start` `{level: slice\|pr\|gate, heavy, cmd_ref, cmd?}`, `verify.end` `{…, rc, class: ok\|product\|hostlab\|infra, log_ref, detail?}`. `hostlab` covers the bash classes lab-up, lab-down, compose, containers, daemon (`detail` names which); `infra` = the command could not run at all. `cause` of the end is the start |

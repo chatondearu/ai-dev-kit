@@ -1,4 +1,4 @@
-//! `cdamux run --watch`: one Ready-pickup tick (ADR-002 poller, ported from `orch-auto.sh`;
+//! `cdamux run --watch`: one Ready-pickup tick (ADR-002 poller, ported from the former bash poller;
 //! ADR-015 decision 1: it runs under the global orchestrator, no daemon).
 //!
 //! A tick lists the Ready cards, orders them by priority, drops what is not eligible

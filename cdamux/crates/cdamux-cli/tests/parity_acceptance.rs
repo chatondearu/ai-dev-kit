@@ -1,13 +1,15 @@
 //! Parity acceptance of epic #681 (PLAN-681 slice 13, ADR-033): one board lived through end to
-//! end on a fixture repo (bare origin, stub agent, stateful `gh` stub), once through `cdamux`
-//! and once through the bash shims. Frontier, queue and drain, grounding verifier, review by
+//! end on a fixture repo (bare origin, stub agent, stateful `gh` stub) through `cdamux`.
+//! Frontier, queue and drain, grounding verifier, review by
 //! diff class, CI, meta merge, board reconcile, pr-fix, gate-batch and the hand merge.
 
 use cdamux_core::hermetic::{write_exe, Command};
 use serde_json::Value;
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Output, Stdio};
+use std::process::Output;
+
+#[path = "common/run_lock.rs"]
+mod run_lock;
 
 /// PR number = 100 + issue. A PR exists once `prs/<n>` holds its branch; `red-<n>` turns its
 /// CI red; `merged` lists the merged ones. Heads, files and merges come from the bare origin.
@@ -111,12 +113,6 @@ case "$prompt" in
 esac
 "#;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Entry {
-    Cdamux,
-    Shim,
-}
-
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
@@ -142,11 +138,10 @@ struct Lab {
     _tmp: tempfile::TempDir,
     /// Canonical: a macOS temp dir is a symlink.
     root: PathBuf,
-    entry: Entry,
 }
 
 impl Lab {
-    fn new(entry: Entry) -> Self {
+    fn new() -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap();
         for d in ["bin", "prs", "repo/foam/board"] {
@@ -185,7 +180,7 @@ impl Lab {
         git(&repo, &["remote", "set-url", "origin", &format!("ssh://git@fixture{}", origin.display())]);
         write_exe(&root.join("bin/ssh"), "#!/usr/bin/env bash\n[ \"$1\" != -G ] || exit 1\nexec sh -c \"${!#}\"\n");
         std::fs::write(root.join(".gitconfig"), format!("[core]\n\tsshCommand = {here}/bin/ssh\n")).unwrap();
-        Lab { _tmp: tmp, root, entry }
+        Lab { _tmp: tmp, root }
     }
 
     fn repo(&self) -> PathBuf {
@@ -224,19 +219,11 @@ impl Lab {
         c
     }
 
-    /// The same step through the binary or through the old script.
-    fn run(&self, cdamux: &[&str], script: &str, old: &[&str]) -> Output {
+    /// One `cdamux` step; `REPO` stands for the fixture repo.
+    fn run(&self, args: &[&str]) -> Output {
         let repo = self.repo().display().to_string();
-        let fill = |a: &[&str]| a.iter().map(|s| if *s == "REPO" { repo.clone() } else { s.to_string() }).collect::<Vec<_>>();
-        match self.entry {
-            Entry::Cdamux => self.command(env!("CARGO_BIN_EXE_cdamux")).args(fill(cdamux)).output().unwrap(),
-            Entry::Shim => self
-                .command("bash")
-                .arg(kit("skills/core/cda-dev/scripts").join(script))
-                .args(fill(old))
-                .output()
-                .unwrap(),
-        }
+        let args = args.iter().map(|s| if *s == "REPO" { repo.clone() } else { s.to_string() });
+        self.command(env!("CARGO_BIN_EXE_cdamux")).args(args).output().unwrap()
     }
 
     fn events(&self) -> Vec<Value> {
@@ -266,46 +253,31 @@ impl Lab {
     fn on_main(&self, path: &str) -> String {
         git(&self.root.join("origin.git"), &["show", &format!("main:{path}")])
     }
-
-    /// The run lock as `orch.sh` takes it (`lib/lock.sh`), held until the child is killed.
-    fn bash_holder(&self) -> std::process::Child {
-        let mut child = self
-            .command("bash")
-            .args(["-c", "source \"$1\"; ORCH_REPO=\"$2\"; ORCH_RUN_ID=holder; orch_acquire_lock; echo ok; exec sleep 60", "_"])
-            .arg(kit("skills/core/cda-dev/scripts/lib/lock.sh"))
-            .arg(self.repo())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut line = String::new();
-        BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
-        assert_eq!(line.trim(), "ok", "the holder did not take the lock");
-        child
-    }
 }
 
-fn lifecycle(entry: Entry) {
-    let lab = Lab::new(entry);
+#[test]
+fn the_board_lives_through_cdamux() {
+    let lab = Lab::new();
 
     // Frontier: #12 (highest priority) waits for its open blocker, in a tick and in a direct run.
-    let out = lab.run(&["run", "--watch", "--once", "--dry-run", "--repo", "REPO"], "orch-auto.sh", &["--repo", "REPO", "--dry-run"]);
+    let out = lab.run(&["run", "--watch", "--once", "--dry-run", "--repo", "REPO"]);
     assert_eq!(out.status.code(), Some(0), "{}", all(&out));
     assert!(all(&out).contains("skip #12 (blocked by open #13)"), "{}", all(&out));
-    let out = lab.run(&["run", "--repo", "REPO", "--issue", "12"], "orch.sh", &["--repo", "REPO", "--mode", "ready-pickup", "--issue", "12"]);
+    let out = lab.run(&["run", "--repo", "REPO", "--issue", "12"]);
     assert_eq!(out.status.code(), Some(1), "{}", all(&out));
     assert!(all(&out).contains("holding #12: blocked by open #13"), "{}", all(&out));
     assert!(lab.roles().is_empty(), "no worker for a held issue");
 
     // Queue: the meta issue waits behind the lock, then the drain runs it to a merged PR:
     // grounding verifier, review skipped by diff class, CI, meta merge, board reconcile.
-    let mut holder = lab.bash_holder();
-    let out = lab.run(&["run", "--queue", "--repo", "REPO", "--issue", "11"], "orch-lock-retry.sh", &["--repo", "REPO", "--mode", "ready-pickup", "--issue", "11"]);
+    let mut holder = run_lock::hold_run_lock(&lab.repo(), "holder");
+    let out = lab.run(&["run", "--queue", "--repo", "REPO", "--issue", "11"]);
     holder.kill().unwrap();
     holder.wait().unwrap();
     assert_eq!(out.status.code(), Some(0), "{}", all(&out));
     assert!(all(&out).contains("queued for run holder"), "{}", all(&out));
     assert!(lab.roles().is_empty(), "queued, not run");
-    let out = lab.run(&["run", "drain", "--repo", "REPO"], "orch.sh", &["--repo", "REPO", "--mode", "drain"]);
+    let out = lab.run(&["run", "drain", "--repo", "REPO"]);
     assert_eq!(out.status.code(), Some(0), "{}", all(&out));
     assert!(all(&out).contains("summary #11 done"), "{}", all(&out));
     assert_eq!(lab.roles(), ["implement", "open-pr", "grounding"], "{}", all(&out));
@@ -316,7 +288,7 @@ fn lifecycle(entry: Entry) {
     assert_eq!(lab.merged().len(), 2, "the meta PR, then the reconcile PR");
 
     // A code issue: risk path, so an independent reviewer; green CI; in review, never merged.
-    let out = lab.run(&["run", "--repo", "REPO", "--issue", "10"], "orch.sh", &["--repo", "REPO", "--mode", "ready-pickup", "--issue", "10"]);
+    let out = lab.run(&["run", "--repo", "REPO", "--issue", "10"]);
     assert_eq!(out.status.code(), Some(0), "{}", all(&out));
     assert!(all(&out).contains("done: PR #110 checks green, in-review"), "{}", all(&out));
     assert_eq!(lab.roles()[3..], ["implement", "open-pr", "grounding", "review"]);
@@ -325,10 +297,10 @@ fn lifecycle(entry: Entry) {
 
     // pr-fix on red CI: one fix pushed to the PR branch, still not merged. The worktree of
     // the issue holds that branch, so it is cleaned first.
-    let out = lab.run(&["run", "cleanup", "--repo", "REPO", "--apply"], "orch-cleanup.sh", &["--repo", "REPO", "--apply"]);
+    let out = lab.run(&["run", "cleanup", "--repo", "REPO", "--apply"]);
     assert_eq!(out.status.code(), Some(0), "{}", all(&out));
     std::fs::write(lab.root.join("red-110"), "").unwrap();
-    let out = lab.run(&["run", "--mode", "pr-fix", "--pr", "110", "--repo", "REPO"], "orch.sh", &["--repo", "REPO", "--mode", "pr-fix", "--pr", "110"]);
+    let out = lab.run(&["run", "--mode", "pr-fix", "--pr", "110", "--repo", "REPO"]);
     assert_eq!(out.status.code(), Some(0), "{}", all(&out));
     assert!(all(&out).contains("done: PR 110 fix pushed"), "{}", all(&out));
     let fixed = git(&lab.root.join("origin.git"), &["show", "feat/10-issue-10:scripts/feature.sh"]);
@@ -345,25 +317,15 @@ fn lifecycle(entry: Entry) {
     git(&repo, &["checkout", "-q", "main"]);
     std::fs::write(lab.root.join("prs/120"), "feat/hand\n").unwrap();
     let main = git(&lab.root.join("origin.git"), &["rev-parse", "main"]);
-    let out = lab.run(&["run", "gate-batch", "--repo", "REPO", "110", "120"], "orch.sh", &["--repo", "REPO", "--gate-batch", "110", "120"]);
+    let out = lab.run(&["run", "gate-batch", "--repo", "REPO", "110", "120"]);
     assert_eq!(out.status.code(), Some(0), "{}", all(&out));
     assert!(all(&out).contains("verdict PR #110 pass") && all(&out).contains("verdict PR #120 pass"), "{}", all(&out));
     assert_eq!(git(&lab.root.join("origin.git"), &["rev-parse", "main"]), main);
 
     // The maintainer's hand merge of the code PR, then the board follows.
-    let out = lab.run(&["merge", "--repo", "REPO", "--allow-paths", "any", "110"], "merge-lock.sh", &["--repo", "REPO", "merge", "110"]);
+    let out = lab.run(&["merge", "--repo", "REPO", "--allow-paths", "any", "110"]);
     assert_eq!(out.status.code(), Some(0), "{}", all(&out));
     assert!(lab.merged().contains(&"110".to_string()), "{}", all(&out));
     assert!(lab.on_main("foam/board/10-card.md").contains("status: done"), "reconciled: {}", all(&out));
     assert!(lab.on_main("foam/board/12-card.md").contains("status: ready"), "the held card never moved");
-}
-
-#[test]
-fn the_board_lives_through_cdamux() {
-    lifecycle(Entry::Cdamux);
-}
-
-#[test]
-fn the_board_lives_through_the_shims() {
-    lifecycle(Entry::Shim);
 }

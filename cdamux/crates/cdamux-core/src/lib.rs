@@ -479,7 +479,7 @@ impl Default for StateConfig {
     }
 }
 
-/// Optional parent directory for spawn-time `git worktree add` (ADR-003: not orch-auto),
+/// Optional parent directory for spawn-time `git worktree add` (ADR-003: not the Ready watcher),
 /// plus build-cache cleanup and the spawn disk guard (ADR-017).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorktreesConfig {

@@ -92,7 +92,7 @@ legacy `${XDG_STATE_HOME:-~/.local/state}/cdamux` to `cdamux.archived-<unix_secs
 a record whose tmux session now runs another agent (`@cdamux_id`), or whose run lives
 in the legacy tree. Dormant orchestrators are kept (ADR-009). Needs `CDAMUX_HOME` set.
 
-**Worker build env.** Workers (spawn, restore, `launch`, orch.sh agents) run with
+**Worker build env.** Workers (spawn, restore, `launch`, `cdamux run` agents) run with
 `CARGO_INCREMENTAL=0` unless the spawner set a value: the EDR scans every written file and
 incremental builds write thousands. Owner shells and orchestrators are untouched.
 
@@ -139,8 +139,8 @@ are never listed. The list ends with a plan id; after the owner reads it,
 and refuses when the set changed since the listing.
 State files are written tmp + rename (`<file>.tmp.<pid>.<n>`). New agent ids skip any
 id that already has `agents/<id>.json` or `inbox/<id>.jsonl`.
-`orch.sh` / `graph-node.sh` publish run + nodes and one Agent per worker through
-`cdamux state` only (hard cut #252; silent no-op without the binary). Repo
+A run publishes run + nodes and one Agent per worker to
+cdamux state only (hard cut #252). Repo
 `.orch/` keeps work artefacts (locks, worker logs, progress) — not Fleet state.
 With `$CDAMUX_AGENT_ID` set the run's `parent` is that agent (sub-run). Spawn
 mints `a-xxxxx`, sets `@cdamux_id`, exports `CDAMUX_AGENT_ID`, and records the
@@ -203,7 +203,7 @@ same for workers and orchestrators. A message body is **never typed into a pane*
   line that repeats the sender's newest unread line in that inbox (same kind, text and ref),
   or any line once the sender holds `[orchestrator].sender_max_unread` unread lines there
   (default 20, `CDAMUX_SENDER_MAX_UNREAD`, `0` = off), is not appended. The cap never
-  refuses an `ask` / `error` (urgent lane) nor a line to the sender's own inbox (orch.sh
+  refuses an `ask` / `error` (urgent lane) nor a line to the sender's own inbox (`cdamux run`
   heartbeats pile up there; its run-end line is sent once and never retried). Output
   `refused`, exit 2, hook log `refused`. The recipient's ack lifts both.
 
@@ -271,8 +271,8 @@ ack cursor; `--ack` advances `inbox/<id>.cursor` to the end of the last complete
 read (a line still being written stays unread). Each line is appended with a single
 `write(2)`, so concurrent senders do not interleave. `kind=ask` sets the sender
 `blocked`; `kind=done` / `kind=error` set the sender `done` / `error` (a sticky status
-is kept, except that a blocked agent's own `done` replaces `blocked`; orch.sh reports its
-blocked workers as `error`, which keeps it); `kind=answer` or `kind=relay` to a
+is kept, except that a blocked agent's own `done` replaces `blocked`; `cdamux run` reports
+a blocked run as `error`, which keeps it); `kind=answer` or `kind=relay` to a
 `blocked` / `done` / `error` agent lifts it to `idle` and answers a pending ask (Fleet `◆ ask` badge).
 A `relay` / `answer` to a `done` agent is delivered as usual and prints a note on stderr
 (`… had finished (done N min ago); this restarts it on its whole history`): a new worker
@@ -316,7 +316,7 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   `worker/<run>/<name>`, with `<root>` = `[worktrees].root` or `$CDAMUX_HOME/worktrees`
   (per-run, so two orchestrators can each spawn `api`). The branch starts from a fresh
   `origin/<default>` (`git fetch origin <default>`; default = remote HEAD, else `gh`,
-  else cached `origin/HEAD`, as orch.sh W2) with `--no-track`; the spawn line prints
+  else cached `origin/HEAD`) with `--no-track`; the spawn line prints
   `base=<rev>@<commit>`. Each network call (`ls-remote`, `gh`, `fetch`) is capped at
   15 s. Fetch failure or timeout (offline) falls back to the local default branch
   and prints a `warning:` line; no `origin` remote uses the current branch. `--prompt-file` is read before
@@ -357,9 +357,9 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   has applied the patch. Patch files are not garbage-collected.
   `--tier small|medium|large|xxl` appends the client's flags from the kit tier table
   (`skills/core/cda-dev/config/tiers.tsv`, embedded as `cdamux/config/tiers.tsv`;
-  `ORCH_TIERS_FILE` replaces it, as for orch.sh); `--model <id>` is the escape hatch
+  `ORCH_TIERS_FILE` replaces it); `--model <id>` is the escape hatch
   (`--model <id>`, `-m <id>` for opencode / codex; plain ids only). The two exclude each
-  other. Unlike orch.sh, an explicit choice **replaces** a `--model` / `-m` / `--effort` /
+  other. An explicit choice **replaces** a `--model` / `-m` / `--effort` /
   `--variant` / `--reasoning-effort` already pinned on the configured command. No row for that client and tier,
   or an unreadable table → the spawn is refused before any side effect. The flags are
   stored on the agent record (`launch_flags`) and reapplied by `restore` / `restart`
@@ -412,8 +412,8 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   under `<root>` (`<root>/<name>` or `<root>/<run>/<name>`). Finished = PR merged or
   closed (`gh pr list --head`), or no PR, no live session and at least one own commit
   of the branch already in the default branch. Scans only linked worktrees on a branch
-  that cdamux or orch.sh created: the `cdamux-managed` marker in the worktree's git dir
-  (written by `worker spawn` and orch.sh), or a registry agent whose `cwd` is the
+  that cdamux (or the former bash harness) created: the `cdamux-managed` marker in the worktree's git dir
+  (written by `worker spawn` and `cdamux run`), or a registry agent whose `cwd` is the
   worktree (or, for older workers, `<root>/<run>/<name>`); `repo` never counts. Keeps: a live
   tmux session rooted in the worktree whose agent is not `done`, an open PR, an
   unreadable PR state, or every worktree when tmux cannot be listed. Removes only git-ignored directories
@@ -469,7 +469,7 @@ episode (`stuck_alert_ts` claimed under the record lock; a new run or a changed 
 starts a new episode). The worker's status is not changed. `0` turns a rule off. The
 status hook logs one `tool` line per worker tool call and kicks `state tick`, so the
 check runs while a looping worker is the only active one. It sits next to the 15 min
-reminder above and the ADR-020 silent-graph watchdog of `orch.sh` runs (900 s without
+reminder above and the ADR-020 silent-graph watchdog of runs (900 s without
 pane output or log growth → one `report`, issue `blocked`); it watches interactive
 workers, which neither covers.
 
@@ -479,7 +479,7 @@ rc 6, no verify and no next hop) when none of three signals moved for the bound:
 event of the run, log or pane bytes, or a file edited in the worktree (`.git`,
 `node_modules`, `target`, `dist`, `.nuxt`, `.venv` skipped). A heavy-slot wait pauses the
 clock. Bounds, one table (`watchdog::silent_ms`): `[run.watchdog] implement_secs` /
-`fix_secs` (default 900), overridden by `ORCH_SILENT_GRAPH_SECS` (the shim); the interactive
+`fix_secs` (default 900), overridden by `ORCH_SILENT_GRAPH_SECS`; the interactive
 row is `stuck_quiet_mins` above, which `stuck.rs` reads from the same table.
 
 ### Read-only inspection (#388)
@@ -718,8 +718,7 @@ Operator curl examples: [tailnet-api.md](tailnet-api.md).
   --issue N` starts the worker, runs the implement / verify / fix loop, opens the PR and ships
   it (verifier, review gate, CI watch, merge of a meta PR), appending every fact to the log
   first ([`run.md`](run.md)). Frontier, `gate-batch`, `--watch` and the queue drain are
-  `cdamux run` too. `orch.sh` is a flag-mapping shim over it, kept for one release (epic #682
-  deletes it).
+  `cdamux run` too. The former bash harness is removed (#767).
 - **Restore registry** ([ADR-009](../../foam/decisions/ADR-009-cdamux-session-restore-registry.md)):
   spawn and fork write `$CDAMUX_HOME/sessions/<session>.json`
   (`/` → `_`, atomic tmp + rename; home session and orch workers excluded). A snapshot

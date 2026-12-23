@@ -1,8 +1,7 @@
 //! Launch one agent run for a role (ADR-031, slice 4 of #679): the client of the role, the
 //! trust preflight, the boundary and the tmux replay runner, all through the
-//! [`AgentAdapter`](crate::adapter::AgentAdapter) of ADR-030. Same rules as
-//! `lib/agents.sh` (`orch_resolve_agent`, `orch_agent_run`, `orch_tmux_agent_run`), which orch.sh
-//! keeps until the shims of epic #682. No `match` on a client name: the adapter registry
+//! [`AgentAdapter`](crate::adapter::AgentAdapter) of ADR-030. Port of the
+//! former bash agent launch (resolve, run, run in tmux). No `match` on a client name: the adapter registry
 //! answers; a client it does not know gets the neutral defaults and no boundary.
 
 use crate::adapter::{self, AgentAdapter, SpawnSpec};
@@ -204,7 +203,7 @@ pub enum Mode {
     Interactive,
     /// The print-mode command, run once here; its output comes back.
     Print,
-    /// The print-mode command in a tmux session (what orch.sh does): watchable, same rc.
+    /// The print-mode command in a tmux session: watchable, same rc.
     PrintInPane,
 }
 
@@ -723,7 +722,7 @@ mod tests {
         let row = |ppid, comm: &str, args: &str| PsRow { ppid, comm: comm.into(), args: args.into() };
         // <start 500> -> 400 node (args: a cursor-agent script) -> 1.
         let mut w = World::with_clis(&ALL);
-        w.ps.insert(500, row(400, "bash", "zsh -c orch.sh"));
+        w.ps.insert(500, row(400, "bash", "zsh -c run.sh"));
         w.ps.insert(400, row(1, "node", "node /opt/bin/cursor-agent -p"));
         assert_eq!(w.pair("worker"), ("cursor-agent".into(), "parent"), "ps ancestry -> cursor-agent");
         // The env marker beats the ancestry.
@@ -731,7 +730,7 @@ mod tests {
         assert_eq!(w2.pair("worker"), ("claude".into(), "parent"));
         for (comm, client) in [("agy", "antigravity"), ("grok", "grok")] {
             let mut w = World::with_clis(&ALL);
-            w.ps.insert(500, row(400, "zsh", "zsh -c orch.sh"));
+            w.ps.insert(500, row(400, "zsh", "zsh -c run.sh"));
             w.ps.insert(400, row(1, comm, &format!("{comm} -p")));
             assert_eq!(w.resolve("worker", None).unwrap().client, client);
         }

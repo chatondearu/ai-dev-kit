@@ -1,6 +1,6 @@
 //! Host-wide heavy verify slots (PLAN-679 slice 3, ADR-026 kept, ADR-031 §3): a port of
-//! `lib/heavy-lock.sh`. The slot files are the bash ones, so one pool serves a bash
-//! `orch.sh` run and a Rust `cdamux verify`: `$CDAMUX_HOME/heavy/slot-<n>.<pid>/pid`.
+//! the former bash heavy lock. Same slot files, so one pool serves every holder:
+//! `$CDAMUX_HOME/heavy/slot-<n>.<pid>/pid`.
 //! A dead pid (or a zombie) frees its slot; the directory name carries the pid, so reaping
 //! one holder never deletes a successor. Each transition also lands on the event log as
 //! `lock{name: heavy, action: acquire|wait|release, path, holder}` (fail-open).

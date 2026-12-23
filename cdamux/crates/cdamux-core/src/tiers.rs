@@ -5,7 +5,7 @@
 use crate::client_name::normalize_client_name;
 
 /// Kit tier table (`cli<TAB>tier<TAB>flags`), kept identical to
-/// `skills/core/cda-dev/config/tiers.tsv` (checked by `test_agents.sh`).
+/// `skills/core/cda-dev/config/tiers.tsv`.
 const KIT_TIERS: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/tiers.tsv"));
 
@@ -49,7 +49,7 @@ pub fn bump_effort(flags: &str) -> String {
 }
 
 /// Flags of `tier` for product client `cli`: its row of `ORCH_TIERS_FILE` (else the kit
-/// table, as orch.sh). `Err`: unreadable table, or no row for this client and tier.
+/// table). `Err`: unreadable table, or no row for this client and tier.
 pub(crate) fn tier_flags(cli: &str, tier: &str) -> Result<String, String> {
     let table = tier_table()?;
     tier_row(&table, cli, tier)
@@ -78,7 +78,7 @@ fn tier_table() -> Result<String, String> {
     }
 }
 
-/// Tiers from lowest to highest, as `orch_tier_rank` in `lib/agents.sh`.
+/// Tiers from lowest to highest.
 pub const TIERS: [&str; 4] = ["small", "medium", "large", "xxl"];
 
 /// Position of `tier` in [`TIERS`]; `None` for any other value.
@@ -103,8 +103,7 @@ pub fn tier_at_least(tier: String, floor: &str) -> String {
 /// - others: `explicit`, `ORCH_TIER` (set by the parent, ADR-024), flag, variable, then the
 ///   default (`integrator` small, `planner` and `research` large, else medium).
 ///
-/// Not validated: an unknown tier has no table row. Mirrors `orch_tier_for_role` in
-/// `lib/agents.sh`.
+/// Not validated: an unknown tier has no table row.
 pub fn resolve_tier(role: &str, explicit: Option<&str>, role_flag: Option<&str>) -> String {
     let set = |v: Option<String>| v.filter(|v| !v.is_empty());
     let role_var = format!("ORCH_TIER_{}", role.to_uppercase().replace('-', "_"));
@@ -174,7 +173,7 @@ pub fn agent_tier(
 }
 
 /// Flags for `client`: the tier's row of `ORCH_TIERS_FILE` (else the kit table, as
-/// orch.sh), or `--model <id>` (`-m` for opencode and codex). `Err`: unreadable table, no row for
+/// for [`tier_flags`]), or `--model <id>` (`-m` for opencode and codex). `Err`: unreadable table, no row for
 /// this client and tier, or a model id that is not a plain id (it is typed into a shell).
 pub fn launch_flags(client: &str, launch: Launch<'_>) -> Result<String, String> {
     let cli = normalize_client_name(client);
@@ -230,6 +229,11 @@ pub fn with_launch_flags(command: &str, flags: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kit_and_cdamux_tier_tables_are_copies() {
+        assert_eq!(KIT_TIERS, include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../skills/core/cda-dev/config/tiers.tsv")));
+    }
 
     #[test]
     fn tier_and_model_flags_per_client() {

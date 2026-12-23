@@ -177,14 +177,14 @@ pub fn with_first_prompt(
 }
 
 /// Claude Code permission template and push guard hook for workers (ADR-019); kept
-/// identical to `skills/core/cda-dev/templates/` (checked by `test_agents.sh`).
+/// identical to `skills/core/cda-dev/templates/` (checked by a test below).
 const WORKER_SETTINGS_TEMPLATE: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/worker-settings.json"));
 
 /// Render the template for a worker on `branch` in a repo whose default branch is
 /// `default`, editing `worktree`, guarded by `<cda_hook> push-guard`, which also lets the
 /// read-only scripts of the kit at `kit` run (none when empty): push only to its own
-/// branch, never to the default one (same rule as orch.sh `orch_render_settings`). A branch
+/// branch, never to the default one. A branch
 /// name outside `[A-Za-z0-9._/@+-]` counts as unknown; no push when either is unknown or
 /// they are equal. `cda_hook` is an absolute path (the hook fails closed). `web` adds
 /// `WebSearch` and `WebFetch` to `allow` (`--web`). `None` when a path holds a quote,
@@ -407,7 +407,7 @@ pub(crate) fn cda_hook_bin() -> Option<PathBuf> {
 
 /// [`cda_hook_bin`] on explicit inputs: `env` (`CDA_HOOK`), `exe` (the running binary),
 /// `path` (`PATH`). A set, non-empty `CDA_HOOK` is that path or nothing (no silent fallback
-/// to another build, as orch.sh).
+/// to another build).
 fn find_cda_hook(env: Option<std::ffi::OsString>, exe: Option<PathBuf>, path: Option<std::ffi::OsString>) -> Option<PathBuf> {
     let usable = |p: &PathBuf| p.is_absolute() && p.is_file();
     if let Some(env) = env.filter(|e| !e.is_empty()) {
@@ -438,7 +438,7 @@ fn guard_narrows_rm(cda_hook: &str) -> bool {
 
 /// `rm *` and the by-path `foam-board.sh` rules are safe only if the guard narrows them, and
 /// `cda_hook` may be older than the embedded template: they are dropped from the rendered
-/// `settings` unless it refuses `rm -rf x` (same probe as orch.sh `orch_guard_narrows_rm`).
+/// `settings` unless it refuses `rm -rf x`.
 fn fit_to_guard(settings: String, cda_hook: &str) -> Option<String> {
     if guard_narrows_rm(cda_hook) {
         return Some(settings);
@@ -505,7 +505,7 @@ pub(crate) fn with_worker_permissions_as(
 }
 
 /// Exec-policy rules of a Codex worker (only git / gh / `cdamux msg` run outside the
-/// sandbox); identical to the orch.sh template, like the guards.
+/// sandbox).
 pub const CODEX_WORKER_RULES: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/worker-codex.rules"));
 
@@ -2149,6 +2149,83 @@ mod tests {
         assert!(worker_settings_json("b", "dev", "/w/(t)", "", "/h/cda-hook", false).is_none(), "unsafe path refused");
         assert!(worker_settings_json("b", "dev", "/w/t", "", "/h/it's", false).is_none(), "unsafe guard path refused");
         assert!(worker_settings_json("b", "dev", "/w/t", "", "", false).is_none(), "no guard: nothing rendered");
+    }
+
+    /// Claude Code rule `*`, about a shell glob.
+    fn glob(pattern: &str, text: &str) -> bool {
+        match pattern.split_once('*') {
+            None => pattern == text,
+            Some((head, rest)) => text
+                .strip_prefix(head)
+                .is_some_and(|t| (0..=t.len()).filter(|i| t.is_char_boundary(*i)).any(|i| glob(rest, &t[i..]))),
+        }
+    }
+
+    #[test]
+    fn worker_settings_text_rules_deny_forced_and_default_branch_commands() {
+        let s = worker_settings_json("worker/r1/x", "main", "/w/t", "", "/h/cda-hook", false).unwrap();
+        let v: Value = serde_json::from_str(&s).unwrap();
+        let rules = |key: &str| -> Vec<String> {
+            v["permissions"][key].as_array().unwrap().iter().filter_map(|r| r.as_str().map(String::from)).collect()
+        };
+        let (allow, deny) = (rules("allow"), rules("deny"));
+        let denied = |cmd: &str| deny.iter().filter_map(|r| r.strip_prefix("Bash(")?.strip_suffix(')')).any(|p| glob(p, cmd));
+        // A lease is left to the guard; a plain force or the default branch is not.
+        for cmd in [
+            "git push --force-with-lease",
+            "git push --force-with-lease origin worker/r1/x",
+            "git push -u --force-with-lease=worker/r1/x:abc origin worker/r1/x",
+        ] {
+            assert!(!denied(cmd), "text rules let the guard judge: {cmd}");
+        }
+        for cmd in [
+            "git push --force origin worker/r1/x",
+            "git push origin worker/r1/x --force",
+            "git push --force-with-lease origin main",
+            "git push origin +worker/r1/x",
+            "git push origin HEAD:heads/main",
+            "git apply --unsafe-paths x.patch",
+        ] {
+            assert!(denied(cmd), "text rules deny: {cmd}");
+        }
+        for rule in [
+            "Bash(git push * main)",
+            "Bash(git hash-object * -w*)",
+            "Bash(nix run *)",
+            "Bash(nix shell *)",
+            "Bash(nix profile *)",
+            "Bash(nix-env *)",
+            "Bash(nix copy *)",
+            "Bash(darwin-rebuild *)",
+            "Bash(nixos-rebuild *)",
+            "Bash(sudo *)",
+            "Bash(nix *--commit-lock-file*)",
+        ] {
+            assert!(deny.iter().any(|r| r == rule), "deny {rule}");
+        }
+        for rule in [
+            "Bash(nix flake update *)",
+            "Bash(nix flake lock --update-input *)",
+            "Bash(nix flake check)",
+            "Bash(nix build .#*)",
+            "Bash(nix eval .#*)",
+            "Bash(nix develop .#*)",
+            "Bash(shellcheck *)",
+            "Bash(gh pr comment *)",
+        ] {
+            assert!(allow.iter().any(|r| r == rule), "allow {rule}");
+        }
+    }
+
+    #[test]
+    fn agent_prompts_never_hardcode_the_default_branch() {
+        for (name, text) in [
+            ("worker", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../skills/core/cda-dev/prompts/worker.md"))),
+            ("reviewer", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../skills/core/cda-dev/prompts/reviewer.md"))),
+            ("verifier", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../skills/core/cda-dev/prompts/verifier.md"))),
+        ] {
+            assert!(!text.contains("origin/main") && !text.contains("fetch origin main"), "{name}.md hardcodes main");
+        }
     }
 
     #[test]

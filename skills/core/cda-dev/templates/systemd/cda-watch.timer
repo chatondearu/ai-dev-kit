@@ -1,0 +1,15 @@
+# Fires cda-watch.service every 15 minutes while enabled.
+# systemctl --user enable --now cda-watch.timer
+# systemctl --user stop cda-watch.timer
+
+[Unit]
+Description=Timer for the cda-dev Ready poller
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+Persistent=true
+Unit=cda-watch.service
+
+[Install]
+WantedBy=timers.target

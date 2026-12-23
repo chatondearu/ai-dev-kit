@@ -13,8 +13,8 @@ project-first + memory-backed pipeline, KISS code attitude, and credit to the
 upstreams we adapted ([mattpocock/skills](https://github.com/mattpocock/skills),
 [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail)).
 
-Full documentation: [`doc/README.md`](doc/README.md) (architecture, orch /
-orch-auto / headless, configuration).
+Full documentation: [`doc/README.md`](doc/README.md) (architecture, `cdamux run`,
+headless, configuration).
 
 ## Why it works across agents
 
@@ -52,9 +52,9 @@ ai-dev-kit/
 ├── claude/                      # CLAUDE.header.md + generated CLAUDE.md
 ├── agents/                      # Cursor subagents
 ├── cursor/plugins/local/        # Cursor local plugins
-├── doc/                         # Operator docs (orch, headless, AFK auto)
+├── doc/                         # Operator docs (cdamux run, headless, AFK poller)
 ├── docs/recommended.md          # External tools (ECC, Superdesign, …)
-├── foam/decisions/              # ADRs (e.g. headless vs orch, orch-auto)
+├── foam/decisions/              # ADRs
 ├── nix/maid.nix
 └── install.sh
 ```
@@ -143,7 +143,7 @@ Check host CLIs (never installs packages):
 Orchestration (Ready → PR, AFK poller, headless): see
 [`doc/orchestration.md`](doc/orchestration.md). Decisions:
 [ADR-001](foam/decisions/ADR-001-host-tools-vs-kit.md),
-[ADR-002](foam/decisions/ADR-002-orch-auto-and-fast-lane.md).
+ADR-002 (Ready poller and fast lane, in [`foam/decisions/`](foam/decisions/)).
 
 Third-party attributions: [`THIRD_PARTY.md`](THIRD_PARTY.md).
 
@@ -202,5 +202,5 @@ Claude receives the same content in `claude/CLAUDE.md` (assembled).
 ## Requirements
 
 - **Portable path**: `bash`, `coreutils`. Kanban and foam skills need `gh` and `jq`.
-- **orch-auto**: `flock` optional (mkdir lock fallback; see [`doc/configuration.md`](doc/configuration.md)).
+- **`cdamux run`**: `flock` optional (mkdir lock fallback; see [`doc/configuration.md`](doc/configuration.md)).
 - **Nix path**: flakes enabled; `nix-maid` as flake input.

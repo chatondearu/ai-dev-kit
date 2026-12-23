@@ -133,7 +133,7 @@ pub fn load_run_graph(run_id: &str) -> Option<OrchGraphFile> {
 }
 
 /// Write `runs/<id>.json` for every run of the log that has no file yet (the cache is
-/// rebuilt, never overwritten: `orch.sh` still owns the files it wrote). Returns the
+/// rebuilt, never overwritten: the writer of a file still owns it). Returns the
 /// number written.
 pub fn rebuild_runs_cache() -> io::Result<usize> {
     let dir = crate::orch_graph::orch_graph_runs_dir(std::path::Path::new(""));

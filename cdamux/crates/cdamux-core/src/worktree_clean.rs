@@ -1,7 +1,7 @@
 //! Free build caches in finished worktrees (`cdamux worker clean`) and the spawn disk guard.
 //!
 //! Only git-ignored directories named in `[worktrees].disposable` are removed, and only
-//! in worktrees cdamux or orch.sh created (a [`MANAGED_MARKER`] in the worktree's git dir,
+//! in worktrees cdamux (or the former bash harness) created (a [`MANAGED_MARKER`] in the worktree's git dir,
 //! or a registry agent ran there); the worktree, its branch and tracked or untracked work
 //! stay (ADR-017).
 
@@ -250,7 +250,7 @@ pub fn dir_size(path: &Path) -> u64 {
     total
 }
 
-/// Linked git worktrees under `root`: `<root>/<name>` (orch.sh) or `<root>/<run>/<name>`
+/// Linked git worktrees under `root`: `<root>/<name>` (`.orch/worktrees`) or `<root>/<run>/<name>`
 /// (cdamux). Main checkouts (`.git` directory) are never candidates.
 pub fn find_worktrees(root: &Path) -> Vec<PathBuf> {
     fn children(p: &Path) -> Vec<PathBuf> {
@@ -284,7 +284,7 @@ pub(crate) fn branch_name(wt: &Path) -> Option<String> {
 }
 
 /// File in a linked worktree's own git dir (`.git/worktrees/<name>/`) written by
-/// `worker spawn` and orch.sh when they create it. It outlives agent GC and goes away
+/// `worker spawn` and `cdamux run` when they create it. It outlives agent GC and goes away
 /// with the worktree; nothing else makes a worktree a clean candidate without an agent.
 pub const MANAGED_MARKER: &str = "cdamux-managed";
 
@@ -294,7 +294,7 @@ fn own_git_dir(wt: &Path) -> Option<PathBuf> {
         .filter(|p| p.is_dir())
 }
 
-/// Mark `wt` as created by cdamux / orch.sh (see [`MANAGED_MARKER`]).
+/// Mark `wt` as created by cdamux (see [`MANAGED_MARKER`]).
 pub fn mark_managed(wt: &Path) -> std::io::Result<()> {
     let dir = own_git_dir(wt)
         .ok_or_else(|| std::io::Error::other(format!("{}: no git dir", wt.display())))?;

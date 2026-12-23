@@ -1,14 +1,15 @@
 //! `cdamux run` run lock, job queue and drain end to end (PLAN-680 slice 2, #730): exit 75 on a
-//! lock held by `orch.sh`, `--queue`, `cdamux run drain` running the queued job, and
-//! `proj locks` rebuilt from the log. The holder is the real `lib/lock.sh`, so the two engines
-//! exclude each other on the same files. Every command runs in a temp repo and a temp
+//! lock held by a foreign process, `--queue`, `cdamux run drain` running the queued job, and
+//! `proj locks` rebuilt from the log. The holder locks the same files. Every command runs in a temp repo and a temp
 //! `CDAMUX_HOME`: never the real repo's lock.
 
 use cdamux_core::hermetic::Command;
 use serde_json::Value;
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Output, Stdio};
+use std::process::Output;
+
+#[path = "common/run_lock.rs"]
+mod run_lock;
 
 fn have(bin: &str) -> bool {
     Command::new("sh").args(["-c", &format!("command -v {bin}")]).output().is_ok_and(|o| o.status.success())
@@ -71,23 +72,6 @@ impl Lab {
         let script = "#!/bin/sh\ncase \"$*\" in\n  *nameWithOwner*) echo o/r ;;\n  *\"issue view 12 \"*state*) echo OPEN ;;\n  *\"issue view 42 \"*body*) echo '{\"body\":\"Blocked by: #12\"}' ;;\n  *) exit 1 ;;\nesac\n";
         std::fs::write(gh, script).unwrap();
     }
-
-    /// `orch.sh`'s lock (`lib/lock.sh`), held by a background shell until killed.
-    fn bash_holder(&self, run: &str) -> Child {
-        let lib = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../skills/core/cda-dev/scripts/lib/lock.sh");
-        let mut child = Command::new("bash")
-            .args(["-c", "source \"$1\"; ORCH_REPO=\"$2\"; ORCH_RUN_ID=\"$3\"; orch_acquire_lock; echo ok; sleep 60", "_"])
-            .arg(lib)
-            .arg(self.repo())
-            .arg(run)
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut line = String::new();
-        BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
-        assert_eq!(line.trim(), "ok", "bash holder did not take the lock");
-        child
-    }
 }
 
 fn stderr(o: &Output) -> String {
@@ -107,12 +91,12 @@ fn jobs(repo: &Path) -> Vec<String> {
 }
 
 #[test]
-fn a_second_run_exits_75_naming_the_orch_sh_holder_and_starts_nothing() {
-    if !have("bash") {
+fn a_second_run_exits_75_naming_the_foreign_holder_and_starts_nothing() {
+    if !have("perl") {
         return;
     }
     let lab = Lab::new();
-    let mut holder = lab.bash_holder("bash-run");
+    let mut holder = run_lock::hold_run_lock(&lab.repo(), "bash-run");
     let out = lab.cdamux(&["run", "--repo", lab.repo().to_str().unwrap(), "--mode", "pr-fix", "--pr", "5", "--agent", "true"]);
     holder.kill().unwrap();
     holder.wait().unwrap();
@@ -125,11 +109,11 @@ fn a_second_run_exits_75_naming_the_orch_sh_holder_and_starts_nothing() {
 /// exit 75 on a held lock, or a `ready-pickup` job with `--queue`.
 #[test]
 fn an_issue_run_exits_75_on_a_held_lock_and_queues_a_ready_pickup_job() {
-    if !have("bash") {
+    if !have("perl") {
         return;
     }
     let lab = Lab::new();
-    let mut holder = lab.bash_holder("bash-run");
+    let mut holder = run_lock::hold_run_lock(&lab.repo(), "bash-run");
     let repo = lab.repo();
     let r = repo.to_str().unwrap();
     let held = lab.cdamux(&["run", "--repo", r, "--issue", "42", "--agent", "true"]);
@@ -154,11 +138,11 @@ fn an_issue_run_exits_75_on_a_held_lock_and_queues_a_ready_pickup_job() {
 /// blocker starts no worker (#918); `ORCH_FRONTIER=0` still disables the gate.
 #[test]
 fn a_drained_job_with_an_open_blocker_is_held_without_gh_repo() {
-    if !have("bash") {
+    if !have("perl") {
         return;
     }
     let lab = Lab::new();
-    let mut holder = lab.bash_holder("bash-run");
+    let mut holder = run_lock::hold_run_lock(&lab.repo(), "bash-run");
     let repo = lab.repo();
     let r = repo.to_str().unwrap();
     let out = lab.cdamux(&["run", "--queue", "--repo", r, "--issue", "42", "--agent", "true"]);
@@ -176,13 +160,13 @@ fn a_drained_job_with_an_open_blocker_is_held_without_gh_repo() {
 /// queued job carries it, so it cannot fail later for lack of one.
 #[test]
 fn a_queued_pr_fix_job_carries_the_client_resolved_at_launch() {
-    if !have("bash") {
+    if !have("perl") {
         return;
     }
     let lab = Lab::new();
     // A fake `claude`, first on PATH: the job never runs, the lock is held.
     cdamux_core::hermetic::write_exe(&lab.stub.join("claude"), "#!/bin/sh\nexit 1\n");
-    let mut holder = lab.bash_holder("bash-run");
+    let mut holder = run_lock::hold_run_lock(&lab.repo(), "bash-run");
     let repo = lab.repo();
     let out = lab.cdamux(&["run", "--queue", "--repo", repo.to_str().unwrap(), "--mode", "pr-fix", "--pr", "58"]);
     holder.kill().unwrap();
@@ -196,11 +180,11 @@ fn a_queued_pr_fix_job_carries_the_client_resolved_at_launch() {
 
 #[test]
 fn queue_flag_queues_for_the_holder_and_a_drain_runs_the_job() {
-    if !have("bash") || !have("jq") {
+    if !have("perl") || !have("jq") {
         return;
     }
     let lab = Lab::new();
-    let mut holder = lab.bash_holder("bash-run");
+    let mut holder = run_lock::hold_run_lock(&lab.repo(), "bash-run");
     let repo = lab.repo();
     let r = repo.to_str().unwrap();
     let out = lab.cdamux(&["run", "--queue", "--max-parallel", "1", "--repo", r, "--mode", "pr-fix", "--pr", "58", "--agent", "true"]);

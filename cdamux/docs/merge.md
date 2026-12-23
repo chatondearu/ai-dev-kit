@@ -1,8 +1,8 @@
 # `cdamux merge` — the one command that writes the default branch
 
 [ADR-032](../../foam/decisions/ADR-032-cdamux-merge-locks-queue.md), epic #680 ([PLAN-680](../../foam/archive/plans/PLAN-680-cdamux-merge-locks-queue.md)).
-It ports `merge-lock.sh merge` (including the auto-rebase of #718) and the ADR-016 allowlist of
-`lib/meta.sh`. [ADR-016](../../foam/decisions/ADR-016-foam-first-kanban.md) names it as the merger.
+It ports the former bash merge command (including the auto-rebase of #718) and its ADR-016
+allowlist. [ADR-016](../../foam/decisions/ADR-016-foam-first-kanban.md) names it as the merger.
 Workers never merge: the orchestrator (or the maintainer) calls it.
 
 ```bash
@@ -18,7 +18,7 @@ cdamux merge --repo R -- CMD [ARGS…]           # run CMD under the merge lock 
 | ---- | ------- |
 | `<repo> <pr>` | Repository (default: current directory) and PR number. `--repo R` may replace `<repo>`. |
 | `--allow-paths foam` | Default. Every path of the PR must be inside the ADR-016 allowlist, and the review verdict of the PR must be `approved` or `skipped` for the fetched head. |
-| `--allow-paths any` | Any path; no verdict is read. The maintainer's hand merge, as `merge-lock.sh merge`. |
+| `--allow-paths any` | Any path; no verdict is read. The maintainer's hand merge. |
 | `--no-rebase` | A PR behind `origin/<default>` is refused (the author rebases) instead of rebased. |
 | `-- CMD` | Run `CMD` in the repo root under the merge lock and exit with its status. |
 
@@ -87,7 +87,7 @@ PR (ADR-033 decision 6). An orchestrator never calls it on an unreviewed PR (ADR
 `crates/cdamux-cli/tests/merge_cli.rs` runs the binary against a bare origin and a `gh` stub that
 really rebase-merges into it: the allowlist and verdict table, the rebase path, the lock (serialized
 merges, rc 75, dead holder), `-- CMD`, usage errors (rc 2), events, reconcile, and a scenario table
-run through `merge-lock.sh` and `cdamux merge` for the same rc and refusal text.
+of rc and refusal text.
 `contention_across_run_and_merge_on_one_repo` is the epic acceptance: two runs on one repo (the
 second queued, then drained), a merge against a held merge lock (75), a behind PR rebased and
 merged, a meta PR inside and one outside the allowlist, and the fold of the log equal to the caches.

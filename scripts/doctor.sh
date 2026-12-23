@@ -37,12 +37,7 @@ fi
 
 printf '\nHost tools (jq / bash / flock)\n'
 if have jq; then ok 'jq'; else warn 'jq (kiss hooks wiring + orch status need it)'; fi
-# orch's lib/graph.sh uses mapfile (bash 4+); install.sh and seed-design.sh run on 3.2.
-if [ "${BASH_VERSINFO[0]:-0}" -ge 4 ]; then
-  ok "bash ${BASH_VERSION%%[(]*}"
-else
-  warn "bash ${BASH_VERSION%%[(]*} < 4: orch.sh needs bash 4+ (install.sh and seed-design.sh are fine)"
-fi
+ok "bash ${BASH_VERSION%%[(]*}"
 if have flock; then ok 'flock'; else warn 'flock (optional: mkdir lock fallback is used)'; fi
 
 printf '\nAgent CLIs (need ≥1)\n'
@@ -108,7 +103,7 @@ EOF
 fi
 
 printf '\nOptional\n'
-if have bwrap; then ok 'bwrap (orch --sandbox)'; else printf '  —    bwrap (optional sandbox)\n'; fi
+if have bwrap; then ok 'bwrap'; else printf '  —    bwrap (optional sandbox)\n'; fi
 if have llama-swap; then ok "llama-swap ($(command -v llama-swap))"; else printf '  —    llama-swap (local models)\n'; fi
 if have graphify; then
   ok "graphify ($(command -v graphify))"
@@ -145,10 +140,10 @@ if [ -f "$REC" ]; then
 else
   warn "missing $REC"
 fi
-printf '  tip  headless loop: bash skills/core/cda-dev/scripts/headless.sh --help\n'
+printf '  tip  headless loop: cdamux run --help (--mode headless)\n'
 printf '  tip  AFK Ready poller: cdamux run --help (--watch)\n'
 printf '  tip  systemd templates: skills/core/cda-dev/templates/systemd/ (opt-in)\n'
-printf '  tip  orchestrator:  bash skills/core/cda-dev/scripts/orch.sh --help\n'
+printf '  tip  orchestrator:  cdamux orch --help\n'
 
 printf '\n'
 if [ "$FAILS" -gt 0 ]; then

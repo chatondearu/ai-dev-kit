@@ -1,5 +1,5 @@
 //! `cdamux run --mode pr-fix --pr N` (PLAN-681 slice 6, audit §7 row 22, ADR-028, ADR-031):
-//! the port of `orch.sh` mode `pr-fix`. The run refuses what the bash refuses (fork,
+//! the port of the former bash `pr-fix` mode. The run refuses what the bash refuses (fork,
 //! default-branch head, unreadable metadata) and what it never checked (merged or closed PR,
 //! diverged head), harvests the trusted change requests as quoted data, runs the agent and an
 //! untrusted verify on the PR worktree, pushes through the worker helpers and posts the

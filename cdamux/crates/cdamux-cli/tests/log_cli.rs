@@ -31,14 +31,14 @@ fn append_is_idempotent_fail_open_and_journals_every_msg_kind() {
         String::from_utf8_lossy(&out.stdout).trim().to_string()
     };
 
-    let first = ok(&["log", "append", "--type", "run.start", "--run", "r1", "--client", "orch.sh",
+    let first = ok(&["log", "append", "--type", "run.start", "--run", "r1", "--client", "bash",
         "--idem", "run.start:r1", "--data", r#"{"mode":"ready-pickup"}"#]);
     let again = ok(&["log", "append", "--type", "run.start", "--idem", "run.start:r1"]);
     assert_eq!((first.as_str(), again.as_str()), ("1", "1"), "retry returns the first seq");
     let evs = events(&home);
     assert_eq!(evs.len(), 1);
     assert_eq!((evs[0]["v"].as_u64(), evs[0]["type"].as_str()), (Some(2), Some("run.start")));
-    assert_eq!(evs[0]["actor"]["client"], "orch.sh");
+    assert_eq!(evs[0]["actor"]["client"], "bash");
     assert_eq!(evs[0]["actor"]["agent"], "a-lw", "default actor is $CDAMUX_AGENT_ID");
     assert_eq!(evs[0]["data"]["mode"], "ready-pickup");
 

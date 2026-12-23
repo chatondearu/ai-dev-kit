@@ -159,7 +159,7 @@ pub fn sender_max_unread() -> u32 {
 /// (ADR-023 guard 6a): it repeats the sender's newest unread line (same kind, trimmed
 /// text and ref: one answer text to two different asks is not a repeat), or the sender
 /// already holds `max` unread lines there (`0` = no cap). The cap never refuses an `ask`
-/// / `error` (the urgent lane) nor a note to the sender's own inbox (orch.sh heartbeats
+/// / `error` (the urgent lane) nor a note to the sender's own inbox (`cdamux run` heartbeats
 /// pile up there while the owner is away; its run-end line must still land). The
 /// recipient's ack lifts both. `None` = accepted.
 pub fn sender_bound(unread: &[Message], line: &Message, max: u32) -> Option<String> {
@@ -680,7 +680,7 @@ fn set_status(id: &str, status: &str) -> Result<(), MsgError> {
 /// parent's `answer` or `relay` lifts the recipient's `blocked` / `done` / `error` to
 /// `idle` (follow-up on a finished live pane, ADR-018 amendment); the blocked agent's
 /// own `done` replaces `blocked` (it finished anyway). `error` keeps a sticky status:
-/// orch.sh reports its `blocked` workers as kind=error.
+/// `cdamux run` reports a blocked run as kind=error.
 fn apply_kind_status(kind: &str, from: &str, to: &str) -> Result<(), MsgError> {
     match kind {
         // Sticky: an ask never turns a finished `done`/`error` back into `blocked`.
@@ -763,7 +763,7 @@ pub(crate) fn spawn_background(args: &[&str]) {
 }
 
 /// Command for a detached helper: own process group, no stdio, and no inherited fd from
-/// 3 up. A caller's open fd (e.g. the `orch.sh` repo lock on fd 8, #550) would otherwise
+/// 3 up. A caller's open fd (e.g. a repo lock held on fd 8 by a shell, #550) would otherwise
 /// stay open for the helper's whole life and keep a flock held long after the caller exits.
 fn background_command(
     program: impl AsRef<std::ffi::OsStr>,
@@ -1784,7 +1784,7 @@ mod tests {
         });
     }
 
-    /// orch.sh writes heartbeats into its own parent inbox every 300 s: after a long
+    /// A run writes heartbeats into its own parent inbox every 300 s: after a long
     /// absence its run-end line must still land (a refused one is never retried).
     #[test]
     fn self_notes_are_not_capped() {
@@ -1844,7 +1844,7 @@ mod tests {
             for (id, kind, before, after) in [
                 ("a-wd1", "done", "working", "done"),
                 ("a-wd2", "error", "idle", "error"),
-                // orch.sh sends a blocked worker as kind=error: blocked stays.
+                // A blocked run is sent as kind=error: blocked stays.
                 ("a-wd3", "error", "blocked", "blocked"),
                 // A worker that asked, then finished anyway: its own done wins.
                 ("a-wd4", "done", "blocked", "done"),

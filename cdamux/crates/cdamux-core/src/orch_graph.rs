@@ -380,7 +380,7 @@ pub struct OrchGraphRunSummary {
     pub run_id: String,
     pub path: PathBuf,
     pub status: Option<String>,
-    /// tmux session that created the run; `None` = headless (orch-auto, no tmux).
+    /// tmux session that created the run; `None` = headless (no tmux).
     pub session: Option<String>,
     /// Under `live/` (or a running legacy `current.json`), not archived in `runs/`.
     pub live: bool,

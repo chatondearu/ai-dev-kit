@@ -43,7 +43,7 @@ fn dir_stamp(dir: &Path) -> DirStamp {
     }
 }
 
-/// One phase change: `started_at` is epoch seconds (written by `lib/progress.sh`).
+/// One phase change: `started_at` is epoch seconds (see [`crate::progress`]).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PhaseMark {
     pub phase: String,

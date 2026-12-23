@@ -1,8 +1,7 @@
 # Model/effort tiers per agent CLI (ADR-010, amended by ADR-024). Columns: cli<TAB>tier<TAB>flags.
 # small < medium < large < xxl. The worker loop never climbs a tier (ADR-024): the parent
-# sets ORCH_TIER. xxl is opt-in. `cursor` rows serve `agent`, `cursor-agent` and, in
-# `lib/agents.sh`, a `grok` binary (argv0 detection); cdamux's own `grok` product id uses the
-# `grok` rows. Replace the whole table with ORCH_TIERS_FILE. A command that already
+# sets ORCH_TIER. xxl is opt-in. `cursor` rows serve `agent` and `cursor-agent`;
+# cdamux's `grok` product id uses the `grok` rows. Replace the whole table with ORCH_TIERS_FILE. A command that already
 # passes --model / -m skips this table.
 # Each block says what was checked and when. "docs" = the vendor's own pages; "unverified" =
 # not run on the maintainer host.
@@ -19,8 +18,7 @@ cursor	medium	--model grok-4.7
 cursor	large	--model grok-4.7
 cursor	xxl	--model grok-4.7
 # grok: unverified 2026-12-23 (not run). docs: `grok-4.7` (xAI model page). Same flags as
-# `cursor`, which lib/agents.sh serves to a `grok` binary; Grok Build documents `--effort`,
-# not added until a host run accepts it.
+# `cursor`; Grok Build documents `--effort`, not added until a host run accepts it.
 grok	small	--model composer-2.5
 grok	medium	--model grok-4.7
 grok	large	--model grok-4.7

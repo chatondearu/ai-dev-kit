@@ -7,6 +7,7 @@
 use std::fs;
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -108,14 +109,25 @@ pub(crate) fn wipe(path: &Path) -> io::Result<()> {
     }
 }
 
+/// A held [`lock`]. Released by `LOCK_UN`, not only by closing: a process being forked by
+/// another thread holds a duplicate of the descriptor until it execs, which would keep the lock.
+pub struct CacheLock(fs::File);
+
+impl Drop for CacheLock {
+    fn drop(&mut self) {
+        // SAFETY: plain flock(2) on a valid open fd.
+        unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) };
+    }
+}
+
 /// The lock of the private cache `private`, next to it where the worker cannot write. A run
 /// holds it for its whole life, so a renamed session keeps its cache. `None`: still held.
-fn lock(private: &Path, wait: Duration) -> io::Result<Option<fs::File>> {
+fn lock(private: &Path, wait: Duration) -> io::Result<Option<CacheLock>> {
     let end = Instant::now() + wait;
     loop {
         match crate::state::try_entity_lock(private)? {
             None if Instant::now() < end => std::thread::sleep(Duration::from_millis(50)),
-            got => return Ok(got),
+            got => return Ok(got.map(CacheLock)),
         }
     }
 }
@@ -190,7 +202,7 @@ fn trim_and_report(dir: &Path, max: u64, last: &mut Option<String>) {
 /// Supervisor side: keep the private cache of this run under its cap. An error stops the run:
 /// anything but a directory at its place would move the write set elsewhere. Keep the returned
 /// lock for as long as the run lasts.
-pub fn watch(run: &SandboxRun, sandbox: &Path) -> Result<Option<fs::File>, String> {
+pub fn watch(run: &SandboxRun, sandbox: &Path) -> Result<Option<CacheLock>, String> {
     let dir = private_dir(sandbox);
     if !run.writable.contains(&dir) {
         return Ok(None);
@@ -345,6 +357,9 @@ mod tests {
         let renamed = ["c-new".to_string()];
         assert!(sweep(t.path(), &renamed, false).is_empty() && dir.is_dir());
         assert_eq!(reclaim(&dir, Duration::ZERO).ok(), Some(false), "name not reused");
+        // A fork elsewhere in the process holds such a duplicate until it execs: the release
+        // must not wait for it.
+        let _inherited = held.as_ref().map(|l| l.0.try_clone().unwrap());
         drop(held);
         assert_eq!(sweep(t.path(), &renamed, false).len(), 1);
         assert!(!dir.exists());

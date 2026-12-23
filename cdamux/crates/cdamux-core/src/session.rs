@@ -84,9 +84,6 @@ fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
-/// Fleet / web glyph for `role=orchestrator` (state colour still applies).
-pub const ORCH_GLYPH: char = '◎';
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionGroup {
     pub key: String,

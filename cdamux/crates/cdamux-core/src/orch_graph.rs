@@ -343,9 +343,10 @@ pub fn format_orch_graph_panel_ex(
         lines.push("edges:".to_string());
         for e in graph.edges.iter().take(12) {
             lines.push(format!(
-                "  {} --{}→ {}",
+                "  {} --{}{} {}",
                 truncate(&e.from, 16),
                 e.edge_type,
+                crate::Glyph::Arrow.ch(),
                 truncate(&e.to, 16)
             ));
         }

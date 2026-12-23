@@ -576,7 +576,7 @@ pub(crate) fn draw_modal(f: &mut Frame, state: &mut ModalState) {
     );
 
     let modal_style = Style::default().bg(theme::modal_bg()).fg(theme::text());
-    let mark = |i: usize| if i == state.pick_index { "›" } else { " " };
+    let mark = |i: usize| if i == state.pick_index { cdamux_core::Glyph::Pointer.ch() } else { ' ' };
     let items: Vec<ListItem> = match state.path_mode {
         PathMode::Running => state
             .running

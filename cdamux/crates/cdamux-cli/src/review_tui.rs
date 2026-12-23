@@ -56,6 +56,7 @@ pub fn run_review_tui(
         return ExitCode::from(1);
     }
 
+    cdamux_core::set_ascii_icons(cdamux_core::load_config().is_ok_and(|c| c.ui.ascii_icons));
     let mut selected = vec![true; hunks.len()];
     let mut cursor = 0usize;
 
@@ -150,7 +151,7 @@ fn draw_review(
 
     let title = Paragraph::new(Line::from(vec![
         Span::styled("cdamux review", Style::default().add_modifier(Modifier::BOLD)),
-        Span::raw(format!(" → session {}", session)),
+        Span::raw(format!(" {} session {session}", cdamux_core::Glyph::Arrow.ch())),
     ]))
     .block(Block::default().borders(Borders::ALL).title("hunks"));
     f.render_widget(title, chunks[0]);

@@ -19,6 +19,8 @@ mod digest;
 mod events;
 pub mod fold;
 mod foam;
+mod glyphs;
+pub use glyphs::{set_ascii_icons, Glyph};
 pub mod hermetic;
 mod home_migrate;
 mod hooklog;
@@ -135,7 +137,6 @@ pub use agent_status::{
 pub use session::{
     classify_session, classify_session_ex, enrich_sessions, enrich_sessions_ex, group_sessions,
     parse_hook_session_state, EnrichedSession, GroupedSessions, SessionGroup, SessionState,
-    ORCH_GLYPH,
 };
 pub use tailnet_api::{
     check_tailnet_token, decode_path_segment, dispatch_tailnet_request, resolve_tailnet_bind_ip,
@@ -752,6 +753,9 @@ pub struct UiConfig {
     /// Max lines for dashboard pane preview (tmux capture-pane).
     #[serde(default = "default_preview_max_lines")]
     pub preview_max_lines: u32,
+    /// Draw status and node glyphs in ASCII, for fonts without them.
+    #[serde(default)]
+    pub ascii_icons: bool,
 }
 
 fn default_ui_mode() -> UiMode {
@@ -767,6 +771,7 @@ impl Default for UiConfig {
         Self {
             default_mode: UiMode::Dashboard,
             preview_max_lines: default_preview_max_lines(),
+            ascii_icons: false,
         }
     }
 }

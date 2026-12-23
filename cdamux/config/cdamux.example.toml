@@ -126,6 +126,8 @@ command = "grok"
 # pick      = minimal picker, exit after switch-client
 default_mode = "dashboard"
 preview_max_lines = 80
+# ASCII status and node glyphs, for fonts without the Unicode ones.
+ascii_icons = false
 
 # Worktree parent for Fleet spawn modal (`w`) and `cdamux worker spawn` (default).
 # When unset, `worker spawn` uses `$CDAMUX_HOME/worktrees`. Not wired to orch-auto (ADR-003).

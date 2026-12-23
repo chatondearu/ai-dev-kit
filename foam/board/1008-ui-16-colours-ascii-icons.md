@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): 16-colour table and ascii_icons (UI redesign slice 3)"
-status: backlog
+status: in-review
 priority: P2
 updated: 2026-12-23
 github_issue: 1008

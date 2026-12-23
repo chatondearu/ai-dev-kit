@@ -141,7 +141,9 @@ pub fn fleet_help_groups(groups: &[Group]) -> String {
             out.push_str(&format!("  {:<14} {}\n", bind.label, bind.help));
         }
     }
-    out
+    // The key table is const: its one state glyph is swapped here.
+    let needs = cdamux_core::Glyph::NeedsInput;
+    out.replace(needs.forms().0, &needs.ch().to_string())
 }
 
 pub const HELP_LEFT: &[Group] = &[Group::Navigate, Group::Session];

@@ -47,6 +47,7 @@ pub mod task;
 mod orch;
 mod orch_graph;
 mod orch_graph_layout;
+pub mod focus_graph;
 mod orch_status;
 mod orch_steps;
 mod paths;

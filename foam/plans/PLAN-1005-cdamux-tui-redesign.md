@@ -64,7 +64,7 @@ Do not violate accepted ADRs without superseding them.
 
 ## Slices
 
-One PR each. Slices 2 and 3 can run in parallel; the others edit the same Fleet files, so keep one in flight.
+One PR each, except slice 5 (two: model and layout, then drawing). Slices 2 and 3 can run in parallel; the others edit the same Fleet files, so keep one in flight.
 
 | Slice | Issue | Blocked by | Tasks |
 | ----- | ----- | ---------- | ----- |

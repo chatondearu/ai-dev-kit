@@ -91,17 +91,19 @@ impl GraphLayout {
 }
 
 #[derive(Debug, Clone, Copy)]
-enum Item {
+pub(crate) enum Item {
     Node(usize),
     /// A long edge passing through this layer (index into the edge list).
     Dummy(usize),
 }
 
-struct Layered {
+pub(crate) struct Layered {
     /// `layers[l]` = items in display order.
-    layers: Vec<Vec<Item>>,
+    pub(crate) layers: Vec<Vec<Item>>,
     /// Segments between adjacent layers: ((layer, slot), (layer + 1, slot)).
-    segs: Vec<((usize, usize), (usize, usize))>,
+    pub(crate) segs: Vec<((usize, usize), (usize, usize))>,
+    /// Edge index of each segment.
+    pub(crate) seg_edge: Vec<usize>,
 }
 
 /// Forward edges as node indices: `edges` first, then `parent → child` for
@@ -134,13 +136,16 @@ fn node_edges(graph: &OrchGraphFile) -> Vec<(usize, usize)> {
 }
 
 fn build_layers(graph: &OrchGraphFile) -> Layered {
-    let n = graph.nodes.len();
-    let edges = node_edges(graph);
+    layers_of(graph.nodes.len(), &node_edges(graph))
+}
+
+/// Longest-path layering of `n` nodes; `edges` go left to right.
+pub(crate) fn layers_of(n: usize, edges: &[(usize, usize)]) -> Layered {
     // Longest path; the `< n` cap ends relaxation on cycles.
     let mut layer = vec![0usize; n];
     for _ in 0..n {
         let mut changed = false;
-        for &(a, b) in &edges {
+        for &(a, b) in edges {
             if layer[b] < layer[a] + 1 && layer[a] + 1 < n {
                 layer[b] = layer[a] + 1;
                 changed = true;
@@ -160,6 +165,7 @@ fn build_layers(graph: &OrchGraphFile) -> Layered {
         items[layer[i]].push(Item::Node(i));
     }
     let mut item_segs = Vec::new();
+    let mut seg_edge = Vec::new();
     for (ei, &(a, b)) in edges.iter().enumerate() {
         // shortcut: back edges of a cycle are not drawn; the detail panel still lists nodes.
         if layer[b] <= layer[a] {
@@ -170,9 +176,11 @@ fn build_layers(graph: &OrchGraphFile) -> Layered {
             let cur = (l, slot.len());
             slot.push(Item::Dummy(ei));
             item_segs.push((prev, cur));
+            seg_edge.push(ei);
             prev = cur;
         }
         item_segs.push((prev, item_at[b]));
+        seg_edge.push(ei);
     }
 
     // Order: layer 0 by file order; later layers by the topmost predecessor
@@ -204,7 +212,7 @@ fn build_layers(graph: &OrchGraphFile) -> Layered {
         .iter()
         .map(|(a, b)| ((a.0, slot_of[a.0][a.1]), (b.0, slot_of[b.0][b.1])))
         .collect();
-    Layered { layers, segs }
+    Layered { layers, segs, seg_edge }
 }
 
 /// Node indices in navigation order (same as [`GraphLayout::boxes`]).
@@ -235,12 +243,12 @@ fn fit(s: &str, max: usize) -> Vec<char> {
     out
 }
 
-const L: u8 = 1;
-const R: u8 = 2;
-const U: u8 = 4;
-const D: u8 = 8;
+pub(crate) const L: u8 = 1;
+pub(crate) const R: u8 = 2;
+pub(crate) const U: u8 = 4;
+pub(crate) const D: u8 = 8;
 
-fn junction(mask: u8) -> char {
+pub(crate) fn junction(mask: u8) -> char {
     match mask {
         m if m == U | D | L | R => '┼',
         m if m == U | D | R => '├',
@@ -263,7 +271,7 @@ pub fn layout_orch_graph(graph: &OrchGraphFile, graph_stale: bool, width: usize)
     if graph.nodes.is_empty() {
         return None;
     }
-    let Layered { layers, segs } = build_layers(graph);
+    let Layered { layers, segs, .. } = build_layers(graph);
     let depth = layers.len();
     let gaps = (depth - 1) * GAP;
     let want = graph

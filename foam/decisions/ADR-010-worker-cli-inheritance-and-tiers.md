@@ -44,8 +44,11 @@ session that launched the run, with explicit overrides per role.
    unreadable file is an error (`orch.sh` exits 2), never a silent fallback. opencode
    and codex rows are marked unverified until run on the maintainer host.
 8. **Tier per role** (`orch_tier_for_role`): `ORCH_TIER` (current tier, set by
-   escalation in #209) > `ORCH_TIER_<ROLE>` > default (`integrator` → `small`, other
-   roles → `medium`). Tiers only add flags: they never change the resolved CLI.
+   the parent) > `ORCH_TIER_<ROLE>` > default (`integrator` → `small`, `planner`
+   and `research` → `large`, other roles → `medium`). Amended 2026-12-23 (#976,
+   [[ADR-024-failure-class-and-tiers|ADR-024]] §4): `reviewer` ignores `ORCH_TIER`
+   and never goes below `large`; `verifier` never goes below the writer's tier.
+   Tiers only add flags: they never change the resolved CLI.
 9. **Pinned bypass**: an agent command that already passes `--model` / `-m` gets no
    tier flags and is recorded as tier `pinned` (no role tiers, no escalation).
    Default Cursor models live in `tiers.tsv`. Putting `--model` on
@@ -96,7 +99,9 @@ command, so a rebase-and-push cost the same as a review.
   reapplied by `restore` and `restart`, `--fresh` included (ADR-009), on resume and
   fresh commands alike. A restored worker keeps its tier.
 - No escalation for interactive spawns: the orchestrator picks the tier per spec
-  (`small` mechanical, `medium` writer, `large` reviewer / research / live operation).
+  (`small` mechanical, `medium` writer and live operation, `large` reviewer, planner
+  and research; `xxl` on the maintainer's word). Amended 2026-12-23 (#976): a live
+  operation moved from `large` to `medium`, as the orchestrator skill already said.
 
 ### Grok Build argv0 (amendment 2026-12-08, background wait 2026-12-14)
 

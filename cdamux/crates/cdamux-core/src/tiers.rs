@@ -57,18 +57,51 @@ pub fn tier_rank(tier: &str) -> Option<usize> {
     TIERS.iter().position(|t| *t == tier)
 }
 
-/// Tier of `role`, first set wins: `explicit` (`--tier`), `ORCH_TIER` (set by the parent,
-/// ADR-024), `role_flag` (`--tier-<role>`), `ORCH_TIER_<ROLE>`, then the default
-/// (`integrator` small, every other role medium). Not validated: an unknown tier has no
-/// table row. Mirrors `orch_tier_for_role` in `lib/agents.sh`.
+/// `tier` raised to `floor` when both are in [`TIERS`]; any other value is kept.
+pub fn tier_at_least(tier: String, floor: &str) -> String {
+    match (tier_rank(&tier), tier_rank(floor)) {
+        (Some(t), Some(f)) if t < f => floor.to_string(),
+        _ => tier,
+    }
+}
+
+/// Tier of `role`. A role-specific choice is, first set wins, `explicit` (`--tier`),
+/// `role_flag` (`--tier-<role>`), `ORCH_TIER_<ROLE>`.
+///
+/// - `reviewer`: the choice, never below `large`. `ORCH_TIER` is the writer's tier and is
+///   ignored, so an `xxl` run is reviewed at `large`.
+/// - `verifier`: the choice, never below the writer's (`worker`) tier.
+/// - others: `explicit`, `ORCH_TIER` (set by the parent, ADR-024), flag, variable, then the
+///   default (`integrator` small, `planner` and `research` large, else medium).
+///
+/// Not validated: an unknown tier has no table row. Mirrors `orch_tier_for_role` in
+/// `lib/agents.sh`.
 pub fn resolve_tier(role: &str, explicit: Option<&str>, role_flag: Option<&str>) -> String {
     let set = |v: Option<String>| v.filter(|v| !v.is_empty());
     let role_var = format!("ORCH_TIER_{}", role.to_uppercase().replace('-', "_"));
-    set(explicit.map(str::to_string))
-        .or_else(|| set(std::env::var("ORCH_TIER").ok()))
-        .or_else(|| set(role_flag.map(str::to_string)))
-        .or_else(|| set(std::env::var(role_var).ok()))
-        .unwrap_or_else(|| (if role == "integrator" { "small" } else { "medium" }).to_string())
+    let explicit = set(explicit.map(str::to_string));
+    let role_choice = || set(role_flag.map(str::to_string)).or_else(|| set(std::env::var(role_var).ok()));
+    match role {
+        "reviewer" => tier_at_least(explicit.or_else(role_choice).unwrap_or_else(|| "large".into()), "large"),
+        "verifier" => {
+            let writer = resolve_tier("worker", None, None);
+            match explicit.or_else(role_choice) {
+                Some(own) => tier_at_least(own, &writer),
+                None => writer,
+            }
+        }
+        _ => explicit
+            .or_else(|| set(std::env::var("ORCH_TIER").ok()))
+            .or_else(role_choice)
+            .unwrap_or_else(|| {
+                let default = match role {
+                    "integrator" => "small",
+                    "planner" | "research" => "large",
+                    _ => "medium",
+                };
+                default.to_string()
+            }),
+    }
 }
 
 /// One step up from a tier, bounded by a ceiling (default `large`, as `ORCH_TIER_MAX`).
@@ -211,7 +244,10 @@ mod tests {
         }
         assert_eq!(resolve_tier("worker", None, None), "medium");
         assert_eq!(resolve_tier("integrator", None, None), "small");
-        assert_eq!(resolve_tier("reviewer", None, None), "medium");
+        assert_eq!(resolve_tier("reviewer", None, None), "large");
+        assert_eq!(resolve_tier("verifier", None, None), "medium");
+        assert_eq!(resolve_tier("planner", None, None), "large");
+        assert_eq!(resolve_tier("research", None, None), "large");
         // --tier-<role> beats the default; ORCH_TIER_<ROLE> too, a flag beats its env.
         assert_eq!(resolve_tier("worker", None, Some("large")), "large");
         std::env::set_var("ORCH_TIER_PR_FIX", "large");
@@ -227,6 +263,24 @@ mod tests {
         for v in ["ORCH_TIER", "ORCH_TIER_PR_FIX", "ORCH_TIER_WORKER"] {
             std::env::remove_var(v);
         }
+        // Reviewer floor and verifier-follows-writer, per run tier:
+        // (ORCH_TIER, reviewer, verifier).
+        for (run, reviewer, verifier) in [
+            ("small", "large", "small"),
+            ("medium", "large", "medium"),
+            ("large", "large", "large"),
+            ("xxl", "large", "xxl"),
+        ] {
+            std::env::set_var("ORCH_TIER", run);
+            assert_eq!(resolve_tier("reviewer", None, None), reviewer, "{run}");
+            assert_eq!(resolve_tier("verifier", None, None), verifier, "{run}");
+        }
+        std::env::remove_var("ORCH_TIER");
+        // A role choice may raise either one, never lower it under the floor.
+        assert_eq!(resolve_tier("reviewer", None, Some("small")), "large");
+        assert_eq!(resolve_tier("reviewer", None, Some("xxl")), "xxl");
+        assert_eq!(resolve_tier("verifier", Some("small"), None), "medium");
+        assert_eq!(resolve_tier("verifier", None, Some("large")), "large");
         assert_eq!(tier_rank("xxl"), Some(3));
         assert_eq!(tier_rank("huge"), None);
         assert_eq!(escalate("medium", Some("xxl")), Escalation::Raised("large"));

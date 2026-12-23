@@ -40,9 +40,12 @@ expensive one.
    | Tier | Claude | Cursor / Grok | When |
    | --- | --- | --- | --- |
    | small | sonnet, effort low | composer-2.5 | integrator, mechanical |
-   | medium | sonnet, effort medium | grok-4.7-medium | default writer, reviewer, verifier |
-   | large | opus, effort high | grok-4.7-high-fast | parent asks for a harder pass |
-   | xxl | fable, effort high | grok-4.7-xhigh | parent asks, explicitly |
+   | medium | sonnet, effort medium | grok-4.7-medium | default writer and pr-fix |
+   | large | opus, effort high | grok-4.7-high-fast | reviewer floor; planner and research start here; parent asks for a harder pass |
+   | xxl | fable, effort high | grok-4.7-xhigh | parent asks, explicitly, on the maintainer's word |
+
+   Amended 2026-12-23 (#976): the "When" column above. The verifier has no row
+   of its own: it runs at the writer's tier or above (point 4).
 
    Amended 2026-12-11, same day: Claude `large` is Opus at effort high, because
    effort does not change the Opus credit rate and Max (3.5×) is not used.
@@ -52,9 +55,15 @@ expensive one.
    opencode, codex, and antigravity shift the same way in `tiers.tsv`
    (opencode and codex rows stay unverified). Antigravity `xxl` is effort `max`.
    The cdamux copy of the table stays identical.
-4. **Reviewer default is medium**, the same as the writer. A parent-set
-   `ORCH_TIER` is kept for the review, so a run launched at `large` or `xxl`
-   is reviewed at that tier. This replaces the old reviewer default of `large`.
+4. **The reviewer runs at `large` at least** (amended 2026-12-23, #976; it was
+   `medium`, following `ORCH_TIER`). `ORCH_TIER` is the writer's tier and does
+   not set the reviewer's: a run launched at `medium` or `xxl` is reviewed at
+   `large`. Only a reviewer-specific choice (`--tier`, `--tier-reviewer`,
+   `ORCH_TIER_REVIEWER`) can raise it, and none can lower it. The floor applies
+   only where a review runs. **The verifier is never below the writer's tier**,
+   graph-plan task tiers included. **`planner` and `research` are roles**
+   (`ORCH_TIER_PLANNER`, `ORCH_TIER_RESEARCH`, `--tier-<role>`) that default to
+   `large`.
 5. **Same rule for every CLI** the table knows: claude, cursor, grok, opencode,
    codex, antigravity. The class is a harness string. The tier name is what
    crosses CLIs. Flags stay in the table.

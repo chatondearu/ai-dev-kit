@@ -461,6 +461,8 @@ fn dry_run_prints_the_resolved_plan_and_spawns_nothing() {
         "branch: feat/card-1-issue-card-1",
         "client: stub-agent (override)",
         "tier: medium",
+        "tier[reviewer]: large",
+        "tier[verifier]: medium",
         "max_iter: 10",
         "verify: ",
         "spec_ref: .orch/brief.md",

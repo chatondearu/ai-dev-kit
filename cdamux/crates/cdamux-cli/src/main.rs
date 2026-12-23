@@ -1241,7 +1241,8 @@ Safe to repeat; a label already pointing to another dir is refused.")]
 enum TierCommands {
     /// Print `<tier><TAB><flags>` of an agent command run as a role (`orch_agent_tier`).
     #[command(after_help = "Tier: --tier > ORCH_TIER > --tier-<role> > ORCH_TIER_<ROLE> > default \
-(integrator small, others medium). A command with --model / -m prints `pinned`.\n\
+(integrator small, planner and research large, others medium). reviewer ignores ORCH_TIER and is \
+never below large; verifier is never below the worker's tier. A command with --model / -m prints `pinned`.\n\
 Exit 1: tier table not readable.")]
     Resolve {
         /// Agent command; its first word (basename) names the cli.
@@ -1262,6 +1263,10 @@ Exit 1: tier table not readable.")]
         tier_integrator: Option<String>,
         #[arg(long)]
         tier_pr_fix: Option<String>,
+        #[arg(long)]
+        tier_planner: Option<String>,
+        #[arg(long)]
+        tier_research: Option<String>,
     },
 }
 
@@ -1832,7 +1837,7 @@ fn cmd_run(repo: Option<String>, issues: Vec<String>, mode: Option<String>, pr: 
     if dry_run {
         let mut rc = 0;
         for issue in &issues {
-            let r = dry_run_issue(&root, issue, max_iter, &client);
+            let r = dry_run_issue(&root, issue, max_iter, &client, &agents);
             if r != ExitCode::SUCCESS {
                 rc = 1;
             }
@@ -1843,7 +1848,13 @@ fn cmd_run(repo: Option<String>, issues: Vec<String>, mode: Option<String>, pr: 
 }
 
 /// `--dry-run` of one issue: the plan, spawning nothing.
-fn dry_run_issue(root: &std::path::Path, issue: &str, max_iter: u32, client: &Result<cdamux_core::launch::Resolved, String>) -> ExitCode {
+fn dry_run_issue(
+    root: &std::path::Path,
+    issue: &str,
+    max_iter: u32,
+    client: &Result<cdamux_core::launch::Resolved, String>,
+    agents: &cdamux_core::AgentsConfig,
+) -> ExitCode {
     use cdamux_core::{run_issue_host, run_prep};
     let root = root.to_path_buf();
     {
@@ -1857,12 +1868,20 @@ fn dry_run_issue(root: &std::path::Path, issue: &str, max_iter: u32, client: &Re
         println!("epic: {}", ctx.epic);
         println!("constraints: {}", ctx.constraints);
         println!("max_iter: {max_iter}");
+        // A command that picks its own model gets no tier.
+        let tier_of = |role: &str, command: &str| {
+            let pinned = command.split_whitespace().any(|w| w == "--model" || w == "-m" || w.starts_with("--model="));
+            if pinned { "pinned".to_string() } else { cdamux_core::resolve_tier(role, None, None) }
+        };
         match client {
             Ok(c) => {
-                let pinned = c.command.split_whitespace().any(|w| w == "--model" || w == "-m" || w.starts_with("--model="));
                 println!("client: {} ({})", c.client, c.source.as_str());
-                let tier = if pinned { "pinned".to_string() } else { cdamux_core::resolve_tier("worker", None, None) };
+                let tier = tier_of("worker", &c.command);
                 println!("tier: {tier}");
+                for role in ["reviewer", "verifier"] {
+                    let own = cdamux_core::launch::resolve_client(role, None, agents, &cdamux_core::launch::Probe::real());
+                    println!("tier[{role}]: {}", tier_of(role, own.as_ref().map_or("", |r| &r.command)));
+                }
                 // The one process a dry run starts: the claude CLI, to read what its alias resolves to.
                 let flags = cdamux_core::launch_flags(&c.client, cdamux_core::Launch::Tier(&tier)).unwrap_or_default();
                 if let Some(line) = cdamux_core::model_guard::dry_run_line(&c.client, &c.command, &flags) {
@@ -2349,6 +2368,8 @@ fn main() -> ExitCode {
                 tier_verifier,
                 tier_integrator,
                 tier_pr_fix,
+                tier_planner,
+                tier_research,
             } => {
                 let role_flag = match role.as_str() {
                     "worker" => tier_worker,
@@ -2356,6 +2377,8 @@ fn main() -> ExitCode {
                     "verifier" => tier_verifier,
                     "integrator" => tier_integrator,
                     "pr-fix" => tier_pr_fix,
+                    "planner" => tier_planner,
+                    "research" => tier_research,
                     _ => None,
                 };
                 match cdamux_core::agent_tier(&command, &role, tier.as_deref(), role_flag.as_deref()) {

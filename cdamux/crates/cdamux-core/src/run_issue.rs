@@ -60,6 +60,9 @@ pub trait Host {
     /// earlier run); `Err` when the lookup failed (read as none).
     fn pr(&self, branch: &str) -> Result<Option<Pr>, String>;
     fn agent(&self, step: &Step) -> AgentEnd;
+    /// A writer hop is about to run at this task tier (graph plan): the verifier of the run
+    /// must not be below it.
+    fn wrote_at(&self, _tier: &str) {}
     /// Every agent end with its class (`agent.exit` event).
     fn agent_exit(&self, wt: &Path, rc: i32, class: ExitClass);
     /// Slice verify of the worktree.

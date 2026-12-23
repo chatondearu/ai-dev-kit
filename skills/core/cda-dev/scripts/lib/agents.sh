@@ -55,22 +55,33 @@ orch_parent_agent() {
 _ORCH_KIT_TIERS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/config/tiers.tsv"
 export _ORCH_KIT_TIERS
 
-# Tier of role $1: ORCH_TIER (set by the parent, ADR-024) >
-# ORCH_TIER_<ROLE> > default (integrator small, every other role medium).
-# The reviewer matches the parent tier when ORCH_TIER is set, else medium.
+# Tier of role $1 (mirrors resolve_tier in cdamux-core/src/tiers.rs, ADR-024):
+#   reviewer: ORCH_TIER_REVIEWER, never below large; ORCH_TIER is ignored.
+#   verifier: ORCH_TIER_VERIFIER, never below the worker's tier.
+#   others: ORCH_TIER (set by the parent) > ORCH_TIER_<ROLE> > default
+#   (integrator small, planner and research large, else medium).
 orch_tier_for_role() {
-  local role="${1:-worker}" var
+  local role="${1:-worker}" var tier floor t f
   var="ORCH_TIER_${role^^}"
   var="${var//-/_}"
-  if [ -n "${ORCH_TIER:-}" ]; then
-    printf '%s\n' "$ORCH_TIER"
-  elif [ -n "${!var:-}" ]; then
-    printf '%s\n' "${!var}"
-  elif [ "$role" = integrator ]; then
-    echo small
-  else
-    echo medium
+  case "$role" in
+    reviewer) floor=large ;;
+    verifier) floor="$(orch_tier_for_role worker)" ;;
+    *)
+      case "$role" in
+        integrator) tier=small ;;
+        planner | research) tier=large ;;
+        *) tier=medium ;;
+      esac
+      printf '%s\n' "${ORCH_TIER:-${!var:-$tier}}"
+      return
+      ;;
+  esac
+  tier="${!var:-$floor}"
+  if t="$(orch_tier_rank "$tier")" && f="$(orch_tier_rank "$floor")" && [ "$t" -lt "$f" ]; then
+    tier="$floor"
   fi
+  printf '%s\n' "$tier"
 }
 
 # Position of tier $1 in small < medium < large < xxl; fails for any other value.

@@ -80,7 +80,7 @@ A task may list `deps` (ids of other tasks of the plan). `cdamux run --graph-pla
 | ---------- | ------ |
 | `ORCH_GRAPH_VERIFY=0` | No verifier agent (default: it runs on the open PR) |
 | `--graph-plan FILE` | Intra-issue tasks, one at a time; a task may set `tier` (`small\|medium\|large\|xxl`) as its start tier |
-| `ORCH_TIER` | Parent-chosen tier for this run. Infra stops. Quality retries once at this tier, then the run is blocked. The loop does not climb ([ADR-024](../../../foam/decisions/ADR-024-failure-class-and-tiers.md)) |
+| `ORCH_TIER` | Parent-chosen tier for this run. Infra stops. Quality retries once at this tier, then the run is blocked. The loop does not climb. The reviewer runs at `large` at least whatever this says; the verifier never runs below the writer's tier ([ADR-024](../../../foam/decisions/ADR-024-failure-class-and-tiers.md)) |
 
 ## JSON schemas
 

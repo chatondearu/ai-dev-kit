@@ -391,9 +391,9 @@ mod tests {
                     interrupt: &|| false,
                 };
                 match watch_agent(&mut child, &w).unwrap() {
-                    Watched::Exited(rc) => AgentEnd { rc, agent_ok: false, silent: None },
+                    Watched::Exited(rc) => AgentEnd { rc, agent_ok: false, silent: None, refused: None },
                     Watched::Interrupted => unreachable!("this test never interrupts"),
-                    Watched::Silent => AgentEnd { rc: RC_SILENT, agent_ok: false, silent: Some("silent graph implement 1/3 (0.4s)".into()) },
+                    Watched::Silent => AgentEnd { rc: RC_SILENT, agent_ok: false, silent: Some("silent graph implement 1/3 (0.4s)".into()), refused: None },
                 }
             },
             || VerifyEnd { rc: 0, class: "ok", detail: String::new() },

@@ -62,6 +62,13 @@ pub struct AgentEnd {
     pub agent_ok: bool,
     /// The watchdog stopped the agent (not an agent that exited 6): the block reason.
     pub silent: Option<String>,
+    /// The launch was refused, so no agent ran: why.
+    pub refused: Option<String>,
+}
+
+/// The block reason of a refused launch; unlike `agent exited N`, no agent ran.
+pub fn refused_reason(why: &str) -> String {
+    format!("infra: agent did not start: {why}")
 }
 
 /// One verify run: [`crate::verify::Ran`] plus the detailed host-lab class (`lab-up`,
@@ -120,6 +127,10 @@ pub fn run_with(
             return done;
         }
         let end = agent(i);
+        if let Some(why) = end.refused {
+            on_exit(end.rc, ExitClass::Infra);
+            return stop(RC_STOPPED, refused_reason(&why));
+        }
         // Silence is blocked once (ADR-020): no verify, no next hop, the parent decides.
         if let Some(reason) = end.silent {
             on_exit(end.rc, ExitClass::Silent);
@@ -182,7 +193,7 @@ mod tests {
             |i| {
                 hops.set(i);
                 let (rc, agent_ok) = agents[(i as usize - 1).min(agents.len() - 1)];
-                AgentEnd { rc, agent_ok, silent: None }
+                AgentEnd { rc, agent_ok, silent: None, refused: None }
             },
             || verifies.next().expect("verify ran more often than the row allows"),
             |rc, class| exits.borrow_mut().push((rc, class)),
@@ -196,6 +207,15 @@ mod tests {
         assert_eq!(out, Outcome { rc: 4, reason: "infra: agent exited 3".into() });
         assert_eq!(exits, [(3, ExitClass::Infra)]);
         assert_eq!(hops, 1);
+    }
+
+    #[test]
+    fn a_refused_launch_stops_with_its_reason_and_a_real_127_does_not_change() {
+        let refused = || AgentEnd { rc: 127, agent_ok: false, silent: None, refused: Some("trust: no".into()) };
+        let out = run(10, |_| refused(), || panic!("nothing ran"), |_, _| {});
+        assert_eq!(out, Outcome { rc: 4, reason: "infra: agent did not start: trust: no".into() });
+        let (out, _, _) = drive(10, &[(127, false)], vec![]);
+        assert_eq!(out.reason, "infra: agent exited 127");
     }
 
     #[test]

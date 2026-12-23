@@ -215,14 +215,14 @@ impl Steering {
                     let next = wt.join(".orch/steer-prompt.md");
                     let written = std::fs::create_dir_all(wt.join(".orch")).and_then(|()| std::fs::write(&next, corrected));
                     if written.is_err() {
-                        return AgentEnd { rc: 1, agent_ok: false, silent: None };
+                        return AgentEnd { rc: 1, agent_ok: false, silent: None, refused: None };
                     }
                     *prompt.borrow_mut() = next;
                     relaunched();
                 }
                 Decision::Stop { rc, .. } => {
                     self.twice.set(true);
-                    return AgentEnd { rc, agent_ok: false, silent: None };
+                    return AgentEnd { rc, agent_ok: false, silent: None, refused: None };
                 }
             }
         }
@@ -293,7 +293,7 @@ mod tests {
             // Every launch is steered while it runs.
             steer_at(&target.dir, "T1", &format!("correction {}", launches.get()));
             assert!(poll());
-            AgentEnd { rc: 143, agent_ok: false, silent: None }
+            AgentEnd { rc: 143, agent_ok: false, silent: None, refused: None }
         };
         let s = Steering::default();
         let end = s.hop(Some(&target), wt.path(), &RefCell::new(prompt_file), &agent, &|_| {}, &|| relaunched.set(relaunched.get() + 1));

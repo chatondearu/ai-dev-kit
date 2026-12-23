@@ -33,16 +33,10 @@ fn host_id(role: &str, dir: &Path) -> String {
     format!("{role}-{:x}", h.finish())
 }
 
-/// Run the hop to its end, or until `interrupt` says stop. The rc is 127 when the agent
-/// could not start (the reason is on stderr).
-pub(crate) fn run(hop: &Hop<'_>, interrupt: &dyn Fn() -> bool) -> i32 {
-    let guard = match crate::run_issue_host::guard() {
-        Ok(g) => g,
-        Err(e) => {
-            eprintln!("run: {e}");
-            return 127;
-        }
-    };
+/// Run the hop to its end, or until `interrupt` says stop. `Ok` is the exit code of the
+/// agent; `Err` is why it did not start.
+pub(crate) fn run(hop: &Hop<'_>, interrupt: &dyn Fn() -> bool) -> Result<i32, String> {
+    let guard = crate::run_issue_host::guard()?;
     let host = host_id(hop.role, hop.cwd);
     let run = std::env::var("ORCH_RUN_ID").ok().filter(|r| !r.is_empty());
     let req = LaunchReq {
@@ -82,14 +76,7 @@ pub(crate) fn run(hop: &Hop<'_>, interrupt: &dyn Fn() -> bool) -> i32 {
         paused: &|| false,
         interrupt,
     };
-    match launch::launch_watched(&req, Some(&watch)) {
-        Ok(h) => {
-            eprintln!("run: {} agent log: {}", hop.role, hop.log.display());
-            h.rc
-        }
-        Err(e) => {
-            eprintln!("{e}");
-            127
-        }
-    }
+    let h = launch::launch_watched(&req, Some(&watch))?;
+    eprintln!("run: {} agent log: {}", hop.role, hop.log.display());
+    Ok(h.rc)
 }

@@ -118,6 +118,9 @@ pub fn run(host: &dyn Host, text: &str, issue: &str, run: &str, repo: &Path, max
         if let Some(why) = end.silent {
             return Err(format!("graph-plan: task {}: {why}", t.id));
         }
+        if let Some(why) = end.refused {
+            return Err(format!("graph-plan: task {} failed: {}", t.id, crate::run_loop::refused_reason(&why)));
+        }
         if end.rc != 0 {
             return Err(format!("graph-plan: task {} failed (agent rc {})", t.id, end.rc));
         }
@@ -208,7 +211,7 @@ mod tests {
             let f = s.wt.join(self.file);
             std::fs::create_dir_all(f.parent().unwrap()).unwrap();
             std::fs::write(f, "x").unwrap();
-            AgentEnd { rc: self.rc, agent_ok: false, silent: None }
+            AgentEnd { rc: self.rc, agent_ok: false, silent: None, refused: None }
         }
         fn wrote_at(&self, tier: &str) {
             self.wrote.borrow_mut().push(tier.to_string());

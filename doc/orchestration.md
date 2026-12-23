@@ -404,7 +404,8 @@ The failure class of the loop (slice 6, `cdamux-core::run_loop`, ADR-024 §2) po
 `orch_graph_worker` and `orch_loop_failure_kind`. Every agent end appends `agent.exit` with
 `rc` and `class` (`ok|infra|quality|steered|silent|killed`; the last three belong to the
 steer and watchdog slices). A non-zero exit without `.orch/agent-ok` is `infra`: the loop
-stops at once, reason `infra: agent exited <rc>`, rc 4, no retry. A `product` verify failure
+stops at once, reason `infra: agent exited <rc>` (`infra: agent did not start: <why>` when the
+launch was refused), rc 4, no retry. A `product` verify failure
 gets one retry at the same tier, then stops with `quality: ...; parent decides the next
 tier`, rc 4. A `hostlab` verify failure is blocked, rc 5, no fix hop. The loop never raises
 the tier. `cdamux run --issue` and `--mode pr-fix` both use it.

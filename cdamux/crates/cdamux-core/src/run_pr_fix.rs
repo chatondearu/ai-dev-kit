@@ -70,6 +70,14 @@ pub trait Host {
     fn review(&self, pr: u64, round: u32) -> ReviewEnd;
     /// What the reviewer of `round` printed; data for the fix hop.
     fn review_notes(&self, pr: u64, round: u32) -> String;
+    /// Why no agent of this run could be launched; asked before the worktree is made.
+    fn preflight(&self) -> Option<String> {
+        None
+    }
+    /// Why the last fix or reviewer agent was refused at launch.
+    fn refusal(&self) -> Option<String> {
+        None
+    }
     fn watch(&self, pr: u64) -> pr_watch::Outcome;
 }
 
@@ -200,6 +208,9 @@ pub fn run(host: &dyn Host, pr: u64, max_iter: u32) -> Outcome {
         Ok(t) => t,
         Err(e) => return blocked(&format!("prompt unreadable: {e}")),
     };
+    if let Some(why) = host.preflight() {
+        return blocked(&run_loop::refused_reason(&why));
+    }
     let wt = match host.checkout(pr, &meta) {
         Ok(w) => w,
         Err(e) => return blocked(&format!("checkout failed: {e}")),
@@ -340,7 +351,7 @@ pub fn run(host: &dyn Host, pr: u64, max_iter: u32) -> Outcome {
         return Outcome { rc: RC_STEERED_TWICE, message: format!("blocked: PR {pr} {STEERED_TWICE_REASON}") };
     }
     if review.rc != RC_REVIEWED {
-        return blocked(&review.reason);
+        return blocked(&host.refusal().map_or(review.reason, |why| run_loop::refused_reason(&why)));
     }
     match crate::run_ship::ci_end(pr, host.watch(pr)) {
         Ok(true) => return Outcome::done(format!("PR {pr} {}", crate::run_issue::MERGED_REASON)),
@@ -518,7 +529,7 @@ mod tests {
             if let Some(text) = self.steers.borrow_mut().pop_front() {
                 crate::task::steer(&self.target.clone().unwrap().task, &text).unwrap();
                 assert!(interrupt(), "the steer is seen while the agent runs");
-                return AgentEnd { rc: 1, agent_ok: false, silent: None };
+                return AgentEnd { rc: 1, agent_ok: false, silent: None, refused: None };
             }
             self.agent_runs.set(self.agent_runs.get() + 1);
             if let Some(c) = self.agent_commit {
@@ -527,7 +538,7 @@ mod tests {
             if let Some(s) = self.summary {
                 std::fs::write(wt.join(SUMMARY_FILE), s).unwrap();
             }
-            AgentEnd { rc: 0, agent_ok: false, silent: None }
+            AgentEnd { rc: 0, agent_ok: false, silent: None, refused: None }
         }
         fn agent_exit(&self, _: &Path, rc: i32, class: run_loop::ExitClass) {
             self.exits.borrow_mut().push(format!("{rc}:{}", class.as_str()));

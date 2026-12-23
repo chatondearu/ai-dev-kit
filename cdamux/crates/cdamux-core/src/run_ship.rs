@@ -22,6 +22,10 @@ pub trait Ship {
     fn fix(&self, wt: &Path, pr: u64, kind: &str, round: u32) -> bool;
     /// Where the steers of a fix hop are read (`None`: fix hops are not steerable).
     fn bind_steer(&self, _target: Option<crate::run_steer::Target>) {}
+    /// Why the last fix or reviewer agent was refused at launch.
+    fn refusal(&self) -> Option<String> {
+        None
+    }
     /// A second steer stopped a fix hop: the run ends with rc 4.
     fn steered_twice(&self) -> bool {
         false
@@ -88,6 +92,15 @@ pub fn ci_end(pr: u64, outcome: pr_watch::Outcome) -> Result<bool, String> {
 }
 
 pub fn ship(host: &dyn Ship, cx: &Ctx) -> Shipped {
+    let out = pipeline(host, cx);
+    // The step that stopped the run only saw a failed agent: say why it never ran.
+    match host.refusal() {
+        Some(why) if out.rc != 0 => blocked(out.rc, crate::run_loop::refused_reason(&why)),
+        _ => out,
+    }
+}
+
+fn pipeline(host: &dyn Ship, cx: &Ctx) -> Shipped {
     let pr = cx.pr;
     if cx.verifier {
         let mut v = host.grounding(cx.wt);
@@ -157,6 +170,7 @@ mod tests {
         meta: Result<bool, String>,
         merge_rc: u8,
         gate_ok: bool,
+        refusal: Option<String>,
         calls: RefCell<Vec<String>>,
         head: Cell<u32>,
     }
@@ -172,6 +186,7 @@ mod tests {
                 meta: Ok(meta),
                 merge_rc: 0,
                 gate_ok: true,
+                refusal: None,
                 calls: RefCell::default(),
                 head: Cell::new(0),
             }
@@ -187,6 +202,9 @@ mod tests {
     impl Ship for Fake {
         fn root(&self) -> &Path {
             Path::new("/r")
+        }
+        fn refusal(&self) -> Option<String> {
+            self.refusal.clone()
         }
         fn grounding(&self, _: &Path) -> Grounding {
             self.log("verifier");
@@ -370,6 +388,18 @@ mod tests {
             let r = run(&f, true);
             assert_eq!((r.rc, r.message.as_str()), (RC_HOSTLAB, "blocked: verifier prompt missing"));
             assert_eq!(f.calls(), ["verifier"], "a blocked verifier gets no fix hop");
+        });
+    }
+
+    #[test]
+    fn a_refused_fix_or_reviewer_launch_is_the_block_reason() {
+        TempHome::with(|_| {
+            let mut f = Fake::new(DiffClass::Small { lines: 1 }, true);
+            f.grounding = RefCell::new([Grounding::NotGrounded].into());
+            f.fix_ok = false;
+            f.refusal = Some("trust: no".into());
+            let r = run(&f, true);
+            assert_eq!((r.rc, r.message.as_str()), (RC_STOPPED, "blocked: infra: agent did not start: trust: no"));
         });
     }
 

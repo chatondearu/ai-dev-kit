@@ -8,7 +8,7 @@
 //! a stub host.
 
 use crate::log::{emit, NewEvent};
-use crate::run_loop::{self, agent_class, AgentEnd, ExitClass, Outcome, VerifyEnd, RC_DONE};
+use crate::run_loop::{self, agent_class, AgentEnd, ExitClass, Outcome, VerifyEnd, RC_DONE, RC_STOPPED};
 use crate::run_ship::{self, Ship};
 use crate::run_steer::{self, RC_STEERED_TWICE, STEERED_TWICE_REASON};
 use crate::task::{self, NewTask};
@@ -325,6 +325,9 @@ fn body(host: &dyn Host, cfg: &Cfg, task: Option<&str>, update: &dyn Fn(&[(&str,
     update(&[("message", json!("open missing PR"))]);
     let end = host.agent(&Step { wt: &prep.wt, prompt: &prompt, iter: 1, max: 1, phase: PHASE_OPEN_PR, retry: false, interrupt: &|| false });
     host.agent_exit(&prep.wt, end.rc, agent_class(end.rc, end.agent_ok));
+    if let Some(why) = &end.refused {
+        return blocked(RC_STOPPED, &run_loop::refused_reason(why));
+    }
     match lookup() {
         Some(pr) => done(pr),
         None => blocked(1, &format!("no PR for branch {}", cfg.branch)),
@@ -335,7 +338,7 @@ fn body(host: &dyn Host, cfg: &Cfg, task: Option<&str>, update: &dyn Fn(&[(&str,
 mod tests {
     use super::*;
     use crate::paths::TempHome;
-    use crate::run_loop::{RC_EXHAUSTED, RC_HOSTLAB, RC_STOPPED};
+    use crate::run_loop::{RC_EXHAUSTED, RC_HOSTLAB};
     use std::cell::RefCell;
     use std::collections::VecDeque;
 
@@ -351,6 +354,8 @@ mod tests {
         /// The open-PR step makes the PR appear (as the real agent would).
         pr_after_open: Option<Pr>,
         calls: RefCell<Vec<String>>,
+        /// Every agent hop is refused at launch with this.
+        refusal: Option<String>,
         /// One steer is written during each implement/fix hop while this holds any.
         steers: RefCell<VecDeque<String>>,
         /// `rc:class` of every `agent_exit`.
@@ -368,6 +373,7 @@ mod tests {
                 prs: RefCell::new(prs.into()),
                 pr_after_open: None,
                 calls: RefCell::default(),
+                refusal: None,
                 steers: RefCell::default(),
                 exits: RefCell::default(),
             }
@@ -396,15 +402,16 @@ mod tests {
                 if let Some(pr) = self.pr_after_open.clone() {
                     *self.prs.borrow_mut() = VecDeque::from([Some(pr)]);
                 }
-                return AgentEnd { rc: 0, agent_ok: false, silent: None };
+                return AgentEnd { rc: 0, agent_ok: false, silent: None, refused: None };
             }
             if let Some(text) = self.steers.borrow_mut().pop_front() {
                 let id = task::Tasks::load().tasks.keys().next().cloned().unwrap();
                 task::steer(&id, &text).unwrap();
                 assert!((s.interrupt)(), "the steer is seen while the agent runs");
-                return AgentEnd { rc: 1, agent_ok: false, silent: None };
+                return AgentEnd { rc: 1, agent_ok: false, silent: None, refused: None };
             }
-            AgentEnd { rc: self.agents.borrow_mut().pop_front().unwrap_or(0), agent_ok: false, silent: None }
+            let rc = self.agents.borrow_mut().pop_front().unwrap_or(0);
+            AgentEnd { rc, agent_ok: false, silent: None, refused: self.refusal.clone() }
         }
         fn agent_exit(&self, _: &Path, rc: i32, class: ExitClass) {
             self.exits.borrow_mut().push(format!("{rc}:{}", class.as_str()));
@@ -475,6 +482,20 @@ mod tests {
         assert!(!crash.calls.borrow().contains(&"verify".to_string()), "a crash is not verified");
         let lab = Fake::new(&[0], &[(1, "hostlab")], vec![None]);
         assert_eq!(execute(&lab, &cfg(10, quiet().0)).rc, RC_HOSTLAB);
+    }
+
+    #[test]
+    fn a_refused_launch_reaches_the_report_the_task_and_the_parent() {
+        let _home = TempHome::new();
+        let mut host = Fake::new(&[127], &[], vec![None]);
+        host.refusal = Some("trust: not allowed".into());
+        let (notify, seen) = quiet();
+        let r = execute(&host, &cfg(10, notify));
+        let why = "blocked: infra: agent did not start: trust: not allowed";
+        assert_eq!((r.rc, r.message.as_str()), (RC_STOPPED, why));
+        assert_eq!(*seen.lock().unwrap(), [("error".to_string(), format!("issue 42 {why}"))]);
+        let events = crate::log::read_since(&crate::log::log_dir().unwrap(), 0);
+        assert!(events.iter().any(|e| e["type"] == "task.update" && e.to_string().contains(why)), "{events:?}");
     }
 
     #[test]

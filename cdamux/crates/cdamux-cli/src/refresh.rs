@@ -5,7 +5,7 @@
 use cdamux_core::{
     list_live_orch_runs, list_orch_graph_runs, load_orch_run_status, orch_agents_dir,
     orch_graph_runs_dir, session_registry, session_subagents, ChildRow, OrchGraphRunSummary,
-    OrchRunStatusFile, OrchWorkerStatus,
+    OrchRunStatusFile, OrchWorkerStatus, PrChecks,
 };
 use session_registry::SessionRecord;
 use std::collections::HashMap;
@@ -92,6 +92,8 @@ pub(crate) struct StatusCache {
     reg_iv: Interval,
     /// `None` until the first read, so an absent dir (mtime `None`) still loads once.
     registry: Option<(Option<SystemTime>, Vec<SessionRecord>)>,
+    checks_iv: Interval,
+    pub(crate) checks: PrChecks,
 }
 
 impl StatusCache {
@@ -105,7 +107,18 @@ impl StatusCache {
             subagents: HashMap::new(),
             reg_iv: Interval::new(every),
             registry: None,
+            checks_iv: Interval::new(every),
+            checks: PrChecks::default(),
         }
+    }
+
+    /// Fold the `pr` check events appended to the log. True when a PR's state changed.
+    pub(crate) fn refresh_checks(&mut self, now: Instant) -> bool {
+        if !self.checks_iv.due(now) {
+            return false;
+        }
+        self.checks_iv.mark(now);
+        cdamux_core::log::log_dir().is_ok_and(|d| self.checks.refresh(&d))
     }
 
     /// Cached restore records (live and dormant); never touches the disk.

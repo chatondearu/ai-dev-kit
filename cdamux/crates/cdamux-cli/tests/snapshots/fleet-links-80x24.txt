@@ -1,5 +1,5 @@
 [ 1 Fleet ] [ 2 Settings ]   ○ idle ● working ◆ needs ⊘ blocked ✓ done
-────────────────────────────────────────────────────────────────────────────────
+─ 2 working · 2 PRs ────────────────────────────────────────────────────────────
  projects → sessions                                                           │
   ▼ ◇ alpha (2 sess · 1 orch) /src/alpha                                       │
 ▸   ● alpha-312  PR#318  #312  claude  /src/alpha                              │

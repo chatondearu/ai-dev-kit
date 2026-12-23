@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): ask age, PR checks and summary line in Fleet (UI redesign slice 4)"
-status: backlog
+status: in-review
 priority: P2
 updated: 2026-12-23
 github_issue: 1009

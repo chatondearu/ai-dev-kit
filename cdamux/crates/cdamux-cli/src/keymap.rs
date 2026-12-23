@@ -26,6 +26,8 @@ pub enum DashboardAction {
     Dismiss,
     ForkSession,
     RenameSession,
+    /// Open the composer on the row's pending ask.
+    AnswerAsk,
     /// Open the row's PR, else its issue (`feat/<n>-*` / worktree), via `gh … --web`.
     OpenLink,
     /// Open the selected repo's `foam/` in the `[open]` app.
@@ -103,6 +105,7 @@ pub const FLEET_KEYMAP: &[Binding] = &[
     b(&[K::Char('e')], "e", A::OpenFoam, "open foam/ in app", Some("e foam"), G::Session),
     b(&[K::Char('E')], "E", A::OpenBoard, "open foam/board/", None, G::Session),
     b(&[K::Char(' ')], "Space", A::FocusComposer, "send text", Some("Space send"), G::Session),
+    b(&[K::Char('a')], "a", A::AnswerAsk, "answer ask", None, G::Session),
     Binding { codes: &[K::Char('r')], ctrl: true, label: "Ctrl+R", action: A::StartReview, help: "hunk review TUI", footer: None, group: G::Session },
     // Help text ≤ 22 chars: the two-column `?` overlay wraps longer rows at 80 cols.
     // The Graph view lists its own keys in its footer.

@@ -1,5 +1,5 @@
 [ 1 Fleet ] [ 2 Settings ]   ○ idle ● working ◆ needs ⊘ blocked ✓ done
-────────────────────────────────────────────────────────────────────────────────
+─ 2 working ────────────────────────────────────────────────────────────────────
  projects → sessions                                                           │
   ▼ ◇ alpha (1 sess · 1 orch) /src/alpha                                       │
 ▸   ⚙ #9 agent  iter 1/10                                                      │

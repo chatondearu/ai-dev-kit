@@ -11,7 +11,7 @@ use crate::fleet_tree::{
     child_at_row, clamp_selection, default_expanded, dormant_at_row, fleet_attention_hint,
     flatten_tree, focus_session_in_tree, graph_target_at_row, link_at_row, move_selection,
     orch_repo_at_row, project_runs_text, reanchor_selection, session_at_row, toggle_fold_all,
-    set_row_fold, toggle_row_fold, GraphTarget, TreeRow,
+    set_row_fold, toggle_row_fold, GraphTarget, TreeRow, fleet_summary, tree_node_key,
 };
 use crate::keymap::{map_key_event, DashboardAction};
 use crate::link_ui::{self, open_target, run_command};
@@ -30,7 +30,7 @@ use cdamux_core::{
     send_to_session,
     session_name_for_path, spawn_tmux_session_with_layout, switch_client_to_session, tail_lines,
     transcript_tail, unique_session_name, ChildKind, ChildRow, Config, EnrichedSession,
-    PaneLayout, PreviewSource, ProjectSessionTree, session_registry, SessionChrome,
+    PaneLayout, PendingAsk, PreviewSource, ProjectSessionTree, session_registry, SessionChrome,
     foam_doc_at, open_doc, run_opener, OpenTargetDoc, OPEN_WAIT,
 };
 use crossterm::event::{
@@ -235,6 +235,8 @@ pub fn run_dashboard() -> ExitCode {
     let mut side_tab = SideTab::Preview;
     let mut focus = FocusArea::Tree;
     let mut composer_line = String::new();
+    // Target and question the composer was opened on.
+    let mut composer_pin: Option<(ComposerTarget, Option<String>)> = None;
     let mut preview_text = String::new();
     let mut preview_for_session: Option<String> = None;
     // Only gathered for a session row: tmux is never queried with an empty target.
@@ -301,6 +303,7 @@ pub fn run_dashboard() -> ExitCode {
             .chain(&cached_tree.unassigned)
             .map(|s| s.name.as_str());
         needs_draw |= status.refresh_subagents(names, now);
+        needs_draw |= status.refresh_checks(now);
         tree_dirty |= status.refresh_registry(now);
         if tree_dirty || app_tab != cached_tab || tree_iv.due(now) {
             // Remember the selected session by name: rows shift when sessions come and go.
@@ -463,8 +466,12 @@ pub fn run_dashboard() -> ExitCode {
 
         // Session rows always get a composer; worker ChildRows only when a pending ask
         // needs an `answer` (plan-257).
-        let (composer_session, composer_answer, composer_agent_id) =
-            composer_target(&rows, selected_row);
+        // While typing, the target stays the one the composer was opened on: rows move.
+        let (composer_session, composer_answer, composer_agent_id) = match &composer_pin {
+            Some((target, _)) if focus == FocusArea::Composer => target.clone(),
+            _ => composer_target(&rows, selected_row),
+        };
+        let composer_session = composer_session.as_deref();
 
         let attention = fleet_attention_hint(&rows);
         let help_status_owned = if app_tab == AppTab::Settings {
@@ -476,7 +483,14 @@ pub fn run_dashboard() -> ExitCode {
         } else {
             status_line.clone()
         };
-        let help_status = if attention.is_empty() {
+        // The question being answered takes the whole status row.
+        let question = composer_pin
+            .as_ref()
+            .filter(|_| focus == FocusArea::Composer)
+            .and_then(|(_, q)| q.clone());
+        let help_status = if let Some(question) = question {
+            question
+        } else if attention.is_empty() {
             help_status_owned
         } else if help_status_owned.is_empty() {
             attention
@@ -487,6 +501,15 @@ pub fn run_dashboard() -> ExitCode {
         let modal_open = spawn_overlay.is_some() || rename_overlay.is_some();
         if needs_draw {
             needs_draw = false;
+            // Counted over everything, whatever is folded or filtered.
+            // The summary holds glyphs and is built before the frame sets this.
+            cdamux_core::set_ascii_icons(cfg.ui.ascii_icons);
+            let summary = if app_tab == AppTab::Fleet {
+                let open = tree.nodes.iter().map(|n| tree_node_key(n, group_by)).collect();
+                fleet_summary(&flatten_tree(tree, &open, group_by, false, &status))
+            } else {
+                String::new()
+            };
             link_ui::draw(&mut terminal, |f| {
                     if modal_open {
                         draw_overlay_scrim(f);
@@ -515,6 +538,7 @@ pub fn run_dashboard() -> ExitCode {
                                 composer_answer,
                                 session_chrome: session_chrome.as_ref(),
                                 status_line: help_status.as_str(),
+                                summary: &summary,
                             },
                             &cfg,
                             &settings,
@@ -827,9 +851,24 @@ pub fn run_dashboard() -> ExitCode {
                     DashboardAction::CycleSideTab => side_tab = side_tab.next(),
                     DashboardAction::FocusComposer => {
                         if side_tab == SideTab::Preview && composer_session.is_some() {
+                            composer_pin = Some((composer_target(&rows, selected_row), None));
                             focus = FocusArea::Composer;
                         }
                     }
+                    DashboardAction::AnswerAsk => match ask_at_row(&rows, selected_row) {
+                        // Only a human outside any agent answers an elevate ask (#663).
+                        Some(ask) if ask.kind == "elevate" => {
+                            status_line = format!("elevate ask {0}: cdamux msg answer {0} --outcome …", ask.id);
+                        }
+                        Some(ask) => {
+                            let question = format!("ask: {}", ask.text.replace('\n', " "));
+                            composer_pin = Some((composer_target(&rows, selected_row), Some(question)));
+                            composer_line.clear();
+                            side_tab = SideTab::Preview;
+                            focus = FocusArea::Composer;
+                        }
+                        None => status_line = "no pending ask on this row".into(),
+                    },
                     DashboardAction::SelectNext => {
                         selected_row = move_selection(&rows, selected_row, 1);
                         preview_for_session = None;
@@ -1032,25 +1071,33 @@ pub fn run_dashboard() -> ExitCode {
 
 /// Composer target for the selected row: session name (or worker id), whether Enter
 /// should `msg answer`, and the worker agent id when answering.
-fn composer_target(
-    rows: &[TreeRow],
-    idx: usize,
-) -> (Option<&str>, bool, Option<&str>) {
+fn composer_target(rows: &[TreeRow], idx: usize) -> ComposerTarget {
     match rows.get(idx) {
         Some(TreeRow::Session { session, .. }) => (
-            Some(session.name.as_str()),
+            Some(session.name.clone()),
             session.pending_ask,
-            session.cdamux_id.as_deref(),
+            session.cdamux_id.clone(),
         ),
         Some(TreeRow::Child { row, .. })
             if row.kind == ChildKind::Worker && row.pending_ask =>
         {
-            (Some(row.id.as_str()), true, row.agent_id.as_deref())
+            (Some(row.id.clone()), true, row.agent_id.clone())
         }
         _ => (None, false, None),
     }
 }
 
+/// `(name, answer?, agent id)`.
+type ComposerTarget = (Option<String>, bool, Option<String>);
+
+/// The pending ask of the selected row, for `a`.
+fn ask_at_row(rows: &[TreeRow], idx: usize) -> Option<&PendingAsk> {
+    match rows.get(idx)? {
+        TreeRow::Session { session, .. } => session.ask.as_ref(),
+        TreeRow::Child { row, .. } if row.kind == ChildKind::Worker => row.ask.as_ref(),
+        _ => None,
+    }
+}
 
 
 #[cfg(test)]
@@ -1065,6 +1112,15 @@ mod tests {
             kind: KeyEventKind::Press,
             state: crossterm::event::KeyEventState::NONE,
         }
+    }
+
+    #[test]
+    fn a_targets_the_worker_that_asked_and_nothing_without_an_ask() {
+        let rows = crate::test_render::fixture_ask_rows();
+        assert_eq!(ask_at_row(&rows, 2).map(|a| a.id.as_str()), Some("m-7"));
+        assert_eq!(composer_target(&rows, 2), (Some("7".into()), true, Some("a-7".into())));
+        assert_eq!(ask_at_row(&rows, 0), None, "project row");
+        assert_eq!(ask_at_row(&rows, 3), None, "session without an ask");
     }
 
     #[test]

@@ -15,6 +15,7 @@ use crate::settings_form::SettingsForm;
 use crate::spawn_modal::{draw_modal, ModalState};
 use cdamux_core::{
     session_registry::SessionRecord, AgentLinks, ChildKind, LinkRef, ChildRow, Config, EnrichedSession, GroupBy,
+    CheckState, PendingAsk,
     OrchGraphFile, OrchGraphRunSummary, OrchRunStatusFile, OrchWorkerStatus, PaneLayout,
     PreviewSource, Project, ProjectRoot, ProjectSessionTree, ProjectTreeNode, SessionChrome,
     SessionState,
@@ -127,6 +128,8 @@ pub(crate) fn fixture_link_rows() -> Vec<TreeRow> {
         url: Some(url.into()),
         state: state.map(Into::into),
         title: title.map(Into::into),
+        checks: None,
+        checked_at: None,
     };
     let mut with_pr = session("alpha-312", "/src/alpha", SessionState::Working, "claude", Some(312));
     with_pr.links = AgentLinks {
@@ -185,6 +188,7 @@ pub(crate) fn fixture_children_rows() -> Vec<TreeRow> {
             agent_id: None,
             unread: 0,
             pending_ask: false,
+            ask: None,
             links: Default::default(),
         },
         depth: 2,
@@ -427,11 +431,13 @@ fn render_app_cfg(
     cfg.projects.roots.push(ProjectRoot { path: "/src".into(), label: "src".into() });
     let settings = SettingsForm::new(None);
     // The chrome links follow the selected row, as in the live TUI.
-    let links = match &rows[1] {
-        TreeRow::Session { session, .. } => session.links.clone(),
+    let links = match rows.get(1) {
+        Some(TreeRow::Session { session, .. }) => session.links.clone(),
         _ => AgentLinks::default(),
     };
+    let summary = crate::fleet_tree::fleet_summary(&rows);
     let state = DrawState {
+        summary: &summary,
         rows: &rows,
         selected_row: 1,
         side_tab,
@@ -544,6 +550,7 @@ fn form_controls_render_input_bg_select_checkbox_and_active_tab() {
     let graph = fixture_graph();
     let no_links = AgentLinks::default();
     let state = DrawState {
+        summary: "",
         rows: &rows,
         selected_row: 1,
         side_tab: SideTab::Preview,
@@ -654,6 +661,57 @@ fn ascii_icons_screens_hold_no_unicode_glyph() {
     assert!(screen.contains("` v ! alpha-fork"), "{screen}");
 }
 
+/// Two workers that asked (the newer one listed first) and a session with a red PR.
+pub(crate) fn fixture_ask_rows() -> Vec<TreeRow> {
+    let asking = |id: &str, age_secs| {
+        let mut w = worker(id, "blocked", "needs a decision");
+        if let TreeRow::Child { row, .. } = &mut w {
+            row.agent_id = Some(format!("a-{id}"));
+            row.pending_ask = true;
+            row.ask = Some(PendingAsk { id: format!("m-{id}"), kind: "ask".into(), text: "which db?".into(), age_secs });
+        }
+        w
+    };
+    let mut s = session("alpha-main", "/src/alpha", SessionState::Working, "claude", None);
+    s.links.pr = Some(LinkRef {
+        number: 712,
+        url: None,
+        state: Some("OPEN".into()),
+        title: None,
+        checks: Some(CheckState::Red),
+        checked_at: None,
+    });
+    vec![
+        TreeRow::Project {
+            key: "alpha".into(),
+            name: "alpha".into(),
+            path: "/src/alpha".into(),
+            session_count: 1,
+            worker_count: 2,
+            expanded: true,
+        },
+        asking("8", 30),
+        asking("7", 240),
+        row(s, 1, None),
+    ]
+}
+
+#[test]
+fn ask_badge_is_never_cut() {
+    for (w, h) in SIZES {
+        let rows = fixture_ask_rows();
+        let screen = render_app_ex(w, h, AppTab::Fleet, SideTab::Preview, rows, fixture_graph(), None, false).join("\n");
+        assert!(screen.contains("◆ ask 4m") && screen.contains("PR#712 ✗"), "{w}x{h}\n{screen}");
+        assert!(screen.contains("2 asks · 1 PR (1✗)"), "{w}x{h}\n{screen}");
+    }
+    // A name longer than the row is cut instead of the badge.
+    let mut long = session(&"x".repeat(90), "/src/alpha", SessionState::Blocked, "claude", None);
+    long.pending_ask = true;
+    long.ask = Some(PendingAsk { id: "m-1".into(), kind: "ask".into(), text: String::new(), age_secs: 7200 });
+    let screen = render_app_ex(80, 24, AppTab::Fleet, SideTab::Preview, vec![row(long, 1, None)], fixture_graph(), None, false);
+    assert!(screen.iter().any(|l| l.contains("x…") && l.contains("◆ ask 2h")), "{screen:#?}");
+}
+
 #[test]
 fn golden_screens() {
     for (w, h) in SIZES {
@@ -687,6 +745,11 @@ fn golden_screens() {
             (
                 "fleet-links",
                 render_app_ex(w, h, AppTab::Fleet, SideTab::Preview, fixture_link_rows(), fixture_graph(), None, false),
+            ),
+            // The new badges and marks on one screen.
+            (
+                "fleet-asks",
+                render_app_ex(w, h, AppTab::Fleet, SideTab::Preview, fixture_ask_rows(), fixture_graph(), None, false),
             ),
             (
                 "help",

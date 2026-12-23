@@ -1,5 +1,5 @@
 [ 1 Fleet ] [ 2 Settings ]   ○ idle ● working ◆ needs ⊘ blocked ✓ done
-────────────────────────────────────────────────────────────────────────────────
+─ 3 working · 1 blocked ────────────────────────────────────────────────────────
  projects → sessions                                                           │
   ▼ ◇ alpha (3 sess · 2 orch) /src/alpha                                       │
 ▸   ◈ run 20261103T090000Z running                                             │

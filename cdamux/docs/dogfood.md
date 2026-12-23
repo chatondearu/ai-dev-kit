@@ -210,6 +210,8 @@ parse — periodically prune with `cdamux state gc` (see `docs/architecture.md`)
 - [ ] `n` spawn modal: running / discovered / custom path; optional shell-only and pane split
 - [ ] App tabs `1`/`2`: Fleet, Settings (`S` saves config; `[agents]` checkboxes, ADR-022)
 - [ ] `w` waiting filter; `F` fold/unfold all; `G` cycles `group_by` for this view only (Settings stays clean, `S` does not save it); `?` help overlay
+- [ ] A worker `ask` shows `◆ ask <age>` and counts in the summary line under the tabs; `w` lists it first, `a` shows the question and Enter answers it (an `elevate` ask only prints the `msg answer` command)
+- [ ] A PR badge shows `✓` / `✗` / `…` after `cdamux link refresh` or while `pr watch` runs
 - [ ] Fork a session (`f`): the fork nests under its source (`h`/`l` fold); `ORCH_TMUX=1 orch.sh ...` on a throwaway repo: worker session `orch-<run>-<id>` appears, pane preview is live (throwaway tmux server only)
 - [ ] `./install.sh --cdamux-hooks` (temp HOME), start a Claude sub-agent inside tmux: a sub-agent row appears under its session ([subagents.md](subagents.md))
 - [ ] `g` full-screen Graph view: drawn DAG, `j`/`k` select node, detail panel, Enter jumps to a session named like the node, `Tab` next run of the same session (header `i/n`), `g`/Esc back

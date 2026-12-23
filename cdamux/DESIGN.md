@@ -56,6 +56,10 @@ ask / stuck, `accent` for focus, `muted` or `line` for context.
 `theme::badge(text, role_color, filled)`: filled = `Modifier::REVERSED` on the role colour (use for "needs you"),
 outlined = `[ text ]` in the role colour. Powerline pill glyphs are optional and not built.
 
+A Fleet row with a pending ask carries a filled `warn` badge right after its name (`◆ ask 4m`, age of the
+oldest unanswered ask); on a narrow tree the name is cut, never the badge. A PR badge ends with its CI
+mark: `✓` green, `✗` red, `…` pending, none when unknown.
+
 ## Glyphs
 
 One table, `crates/cdamux-core/src/glyphs.rs`, gives each glyph the TUI draws a Unicode and a one-column ASCII

@@ -10,8 +10,8 @@ use crate::theme;
 use crate::widgets::{draw_scrollbar, draw_text_modal, text_field, text_modal_inner_width};
 use ansi_to_tui::IntoText as _;
 use cdamux_core::{
-    set_ascii_icons, state_icon, AgentLinks, ChildKind, Config, EnrichedSession, Glyph, GroupBy,
-    NodeState, SessionChrome, SessionState,
+    set_ascii_icons, state_icon, AgentLinks, CheckState, ChildKind, Config, EnrichedSession, Glyph,
+    GroupBy, NodeState, PendingAsk, SessionChrome, SessionState,
 };
 use ratatui::{
     layout::{Constraint, Direction, Layout},
@@ -24,34 +24,53 @@ use ratatui::{
 pub(crate) const COMPOSER_LABEL: &str = "send";
 pub(crate) const COMPOSER_ANSWER_LABEL: &str = "answer";
 
-/// Badge spans shared by session and worker rows (`✉N`, `?`).
-fn inbox_badge_spans(unread: usize, pending_ask: bool) -> Vec<Span<'static>> {
-    let mut out = Vec::new();
-    if unread > 0 {
-        out.push(Span::styled(
-            format!("{}{unread} ", Glyph::Inbox.ch()),
-            Style::default().fg(theme::accent()),
-        ));
-    }
-    if pending_ask {
-        out.push(Span::styled("? ", Style::default().fg(theme::warn()).add_modifier(Modifier::BOLD)));
-    }
-    out
+/// Unread badge of session and worker rows (`✉N`).
+fn inbox_badge_span(unread: usize) -> Option<Span<'static>> {
+    (unread > 0).then(|| {
+        Span::styled(format!("{}{unread} ", Glyph::Inbox.ch()), Style::default().fg(theme::accent()))
+    })
 }
 
-/// Plain badge suffix for tests / web parity (`✉N`, `?`).
-pub(crate) fn inbox_badge_text(unread: usize, pending_ask: bool) -> String {
-    let mut s = String::new();
-    if unread > 0 {
-        s.push_str(&format!("{}{unread}", Glyph::Inbox.ch()));
+/// `45s`, `4m`, `2h`, `3d`.
+fn age_label(secs: u64) -> String {
+    match secs {
+        0..=59 => format!("{secs}s"),
+        60..=3599 => format!("{}m", secs / 60),
+        3600..=86399 => format!("{}h", secs / 3600),
+        _ => format!("{}d", secs / 86400),
     }
-    if pending_ask {
-        if !s.is_empty() {
-            s.push(' ');
-        }
-        s.push('?');
+}
+
+/// Push the row name, then the filled ask badge. With an ask, the name is cut so that the
+/// badge stays inside `width`; everything after it (PR, path) is cut first.
+fn push_name_and_ask(
+    spans: &mut Vec<Span<'static>>,
+    name: String,
+    pad: &str,
+    pending_ask: bool,
+    ask: Option<&PendingAsk>,
+    width: u16,
+) {
+    let bold = Style::default().fg(theme::text()).add_modifier(Modifier::BOLD);
+    if !pending_ask {
+        spans.push(Span::styled(format!("{name}{pad}"), bold));
+        return;
     }
-    s
+    let age = ask.map(|a| format!(" {}", age_label(a.age_secs))).unwrap_or_default();
+    // The badge brings its own spacing.
+    let name = name.trim_end().to_string();
+    let badge = theme::badge(&format!("{} ask{age}", Glyph::NeedsInput.ch()), theme::warn(), true);
+    // 2 columns of highlight symbol before the row.
+    let used = 2 + spans.iter().map(Span::width).sum::<usize>() + badge.width();
+    let room = (width as usize).saturating_sub(used);
+    let name = if name.chars().count() > room {
+        let cut: String = name.chars().take(room.saturating_sub(1)).collect();
+        format!("{cut}{}", Glyph::Pending.ch())
+    } else {
+        name
+    };
+    spans.push(Span::styled(name, bold));
+    spans.push(badge);
 }
 
 pub(crate) fn session_row_icon(session: &EnrichedSession) -> char {
@@ -199,8 +218,14 @@ fn pr_state_color(state: Option<&str>) -> Color {
 fn link_badges(links: &AgentLinks, branch_issue: Option<u32>) -> Vec<(String, Option<String>, Color)> {
     let mut out = Vec::new();
     if let Some(pr) = &links.pr {
-        let color = pr_state_color(pr.state.as_deref());
-        out.push((format!("PR#{}", pr.number), pr.url.clone(), color));
+        let (mark, color) = match pr.checks {
+            Some(CheckState::Green) => (Some(Glyph::Done), pr_state_color(pr.state.as_deref())),
+            Some(CheckState::Red) => (Some(Glyph::Error), theme::bad()),
+            Some(CheckState::Pending) => (Some(Glyph::Pending), theme::warn()),
+            None => (None, pr_state_color(pr.state.as_deref())),
+        };
+        let mark = mark.map(|g| format!(" {}", g.ch())).unwrap_or_default();
+        out.push((format!("PR#{}{mark}", pr.number), pr.url.clone(), color));
     }
     let issue = links.issue.as_ref();
     if let Some(n) = issue.map(|i| i.number).or(branch_issue) {
@@ -277,6 +302,8 @@ pub(crate) struct DrawState<'a> {
     pub(crate) composer_answer: bool,
     pub(crate) session_chrome: Option<&'a SessionChrome>,
     pub(crate) status_line: &'a str,
+    /// Fleet counts drawn on the rule under the tab row; empty = plain rule.
+    pub(crate) summary: &'a str,
 }
 
 /// One state → colour map for orch graph nodes; Fleet sessions map onto it.
@@ -479,7 +506,11 @@ pub(crate) fn draw_fleet_body(
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Min(4)])
         .split(area);
-    f.render_widget(Block::default().borders(Borders::BOTTOM), inner[0]);
+    let mut rule = Block::default().borders(Borders::BOTTOM);
+    if !state.summary.is_empty() {
+        rule = rule.title_bottom(format!("─ {} ", state.summary));
+    }
+    f.render_widget(rule, inner[0]);
 
     let stacked = area.width < STACK_BELOW_COLS;
     let columns = if stacked {
@@ -518,7 +549,7 @@ pub(crate) fn draw_tree_column(
         rows.iter()
             .enumerate()
             .map(|(i, row)| {
-                let item = tree_row_item(row);
+                let item = tree_row_parts(row, tree_list_block(stacked).inner(area).width).0;
                 // Hover is paint-only and must not look like selection.
                 if hovered_row == Some(i) && i != selected_row {
                     item.style(Style::default().bg(theme::hover()))
@@ -546,7 +577,7 @@ pub(crate) fn draw_tree_column(
     let inner = tree_list_block(stacked).inner(area);
     let offset = list_state.offset();
     for (i, row) in rows.iter().enumerate().skip(offset).take(inner.height as usize) {
-        for l in tree_row_parts(row).1.into_iter().filter(|l| 2 + l.col + l.len <= inner.width) {
+        for l in tree_row_parts(row, inner.width).1.into_iter().filter(|l| 2 + l.col + l.len <= inner.width) {
             record(f.buffer_mut(), inner.x + 2 + l.col, inner.y + (i - offset) as u16, l.len, &l.url);
         }
     }
@@ -563,12 +594,13 @@ fn tree_indent(depth: usize) -> String {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn tree_row_item(row: &TreeRow) -> ListItem<'_> {
-    tree_row_parts(row).0
+    tree_row_parts(row, u16::MAX).0
 }
 
-/// The row's list item and the clickable links inside it.
-fn tree_row_parts(row: &TreeRow) -> (ListItem<'_>, Vec<RowLink>) {
+/// The row's list item and the clickable links inside it, for a list `width` columns wide.
+fn tree_row_parts(row: &TreeRow, width: u16) -> (ListItem<'_>, Vec<RowLink>) {
     let mut row_links = Vec::new();
     let item = match row {
         TreeRow::Project {
@@ -622,11 +654,11 @@ fn tree_row_parts(row: &TreeRow) -> (ListItem<'_>, Vec<RowLink>) {
             let mut spans = vec![
                 Span::raw(tree_indent(*depth)),
                 Span::styled(format!("{icon} "), Style::default().fg(color)),
-                Span::styled(head, Style::default().fg(theme::text()).add_modifier(Modifier::BOLD)),
             ];
+            push_name_and_ask(&mut spans, head, "", row.pending_ask, row.ask.as_ref(), width);
             let pr = AgentLinks { pr: row.links.pr.clone(), ..Default::default() };
             push_badges(&mut spans, &mut row_links, link_badges(&pr, None));
-            spans.extend(inbox_badge_spans(row.unread, row.pending_ask));
+            spans.extend(inbox_badge_span(row.unread));
             spans.push(Span::styled(tail, Style::default().fg(theme::muted())));
             ListItem::new(Line::from(spans))
         }
@@ -641,17 +673,12 @@ fn tree_row_parts(row: &TreeRow) -> (ListItem<'_>, Vec<RowLink>) {
                 let chevron = if *open { Glyph::Expanded } else { Glyph::Collapsed }.ch();
                 spans.push(Span::styled(format!("{chevron} "), Style::default().fg(theme::muted())));
             }
-            spans.extend([
-                Span::styled(
-                    format!("{} ", icon),
-                    Style::default().fg(session_state_color(s.state)),
-                ),
-                Span::styled(
-                    format!("{}  ", s.name),
-                    Style::default().fg(theme::text()).add_modifier(Modifier::BOLD),
-                ),
-            ]);
-            spans.extend(inbox_badge_spans(s.unread, s.pending_ask));
+            spans.push(Span::styled(
+                format!("{} ", icon),
+                Style::default().fg(session_state_color(s.state)),
+            ));
+            push_name_and_ask(&mut spans, s.name.clone(), "  ", s.pending_ask, s.ask.as_ref(), width);
+            spans.extend(inbox_badge_span(s.unread));
             if s.working_stale {
                 spans.push(Span::styled(
                     format!("{}  ", Glyph::Warning.ch()),
@@ -840,7 +867,14 @@ mod tests {
         let account_only = AgentLinks { account: Some("perso".into()), ..Default::default() };
         assert!(link_header(&account_only).is_none());
         let with_pr = AgentLinks {
-            pr: Some(cdamux_core::LinkRef { number: 12, url: None, state: None, title: None }),
+            pr: Some(cdamux_core::LinkRef {
+                number: 12,
+                url: None,
+                state: None,
+                title: None,
+                checks: None,
+                checked_at: None,
+            }),
             ..account_only
         };
         assert!(link_header(&with_pr).is_some());
@@ -861,9 +895,9 @@ mod tests {
             }),
             '○'
         );
-        assert_eq!(inbox_badge_text(2, false), "✉2");
-        assert_eq!(inbox_badge_text(0, true), "?");
-        assert_eq!(inbox_badge_text(3, true), "✉3 ?");
+        assert_eq!(inbox_badge_span(2).map(|s| s.content.into_owned()).as_deref(), Some("✉2 "));
+        assert_eq!(inbox_badge_span(0), None);
+        assert_eq!([45, 240, 7200, 200_000].map(age_label), ["45s", "4m", "2h", "2d"]);
     }
 
     fn session_rows(n: usize) -> Vec<TreeRow> {

@@ -3,6 +3,7 @@
 //! `link_override` wins. Network only here, never on a draw/refresh path (ADR-004).
 
 use crate::issue_ref::parse_issue_number;
+use crate::pr_checks::CheckState;
 use crate::session_registry::{self, now_secs};
 use crate::state::{state_append, state_get, StateKind};
 use crate::worktree::current_branch;
@@ -25,6 +26,11 @@ pub struct LinkRef {
     pub state: Option<String>,
     #[serde(default)]
     pub title: Option<String>,
+    /// CI state of a PR at `checked_at` (seconds); Fleet merges it with the log's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checks: Option<CheckState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_at: Option<u64>,
 }
 
 /// The cached PR and source issue of one agent, plus its Claude account label (PRD-513);
@@ -66,22 +72,24 @@ pub struct GhPr {
     pub state: String,
     pub title: String,
     pub body: String,
+    pub checks: Option<CheckState>,
 }
 
 /// The real `gh` runner (injectable in tests): stdout JSON, `None` when `gh` is missing,
 /// offline or failing. Newest PR first, any state, so a merged PR keeps its link.
 pub fn gh_pr_list(cwd: &Path, branch: &str) -> Option<String> {
-    let out = Command::new("gh")
-        .current_dir(cwd)
-        .args([
-            "pr", "list", "--head", branch, "--state", "all", "--limit", "1", "--json",
-            "number,url,state,title,body",
-        ])
-        .output()
-        .ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    let run = |fields: &str| {
+        let out = Command::new("gh")
+            .current_dir(cwd)
+            .args(["pr", "list", "--head", branch, "--state", "all", "--limit", "1", "--json", fields])
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    // A token without read access to checks fails the whole query: keep the link then.
+    run("number,url,state,title,body,statusCheckRollup").or_else(|| run("number,url,state,title,body"))
 }
 
 /// First PR of the `gh pr list` JSON array; `None` for `[]` or garbage.
@@ -95,6 +103,7 @@ pub fn parse_pr_list(json: &str) -> Option<GhPr> {
         state: s("state"),
         title: s("title"),
         body: s("body"),
+        checks: pr.get("statusCheckRollup").and_then(CheckState::from_rollup),
     })
 }
 
@@ -171,7 +180,7 @@ fn refresh_with(
         .and_then(|p| p.url.rsplit_once("/pull/").map(|(b, _)| b.to_string()))
         .or_else(|| repo_base(&cur));
     let pr_val = pr.map_or(Value::Null, |p| {
-        json!({"number": p.number, "url": p.url, "state": p.state, "title": p.title, "checked_at": now})
+        json!({"number": p.number, "url": p.url, "state": p.state, "title": p.title, "checks": p.checks, "checked_at": now})
     });
     let issue_val = issue_n.map_or(Value::Null, |n| {
         json!({"number": n, "url": issue_url(base.as_deref(), n)})
@@ -288,7 +297,7 @@ mod tests {
         state_append(StateKind::Agents, "a-ld1", &json!({"pr": pr, "issue": {"number": 7, "url": null}})).unwrap();
         let l = AgentLinks::load("a-ld1");
         assert_eq!(l.pr.as_ref().map(|p| (p.number, p.state.as_deref())), Some((12, Some("OPEN"))));
-        assert_eq!(l.issue, Some(LinkRef { number: 7, url: None, state: None, title: None }));
+        assert_eq!(l.issue, Some(LinkRef { number: 7, url: None, state: None, title: None, checks: None, checked_at: None }));
         // A cleared (null) field reads as absent.
         state_append(StateKind::Agents, "a-ld1", &json!({"pr": null, "issue": null})).unwrap();
         assert!(AgentLinks::load("a-ld1").is_empty());

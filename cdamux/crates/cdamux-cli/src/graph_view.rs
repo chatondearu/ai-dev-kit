@@ -1,75 +1,220 @@
-//! Drawn orch graph: grid widget, sidecar / full-screen panel, node detail.
+//! Focus graph (#1010): the data behind the Graph tab and the full-screen view, the
+//! `card()` widget, keys that walk the edges, and the worker step bar.
 
 use crate::fleet_draw::node_state_color;
-use crate::theme;
 use crate::fleet_tree::GraphTarget;
+use crate::theme;
+use cdamux_core::focus_graph::{layout_focus, FocusGraph, FocusKind, FocusNode, FocusView, TaskFeed};
 use cdamux_core::{
     find_orch_graph_from_cwd, find_orch_run_from_cwd, find_orch_run_status_from_cwd,
-    format_orch_graph_panel_ex, format_orch_graph_panel_with_history, graph_node_order,
-    layout_orch_graph, list_orch_graph_runs, load_orch_graph_at, orch_graph_header,
-    orch_graph_is_stale, step_worker_id, tmux_has_session, worker_steps, CellClass, GraphLayout,
-    NodeState, OrchGraphError, OrchGraphFile, OrchGraphNode, OrchWorkerStatus, Step, BOX_H,
+    load_orch_graph_at, worker_steps, Glyph, OrchGraphFile, OrchWorkerStatus, Step,
 };
 use ratatui::{
     buffer::Buffer,
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph, Widget, Wrap},
+    widgets::{Block, BorderType, Borders, Paragraph, Widget, Wrap},
     Frame,
 };
-use std::path::Path;
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Footer while the full-screen Graph view is open.
 pub(crate) const GRAPH_FOOTER: &str =
-    "j/k ↑↓ select node · Tab next run · Enter jump to session · g/Esc back · q quit";
+    "h j k l move · Enter jump · e card · o PR · p pin · g/Esc back · q quit";
 
-/// Orch graph for the selected Fleet row: text tree (fallback) and parsed graph.
-pub(crate) struct OrchGraphView {
-    pub(crate) text: String,
-    pub(crate) graph: Option<OrchGraphFile>,
-    pub(crate) stale: bool,
-    pub(crate) header: String,
-    /// Workers from `.orch/run/CDAMUX agents` next to the graph (step bar source).
+/// Below this terminal width a card is one row.
+pub(crate) const COMPACT_BELOW_COLS: u16 = 100;
+const CARD_MIN_W: usize = 16;
+const CARD_MAX_W: usize = 30;
+const EMPTY: &str = "(no task or agent for this row)";
+
+/// What is drawn: the part of the graph around the root.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct GraphScene {
+    /// In [`FocusView::nodes`] order: card and edge positions index this.
+    pub(crate) nodes: Vec<FocusNode>,
+    pub(crate) view: FocusView,
+    pub(crate) pinned: bool,
+    /// Workers of the repo's run (step bar source).
     pub(crate) workers: Vec<OrchWorkerStatus>,
+    pub(crate) workers_run: Option<String>,
 }
 
-impl OrchGraphView {
-    fn text_only(text: String) -> Self {
-        Self { text, graph: None, stale: false, header: String::new(), workers: Vec::new() }
+impl GraphScene {
+    pub(crate) fn new(graph: &FocusGraph, root: usize) -> Self {
+        let view = graph.view(root);
+        let nodes = view.nodes.iter().map(|&i| graph.nodes[i].clone()).collect();
+        Self { nodes, view, pinned: false, workers: Vec::new(), workers_run: None }
     }
 
-    /// Node at `selected` in navigation order (clamped).
-    pub(crate) fn node_at(&self, selected: usize) -> Option<&OrchGraphNode> {
-        let g = self.graph.as_ref()?;
-        let order = graph_node_order(g);
-        let i = *order.get(selected.min(order.len().saturating_sub(1)))?;
-        g.nodes.get(i)
+    pub(crate) fn focus_node(&self) -> &FocusNode {
+        &self.nodes[self.view.focus]
     }
 
-    /// Pipeline steps of the worker the node belongs to, when CDAMUX agents knows it.
-    pub(crate) fn steps_for(&self, node: &OrchGraphNode) -> Option<Vec<Step>> {
-        let wid = step_worker_id(node)?;
-        let worker = self.workers.iter().find(|w| w.id == wid)?;
-        let parent = format!("worker-{wid}");
-        let verifier = self.graph.as_ref()?.nodes.iter().find(|n| {
-            n.kind == "verifier" && n.parent.as_deref() == Some(parent.as_str())
-        });
-        Some(worker_steps(worker, verifier.map(|n| NodeState::from_status(&n.status, self.stale)), now_secs()))
+    /// Position of the node `id`, else of the focus.
+    pub(crate) fn position(&self, id: Option<&str>) -> usize {
+        id.and_then(|id| self.nodes.iter().position(|n| n.id == id)).unwrap_or(self.view.focus)
     }
 
-    pub(crate) fn node_count(&self) -> usize {
-        self.graph.as_ref().map_or(0, |g| g.nodes.len())
+    /// `h`/`l` follow an edge left or right, `j`/`k` stay in the rank.
+    pub(crate) fn step_from(&self, from: usize, key: char) -> usize {
+        let layout = layout_focus(&self.view, 1, 1);
+        let at = |node: usize| layout.cards.iter().find(|c| c.node == node).map_or((0, 0), |c| (c.x, c.y));
+        let (x, y) = at(from);
+        let near = |nodes: Vec<usize>| nodes.into_iter().min_by_key(|&n| at(n).1.abs_diff(y));
+        let edges = &self.view.edges;
+        let next = match key {
+            'h' => near(edges.iter().filter(|e| e.1 == from).map(|e| e.0).collect()),
+            'l' => near(edges.iter().filter(|e| e.0 == from).map(|e| e.1).collect()),
+            _ => layout
+                .cards
+                .iter()
+                .filter(|c| c.x == x && if key == 'j' { c.y > y } else { c.y < y })
+                .min_by_key(|c| c.y.abs_diff(y))
+                .map(|c| c.node),
+        };
+        next.unwrap_or(from)
     }
 
-    /// Redraw check for the refresh scheduler; `text` already renders every node.
-    pub(crate) fn differs(&self, other: &Self) -> bool {
-        self.text != other.text
-            || self.header != other.header
-            || self.stale != other.stale
-            || self.graph.is_some() != other.graph.is_some()
+    /// The worker the node stands for, when the agent records know it.
+    pub(crate) fn worker_of(&self, node: &FocusNode) -> Option<&OrchWorkerStatus> {
+        // A run-file node is `<run>/<node>`; its worker is `worker-<id>`, or its parent is.
+        let file_id = node.id.rsplit_once('/').map(|(_, n)| n);
+        let file_worker = file_id
+            .and_then(|n| n.strip_prefix("worker-"))
+            .or_else(|| node.parent.as_deref().and_then(|p| p.strip_prefix("worker-")))
+            .map(|w| w.split('-').next().unwrap_or(w));
+        let same_run = node.run.is_some() && node.run == self.workers_run;
+        let issue = node.issue.map(|n| n.to_string());
+        self.workers.iter().find(|w| {
+            (node.agent.is_some() && w.agent_id == node.agent)
+                || (same_run && (file_worker == Some(w.id.as_str()) || issue.as_deref() == Some(w.id.as_str())))
+        })
     }
+
+    /// Pipeline steps of [`Self::worker_of`] the node.
+    pub(crate) fn steps_for(&self, node: &FocusNode) -> Option<Vec<Step>> {
+        let worker = self.worker_of(node)?;
+        let parent = format!("worker-{}", worker.id);
+        let verifier = self
+            .nodes
+            .iter()
+            .find(|n| n.role.as_deref() == Some("verifier") && n.parent.as_deref() == Some(parent.as_str()));
+        Some(worker_steps(worker, verifier.map(FocusNode::state), now_secs()))
+    }
+}
+
+struct Pin {
+    id: String,
+    run: Option<String>,
+    cwd: String,
+}
+
+/// Keeps the scene of the Graph tab / view up to date; reads nothing while hidden.
+pub(crate) struct GraphPane {
+    log_dir: Option<PathBuf>,
+    agents_dir: Option<PathBuf>,
+    pub(crate) feed: TaskFeed,
+    pin: Option<Pin>,
+    pub(crate) scene: Option<GraphScene>,
+    /// Selection the scene was built for; empty forces a rebuild.
+    key: String,
+    cwd: String,
+}
+
+impl GraphPane {
+    pub(crate) fn new(log_dir: Option<PathBuf>, agents_dir: Option<PathBuf>) -> Self {
+        Self { log_dir, agents_dir, feed: TaskFeed::default(), pin: None, scene: None, key: String::new(), cwd: String::new() }
+    }
+
+    /// Rebuild when visible and the selection changed or the interval is `due`; true when
+    /// the screen changes. Built even when the log did not move: a claim lease lapses with
+    /// time alone.
+    pub(crate) fn update(&mut self, visible: bool, due: bool, target: &GraphTarget, agent: Option<&str>) -> bool {
+        if !visible {
+            return false;
+        }
+        let key = format!("{target:?} {agent:?}");
+        if !due && key == self.key {
+            return false;
+        }
+        self.key = key;
+        if let Some(dir) = &self.log_dir {
+            self.feed.tick(dir);
+        }
+        let scene = self.build(target, agent);
+        let changed = scene != self.scene;
+        self.scene = scene;
+        changed
+    }
+
+    fn build(&mut self, target: &GraphTarget, agent: Option<&str>) -> Option<GraphScene> {
+        let (cwd, run_file) = match target {
+            GraphTarget::Runs { cwd, runs } => (cwd.as_str(), runs.first().and_then(|r| load_run(cwd, r))),
+            GraphTarget::Latest(cwd) if !cwd.is_empty() => {
+                (cwd.as_str(), find_orch_graph_from_cwd(cwd).ok().map(|(g, _)| g))
+            }
+            _ => ("", None),
+        };
+        let run = match target {
+            GraphTarget::Runs { runs, .. } => runs.first().cloned(),
+            _ => run_file.as_ref().map(|g| g.run_id.clone()),
+        };
+        self.cwd = cwd.to_string();
+        let mut runs: Vec<OrchGraphFile> = run_file.into_iter().collect();
+        if let Some(Pin { run: Some(r), cwd, .. }) = &self.pin {
+            if !runs.iter().any(|g| &g.run_id == r) {
+                runs.extend(load_run(cwd, r));
+            }
+        }
+        let graph = FocusGraph::build(&self.feed.tasks, &self.agent_records(), &runs);
+        let pinned = self.pin.as_ref().and_then(|p| graph.nodes.iter().position(|n| n.id == p.id));
+        // The pinned node is gone: follow the selection again.
+        if pinned.is_none() {
+            self.pin = None;
+        }
+        let root = pinned.or_else(|| graph.root_for(agent, run.as_deref()))?;
+        let repo = self.pin.as_ref().map_or(cwd, |p| p.cwd.as_str());
+        let status = (!repo.is_empty()).then(|| find_orch_run_status_from_cwd(repo)).flatten();
+        let mut scene = GraphScene::new(&graph, root);
+        scene.pinned = pinned.is_some();
+        if let Some(status) = status {
+            (scene.workers, scene.workers_run) = (status.workers, status.run_id);
+        }
+        Some(scene)
+    }
+
+    fn agent_records(&self) -> Vec<serde_json::Value> {
+        let Some(entries) = self.agents_dir.as_ref().and_then(|d| std::fs::read_dir(d).ok()) else {
+            return Vec::new();
+        };
+        let mut paths: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "json"))
+            .collect();
+        paths.sort();
+        paths.iter().filter_map(|p| serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()).collect()
+    }
+
+    /// `p`: keep the current focus whatever is selected, or follow the selection again.
+    pub(crate) fn toggle_pin(&mut self) -> &'static str {
+        self.key.clear();
+        if self.pin.take().is_some() {
+            return "graph: focus follows the selection";
+        }
+        let Some(node) = self.scene.as_ref().map(GraphScene::focus_node) else {
+            return "graph: nothing to pin";
+        };
+        self.pin = Some(Pin { id: node.id.clone(), run: node.run.clone(), cwd: self.cwd.clone() });
+        "graph: focus pinned (p to release)"
+    }
+}
+
+fn load_run(cwd: &str, run: &str) -> Option<OrchGraphFile> {
+    load_orch_graph_at(&find_orch_run_from_cwd(cwd, run)?).ok().map(|(g, _)| g)
 }
 
 fn now_secs() -> u64 {
@@ -87,159 +232,171 @@ pub(crate) fn worker_steps_text(worker: Option<&OrchWorkerStatus>) -> String {
         .unwrap_or_default()
 }
 
-/// Graph for `target`; `pick` (Graph view `Tab`) cycles a session's runs, newest first.
-pub(crate) fn load_orch_graph_view(target: &GraphTarget, pick: usize, width: usize) -> OrchGraphView {
-    match target {
-        GraphTarget::Latest(cwd) if !cwd.is_empty() => load_latest_view(cwd, width),
-        GraphTarget::Runs { cwd, runs } if !runs.is_empty() => {
-            let run = &runs[pick % runs.len()];
-            let Some(path) = find_orch_run_from_cwd(cwd, run) else {
-                return OrchGraphView::text_only(format!("(run {run} not found under $CDAMUX_HOME/runs)"));
-            };
-            match load_orch_graph_at(&path) {
-                Ok((g, age)) => {
-                    let mut header = orch_graph_header(&g, age).join(" · ");
-                    if runs.len() > 1 {
-                        header.push_str(&format!(" · {}/{} (Tab next run)", pick % runs.len() + 1, runs.len()));
-                    }
-                    OrchGraphView {
-                        text: format_orch_graph_panel_ex(&g, width, age),
-                        stale: orch_graph_is_stale(&g, age),
-                        header,
-                        // CDAMUX agents describes one run; pre-#178 files carry no run id.
-                        workers: find_orch_run_status_from_cwd(cwd)
-                            .filter(|st| st.run_id.as_deref().is_none_or(|id| id == g.run_id))
-                            .map(|st| st.workers)
-                            .unwrap_or_default(),
-                        graph: Some(g),
-                    }
-                }
-                Err(e) => OrchGraphView::text_only(e.to_string()),
-            }
-        }
-        GraphTarget::NoRun => OrchGraphView::text_only(
-            "(no orch run started from this session)\n\nRuns nest under the session that started them; the project row shows the latest run.".into(),
-        ),
-        _ => OrchGraphView::text_only("Select a project or session with a live orch run.".into()),
+fn badges(node: &FocusNode) -> Line<'static> {
+    let mut spans = Vec::new();
+    if !node.status.is_empty() {
+        spans.push(theme::badge(&node.status, node_state_color(node.state()), false));
+    }
+    if let Some(pr) = node.pr {
+        let (mark, color) = match node.checks.as_deref() {
+            Some("green") => (format!(" {}", Glyph::Done.ch()), theme::ok()),
+            Some("red") => (format!(" {}", Glyph::Error.ch()), theme::bad()),
+            Some("pending") => (format!(" {}", Glyph::Pending.ch()), theme::warn()),
+            _ => (String::new(), theme::ok()),
+        };
+        spans.push(Span::styled(format!(" PR#{pr}{mark}"), Style::default().fg(color)));
+    }
+    if let Some(n) = node.issue {
+        spans.push(Span::styled(format!(" #{n}"), Style::default().fg(theme::accent())));
+    }
+    Line::from(spans)
+}
+
+/// One node: title, meta and badge rows (title only when `area` is three rows high).
+/// Heavy border for the focus root only.
+pub(crate) fn card(buf: &mut Buffer, area: Rect, node: &FocusNode, root: bool, selected: bool, dimmed: bool) {
+    let border = if root {
+        theme::accent()
+    } else if matches!(node.status.as_str(), "needs_input" | "needs-input")
+        || (node.kind == FocusKind::Agent && node.status == "waiting")
+    {
+        theme::warn()
+    } else {
+        theme::muted()
+    };
+    let mut base = Style::default();
+    if selected {
+        base = base.bg(theme::sel()).add_modifier(Modifier::BOLD);
+    }
+    if dimmed {
+        base = base.add_modifier(Modifier::DIM);
+    }
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(if root { BorderType::Thick } else { BorderType::Rounded })
+        .border_style(Style::default().fg(border))
+        .style(base);
+    let inner = block.inner(area);
+    block.render(area, buf);
+    let title = if node.title.is_empty() { &node.id } else { &node.title };
+    let state = node.state();
+    let head = Line::from(vec![
+        Span::styled(format!("{} ", state.icon()), Style::default().fg(node_state_color(state))),
+        Span::styled(title.clone(), Style::default().fg(theme::text())),
+    ]);
+    // A run-file node is `<run>/<node>`: name the node, its title is only a message.
+    let name = node.id.rsplit_once('/').map(|(_, n)| n);
+    let meta = [node.role.as_deref(), node.agent.as_deref().or(name).or(node.run.as_deref())]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let meta = Line::styled(meta, Style::default().fg(theme::muted()));
+    for (y, line) in [head, meta, badges(node)].iter().take(inner.height as usize).enumerate() {
+        buf.set_line(inner.x, inner.y + y as u16, line, inner.width);
     }
 }
 
-fn load_latest_view(cwd: &str, width: usize) -> OrchGraphView {
-    match find_orch_graph_from_cwd(cwd) {
-        Ok((g, age)) => OrchGraphView {
-            text: format_orch_graph_panel_with_history(&g, width, age, Path::new(cwd)),
-            stale: orch_graph_is_stale(&g, age),
-            header: orch_graph_header(&g, age).join(" · "),
-            workers: find_orch_run_status_from_cwd(cwd).map(|s| s.workers).unwrap_or_default(),
-            graph: Some(g),
-        },
-        Err(OrchGraphError::NotFound(_)) => {
-            let runs = list_orch_graph_runs(Path::new(cwd), 5);
-            if runs.is_empty() {
-                return OrchGraphView::text_only(
-                    "(no live graph — start orch.sh in this repo; tab cycles with sidecar)".into(),
-                );
-            }
-            let mut s = String::from("(no live graph)\n\nrecent runs:\n");
-            for r in runs {
-                let st = r.status.unwrap_or_else(|| "?".into());
-                s.push_str(&format!("  {} · {}\n", r.run_id, st));
-            }
-            OrchGraphView::text_only(s)
-        }
-        Err(OrchGraphError::Invalid { path, message }) => OrchGraphView::text_only(format!(
-            "invalid run graph at {}:\n{}",
-            path.display(),
-            message
-        )),
-    }
+/// Offset that centres `[at, at + len)` in `view` cells out of `total`.
+fn scroll(at: usize, len: usize, total: usize, view: usize) -> usize {
+    (at + len / 2).saturating_sub(view / 2).min(total.saturating_sub(view))
 }
 
-/// Session to jump to from a node. Today: a live tmux session named like the
-/// node id. U1/U2 session links replace this lookup.
-pub(crate) fn node_session(node: &OrchGraphNode) -> Option<String> {
-    tmux_has_session(&node.id).ok()?.then(|| node.id.clone())
+/// The cards and edges, scrolled to keep `anchor` in view.
+struct FocusWidget<'a> {
+    scene: &'a GraphScene,
+    cursor: Option<usize>,
+    compact: bool,
 }
 
-/// Renders a [`GraphLayout`]; scrolls vertically to keep `selected` (a box index) in view.
-pub(crate) struct GraphWidget<'a> {
-    pub(crate) layout: &'a GraphLayout,
-    pub(crate) selected: Option<usize>,
-}
-
-fn scroll_top(box_y: usize, total: usize, view: usize) -> usize {
-    if total <= view {
-        return 0;
-    }
-    (box_y + BOX_H / 2).saturating_sub(view / 2).min(total - view)
-}
-
-impl Widget for GraphWidget<'_> {
+impl Widget for FocusWidget<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let sel = self.selected.and_then(|i| self.layout.boxes.get(i));
-        let top = sel.map_or(0, |b| scroll_top(b.y, self.layout.height, area.height as usize));
-        let rows = self.layout.cells.iter().enumerate().skip(top).take(area.height as usize);
-        for (y, row) in rows {
-            for (x, cell) in row.iter().enumerate().take(area.width as usize) {
-                let mut style = match cell.class {
-                    CellClass::Blank => continue,
-                    CellClass::Edge => Style::default().fg(theme::muted()),
-                    CellClass::Node(state) => Style::default().fg(node_state_color(state)),
-                };
-                let in_sel = sel.is_some_and(|b| x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + BOX_H);
-                if in_sel {
-                    style = style.bg(theme::sel()).add_modifier(Modifier::BOLD);
-                }
-                let pos = (area.x + x as u16, area.y + (y - top) as u16);
-                if let Some(c) = buf.cell_mut(pos) {
-                    c.set_char(cell.ch).set_style(style);
+        let view = &self.scene.view;
+        let ranks = (layout_focus(view, 1, 1).width + 4) / 5;
+        let card_w = ((area.width as usize).saturating_sub((ranks - 1) * 4) / ranks).clamp(CARD_MIN_W, CARD_MAX_W);
+        let card_h = if self.compact { 3 } else { 5 };
+        let layout = layout_focus(view, card_w, card_h);
+        let anchor = self.cursor.unwrap_or(view.focus);
+        let (ax, ay) = layout.cards.iter().find(|c| c.node == anchor).map_or((0, 0), |c| (c.x, c.y));
+        let left = scroll(ax, card_w, layout.width, area.width as usize);
+        let top = scroll(ay, card_h, layout.height, area.height as usize);
+        // Screen position of the graph cell `(x, y)`, when it is in view.
+        let place = |x: usize, y: usize| {
+            let (x, y) = (x.checked_sub(left)?, y.checked_sub(top)?);
+            (x < area.width as usize && y < area.height as usize).then(|| (area.x + x as u16, area.y + y as u16))
+        };
+        for (&(x, y), &ch) in &layout.glyphs {
+            if let Some(cell) = place(x, y).and_then(|p| buf.cell_mut(p)) {
+                cell.set_char(ch).set_fg(theme::muted());
+            }
+        }
+        // One small buffer per card: a whole-graph one is capped at u16::MAX cells.
+        let size = Rect::new(0, 0, card_w as u16, card_h as u16);
+        for c in &layout.cards {
+            let visible = c.x < left + area.width as usize
+                && c.x + card_w > left
+                && c.y < top + area.height as usize
+                && c.y + card_h > top;
+            if !visible {
+                continue;
+            }
+            let mut one = Buffer::empty(size);
+            let node = &self.scene.nodes[c.node];
+            card(&mut one, size, node, c.node == view.focus, self.cursor == Some(c.node), view.dimmed[c.node]);
+            for y in 0..size.height {
+                for x in 0..size.width {
+                    if let Some(to) = place(c.x + x as usize, c.y + y as usize).and_then(|p| buf.cell_mut(p)) {
+                        *to = one[(x, y)].clone();
+                    }
                 }
             }
         }
     }
 }
 
-/// Header line + drawn DAG, or the text tree when there is no graph or it does not fit.
-pub(crate) fn draw_orch_graph_panel(f: &mut Frame, area: Rect, view: &OrchGraphView, selected: Option<usize>) {
-    let layout = view
-        .graph
-        .as_ref()
-        .and_then(|g| layout_orch_graph(g, view.stale, area.width as usize));
-    let Some(layout) = layout else {
-        f.render_widget(
-            Paragraph::new(view.text.as_str())
-                .style(Style::default().fg(theme::text()))
-                .wrap(Wrap { trim: false }),
-            area,
-        );
+/// Header line + focus graph. `cursor` is the selected card of the full-screen view.
+pub(crate) fn draw_graph_panel(f: &mut Frame, area: Rect, scene: Option<&GraphScene>, cursor: Option<usize>) {
+    let muted = Style::default().fg(theme::muted());
+    let Some(scene) = scene else {
+        f.render_widget(Paragraph::new(EMPTY).style(muted).wrap(Wrap { trim: false }), area);
         return;
     };
+    let node = scene.focus_node();
+    let mut header = format!("focus: {}", if node.title.is_empty() { &node.id } else { &node.title });
+    if scene.pinned {
+        header.push_str(" · pinned");
+    }
+    let undrawn = layout_focus(&scene.view, 1, 1).undrawn.len();
+    if undrawn > 0 {
+        header.push_str(&format!(" · cycle: {undrawn} edge not drawn"));
+    }
     let parts = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(2), Constraint::Min(1)])
         .split(area);
-    f.render_widget(
-        Paragraph::new(view.header.as_str()).style(Style::default().fg(theme::muted())),
-        parts[0],
-    );
-    f.render_widget(GraphWidget { layout: &layout, selected }, parts[1]);
+    f.render_widget(Paragraph::new(header).style(muted), parts[0]);
+    let compact = f.area().width < COMPACT_BELOW_COLS;
+    f.render_widget(FocusWidget { scene, cursor, compact }, parts[1]);
 }
 
-pub(crate) fn node_detail_text(node: &OrchGraphNode, stale: bool) -> String {
-    let state = NodeState::from_status(&node.status, stale);
-    let mut lines = vec![format!(
-        "{} {} · {} · status {} · phase {}",
-        state.icon(),
-        node.id,
-        node.kind,
-        node.status,
-        node.phase
-    )];
-    if let Some(p) = node.parent.as_deref().filter(|p| !p.is_empty()) {
-        lines.push(format!("parent {p}"));
-    }
-    if !node.message.is_empty() {
-        lines.push(node.message.clone());
+fn node_detail_text(node: &FocusNode) -> String {
+    let state = node.state();
+    let kind = node.role.as_deref().unwrap_or(match node.kind {
+        FocusKind::Task => "task",
+        FocusKind::Agent => "agent",
+    });
+    let mut lines = vec![format!("{} {} · {kind} · status {}", state.icon(), node.id, node.status)];
+    lines.push(node.title.clone());
+    let who = [node.agent.as_ref().map(|a| format!("agent {a}")), node.run.as_ref().map(|r| format!("run {r}"))];
+    let what = [
+        node.card.as_ref().map(|c| format!("card {c}")),
+        node.pr.map(|n| format!("PR #{n}")),
+        node.issue.map(|n| format!("issue #{n}")),
+    ];
+    for part in [who.into_iter().flatten().collect::<Vec<_>>(), what.into_iter().flatten().collect()] {
+        if !part.is_empty() {
+            lines.push(part.join(" · "));
+        }
     }
     lines.join("\n")
 }
@@ -253,7 +410,7 @@ pub(crate) fn step_bar_lines(steps: &[Step], width: usize) -> Vec<Line<'static>>
         let mut spans = Vec::new();
         for (i, s) in steps.iter().enumerate() {
             if i > 0 {
-                let arrow = format!(" {} ", cdamux_core::Glyph::Arrow.ch());
+                let arrow = format!(" {} ", Glyph::Arrow.ch());
                 spans.push(Span::styled(arrow, Style::default().fg(theme::muted())));
             }
             spans.push(span(s));
@@ -263,12 +420,12 @@ pub(crate) fn step_bar_lines(steps: &[Step], width: usize) -> Vec<Line<'static>>
     steps.iter().map(|s| Line::from(span(s))).collect()
 }
 
-/// Full-screen Graph view: the panel with a selection, the node detail, and the
+/// Full-screen Graph view: the graph with a selection, the node detail, and the
 /// selected worker's step bar under it.
-pub(crate) fn draw_graph_screen(f: &mut Frame, area: Rect, view: &OrchGraphView, selected: usize) {
-    let node = view.node_at(selected);
+pub(crate) fn draw_graph_screen(f: &mut Frame, area: Rect, scene: Option<&GraphScene>, cursor: usize) {
+    let node = scene.and_then(|s| s.nodes.get(cursor));
     let bar = node
-        .and_then(|n| view.steps_for(n))
+        .and_then(|n| scene?.steps_for(n))
         .map(|steps| step_bar_lines(&steps, area.width as usize))
         .unwrap_or_default();
     let bar_h = (bar.len() as u16).min(area.height.saturating_sub(10));
@@ -276,10 +433,8 @@ pub(crate) fn draw_graph_screen(f: &mut Frame, area: Rect, view: &OrchGraphView,
         .direction(Direction::Vertical)
         .constraints([Constraint::Min(4), Constraint::Length(6), Constraint::Length(bar_h)])
         .split(area);
-    draw_orch_graph_panel(f, parts[0], view, Some(selected));
-    let detail = node
-        .map(|n| node_detail_text(n, view.stale))
-        .unwrap_or_else(|| "(no node selected)".into());
+    draw_graph_panel(f, parts[0], scene, Some(cursor));
+    let detail = node.map(node_detail_text).unwrap_or_else(|| "(no node selected)".into());
     let block = Block::default()
         .borders(Borders::TOP)
         .border_style(Style::default().fg(theme::muted()))
@@ -297,109 +452,169 @@ pub(crate) fn draw_graph_screen(f: &mut Frame, area: Rect, view: &OrchGraphView,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cdamux_core::log::{append_at, now_millis, NewEvent};
+    use serde_json::json;
+    use std::path::Path;
 
-    fn buffer_lines(term: &ratatui::Terminal<ratatui::backend::TestBackend>) -> Vec<String> {
+    fn buffer_text(term: &ratatui::Terminal<ratatui::backend::TestBackend>) -> String {
         let buf = term.backend().buffer();
         (0..buf.area.height)
-            .map(|y| (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect())
-            .collect()
+            .map(|y| (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
-    fn view() -> OrchGraphView {
-        let raw = r#"{"run_id":"r1","status":"running","nodes":[
-            {"id":"integrator","kind":"integrator","phase":"pending","status":"queued","message":"epic","parent":null},
-            {"id":"U0","kind":"worker","phase":"implement","status":"running","message":"harness","parent":"integrator"},
-            {"id":"U5","kind":"worker","phase":"implement","status":"done","message":"graph view","parent":"integrator"}
-        ]}"#;
-        let g: OrchGraphFile = serde_json::from_str(raw).unwrap();
-        OrchGraphView { text: "tree".into(), header: "run r1".into(), stale: false, graph: Some(g), workers: vec![] }
+    fn screen(w: u16, h: u16, scene: &GraphScene, cursor: usize) -> String {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+        term.draw(|f| draw_graph_screen(f, f.area(), Some(scene), cursor)).unwrap();
+        buffer_text(&term)
     }
 
-    /// `view()` plus a `worker-162` node (and its verifier child) tied to a CDAMUX agents worker.
-    fn steps_view() -> OrchGraphView {
-        let raw = r#"{"run_id":"r1","status":"running","nodes":[
-            {"id":"worker-162","kind":"worker","phase":"verify","status":"running","message":"w","parent":null},
-            {"id":"worker-162-grounding","kind":"verifier","phase":"grounding","status":"done","message":"ok","parent":"worker-162"}
-        ]}"#;
-        let workers = r#"{"id":"162","phase":"ci","message":"PR #9","updated_at":"t","phases":[
-            {"phase":"agent","started_at":100},{"phase":"verify","started_at":220},{"phase":"ci","started_at":230}]}"#;
-        OrchGraphView {
-            text: "tree".into(),
-            header: "run r1".into(),
-            stale: false,
-            graph: serde_json::from_str(raw).ok(),
-            workers: vec![serde_json::from_str(workers).unwrap()],
+    fn put(dir: &Path, kind: &str, data: serde_json::Value) {
+        append_at(dir, NewEvent::new(kind, data), now_millis(), 8 << 20).unwrap();
+    }
+
+    /// `a` ← `b` in the log, one orchestrator record with a worker.
+    fn lab() -> (tempfile::TempDir, GraphPane) {
+        let tmp = tempfile::tempdir().unwrap();
+        let (log, agents) = (tmp.path().join("log"), tmp.path().join("agents"));
+        std::fs::create_dir_all(&agents).unwrap();
+        for id in ["a", "b"] {
+            put(&log, "task.create", json!({"id": id, "title": format!("task {id}")}));
         }
+        put(&log, "task.edge", json!({"from": "b", "to": "a"}));
+        for (id, parent) in [("a-orch", None), ("a-w1", Some("a-orch"))] {
+            let record = json!({"id": id, "role": "worker", "status": "working", "parent": parent});
+            std::fs::write(agents.join(format!("{id}.json")), record.to_string()).unwrap();
+        }
+        let pane = GraphPane::new(Some(log), Some(agents));
+        (tmp, pane)
+    }
+
+    fn focus(pane: &GraphPane) -> &str {
+        &pane.scene.as_ref().expect("scene").focus_node().id
     }
 
     #[test]
-    fn step_bar_is_one_line_when_wide_and_a_list_when_narrow() {
-        let v = steps_view();
-        let node = v.node_at(0).unwrap();
-        let mut wide = ratatui::Terminal::new(ratatui::backend::TestBackend::new(90, 16)).unwrap();
-        wide.draw(|f| draw_graph_screen(f, f.area(), &v, 0)).unwrap();
-        let lines = buffer_lines(&wide);
-        let bar = lines.iter().find(|l| l.contains("implement")).expect("bar drawn");
-        assert!(bar.contains("✓ implement 2m00s → ✓ verify 10s → ✓ verifier → ✓ review"), "{bar}");
-        assert!(bar.contains("◎ CI") && bar.ends_with(' '), "{bar}");
-        assert_eq!(lines.iter().filter(|l| l.contains("implement")).count(), 1);
+    fn hidden_reads_nothing() {
+        let (_tmp, mut pane) = lab();
+        assert!(!pane.update(false, true, &GraphTarget::None, Some("a-w1")));
+        assert!(pane.feed.tasks.tasks.is_empty() && pane.scene.is_none());
+    }
 
-        let mut narrow = ratatui::Terminal::new(ratatui::backend::TestBackend::new(24, 24)).unwrap();
-        narrow.draw(|f| draw_graph_screen(f, f.area(), &v, 0)).unwrap();
-        let text = buffer_lines(&narrow).join("\n");
-        assert!(text.contains("✓ implement") && text.contains("\n✓ verify") && text.contains("· PR"), "{text}");
-        assert_eq!(step_bar_lines(&v.steps_for(node).unwrap(), 24).len(), 6);
+    #[test]
+    fn selection_changes_the_focus_and_a_pinned_focus_stays() {
+        let (_tmp, mut pane) = lab();
+        assert!(pane.update(true, false, &GraphTarget::NoRun, Some("a-w1")));
+        assert_eq!(focus(&pane), "a-w1");
+        pane.update(true, false, &GraphTarget::NoRun, Some("a-orch"));
+        assert_eq!(focus(&pane), "a-orch");
+        pane.toggle_pin();
+        pane.update(true, false, &GraphTarget::NoRun, Some("a-w1"));
+        assert_eq!(focus(&pane), "a-orch");
+        assert!(pane.scene.as_ref().unwrap().pinned);
+        pane.toggle_pin();
+        pane.update(true, false, &GraphTarget::NoRun, Some("a-w1"));
+        assert_eq!(focus(&pane), "a-w1");
+    }
+
+    #[test]
+    fn a_lapsed_lease_moves_the_focus_without_a_new_event() {
+        let (tmp, mut pane) = lab();
+        put(&tmp.path().join("log"), "task.claim", json!({"id": "a", "owner": "a-w1", "lease_ms": 1500}));
+        pane.update(true, false, &GraphTarget::NoRun, Some("a-w1"));
+        assert_eq!(focus(&pane), "a");
+        assert!(!pane.update(true, true, &GraphTarget::NoRun, Some("a-w1")), "nothing moved");
+        std::thread::sleep(std::time::Duration::from_millis(1600));
+        assert!(pane.update(true, true, &GraphTarget::NoRun, Some("a-w1")));
+        assert_eq!(focus(&pane), "a-w1");
+    }
+
+    fn scene() -> GraphScene {
+        let log = [
+            json!({"type": "task.create", "data": {"id": "a", "title": "parser", "status": "done", "pr": 7, "checks": "green"}}),
+            json!({"type": "task.create", "data": {"id": "b", "title": "render"}}),
+            json!({"type": "task.create", "data": {"id": "c", "title": "docs"}}),
+            json!({"type": "task.edge", "data": {"from": "b", "to": "a"}}),
+            json!({"type": "task.edge", "data": {"from": "c", "to": "a"}}),
+        ];
+        let graph = FocusGraph::build(&cdamux_core::task::Tasks::fold(&log), &[], &[]);
+        GraphScene::new(&graph, 0)
+    }
+
+    #[test]
+    fn keys_walk_edges_and_ranks() {
+        let s = scene();
+        let id = |p: usize| s.nodes[p].id.as_str();
+        let a = s.position(Some("a"));
+        let right = s.step_from(a, 'l');
+        assert!(["b", "c"].contains(&id(right)));
+        assert_eq!(s.step_from(right, 'h'), a);
+        let top = s.position(Some("b"));
+        assert_eq!(id(s.step_from(top, 'j')), "c");
+        assert_eq!(s.step_from(s.step_from(top, 'j'), 'k'), top);
+        assert_eq!(s.step_from(a, 'h'), a, "nothing to the left");
+    }
+
+    #[test]
+    fn cards_are_heavy_for_the_root_only_and_one_row_under_100_columns() {
+        let s = scene();
+        let wide = screen(120, 24, &s, 0);
+        assert_eq!(wide.matches('┏').count(), 1, "{wide}");
+        assert_eq!(wide.matches('╭').count(), 2, "{wide}");
+        assert!(wide.contains("[ done ] PR#7 ✓"), "{wide}");
+        let narrow = screen(80, 24, &s, 0);
+        assert!(narrow.contains("parser") && !narrow.contains("[ done ]"), "{narrow}");
+    }
+
+    #[test]
+    fn a_graph_larger_than_a_ratatui_buffer_still_draws() {
+        let mut log = vec![json!({"type": "task.create", "data": {"id": "root", "title": "root"}})];
+        for i in 0..600 {
+            let id = format!("w{i:03}");
+            log.push(json!({"type": "task.create", "data": {"id": id, "title": id}}));
+            log.push(json!({"type": "task.edge", "data": {"from": "root", "to": id}}));
+        }
+        let graph = FocusGraph::build(&cdamux_core::task::Tasks::fold(&log), &[], &[]);
+        let s = GraphScene::new(&graph, 0);
+        let text = screen(120, 40, &s, s.position(Some("w599")));
+        assert!(text.contains("w599"), "{text}");
+    }
+
+    #[test]
+    fn step_bar_of_the_selected_worker_is_shown() {
+        let mut s = scene();
+        s.nodes[0].agent = Some("a-7".into());
+        s.workers = vec![serde_json::from_value(json!({"id": "7", "agent_id": "a-7", "phase": "ci",
+            "phases": [{"phase": "agent", "started_at": 100}, {"phase": "verify", "started_at": 220},
+                {"phase": "ci", "started_at": 230}]}))
+        .unwrap()];
+        let text = screen(100, 24, &s, 0);
+        assert!(text.contains("✓ implement 2m00s → ✓ verify 10s → ✓ review → ◎ CI"), "{text}");
+        assert_eq!(step_bar_lines(&s.steps_for(&s.nodes[0]).unwrap(), 24).len(), 5);
+        assert!(s.steps_for(&s.nodes[1]).is_none());
     }
 
     #[test]
     fn worker_sidecar_lists_steps() {
-        let w = steps_view().workers.remove(0);
+        let mut w: OrchWorkerStatus = serde_json::from_value(json!({"id": "1", "phase": "ci",
+            "phases": [{"phase": "agent", "started_at": 100}, {"phase": "verify", "started_at": 220},
+                {"phase": "ci", "started_at": 230}]}))
+        .unwrap();
         let text = worker_steps_text(Some(&w));
         assert!(text.starts_with("✓ implement 2m00s\n✓ verify 10s\n✓ review"), "{text}");
         assert!(text.contains("\n◎ CI ") && text.ends_with("· PR"), "{text}");
         assert_eq!(worker_steps_text(None), "");
-        let mut w = w;
         w.cli = Some("claude".into());
         w.model = Some("opus".into());
         assert!(worker_steps_text(Some(&w)).starts_with("claude opus\n✓ implement"));
     }
 
     #[test]
-    fn node_without_worker_has_no_step_bar() {
-        let v = view(); // U0/U5 are not `worker-<id>` nodes
-        assert!(v.steps_for(v.node_at(1).unwrap()).is_none());
-    }
-
-    #[test]
-    fn graph_screen_draws_boxes_selection_and_detail() {
-        let v = view();
-        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, 16)).unwrap();
-        // Navigation order: integrator, U0, U5 → select U0.
-        term.draw(|f| draw_graph_screen(f, f.area(), &v, 1)).unwrap();
-        let lines = buffer_lines(&term);
-        let text = lines.join("\n");
-        assert!(lines[0].starts_with("run r1"), "{text}");
-        assert!(text.contains("◎ U0") && text.contains("✓ U5") && text.contains('▶'), "{text}");
-        assert!(text.contains("U0 · worker · status running") && text.contains("harness"), "{text}");
-        let y = lines.iter().position(|l| l.contains("◎ U0")).unwrap() as u16;
-        let x = lines[y as usize].chars().position(|c| c == '◎').unwrap() as u16;
-        let cell = &term.backend().buffer()[(x, y)];
-        assert_eq!((cell.fg, cell.bg), (theme::ok(),theme::sel()));
-    }
-
-    #[test]
-    fn narrow_panel_falls_back_to_text() {
-        let v = view();
-        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(14, 6)).unwrap();
-        term.draw(|f| draw_orch_graph_panel(f, f.area(), &v, None)).unwrap();
-        assert!(buffer_lines(&term)[0].starts_with("tree"));
-    }
-
-    #[test]
-    fn scroll_keeps_selection_visible() {
-        assert_eq!(scroll_top(40, 30, 50), 0);
-        assert_eq!(scroll_top(0, 100, 20), 0);
-        assert_eq!(scroll_top(50, 100, 20), 41);
-        assert_eq!(scroll_top(96, 100, 20), 80);
+    fn scroll_keeps_the_anchor_visible() {
+        assert_eq!(scroll(40, 3, 30, 50), 0);
+        assert_eq!(scroll(0, 3, 100, 20), 0);
+        assert_eq!(scroll(50, 3, 100, 20), 41);
+        assert_eq!(scroll(96, 3, 100, 20), 80);
     }
 }

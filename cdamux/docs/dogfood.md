@@ -203,7 +203,7 @@ parse — periodically prune with `cdamux state gc` (see `docs/architecture.md`)
 
 - [ ] `cdamux` shows project → session tree with status icons (○ ● ◆)
 - [ ] Preview sidecar updates when selecting a session
-- [ ] Side strip `Preview · Orch graph`: `Tab` and a click on a label both switch
+- [ ] Side strip `Preview · Graph`: `Tab` and a click on a label both switch
 - [ ] Preview chrome of a session with a PR: `PR #n STATE · issue #m` and the PR title; both labels open in the browser
 - [ ] `Ctrl+R` opens the hunk review TUI for the selected session
 - [ ] Composer (`Space`) sends to session without attach
@@ -240,7 +240,8 @@ Form pieces (Select, Toggle, TextInput, FieldList, text modal) live in
 | --- | --- |
 | `j`/`k` (`↓`/`↑`) | Move the Fleet tree selection |
 | `l`/`→` · `h`/`←` | Expand · collapse the selected project or parent session |
-| `Tab` · click | Switch the side tab: Preview · Orch graph |
+| `Tab` · click | Switch the side tab: Preview · Graph |
+| `g` · `p` | Graph full screen (`h j k l`, `Enter`, `e`, `o`) · pin the focus |
 | `PgUp`/`PgDn` · `[`/`]` | Scroll the preview into older / newer lines (page · 3 lines), clamped to the capture |
 | `Ctrl+R` | Open review TUI |
 | `n` | Spawn modal (Fleet only) |

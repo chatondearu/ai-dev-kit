@@ -612,7 +612,7 @@ are kept. Highlights:
   - Default file: `<project>/.cdamux/notes.md`.
   - Optional `central_root` → one `{slug}.md` per project path under that directory.
   - CLI: `cdamux notes list|show|edit` (`show --render` uses **pulldown-cmark** for terminal output).
-- **Fleet side tabs** (ADR-034): **Preview** and **Orch graph**, switched with `Tab`
+- **Fleet side tabs** (ADR-034): **Preview** and **Graph**, switched with `Tab`
   or a click. The Preview chrome box shows the session's PR (number, state, title) and
   issue as OSC 8 links. Fleet does not browse `foam/` or show the board: read project
   documents in their own app, and the board with `cdamux board`.
@@ -706,14 +706,14 @@ Operator curl examples: [tailnet-api.md](tailnet-api.md).
   session's `@cdamux_run` claims it; unclaimed live runs (headless, dead host, or
   name-only orphan after recreate) sit under the project. The session sidecar and
   Graph view show `@cdamux_run` only — never a name-matched live fallback.
-  The Orch graph tab and the full-screen Graph view (`g`) draw a layered DAG
-  (`cdamux-core::orch_graph_layout`, longest-path layers over `edges` + `parent`)
-  and fall back to the indented text tree when the layers do not fit the width.
-  `cdamux-core::focus_graph` (#1010, not drawn yet) is the model the `Graph` tab will
-  use: nodes are the tasks of the projection and the agent records that own no task,
-  an edge `(before, after)` means `after` waits for `before` (a parent agent waits for
-  its workers), and `runs/<id>.json` is read only for a run that owns no task.
-  `TaskFeed` folds the log from its last position.
+  The `Graph` side tab and the full-screen view (`g`) draw `cdamux-core::focus_graph`
+  (#1010): the focus node of the selected row, what it waits for on the left, what waits
+  for it on the right, siblings dimmed. Nodes are the tasks of the projection and the
+  agent records that own no task, an edge `(before, after)` means `after` waits for
+  `before` (a parent agent waits for its workers), and `runs/<id>.json` is read only for
+  a run that owns no task. `TaskFeed` folds the log from its last position, only while a
+  graph is visible; the graph is rebuilt each interval since a claim lease lapses with
+  time alone. `p` pins the focus.
   Execution lives in cdamux (ADR-031 and ADR-033, reversing ADR-005): `cdamux run --repo R
   --issue N` starts the worker, runs the implement / verify / fix loop, opens the PR and ships
   it (verifier, review gate, CI watch, merge of a meta PR), appending every fact to the log

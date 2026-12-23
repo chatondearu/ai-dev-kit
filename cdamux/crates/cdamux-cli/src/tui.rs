@@ -5,16 +5,18 @@ use crate::fleet_draw::{
     draw_app_screen, draw_rename_modal, preview_row_at, row_index_from_mouse, scroll_preview,
     side_tab_at, DrawState, FocusArea, RenameState, SideTab,
 };
-use crate::graph_view::{load_orch_graph_view, node_session, worker_steps_text};
+use crate::graph_view::{worker_steps_text, GraphPane};
 use crate::dismiss::{dismiss_child, DismissOutcome};
 use crate::fleet_tree::{
     child_at_row, clamp_selection, default_expanded, dormant_at_row, fleet_attention_hint,
     flatten_tree, focus_session_in_tree, graph_target_at_row, link_at_row, move_selection,
     orch_repo_at_row, project_runs_text, reanchor_selection, session_at_row, toggle_fold_all,
-    set_row_fold, toggle_row_fold, GraphTarget, TreeRow, fleet_summary, tree_node_key,
+    set_row_fold, toggle_row_fold, TreeRow, fleet_summary, tree_node_key,
 };
 use crate::keymap::{map_key_event, DashboardAction};
-use crate::link_ui::{self, open_target, run_command};
+use crate::link_ui::{self, open_target, run_command, OpenTarget};
+use cdamux_core::focus_graph::FocusNode;
+use cdamux_core::{tmux_has_session, OrchWorkerStatus};
 use crate::refresh::{sidecar_step, Interval, Sidecar, StatusCache};
 use crate::settings_form::SettingsForm;
 use crate::widgets::edit_text;
@@ -241,13 +243,10 @@ pub fn run_dashboard() -> ExitCode {
     let mut preview_for_session: Option<String> = None;
     // Only gathered for a session row: tmux is never queried with an empty target.
     let mut session_chrome: Option<SessionChrome> = None;
-    let mut orch_graph = load_orch_graph_view(&GraphTarget::None, 0, 72);
-    let mut orch_graph_for_session: Option<String> = None;
-    // Graph view `Tab`: which of the selected session's runs; reset when the target changes.
-    let mut run_pick = 0usize;
-    let mut graph_target_key = String::new();
-    // Full-screen Graph view (`g`): selected node index in navigation order.
-    let mut graph_view: Option<usize> = None;
+    let mut graph = GraphPane::new(cdamux_core::log::log_dir().ok(), cdamux_core::orch_agents_dir());
+    // Full-screen Graph view (`g`), and the id of its selected node (none = the focus).
+    let mut graph_full = false;
+    let mut graph_cursor: Option<String> = None;
     let mut status_line = String::new();
     let (open_done, opened) = mpsc::channel::<String>();
     // Dormant row `x` was pressed on once: a second `x` on it forgets the record.
@@ -339,7 +338,7 @@ pub fn run_dashboard() -> ExitCode {
             match sidecar_step(
                 true,
                 session_changed,
-                side_tab == SideTab::Preview && graph_view.is_none(),
+                side_tab == SideTab::Preview && !graph_full,
                 &mut preview_iv,
                 now,
             ) {
@@ -374,7 +373,7 @@ pub fn run_dashboard() -> ExitCode {
                     }
                     let text = if row.kind == ChildKind::Run {
                         Some(format!(
-                            "orch run {}\nstatus {}\n\nOrch graph tab and g show this run.",
+                            "orch run {}\nstatus {}\n\nGraph tab and g show this run.",
                             row.id, row.label
                         ))
                     } else if row.preview == PreviewSource::None && row.kind == ChildKind::Subagent {
@@ -393,7 +392,7 @@ pub fn run_dashboard() -> ExitCode {
                         ))
                     } else {
                         // Pane / file tail: tmux or disk I/O, so only on the preview interval.
-                        let visible = side_tab == SideTab::Preview && graph_view.is_none();
+                        let visible = side_tab == SideTab::Preview && !graph_full;
                         match sidecar_step(true, changed, visible, &mut preview_iv, now) {
                             Sidecar::Idle => None,
                             Sidecar::Load | Sidecar::Poll => {
@@ -418,7 +417,7 @@ pub fn run_dashboard() -> ExitCode {
                     preview_for_session = None;
                     preview_scroll = 0;
                     preview_text = format!(
-                        "project {name}\nsessions: {session_count} · orch workers: {worker_count}\n\nExpand for runs/workers/sessions; Orch graph tab shows the latest run.{}",
+                        "project {name}\nsessions: {session_count} · orch workers: {worker_count}\n\nExpand for runs/workers/sessions; Graph tab shows the latest run.{}",
                         project_runs_text(&status, path)
                     );
                 }
@@ -445,22 +444,18 @@ pub fn run_dashboard() -> ExitCode {
             preview_scroll = 0;
             preview_text = "(select a session for preview)".to_string();
         }
-        let target = graph_target_at_row(&rows, selected_row, tree, &status);
-        let target_key = format!("{target:?}");
-        if target_key != graph_target_key {
-            run_pick = 0;
-            graph_target_key = target_key;
+        let graph_visible = app_tab == AppTab::Fleet && (side_tab == SideTab::Graph || graph_full);
+        if graph_visible {
+            let target = graph_target_at_row(&rows, selected_row, tree, &status);
+            let due = graph_iv.due(now);
+            if due {
+                graph_iv.mark(now);
+            }
+            needs_draw |= graph.update(true, due, &target, agent_at_row(&rows, selected_row).as_deref());
+            // The step bar of a running worker counts time.
+            needs_draw |= due && graph_full;
         }
-        let graph_key = format!("{graph_target_key}#{run_pick}");
-        if orch_graph_for_session.as_deref() != Some(graph_key.as_str())
-            || ((side_tab == SideTab::OrchGraph || graph_view.is_some()) && graph_iv.due(now))
-        {
-            graph_iv.mark(now);
-            let view = load_orch_graph_view(&target, run_pick, 72);
-            needs_draw |= view.differs(&orch_graph);
-            orch_graph = view;
-            orch_graph_for_session = Some(graph_key);
-        }
+        let cursor = graph.scene.as_ref().map_or(0, |s| s.position(graph_cursor.as_deref()));
         let no_links = AgentLinks::default();
         let links = session.map_or(&no_links, |s| &s.links);
 
@@ -532,8 +527,8 @@ pub fn run_dashboard() -> ExitCode {
                                 preview_text: &preview_text,
                                 preview_scroll,
                                 links,
-                                orch_graph: &orch_graph,
-                                graph_view,
+                                graph: graph.scene.as_ref(),
+                                graph_view: graph_full.then_some(cursor),
                                 composer_line: &composer_line,
                                 composer_session,
                                 composer_answer,
@@ -580,7 +575,7 @@ pub fn run_dashboard() -> ExitCode {
                     // shortcut: wheel anywhere scrolls the open modal (no hit test); add one if a second list appears.
                     if let Some(overlay) = spawn_overlay.as_mut() {
                         overlay.scroll_pick(wheel);
-                    } else if app_tab == AppTab::Fleet && graph_view.is_none() {
+                    } else if app_tab == AppTab::Fleet && !graph_full {
                         let strip_tab = (m.kind == MouseEventKind::Down(MouseButton::Left)
                             && rename_overlay.is_none()
                             && !show_help)
@@ -797,22 +792,27 @@ pub fn run_dashboard() -> ExitCode {
                     continue;
                 }
 
-                if let Some(sel) = graph_view.as_mut() {
+                if graph_full {
+                    let scene = graph.scene.as_ref();
+                    let at = scene.map_or(0, |s| s.position(graph_cursor.as_deref()));
+                    let node = scene.and_then(|s| s.nodes.get(at));
+                    let step = match key.code {
+                        KeyCode::Char(c @ ('h' | 'j' | 'k' | 'l')) => Some(c),
+                        KeyCode::Left => Some('h'),
+                        KeyCode::Down => Some('j'),
+                        KeyCode::Up => Some('k'),
+                        KeyCode::Right => Some('l'),
+                        _ => None,
+                    };
+                    if let Some(c) = step {
+                        graph_cursor = scene.and_then(|s| s.nodes.get(s.step_from(at, c))).map(|n| n.id.clone());
+                        continue;
+                    }
                     match key.code {
-                        KeyCode::Esc | KeyCode::Char('g') => graph_view = None,
-                        // Next run of the same session (the loop reloads on the new key).
-                        KeyCode::Tab => {
-                            run_pick += 1;
-                            *sel = 0;
-                        }
-                        KeyCode::Down | KeyCode::Right | KeyCode::Char('j') | KeyCode::Char('l') => {
-                            *sel = (*sel + 1).min(orch_graph.node_count().saturating_sub(1));
-                        }
-                        KeyCode::Up | KeyCode::Left | KeyCode::Char('k') | KeyCode::Char('h') => {
-                            *sel = sel.saturating_sub(1);
-                        }
-                        KeyCode::Enter => match orch_graph.node_at(*sel) {
-                            Some(node) => match node_session(node) {
+                        KeyCode::Esc | KeyCode::Char('g') => graph_full = false,
+                        KeyCode::Char('p') => status_line = graph.toggle_pin().into(),
+                        KeyCode::Enter => match node {
+                            Some(node) => match node_session(tree, node, scene.and_then(|s| s.worker_of(node))) {
                                 Some(name) => match switch_or_attach(&name) {
                                     Some(Ok(msg)) => {
                                         status_line = msg;
@@ -825,6 +825,29 @@ pub fn run_dashboard() -> ExitCode {
                             },
                             None => status_line = "no graph node selected".into(),
                         },
+                        KeyCode::Char(c @ ('e' | 'o')) => {
+                            let fallback = orch_repo_at_row(&rows, selected_row);
+                            let repo = node
+                                .and_then(|n| n.repo.clone())
+                                .filter(|r| std::path::Path::new(r).is_dir())
+                                .or(fallback);
+                            status_line = match (node, repo) {
+                                (Some(node), Some(repo)) if c == 'e' => match card_path(node) {
+                                    Some(token) => {
+                                        let line = format!("opening {token}…");
+                                        let target = OpenTargetDoc::File { base: repo.into(), token, heading: String::new() };
+                                        spawn_open(&cfg, target, &open_done);
+                                        line
+                                    }
+                                    None => "no document on this node".into(),
+                                },
+                                (Some(node), Some(repo)) => match node_link(node, repo) {
+                                    Some(t) => open_target(&t, &run_command).unwrap_or_else(|e| e),
+                                    None => "no PR or issue on this node".into(),
+                                },
+                                _ => "open: no node or repository".into(),
+                            };
+                        }
                         _ => {}
                     }
                     continue;
@@ -1049,7 +1072,17 @@ pub fn run_dashboard() -> ExitCode {
                         tree_dirty = true;
                         status_line = format!("group_by: {view_group_by:?} (not saved: S in Settings keeps it)");
                     }
-                    DashboardAction::GraphView => graph_view = Some(0),
+                    DashboardAction::GraphView => {
+                        graph_full = true;
+                        graph_cursor = None;
+                    }
+                    DashboardAction::PinFocus => {
+                        status_line = if side_tab == SideTab::Graph {
+                            graph.toggle_pin().into()
+                        } else {
+                            "pin: open the Graph tab (Tab) or g".into()
+                        };
+                    }
                     DashboardAction::ToggleHelp => show_help = !show_help,
                     DashboardAction::None => {}
                 }
@@ -1092,7 +1125,43 @@ fn composer_target(rows: &[TreeRow], idx: usize) -> ComposerTarget {
 /// `(name, answer?, agent id)`.
 type ComposerTarget = (Option<String>, bool, Option<String>);
 
+/// Agent id of the row: what the focus graph is rooted on.
+fn agent_at_row(rows: &[TreeRow], idx: usize) -> Option<String> {
+    match rows.get(idx)? {
+        TreeRow::Session { session, .. } => session.cdamux_id.clone(),
+        TreeRow::Child { row, .. } => row.agent_id.clone(),
+        _ => None,
+    }
+}
+
+/// Session to jump to from a node: the one of its agent, else its worker's tmux session
+/// or one named like the node, else one of its run.
+fn node_session(tree: &ProjectSessionTree, node: &FocusNode, worker: Option<&OrchWorkerStatus>) -> Option<String> {
+    let all = || tree.nodes.iter().flat_map(|n| &n.sessions).chain(&tree.global).chain(&tree.unassigned);
+    let live = |name: &str| tmux_has_session(name).ok()?.then(|| name.to_string());
+    all()
+        .find(|s| node.agent.is_some() && s.cdamux_id == node.agent)
+        .map(|s| s.name.clone())
+        .or_else(|| live(worker?.tmux_session.as_deref()?))
+        // A run-file node is `<run>/<node>`.
+        .or_else(|| live(node.id.rsplit('/').next()?))
+        .or_else(|| all().find(|s| node.run.is_some() && s.run == node.run).map(|s| s.name.clone()))
+}
+
 /// The pending ask of the selected row, for `a`.
+
+/// Foam document of a node: its card, a board card id or a path.
+fn card_path(node: &FocusNode) -> Option<String> {
+    let card = node.card.as_deref()?;
+    Some(if card.ends_with(".md") { card.to_string() } else { format!("foam/board/{card}.md") })
+}
+
+/// The node's PR, else its issue.
+fn node_link(node: &FocusNode, cwd: String) -> Option<OpenTarget> {
+    let number = u32::try_from(node.pr.or(node.issue)?).ok()?;
+    Some(OpenTarget { cwd, pr: node.pr.is_some(), number, url: None })
+}
+
 fn ask_at_row(rows: &[TreeRow], idx: usize) -> Option<&PendingAsk> {
     match rows.get(idx)? {
         TreeRow::Session { session, .. } => session.ask.as_ref(),

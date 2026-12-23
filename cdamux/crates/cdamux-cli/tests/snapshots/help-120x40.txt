@@ -1,40 +1,40 @@
 ┌keyboard help (? / Esc close)─────────────────────────────────────────────────────────────────────────────────────────┐
-│Navigate                                                                                                              │
-│  j ↓            next row                                                                                             │
-│  k ↑            previous row                                                                                         │
-│  h ←            collapse row                                                                                         │
-│  l →            expand row                                                                                           │
-│  F              fold/unfold all groups                                                                               │
+│Navigate                                                   View                                                       │
+│  j ↓            next row                                    Tab            next side tab                             │
+│  k ↑            previous row                                g              graph full screen                         │
+│  h ←            collapse row                                p              pin graph focus                           │
+│  l →            expand row                                  w              waiting filter (◆)                        │
+│  F              fold/unfold all groups                      G              group_by (not saved)                      │
 │  click          select row                                                                                           │
-│                                                                                                                      │
-│Sessions                                                                                                              │
-│  Enter          attach / restore                                                                                     │
-│  n              new session (Fleet)                                                                                  │
+│                                                           Side tabs                                                  │
+│Sessions                                                     PgUp PgDn [ ]  Preview: scroll                           │
+│  Enter          attach / restore                            click          switch side tab                           │
+│  n              new session (Fleet)                         click foam .md open in app                               │
 │  m              rename session                                                                                       │
-│  f              fork session                                                                                         │
-│  x              kill / forget (x x)                                                                                  │
-│  d              dismiss finished/orphan                                                                              │
-│  o              open PR / issue                                                                                      │
-│  e              open foam/ in app                                                                                    │
+│  f              fork session                              App                                                        │
+│  x              kill / forget (x x)                         1 / 2          Fleet / Settings tab                      │
+│  d              dismiss finished/orphan                     ?              this help                                 │
+│  o              open PR / issue                             q              quit                                      │
+│  e              open foam/ in app                           Ctrl+C         quit                                      │
 │  E              open foam/board/                                                                                     │
 │  Space          send text                                                                                            │
 │  a              answer ask                                                                                           │
 │  Ctrl+R         hunk review TUI                                                                                      │
 │                                                                                                                      │
-│View                                                                                                                  │
-│  Tab            next side tab                                                                                        │
-│  g              Orch graph full screen                                                                               │
-│  w              waiting filter (◆)                                                                                   │
-│  G              group_by (not saved)                                                                                 │
 │                                                                                                                      │
-│Side tabs                                                                                                             │
-│  PgUp PgDn [ ]  Preview: scroll                                                                                      │
-│  click          switch side tab                                                                                      │
-│  click foam .md open in app                                                                                          │
 │                                                                                                                      │
-│App                                                                                                                   │
-│  1 / 2          Fleet / Settings tab                                                                                 │
-│  ?              this help                                                                                            │
-│  q              quit                                                                                                 │
-│  Ctrl+C         quit                                                                                                 │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘

@@ -1,19 +1,19 @@
 [ 1 Fleet ] [ 2 Settings ]   ○ idle ● working ◆ needs ⊘ blocked ✓ done
 ─ 2 working · 1 blocked ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- projects → sessions                                                       │ Preview · Orch graph
-  ▼ ◇ alpha (2 sess · 2 orch) /src/alpha                                   │run run-001 · running
+ projects → sessions                                                       │ Preview · Graph
+  ▼ ◇ alpha (2 sess · 2 orch) /src/alpha                                   │focus: waits for workers
 ▸   ● alpha-main  claude  /src/alpha                                       │
-    ◆ alpha-42  #42  cursor  /src/alpha                                    │╭worker──────╮
-    ⚙ #7 running  implementing parser                                      ││✓ w1        │──┐
-    ⊘ #8 blocked  waiting on review                                        │╰────────────╯  │ ╭integrator──╮
-  ▶ ◇ beta (0) /src/beta                                                   │                ├▶│· integrator│
-  — unassigned sessions                                                    │╭worker──────╮  │ ╰────────────╯
-    ○ scratch  shell  /tmp/scratch                                         ││◎ w2        │──┘
-                                                                           │╰────────────╯
-                                                                           │
-                                                                           │
-                                                                           │
-                                                                           │
+    ◆ alpha-42  #42  cursor  /src/alpha                                    │╭────────────────────────────╮
+    ⚙ #7 running  implementing parser                                      ││✓ ok                        │
+    ⊘ #8 blocked  waiting on review                                        ││worker · w1                 │──┐
+  ▶ ◇ beta (0) /src/beta                                                   ││[ done ]                    │  │ ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+  — unassigned sessions                                                    │╰────────────────────────────╯  │ ┃· waits for workers         ┃
+    ○ scratch  shell  /tmp/scratch                                         │                                ├▶┃integrator · integrator     ┃
+                                                                           │╭────────────────────────────╮  │ ┃[ pending ]                 ┃
+                                                                           ││◎ writing the parser tests  │  │ ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+                                                                           ││worker · w2                 │──┘
+                                                                           ││[ running ]                 │
+                                                                           │╰────────────────────────────╯
                                                                            │
                                                                            │
                                                                            │

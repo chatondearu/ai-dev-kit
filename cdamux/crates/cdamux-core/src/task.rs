@@ -94,6 +94,8 @@ pub struct Edge {
 pub struct Tasks {
     pub tasks: BTreeMap<String, Task>,
     pub edges: Vec<Edge>,
+    /// `run.start` minus `run.end` per run id: a batch run has one pair per issue.
+    runs: HashMap<String, u32>,
 }
 
 fn id_of(v: &Value) -> Option<&str> {
@@ -115,6 +117,12 @@ impl Tasks {
             let (Some(kind), d) = (v["type"].as_str(), &v["data"]) else { continue };
             let ts = v["ts"].as_u64().unwrap_or(0);
             match kind {
+                "run.start" | "run.end" => {
+                    if let Some(run) = v["run"].as_str() {
+                        let open = out.runs.entry(run.to_string()).or_default();
+                        *open = if kind == "run.start" { *open + 1 } else { open.saturating_sub(1) };
+                    }
+                }
                 "task.create" => {
                     let Some(id) = id_of(v) else { continue };
                     out.tasks.entry(id.to_string()).or_insert_with(|| {
@@ -162,6 +170,11 @@ impl Tasks {
                 _ => {}
             }
         }
+    }
+
+    /// Every `run.start` of `run` got its `run.end`; false for a run the log never saw.
+    pub fn run_ended(&self, run: &str) -> bool {
+        self.runs.get(run) == Some(&0)
     }
 
     /// The projection of `$CDAMUX_HOME/log`; empty when there is none.

@@ -1,5 +1,6 @@
 //! Global graph (#1011): every unfinished task and live agent of every project, one lane
-//! per project, over a [`FocusGraph`]. No drawing here.
+//! per project, over a [`FocusGraph`]. Unfinished tasks of an ended run are hidden
+//! (PLAN-1005). No drawing here.
 
 use crate::focus_graph::{FocusGraph, FocusKind, FocusNode, FocusView};
 use crate::task::is_terminal;
@@ -75,22 +76,51 @@ impl FocusGraph {
     /// finished nodes linked to each other and to nothing unfinished is only counted.
     pub fn global(&self, q: &GlobalQuery, mut project: impl FnMut(&FocusNode) -> String) -> GlobalView {
         let window = q.done_hours.saturating_mul(3_600_000);
+        let alive = |status: &str, agent: &str| !matches!(status, "done" | "error") && !q.gone.contains(agent);
+        // A holder of a live claim is on its task node, any other live agent on its own.
+        let live: HashSet<&str> = self
+            .nodes
+            .iter()
+            .filter_map(|n| {
+                let status = match n.kind {
+                    FocusKind::Agent => n.status.as_str(),
+                    FocusKind::Task => n.holder.as_deref()?,
+                };
+                n.agent.as_deref().filter(|a| alive(status, a))
+            })
+            .collect();
+        // Left unfinished by a run that is over: no live claim or owner, and the run ended
+        // or the claim lapsed. A task never claimed of no ended run stays.
+        let stale: HashSet<usize> = (0..self.nodes.len())
+            .filter(|&i| {
+                let n = &self.nodes[i];
+                n.kind == FocusKind::Task
+                    && !finished(n)
+                    && (n.run_ended || n.lease_until.is_some())
+                    && n.lease_until.is_none_or(|l| l <= q.now_ms)
+                    && !n.agent.as_deref().is_some_and(|a| live.contains(a))
+            })
+            .collect();
         let shown: BTreeSet<usize> = (0..self.nodes.len())
             .filter(|&i| {
                 let n = &self.nodes[i];
                 match n.kind {
                     // Only live agents: a finished or dead one is not work.
                     FocusKind::Agent => !finished(n) && n.agent.as_ref().is_none_or(|a| !q.gone.contains(a)),
-                    FocusKind::Task => {
-                        !finished(n) || n.finished_at.is_some_and(|t| q.now_ms.saturating_sub(t) < window)
+                    FocusKind::Task if finished(n) => {
+                        n.finished_at.is_some_and(|t| q.now_ms.saturating_sub(t) < window)
                     }
+                    FocusKind::Task => !stale.contains(&i),
                 }
             })
             .collect();
         let edges: Vec<(usize, usize)> =
             self.edges.iter().copied().filter(|(a, b)| shown.contains(a) && shown.contains(b)).collect();
-        let blocked: HashSet<usize> = edges
+        // A hidden stale blocker still gates its waiter.
+        let blocked: HashSet<usize> = self
+            .edges
             .iter()
+            .filter(|(before, _)| shown.contains(before) || stale.contains(before))
             .filter(|&&(before, after)| !finished(&self.nodes[before]) && self.nodes[after].status == "pending")
             .map(|e| e.1)
             .collect();
@@ -289,6 +319,42 @@ mod tests {
         let q = GlobalQuery { now_ms: NOW, done_hours: 6, gone: &gone, filter: GraphFilter::Attention };
         let v = g.global(&q, |_| String::new());
         assert_eq!((v.view.nodes.len(), v.lanes[0].asks, v.lanes[0].blocked), (1, 1, 0));
+    }
+
+    #[test]
+    fn unfinished_tasks_of_an_ended_run_are_hidden() {
+        let run = |kind: &str, run: &str| json!({"type": kind, "run": run});
+        let of = |id: &str, r: &str, status: &str| {
+            let mut t = task(id, "/p", status, 1);
+            t["run"] = json!(r);
+            t
+        };
+        let claim = |id: &str, owner: &str, lease_ms: u64| {
+            json!({"type": "task.claim", "ts": 1, "data": {"id": id, "owner": owner, "lease_ms": lease_ms}})
+        };
+        let log = [
+            run("run.start", "r-over"),
+            of("over", "r-over", "blocked"),
+            run("run.end", "r-over"),
+            // A batch run: one of its two issues is still running.
+            run("run.start", "r-batch"),
+            run("run.start", "r-batch"),
+            of("batch", "r-batch", "blocked"),
+            run("run.end", "r-batch"),
+            task("lapsed", "/p", "running", 1),
+            claim("lapsed", "a-dead", 1),
+            task("kept", "/p", "running", 1),
+            claim("kept", "a-live", 1),
+            task("leased", "/p", "running", 1),
+            claim("leased", "a-none", u64::MAX / 2),
+            task("next", "/p", "pending", 1),
+            waits("next", "over"),
+        ];
+        let agents = [json!({"id": "a-live", "status": "working"}), json!({"id": "a-dead", "status": "working"})];
+        let (g, v) = global(&log, &agents, 6, GraphFilter::All);
+        assert_eq!(ids(&g, &v), ["batch", "kept", "leased", "next", "a-live"]);
+        // `batch`, and `next` which the hidden `over` still gates.
+        assert_eq!(v.lanes.iter().map(|l| l.blocked).sum::<usize>(), 2);
     }
 
     #[test]

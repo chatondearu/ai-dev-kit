@@ -257,8 +257,11 @@ the next run lands it (a stale one, behind the default branch, is closed). Once 
 
 Every mode also prints `unblocked<TAB>card<TAB>…` for each `backlog` card with `## Goal` and
 `## Acceptance` (or `## Done when`) whose `blocked_by`, not empty, is all done, a card this run
-moves to `done` included ([#1037](https://github.com/chatondearu/ai-dev-kit/issues/1037)). It is
-a report only: a human moves the card to `ready`.
+moves to `done` included, shown as `(drift)`
+([#1037](https://github.com/chatondearu/ai-dev-kit/issues/1037)). A blocker with no card file
+counts as done when it is a closed GitHub issue. `--pr` prints no such line when the open
+reconcile PR holds more than a reconcile and is left for the maintainer. It is a report only: a
+human moves the card to `ready`.
 
 The same commit archives finished plans ([#766](https://github.com/chatondearu/ai-dev-kit/issues/766)):
 when every card a plan names (`**GitHub**` line, `Issue` column of `## Slices`) is `done`, it moves

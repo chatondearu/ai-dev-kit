@@ -137,11 +137,14 @@ fn report_changes_nothing_and_write_marks_the_work_tree_only() {
     let shown = text(&out);
     assert!(shown.contains("drift\t1\tin-review\tPR #5"), "{shown}");
     assert!(!shown.contains("drift\t2") && !shown.contains("drift\t3"), "{shown}");
+    assert!(shown.contains("unblocked\t4\tblockers done: 1 (drift);"), "{shown}");
     assert!(std::fs::read_to_string(lab.repo().join("foam/board/1.md")).unwrap().contains("status: in-review"));
     let out = lab.reconcile(&["--write"]);
     assert!(out.status.success(), "{}", text(&out));
     let card1 = std::fs::read_to_string(lab.repo().join("foam/board/1.md")).unwrap();
     assert!(card1.contains("status: done"), "--write marks the card in the work tree: {card1}");
+    assert!(text(&out).contains("unblocked\t4\t"), "{}", text(&out));
+    assert!(std::fs::read_to_string(lab.repo().join("foam/board/4.md")).unwrap().contains("status: backlog"));
     assert!(std::fs::read_to_string(lab.repo().join("foam/board/2.md")).unwrap().contains("status: in-progress"));
     assert!(std::fs::read_to_string(lab.repo().join("foam/board/3.md")).unwrap().contains("status: ready"));
     assert_eq!(lab.commits(), 1, "no commit without --pr");

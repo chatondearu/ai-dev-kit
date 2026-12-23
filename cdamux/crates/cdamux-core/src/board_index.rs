@@ -292,7 +292,7 @@ fn read_cards(board: &Path) -> Vec<BoardCard> {
     cards
 }
 
-fn is_card_filename(name: &str) -> bool {
+pub(crate) fn is_card_filename(name: &str) -> bool {
     if !name.ends_with(".md") && !name.ends_with(".MD") {
         return false;
     }

@@ -8,16 +8,17 @@
 //! by the next reconcile; a stale one is closed. Idempotent: once the cards are `done` on the
 //! default branch there is no drift, so the second run changes nothing.
 //!
-//! Every mode also lists the `backlog` cards that are scoped and no longer blocked (#1037). Their
-//! status is never changed: a human promotes, so `cdamux run --watch` starts nothing unapproved.
+//! Every mode also lists the `backlog` cards that are scoped and no longer blocked (#1037), except
+//! `--pr` when the open reconcile PR is left for the maintainer. Their status is never changed: a
+//! human promotes, so `cdamux run --watch` starts nothing unapproved.
 //!
 //! The same step archives finished plans and their PRDs (#766, `board_archive`), in the same
 //! commit, counting the drifted cards as `done`.
 
 use crate::board_archive::{self, link_neutral, Moves};
-use crate::board_index::{board_drift, foam_board_cards, gh_default_and_merged, rfc3339_now, BoardCard, BoardDrift, MergedPr};
+use crate::board_index::{board_drift, foam_board_cards, gh_default_and_merged, is_card_filename, rfc3339_now, BoardCard, BoardDrift, MergedPr};
 use crate::merge::{agents_allow_no_checks, classify_checks, repo_root, run_in, take_lock, Checks, Merger, Opts, Paths, Stop};
-use crate::task_pick::has_section;
+use crate::task_pick::{fm_get, has_section};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -87,18 +88,24 @@ fn report(drift: &[BoardDrift], moves: &Moves) -> Vec<String> {
 
 /// `unblocked` report lines: `backlog` cards with `## Goal` and `## Acceptance` (or
 /// `## Done when`) whose `blocked_by`, not empty, is all done. A drifted card counts as done.
-/// Blockers resolve as in `foam-board.sh`: card slug or issue, `<n>-*` slug, else a closed issue.
+/// Blockers resolve as in `foam-board.sh`: card slug or issue, `<n>-*` slug, and only when no
+/// card file matches, a closed issue. A card with invalid frontmatter still blocks.
 fn unblocked(root: &Path, cards: &[BoardCard], drift: &[BoardDrift]) -> Vec<String> {
-    let done = |blocker: &String| {
-        let number = blocker.parse::<u64>().ok();
-        let card = cards
+    let files = card_files(root);
+    let card_of = |blocker: &str| {
+        let number = !blocker.is_empty() && blocker.bytes().all(|b| b.is_ascii_digit());
+        files
             .iter()
-            .find(|c| c.slug == *blocker || (number.is_some() && c.github_issue == number))
-            .or_else(|| number.and_then(|n| cards.iter().find(|c| c.slug.starts_with(&format!("{n}-")))));
-        match card {
-            Some(c) => c.status == "done" || drift.iter().any(|d| d.slug == c.slug),
-            None => number.is_some() && run_in(root, "gh", &["issue", "view", blocker, "--json", "state", "-q", ".state"]).line() == "CLOSED",
-        }
+            .find(|(slug, text)| slug == blocker || fm_get(text, "github_issue") == blocker)
+            .or_else(|| files.iter().find(|(slug, _)| number && slug.starts_with(&format!("{blocker}-"))))
+    };
+    // The label of a done blocker, `None` while it still blocks.
+    let done = |blocker: &String| match card_of(blocker) {
+        Some((slug, _)) if drift.iter().any(|d| d.slug == *slug) => Some(format!("{blocker} (drift)")),
+        Some((_, text)) => (fm_get(text, "status") == "done").then(|| blocker.clone()),
+        None => (blocker.parse::<u64>().is_ok()
+            && run_in(root, "gh", &["issue", "view", blocker, "--json", "state", "-q", ".state"]).line() == "CLOSED")
+            .then(|| blocker.clone()),
     };
     let scoped = |slug: &str| {
         fs::read_to_string(card_path(root, slug))
@@ -106,9 +113,29 @@ fn unblocked(root: &Path, cards: &[BoardCard], drift: &[BoardDrift]) -> Vec<Stri
     };
     cards
         .iter()
-        .filter(|c| c.status == "backlog" && !c.blocked_by.is_empty() && scoped(&c.slug) && c.blocked_by.iter().all(done))
-        .map(|c| format!("unblocked\t{}\tblockers done: {}; promote to ready by hand", c.slug, c.blocked_by.join(", ")))
+        .filter(|c| c.status == "backlog" && !c.blocked_by.is_empty() && scoped(&c.slug))
+        .filter_map(|c| {
+            let labels: Vec<String> = c.blocked_by.iter().map(done).collect::<Option<_>>()?;
+            Some(format!("unblocked\t{}\tblockers done: {}; promote to ready by hand", c.slug, labels.join(", ")))
+        })
         .collect()
+}
+
+/// `(slug, text)` of every card file, the ones `foam_board_cards` rejects included.
+fn card_files(root: &Path) -> Vec<(String, String)> {
+    let Ok(entries) = fs::read_dir(root.join("foam/board")) else {
+        return Vec::new();
+    };
+    let mut files: Vec<(String, String)> = entries
+        .filter_map(|e| {
+            let name = e.ok()?.file_name().into_string().ok()?;
+            let slug = name.strip_suffix(".md").filter(|_| is_card_filename(&name))?.to_string();
+            let text = fs::read_to_string(card_path(root, &slug)).ok()?;
+            Some((slug, text))
+        })
+        .collect();
+    files.sort();
+    files
 }
 
 fn card_path(root: &Path, slug: &str) -> PathBuf {
@@ -410,9 +437,12 @@ mod tests {
         put("no-acceptance", "backlog", "1", "## Goal\n");
         put("never-blocked", "backlog", "", contract);
         put("already-ready", "ready", "1", contract);
+        // Invalid status: not a parsed card, but it still blocks; gh is never asked.
+        put("2-odd", "review", "", contract);
+        put("behind-odd", "backlog", "2", contract);
         let drift = [BoardDrift { slug: "merged".into(), status: "in-review".into(), pr: 5 }];
         let lines = unblocked(tmp.path(), &foam_board_cards(tmp.path()), &drift);
-        assert_eq!(lines, ["unblocked\tdue\tblockers done: 1, merged; promote to ready by hand"]);
+        assert_eq!(lines, ["unblocked\tdue\tblockers done: 1, merged (drift); promote to ready by hand"]);
     }
 
     #[test]

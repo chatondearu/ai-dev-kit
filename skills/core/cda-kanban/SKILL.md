@@ -76,9 +76,10 @@ Single-PR work: a `foam/board` card with `## Goal` and `## Acceptance` (or
 `## Done when`) is the contract; PRD + plan only for multi-PR work or an
 architecture decision. `cda-doc-hygiene` fails a `ready` card without that section.
 
-**Unblocked backlog (#1037):** `cdamux board reconcile` (any mode) prints an
+**Unblocked backlog (#1037):** `cdamux board reconcile` prints an
 `unblocked` line for each `backlog` card that has `## Goal` and `## Acceptance`
-(or `## Done when`) and whose `blocked_by` cards are all `done`. It never changes
+(or `## Done when`) and whose `blocked_by` cards are all `done` (a blocker with no
+card file: a closed GitHub issue). It never changes
 the status: a human decides and moves the card to `ready`; an agent does not
 promote on its own. `foam-board.sh reconcile` does not print these lines.
 

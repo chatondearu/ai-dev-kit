@@ -448,6 +448,7 @@ fn inline_command(line: &str, req: &LaunchReq<'_>) -> Command {
     cmd.env("CARGO_INCREMENTAL", agent_cargo_incremental());
     cmd.envs(req.env.iter().copied());
     apply_agent_id(&mut cmd, req.agent_id);
+    cmd.env(crate::model_guard::AGENT_MARKER, "1");
     cmd
 }
 
@@ -523,6 +524,7 @@ fn runner_script(line: &str, req: &LaunchReq<'_>, log: &Path, rcf: &Path) -> Str
     for (k, v) in req.env {
         s.push_str(&format!("export {k}={}\n", shell_single_quote(v)));
     }
+    s.push_str(&format!("export {}=1\n", crate::model_guard::AGENT_MARKER));
     s.push_str(&format!(
         "bash -c {} 2>&1 | tee -a {}\necho \"${{PIPESTATUS[0]}}\" >{}\n",
         shell_single_quote(line),
@@ -834,6 +836,22 @@ mod tests {
         let msg = json!({"type": "assistant", "message": {"content": [{"type": "text", "text": long}]}});
         let got = adapter::stream::plain_text(adapter::get("claude").unwrap(), &format!("{msg}\n{failed}\n"));
         assert_eq!(got, format!("{long}\n{failed}\n"));
+    }
+
+    /// A run agent has no id: the marker is what stops its `run --dry-run` from starting a CLI.
+    #[test]
+    fn every_launched_agent_carries_the_marker() {
+        let _g = crate::paths::env_lock();
+        let tmp = tempfile::tempdir().unwrap();
+        let agents = AgentsConfig::default();
+        let c = client("claude");
+        let mut r = req(&c, &agents, Path::new("/p"), tmp.path(), Mode::Print);
+        r.agent_id = None;
+        let marker = crate::model_guard::AGENT_MARKER;
+        let cmd = inline_command("true", &r);
+        assert!(cmd.get_envs().any(|(k, v)| k == marker && v.is_some()), "print mode");
+        let script = runner_script("true", &r, Path::new("/l"), Path::new("/r"));
+        assert!(script.contains(&format!("export {marker}=1\n")), "pane mode: {script}");
     }
 
     #[test]

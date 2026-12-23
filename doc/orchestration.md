@@ -115,8 +115,9 @@ refuse; an `ANTHROPIC_DEFAULT_*_MODEL` override or a gateway model warns too):
 - `--dry-run` starts a one-turn `claude -p` for the worker's alias, stops it at
   that event and prints `model: <id>` or `model mismatch: …` (it may cost one
   small request). The CLI starts in `/`, so the repository's own settings are not
-  read, and never from a worker session, which may run `--dry-run` but must not
-  start a process through it.
+  read, and never from a worker or run agent session (`CDAMUX_AGENT_ID` of a
+  worker, or `CDAMUX_AGENT_RUN`, set on every agent `cdamux run` launches),
+  which may run `--dry-run` but must not start a process through it.
 - A real run reads the event of its own stream, warns when the agent call ends
   and records the id as `resolved_model` on the run's `usage` event (a call
   stopped before its result has none).

@@ -416,7 +416,10 @@ line by line and appended to the prompt after rendering, so it is data and never
 heading: the latest `CHANGES_REQUESTED` review per author, unresolved review threads, and comments
 newer than the head commit (not the `<!-- orch:pr-fix-summary -->` summaries). Unreadable feedback
 is blocked; no feedback and green checks is `done: PR N nothing to fix (...)` without a worktree. The
-worktree `<R>/.orch/worktrees/pr-N-fix` must sit on the PR head commit (else `head diverged`). The loop
+worktree `<R>/.orch/worktrees/pr-N-fix` must sit on the PR head commit (else `head diverged`). When
+another worktree holds the PR head branch (an issue run keeps its own), the run is blocked before
+creating one and names it (#1034). A leftover `pr-N-fix` on another branch is removed first, unless
+it holds uncommitted files or a detached HEAD. The loop
 above runs the agent (`--agent` or `ORCH_AGENT`, launched in the worktree like an issue run's:
 today `ORCH_GUARD=text`, see [run.md](../cdamux/docs/run.md#agents-of-a-run)) and an untrusted verify (the #720 allowlist; an AGENTS.md verify block with comment
 lines resolves). Then, through the worker helpers (hardened git pinned to the git dirs recorded

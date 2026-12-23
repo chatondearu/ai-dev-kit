@@ -98,6 +98,61 @@ fn allow_no_checks(repo: &Path) -> bool {
     })
 }
 
+/// `git -C dir`, stdout on success, else stderr. No repo hook or fsmonitor program runs
+/// (also in the `git status` that `worktree remove` starts).
+fn git_out(dir: &Path, args: &[&str]) -> Result<String, String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"])
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot run git: {e}"))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+/// Git checks a branch out in one worktree only: refuse, before anything is created, when a
+/// worktree other than `own` (an issue run keeps its one) holds `head_ref`.
+fn free_head_ref(repo: &Path, own: &Path, head_ref: &str) -> Result<(), String> {
+    // A worktree dir deleted by hand must not keep holding the branch.
+    let _ = git_out(repo, &["worktree", "prune"]);
+    let list = git_out(repo, &["worktree", "list", "--porcelain"])?;
+    let held = format!("branch refs/heads/{head_ref}");
+    let own = run_prep::canonical_dir(own);
+    let holder = list
+        .split("\n\n")
+        .filter(|entry| entry.lines().any(|l| l == held))
+        .filter_map(|entry| entry.lines().find_map(|l| l.strip_prefix("worktree ")))
+        .find(|p| run_prep::canonical_dir(Path::new(p)) != own);
+    match holder {
+        Some(p) => Err(format!("branch {head_ref} is checked out in {p}; remove that worktree or switch its branch, then run again")),
+        None => Ok(()),
+    }
+}
+
+/// Remove a `pr-N-fix` worktree left on another branch than `head_ref`, so the next checkout
+/// starts clean. Work is never discarded: a detached HEAD or uncommitted files refuse.
+fn drop_stale_worktree(repo: &Path, path: &Path, head_ref: &str) -> Result<(), String> {
+    if !path.join(".git").is_file() {
+        return Ok(());
+    }
+    let wt = path.canonicalize().map_err(|e| e.to_string())?;
+    let p = wt.display().to_string();
+    let git = worker_git::read_git_record(&wt).ok_or_else(|| format!("leftover worktree {p} has a detached HEAD; not replacing it"))?;
+    if git.branch == head_ref {
+        return Ok(());
+    }
+    // An agent may have written there: same checks as before any git of a worker repo.
+    worker_git::check_repo(&WorkerRepo { worktree: wt, git, default: String::new() })?;
+    git_out(repo, &["worktree", "remove", &p]).map(drop).map_err(|e| format!("leftover worktree {p} is not replaced: {e}"))
+}
+
 /// A `cda-dev` prompt (`file`): the `env` override, else the kit's prompt in the repo, else in
 /// the Claude config dir the kit is installed to.
 pub(crate) fn template_candidates(repo: &Path, env: &str, file: &str) -> Vec<PathBuf> {
@@ -146,34 +201,20 @@ impl Host for GhHost {
 
     fn checkout(&self, pr: u64, meta: &PrMeta) -> Result<PathBuf, String> {
         let path = run_prep::worktree_path(&self.repo, &format!("pr-{pr}"), "fix");
+        free_head_ref(&self.repo, &path, &meta.head_ref)?;
+        drop_stale_worktree(&self.repo, &path, &meta.head_ref)?;
         if !path.exists() {
             let min: u64 = std::env::var("ORCH_MIN_FREE_GIB").ok().and_then(|v| v.parse().ok()).unwrap_or(40);
             let orch = self.repo.join(".orch");
             run_prep::disk_check(run_prep::free_kib(&orch), min, run_prep::checkout_kib(&self.repo), &orch)?;
             std::fs::create_dir_all(path.parent().unwrap_or(&self.repo)).map_err(|e| e.to_string())?;
-            let git = |args: &[&str], dir: &Path| {
-                Command::new("git")
-                    .arg("-C")
-                    .arg(dir)
-                    .args(args)
-                    .env("GIT_TERMINAL_PROMPT", "0")
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status()
-                    .is_ok_and(|s| s.success())
-            };
             let p = path.to_string_lossy().into_owned();
-            let checked_out =
-                git(&["worktree", "add", "--detach", &p, "HEAD"], &self.repo) && self.gh_raw_in(&path, &["pr", "checkout", &pr.to_string()]);
+            let checked_out = git_out(&self.repo, &["worktree", "add", "--detach", &p, "HEAD"]).is_ok()
+                && self.gh_raw_in(&path, &["pr", "checkout", &pr.to_string()]);
             if !checked_out {
-                let _ = git(&["worktree", "remove", "--force", &p], &self.repo);
+                let _ = git_out(&self.repo, &["worktree", "remove", "--force", &p]);
                 let _ = std::fs::remove_dir_all(&path);
-                let branch = format!("orch/pr-{pr}");
-                let spec = format!("+pull/{pr}/head:{branch}");
-                if !git(&["fetch", "-q", "origin", &spec], &self.repo) || !git(&["worktree", "add", &p, &branch], &self.repo) {
-                    return Err(format!("cannot check out PR {pr} at {p}"));
-                }
+                return Err(format!("cannot check out PR {pr} at {p}"));
             }
         }
         run_prep::worktree_bootstrap(&self.repo, &path, false);

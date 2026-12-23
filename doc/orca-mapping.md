@@ -14,11 +14,11 @@ tools and planning incremental parity where it pays off.
 | Concern | Orca | CDA |
 | ------- | ---- | --- |
 | Desktop shell (editor, GPU terminal, browser) | Native app | tmux + cdamux TUI / tailnet web |
-| Git worktrees per task | First-class UI + CLI | `orch.sh` worktrees; cdamux optional spawn |
+| Git worktrees per task | First-class UI + CLI | `cdamux run` and `cdamux worker spawn` worktrees |
 | GitHub / Linear task UI | In-app | `gh` + Kanban skills; no in-app board |
-| Multi-agent orchestration contract | Run / Task / Dispatch / inbox | `orch.sh` + `$CDAMUX_HOME/runs/` via `cdamux state` (hard cut #252; silent no-op without cdamux) |
+| Multi-agent orchestration contract | Run / Task / Dispatch / inbox | `cdamux run` + event log, task graph, `cdamux msg` |
 | Project memory (ADRs, PRDs) | Notes / generic | foam + `cda-foam` |
-| CI-green PR pipeline | Operator workflow | `cda-dev` verify loop, frontier, integrator |
+| CI-green PR pipeline | Operator workflow | `cdamux run` verify loop, frontier, review, `cdamux merge` |
 
 ## Orchestration model mapping
 
@@ -27,24 +27,24 @@ vs kit graph orchestration ([graph-orchestration.md](graph-orchestration.md), AD
 
 | Orca concept | Role | CDA equivalent | Gap |
 | ------------ | ---- | -------------- | --- |
-| **Run** | Durable namespace + coordinator inbox | One `orch.sh` invocation; `run_id` in `$CDAMUX_HOME/runs/<id>.json` | No persistent inbox across runs; no `run-create` CLI |
-| **Task** | Spec, deps, status lifecycle | GitHub issue + optional `foam/plans/graph/*.json` tasks | Status not stored as Orca enum; use issue state + worker Agents under `$CDAMUX_HOME/agents/` |
-| **Dispatch** | One attempt; authority for completion | One worker worktree / one graph-plan task attempt | No `dispatchId`; retries are new agent iterations inside `orch_graph_worker` |
+| **Run** | Durable namespace + coordinator inbox | One `cdamux run`; `run_id` in the event log and `$CDAMUX_HOME/runs/<id>.json` | No `run-create` CLI |
+| **Task** | Spec, deps, status lifecycle | `cdamux task` graph (issue tasks, `--graph-plan` tasks) | Statuses are cdamux's, not the Orca enum |
+| **Dispatch** | One attempt; authority for completion | One worker worktree / one graph-plan task attempt | No `dispatchId`; retries are new agent hops of the run loop |
 | **Message / Delivery** | FIFO inbox, `check --wait --ack` | `cdamux msg send\|read [--ack]` under `$CDAMUX_HOME/inbox/` (ADR-011 §4); idle nudge + turn-end digest hooks | No native `--wait` wake yet; Cursor `beforeSubmitPrompt` cannot inject |
-| **worker_done** | Required completion with `taskId` + `dispatchId` | `.orch/worker-result.json` (convention); `.orch/run/<id>.rc`; parent inbox `cdamux msg` on done/blocked/error + run end (#253) | No stale-dispatch guard; schema not enforced in harness |
-| **heartbeat** | Long-run liveness | None | Optional future: `.orch/run/<id>.heartbeat` |
-| **ask / decision gate** | Block task until coordinator answers | `ORCH_GRAPH_VERIFY` verifier; human in chat | No `gate-create` / `gate-resolve` API |
-| **worker-start** | Supervised agent on worktree | `cdamux worker spawn` (interactive) + `orch_ready_pickup_one`; `orch.sh` publishes run/nodes/Agents via `cdamux state` only (no-op without binary) | Fleet visibility needs cdamux (ADR-001) |
-| **Integrator** | Coordinator synthesis | `orch_graph_integrator_run` (2+ issues or graph-plan) | Same idea; different trigger rules |
-| **Frontier / deps** | Task `blocked` until deps done | Issue body `Blocked by: #n` or `owner/repo#n` + `orch_frontier_partition` | Same dependency idea, GitHub-native |
+| **worker_done** | Required completion with `taskId` + `dispatchId` | `.orch/worker-result.json` (convention); `run.end`; parent inbox `cdamux msg` done/error | No stale-dispatch guard; schema not enforced |
+| **heartbeat** | Long-run liveness | `kind=report` every `ORCH_HEARTBEAT_SECS`, silence watchdog | — |
+| **ask / decision gate** | Block task until coordinator answers | Grounding verifier and review gate; `cdamux msg` `ask` for interactive workers | No `gate-create` / `gate-resolve` API |
+| **worker-start** | Supervised agent on worktree | `cdamux worker spawn` (interactive), `cdamux run` (headless) | Fleet visibility needs cdamux (ADR-001) |
+| **Integrator** | Coordinator synthesis | None in `cdamux run`: one summary line per issue | Deliberate (dropped with the bash harness) |
+| **Frontier / deps** | Task `blocked` until deps done | Issue body `Blocked by: #n` or `owner/repo#n`; `cdamux task frontier` | Same dependency idea, GitHub-native |
 
 ## Host / session mapping (Orca desktop ↔ cdamux)
 
 | Orca capability | cdamux today | Kit touchpoint |
 | --------------- | ------------ | -------------- |
-| Worktree sidebar | Fleet tree + optional `cdamux worktree list` | `.orch/worktrees/` (orch only; not auto-linked — see `cdamux/docs/architecture.md`) |
+| Worktree sidebar | Fleet tree + optional `cdamux worktree list` | `.orch/worktrees/` (runs only; not auto-linked — see `cdamux/docs/architecture.md`) |
 | Terminal send | `cdamux send`, Fleet composer (`kind=answer` on pending ask) | — |
-| Parallel agents | Multiple `cdamux spawn` sessions | `orch.sh --max-parallel` |
+| Parallel agents | Multiple `cdamux spawn` sessions | `cdamux run --max-parallel` |
 | Preview / status | Pane capture, idle / needs_input | — |
 | Diff review → agent | `cdamux review` (hunks) | `cda-review` on PR |
 | Inline diff line comments | Rich diff UI | Hunk-based review only |
@@ -63,15 +63,14 @@ Rough “same intent” paths (Orca → CDA). Orca commands require the Orca app
 | Intent | Orca (reference) | CDA |
 | ------ | ---------------- | --- |
 | One-shot prompt in existing pane | `orca terminal send` | `cdamux send <session> "…"` |
-| New isolated branch + agent | `orca worktree create` / `worker-start --worktree new-child` | `orch.sh --mode ready-pickup --issue N` or spawn modal + git worktree |
-| Supervised worker with completion | `orca orchestration worker-start` … `worker_done` | Worker prompt + `worker-result.json`; graph nodes in `$CDAMUX_HOME/runs/` |
-| Wait for workers | `orca orchestration check --wait` | Poll `.orch/run/*.rc` or watch cdamux Graph tab (`$CDAMUX_HOME/runs/`) |
-| Multi-issue parallel + merge story | Run + tasks + workers | `orch.sh --issue A --issue B` → integrator |
+| New isolated branch + agent | `orca worktree create` / `worker-start --worktree new-child` | `cdamux run --issue N` or `cdamux worker spawn` |
+| Supervised worker with completion | `orca orchestration worker-start` … `worker_done` | `cdamux run`: verify, review, CI, end notice |
+| Wait for workers | `orca orchestration check --wait` | `cdamux proj progress` or the cdamux Graph tab |
+| Multi-issue parallel + merge story | Run + tasks + workers | `cdamux run --issue A --issue B`, then `cdamux merge` |
 | Intra-issue parallel (disjoint paths) | Multiple tasks / workers | `--graph-plan foam/plans/graph/….json` |
 | DAG blocked on dependency | Task deps / gates | `Blocked by:` on issue body |
 | Grounding vs plan/ADR | Coordinator review | `ORCH_GRAPH_VERIFY=1` |
-| Disable live graph file | — | `ORCH_GRAPH=0` / `--no-graph` |
-| Cursor chat only, no harness | — | `graph-node.sh` + parallel Tasks + `worker-result.schema.json` + integrator ([graph-orchestration.md](graph-orchestration.md)) |
+| Cursor chat only, no harness | — | Parallel Tasks + `worker-result.schema.json` + integrator subagent ([graph-orchestration.md](graph-orchestration.md#without-cdamux)) |
 
 ## What we deliberately do not mirror
 
@@ -85,24 +84,21 @@ Rough “same intent” paths (Orca → CDA). Orca commands require the Orca app
 
 Shipped / in progress (visibility slice):
 
-1. ~~Warn on `worker-result.json` in `orch.sh`~~ — `orch_worker_result_warn`.
-2. ~~Worker preamble~~ — `cda-dev/prompts/worker.md` + `cdamux/prompts/worker-preamble.md` (`cdamux msg`).
-3. ~~`graph-node.sh` + schema for Cursor fallback~~ — avoids hand-written invalid graphs.
-4. ~~cdamux schema errors (422) + stale badge~~ — `OrchGraphError` / `format_orch_graph_panel_ex`.
-5. ~~bash `export -f` for graph helpers~~ — workers actually write nodes under `bash -c`.
+1. ~~Worker preamble~~ — `cda-dev/prompts/worker.md` + `cdamux/prompts/worker-preamble.md` (`cdamux msg`).
+2. ~~cdamux schema errors (422) + stale badge~~ — `OrchGraphError` / `format_orch_graph_panel_ex`.
 
 Shipped (P1 visibility):
 
 6. Fleet worker rows from `$CDAMUX_HOME/agents/` + `$CDAMUX_HOME/runs/` (+ orch-only projects).
 7. Project-level orch graph in TUI + `GET /v1/orch-graph?repo=` / `orch-status` / session `orch-graph`.
-8. Atomic graph writes (`flock` + `cdamux state`) + sandbox bind of `ORCH_REPO/.orch` artefacts.
+8. Run graph projected from the event log.
 
 Shipped (P1.5 / P2 slice):
 
 9. Fleet `o` + `#n` from `feat/<n>-*` / worktree; graph node detail + recent runs archive.
 10. `@cdamux_state` hook override (`Done`/`Error` states).
 11. `GET /v1/orch-runs?repo=` for archived finishes.
-12. `ORCH_TMUX=1` workers as tmux sessions linked by `@cdamux_*` options ([ADR-007](../foam/decisions/ADR-007-cdamux-session-hierarchy.md)).
+12. Interactive workers as tmux sessions linked by `@cdamux_*` options ([ADR-007](../foam/decisions/ADR-007-cdamux-session-hierarchy.md)).
 
 Still deferred (full P2):
 

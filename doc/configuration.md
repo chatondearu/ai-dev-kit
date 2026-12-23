@@ -4,10 +4,10 @@
 
 | Tool | Used by |
 | ---- | ------- |
-| Agent CLI (`agent`, `cursor-agent`, `grok`, `claude`, `opencode`, `codex`, `agy`) | `orch.sh`, `headless.sh` |
-| `gh`, `git` | Kanban / CI modes of orch |
-| `jq`, `flock` (optional: mkdir lock fallback) | `orch-auto.sh`, `orch.sh`, `orch-lock-retry.sh` (ready-pickup / pr-fix) |
-| `bwrap` (required for `--sandbox`) | `--sandbox` exits if missing (no unsandboxed fallback) |
+| Agent CLI (`agent`, `cursor-agent`, `grok`, `claude`, `opencode`, `codex`, `agy`) | `cdamux run`, `cdamux worker spawn` |
+| `gh`, `git` | Issue, PR and CI steps of `cdamux run` / `merge` |
+| `jq`, `flock` (optional: mkdir lock fallback) | `foam-board.sh` and hook wiring; run and merge locks |
+| `bwrap` (Linux) | `--guard=sandbox` workers (no unsandboxed fallback) |
 | Optional `mise` | Pins Node/Rust from root `mise.toml` (ADR-013); not required |
 
 See [`docs/recommended.md`](../docs/recommended.md). The kit never installs
@@ -37,7 +37,7 @@ binaries (`all_compile = false` in `mise.toml`).
 
 ## Worktree trust
 
-`orch.sh` and `cdamux worker spawn` check trust before they start an agent in a
+`cdamux run` and `cdamux worker spawn` check trust before they start an agent in a
 worktree, and refuse with one line naming what to add
 ([ADR-013](../foam/decisions/ADR-013-mise-alongside-nix-devshell.md) rule 6).
 
@@ -52,13 +52,10 @@ the source repo's entry to its new worktree in the active Claude config
 (`$CLAUDE_CONFIG_DIR/.claude.json`, else `~/.claude.json`; the account's config dir
 with `--account`). Only a git worktree of that repo under `<repo>/.orch/worktrees`,
 `[worktrees].root` or `$CDAMUX_HOME/worktrees` gets it. The entry must name the repo
-itself: trust on a parent directory is not read. `orch.sh` writes nothing itself: it
-runs `cdamux worker trust --repo <repo> <worktree>`, and refuses when no `cdamux`
-with that command is on PATH. `cdamux worker spawn --here` applies the same checks
-to the checkout itself.
+itself: trust on a parent directory is not read. `cdamux worker spawn --here` applies
+the same checks to the checkout itself.
 
-Trust the repo once: run `claude` in it and accept the dialog. `orch.sh --sandbox`
-runs skip these checks (the sandbox sees neither the repo's `.git` nor your home).
+Trust the repo once: run `claude` in it and accept the dialog.
 
 ### mise and direnv: `cda.aitools.trust`
 
@@ -102,53 +99,72 @@ would also allow `/path/to/projects-other`.
 
 ## Environment variables
 
+`cdamux run`, `merge`, `pr watch` and `verify` keep the `ORCH_*` names of the former
+bash harness. **Flag** names the option that sets the same thing; "env, unchanged" means
+the variable is the only way. A flag wins over its variable unless the row says otherwise.
+
+| Variable | Flag | Default | Meaning |
+| -------- | ---- | ------- | ------- |
+| `ORCH_AGENT` | `run --agent` | parent session's CLI, else first on `PATH` | Agent CLI for every role ([ADR-010](../foam/decisions/ADR-010-worker-cli-inheritance-and-tiers.md)). `run --watch` needs it or `--agent` (exit 2) |
+| `ORCH_AGENT_<ROLE>` | env, unchanged | unset | Per-role CLI (`WORKER`, `REVIEWER`, `VERIFIER`, `PR_FIX`), beats `ORCH_AGENT` |
+| `ORCH_GUARD` | env, unchanged (`worker spawn --guard` is separate) | `sandbox` | Boundary of a run agent. `text` is needed today, Claude only ([run.md](../cdamux/docs/run.md#agents-of-a-run)) |
+| `ORCH_UNGUARDED` | env, unchanged | off | `1`: run agents without a boundary |
+| `ORCH_GROK_BG_WAIT` | env, unchanged | `3600` | Seconds passed to `grok` as `--background-wait-timeout`; its own default (600) exits during a long background verify |
+| `ORCH_TIER` | `tier resolve --tier` | unset | Tier chosen by the parent for this run. Beats `ORCH_TIER_<ROLE>`, except for `reviewer` (ignores it) and `verifier` (takes it as its floor) |
+| `ORCH_TIER_<ROLE>` | `tier resolve --tier-<role>` (`ORCH_TIER` beats it) | `medium`; `large` for `reviewer`, `planner`, `research`; `small` for `integrator`; the writer's tier for `verifier` | Per-role tier (`small`, `medium`, `large`, `xxl`), mapped to flags by [`config/tiers.tsv`](../skills/core/cda-dev/config/tiers.tsv). A command with `--model` / `-m` is `pinned`. The reviewer is never below `large`, the verifier never below the writer ([ADR-024](../foam/decisions/ADR-024-failure-class-and-tiers.md)) |
+| `ORCH_TIERS_FILE` | env, unchanged | kit `config/tiers.tsv` | Replaces the whole tier table (`cli<TAB>tier<TAB>flags`; `cursor` rows serve `agent`, `cursor-agent`, `grok`). A CLI with no row runs without flags, with a warning |
+| `ORCH_REVIEW_MIN_LINES` | env, unchanged | `50` | An independent reviewer runs above this many changed lines ([run.md](../cdamux/docs/run.md#review-gate)) |
+| `ORCH_REVIEW_RISK_PATHS` | env, unchanged | `cdamux/crates,scripts,.github,hooks` | A diff touching one of these directories is reviewed whatever its size |
+| `ORCH_MAX_PARALLEL` | `run --max-parallel`, `run drain --max-parallel` | `3` (`1` for `run --watch`) | Workers the lock holder runs at once, own and queued together |
+| `ORCH_MAX_ITER` | `run --max-iter` (`--mode headless` only) | `10` | Ceiling on implement/fix attempts. The loop stops after one quality retry, so values above `2` change nothing and `1` disables the retry |
+| `ORCH_HEAVY_SLOTS` | env, unchanged | `1` | Heavy verifies at once on this host, across repos; slots in `$CDAMUX_HOME/heavy` ([ADR-026](../foam/decisions/ADR-026-heavy-verify-lock.md)) |
+| `ORCH_SILENT_GRAPH_SECS` | env, unchanged (`[run.watchdog]` in `config.toml` when unset) | `900` | Silence bound of an implement or fix agent: then the run is `blocked`, rc 6 ([run.md](../cdamux/docs/run.md#silence)) |
+| `ORCH_HEARTBEAT_SECS` | env, unchanged | `300` | With `CDAMUX_AGENT_ID` set, the run sends its parent one `kind=report` this often |
+| `ORCH_QUEUE_WAIT_SECS` | env, unchanged | `14400` | `run drain --job` and a failed `--queue` wait this long with no live holder, then tell the requester once; the job stays queued ([orchestration](orchestration.md#lock-queue-exit-75)) |
+| `ORCH_QUEUE_WAIT_POLL` | env, unchanged | `2` | Seconds between drain-waiter checks |
+| `ORCH_QUEUE_POLL_SECS` | env, unchanged | `1` | Seconds between queue checks while a holder drains |
+| `ORCH_ALLOW_NO_CHECKS` | env, unchanged | `0` | `1`: empty PR checks count as green. Also `orch: allow-no-checks` in `AGENTS.md` |
+| `ORCH_CI_TIMEOUT` | `pr watch --timeout` | `1800` | Seconds to wait for PR checks |
+| `ORCH_CI_POLL` | env, unchanged | `5` | Seconds between CI polls |
+| `ORCH_CI_NO_CHECKS_GRACE` | env, unchanged | `60` | "No checks reported" stays pending this long after a push |
+| `ORCH_MERGEABLE_WAIT` | env, unchanged | `60` | Seconds to ask again while `mergeable` is `UNKNOWN` |
+| `ORCH_MERGEABLE_POLL` | env, unchanged | `5` | Seconds between those asks |
+| `ORCH_MERGE_LOCK_WAIT` | env, unchanged | `ORCH_CI_TIMEOUT` + 900 | Seconds `cdamux merge` waits for `.orch/merge.lock` (then exit 75) |
+| `ORCH_MERGE_REBASE_VERIFY` | env, unchanged | repo verify-slice | Verify after `cdamux merge` rebases a behind PR; `none` / `0` skips. Meta mode runs the gate command ([merge.md](../cdamux/docs/merge.md#steps)) |
+| `ORCH_MERGE_REBASE_WAIT` | env, unchanged | `60` | Seconds to wait for GitHub to show the rebased head |
+| `ORCH_MERGE_REBASE_POLL` | env, unchanged | `1` | Seconds between those polls |
+| `ORCH_BOARD_RECONCILE` | env, unchanged | `1` | `0`: no `board reconcile --pr` after a merge ([ADR-016](../foam/decisions/ADR-016-foam-first-kanban.md) §3b) |
+| `ORCH_VERIFY` | env, unchanged | unset | Verify command for every level |
+| `ORCH_VERIFY_TRUST` | `verify --trust` | `trusted` | `untrusted`: allowlisted commands only |
+| `ORCH_ALLOW_NO_VERIFY` | env, unchanged | `0` | `1`: a missing verify command passes instead of blocking |
+| `ORCH_GRAPH_VERIFY` | env, unchanged | `1` | `0`: no grounding verifier |
+| `ORCH_WORKER_PROMPT`, `ORCH_REVIEWER_PROMPT`, `ORCH_VERIFIER_PROMPT`, `ORCH_PR_FIX_PROMPT` | env, unchanged | kit prompts | Prompt templates of the roles |
+| `ORCH_FRONTIER` | env, unchanged | on | `0`: no `Blocked by:` gating |
+| `ORCH_FORCE_CLEAN` | `run --force-clean` | off | Remove the worktree of a run that ended done |
+| `ORCH_COPY_ENV` | env, unchanged | `0` | `1`: copy `.env` into worktrees |
+| `ORCH_MIN_FREE_GIB` | env, unchanged | `40` | Refuse to create a worktree below this free space plus the checkout size; `0` = off. `cdamux worker clean` frees build dirs ([ADR-017](../foam/decisions/ADR-017-worktree-build-cache-cleanup.md)) |
+| `ORCH_RUN_ID` | `run gate-batch --run-id` | generated | Run id, exported to events |
+| `ORCH_REPO` | `--repo` | cwd | Target git tree; the systemd env file sets it and the unit passes `--repo` |
+| `ORCH_WATCH_POLL_SECS` | env, unchanged | `60` | Seconds between `run --watch` ticks without `--once` |
+| `ORCH_WATCH_LEASE_SECS` | env, unchanged | 6 h | Lease of a card claimed by a watcher |
+| `ORCH_FOAM_BOARD` (legacy `ORCH_GH_BOARD`) | env, unchanged | discovered | Path to `foam-board.sh` for the watch listing |
+
+Removed with the bash harness, no longer read: `ORCH_GRAPH` (and `--no-graph`),
+`ORCH_GRAPH_INTEGRATOR`, `ORCH_GRAPH_PLAN_PARALLEL`, `ORCH_GRAPH_PLAN_MAX_PARALLEL`,
+`ORCH_PROGRESS`, `ORCH_SANDBOX` (and `--sandbox`), `ORCH_TMUX`, `ORCH_TMUX_KEEP`,
+`ORCH_TIER_MAX`.
+
+`cdamux tier resolve --command <cmd>` prints `<tier><TAB><flags>` for an agent command
+run as a role (exit 1: tier table not readable). `cdamux tier decide <repo>#<id> --failed
+<tier> --class spec|effort|capability` is for the parent after a `quality` stop: it records
+the reason and prints the tier of the fresh rerun, or exits 1 when the maintainer must be
+asked ([ADR-024](../foam/decisions/ADR-024-failure-class-and-tiers.md) §7).
+
+### Other variables
+
 | Variable | Default | Meaning |
 | -------- | ------- | ------- |
-| `ORCH_AGENT` | inherited | Agent CLI for every role. Unset → CLI of the session that launched `orch.sh` (`CLAUDECODE`, `CODEX_THREAD_ID`/`CODEX_SESSION_ID`, `CURSOR_INVOKED_AS`, else `ps` ancestry including `agy` / `grok`), then first of `claude`, `agent`, `cursor-agent`, `grok`, `opencode`, `agy` on `PATH` ([ADR-010](../foam/decisions/ADR-010-worker-cli-inheritance-and-tiers.md)). **Required** by `orch-auto.sh` (exit 2 when empty) |
-| `ORCH_AGENT_<ROLE>` | unset | Per-role CLI, beats `ORCH_AGENT`: `ORCH_AGENT_WORKER`, `ORCH_AGENT_REVIEWER`, `ORCH_AGENT_VERIFIER`, `ORCH_AGENT_INTEGRATOR`, `ORCH_AGENT_PR_FIX` |
-| `ORCH_GROK_BG_WAIT` | `3600` | Seconds passed as `--background-wait-timeout` when the CLI basename is `grok`. Grok's own default (600) exits the worker while a long background verify is still running. A non-numeric value falls back to 3600. Other CLIs do not get the flag. Heavy-lock queue time is not part of this timeout: the orchestrator waits after the CLI returns |
-| `ORCH_TIER_<ROLE>` | `medium` (`small` for `integrator`; `large` for `reviewer`, `planner`, `research`; the writer's tier for `verifier`) | Per-role tier (`small`, `medium`, `large`, `xxl`): `ORCH_TIER_WORKER`, `ORCH_TIER_REVIEWER`, `ORCH_TIER_VERIFIER`, `ORCH_TIER_INTEGRATOR`, `ORCH_TIER_PR_FIX`, `ORCH_TIER_PLANNER`, `ORCH_TIER_RESEARCH`. A tier maps to model/effort flags per CLI in [`config/tiers.tsv`](../skills/core/cda-dev/config/tiers.tsv). An agent command that already passes `--model` / `-m` is `pinned` and gets no tier flags. The reviewer is never below `large`, the verifier never below the writer's tier ([ADR-024](../foam/decisions/ADR-024-failure-class-and-tiers.md)) |
-| `ORCH_TIER` | unset | Tier chosen by the parent for this run. Beats `ORCH_TIER_<ROLE>`, except for `reviewer` (ignores it) and `verifier` (takes it as its floor). A graph-plan task `tier` sets it as the start tier. The worker loop does not change it ([ADR-024](../foam/decisions/ADR-024-failure-class-and-tiers.md)) |
-| _(cdamux)_ `cdamux tier resolve --command <cmd> [--role <role>] [--tier <t>] [--tier-<role> <t>]` | — | Prints `<tier><TAB><flags>` exactly as `orch_agent_tier` (`pinned` for a `--model` / `-m` command). Precedence: `--tier` > `ORCH_TIER` > `--tier-<role>` > `ORCH_TIER_<ROLE>` > default (`reviewer` and `verifier`: see `ORCH_TIER_<ROLE>`). Roles with a flag: `worker`, `reviewer`, `verifier`, `integrator`, `pr-fix`, `planner`, `research`. Exit 1: tier table not readable ([PLAN-679](../foam/archive/plans/PLAN-679-cdamux-run-core.md) slice 2) |
-| _(cdamux)_ `cdamux tier decide <repo>#<id> --failed <tier> --class spec\|effort\|capability` | — | Parent only, after a `quality` stop: records the reason class (`tier.decide`, listed by `cdamux digest` for a day) and prints the tier of the fresh rerun; `capability` goes one rung up. Exit 1 (nothing recorded): failed at `large` or above, or already raised once; ask the maintainer ([ADR-024](../foam/decisions/ADR-024-failure-class-and-tiers.md) §7) |
-| `ORCH_TIER_MAX` | `large` | Highest tier `orch_tier_escalate` will export (`small`, `medium`, `large`, `xxl`; anything else → `orch.sh` exits 2). It is a ceiling for a parent script only: the worker loop never calls `orch_tier_escalate` and never raises the tier on its own ([ADR-024](../foam/decisions/ADR-024-failure-class-and-tiers.md)). It does not limit `ORCH_TIER`, `ORCH_TIER_<ROLE>` or `worker spawn --tier`. `xxl` stays opt-in |
-| `ORCH_TIERS_FILE` | kit `config/tiers.tsv` | Replaces the whole tier table (`cli<TAB>tier<TAB>flags`, `#` comments; `cursor` rows serve `agent`, `cursor-agent` and `grok`). Missing / unreadable file → `orch.sh` exits 2. A CLI with no row runs without flags and warns once per run |
-| `ORCH_REVIEW_MIN_LINES` | `50` | _(cdamux run, `run_review.rs`)_ An independent reviewer runs when the diff changes more lines than this; a smaller diff with no risk path gets a `review.verdict` event `skipped` with its class as `reason` ([ADR-033](../foam/decisions/ADR-033-cdamux-run-parity-shim.md) decision 2). The review is a `task.create kind=review` child of the issue task; each verdict carries the PR head `sha` it judged, and a verdict for another sha is stale and counts as missing (`error`, blocked, no fix hop). One fix hop, then `blocked: review: changes_requested` |
-| `ORCH_REVIEW_RISK_PATHS` | `cdamux/crates,scripts,.github,hooks` | Comma-separated directories: a diff touching one (as a leading or inner directory, so `scripts` covers skill scripts) is reviewed whatever its size |
-| `ORCH_ROLE` | `worker` | Internal: role of the current agent call, set by the harness at each call site (`pr-fix` loop runs with `ORCH_ROLE=pr-fix`) |
-| `ORCH_MAX_PARALLEL` | `3` (`1` for `run --watch` / orch-auto) | Workers the lock holder runs at once, own and queued together (`--max-parallel` wins) |
-| `ORCH_MAX_ITER` | `10` | Ceiling on implement/fix attempts per worker. The loop stops after one same-tier quality retry, effort one step up (two attempts) and at once on an infra failure, so values above `2` change nothing and `1` disables the retry. A steer continuation does not use an attempt ([ADR-024](../foam/decisions/ADR-024-failure-class-and-tiers.md)) |
-| `ORCH_HEAVY_SLOTS` | `1` | How many heavy verifies run at once on this host, across repos. Heavy means role `gate`, or a command with a line that is `heavy` or starts with `heavy ` / `heavy:`. Slots live in `$CDAMUX_HOME/heavy`. `0`, a leading zero, or a non-numeric value falls back to 1. A waiter publishes phase `verify-wait`. A dead pid frees the slot ([ADR-026](../foam/decisions/ADR-026-heavy-verify-lock.md)) |
-| `ORCH_SILENT_GRAPH_SECS` | `900` | While `graph implement` or `graph fix` runs, no new bytes in the worker log (`.orch/run/<worker>.log`) or the tmux pane for this many seconds sends one parent `kind=report`, marks the issue `blocked`, and does not start another fix hop ([ADR-020](../foam/decisions/ADR-020-orch-run-liveness.md)). Growth resets the clock. Seconds with that worker's phase `verify-wait` do not count. Verify and CI are not watched. Not the [ADR-011](../foam/decisions/ADR-011-cdamux-unified-state-model.md) reminder for a worker that is already `blocked` |
-| `ORCH_HEARTBEAT_SECS` | `300` | Print-mode `orch.sh` with `CDAMUX_AGENT_ID` set sends one parent `kind=report` this often: `phase`, `age`, and `issues` ([ADR-020](../foam/decisions/ADR-020-orch-run-liveness.md)). The first tick waits one interval. No parent id sends nothing |
-| `ORCH_QUEUE_WAIT_SECS` | `14400` | Drain waiter of a queued job (`orch-lock-retry.sh`, PLAN-549; `cdamux run drain --job`, and the wait of `cdamux run --queue` when a job cannot be written): after this long with no live lock holder (`.orch/queue/holder.pid`) and no live worker on the job, the requester gets one `kind=error`; the job stays queued. Time with a live holder or worker does not count ([orchestration](orchestration.md#lock-queue-exit-75)) |
-| `ORCH_QUEUE_WAIT_POLL` | `2` | Seconds between drain-waiter checks |
-| `ORCH_QUEUE_POLL_SECS` | `1` | Seconds between queue checks while a lock holder drains its pool |
-| `ORCH_PROGRESS` | `auto` | Set `0` to disable TTY dashboard |
-| `ORCH_SANDBOX` | off | `1` / `--sandbox` → bubblewrap required |
-| `ORCH_TMUX` | `1` | `1` → each worker's agent runs in a detached tmux session `orch-<run>-<worker>` (`@cdamux_*` options, log `.orch/run/<worker>.log`); set `0` for headless tests; ignored with `--sandbox` (the tmux server runs outside bwrap); see [ADR-007](../foam/decisions/ADR-007-cdamux-session-hierarchy.md) / [ADR-011](../foam/decisions/ADR-011-cdamux-unified-state-model.md) |
-| `ORCH_TMUX_KEEP` | `0` | `1` → keep the worker session after the agent exits (state `done` / `error`) |
-| `ORCH_ALLOW_NO_CHECKS` | `0` | `1` → empty PR checks count as green. Without it, empty checks fail-fast as `none` (no CI wait). Also enabled by `orch: allow-no-checks` in `AGENTS.md`. |
-| `ORCH_CI_TIMEOUT` | `1800` | Seconds to wait for PR checks; still pending at the deadline → `CI timeout` (reported apart from a red check) |
-| `ORCH_MERGEABLE_WAIT` | `60` | Seconds to re-ask GitHub while `mergeable` is `UNKNOWN`; still `UNKNOWN` → not mergeable |
-| `ORCH_MERGE_LOCK_WAIT` | `ORCH_CI_TIMEOUT` + 900 | Seconds an ADR-016 merge waits for `.orch/merge.lock` (one merge at a time per repo) before failing; also used by `scripts/merge-lock.sh` |
-| `ORCH_MERGE_REBASE_VERIFY` | unset | `scripts/merge-lock.sh merge` light verify after it rebases a behind PR: a command run in the temp worktree; `none` / `0` = skip; unset = the repo's verify-slice, and a docs-only diff skips it. A meta merge (ADR-016) of a repo that declares `verify-gate` or `verify:` runs that command instead, docs or not |
-| `ORCH_MERGE_REBASE_WAIT` | `60` | Seconds `merge-lock.sh merge` waits for GitHub to show the rebased head before refusing |
-| `ORCH_COPY_ENV` | `0` | `1` → copy `.env` into worktrees |
-| `ORCH_VERIFY` | unset | Override verify command for every role (`worker`, `pr`, `gate`). Allowlisted under pr-fix. A level the allowlist rejects falls through to an allowlisted legacy command (`bash scripts/check.sh`, `bash scripts/verify.sh`). A `heavy` / `heavy:` prefix is not part of that check: an allowlisted command keeps its marker |
-| `ORCH_FRONTIER` | `auto` | `0` disables Blocked-by gating |
-| `ORCH_FORCE_CLEAN` | off | Remove worktrees after success |
-| `ORCH_BOARD_RECONCILE` | `1` | After `cdamux merge` (or the `merge-lock.sh merge` shim, or a run's ADR-016 meta merge) releases the lock, one `cdamux board reconcile --pr` moves cards whose PR merged to `done` via a foam-only self-merged PR; `0` = off. A run does not reconcile at its start or end ([ADR-016](../foam/decisions/ADR-016-foam-first-kanban.md) §3b) |
-| `ORCH_MIN_FREE_GIB` | `40` | Refuse to create a worktree below this free space (plus the checkout size) on `.orch/`'s filesystem, or when `df` fails; `0` = off. At the end of a run orch.sh frees build dirs of finished `.orch/worktrees` with `cdamux worker clean` when cdamux is on PATH ([ADR-017](../foam/decisions/ADR-017-worktree-build-cache-cleanup.md)) |
-| `ORCH_REPO` | cwd / `--repo` | Target git tree (required in systemd env) |
-| `ORCH_FOAM_BOARD` | discovered | Path to `foam-board.sh` for orch-auto Ready listing |
-| `ORCH_GH_BOARD` | discovered | Legacy alias for `ORCH_FOAM_BOARD` |
 | `CDA_DESIGN_LOOP` | off | Opt-in design loop for UI diffs |
-| `ORCH_GRAPH` | `1` | Live `$CDAMUX_HOME/runs/<run_id>.json` via `cdamux state` (`0` / `--no-graph` off; the worker loop and verifier still run) |
-| `ORCH_GRAPH_VERIFY` | `1` | foam/plan verifier agent after local verify; `0` disables |
-| `ORCH_GRAPH_INTEGRATOR` | `auto` | Integrator after workers (`1` always, `0` never) |
-| `ORCH_GRAPH_PLAN_PARALLEL` | `auto` | Graph-plan tasks: `auto` / `parallel` / `sequential` |
-| `ORCH_GRAPH_PLAN_MAX_PARALLEL` | `$ORCH_MAX_PARALLEL` | Parallel cap for `--graph-plan` tasks |
 | `CDA_GRAPHIFY` | unset | `1` when `cda.aitools.graphify.enable` → kit skills and the kiss SessionStart hook prefer `graphify-out/` before grep/file reads ([ADR-008](../foam/decisions/ADR-008-graphify-code-graph.md); never set by `install.sh`) |
 | `KISS_MAP` | graphify pointer only | `1` → also inject the repo map at SessionStart (off by default: SessionStart stays under 1 KB); `0` → skip all SessionStart orientation |
 | `CDA_ROUTING` | on | `0` → skip the SessionStart lane-routing block (feature/fix → `cda-dev`); also silent when `ORCH_RUN_ID` is set, or when the project dir is under a path prefix listed in `$CLAUDE_CONFIG_DIR/cda-routing-off` (one per line, `#` comments; for directories another workflow routes) |
@@ -161,22 +177,13 @@ would also allow `/path/to/projects-other`.
 | `CDAMUX_AGENT_ID` | unset (set by cdamux at spawn) | Stable agent id (`a-xxxxx`) exported into the agent process / pane env |
 | `CDA_ROLE` | unset (set by cdamux for orchestrator panes) | `orchestrator` on orchestrator spawn/respawn pane commands only; workers and plain agents leave it unset (hook signal; role of record stays in agent state — [ADR-011](../foam/decisions/ADR-011-cdamux-unified-state-model.md)) |
 
-Harness unit tests (`skills/core/cda-dev/scripts/tests/helpers.sh`) export a temp
-`CDAMUX_HOME` and unset `CDAMUX_AGENT_ID` so `verify` never writes live state or the
-live orchestrator inbox (#361).
-
 ### cdamux state and inbox
 
-Hooks, orch and workers write agent/run JSON only through `cdamux state set|get|append`
-under `$CDAMUX_HOME` (format private). Hard cut (#252): `orch.sh` / `graph-node.sh`
-write runs and one Agent per worker there when `cdamux` is on `PATH`; missing binary →
-silent no-op (no in-repo `.orch/graph` / `status.json`). Fleet and `/v1/orch-*` read
-`$CDAMUX_HOME/runs/` (+ agents). With `$CDAMUX_AGENT_ID` set, the orch run records that
-agent as `parent` (sub-run). Under a parent, `orch.sh` also sends `cdamux msg` to that
-agent: one per worker terminal `done` / `blocked` / `error` (`blocked`/`error` →
-msg kind `error`; phase stays in text), and one at run end with `ref` pointing at
-`.orch/integrator-report.md`. Markers are per `ORCH_RUN_ID` so a retry/AFK re-run
-notifies again (silent no-op without `cdamux` or parent id —
+Hooks, runs and workers write under `$CDAMUX_HOME` only through `cdamux` (`state
+set|get|append`, `log append`; format private). Fleet and `/v1/orch-*` read
+`$CDAMUX_HOME/runs/` (+ agents). With `$CDAMUX_AGENT_ID` set, `cdamux run` sends that
+parent one end notice: `done`, or `error` when blocked
+([run.md](../cdamux/docs/run.md#events-written),
 [ADR-011](../foam/decisions/ADR-011-cdamux-unified-state-model.md) §5).
 Orchestrator ↔ worker messages use `cdamux msg send|read` (`inbox/<agent-id>.jsonl` +
 `.cursor`, ≤ 2 KB/line). Fleet and the tailnet web show `✉N` unread badges and `?` on
@@ -211,12 +218,12 @@ same orchestrator (`cdamux/docs/restore.md`). A message wakes its recipient by k
 it is about to create (default 40, `0` = off), and when `df` cannot be read.
 `cdamux worker clean [--dry-run] [--root DIR]` deletes `[worktrees].disposable` build
 dirs (default `target`, `node_modules`, `.nuxt`, `.output`; git-ignored only) in
-worktrees cdamux or orch.sh created (a `cdamux-managed` marker in the worktree's git
+worktrees cdamux created (a `cdamux-managed` marker in the worktree's git
 dir, or a registry agent's `cwd`; never a hand-made worktree) whose PR is merged or closed, or whose session is gone and own
 commits are in the default branch — never with an open PR, a live unfinished session,
 or when tmux cannot be listed; each spawn also runs it in the background (one pass at a
 time, log `$CDAMUX_HOME/logs/worker-clean.log`, ADR-017). Small hosts: set
-`min_free_gib = 0` (and `ORCH_MIN_FREE_GIB=0` for orch.sh) to turn the guard off.
+`min_free_gib = 0` (and `ORCH_MIN_FREE_GIB=0` for `cdamux run`) to turn the guard off.
 `cdamux restore <orch>` rebuilds the
 orchestrator host and its workers (resume by id when recorded; a claude id whose
 conversation never started relaunches fresh with its first prompt, #532). Retention:
@@ -251,19 +258,19 @@ Under foam / `CDA_FOAM_HOME`, commit `architecture.json`, `descriptions/`, and t
 | Path | Purpose |
 | ---- | ------- |
 | `.orch/worktrees/` | Per-issue worktrees |
-| `.orch/run/` | Worker exit codes / per-worker progress artefacts (no `status.json`) |
-| `$CDAMUX_HOME/runs/<run_id>.json` | Live orchestration graph (via `cdamux state`; Fleet / API) |
-| `.orch/integrator-report.md` | Post-run synthesis (multi-worker); the integrator itself runs in a throwaway `.orch/worktrees/integrator-<run>` |
-| `.orch/run/settings-<worktree>.json` | Claude Code permission allowlist rendered for that worktree (`--settings`) |
-| `.orch/headless/` | Headless prompt copy |
-| `.orch/auto.lock` | orch-auto mutex (same `flock` / `.d/` fallback as `orch.lock`) |
-| `.orch/orch.lock` | orch ready-pickup / pr-fix mutex. Without `flock` it is the dir `.orch/orch.lock.d/` holding the owner `pid`; a dead pid is taken over |
-| `.orch/worktrees/` | Per-issue worktrees (prune with `orch-cleanup.sh`) |
-| `.orch/auto/*.log` | orch-auto run logs (newest 50 kept) |
+| `.orch/run/` | Worker logs and `.steer` files |
+| `.orch/queue/` | Jobs queued behind the run lock |
+| `.orch/headless/` | Headless prompt copy and agent logs |
+| `.orch/orch.lock` | Run lock. Without `flock` it is the dir `.orch/orch.lock.d/` holding the owner `pid`; a dead pid is taken over |
+| `.orch/merge.lock` | Merge lock |
+| `.orch/gate-verify.log` | Output of the `gate` verify |
+| `$CDAMUX_HOME/runs/<run_id>.json` | Run graph cache (Fleet / API) |
+
+`cdamux run cleanup` lists leftover `.orch/worktrees`, and removes them with `--apply`.
 
 ## Worker permissions
 
-Every Claude Code worker (orch.sh roles and `cdamux worker spawn`) runs
+Every Claude Code worker under `--guard=text` (run agents and `cdamux worker spawn`) runs
 `--permission-mode dontAsk --settings <file>` with the allowlist and `git push`
 guard hook in
 [`templates/worker-settings.json`](../skills/core/cda-dev/templates/worker-settings.json)
@@ -309,9 +316,9 @@ a loopback forwarder, never `--share-net`; the client's install and the `PATH` s
 followed, whatever the distro, and spawn refuses a client it could not read, see
 `cdamux/docs/client-parity.md`); `cursor` stays the
 legacy `cursor-agent`. `cdamux worker spawn --unguarded` and `[agents.<id>] unguarded`
-are gone (ADR-028, #688): an old `unguarded` key in `config.toml` is ignored. orch.sh still
-runs the text guard: with an `ORCH_AGENT` other than the `claude` on PATH (Codex included)
-it needs `ORCH_UNGUARDED=1` (follow-up: orch.sh leaves the text guard).
+are gone (ADR-028, #688): an old `unguarded` key in `config.toml` is ignored. Run agents
+still need the text guard: with a client other than `claude` they need `ORCH_UNGUARDED=1`
+([run.md](../cdamux/docs/run.md#agents-of-a-run)).
 
 Any CLI that speaks the Agent Client Protocol (`gemini --acp`, `grok agent stdio`,
 `goose acp`, `copilot --acp`, `codex-acp`, `claude-agent-acp`) runs as a worker from one
@@ -416,9 +423,8 @@ code a worker writes and runs through the repo's tooling: branch protection on t
 default branch is the real guard.
 
 The guard hook runs the `cda-hook` binary (`cda-hook push-guard`; PRD-533), not node. cdamux looks for it in `CDA_HOOK` (absolute path; when set,
-only there), next to the running `cdamux` (the Nix package installs both), then on `PATH`;
-orch.sh in `CDA_HOOK`, then on `PATH`. Without it no guarded worker starts (`orch: cda-hook
-not found …`). Build it with `nix build .#cda-hook` or `cargo build -p cda-hook` in
+only there), next to the running `cdamux` (the Nix package installs both), then on `PATH`.
+Without it no guarded worker starts. Build it with `nix build .#cda-hook` or `cargo build -p cda-hook` in
 `cdamux/`. A dev `cdamux` run from `cdamux/target/debug/` uses the `cda-hook` beside it:
 rebuild both (`cargo build`, not only `-p cdamux-cli`) after a guard change.
 
@@ -496,7 +502,7 @@ or `$`). Push and `gh` rules and every deny rule still apply. An entry that is e
 a shell metacharacter or `*`, or is a bare shell, interpreter or runner (`bash`, `pnpm`,
 `pnpm exec`, `npx`, `env`, `sudo`, `git`, `gh` …) refuses the spawn. Opting in a tool that
 runs other commands (`dotenvx run -- …`) lets the worker run anything through it. Read at
-spawn and restore; `cdamux worker spawn` workers only (not `orch.sh`, not Codex).
+spawn and restore; `cdamux worker spawn` workers and text-guarded Claude only (not Codex).
 
 `cdamux config check [--allow <entry>]… [--project <path>]` applies the same rules without
 writing anything: every entry of the config, or only the given ones, or one project's (plus
@@ -552,8 +558,8 @@ no New session form.
 
 ## Systemd env file
 
-Example: `skills/core/cda-dev/templates/systemd/cda-orch-auto.env.example` →
-`~/.config/cda-orch-auto.env`. At minimum set `ORCH_REPO` to an absolute path.
+Example: `skills/core/cda-dev/templates/systemd/cda-watch.env.example` →
+`~/.config/cda-watch.env`. Set `ORCH_REPO` to an absolute path and `ORCH_AGENT`.
 Ensure agent CLIs and `gh` are on `PATH` for the user systemd session.
 
 ## `install.sh` and agent homes

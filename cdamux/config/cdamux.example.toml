@@ -146,7 +146,7 @@ ascii_icons = false
 # When unset, `worker spawn` uses `$CDAMUX_HOME/worktrees`. Not wired to `cdamux run --watch` (ADR-003).
 # [worktrees]
 # root = "/home/you/.local/share/cdamux/worktrees"
-# Build-cache dirs `cdamux worker clean` may delete in finished cdamux/orch worktrees (PR
+# Build-cache dirs `cdamux worker clean` may delete in finished cdamux worktrees (PR
 # merged or closed, or session gone and own commits merged). A name without `/` matches at any depth
 # (`cdamux/target`, `packages/web/node_modules`); with `/`, the exact relative path.
 # Only git-ignored dirs inside the worktree are ever removed; absolute paths and `..`

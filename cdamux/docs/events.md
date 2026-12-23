@@ -201,7 +201,7 @@ GitHub. An edge `from → to` of type `depends` means `from` waits for `to`.
 | `task claim ID\|--card SLUG --title T [--owner] [--lease-secs 3600]` | `task.claim` with a lease, decided under the append lock; exit 3 when another owner holds a live lease. `--card` claims the open task of a foam card, creating it first; `foam-board.sh claim` calls it when `cdamux` and `$CDAMUX_AGENT_ID` are present |
 | `task steer ID TEXT` | `task.steer` |
 | `task plan FILE [--run R]` | one `task.create` per plan task, one `depends` edge per `deps[]` entry; a bad plan (unknown dep, cycle) writes nothing; a retry with the same `--run` reuses its tasks |
-| `task frontier [--repo DIR] [--gh-repo OWNER/REPO] [--json]` | one line per pending, unclaimed task: `ready N`, `waiting N BLOCKER` or `cyclic N` (`N` = issue number, else task id). Blockers no task answers to (`#n`, `owner/repo#n`) are read through `gh`; when it cannot answer, the task waits as `missing:<ref>` (fail closed). Same reasons as `lib/frontier.sh`, checked by `tests/frontier_cli.rs`. Stacked PRs: a task waits until its blocker is `done`; no auto-rebase (#282) |
+| `task frontier [--repo DIR] [--gh-repo OWNER/REPO] [--json]` | one line per pending, unclaimed task: `ready N`, `waiting N BLOCKER` or `cyclic N` (`N` = issue number, else task id). Blockers no task answers to (`#n`, `owner/repo#n`) are read through `gh`; when it cannot answer, the task waits as `missing:<ref>` (fail closed). Reasons are checked by `tests/frontier_cli.rs`. Stacked PRs: a task waits until its blocker is `done`; no auto-rebase (#282) |
 
 Projections (folds of the log, never stores): `cdamux proj tasks [--json]` lists tasks with
 `blocked_by`, the non-terminal tasks they wait for (a `#n` ref that names no task gates

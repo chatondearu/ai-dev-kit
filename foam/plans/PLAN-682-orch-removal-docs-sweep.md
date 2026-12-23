@@ -59,7 +59,7 @@ Order when unblocked: 1 ∥ 2 ∥ 3 (disjoint areas: skills, foam rules/skills t
 - [ ] Slice 3 (#765)
 - [x] Slice 4 (#766)
 - [x] Slice 5 (#767)
-- [ ] Slice 6 (#768)
+- [x] Slice 6 (#768)
 - [ ] Slice 7 (#769)
 - [ ] Slice 8 (#770)
 
@@ -81,7 +81,7 @@ Order when unblocked: 1 ∥ 2 ∥ 3 (disjoint areas: skills, foam rules/skills t
 - [ ] Slice 3: allowlist refusal, Foam tab, scaffold without features.
 - [ ] Slice 4: three-plan fixture, idempotence, link rewrite.
 - [x] Slice 5: prompts and `tiers.tsv` resolve (not moved: outside the deleted tree); `install.sh`, `doctor.sh` on a fresh checkout.
-- [ ] Slice 6: docs command check, relative links.
+- [x] Slice 6: docs command check, relative links.
 - [ ] Slice 7: size check fails on 9 KB, passes on the new body.
 - [ ] Slice 8: final check script against a fixture tree of violations.
 

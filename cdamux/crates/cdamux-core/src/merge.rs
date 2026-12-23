@@ -85,7 +85,7 @@ pub(crate) fn agents_allow_no_checks(repo: &Path) -> bool {
     })
 }
 
-// --- ADR-016 allowlist (`lib/meta.sh`) -------------------------------------------------
+// --- ADR-016 allowlist -----------------------------------------------------------------
 
 /// True for an ADR-016 allowlist path. Never: `foam/out-of-scope.md` (product scope), and
 /// `foam/features/**` (removed, #765) so stale branches cannot re-add it.
@@ -229,7 +229,7 @@ pub fn repo_root(dir: &Path) -> PathBuf {
     }
 }
 
-// --- CI and mergeable (`lib/ci.sh`) ----------------------------------------------------
+// --- CI and mergeable ------------------------------------------------------------------
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub(crate) enum Checks {

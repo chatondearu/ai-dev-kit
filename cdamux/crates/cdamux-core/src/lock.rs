@@ -266,7 +266,7 @@ fn acquire_mkdir(lock: &Path, run_id: &str) -> Result<Lock, LockError> {
             return Err(refuse(LockName::Run, &dir, run, owner.map(|p| format!(" holder pid {p}")).unwrap_or_default()));
         }
         eprintln!("orch: taking over stale lock {} (pid {} is gone)", dir.display(), owner.unwrap_or_default());
-        // shortcut: two runners racing on the same stale lock can both win, as in lib/lock.sh.
+        // shortcut: two runners racing on the same stale lock can both win.
         let _ = fs::remove_dir_all(&dir);
         if fs::create_dir(&dir).is_err() {
             return Err(refuse(LockName::Run, &dir, "unknown".into(), String::new()));

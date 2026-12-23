@@ -5,8 +5,8 @@ English operator docs for this kit. Skills and agent prompts live under
 
 | Page | Contents |
 | ---- | -------- |
-| [Architecture](architecture.md) | Headless vs orch vs orch-auto; fast-lane; data flow |
-| [Orchestration](orchestration.md) | Commands: `orch.sh`, `orch-lock-retry.sh`, `orch-auto.sh`, `headless.sh`, systemd |
+| [Architecture](architecture.md) | `cdamux run` / `merge` / `task` / `log`; fast lane; data flow |
+| [Orchestration](orchestration.md) | Commands: `cdamux orch new`, `run`, `merge`, `--watch`, headless, systemd |
 | [Graph orchestration](graph-orchestration.md) | `cda-graph`, `$CDAMUX_HOME/runs/`, graph-plan, cdamux view |
 | [Orca ↔ kit mapping](orca-mapping.md) | Competitor crosswalk; visibility quick wins status |
 | [Configuration](configuration.md) | Env vars, locks, logs, host CLIs, optional Mise Node/Rust pins, `cda-floorplan` output paths |

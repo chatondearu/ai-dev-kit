@@ -1,5 +1,5 @@
 //! One silent-worker detector (PLAN-679 slice 8, ADR-020 superseded in part for `cdamux
-//! run`): the port of `orch_graph_watch_agent` in `lib/graph.sh`, shared with `stuck.rs`.
+//! run`): the port of the bash `orch_graph_watch_agent`, shared with `stuck.rs`.
 //!
 //! Three activity signals, any one resets the clock: a `tool.call` event of the run or
 //! agent, log or pane bytes, and a file edited in the worktree. A print-mode worker with an

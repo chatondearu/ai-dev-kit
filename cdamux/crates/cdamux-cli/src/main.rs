@@ -1285,7 +1285,7 @@ Exit 1: failed at large or above, or already raised once: ask the maintainer, do
 
 #[derive(Subcommand)]
 enum RunCommands {
-    /// One verify gate for a batch of open PRs, bisected by prefix on red (`lib/sprint-gate.sh`).
+    /// One verify gate for a batch of open PRs, bisected by prefix on red.
     #[command(after_help = "Merges the PR heads, in the order given, into integration/<run id> in a throwaway \
 worktree under <repo>/.orch/worktrees, runs the gate once under a heavy slot, and on red checks the base, \
 then the base plus each PR in turn. Never writes the default branch or a PR branch.\n\

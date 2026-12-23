@@ -25,7 +25,7 @@ create `docs/superpowers/` or PRDs/plans outside `foam/prd/` / `foam/plans/`
 **cdamux** (Rust agent/tmux orchestrator, ADR-004): in-tree at `cdamux/` until v0; see
 `cdamux/AGENTS.md` and `cdamux/docs/research.md`. Nix package: `nix build .#cdamux`
 (opt-in `cda.aitools.cdamux.*`, `aitools/README.md`). Interactive session:
-`cdamux orch new` + skill `cda-orchestrator` (not `orch.sh`). One orchestrator for all
+`cdamux orch new` + skill `cda-orchestrator` (one-shot runs: `cdamux run`). One orchestrator for all
 projects: `cdamux orch new --global`, dispatch with `cdamux worker spawn --repo <path|project>`,
 nest a project orchestrator with `orch new --child --path …`; live workers capped by
 `[orchestrator].max_workers` (ADR-015). Token workflow: `worker spawn --tier
@@ -61,21 +61,21 @@ bash scripts/verify.sh   # or: mise run verify
 - The kiss hooks run on every session: keep them local-only, fail-open, fast.
 - cdamux session hierarchy (ADR-007): `install.sh --cdamux-hooks` (or Nix
   `cda.aitools.cdamux.hooks.enable`) is opt-in; plain `install.sh` never wires it. Tests
-  of `ORCH_TMUX=1` use a throwaway tmux server (`TMUX_TMPDIR` temp dir + `-L <name>`),
+  that start tmux use a throwaway server (`TMUX_TMPDIR` temp dir + `-L <name>`),
   never the live one.
-- AFK Ready pickup: `orch-auto.sh` + optional systemd templates under
+- AFK Ready pickup: `cdamux run --watch` + optional `cda-watch.*` systemd templates under
   `skills/core/cda-dev/templates/systemd/` (ADR-002). Do not enable from `install.sh`.
   Stop the timer to free the machine; prefer a dedicated host. Set `ORCH_AGENT` in its
   env file: with no parent session it exits 2 (ADR-010).
-- `headless.sh` does **not** open PRs from issues (ADR-001); use orch / orch-auto.
+- `cdamux run --mode headless` does **not** open PRs from issues (ADR-001).
 - No GitHub Actions PR checks: `orch: allow-no-checks` in `AGENTS.md` (or
   `ORCH_ALLOW_NO_CHECKS=1`) makes empty checks green. Poll live worker state under
   `$CDAMUX_HOME/runs/`; `.orch/run/` keeps work artefacts only.
-- ADR-016: `orch.sh` runs `gh pr merge --rebase --match-head-commit` (under
-  `.orch/merge.lock`, after fetch + rebase + re-verify when behind) after verify +
-  independent review + checks green-or-none **only** when the GitHub PR files and the
-  worktree diff are the meta allowlist (`foam/board/**`, `foam/prd/`, `foam/plans/`,
-  `foam/decisions/`, other foam except `foam/features/**`). Workers never merge
-  themselves. Otherwise the maintainer merges, or names the PR and the cdamux
-  orchestrator runs `merge-lock.sh --repo R merge N` (amendment 2026-12-07): no merge
-  worker, no unordered merge. Never force-push to main.
+- ADR-016: `cdamux merge` (rebase merge under `.orch/merge.lock`, after fetch + rebase +
+  re-verify when behind) is run by `cdamux run` after verify + review + checks
+  green-or-allowed-none **only** when the GitHub PR files and the diff are the meta
+  allowlist (`foam/board/**`, `foam/prd/`, `foam/plans/`, `foam/decisions/`, other foam
+  except `foam/features/**`). Workers never merge themselves. Otherwise the maintainer
+  merges, or names the PR and the cdamux orchestrator runs
+  `cdamux merge --repo R N --allow-paths any` (amendment 2026-12-07): no merge worker, no
+  unordered merge. Never force-push to main.

@@ -184,6 +184,7 @@ pub fn run_dashboard() -> ExitCode {
         }
     };
 
+    cdamux_core::set_ascii_icons(cfg.ui.ascii_icons);
     let mut app_tab = AppTab::Fleet;
     let mut settings = SettingsForm::new(config_path());
     let config_path_display = config_path()
@@ -930,7 +931,7 @@ pub fn run_dashboard() -> ExitCode {
                         waiting_only = !waiting_only;
                         selected_row = 0;
                         status_line = if waiting_only {
-                            "filter: waiting for input (◆)".into()
+                            format!("filter: waiting for input ({})", cdamux_core::Glyph::NeedsInput.ch())
                         } else {
                             "filter: all sessions".into()
                         };

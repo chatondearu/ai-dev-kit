@@ -1,5 +1,6 @@
 //! Join discovered projects with tmux sessions for the Fleet tree UI.
 
+use crate::glyphs::Glyph;
 use crate::orch::agent_scope_is_global;
 use crate::orch_status::project_has_orch_artifacts;
 use crate::paths::cdamux_home;
@@ -210,14 +211,15 @@ fn tree_from_grouped(grouped: GroupedSessions) -> ProjectSessionTree {
 
 pub fn state_icon(state: SessionState) -> char {
     match state {
-        SessionState::Idle => '○',
-        SessionState::Working => '●',
-        SessionState::NeedsInput => '◆',
-        SessionState::Blocked => '⊘',
-        SessionState::Done => '✓',
-        SessionState::Error => '✗',
-        SessionState::Dormant => '◌',
+        SessionState::Idle => Glyph::Idle,
+        SessionState::Working => Glyph::Working,
+        SessionState::NeedsInput => Glyph::NeedsInput,
+        SessionState::Blocked => Glyph::Blocked,
+        SessionState::Done => Glyph::Done,
+        SessionState::Error => Glyph::Error,
+        SessionState::Dormant => Glyph::Dormant,
     }
+    .ch()
 }
 
 #[cfg(test)]

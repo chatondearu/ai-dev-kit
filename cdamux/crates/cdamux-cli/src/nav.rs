@@ -150,6 +150,7 @@ fn run_nav() -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    cdamux_core::set_ascii_icons(cfg.ui.ascii_icons);
     let group_by = cfg.sessions.group_by;
     let build = |keep: &[&std::path::Path]| {
         build_project_session_tree_ex(

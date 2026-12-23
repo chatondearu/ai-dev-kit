@@ -398,6 +398,21 @@ pub(crate) fn render_app_ex(
     graph_view: Option<usize>,
     help: bool,
 ) -> Vec<String> {
+    render_app_cfg(Config::default(), w, h, tab, side_tab, rows, graph, graph_view, help)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_app_cfg(
+    mut cfg: Config,
+    w: u16,
+    h: u16,
+    tab: AppTab,
+    side_tab: SideTab,
+    rows: Vec<TreeRow>,
+    graph: OrchGraphView,
+    graph_view: Option<usize>,
+    help: bool,
+) -> Vec<String> {
     let chrome = SessionChrome {
         repo: "alpha".into(),
         worktree: "main".into(),
@@ -409,7 +424,6 @@ pub(crate) fn render_app_ex(
         issue: None,
         cwd: "/src/alpha".into(),
     };
-    let mut cfg = Config::default();
     cfg.projects.roots.push(ProjectRoot { path: "/src".into(), label: "src".into() });
     let settings = SettingsForm::new(None);
     // The chrome links follow the selected row, as in the live TUI.
@@ -596,6 +610,40 @@ fn wrapped_preview_keeps_the_newest_line_visible() {
         let screen = render_app(w, h, AppTab::Fleet, SideTab::Preview).join("\n");
         assert!(screen.contains("test result: ok. 3 passed"), "{w}x{h}\n{screen}");
     }
+}
+
+/// `ascii_icons`: no status or node glyph outside ASCII in Fleet and graph screens.
+#[test]
+fn ascii_icons_screens_hold_no_unicode_glyph() {
+    cdamux_core::set_ascii_icons(true);
+    let screens = || {
+        let app = |rows, graph, view| {
+            let mut cfg = Config::default();
+            cfg.ui.ascii_icons = true;
+            render_app_cfg(cfg, 80, 24, AppTab::Fleet, SideTab::OrchGraph, rows, graph, view, false)
+        };
+        [
+            app(fixture_rows(), fixture_graph(), None),
+            app(fixture_nested_rows(), fixture_graph(), None),
+            app(fixture_children_rows(), fixture_graph(), None),
+            app(fixture_dormant_rows(), fixture_graph(), None),
+            app(fixture_link_rows(), fixture_graph(), None),
+            app(fixture_rows(), fixture_graph(), Some(1)),
+            app(fixture_rows(), fixture_steps_graph(), Some(0)),
+        ]
+        .concat()
+        .join("\n")
+    };
+    let screen = screens();
+    cdamux_core::set_ascii_icons(false);
+    // `█` is also the scrollbar thumb (chrome, like borders) and `·` also separates text:
+    // the queued node is checked in place instead.
+    for unicode in cdamux_core::Glyph::ALL.map(|g| g.forms().0) {
+        if !['█', '·'].contains(&unicode) {
+            assert!(!screen.contains(unicode), "{unicode}\n{screen}");
+        }
+    }
+    assert!(screen.contains("│. integrator"), "{screen}");
 }
 
 #[test]

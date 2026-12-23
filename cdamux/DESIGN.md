@@ -29,8 +29,22 @@ Rules:
 
 - Status colours (`ok warn bad`) mean status only. Amber (`warn`) means "needs you" only.
 - Never colour alone: a status glyph is always next to the colour.
-- Depth: truecolor when `COLORTERM` is `truecolor` or `24bit`; otherwise each role maps to the nearest xterm-256
-  index. Decided once at start-up. In 256 colours `sel` and `line` may share an index.
+- Depth, decided once at start-up: truecolor when `COLORTERM` is `truecolor` or `24bit`; else 256 colours when
+  `TERM` contains `256color` (nearest xterm index; `sel` and `line` may share one); else the 16-colour table.
+
+### 16 colours
+
+| Roles | ANSI colour |
+| ----- | ----------- |
+| `bg`, `panel`, `modal_bg`, `input_bg`, `scrim` | black |
+| `line`, `sel`, `hover` | bright black (dark grey) |
+| `text` | bright white |
+| `muted`, `idle` | white (light grey), so both stay readable on `sel` |
+| `accent` | bright blue |
+| `ok` | bright green |
+| `warn` | bright yellow |
+| `bad` | bright red |
+| `proj` | bright magenta |
 
 ## Borders
 
@@ -42,9 +56,27 @@ ask / stuck, `accent` for focus, `muted` or `line` for context.
 `theme::badge(text, role_color, filled)`: filled = `Modifier::REVERSED` on the role colour (use for "needs you"),
 outlined = `[ text ]` in the role colour. Powerline pill glyphs are optional and not built.
 
-## Status glyphs
+## Glyphs
 
-`○ ◔ ● ⊘ ◐ ✓ ✗`, same set in Fleet rows and graph nodes, always next to the colour.
+One table, `crates/cdamux-core/src/glyphs.rs`, gives each glyph the TUI draws a Unicode and a one-column ASCII
+form. `[ui] ascii_icons = true` (Settings tab) picks ASCII. A new glyph goes in the table, never inline. A state
+glyph is always next to its colour. Borders, the scrollbar and punctuation (`·` `—` `…`, key names such as `↑`)
+are not glyphs.
+
+| Glyph | Unicode | ASCII | Glyph | Unicode | ASCII |
+| ----- | ------- | ----- | ----- | ------- | ----- |
+| idle | `○` | `o` | worker | `⚙` | `&` |
+| working | `●` | `*` | idle worker | `·` | `.` |
+| needs input | `◆` | `!` | run | `◈` | `%` |
+| blocked | `⊘` | `#` | project | `◇` | `=` |
+| done | `✓` | `+` | expanded | `▼` | `v` |
+| error | `✗` | `x` | collapsed | `▶` | `>` |
+| dormant, stale node | `◌` | `~` | selected row | `▸` | `>` |
+| orchestrator, running node | `◎` | `@` | nested row | `└` | `` ` `` |
+| queued node | `·` | `.` | stale working | `⚠` | `^` |
+| inbox | `✉` | `m` | edge arrow, arrow | `▶` `→` | `>` |
+| select | `▾` | `v` | pointer | `›` | `>` |
+| text cursor | `█` | `_` | | | |
 
 ## Key-hint footer
 

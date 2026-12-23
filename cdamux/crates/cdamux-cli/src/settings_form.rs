@@ -41,6 +41,7 @@ pub enum Field {
     AttachMode,
     GroupBy,
     PreviewMaxLines,
+    AsciiIcons,
     ListenTailnet,
     TailnetPort,
     IdleSeconds,
@@ -68,7 +69,7 @@ impl Field {
     fn kind(self) -> Kind {
         match self {
             Field::AttachMode | Field::GroupBy | Field::Discover | Field::AgentDefault => Kind::Enum,
-            Field::ListenTailnet | Field::Agent(_) => Kind::Bool,
+            Field::AsciiIcons | Field::ListenTailnet | Field::Agent(_) => Kind::Bool,
             Field::PreviewMaxLines | Field::TailnetPort | Field::IdleSeconds | Field::MaxDepth => {
                 Kind::Scalar
             }
@@ -80,7 +81,7 @@ impl Field {
     fn section(self) -> &'static str {
         match self {
             Field::AttachMode | Field::GroupBy => "[sessions]",
-            Field::PreviewMaxLines => "[ui]",
+            Field::PreviewMaxLines | Field::AsciiIcons => "[ui]",
             Field::ListenTailnet | Field::TailnetPort | Field::IdleSeconds => "[daemon]",
             Field::Discover | Field::MaxDepth | Field::Root(_) | Field::AddRoot => "[projects]",
             Field::AgentDefault | Field::Agent(_) => AGENTS_SECTION,
@@ -92,6 +93,7 @@ impl Field {
             Field::AttachMode => "attach_mode",
             Field::GroupBy => "group_by",
             Field::PreviewMaxLines => "preview_max_lines",
+            Field::AsciiIcons => "ascii_icons",
             Field::ListenTailnet => "listen_tailnet",
             Field::TailnetPort => "tailnet_port",
             Field::IdleSeconds => "idle_seconds_for_needs_input",
@@ -111,6 +113,7 @@ pub fn fields(cfg: &Config) -> Vec<Field> {
         Field::AttachMode,
         Field::GroupBy,
         Field::PreviewMaxLines,
+        Field::AsciiIcons,
         Field::ListenTailnet,
         Field::TailnetPort,
         Field::IdleSeconds,
@@ -129,7 +132,7 @@ fn raw_value(cfg: &Config, field: Field) -> String {
         Field::AttachMode => format!("{:?}", cfg.sessions.attach_mode).to_lowercase(),
         Field::GroupBy => format!("{:?}", cfg.sessions.group_by),
         Field::PreviewMaxLines => cfg.ui.preview_max_lines.to_string(),
-        Field::ListenTailnet => String::new(),
+        Field::AsciiIcons | Field::ListenTailnet => String::new(),
         Field::TailnetPort => cfg.daemon.tailnet_port.to_string(),
         Field::IdleSeconds => cfg.daemon.idle_seconds_for_needs_input.to_string(),
         Field::Discover => format!("{:?}", cfg.projects.discover),
@@ -171,10 +174,17 @@ fn agent_row(cfg: &Config, form: &SettingsForm, i: usize) -> (String, ratatui::s
     (format!("{} {id:<12} {exe:<13} {status}", checkbox(enabled)).trim_end().to_string(), color)
 }
 
+fn bool_value(cfg: &Config, field: Field) -> bool {
+    match field {
+        Field::AsciiIcons => cfg.ui.ascii_icons,
+        _ => cfg.daemon.listen_tailnet,
+    }
+}
+
 fn display_value(cfg: &Config, field: Field) -> String {
     match field.kind() {
         Kind::Enum => select(&raw_value(cfg, field)),
-        Kind::Bool => checkbox(cfg.daemon.listen_tailnet).into(),
+        Kind::Bool => checkbox(bool_value(cfg, field)).into(),
         Kind::Scalar | Kind::Root => raw_value(cfg, field),
         Kind::Action => String::new(),
     }
@@ -325,6 +335,7 @@ impl SettingsForm {
             Field::Discover => {
                 cfg.projects.discover = cycle(&DISCOVER_MODES, cfg.projects.discover, delta);
             }
+            Field::AsciiIcons => cfg.ui.ascii_icons = !cfg.ui.ascii_icons,
             Field::ListenTailnet => cfg.daemon.listen_tailnet = !cfg.daemon.listen_tailnet,
             Field::AgentDefault => {
                 // Cycles through checked kinds only (ADR-022).
@@ -462,8 +473,12 @@ pub fn draw_settings(f: &mut Frame, area: Rect, cfg: &Config, form: &SettingsFor
             let kind = field.kind();
             let (value, value_color) = match field {
                 Field::Agent(i) => agent_row(cfg, form, i),
-                Field::ListenTailnet if cfg.daemon.listen_tailnet => (display_value(cfg, field), theme::ok()),
-                Field::ListenTailnet | Field::AddRoot => (display_value(cfg, field), theme::muted()),
+                Field::AsciiIcons | Field::ListenTailnet if bool_value(cfg, field) => {
+                    (display_value(cfg, field), theme::ok())
+                }
+                Field::AsciiIcons | Field::ListenTailnet | Field::AddRoot => {
+                    (display_value(cfg, field), theme::muted())
+                }
                 _ => (display_value(cfg, field), theme::proj()),
             };
             FieldRow {

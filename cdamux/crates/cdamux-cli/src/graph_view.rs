@@ -253,7 +253,8 @@ pub(crate) fn step_bar_lines(steps: &[Step], width: usize) -> Vec<Line<'static>>
         let mut spans = Vec::new();
         for (i, s) in steps.iter().enumerate() {
             if i > 0 {
-                spans.push(Span::styled(" → ", Style::default().fg(theme::muted())));
+                let arrow = format!(" {} ", cdamux_core::Glyph::Arrow.ch());
+                spans.push(Span::styled(arrow, Style::default().fg(theme::muted())));
             }
             spans.push(span(s));
         }

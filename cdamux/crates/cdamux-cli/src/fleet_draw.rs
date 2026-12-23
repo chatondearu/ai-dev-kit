@@ -10,8 +10,8 @@ use crate::theme;
 use crate::widgets::{draw_scrollbar, draw_text_modal, text_field, text_modal_inner_width};
 use ansi_to_tui::IntoText as _;
 use cdamux_core::{
-    state_icon, AgentLinks, ChildKind, Config, EnrichedSession, GroupBy, NodeState, SessionChrome,
-    SessionState, ORCH_GLYPH,
+    set_ascii_icons, state_icon, AgentLinks, ChildKind, Config, EnrichedSession, Glyph, GroupBy,
+    NodeState, SessionChrome, SessionState,
 };
 use ratatui::{
     layout::{Constraint, Direction, Layout},
@@ -29,7 +29,7 @@ fn inbox_badge_spans(unread: usize, pending_ask: bool) -> Vec<Span<'static>> {
     let mut out = Vec::new();
     if unread > 0 {
         out.push(Span::styled(
-            format!("✉{unread} "),
+            format!("{}{unread} ", Glyph::Inbox.ch()),
             Style::default().fg(theme::accent()),
         ));
     }
@@ -43,7 +43,7 @@ fn inbox_badge_spans(unread: usize, pending_ask: bool) -> Vec<Span<'static>> {
 pub(crate) fn inbox_badge_text(unread: usize, pending_ask: bool) -> String {
     let mut s = String::new();
     if unread > 0 {
-        s.push_str(&format!("✉{unread}"));
+        s.push_str(&format!("{}{unread}", Glyph::Inbox.ch()));
     }
     if pending_ask {
         if !s.is_empty() {
@@ -56,7 +56,7 @@ pub(crate) fn inbox_badge_text(unread: usize, pending_ask: bool) -> String {
 
 pub(crate) fn session_row_icon(session: &EnrichedSession) -> char {
     if session.role.as_deref() == Some("orchestrator") {
-        ORCH_GLYPH
+        Glyph::Orch.ch()
     } else {
         state_icon(session.state)
     }
@@ -287,7 +287,7 @@ fn tree_list_block(stacked: bool) -> Block<'static> {
         })
         .border_style(Style::default().fg(theme::muted()))
         .title(Span::styled(
-            " projects → sessions ",
+            format!(" projects {} sessions ", Glyph::Arrow.ch()),
             Style::default().fg(theme::accent()).add_modifier(Modifier::BOLD),
         ))
 }
@@ -332,6 +332,8 @@ pub(crate) fn draw_app_screen(
     sidecar_preview_rect: &mut Option<ratatui::layout::Rect>,
     side_tabs_rect: &mut Option<ratatui::layout::Rect>,
 ) {
+    // Every frame, so a toggle in Settings shows at once.
+    set_ascii_icons(cfg.ui.ascii_icons);
     let root = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -408,11 +410,17 @@ pub(crate) fn draw_help_overlay(f: &mut Frame, area: ratatui::layout::Rect) {
 /// State legend shown after the tab chips on the Fleet screen.
 fn fleet_legend(group_by: GroupBy, waiting_only: bool) -> Vec<Span<'static>> {
     let mut parts = vec![
-        Span::styled("  ○ idle ", Style::default().fg(theme::idle())),
-        Span::styled("● working ", Style::default().fg(theme::ok())),
-        Span::styled("◆ needs ", Style::default().fg(theme::warn())),
-        Span::styled("⊘ blocked ", Style::default().fg(node_state_color(NodeState::Blocked))),
-        Span::styled("✓ done", Style::default().fg(node_state_color(NodeState::Done))),
+        Span::styled(format!("  {} idle ", Glyph::Idle.ch()), Style::default().fg(theme::idle())),
+        Span::styled(format!("{} working ", Glyph::Working.ch()), Style::default().fg(theme::ok())),
+        Span::styled(format!("{} needs ", Glyph::NeedsInput.ch()), Style::default().fg(theme::warn())),
+        Span::styled(
+            format!("{} blocked ", Glyph::Blocked.ch()),
+            Style::default().fg(node_state_color(NodeState::Blocked)),
+        ),
+        Span::styled(
+            format!("{} done", Glyph::Done.ch()),
+            Style::default().fg(node_state_color(NodeState::Done)),
+        ),
     ];
     if waiting_only {
         parts.push(Span::styled("  [waiting]", Style::default().fg(theme::warn())));
@@ -489,8 +497,9 @@ pub(crate) fn draw_tree_column(
             .collect()
     };
     let len = items.len();
+    let selected = format!("{} ", Glyph::Selected.ch());
     let list = List::new(items)
-        .highlight_symbol("▸ ")
+        .highlight_symbol(selected.as_str())
         .highlight_style(
             Style::default()
                 .bg(theme::sel())
@@ -518,7 +527,7 @@ fn tree_indent(depth: usize) -> String {
     if depth <= 1 {
         "  ".into()
     } else {
-        format!("{}└ ", "  ".repeat(depth - 1))
+        format!("{}{} ", "  ".repeat(depth - 1), Glyph::Nested.ch())
     }
 }
 
@@ -538,7 +547,7 @@ fn tree_row_parts(row: &TreeRow) -> (ListItem<'_>, Vec<RowLink>) {
             expanded,
             ..
         } => {
-            let chevron = if *expanded { "▼" } else { "▶" };
+            let chevron = if *expanded { Glyph::Expanded } else { Glyph::Collapsed }.ch();
             let counts = if *worker_count > 0 {
                 format!("({session_count} sess · {worker_count} orch) ")
             } else {
@@ -546,7 +555,7 @@ fn tree_row_parts(row: &TreeRow) -> (ListItem<'_>, Vec<RowLink>) {
             };
             ListItem::new(Line::from(vec![
                 Span::styled(format!("{} ", chevron), Style::default().fg(theme::muted())),
-                Span::styled("◇ ", Style::default().fg(theme::accent())),
+                Span::styled(format!("{} ", Glyph::Project.ch()), Style::default().fg(theme::accent())),
                 Span::styled(
                     format!("{} ", name),
                     Style::default()
@@ -561,12 +570,12 @@ fn tree_row_parts(row: &TreeRow) -> (ListItem<'_>, Vec<RowLink>) {
             // Workers keep their gear while running so they read apart from sessions;
             // a blocked worker uses the Graph / Steps blocked glyph and colour.
             let (icon, color) = match (row.kind, row.state) {
-                (ChildKind::Worker, SessionState::Working) => ('⚙', theme::ok()),
-                (ChildKind::Worker, SessionState::Idle) => ('·', theme::idle()),
+                (ChildKind::Worker, SessionState::Working) => (Glyph::Worker.ch(), theme::ok()),
+                (ChildKind::Worker, SessionState::Idle) => (Glyph::WorkerIdle.ch(), theme::idle()),
                 (ChildKind::Worker, SessionState::Blocked | SessionState::Error) => {
                     (NodeState::Blocked.icon(), node_state_color(NodeState::Blocked))
                 }
-                (ChildKind::Run, SessionState::Working) => ('◈', theme::ok()),
+                (ChildKind::Run, SessionState::Working) => (Glyph::Run.ch(), theme::ok()),
                 (_, st) => (state_icon(st), session_state_color(st)),
             };
             // (bold, muted): workers lead with their issue id, sub-agents with their name.
@@ -597,8 +606,8 @@ fn tree_row_parts(row: &TreeRow) -> (ListItem<'_>, Vec<RowLink>) {
             let icon = session_row_icon(s);
             let mut spans = vec![Span::raw(tree_indent(*depth))];
             if let Some(open) = expanded {
-                let chevron = if *open { "▼ " } else { "▶ " };
-                spans.push(Span::styled(chevron, Style::default().fg(theme::muted())));
+                let chevron = if *open { Glyph::Expanded } else { Glyph::Collapsed }.ch();
+                spans.push(Span::styled(format!("{chevron} "), Style::default().fg(theme::muted())));
             }
             spans.extend([
                 Span::styled(
@@ -612,7 +621,10 @@ fn tree_row_parts(row: &TreeRow) -> (ListItem<'_>, Vec<RowLink>) {
             ]);
             spans.extend(inbox_badge_spans(s.unread, s.pending_ask));
             if s.working_stale {
-                spans.push(Span::styled("⚠  ", Style::default().fg(theme::warn())));
+                spans.push(Span::styled(
+                    format!("{}  ", Glyph::Warning.ch()),
+                    Style::default().fg(theme::warn()),
+                ));
             }
             push_badges(&mut spans, &mut row_links, link_badges(&s.links, s.issue));
             let account = s.links.account.as_deref().map(|a| format!("@{a}")).unwrap_or_default();
@@ -628,7 +640,7 @@ fn tree_row_parts(row: &TreeRow) -> (ListItem<'_>, Vec<RowLink>) {
             let dim = Style::default().fg(theme::idle());
             ListItem::new(Line::from(vec![
                 Span::raw(tree_indent(*depth)),
-                Span::styled("◌ ", dim),
+                Span::styled(format!("{} ", Glyph::Dormant.ch()), dim),
                 Span::styled(format!("{}  ", record.name), dim.add_modifier(Modifier::ITALIC)),
                 Span::styled(format!("dormant · {}  ", record.agent), dim),
                 Span::styled(record.cwd.to_string_lossy().into_owned(), dim),
@@ -766,8 +778,8 @@ pub(crate) fn draw_sidecar(
         let area = vertical[composer_idx];
         let target = state
             .composer_session
-            .map(|n| format!("→ {}", n))
-            .unwrap_or_else(|| "→ (no session)".to_string());
+            .map(|n| format!("{} {n}", Glyph::Arrow.ch()))
+            .unwrap_or_else(|| format!("{} (no session)", Glyph::Arrow.ch()));
         let border_color = if state.focus == FocusArea::Composer {
             theme::accent()
         } else {
@@ -817,7 +829,7 @@ mod tests {
             state: SessionState::Working,
             ..Default::default()
         };
-        assert_eq!(session_row_icon(&orch), ORCH_GLYPH);
+        assert_eq!(session_row_icon(&orch), Glyph::Orch.ch());
         assert_eq!(
             session_row_icon(&EnrichedSession {
                 state: SessionState::Idle,

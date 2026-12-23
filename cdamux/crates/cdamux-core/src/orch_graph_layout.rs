@@ -4,6 +4,7 @@
 //! 3-row boxes, long edges pass through dummy slots, and edges between two
 //! layers share one vertical lane drawn with box-drawing junctions.
 
+use crate::glyphs::Glyph;
 use crate::orch_graph::OrchGraphFile;
 use std::collections::HashMap;
 
@@ -40,13 +41,14 @@ impl NodeState {
 
     pub fn icon(self) -> char {
         match self {
-            Self::Queued => '·',
-            Self::Running => '◎',
-            Self::Done => '✓',
-            Self::Error => '✗',
-            Self::Blocked => '⊘',
-            Self::Stale => '◌',
+            Self::Queued => Glyph::Queued,
+            Self::Running => Glyph::Running,
+            Self::Done => Glyph::Done,
+            Self::Error => Glyph::Error,
+            Self::Blocked => Glyph::Blocked,
+            Self::Stale => Glyph::Stale,
         }
+        .ch()
     }
 }
 
@@ -361,7 +363,7 @@ pub fn layout_orch_graph(graph: &OrchGraphFile, graph_stale: bool, width: usize)
         }
     }
     for (x, y) in arrows {
-        cells[y][x].ch = '▶';
+        cells[y][x].ch = Glyph::ArrowHead.ch();
     }
 
     Some(GraphLayout { width: total_w, height, cells, boxes })

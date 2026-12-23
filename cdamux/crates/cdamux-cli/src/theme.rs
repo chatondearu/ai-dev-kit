@@ -1,8 +1,8 @@
 //! Named colour roles for the TUI (see `cdamux/DESIGN.md`).
 //!
 //! Values come from the `:root` tokens of the 2026-12-19 UI prototype. Call sites use a role
-//! function, never a raw `Color`. Truecolor terminals get the exact RGB; others get the nearest
-//! xterm-256 index, decided once at start-up.
+//! function, never a raw `Color`. Truecolor terminals get the exact RGB, 256-colour ones the
+//! nearest xterm index, others a fixed ANSI colour; decided once at start-up.
 
 // The full role set is the design contract; not every role has a call site yet, and `badge()` is
 // for new widgets (the PR/issue badges keep their text, so they stay plain spans).
@@ -52,11 +52,44 @@ pub(crate) const fn rgb(role: Role) -> (u8, u8, u8) {
     }
 }
 
-fn truecolor() -> bool {
-    static TRUE: OnceLock<bool> = OnceLock::new();
-    *TRUE.get_or_init(|| {
-        matches!(std::env::var("COLORTERM").as_deref(), Ok("truecolor" | "24bit"))
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Depth {
+    True,
+    Indexed,
+    Ansi,
+}
+
+/// What the terminal announces: `COLORTERM` for truecolor, a `256color` `TERM` for 256, else 16.
+fn depth_of(colorterm: Option<&str>, term: Option<&str>) -> Depth {
+    match (colorterm, term) {
+        (Some("truecolor" | "24bit"), _) => Depth::True,
+        (_, Some(t)) if t.contains("256color") => Depth::Indexed,
+        _ => Depth::Ansi,
+    }
+}
+
+fn depth() -> Depth {
+    static DEPTH: OnceLock<Depth> = OnceLock::new();
+    *DEPTH.get_or_init(|| {
+        let var = |name| std::env::var(name).ok();
+        depth_of(var("COLORTERM").as_deref(), var("TERM").as_deref())
     })
+}
+
+/// The 16-colour table. `sel` is bright black, so `muted` and `idle` are light grey to stay
+/// readable on a selected row.
+fn ansi(role: Role) -> Color {
+    match role {
+        Role::Bg | Role::InputBg | Role::Panel | Role::ModalBg | Role::Scrim => Color::Black,
+        Role::Line | Role::Sel | Role::Hover => Color::DarkGray,
+        Role::Text => Color::White,
+        Role::Muted | Role::Idle => Color::Gray,
+        Role::Accent => Color::LightBlue,
+        Role::Ok => Color::LightGreen,
+        Role::Warn => Color::LightYellow,
+        Role::Bad => Color::LightRed,
+        Role::Proj => Color::LightMagenta,
+    }
 }
 
 /// Nearest xterm-256 index (6×6×6 cube or grey ramp) for an RGB colour.
@@ -83,17 +116,17 @@ pub(crate) fn nearest_256((r, g, b): (u8, u8, u8)) -> u8 {
     }
 }
 
-fn color_for(role: Role, truecolor: bool) -> Color {
+fn color_for(role: Role, depth: Depth) -> Color {
     let (r, g, b) = rgb(role);
-    if truecolor {
-        Color::Rgb(r, g, b)
-    } else {
-        Color::Indexed(nearest_256((r, g, b)))
+    match depth {
+        Depth::True => Color::Rgb(r, g, b),
+        Depth::Indexed => Color::Indexed(nearest_256((r, g, b))),
+        Depth::Ansi => ansi(role),
     }
 }
 
 pub(crate) fn role(r: Role) -> Color {
-    color_for(r, truecolor())
+    color_for(r, depth())
 }
 
 macro_rules! roles {
@@ -144,7 +177,7 @@ mod tests {
             (Role::Proj, "#bb9af7"),
         ] {
             assert_eq!(hex(r), want, "{r:?}");
-            assert_eq!(color_for(r, true), Color::Rgb(rgb(r).0, rgb(r).1, rgb(r).2));
+            assert_eq!(color_for(r, Depth::True), Color::Rgb(rgb(r).0, rgb(r).1, rgb(r).2));
         }
     }
 
@@ -165,7 +198,30 @@ mod tests {
 
     #[test]
     fn fallback_uses_indexed_colors() {
-        assert!(matches!(color_for(Role::Text, false), Color::Indexed(_)));
+        assert!(matches!(color_for(Role::Text, Depth::Indexed), Color::Indexed(_)));
+    }
+
+    #[test]
+    fn depth_follows_the_environment() {
+        assert_eq!(depth_of(Some("truecolor"), Some("xterm")), Depth::True);
+        assert_eq!(depth_of(Some("24bit"), None), Depth::True);
+        assert_eq!(depth_of(None, Some("tmux-256color")), Depth::Indexed);
+        assert_eq!(depth_of(Some("yes"), Some("xterm-256color")), Depth::Indexed);
+        assert_eq!(depth_of(None, Some("xterm")), Depth::Ansi);
+        assert_eq!(depth_of(None, None), Depth::Ansi);
+    }
+
+    #[test]
+    fn sixteen_colours_keep_states_and_selection_apart() {
+        let c = |r| color_for(r, Depth::Ansi);
+        let states = [c(Role::Ok), c(Role::Warn), c(Role::Bad), c(Role::Accent)];
+        for (i, a) in states.iter().enumerate() {
+            assert!(!states[i + 1..].contains(a), "{a:?} used twice");
+        }
+        assert_ne!(c(Role::Sel), c(Role::Bg));
+        for r in [Role::Text, Role::Muted, Role::Idle] {
+            assert_ne!(c(r), c(Role::Sel), "{r:?} vanishes on the selected row");
+        }
     }
 
     #[test]

@@ -3,6 +3,7 @@
 
 use crate::app_tabs::screen_block;
 use crate::theme;
+use cdamux_core::Glyph;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     layout::{Margin, Rect},
@@ -20,7 +21,7 @@ pub const TEXT_FIELD_WIDTH: usize = 24;
 
 /// Select chrome: `[ value ▾ ]`.
 pub fn select(value: &str) -> String {
-    format!("[ {value} ▾ ]")
+    format!("[ {value} {} ]", Glyph::Dropdown.ch())
 }
 
 /// Checkbox chrome: `[x]` / `[ ]`.
@@ -34,7 +35,7 @@ pub fn text_field(value: &str, editing: bool, available: usize) -> Span<'static>
     let width = TEXT_FIELD_WIDTH.min(available.max(1));
     let mut content = value.to_string();
     if editing {
-        content.push('█');
+        content.push(Glyph::Cursor.ch());
     }
     let display = match content.chars().count() {
         n if n > width => content.chars().take(width).collect(),
@@ -164,7 +165,7 @@ pub fn field_list_items(
             Span::styled(row.value, Style::default().fg(row.value_color))
         };
         let line = Line::from(vec![
-            Span::raw(format!("{} {}", if is_focus { "›" } else { " " }, row.label)),
+            Span::raw(format!("{} {}", if is_focus { Glyph::Pointer.ch() } else { ' ' }, row.label)),
             Span::raw(if row.action { "" } else { " = " }),
             value_span,
         ]);

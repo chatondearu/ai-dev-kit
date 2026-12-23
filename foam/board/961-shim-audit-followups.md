@@ -1,6 +1,6 @@
 ---
 title: "fix(cdamux): shim parity follow-ups from the audit (lost flags, parallelism, flag combos, doc drift, nits)"
-status: in-review
+status: done
 priority: P2
 updated: 2026-12-23
 github_issue: 961

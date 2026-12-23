@@ -66,6 +66,10 @@ default = "claude"
 # nix_cache_max_mib = 2048
 # [worker.projects."~/dev/nixos-config"]
 # default_nix_cache = true
+# `dev_shell = true`: at spawn, `nix print-dev-env` runs on the host on the fresh
+# origin/<default> checkout (shellHook not run); the worker gets its PATH and *_HOME.
+# [worker.projects."~/dev/my-app"]
+# dev_shell = true
 
 [agents.cursor]
 command = "cursor-agent"

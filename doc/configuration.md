@@ -453,6 +453,24 @@ own `nix` trusts that cache, so a worker of that project can influence what you 
 evaluate and build outside the sandbox.
 
 Read at spawn and restore. Flake inputs not already in the store need a host the proxy allows.
+The sandbox also sets `MISE_TRUSTED_CONFIG_PATHS` to the worktree, so its `mise.toml` is
+trusted inside the sandbox only; `mise env` is never run on the host.
+
+#### Dev shell of a flake project
+
+`PATH` comes from your pane, so tools that exist only in a dev shell (`node`, a JDK) are
+missing. Opt a project in, in the **user** config:
+
+```toml
+[worker.projects."~/dev/my-app"]
+dev_shell = true
+```
+
+At spawn, before the worker exists, cdamux runs `nix print-dev-env --json` **on the host** on
+the new worktree (a freshly fetched `origin/<default>`; a stale base refuses the spawn, `--here`
+computes nothing). The flake is evaluated and built by your nix daemon; the shellHook is not
+run. Only `PATH` and `*_HOME` entries under `/nix/store` reach the worker. Restore reuses the
+stored values. A failing flake refuses the spawn. `flake.nix` only, not `shell.nix`.
 
 ### Per-project command opt-in
 

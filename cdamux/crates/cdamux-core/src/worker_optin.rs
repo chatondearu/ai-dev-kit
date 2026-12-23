@@ -53,7 +53,7 @@ pub fn validate_entry(entry: &str) -> Result<String, String> {
 }
 
 /// The main checkout of the repo `path` is in (a linked worktree's too), canonical.
-fn main_checkout(path: &Path) -> Option<PathBuf> {
+pub(crate) fn main_checkout(path: &Path) -> Option<PathBuf> {
     let common = crate::worktree::git_stdout(path, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
     Path::new(&common).parent()?.canonicalize().ok()
 }

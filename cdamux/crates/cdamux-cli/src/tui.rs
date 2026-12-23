@@ -33,7 +33,7 @@ use cdamux_core::{
     session_name_for_path, spawn_tmux_session_with_layout, switch_client_to_session, tail_lines,
     transcript_tail, unique_session_name, ChildKind, ChildRow, Config, EnrichedSession,
     PaneLayout, PendingAsk, PreviewSource, ProjectSessionTree, session_registry, SessionChrome,
-    foam_doc_at, open_doc, run_opener, OpenTargetDoc, OPEN_WAIT,
+    foam_doc_at, list_tmux_sessions_strict, open_doc, run_opener, OpenTargetDoc, OPEN_WAIT,
 };
 use crossterm::event::{
     self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEvent, KeyModifiers,
@@ -452,6 +452,10 @@ pub fn run_dashboard() -> ExitCode {
                 graph_iv.mark(now);
             }
             graph.row_repo = orch_repo_at_row(&rows, selected_row).unwrap_or_default();
+            graph.done_hours = cfg.graph.done_hours;
+            if due {
+                graph.hosts = list_tmux_sessions_strict().map(|s| s.into_iter().map(|s| s.name).collect());
+            }
             needs_draw |= graph.update(true, due, &target, agent_at_row(&rows, selected_row).as_deref());
             // The step bar of a running worker counts time.
             needs_draw |= due && graph_full;
@@ -812,6 +816,12 @@ pub fn run_dashboard() -> ExitCode {
                     match key.code {
                         KeyCode::Esc | KeyCode::Char('g') => graph_full = false,
                         KeyCode::Char('p') => status_line = graph.toggle_pin().into(),
+                        KeyCode::Char('v') => status_line = graph.toggle_mode().into(),
+                        KeyCode::Char('f') => status_line = graph.cycle_filter(),
+                        KeyCode::Char(c @ ('+' | '=' | '-')) => {
+                            let cols = crossterm::terminal::size().map_or(0, |s| s.0);
+                            graph.resize(if c == '-' { -1 } else { 1 }, cols);
+                        }
                         KeyCode::Enter => match node {
                             Some(node) => match node_session(tree, node, scene.and_then(|s| s.worker_of(node))) {
                                 Some(name) => match switch_or_attach(&name) {
@@ -1073,6 +1083,13 @@ pub fn run_dashboard() -> ExitCode {
                         graph_full = true;
                         graph_cursor = None;
                     }
+                    DashboardAction::GraphMode => {
+                        status_line = if side_tab == SideTab::Graph {
+                            graph.toggle_mode().into()
+                        } else {
+                            "view: open the Graph tab (Tab) or g".into()
+                        };
+                    }
                     DashboardAction::PinFocus => {
                         status_line = if side_tab == SideTab::Graph {
                             graph.toggle_pin().into()
@@ -1145,8 +1162,6 @@ fn node_session(tree: &ProjectSessionTree, node: &FocusNode, worker: Option<&Orc
         .or_else(|| all().find(|s| node.run.is_some() && s.run == node.run).map(|s| s.name.clone()))
 }
 
-/// The pending ask of the selected row, for `a`.
-
 /// Foam document of a node, relative to its repository. `node.card` is a path, or a card
 /// id (file name, or the issue number as `watch` claims it) matched as `task_pick` does.
 fn card_path(node: &FocusNode, repo: &std::path::Path) -> Option<String> {
@@ -1164,6 +1179,7 @@ fn node_link(node: &FocusNode, cwd: String) -> Option<OpenTarget> {
     Some(OpenTarget { cwd, pr: node.pr.is_some(), number, url: None })
 }
 
+/// The pending ask of the selected row, for `a`.
 fn ask_at_row(rows: &[TreeRow], idx: usize) -> Option<&PendingAsk> {
     match rows.get(idx)? {
         TreeRow::Session { session, .. } => session.ask.as_ref(),

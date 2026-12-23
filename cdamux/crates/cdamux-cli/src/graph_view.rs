@@ -4,10 +4,11 @@
 use crate::fleet_draw::node_state_color;
 use crate::fleet_tree::GraphTarget;
 use crate::theme;
-use cdamux_core::focus_graph::{layout_focus, FocusGraph, FocusKind, FocusNode, FocusView, TaskFeed};
+use cdamux_core::focus_graph::{layout_lanes, FocusGraph, FocusKind, FocusLayout, FocusNode, FocusView, TaskFeed};
+use cdamux_core::global_graph::{GlobalQuery, GlobalView, GraphFilter, Lane};
 use cdamux_core::{
     find_orch_graph_from_cwd, find_orch_run_from_cwd, find_orch_run_status_from_cwd,
-    load_orch_graph_at, worker_steps, Glyph, OrchGraphFile, OrchWorkerStatus, Step,
+    load_orch_graph_at, worker_steps, Glyph, NodeState, OrchGraphFile, OrchWorkerStatus, Step,
 };
 use ratatui::{
     buffer::Buffer,
@@ -17,20 +18,39 @@ use ratatui::{
     widgets::{Block, BorderType, Borders, Paragraph, Widget, Wrap},
     Frame,
 };
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Footer while the full-screen Graph view is open.
 pub(crate) const GRAPH_FOOTER: &str =
-    "h j k l move · Enter jump · e card · o PR · p pin · g/Esc back · q quit";
+    "h j k l move · Enter jump · e card · o PR · v view · f filter · +/- size · p pin · g/Esc back · q quit";
 
 /// Below this terminal width a card is one row.
 pub(crate) const COMPACT_BELOW_COLS: u16 = 100;
 const CARD_MIN_W: usize = 16;
 const CARD_MAX_W: usize = 30;
 const EMPTY: &str = "(no task or agent for this row)";
+const EMPTY_GLOBAL: &str = "(no running task or live agent)";
+/// Card sizes of `+` / `-`: min width, max width, height.
+const SIZES: [(usize, usize, usize); 3] = [(CARD_MIN_W, CARD_MAX_W, 3), (CARD_MIN_W, CARD_MAX_W, 5), (30, 44, 5)];
 
-/// What is drawn: the part of the graph around the root.
+/// What the global view adds to a scene.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct GlobalScene {
+    pub(crate) lane_of: Vec<usize>,
+    pub(crate) lanes: Vec<Lane>,
+    pub(crate) filter: GraphFilter,
+    /// The selection has a node here: it gets the heavy border.
+    pub(crate) rooted: bool,
+}
+
+/// Level `+` / `-` start from at this terminal width.
+pub(crate) fn default_size(cols: u16) -> usize {
+    usize::from(cols >= COMPACT_BELOW_COLS)
+}
+
+/// What is drawn: the part of the graph around the root, or all of it by project.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct GraphScene {
     /// In [`FocusView::nodes`] order: card and edge positions index this.
@@ -42,13 +62,33 @@ pub(crate) struct GraphScene {
     /// Workers of the repo's run (step bar source).
     pub(crate) workers: Vec<OrchWorkerStatus>,
     pub(crate) workers_run: Option<String>,
+    pub(crate) global: Option<GlobalScene>,
+    /// Card size picked with `+` / `-` (full screen only).
+    pub(crate) size: Option<usize>,
 }
 
 impl GraphScene {
     pub(crate) fn new(graph: &FocusGraph, root: usize) -> Self {
-        let view = graph.view(root);
+        Self::of(graph, graph.view(root))
+    }
+
+    fn of(graph: &FocusGraph, view: FocusView) -> Self {
         let nodes = view.nodes.iter().map(|&i| graph.nodes[i].clone()).collect();
-        Self { nodes, view, pinned: false, repo: String::new(), workers: Vec::new(), workers_run: None }
+        Self { nodes, view, pinned: false, repo: String::new(), workers: Vec::new(), workers_run: None, global: None, size: None }
+    }
+
+    /// All projects; `root` is the id of the selection's node.
+    pub(crate) fn global(graph: &FocusGraph, global: GlobalView, filter: GraphFilter, root: Option<&str>) -> Self {
+        let mut scene = Self::of(graph, global.view);
+        let at = root.and_then(|id| scene.nodes.iter().position(|n| n.id == id));
+        scene.view.focus = at.unwrap_or(0);
+        scene.global = Some(GlobalScene { lane_of: global.lane_of, lanes: global.lanes, filter, rooted: at.is_some() });
+        scene
+    }
+
+    fn layout(&self, card_w: usize, card_h: usize) -> FocusLayout {
+        let (lane_of, lanes) = self.global.as_ref().map_or((&[][..], 0), |g| (&g.lane_of[..], g.lanes.len()));
+        layout_lanes(&self.view, lane_of, lanes, card_w, card_h)
     }
 
     /// Directory `e` and `o` act in.
@@ -57,8 +97,9 @@ impl GraphScene {
         own.or(Some(self.repo.as_str()).filter(|r| !r.is_empty()))
     }
 
-    pub(crate) fn focus_node(&self) -> &FocusNode {
-        &self.nodes[self.view.focus]
+    /// `None` when the global view has no card.
+    pub(crate) fn focus_node(&self) -> Option<&FocusNode> {
+        self.nodes.get(self.view.focus)
     }
 
     /// Position of the node `id`, else of the focus.
@@ -68,8 +109,8 @@ impl GraphScene {
 
     /// `h`/`l` follow an edge left or right, `j`/`k` stay in the rank.
     pub(crate) fn step_from(&self, from: usize, key: char) -> usize {
-        let layout = layout_focus(&self.view, 1, 1);
-        let at = |node: usize| layout.cards.iter().find(|c| c.node == node).map_or((0, 0), |c| (c.x, c.y));
+        let layout = self.layout(1, 1);
+        let at =|node: usize| layout.cards.iter().find(|c| c.node == node).map_or((0, 0), |c| (c.x, c.y));
         let (x, y) = at(from);
         let near = |nodes: Vec<usize>| nodes.into_iter().min_by_key(|&n| at(n).1.abs_diff(y));
         let edges = &self.view.edges;
@@ -136,6 +177,18 @@ pub(crate) struct GraphPane {
     pub(crate) row_repo: String,
     /// Agent records, with the (file, mtime) list they were read at.
     agents: (Vec<(PathBuf, Option<SystemTime>)>, Vec<serde_json::Value>),
+    /// `[graph] done_hours`.
+    pub(crate) done_hours: u32,
+    /// Live tmux sessions; `None` when unknown (every agent counts as live).
+    pub(crate) hosts: Option<HashSet<String>>,
+    /// `v` against the default: `Some(true)` = global.
+    forced_global: Option<bool>,
+    /// The default for the current selection: nothing to focus.
+    auto_global: bool,
+    pub(crate) filter: GraphFilter,
+    pub(crate) size: Option<usize>,
+    /// Main checkout of each node directory (one `git` call each).
+    roots: HashMap<String, String>,
 }
 
 impl GraphPane {
@@ -150,7 +203,43 @@ impl GraphPane {
             cwd: String::new(),
             row_repo: String::new(),
             agents: Default::default(),
+            done_hours: cdamux_core::GraphConfig::default().done_hours,
+            hosts: None,
+            forced_global: None,
+            auto_global: false,
+            filter: GraphFilter::default(),
+            size: None,
+            roots: HashMap::new(),
         }
+    }
+
+    /// `v`: all projects, or around the selection.
+    pub(crate) fn toggle_mode(&mut self) -> &'static str {
+        let global = self.scene.as_ref().is_none_or(|s| s.global.is_none());
+        self.forced_global = (global != self.auto_global).then_some(global);
+        self.key.clear();
+        if global {
+            "graph: all projects (v: focus)"
+        } else {
+            "graph: focus on the selection (v: all projects)"
+        }
+    }
+
+    /// `f`: next filter of the global view.
+    pub(crate) fn cycle_filter(&mut self) -> String {
+        if self.scene.as_ref().is_none_or(|s| s.global.is_none()) {
+            return "filter: all-projects view only (v)".into();
+        }
+        self.filter = self.filter.next();
+        self.key.clear();
+        format!("filter: {}", self.filter.label())
+    }
+
+    /// `+` / `-`: one card size up or down from the one on screen.
+    pub(crate) fn resize(&mut self, delta: isize, cols: u16) {
+        let now = self.size.unwrap_or_else(|| default_size(cols));
+        self.size = Some(now.saturating_add_signed(delta).min(SIZES.len() - 1));
+        self.key.clear();
     }
 
     /// Rebuild when visible and the selection changed or the interval is `due`; true when
@@ -160,7 +249,7 @@ impl GraphPane {
         if !visible {
             return false;
         }
-        let key = format!("{target:?} {agent:?}");
+        let key = format!("{target:?} {agent:?} {}", self.done_hours);
         if !due && key == self.key {
             return false;
         }
@@ -194,29 +283,72 @@ impl GraphPane {
             }
         }
         self.read_agents();
-        let mut graph = FocusGraph::build(&self.feed.tasks, &self.agents.1, &runs);
-        for node in graph.nodes.iter_mut().filter(|n| n.repo.is_none()) {
-            let record = self.agents.1.iter().find(|a| node.agent.is_some() && a["id"].as_str() == node.agent.as_deref());
-            node.repo = record.and_then(|a| a["repo"].as_str().or(a["cwd"].as_str())).map(str::to_string);
-        }
+        let graph = self.graph_of(&runs);
         let pinned = self.pin.as_ref().and_then(|p| {
             let same = graph.nodes.iter().position(|n| n.id == p.id);
-            same.or_else(|| graph.root_for(Some(p.agent.as_deref()?), p.run.as_deref()))
+            same.or_else(|| {
+                let agent = p.agent.as_deref()?;
+                // Record gone: no run either, so another task of it cannot take the pin.
+                let known = self.agents.1.iter().any(|a| a["id"].as_str() == Some(agent));
+                graph.root_for(Some(agent), p.run.as_deref().filter(|_| known))
+            })
         });
         // The pinned node is gone: follow the selection again.
         if pinned.is_none() {
             self.pin = None;
         }
-        let root = pinned.or_else(|| graph.root_for(agent, run.as_deref()))?;
+        let root = pinned.or_else(|| graph.root_for(agent, run.as_deref()));
+        self.auto_global = root.is_none();
+        let mut scene = if self.forced_global.unwrap_or(self.auto_global) {
+            self.global_scene(root.map(|i| graph.nodes[i].id.as_str()))
+        } else {
+            GraphScene::new(&graph, root?)
+        };
+        scene.size = self.size;
         let repo = self.pin.as_ref().map_or(self.cwd.as_str(), |p| p.cwd.as_str());
         let status = (!repo.is_empty()).then(|| find_orch_run_status_from_cwd(repo)).flatten();
-        let mut scene = GraphScene::new(&graph, root);
         scene.pinned = pinned.is_some();
         scene.repo = repo.to_string();
         if let Some(status) = status {
             (scene.workers, scene.workers_run) = (status.workers, status.run_id);
         }
         Some(scene)
+    }
+
+    /// Tasks, agents and `runs`; a task without a directory takes its agent's.
+    fn graph_of(&self, runs: &[OrchGraphFile]) -> FocusGraph {
+        let mut graph = FocusGraph::build(&self.feed.tasks, &self.agents.1, runs);
+        for node in graph.nodes.iter_mut().filter(|n| n.repo.is_none()) {
+            let record = self.agents.1.iter().find(|a| node.agent.is_some() && a["id"].as_str() == node.agent.as_deref());
+            node.repo = record.and_then(|a| a["repo"].as_str().or(a["cwd"].as_str())).map(str::to_string);
+        }
+        graph
+    }
+
+    /// Every project, one lane each; `root` is the id of the selection's node.
+    fn global_scene(&mut self, root: Option<&str>) -> GraphScene {
+        let graph = self.graph_of(&[]);
+        for repo in graph.nodes.iter().filter_map(|n| n.repo.as_ref()) {
+            self.roots.entry(repo.clone()).or_insert_with(|| {
+                cdamux_core::merge::repo_root(repo.as_ref()).display().to_string()
+            });
+        }
+        let dead = |a: &serde_json::Value| {
+            let host = a["host"].as_str().filter(|h| !h.is_empty())?;
+            let live = self.hosts.as_ref()?.contains(host);
+            (!live).then(|| a["id"].as_str().map(str::to_string)).flatten()
+        };
+        let gone: HashSet<String> = self.agents.1.iter().filter_map(dead).collect();
+        let query = GlobalQuery {
+            now_ms: cdamux_core::log::now_millis(),
+            done_hours: self.done_hours.into(),
+            gone: &gone,
+            filter: self.filter,
+        };
+        let global = graph.global(&query, |n| {
+            n.repo.as_ref().and_then(|r| self.roots.get(r)).cloned().unwrap_or_default()
+        });
+        GraphScene::global(&graph, global, self.filter, root)
     }
 
     /// Parse the records again only when a file came, went or was rewritten.
@@ -242,7 +374,10 @@ impl GraphPane {
         if self.pin.take().is_some() {
             return "graph: focus follows the selection";
         }
-        let Some(node) = self.scene.as_ref().map(GraphScene::focus_node) else {
+        if self.scene.as_ref().is_some_and(|s| s.global.is_some()) {
+            return "graph: pin works in the focus view (v)";
+        }
+        let Some(node) = self.scene.as_ref().and_then(GraphScene::focus_node) else {
             return "graph: nothing to pin";
         };
         let agent = node.agent.clone().filter(|_| node.kind == FocusKind::Agent);
@@ -295,9 +430,7 @@ fn badges(node: &FocusNode) -> Line<'static> {
 pub(crate) fn card(buf: &mut Buffer, area: Rect, node: &FocusNode, root: bool, selected: bool, dimmed: bool) {
     let border = if root {
         theme::accent()
-    } else if matches!(node.status.as_str(), "needs_input" | "needs-input")
-        || (node.kind == FocusKind::Agent && node.status == "waiting")
-    {
+    } else if node.asks() {
         theme::warn()
     } else {
         theme::muted()
@@ -340,6 +473,22 @@ fn scroll(at: usize, len: usize, total: usize, view: usize) -> usize {
     (at + len / 2).saturating_sub(view / 2).min(total.saturating_sub(view))
 }
 
+/// Project name and what it holds, zero counts left out.
+fn lane_header(lane: &Lane) -> Line<'static> {
+    let mut spans =
+        vec![Span::styled(lane.name.clone(), Style::default().fg(theme::proj()).add_modifier(Modifier::BOLD))];
+    let counts = [
+        (lane.working, Glyph::Working, "working", theme::ok()),
+        (lane.asks, Glyph::NeedsInput, "ask", theme::warn()),
+        (lane.blocked, Glyph::Blocked, "blocked", node_state_color(NodeState::Blocked)),
+        (lane.done, Glyph::Done, "done", node_state_color(NodeState::Done)),
+    ];
+    for (n, glyph, word, color) in counts.into_iter().filter(|c| c.0 > 0) {
+        spans.push(Span::styled(format!("  {} {n} {word}", glyph.ch()), Style::default().fg(color)));
+    }
+    Line::from(spans)
+}
+
 /// The cards and edges, scrolled to keep `anchor` in view.
 struct FocusWidget<'a> {
     scene: &'a GraphScene,
@@ -350,10 +499,12 @@ struct FocusWidget<'a> {
 impl Widget for FocusWidget<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let view = &self.scene.view;
-        let ranks = (layout_focus(view, 1, 1).width + 4) / 5;
-        let card_w = ((area.width as usize).saturating_sub((ranks - 1) * 4) / ranks).clamp(CARD_MIN_W, CARD_MAX_W);
-        let card_h = if self.compact { 3 } else { 5 };
-        let layout = layout_focus(view, card_w, card_h);
+        let ranks = ((self.scene.layout(1, 1).width + 4) / 5).max(1);
+        let level = self.scene.size.filter(|_| self.cursor.is_some()).unwrap_or(usize::from(!self.compact));
+        let (min_w, max_w, card_h) = SIZES[level.min(SIZES.len() - 1)];
+        let card_w = ((area.width as usize).saturating_sub((ranks - 1) * 4) / ranks).clamp(min_w, max_w);
+        let layout = self.scene.layout(card_w, card_h);
+        let rooted = self.scene.global.as_ref().is_none_or(|g| g.rooted);
         let anchor = self.cursor.unwrap_or(view.focus);
         let (ax, ay) = layout.cards.iter().find(|c| c.node == anchor).map_or((0, 0), |c| (c.x, c.y));
         let left = scroll(ax, card_w, layout.width, area.width as usize);
@@ -368,6 +519,14 @@ impl Widget for FocusWidget<'_> {
                 cell.set_char(ch).set_fg(theme::muted());
             }
         }
+        // Headers stay at the left edge, over the cross-project edges that pass them.
+        if let Some(global) = &self.scene.global {
+            for (lane, &y) in global.lanes.iter().zip(&layout.lane_y) {
+                if let Some(row) = y.checked_sub(top).filter(|&r| r < area.height as usize) {
+                    buf.set_line(area.x, area.y + row as u16, &lane_header(lane), area.width);
+                }
+            }
+        }
         // One small buffer per card: a whole-graph one is capped at u16::MAX cells.
         let size = Rect::new(0, 0, card_w as u16, card_h as u16);
         for c in &layout.cards {
@@ -380,7 +539,8 @@ impl Widget for FocusWidget<'_> {
             }
             let mut one = Buffer::empty(size);
             let node = &self.scene.nodes[c.node];
-            card(&mut one, size, node, c.node == view.focus, self.cursor == Some(c.node), view.dimmed[c.node]);
+            let root = rooted && c.node == view.focus;
+            card(&mut one, size, node, root, self.cursor == Some(c.node), view.dimmed[c.node]);
             for y in 0..size.height {
                 for x in 0..size.width {
                     if let Some(to) = place(c.x + x as usize, c.y + y as usize).and_then(|p| buf.cell_mut(p)) {
@@ -399,12 +559,15 @@ pub(crate) fn draw_graph_panel(f: &mut Frame, area: Rect, scene: Option<&GraphSc
         f.render_widget(Paragraph::new(EMPTY).style(muted).wrap(Wrap { trim: false }), area);
         return;
     };
-    let node = scene.focus_node();
-    let mut header = format!("focus: {}", if node.title.is_empty() { &node.id } else { &node.title });
+    let mut header = match (&scene.global, scene.focus_node()) {
+        (Some(g), _) => format!("all projects · filter: {}", g.filter.label()),
+        (None, Some(n)) => format!("focus: {}", if n.title.is_empty() { &n.id } else { &n.title }),
+        (None, None) => String::new(),
+    };
     if scene.pinned {
         header.push_str(" · pinned");
     }
-    let undrawn = layout_focus(&scene.view, 1, 1).undrawn.len();
+    let undrawn = scene.layout(1, 1).undrawn.len();
     if undrawn > 0 {
         header.push_str(&format!(" · cycle: {undrawn} edge not drawn"));
     }
@@ -413,6 +576,10 @@ pub(crate) fn draw_graph_panel(f: &mut Frame, area: Rect, scene: Option<&GraphSc
         .constraints([Constraint::Length(2), Constraint::Min(1)])
         .split(area);
     f.render_widget(Paragraph::new(header).style(muted), parts[0]);
+    if scene.global.as_ref().is_some_and(|g| g.lanes.is_empty()) {
+        f.render_widget(Paragraph::new(EMPTY_GLOBAL).style(muted), parts[1]);
+        return;
+    }
     let compact = f.area().width < COMPACT_BELOW_COLS;
     f.render_widget(FocusWidget { scene, cursor, compact }, parts[1]);
 }
@@ -530,7 +697,7 @@ mod tests {
     }
 
     fn focus(pane: &GraphPane) -> &str {
-        &pane.scene.as_ref().expect("scene").focus_node().id
+        &pane.scene.as_ref().expect("scene").focus_node().expect("node").id
     }
 
     #[test]
@@ -568,7 +735,97 @@ mod tests {
         assert_eq!(focus(&pane), "a");
         let scene = pane.scene.as_ref().unwrap();
         assert!(scene.pinned);
-        assert_eq!(scene.repo_for(scene.focus_node()), Some("/pinned"));
+        assert_eq!(scene.repo_for(scene.focus_node().unwrap()), Some("/pinned"));
+    }
+
+    #[test]
+    fn a_pin_releases_when_its_agent_record_is_gone() {
+        let (tmp, mut pane) = lab();
+        let run_of = |id: &str| json!({"id": id, "title": id, "run": "r-1"});
+        put(&tmp.path().join("log"), "task.create", run_of("other"));
+        pane.update(true, false, &GraphTarget::NoRun, Some("a-w1"));
+        pane.toggle_pin();
+        std::fs::remove_file(tmp.path().join("agents/a-w1.json")).unwrap();
+        pane.update(true, true, &GraphTarget::NoRun, Some("a-orch"));
+        assert_eq!(focus(&pane), "a-orch");
+        assert!(!pane.scene.as_ref().unwrap().pinned);
+    }
+
+    #[test]
+    fn nothing_selected_shows_every_project_and_v_switches() {
+        let (_tmp, mut pane) = lab();
+        let global = |p: &GraphPane| p.scene.as_ref().is_some_and(|s| s.global.is_some());
+        pane.update(true, false, &GraphTarget::None, None);
+        assert!(global(&pane));
+        assert_eq!(pane.scene.as_ref().unwrap().nodes.len(), 4);
+        pane.toggle_mode();
+        pane.update(true, false, &GraphTarget::None, None);
+        assert!(pane.scene.is_none(), "focus with nothing selected");
+        pane.toggle_mode();
+        pane.update(true, false, &GraphTarget::None, None);
+        assert!(global(&pane));
+        pane.update(true, false, &GraphTarget::NoRun, Some("a-w1"));
+        assert!(!global(&pane), "a selection is focused by default");
+        pane.toggle_mode();
+        pane.update(true, false, &GraphTarget::NoRun, Some("a-w1"));
+        assert!(global(&pane));
+        assert_eq!(focus(&pane), "a-w1", "the selection stays marked");
+    }
+
+    #[test]
+    fn filter_cycles_in_the_global_view_only_and_size_is_clamped() {
+        let (_tmp, mut pane) = lab();
+        pane.update(true, false, &GraphTarget::NoRun, Some("a-w1"));
+        assert!(pane.cycle_filter().contains("all-projects view only"));
+        assert_eq!(pane.filter, GraphFilter::All);
+        pane.update(true, false, &GraphTarget::None, None);
+        assert_eq!(pane.cycle_filter(), "filter: active");
+        assert_eq!(pane.cycle_filter(), "filter: blocked and asks");
+        assert_eq!(pane.cycle_filter(), "filter: all");
+        pane.resize(1, 80);
+        assert_eq!(pane.size, Some(1));
+        pane.resize(5, 80);
+        assert_eq!(pane.size, Some(2));
+        pane.resize(-9, 120);
+        assert_eq!(pane.size, Some(0));
+    }
+
+    #[test]
+    fn a_worker_whose_tmux_session_is_gone_leaves_the_global_view() {
+        let (tmp, mut pane) = lab();
+        let record = json!({"id": "a-w1", "status": "working", "host": "c-w1"});
+        std::fs::write(tmp.path().join("agents/a-w1.json"), record.to_string()).unwrap();
+        pane.hosts = Some(HashSet::new());
+        pane.update(true, false, &GraphTarget::None, None);
+        let ids: Vec<&str> = pane.scene.as_ref().unwrap().nodes.iter().map(|n| n.id.as_str()).collect();
+        assert!(!ids.contains(&"a-w1") && ids.contains(&"a-orch"), "{ids:?}");
+    }
+
+    /// Every card of a scrolled global view can be selected and is drawn inside the pane.
+    #[test]
+    fn the_selected_card_of_a_large_global_view_is_always_visible() {
+        let mut log = Vec::new();
+        for i in 0..40 {
+            let (id, repo) = (format!("n{i:02}"), format!("/p{}", i % 4));
+            log.push(json!({"type": "task.create", "repo": repo, "data": {"id": id, "title": id}}));
+            if i >= 8 {
+                log.push(json!({"type": "task.edge", "data": {"from": id, "to": format!("n{:02}", i - 8)}}));
+            }
+        }
+        let graph = FocusGraph::build(&cdamux_core::task::Tasks::fold(&log), &[], &[]);
+        let gone = HashSet::new();
+        let q = GlobalQuery { now_ms: 0, done_hours: 6, gone: &gone, filter: GraphFilter::All };
+        let v = graph.global(&q, |n| n.repo.clone().unwrap_or_default());
+        let mut s = GraphScene::global(&graph, v, GraphFilter::All, None);
+        for level in 0..SIZES.len() {
+            s.size = Some(level);
+            for (i, node) in s.nodes.iter().enumerate() {
+                let text = screen(60, 20, &s, i);
+                // The title is also in the detail panel: look above it.
+                let graph_part = text.split(" node ").next().unwrap();
+                assert!(graph_part.contains(&node.title), "size {level} {}\n{text}", node.title);
+            }
+        }
     }
 
     #[test]

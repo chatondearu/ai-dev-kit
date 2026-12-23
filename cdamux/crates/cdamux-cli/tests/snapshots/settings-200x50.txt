@@ -25,6 +25,9 @@
 │  root = src → /src                                                                                                                                                                                   │
 │  + add root                                                                                                                                                                                          │
 │                                                                                                                                                                                                      │
+│[graph]                                                                                                                                                                                               │
+│  done_hours = 6                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
 │[agents]  checked = offered in New session and agent pickers                                                                                                                                          │
 │  default = [ claude ▾ ]                                                                                                                                                                              │
 │  [ ] antigravity  antigravity                                                                                                                                                                        │
@@ -38,9 +41,6 @@
 │  [ ] pi           pi                                                                                                                                                                                 │
 │                                                                                                                                                                                                      │
 │S: save to disk                                                                                                                                                                                       │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │

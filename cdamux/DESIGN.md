@@ -70,6 +70,11 @@ The `Graph` side tab follows the Fleet selection, `p` pins the focus. Full scree
 `j`/`k` stay in the rank, `Enter` jumps to the session, `e` opens the card, `o` the PR or issue. The graph is read
 only while visible.
 
+Global view (`v`, default without a focusable selection): one lane per project, header = name in `proj` bold
+then non-zero counts (`● n working`, `◆ n ask`, `⊘ n blocked`, `✓ n done`), drawn over crossing edges. Ranks are
+shared by all lanes, so a dependency between projects goes left to right. No heavy border unless the Fleet
+selection has a card. `f` filters; `+`/`-` picks one of three card sizes (3 rows, 5 rows, 5 rows wide).
+
 ## Glyphs
 
 One table, `crates/cdamux-core/src/glyphs.rs`, gives each glyph the TUI draws a Unicode and a one-column ASCII

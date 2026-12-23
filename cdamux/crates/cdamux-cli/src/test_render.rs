@@ -12,6 +12,7 @@ use crate::fleet_tree::{flatten_tree, TreeRow};
 use crate::refresh::{RepoRuns, StatusCache};
 use crate::graph_view::GraphScene;
 use cdamux_core::focus_graph::FocusGraph;
+use cdamux_core::global_graph::{GlobalQuery, GraphFilter};
 use crate::settings_form::SettingsForm;
 use crate::spawn_modal::{draw_modal, ModalState};
 use cdamux_core::{
@@ -378,7 +379,36 @@ pub(crate) fn fixture_steps_graph() -> GraphScene {
     GraphScene { workers: vec![worker], workers_run: Some("run-002".into()), ..run_scene(graph, "worker-7") }
 }
 
-const PREVIEW: &str = "$ cargo test\n   Compiling alpha v0.1.0\nrunning 3 tests\ntest parse ... ok\ntest render ... ok\ntest send ... ok\nwarning: unused import `std::collections::HashMap` in src/parser.rs, remove it or prefix with an underscore to silence this lint\ntest result: ok. 3 passed";
+/// Three projects: dependencies inside and across them, an ask, a finished group.
+pub(crate) fn fixture_global() -> GraphScene {
+    let task = |id: &str, repo: &str, title: &str, status: &str| {
+        serde_json::json!({"type": "task.create", "ts": 0, "repo": repo,
+            "data": {"id": id, "title": title, "status": status}})
+    };
+    let waits = |from: &str, to: &str| serde_json::json!({"type": "task.edge", "data": {"from": from, "to": to}});
+    let log = [
+        task("a1", "/src/kit", "event log v2", "done"),
+        task("a2", "/src/kit", "task graph", "running"),
+        task("a3", "/src/kit", "run core loop", "pending"),
+        task("b1", "/src/mind", "board api", "running"),
+        task("b2", "/src/mind", "review board api", "pending"),
+        task("c1", "/src/old", "parser", "done"),
+        task("c2", "/src/old", "release", "done"),
+        waits("a2", "a1"),
+        waits("a3", "a2"),
+        waits("b2", "b1"),
+        waits("a3", "b1"),
+        waits("c2", "c1"),
+    ];
+    let agents = [serde_json::json!({"id": "a-9", "status": "needs_input", "repo": "/src/mind", "name": "console tile"})];
+    let graph = FocusGraph::build(&cdamux_core::task::Tasks::fold(&log), &agents, &[]);
+    let gone = Default::default();
+    let query = GlobalQuery { now_ms: 0, done_hours: 6, gone: &gone, filter: GraphFilter::All };
+    let global = graph.global(&query, |n| n.repo.clone().unwrap_or_default());
+    GraphScene::global(&graph, global, GraphFilter::All, Some("a2"))
+}
+
+const PREVIEW: &str ="$ cargo test\n   Compiling alpha v0.1.0\nrunning 3 tests\ntest parse ... ok\ntest render ... ok\ntest send ... ok\nwarning: unused import `std::collections::HashMap` in src/parser.rs, remove it or prefix with an underscore to silence this lint\ntest result: ok. 3 passed";
 
 /// Full-screen render of `tab` (Fleet side panel = `side_tab`) with the fixed fixtures.
 pub(crate) fn render_app(w: u16, h: u16, tab: AppTab, side_tab: SideTab) -> Vec<String> {
@@ -759,6 +789,7 @@ fn golden_screens() {
             ("fleet", render_app(w, h, AppTab::Fleet, SideTab::Preview)),
             ("fleet-graph", render_app(w, h, AppTab::Fleet, SideTab::Graph)),
             ("graph-view", render_app_ex(w, h, AppTab::Fleet, SideTab::Preview, fixture_rows(), fixture_graph(), Some(1), false)),
+            ("graph-global", render_app_ex(w, h, AppTab::Fleet, SideTab::Preview, fixture_rows(), fixture_global(), Some(1), false)),
             (
                 "graph-steps",
                 render_app_ex(w, h, AppTab::Fleet, SideTab::Preview, fixture_rows(), fixture_steps_graph(), Some(0), false),

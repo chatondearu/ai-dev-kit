@@ -48,6 +48,7 @@ mod orch;
 mod orch_graph;
 mod orch_graph_layout;
 pub mod focus_graph;
+pub mod global_graph;
 mod orch_status;
 mod orch_steps;
 mod paths;
@@ -311,6 +312,8 @@ pub struct Config {
     #[serde(default)]
     pub open: OpenConfig,
     #[serde(default)]
+    pub graph: GraphConfig,
+    #[serde(default)]
     pub worktrees: WorktreesConfig,
     /// Retention for `cdamux state gc` (ADR-011 / PRD-239).
     #[serde(default)]
@@ -324,6 +327,24 @@ pub struct Config {
     /// Per-project worker allowlist opt-ins (ADR-019 amendment 2026-12-10).
     #[serde(default, skip_serializing_if = "WorkerConfig::is_empty")]
     pub worker: WorkerConfig,
+}
+
+/// `[graph]`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GraphConfig {
+    /// Hours a finished task stays on the global graph (`0` hides them). Default 6.
+    #[serde(default = "default_done_hours")]
+    pub done_hours: u32,
+}
+
+fn default_done_hours() -> u32 {
+    6
+}
+
+impl Default for GraphConfig {
+    fn default() -> Self {
+        Self { done_hours: default_done_hours() }
+    }
 }
 
 /// `[worker]`.
@@ -367,6 +388,7 @@ impl Default for Config {
             ui: UiConfig::default(),
             notes: NotesConfig::default(),
             open: OpenConfig::default(),
+            graph: GraphConfig::default(),
             worktrees: WorktreesConfig::default(),
             state: StateConfig::default(),
             orchestrator: OrchestratorConfig::default(),

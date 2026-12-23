@@ -1,0 +1,24 @@
+[ 1 Fleet ] [ 2 Settings ]
+all projects · filter: all
+
+kit  ● 1 working  ⊘ 1 blocked  ✓ 1 done
+╭──────────────────────╮    ┏━━━━━━━━━━━━━━━━━━━━━━┓    ╭──────────────────────╮
+│✓ event log v2        │───▶┃◎ task graph          ┃──┬▶│· run core loop       │
+╰──────────────────────╯    ┗━━━━━━━━━━━━━━━━━━━━━━┛  │ ╰──────────────────────╯
+                                                      │
+                                                      │
+                          ┌───────────────────────────┘
+                          │
+                          │
+mind  ● 1 working  ◆ 1 ask  ⊘ 1 blocked
+╭──────────────────────╮  │ ╭──────────────────────╮
+│◎ board api           │──┴▶│· review board api    │
+╰──────────────────────╯    ╰──────────────────────╯
+ node ──────────────────────────────────────────────────────────────────────────
+◎ a2 · task · status running
+task graph
+
+
+
+h j k l move · Enter jump · e card · o PR · v view · g/Esc back · q quit
+

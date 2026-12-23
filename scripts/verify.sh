@@ -38,8 +38,11 @@ done
 node skills/tools/cda-floorplan/scripts/tests/selfcheck.mjs
 node cdamux/web/static/session_tree_selfcheck.mjs
 bash skills/core/cda-doc-hygiene/scripts/doc-hygiene.sh --check
-# No broken relative link in foam/ or doc/: the plan archive moves files (#766).
+# No broken relative link in foam/, doc/ or docs/: the plan archive moves files (#766).
 node scripts/check-links.mjs
+# Fenced `cdamux` commands of the operator docs exist (#768).
+node scripts/check-doc-commands.mjs
+bash scripts/tests/test_check_doc_commands.sh
 bash skills/quality/cda-kiss/hooks/test.sh
 # Always-injected budget (#676): assemble enforces CLAUDE.md <= 3072 bytes; AGENTS.md <= 2048.
 tmp_claude="$(mktemp)"

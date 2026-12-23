@@ -1,5 +1,5 @@
 //! `cdamux run gate-batch` (slice 7 of #681, ADR-031): one verify gate for a batch of open PRs.
-//! Same rules, verdict lines and exit codes as `lib/sprint-gate.sh` (`orch_sprint_gate`, #635):
+//! Same rules, verdict lines and exit codes as the former bash sprint gate (`orch_sprint_gate`, #635):
 //! the PR heads are merged, in the order given, into `integration/<run id>` inside a throwaway
 //! worktree, the gate runs once under a heavy slot (ADR-026), and a red gate is bisected one
 //! prefix at a time. The default branch and the PR branches are never written: only the

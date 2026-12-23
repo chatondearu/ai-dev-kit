@@ -1,5 +1,5 @@
 //! Steer of a run (ADR-031, slice 7 of #679): `cdamux task steer` appends `task.steer`, the
-//! run loop consumes it at the point `lib/graph.sh` reads the `.steer` file today. The log is
+//! run loop consumes it while an implement or fix agent runs. The log is
 //! append-only, so "consumed" is a `task.steer.ack` event (`consumed_by`), one per steer
 //! under an `idem` key: a retried read never consumes twice. The `.orch/run/<wid>.steer`
 //! file keeps working through [`shim_scan`].
@@ -107,7 +107,7 @@ impl SteerBudget {
     }
 }
 
-/// `prompt` plus a `## Correction` section, as `lib/graph.sh` appends it.
+/// `prompt` plus a `## Correction` section.
 pub fn with_correction(prompt: &str, text: &str) -> String {
     let mut end = text.len().min(MAX_CORRECTION_BYTES);
     while !text.is_char_boundary(end) {

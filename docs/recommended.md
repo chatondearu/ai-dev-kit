@@ -11,24 +11,25 @@ server. Coolify: kit package `nix build .#coolify-cli` or
 `cda.aitools.coolify.enable` — see `aitools/README.md` and
 `cursor/plugins/local/coolify-ops/`.
 
-## Host agent CLIs (for orch / headless)
+## Host agent CLIs (for `cdamux run`)
 
 Install via each product’s official channel (or your NixOS / home-manager).
-`orch.sh` and `headless.sh` use the CLI of the session that launched them, else the
-first of `claude`, `agent`, `cursor-agent`, `grok`, `opencode` on `PATH` (override with
-`ORCH_AGENT` or per role with `ORCH_AGENT_<ROLE>`; see `doc/configuration.md`).
+`cdamux run` uses the CLI of the session that launched it, else the first one on
+`PATH` (override with `--agent`, `ORCH_AGENT` or per role with `ORCH_AGENT_<ROLE>`;
+see `doc/configuration.md`). Flags and exit codes:
+[`cdamux/docs/run.md`](../cdamux/docs/run.md).
 
 | CLI | Notes |
 | --- | ----- |
 | Cursor Agent (`agent`, `cursor-agent`, `grok`) | Cursor / Grok Build; headless often needs trust/auto-approve flags |
-| Claude Code (`claude`) | Anthropic subscription / CLI |
+| Claude Code (`claude`) | Anthropic subscription / CLI. The one client of a guarded run today (`ORCH_GUARD=text`) |
 | OpenCode (`opencode`) | Alternative coding CLI |
-| Codex (`codex`) | Runs as `codex exec`; picked when it launched the run or via `ORCH_AGENT*` |
-| `gh`, `git` | Required for Kanban / CI modes of `orch.sh` |
-| `jq` (and optional `flock`) | Required for `orch-auto.sh` (Ready poller); without `flock` it falls back to a mkdir lock |
+| Codex (`codex`) | Name the CLI only (`codex`, not `codex exec`) |
+| `gh`, `git` | Required for the issue, PR and CI steps |
+| `jq` (and optional `flock`) | Required for `foam-board.sh`; without `flock` the run and merge locks fall back to a mkdir lock |
 
-Optional: `bwrap` for `--sandbox`, `llama-swap` for local models (point
-`ORCH_AGENT` at a harness that talks to your local endpoint).
+Optional: `bwrap` (Linux) for `--guard=sandbox` workers, `llama-swap` for local
+models (point `ORCH_AGENT` at a harness that talks to your local endpoint).
 
 ## Optional Mise (Node / Rust pins)
 
@@ -39,28 +40,16 @@ Optional: `bwrap` for `--sandbox`, `llama-swap` for local models (point
   direnv+mise), or one outer `mise run verify`. Do **not** use shim-primary
   PATH for agents. Operator detail: [`doc/configuration.md`](../doc/configuration.md).
 
-## AFK orch-auto (systemd, opt-in)
+## AFK Ready pickup (systemd, opt-in)
 
-Poll Ready Kanban cards and run `orch.sh --mode ready-pickup` without sitting in
-the IDE. Templates live in
-`skills/core/cda-dev/templates/systemd/` (not enabled by `install.sh`).
-
-```bash
-SKILL=~/.cursor/skills/cda-dev
-mkdir -p ~/.config/systemd/user
-cp "$SKILL/templates/systemd/cda-orch-auto."{service,timer} ~/.config/systemd/user/
-cp "$SKILL/templates/systemd/cda-orch-auto.env.example" ~/.config/cda-orch-auto.env
-# edit ORCH_REPO, ORCH_AGENT (required) and PATH in ~/.config/cda-orch-auto.env
-systemctl --user daemon-reload
-systemctl --user enable --now cda-orch-auto.timer   # AFK ON
-systemctl --user stop cda-orch-auto.timer            # free this machine
-```
+`cdamux run --watch` claims Ready cards and runs them without you sitting in the
+IDE. Templates live in `skills/core/cda-dev/templates/systemd/` (`cda-watch.*`,
+not enabled by `install.sh`); install steps are in the operator guide,
+[`doc/orchestration.md`](../doc/orchestration.md#systemd-opt-in).
 
 Prefer a **dedicated host** (repo clone + `gh auth` + agent CLI) when you want
-the laptop free for other work. Operator guide:
-[`doc/orchestration.md`](../doc/orchestration.md). Fast-lane (brief without
-PRD/plan): foam [ADR-002](../foam/decisions/ADR-002-orch-auto-and-fast-lane.md);
-headless stays a separate one-prompt tool
+the laptop free for other work. Fast lane (brief without PRD/plan): foam ADR-002;
+`--mode headless` stays a separate one-prompt tool
 ([ADR-001](../foam/decisions/ADR-001-host-tools-vs-kit.md)).
 
 ## ECC — agent harness OS

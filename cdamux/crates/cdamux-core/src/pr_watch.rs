@@ -1,6 +1,6 @@
 //! `cdamux pr watch` (PLAN-681 slice 5, #754): the CI watch, mergeable poll and PR-state
-//! poll of `lib/ci.sh` (`orch_pr_checks_watch`, `orch_pr_mergeable`, `orch_pr_state`), with
-//! the same env names and timings, each transition appended as a `pr` event with an
+//! poll of the former bash harness (`orch_pr_checks_watch`, `orch_pr_mergeable`,
+//! `orch_pr_state`), with the same env names and timings, each transition appended as a `pr` event with an
 //! idempotency key (fail-open: a failed append never stops the watch). A PR merged by the
 //! maintainer during the watch ends it as done.
 //!
@@ -15,7 +15,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// Knobs `lib/ci.sh` reads from the environment, read once.
+/// Knobs of the watch, read once from the environment.
 #[derive(Clone, Debug)]
 pub struct WatchEnv {
     /// `ORCH_CI_TIMEOUT`: bound of the CI watch.

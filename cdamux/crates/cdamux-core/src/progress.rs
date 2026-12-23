@@ -1,4 +1,4 @@
-//! Worker progress board (`lib/progress.sh`, PLAN-681 slice 10). The data is the `tasks`
+//! Worker progress board (PLAN-681 slice 10). The data is the `tasks`
 //! projection (`phase`, `message`, `phases`, `cli|model|effort|tier`, ADR-027): nothing is
 //! written under `.orch/run`, which keeps the worker logs and the `.steer` files only.
 

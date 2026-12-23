@@ -1,7 +1,7 @@
 //! `cdamux verify` (PLAN-679 slice 1, ADR-031 §3): the verify command of a repo, resolved
-//! and classified as `lib/verify.sh` does (`orch_resolve_verify`, `_orch_verify_is_allowed`,
-//! `orch_verify_failure_class`, `orch_print_verify`, the two retry prompts). The bash file
-//! stays the shipping engine, so every rule here is byte-compatible with it.
+//! and classified by the rules of the former bash harness (`orch_resolve_verify`,
+//! `_orch_verify_is_allowed`, `orch_verify_failure_class`, `orch_print_verify`, the two retry
+//! prompts).
 
 use crate::log::{emit, NewEvent};
 use serde_json::json;
@@ -15,7 +15,7 @@ const MAX_INLINE_CMD: usize = 2048;
 /// Lines of a failed log put in a retry prompt (`tail -n 40`).
 const RETRY_TAIL_LINES: usize = 40;
 
-/// Verify level of `lib/verify.sh` roles: `worker` is `slice`, so a forgotten role never
+/// Verify level of a role: `worker` is `slice`, so a forgotten role never
 /// selects the merge gate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
@@ -43,7 +43,7 @@ impl Level {
     }
 }
 
-/// Inputs `lib/verify.sh` reads from the environment (`ORCH_VERIFY`, `ORCH_VERIFY_TRUST`,
+/// Inputs verify reads from the environment (`ORCH_VERIFY`, `ORCH_VERIFY_TRUST`,
 /// `ORCH_ALLOW_NO_VERIFY`), explicit so a test never touches the process environment.
 #[derive(Debug, Clone, Default)]
 pub struct VerifyEnv {
@@ -636,7 +636,7 @@ mod tests {
         // 3: inline.
         let d = repo(&[("AGENTS.md", "Run `nix develop -c make check` or `npm test`.\n")]);
         assert_eq!(cmd(&d, Level::Slice, &e).unwrap(), "nix develop -c make check");
-        // 4: heuristics, in the order of lib/verify.sh.
+        // 4: heuristics, in order.
         for (files, want) in [
             (vec![("flake.nix", ""), ("package.json", "")], "nix develop -c npm test"),
             (vec![("flake.nix", ""), ("Makefile", "")], "nix develop -c make test"),

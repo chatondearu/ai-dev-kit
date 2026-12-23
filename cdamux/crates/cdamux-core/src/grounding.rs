@@ -1,6 +1,6 @@
 //! Grounding verifier and integrator as task kinds of `cdamux run` (PLAN-681 slice 2,
 //! ADR-006 decisions 2 and 6, ADR-024 §2, ADR-029). Port of `orch_graph_verifier_pass`,
-//! `orch_integrator_agent_run` and `orch_graph_integrator_run` in `lib/graph.sh`. The agent
+//! `orch_integrator_agent_run` and `orch_graph_integrator_run` of the former bash harness. The agent
 //! is a closure, so both roles are tested with stubs; the caller wires the real launch.
 //!
 //! A verifier failure is the `quality` class: the run loop gives it one retry at the same

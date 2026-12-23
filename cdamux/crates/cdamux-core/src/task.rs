@@ -343,8 +343,7 @@ fn repo_before(before: &str) -> Option<&str> {
 }
 
 /// Refs of every `Blocked by:` line of `text` (a bullet or `**` prefix is fine): `#<n>` for
-/// the repo under dispatch, `owner/repo#<n>` kept whole for another repo (the grammar of
-/// `lib/frontier.sh`).
+/// the repo under dispatch, `owner/repo#<n>` kept whole for another repo.
 pub fn parse_blocked_by(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for line in text.lines() {
@@ -593,7 +592,7 @@ pub enum RefState {
 #[serde(tag = "gate", content = "reason", rename_all = "lowercase")]
 pub enum Gate {
     Ready,
-    /// The first blocker not done, worded as in `lib/frontier.sh`: `15`, `owner/repo#15`,
+    /// The first blocker not done: `15`, `owner/repo#15`,
     /// or `missing:<ref>` when it cannot be resolved.
     Waiting(String),
     /// On a `depends` cycle: it can never become ready.

@@ -23,16 +23,16 @@ issue_json() {
   gh issue view "$num" --json number,title,body,url,state 2>/dev/null
 }
 
-# orch_layout_find: foam/<kind>/ only (ADR-025).
+# foam_layout_find: foam/<kind>/ only (ADR-025).
 # shellcheck source=../../cda-foam/scripts/layout.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../../cda-foam/scripts/layout.sh"
 
 find_prd_for_issue() {
-  orch_layout_find prd "PRD-$1-*.md" "$2"
+  foam_layout_find prd "PRD-$1-*.md" "$2"
 }
 
 find_plan_for_issue() {
-  orch_layout_find plans "PLAN-$1-*.md" "$2"
+  foam_layout_find plans "PLAN-$1-*.md" "$2"
 }
 
 append_prd_index_row() {

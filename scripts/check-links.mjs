@@ -1,5 +1,5 @@
 // Broken relative links in tracked Markdown (#766). The archive step moves plans and PRDs and
-// rewrites links anywhere: every link is checked in foam/ and doc/, plan and PRD links
+// rewrites links anywhere: every link is checked in foam/, doc/ and docs/, plan and PRD links
 // everywhere else. Code spans and fences are ignored.
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync } from 'node:fs'
@@ -16,7 +16,7 @@ let broken = 0
 for (const file of files) {
   // Templates and scaffolds carry placeholder links.
   if (basename(file) === 'template.md' || file.includes('/templates/')) continue
-  const all = /^(foam|doc)\//.test(file)
+  const all = /^(foam|docs?)\//.test(file)
   const text = readFileSync(join(root, file), 'utf8').replace(/```[\s\S]*?```|`[^`\n]*`/g, '')
   const links = [
     ...[...text.matchAll(/\[\[([^\]|#\\]+)/g)].map(m => [m[1], true]),

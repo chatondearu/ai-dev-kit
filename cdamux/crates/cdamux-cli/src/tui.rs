@@ -451,6 +451,7 @@ pub fn run_dashboard() -> ExitCode {
             if due {
                 graph_iv.mark(now);
             }
+            graph.row_repo = orch_repo_at_row(&rows, selected_row).unwrap_or_default();
             needs_draw |= graph.update(true, due, &target, agent_at_row(&rows, selected_row).as_deref());
             // The step bar of a running worker counts time.
             needs_draw |= due && graph_full;
@@ -826,13 +827,9 @@ pub fn run_dashboard() -> ExitCode {
                             None => status_line = "no graph node selected".into(),
                         },
                         KeyCode::Char(c @ ('e' | 'o')) => {
-                            let fallback = orch_repo_at_row(&rows, selected_row);
-                            let repo = node
-                                .and_then(|n| n.repo.clone())
-                                .filter(|r| std::path::Path::new(r).is_dir())
-                                .or(fallback);
+                            let repo = node.and_then(|n| scene?.repo_for(n));
                             status_line = match (node, repo) {
-                                (Some(node), Some(repo)) if c == 'e' => match card_path(node) {
+                                (Some(node), Some(repo)) if c == 'e' => match card_path(node, repo.as_ref()) {
                                     Some(token) => {
                                         let line = format!("opening {token}…");
                                         let target = OpenTargetDoc::File { base: repo.into(), token, heading: String::new() };
@@ -841,7 +838,7 @@ pub fn run_dashboard() -> ExitCode {
                                     }
                                     None => "no document on this node".into(),
                                 },
-                                (Some(node), Some(repo)) => match node_link(node, repo) {
+                                (Some(node), Some(repo)) => match node_link(node, repo.to_string()) {
                                     Some(t) => open_target(&t, &run_command).unwrap_or_else(|e| e),
                                     None => "no PR or issue on this node".into(),
                                 },
@@ -1150,10 +1147,15 @@ fn node_session(tree: &ProjectSessionTree, node: &FocusNode, worker: Option<&Orc
 
 /// The pending ask of the selected row, for `a`.
 
-/// Foam document of a node: its card, a board card id or a path.
-fn card_path(node: &FocusNode) -> Option<String> {
+/// Foam document of a node, relative to its repository. `node.card` is a path, or a card
+/// id (file name, or the issue number as `watch` claims it) matched as `task_pick` does.
+fn card_path(node: &FocusNode, repo: &std::path::Path) -> Option<String> {
     let card = node.card.as_deref()?;
-    Some(if card.ends_with(".md") { card.to_string() } else { format!("foam/board/{card}.md") })
+    if card.ends_with(".md") {
+        return Some(card.to_string());
+    }
+    let file = repo.ancestors().find_map(|root| cdamux_core::task_pick::card_file(root, card))?;
+    Some(format!("foam/board/{}", file.file_name()?.to_str()?))
 }
 
 /// The node's PR, else its issue.
@@ -1202,6 +1204,18 @@ mod tests {
         assert_eq!(map_key_event(key(KeyCode::Right)), DashboardAction::Expand);
         assert_eq!(map_key_event(key(KeyCode::Char(' '))), DashboardAction::FocusComposer);
         assert_eq!(map_key_event(key(KeyCode::Tab)), DashboardAction::CycleSideTab);
+    }
+
+    /// `watch` claims a card by its issue number; the file carries a slug.
+    #[test]
+    fn card_path_finds_the_file_of_an_issue_number() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("foam/board")).unwrap();
+        std::fs::write(tmp.path().join("foam/board/ui-graph.md"), "---\ngithub_issue: 1010\n---\n").unwrap();
+        let log = [serde_json::json!({"type": "task.create", "data": {"id": "t", "card": "1010"}})];
+        let tasks = cdamux_core::task::Tasks::fold(&log);
+        let graph = cdamux_core::focus_graph::FocusGraph::build(&tasks, &[], &[]);
+        assert_eq!(card_path(&graph.nodes[0], tmp.path()).as_deref(), Some("foam/board/ui-graph.md"));
     }
 
     #[test]

@@ -37,6 +37,8 @@ pub(crate) struct GraphScene {
     pub(crate) nodes: Vec<FocusNode>,
     pub(crate) view: FocusView,
     pub(crate) pinned: bool,
+    /// Repository of the pin, else of the selection: for a node that names none.
+    pub(crate) repo: String,
     /// Workers of the repo's run (step bar source).
     pub(crate) workers: Vec<OrchWorkerStatus>,
     pub(crate) workers_run: Option<String>,
@@ -46,7 +48,13 @@ impl GraphScene {
     pub(crate) fn new(graph: &FocusGraph, root: usize) -> Self {
         let view = graph.view(root);
         let nodes = view.nodes.iter().map(|&i| graph.nodes[i].clone()).collect();
-        Self { nodes, view, pinned: false, workers: Vec::new(), workers_run: None }
+        Self { nodes, view, pinned: false, repo: String::new(), workers: Vec::new(), workers_run: None }
+    }
+
+    /// Directory `e` and `o` act in.
+    pub(crate) fn repo_for<'a>(&'a self, node: &'a FocusNode) -> Option<&'a str> {
+        let own = node.repo.as_deref().filter(|r| std::path::Path::new(r).is_dir());
+        own.or(Some(self.repo.as_str()).filter(|r| !r.is_empty()))
     }
 
     pub(crate) fn focus_node(&self) -> &FocusNode {
@@ -108,6 +116,8 @@ impl GraphScene {
 
 struct Pin {
     id: String,
+    /// Of a pinned agent node: it becomes its task's node once it claims one.
+    agent: Option<String>,
     run: Option<String>,
     cwd: String,
 }
@@ -122,11 +132,25 @@ pub(crate) struct GraphPane {
     /// Selection the scene was built for; empty forces a rebuild.
     key: String,
     cwd: String,
+    /// Repository of the selected row, for a target that names no directory.
+    pub(crate) row_repo: String,
+    /// Agent records, with the (file, mtime) list they were read at.
+    agents: (Vec<(PathBuf, Option<SystemTime>)>, Vec<serde_json::Value>),
 }
 
 impl GraphPane {
     pub(crate) fn new(log_dir: Option<PathBuf>, agents_dir: Option<PathBuf>) -> Self {
-        Self { log_dir, agents_dir, feed: TaskFeed::default(), pin: None, scene: None, key: String::new(), cwd: String::new() }
+        Self {
+            log_dir,
+            agents_dir,
+            feed: TaskFeed::default(),
+            pin: None,
+            scene: None,
+            key: String::new(),
+            cwd: String::new(),
+            row_repo: String::new(),
+            agents: Default::default(),
+        }
     }
 
     /// Rebuild when visible and the selection changed or the interval is `due`; true when
@@ -162,41 +186,54 @@ impl GraphPane {
             GraphTarget::Runs { runs, .. } => runs.first().cloned(),
             _ => run_file.as_ref().map(|g| g.run_id.clone()),
         };
-        self.cwd = cwd.to_string();
+        self.cwd = if cwd.is_empty() { self.row_repo.clone() } else { cwd.to_string() };
         let mut runs: Vec<OrchGraphFile> = run_file.into_iter().collect();
         if let Some(Pin { run: Some(r), cwd, .. }) = &self.pin {
             if !runs.iter().any(|g| &g.run_id == r) {
                 runs.extend(load_run(cwd, r));
             }
         }
-        let graph = FocusGraph::build(&self.feed.tasks, &self.agent_records(), &runs);
-        let pinned = self.pin.as_ref().and_then(|p| graph.nodes.iter().position(|n| n.id == p.id));
+        self.read_agents();
+        let mut graph = FocusGraph::build(&self.feed.tasks, &self.agents.1, &runs);
+        for node in graph.nodes.iter_mut().filter(|n| n.repo.is_none()) {
+            let record = self.agents.1.iter().find(|a| node.agent.is_some() && a["id"].as_str() == node.agent.as_deref());
+            node.repo = record.and_then(|a| a["repo"].as_str().or(a["cwd"].as_str())).map(str::to_string);
+        }
+        let pinned = self.pin.as_ref().and_then(|p| {
+            let same = graph.nodes.iter().position(|n| n.id == p.id);
+            same.or_else(|| graph.root_for(Some(p.agent.as_deref()?), p.run.as_deref()))
+        });
         // The pinned node is gone: follow the selection again.
         if pinned.is_none() {
             self.pin = None;
         }
         let root = pinned.or_else(|| graph.root_for(agent, run.as_deref()))?;
-        let repo = self.pin.as_ref().map_or(cwd, |p| p.cwd.as_str());
+        let repo = self.pin.as_ref().map_or(self.cwd.as_str(), |p| p.cwd.as_str());
         let status = (!repo.is_empty()).then(|| find_orch_run_status_from_cwd(repo)).flatten();
         let mut scene = GraphScene::new(&graph, root);
         scene.pinned = pinned.is_some();
+        scene.repo = repo.to_string();
         if let Some(status) = status {
             (scene.workers, scene.workers_run) = (status.workers, status.run_id);
         }
         Some(scene)
     }
 
-    fn agent_records(&self) -> Vec<serde_json::Value> {
-        let Some(entries) = self.agents_dir.as_ref().and_then(|d| std::fs::read_dir(d).ok()) else {
-            return Vec::new();
-        };
-        let mut paths: Vec<PathBuf> = entries
+    /// Parse the records again only when a file came, went or was rewritten.
+    fn read_agents(&mut self) {
+        let entries = self.agents_dir.as_ref().and_then(|d| std::fs::read_dir(d).ok());
+        let mut stamp: Vec<(PathBuf, Option<SystemTime>)> = entries
+            .into_iter()
             .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|e| e == "json"))
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+            .map(|e| (e.path(), e.metadata().ok().and_then(|m| m.modified().ok())))
             .collect();
-        paths.sort();
-        paths.iter().filter_map(|p| serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()).collect()
+        stamp.sort();
+        if stamp != self.agents.0 {
+            let read = |p: &PathBuf| serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok();
+            self.agents = (stamp.clone(), stamp.iter().filter_map(|(p, _)| read(p)).collect());
+        }
     }
 
     /// `p`: keep the current focus whatever is selected, or follow the selection again.
@@ -208,7 +245,8 @@ impl GraphPane {
         let Some(node) = self.scene.as_ref().map(GraphScene::focus_node) else {
             return "graph: nothing to pin";
         };
-        self.pin = Some(Pin { id: node.id.clone(), run: node.run.clone(), cwd: self.cwd.clone() });
+        let agent = node.agent.clone().filter(|_| node.kind == FocusKind::Agent);
+        self.pin = Some(Pin { id: node.id.clone(), agent, run: node.run.clone(), cwd: self.cwd.clone() });
         "graph: focus pinned (p to release)"
     }
 }
@@ -516,6 +554,21 @@ mod tests {
         pane.toggle_pin();
         pane.update(true, false, &GraphTarget::NoRun, Some("a-w1"));
         assert_eq!(focus(&pane), "a-w1");
+    }
+
+    #[test]
+    fn a_pinned_agent_stays_pinned_when_it_claims_a_task() {
+        let (tmp, mut pane) = lab();
+        pane.row_repo = "/pinned".into();
+        pane.update(true, false, &GraphTarget::NoRun, Some("a-w1"));
+        pane.toggle_pin();
+        put(&tmp.path().join("log"), "task.claim", json!({"id": "a", "owner": "a-w1", "lease_ms": 600_000}));
+        pane.row_repo = "/elsewhere".into();
+        pane.update(true, true, &GraphTarget::NoRun, Some("a-orch"));
+        assert_eq!(focus(&pane), "a");
+        let scene = pane.scene.as_ref().unwrap();
+        assert!(scene.pinned);
+        assert_eq!(scene.repo_for(scene.focus_node()), Some("/pinned"));
     }
 
     #[test]

@@ -255,6 +255,11 @@ when its checks are green and closes the cards' issues. Checks not green: the PR
 the next run lands it (a stale one, behind the default branch, is closed). Once the cards are
 `done` there is no drift, so a second run is a no-op.
 
+Every mode also prints `unblocked<TAB>card<TAB>…` for each `backlog` card with `## Goal` and
+`## Acceptance` (or `## Done when`) whose `blocked_by`, not empty, is all done, a card this run
+moves to `done` included ([#1037](https://github.com/chatondearu/ai-dev-kit/issues/1037)). It is
+a report only: a human moves the card to `ready`.
+
 The same commit archives finished plans ([#766](https://github.com/chatondearu/ai-dev-kit/issues/766)):
 when every card a plan names (`**GitHub**` line, `Issue` column of `## Slices`) is `done`, it moves
 to `foam/archive/plans/`, its PRD to `foam/archive/prd/` with the last plan naming it, and links in

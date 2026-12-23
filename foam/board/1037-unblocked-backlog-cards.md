@@ -6,7 +6,7 @@ updated: 2026-12-23
 github_issue: 1037
 ---
 
-**Maintainer decision needed (workflow)** before this card is `ready`.
+**Decision (maintainer, 2026-12-23): option B.** `cdamux board reconcile` reports; it never changes a `backlog` status, a human promotes.
 
 ## Goal
 
@@ -21,7 +21,7 @@ Field report 2026-12-22, checked on main at 6f03eada.
 - `list-ready` hides a `ready` card with an open blocker, so a scoped but blocked card can sit in `ready`. `cda-kanban` does not say so.
 - On this board, 741, 769, 1007 and 1008 are `backlog` although every card in their `blocked_by` is `done`.
 
-## Options (not chosen)
+## Options (B chosen)
 
 - **A. Rule only.** A scoped card is `ready` from the start, with `blocked_by`; `backlog` means "not scoped". Documentation, plus a one-time board pass.
 - **B. Report.** `board reconcile` lists `backlog` cards with all blockers `done` and a contract section. A human promotes.

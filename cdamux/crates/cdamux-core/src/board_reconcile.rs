@@ -8,12 +8,16 @@
 //! by the next reconcile; a stale one is closed. Idempotent: once the cards are `done` on the
 //! default branch there is no drift, so the second run changes nothing.
 //!
+//! Every mode also lists the `backlog` cards that are scoped and no longer blocked (#1037). Their
+//! status is never changed: a human promotes, so `cdamux run --watch` starts nothing unapproved.
+//!
 //! The same step archives finished plans and their PRDs (#766, `board_archive`), in the same
 //! commit, counting the drifted cards as `done`.
 
 use crate::board_archive::{self, link_neutral, Moves};
 use crate::board_index::{board_drift, foam_board_cards, gh_default_and_merged, rfc3339_now, BoardCard, BoardDrift, MergedPr};
 use crate::merge::{agents_allow_no_checks, classify_checks, repo_root, run_in, take_lock, Checks, Merger, Opts, Paths, Stop};
+use crate::task_pick::has_section;
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -45,8 +49,10 @@ pub fn run(dir: &Path, mode: Mode, archive: bool) -> Result<Vec<String>, String>
     }
     let cards = foam_board_cards(&repo);
     let drift = board_drift(&cards, &merged);
+    let due = unblocked(&repo, &cards, &drift);
     let moves = archive_moves(&repo, cards, &drift, archive);
     let mut lines = report(&drift, &moves);
+    lines.extend(due);
     if mode == Mode::Write {
         for d in &drift {
             mark_done(&card_path(&repo, &d.slug), &today())?;
@@ -77,6 +83,32 @@ fn report(drift: &[BoardDrift], moves: &Moves) -> Vec<String> {
     }
     lines.extend(moves.iter().map(|(from, to)| format!("archive\t{from}\t{to}")));
     lines
+}
+
+/// `unblocked` report lines: `backlog` cards with `## Goal` and `## Acceptance` (or
+/// `## Done when`) whose `blocked_by`, not empty, is all done. A drifted card counts as done.
+/// Blockers resolve as in `foam-board.sh`: card slug or issue, `<n>-*` slug, else a closed issue.
+fn unblocked(root: &Path, cards: &[BoardCard], drift: &[BoardDrift]) -> Vec<String> {
+    let done = |blocker: &String| {
+        let number = blocker.parse::<u64>().ok();
+        let card = cards
+            .iter()
+            .find(|c| c.slug == *blocker || (number.is_some() && c.github_issue == number))
+            .or_else(|| number.and_then(|n| cards.iter().find(|c| c.slug.starts_with(&format!("{n}-")))));
+        match card {
+            Some(c) => c.status == "done" || drift.iter().any(|d| d.slug == c.slug),
+            None => number.is_some() && run_in(root, "gh", &["issue", "view", blocker, "--json", "state", "-q", ".state"]).line() == "CLOSED",
+        }
+    };
+    let scoped = |slug: &str| {
+        fs::read_to_string(card_path(root, slug))
+            .is_ok_and(|text| has_section(&text, &["Goal"]) && has_section(&text, &["Acceptance", "Done when"]))
+    };
+    cards
+        .iter()
+        .filter(|c| c.status == "backlog" && !c.blocked_by.is_empty() && scoped(&c.slug) && c.blocked_by.iter().all(done))
+        .map(|c| format!("unblocked\t{}\tblockers done: {}; promote to ready by hand", c.slug, c.blocked_by.join(", ")))
+        .collect()
 }
 
 fn card_path(root: &Path, slug: &str) -> PathBuf {
@@ -202,7 +234,14 @@ fn land_locked(repo: &Path, default: &str, merged: &[MergedPr], archive: bool) -
             if !publishable(repo, &base, &origin_head)? {
                 return Ok(vec![format!("board: reconcile PR #{num} holds more than a reconcile; left for the maintainer")]);
             }
-            return Ok(vec![land_pr(repo, num, &issues_of(&body))]);
+            // Read before landing: the PR head already holds its cards as `done`. A report
+            // that cannot be built never stops the landing.
+            let due = temp_wt(repo, &origin_head)
+                .map(|wt| unblocked(&wt.path, &foam_board_cards(&wt.path), &[]))
+                .unwrap_or_default();
+            let mut lines = vec![land_pr(repo, num, &issues_of(&body))];
+            lines.extend(due);
+            return Ok(lines);
         }
         let n = num.to_string();
         let msg = format!("Superseded: behind {default}; the board reconcile regenerates it.");
@@ -214,17 +253,26 @@ fn land_locked(repo: &Path, default: &str, merged: &[MergedPr], archive: bool) -
     open_and_land(repo, default, merged, &base, archive)
 }
 
-/// New reconcile PR from the drift of `origin/<default>`'s cards, then one landing attempt.
-fn open_and_land(repo: &Path, default: &str, merged: &[MergedPr], base: &str, archive: bool) -> Result<Vec<String>, String> {
+/// Detached temp worktree of `rev` under `.orch/`.
+fn temp_wt(repo: &Path, rev: &str) -> Result<TempWt, String> {
     let orch = repo.join(".orch");
     fs::create_dir_all(&orch).map_err(|e| format!("cannot create {}: {e}", orch.display()))?;
-    let mut wt = TempWt { repo: repo.to_path_buf(), path: orch.join(format!("board-reconcile.{}", std::process::id())), branch: None };
-    git_ok(repo, &["worktree", "add", "-q", "--detach", &wt.path.display().to_string(), base])?;
+    let wt = TempWt { repo: repo.to_path_buf(), path: orch.join(format!("board-reconcile.{}", std::process::id())), branch: None };
+    git_ok(repo, &["worktree", "add", "-q", "--detach", &wt.path.display().to_string(), rev])?;
+    Ok(wt)
+}
+
+/// New reconcile PR from the drift of `origin/<default>`'s cards, then one landing attempt.
+fn open_and_land(repo: &Path, default: &str, merged: &[MergedPr], base: &str, archive: bool) -> Result<Vec<String>, String> {
+    let mut wt = temp_wt(repo, base)?;
     let cards = foam_board_cards(&wt.path);
     let drift = board_drift(&cards, merged);
+    let due = unblocked(&wt.path, &cards, &drift);
     let moves = archive_moves(&wt.path, cards.clone(), &drift, archive);
     if drift.is_empty() && moves.is_empty() {
-        return Ok(report(&drift, &moves));
+        let mut lines = report(&drift, &moves);
+        lines.extend(due);
+        return Ok(lines);
     }
     let day = today();
     for d in &drift {
@@ -254,6 +302,7 @@ fn open_and_land(repo: &Path, default: &str, merged: &[MergedPr], base: &str, ar
     let num = created.ok.then(|| pr_number(created.line())).flatten().ok_or("cannot open the reconcile PR")?;
     let mut lines = report(&drift, &moves);
     lines.push(land_pr(repo, num, &issues));
+    lines.extend(due);
     Ok(lines)
 }
 
@@ -340,6 +389,30 @@ mod tests {
         assert!(!unchanged("foam/board/1.md", CARD, &done.replace("\"t\"", "\"u\"")), "another line");
         assert!(unchanged("foam/index.md", "[[plans/PLAN-1]]", "[[archive/plans/PLAN-1]]"));
         assert!(!unchanged("foam/index.md", "[[plans/PLAN-1]]", "[[plans/PLAN-2]]"));
+    }
+
+    #[test]
+    fn unblocked_lists_only_scoped_backlog_cards_with_every_blocker_done() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("foam/board")).unwrap();
+        let put = |slug: &str, status: &str, blocked: &str, body: &str| {
+            let text = format!("---\nstatus: {status}\npriority: P2\nupdated: 2026-12-01\nblocked_by: [{blocked}]\n---\n{body}");
+            std::fs::write(card_path(tmp.path(), slug), text).unwrap();
+        };
+        let contract = "## Goal\n## Acceptance\n";
+        put("1-a", "done", "", contract);
+        put("merged", "in-review", "", contract);
+        put("open", "ready", "", contract);
+        put("due", "backlog", "1, merged", "## Goal\n## Done when\n");
+        put("still-blocked", "backlog", "1, open", contract);
+        put("unknown-blocker", "backlog", "no-such-card", contract);
+        put("no-goal", "backlog", "1", "## Acceptance\n");
+        put("no-acceptance", "backlog", "1", "## Goal\n");
+        put("never-blocked", "backlog", "", contract);
+        put("already-ready", "ready", "1", contract);
+        let drift = [BoardDrift { slug: "merged".into(), status: "in-review".into(), pr: 5 }];
+        let lines = unblocked(tmp.path(), &foam_board_cards(tmp.path()), &drift);
+        assert_eq!(lines, ["unblocked\tdue\tblockers done: 1, merged; promote to ready by hand"]);
     }
 
     #[test]

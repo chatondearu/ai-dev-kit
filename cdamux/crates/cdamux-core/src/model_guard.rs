@@ -7,7 +7,12 @@ use crate::adapter;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
+
+/// Set by [`crate::launch`] in every agent it starts: a run agent has no `CDAMUX_AGENT_ID`,
+/// so this is what tells its dry runs apart from a plain shell.
+pub const AGENT_MARKER: &str = "CDAMUX_AGENT_RUN";
 
 /// Model each alias of `config/tiers.tsv` must resolve to, as the table of
 /// `doc/orchestration.md` (a test keeps the two equal).
@@ -67,16 +72,24 @@ pub fn probe(command: &str, alias: &str, cwd: &Path, wait: Duration) -> Result<S
         let found = BufReader::new(stdout).lines().map_while(Result::ok).find_map(|l| init_model("claude", &l));
         let _ = tx.send(found);
     });
-    let found = rx.recv_timeout(wait).ok().flatten();
+    let found = rx.recv_timeout(wait);
     let _ = child.kill();
     let _ = child.wait();
-    found.ok_or_else(|| "the CLI reported no model".to_string())
+    match found {
+        Ok(Some(model)) => Ok(model),
+        Ok(None) | Err(RecvTimeoutError::Disconnected) => Err("the CLI exited without reporting a model".to_string()),
+        Err(RecvTimeoutError::Timeout) => Err(format!("no model reported within {}s", wait.as_secs())),
+    }
 }
 
 /// Whether this caller may start the CLI from a dry run. Workers are allowed
 /// `cdamux run --dry-run *` because it runs nothing, and `--agent` names any executable: only
-/// a plain shell (no `CDAMUX_AGENT_ID`) or an orchestrator may probe. Unknown id: no.
+/// a plain shell (no `CDAMUX_AGENT_ID`, no [`AGENT_MARKER`]) or an orchestrator may probe.
+/// Unknown id: no.
 fn may_probe() -> bool {
+    if std::env::var_os(AGENT_MARKER).is_some() {
+        return false;
+    }
     match std::env::var("CDAMUX_AGENT_ID").ok().filter(|v| !v.is_empty()) {
         Some(id) => crate::agent_record_any(&id).is_some_and(|r| r["role"] == "orchestrator"),
         None => true,

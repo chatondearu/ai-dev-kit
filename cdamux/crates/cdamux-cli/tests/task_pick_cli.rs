@@ -31,7 +31,8 @@ fn repo(name: &str, card: Option<&str>) -> std::path::PathBuf {
 }
 
 fn cdamux(args: &[&str], repo: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_cdamux")).args(args).arg("--repo").arg(repo).output().unwrap()
+    // A stub agent: without one, `run --dry-run` asks the real claude CLI for its model.
+    Command::new(env!("CARGO_BIN_EXE_cdamux")).args(args).arg("--repo").arg(repo).env("ORCH_AGENT", "true").output().unwrap()
 }
 
 const READY: &str = "---\ntitle: \"T\"\nstatus: ready\n---\n\n## Done when\n\n- [ ] a\n";

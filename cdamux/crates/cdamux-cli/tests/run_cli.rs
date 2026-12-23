@@ -490,6 +490,9 @@ fn dry_run_prints_a_claude_alias_resolved_to_an_older_model() {
     let so = dry(&[]);
     assert!(so.contains("model mismatch: `sonnet` resolved to claude-sonnet-5-5, the tier expects claude-sonnet-5-6"), "{so}");
     // A worker may run `--dry-run`, and `--agent` names any file: nothing is started for it.
-    let so = dry(&[("CDAMUX_AGENT_ID", "a-worker")]);
-    assert!(so.contains("not checked (a worker session starts no CLI)") && !so.contains("claude-sonnet-5-5"), "{so}");
+    // A worker has an agent id, a run agent only the marker of its launch.
+    for env in [("CDAMUX_AGENT_ID", "a-worker"), ("CDAMUX_AGENT_RUN", "1")] {
+        let so = dry(&[env]);
+        assert!(so.contains("not checked (a worker session starts no CLI)") && !so.contains("claude-sonnet-5-5"), "{env:?}: {so}");
+    }
 }

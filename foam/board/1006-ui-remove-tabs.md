@@ -1,6 +1,6 @@
 ---
 title: "refactor(cdamux): remove the Foam, Board and Review tabs, clickable tab strip (UI redesign slice 1)"
-status: in-review
+status: done
 priority: P2
 updated: 2026-12-23
 github_issue: 1006

@@ -1,6 +1,6 @@
 ---
 title: "fix(cdamux): verify-gate in issue runs, pr-fix review and CI watch before exit 0, pr-fix agent fallback"
-status: in-review
+status: done
 priority: P2
 updated: 2026-12-23
 github_issue: 960

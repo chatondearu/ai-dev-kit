@@ -470,6 +470,7 @@ mod tests {
         class: DiffClass,
         reviews: RefCell<std::collections::VecDeque<&'static str>>,
         watch: pr_watch::Outcome,
+        refusal: Option<String>,
     }
 
     impl Fake {
@@ -494,6 +495,7 @@ mod tests {
                 class: DiffClass::Small { lines: 1 },
                 reviews: RefCell::default(),
                 watch: pr_watch::Outcome::Ci { ci: pr_watch::Ci::Green, mergeable: Some("MERGEABLE".into()) },
+                refusal: None,
             }
         }
         fn called(&self, name: &str) -> bool {
@@ -581,6 +583,9 @@ mod tests {
         }
         fn review_notes(&self, _: u64, _: u32) -> String {
             "NOTE".into()
+        }
+        fn refusal(&self) -> Option<String> {
+            self.refusal.clone()
         }
         fn watch(&self, _: u64) -> pr_watch::Outcome {
             self.calls.borrow_mut().push("watch".into());
@@ -718,6 +723,14 @@ mod tests {
         assert!(f.called("review:2") && !f.called("watch"));
         let fix = std::fs::read_to_string(wt.join(".orch/fix-prompt.md")).unwrap();
         assert!(fix.contains("> NOTE"), "{fix}");
+
+        // A refused reviewer or review-fix launch is the reason, not the review outcome.
+        let mut f = Fake::new(&wt);
+        f.feedback = Ok(mixed());
+        f.class = DiffClass::Large { lines: 90 };
+        f.reviews = RefCell::new(["changes_requested", "changes_requested"].into());
+        f.refusal = Some("trust: no".into());
+        assert_eq!(run(&f, 4, 3).message, "blocked: PR 4 infra: agent did not start: trust: no");
     }
 
     /// The fixture PR of the acceptance: trusted feedback, one fix, one push, one summary

@@ -25,4 +25,4 @@ Out of scope: the sandbox support itself ([[run-agents-sandbox-support]]).
 - [x] A launch refusal ends the run with its reason in the blocked reason, the `task.update` event and the parent notice.
 - [x] A guard setting that can never launch is refused before a worktree is created or a card is claimed.
 - [x] A real exit 127 of a started agent still reads `agent exited 127`.
-- [x] One test per case; `bash scripts/verify.sh` green.
+- [ ] One test per case; `bash scripts/verify.sh` green. (Tests written; verify red on a flaky steer test, fix in progress elsewhere.)

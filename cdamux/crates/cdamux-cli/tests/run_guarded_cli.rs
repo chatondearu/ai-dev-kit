@@ -124,6 +124,17 @@ fn a_guard_that_can_never_launch_is_refused_before_a_worktree_or_a_claim() {
 }
 
 #[test]
+fn watch_checks_the_client_its_jobs_will_run() {
+    let lab = Lab::new(true);
+    let refused = |agent: &str, worker: &str| {
+        let env = [("ORCH_GUARD", "text"), ("ORCH_AGENT_WORKER", worker)];
+        stderr(&lab.run(&["--watch", "--once", "--agent", agent], &env)).contains("agent did not start: orch: --guard=text covers Claude only")
+    };
+    assert!(refused("claude", "codex"), "ORCH_AGENT_WORKER wins in the job");
+    assert!(!refused("codex", "claude"));
+}
+
+#[test]
 fn both_modes_refuse_to_start_an_agent_without_a_boundary_or_trust() {
     let table: [(bool, &[(&str, &str)], &str); 2] = [
         (true, &[], "cannot use --guard=sandbox yet"),

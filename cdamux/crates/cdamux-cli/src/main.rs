@@ -1626,7 +1626,9 @@ fn cmd_run_watch(repo: Option<String>, agent: Option<String>, dry_run: bool, onc
     let root = cdamux_core::merge::repo_root(&repo_dir(repo));
     // Before the tick claims a card. An unresolved client is each job's own error.
     let agents = cdamux_core::load_config().map(|c| c.agents).unwrap_or_default();
-    if let Ok(c) = cdamux_core::run_issue_host::worker_client(&agents, Some(&agent)) {
+    // As the job child resolves it: it only gets `ORCH_AGENT=<agent>`, so `ORCH_AGENT_WORKER` wins.
+    let role_agent = std::env::var("ORCH_AGENT_WORKER").ok().filter(|v| !v.is_empty());
+    if let Ok(c) = cdamux_core::run_issue_host::worker_client(&agents, Some(role_agent.as_deref().unwrap_or(&agent))) {
         if !dry_run && refused_by_guard(&c.client) {
             return ExitCode::from(1);
         }

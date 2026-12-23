@@ -152,7 +152,8 @@ fn parent_binary(p: &Probe<'_>) -> Option<String> {
 
 fn resolved(raw: String, source: Source, agents: &AgentsConfig) -> Resolved {
     let first = raw.split_whitespace().next().unwrap_or("");
-    let client = normalize_client_name(first.rsplit('/').next().unwrap_or(first)).to_string();
+    // A leading `KEY=value` is not a client name, and its value must not be reported as one.
+    let client = if first.contains('=') { "custom" } else { normalize_client_name(first.rsplit('/').next().unwrap_or(first)) }.to_string();
     // A bare name stands for the configured executable; a path or a command line is taken as is.
     let configured = (!raw.contains(['/', ' ']))
         .then(|| adapter::get(&client)?.config(agents).map(|e| e.command.clone()).filter(|c| !c.is_empty()))
@@ -305,6 +306,12 @@ fn ingest_run(req: &LaunchReq<'_>, tier: &str, flags: &str, output: &str) {
     let _ = adapter::stream::ingest_kinds(a, agent, None, std::io::Cursor::new(output), &["usage"], &stamp);
 }
 
+/// A client check failure without its paths or command line.
+fn detect_reason(client: &str, why: &str) -> String {
+    let what = if why.contains("API key") { "its dedicated API key file is missing" } else { "its CLI version is too old or unreadable" };
+    format!("orch: {client} worker: {what} (details on stderr)")
+}
+
 /// Why `guard` can never run `client`, whatever the folder or the host: known before anything
 /// is created.
 pub(crate) fn guard_refusal(guard: Guard, client: &str, has_agent_id: bool) -> Option<String> {
@@ -384,7 +391,10 @@ pub fn launch(req: &LaunchReq<'_>) -> Result<RunHandle, String> {
 pub fn launch_watched(req: &LaunchReq<'_>, watch: Option<&Watch<'_>>) -> Result<RunHandle, String> {
     let adapter = adapter::get(&req.client.client);
     if let Some(why) = adapter.and_then(|a| a.detect(&req.client.command)) {
-        return Err(why);
+        // The detail names key files and the command line: it stays on this host's stderr, the
+        // returned reason travels to the task and the parent.
+        eprintln!("orch: {why}");
+        return Err(detect_reason(&req.client.client, &why));
     }
     let (tier, mut flags) = tier_and_flags(adapter, &req.client.command, req)?;
     if req.retry {
@@ -671,6 +681,17 @@ mod tests {
         let w = World::with_clis(&ALL).set("ORCH_AGENT", "/x/claude --print");
         let r = w.resolve("worker", None).unwrap();
         assert_eq!((r.client.as_str(), r.command.as_str()), ("claude", "/x/claude --print"));
+    }
+
+    #[test]
+    fn a_refusal_reason_carries_no_path_and_no_command() {
+        let w = World::with_clis(&ALL).set("ORCH_AGENT", "KEY=s3cret/value claude");
+        let client = w.resolve("worker", None).unwrap().client;
+        assert_eq!(client, "custom");
+        let why = guard_refusal(Guard::Text, &client, false).unwrap();
+        assert!(!why.contains("s3cret") && !why.contains("value"), "{why}");
+        let why = detect_reason("grok", "grok worker needs its dedicated API key in /home/u/key (one line, 0600)");
+        assert_eq!(why, "orch: grok worker: its dedicated API key file is missing (details on stderr)");
     }
 
     #[test]

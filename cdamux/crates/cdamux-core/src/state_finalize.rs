@@ -662,17 +662,15 @@ mod tests {
 
     #[test]
     fn kill_abstains_from_the_session_when_tmux_cannot_answer() {
-        TempHome::with(|home| {
+        // No tmux binary: the owner is unknown, so the session is spared.
+        let empty = tempfile::tempdir().unwrap();
+        let this = concat!(module_path!(), "::kill_abstains_from_the_session_when_tmux_cannot_answer");
+        if crate::hermetic::ran_in_child_with_path(this, empty.path()) {
+            return;
+        }
+        TempHome::with(|_| {
             state_set(StateKind::Agents, "a-t", &json!({"id":"a-t","host":"c-t","status":"idle"})).unwrap();
-            // No tmux binary: the owner is unknown, so the session is spared.
-            let path = std::env::var_os("PATH");
-            std::env::set_var("PATH", home);
-            let res = kill_agent_permanent("a-t");
-            match path {
-                Some(p) => std::env::set_var("PATH", p),
-                None => std::env::remove_var("PATH"),
-            }
-            let (_, killed) = res.unwrap();
+            let (_, killed) = kill_agent_permanent("a-t").unwrap();
             assert!(!killed);
             let rec = state_get(StateKind::Agents, "a-t").unwrap().unwrap();
             assert_eq!((rec["status"].as_str(), rec["host"].as_str()), (Some("error"), Some("")));

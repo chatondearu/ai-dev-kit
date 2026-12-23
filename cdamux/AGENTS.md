@@ -56,7 +56,9 @@ routine build/test in `nix develop -c` — that saturates disk. Only after a rea
   the `ORCH_*`, `CDAMUX_*` and `CDA_*` variables of a surrounding orch session, except
   `CDAMUX_HOME` (`scripts/check-hermetic-home.sh` needs its sentinel) and
   `CDAMUX_UPDATE_SNAPSHOTS`. `tests/hermetic_env.rs` enforces it.
-- A test that reads these variables in-process holds `env_lock()` or `TempHome`.
+- A test that reads these variables in-process holds `env_lock()` or `TempHome`; so does
+  one that writes state or events, else it lands in another test's home.
+- Never drop directories from `PATH` in-process: use `hermetic::ran_in_child_with_path`.
 - Write fake executables with `hermetic::write_exe` (no ETXTBSY under load).
 
 ## Testing against tmux

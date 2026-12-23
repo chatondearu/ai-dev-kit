@@ -50,6 +50,30 @@ pub fn write_exe(path: &std::path::Path, body: &str) {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+/// For a test that needs another `PATH`: changing it in-process breaks parallel tests that
+/// spawn `git` and friends (#969). `false` in the child, which runs the test body; in the
+/// parent, runs `test` (`module_path!()` and the function name) alone in a child with `path`
+/// as `PATH`, panics when it fails there, and returns `true`.
+#[allow(dead_code)] // unused where `cda-hook` includes this file
+pub fn ran_in_child_with_path(test: &str, path: impl AsRef<OsStr>) -> bool {
+    const MARK: &str = "HERMETIC_PATH_CHILD";
+    // The harness names tests without the crate.
+    let name = test.split_once("::").map_or(test, |(_, rest)| rest);
+    if std::env::var_os(MARK).is_some_and(|v| v == name) {
+        return false;
+    }
+    let out = Command::new(std::env::current_exe().expect("test binary"))
+        .args(["--exact", name])
+        .env(MARK, name)
+        .env("PATH", path)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    // "1 passed": a mistyped name runs nothing and still succeeds.
+    assert!(out.status.success() && stdout.contains("1 passed"), "{name} in a child:\n{stdout}");
+    true
+}
+
 /// Run the calling test binary again, without `this_test` (the caller), as inside an orch
 /// session: with the variables that broke the suite in #969. Panics when a test fails there.
 #[allow(dead_code)] // unused where `cda-hook` includes this file

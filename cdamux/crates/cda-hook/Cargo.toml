@@ -16,4 +16,6 @@ path = "src/main.rs"
 serde_json.workspace = true
 
 [dev-dependencies]
+# tests/run_prompts.rs: the guard judges the lines of the `cdamux run` prompts.
+cdamux-core = { path = "../cdamux-core" }
 tempfile = "3"

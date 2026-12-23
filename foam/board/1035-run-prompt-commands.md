@@ -1,6 +1,6 @@
 ---
 title: "fix(cdamux): run prompts name commands the run agent cannot execute"
-status: ready
+status: in-review
 priority: P1
 updated: 2026-12-23
 github_issue: 1035
@@ -22,7 +22,7 @@ No guard change is needed: the prompts can name the form the guard accepts. The 
 
 ## Acceptance
 
-- [ ] Outside the kit repo, the rendered prompt holds an absolute board script path that exists; none found is refused before the run starts.
-- [ ] The guard gets the same kit path as the prompt, with a test for an installed (symlinked) skill.
-- [ ] The implement, open-PR and ship-fix prompts name one publishing form, accepted by the active guard (test: the guard judges the exact line of the prompt).
-- [ ] `bash scripts/verify.sh` green.
+- [x] Outside the kit repo, the rendered prompt holds an absolute board script path that exists; none found is refused before the run starts.
+- [x] The guard gets the same kit path as the prompt, with a test for an installed (symlinked) skill.
+- [x] The implement, open-PR and ship-fix prompts name one publishing form, accepted by the active guard (test: the guard judges the exact line of the prompt).
+- [x] `bash scripts/verify.sh` green.

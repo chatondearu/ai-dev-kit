@@ -385,10 +385,17 @@ fn claude_skills_dir() -> Option<PathBuf> {
 
 /// The ai-dev-kit checkout, found through the skill link `install.sh` writes:
 /// `<claude config dir>/skills/cda-kanban` → `<kit>/skills/core/cda-kanban`.
-fn kit_root() -> Option<PathBuf> {
+pub fn kit_root() -> Option<PathBuf> {
     let skill = claude_skills_dir()?.join("cda-kanban").canonicalize().ok()?;
     let kit = skill.ancestors().nth(3)?;
-    kit.join("skills/core/cda-kanban/scripts/foam-board.sh").is_file().then(|| kit.to_path_buf())
+    kit.join(BOARD_SCRIPT).is_file().then(|| kit.to_path_buf())
+}
+
+const BOARD_SCRIPT: &str = "skills/core/cda-kanban/scripts/foam-board.sh";
+
+/// The kit's board script: the one path the guard accepts, as it is given the same [`kit_root`].
+pub(crate) fn kit_board() -> Option<PathBuf> {
+    kit_root().map(|k| k.join(BOARD_SCRIPT))
 }
 
 /// The `cda-hook` binary every worker guard runs (PRD-533), as an absolute path: `CDA_HOOK`
@@ -1153,9 +1160,7 @@ fn slug_session(name: &str) -> String {
 /// parent agent id written in literally: the worker allowlist denies `$(…)` (ADR-019).
 /// The kit's `foam-board.sh` by full path: a bare one is not on a worker's `PATH`.
 pub fn worker_preamble(parent: &str) -> String {
-    let board = kit_root()
-        .map(|k| k.join("skills/core/cda-kanban/scripts/foam-board.sh").to_string_lossy().into_owned())
-        .unwrap_or_else(|| "foam-board.sh".into());
+    let board = kit_board().map_or_else(|| "foam-board.sh".into(), |p| p.to_string_lossy().into_owned());
     include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../prompts/worker-preamble.md"

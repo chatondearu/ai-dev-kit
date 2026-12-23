@@ -258,7 +258,7 @@ pub use tiers::{
     Launch, TIERS,
 };
 pub use worker::{
-    compose_worker_first_prompt, count_live_workers, ensure_orch_run, kill_worker, list_workers,
+    compose_worker_first_prompt, count_live_workers, ensure_orch_run, kill_worker, kit_root, list_workers,
     peek_worker, reap_verdict, reap_workers, KilledAgent, ReapItem,
     shell_single_quote, spawn_worker, with_first_prompt, worker_ls_line, worker_preamble,
     WorkerError, WorkerRow,

@@ -100,7 +100,7 @@ impl GhHost {
 }
 
 /// `ORCH_FOAM_BOARD` (legacy `ORCH_GH_BOARD`), the repo's own copy, then the installed skill.
-fn board_script(repo: &Path) -> Option<PathBuf> {
+pub(crate) fn board_script(repo: &Path) -> Option<PathBuf> {
     let env = ["ORCH_FOAM_BOARD", "ORCH_GH_BOARD"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()));
     let home = std::env::var("HOME").unwrap_or_default();
     env.map(PathBuf::from)

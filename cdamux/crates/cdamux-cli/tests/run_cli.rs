@@ -119,7 +119,13 @@ impl Lab {
         // STUB_STEER=k: the first k hops write a steer for the run's task, then hang until the loop
         // stops them. STUB_SILENT=1: the first hop hangs with no output and no edit.
         write_exe(&bin.join("stub-agent"), &AGENT_STUB.replace("@ROOT@", &root.display().to_string()));
-        std::fs::write(root.join("worker.md"), "Implement issue {{ISSUE}} ({{LANE}}) in {{WORKTREE}} on {{BRANCH}}.\n").unwrap();
+        std::fs::write(root.join("worker.md"), "Implement issue {{ISSUE}} ({{LANE}}) in {{WORKTREE}} on {{BRANCH}}.\nBoard: {{BOARD}}\n").unwrap();
+        // The installed kit: a skill link in the Claude config dir, as `install.sh` writes it.
+        let kanban = root.join("kit/skills/core/cda-kanban");
+        std::fs::create_dir_all(kanban.join("scripts")).unwrap();
+        std::fs::write(kanban.join("scripts/foam-board.sh"), "").unwrap();
+        std::fs::create_dir_all(root.join(".claude/skills")).unwrap();
+        std::os::unix::fs::symlink(&kanban, root.join(".claude/skills/cda-kanban")).unwrap();
         std::fs::write(root.join("reviewer.md"), "Review #{{ISSUE}} in {{WORKTREE}}.\nVerdict file: {{VERDICT_FILE}}\n").unwrap();
 
         let (origin, repo) = (root.join("origin.git"), root.join("repo"));
@@ -155,6 +161,7 @@ impl Lab {
             .args(args)
             .env("PATH", path)
             .env("HOME", self.root())
+            .env_remove("CLAUDE_CONFIG_DIR")
             .env("XDG_CONFIG_HOME", self.root().join("xdg"))
             .env("CDAMUX_HOME", self.home())
             .env("CDAMUX_BIN", env!("CARGO_BIN_EXE_cdamux"))
@@ -246,7 +253,10 @@ fn a_fix_hop_and_the_open_pr_step_end_with_a_branch_a_green_verify_and_a_pr() {
     assert_eq!(prompts.len(), 3, "implement, fix, open-pr");
     assert!(prompts[0].starts_with("Implement issue card-1 (fast) in "), "{}", prompts[0]);
     assert!(prompts[1].contains("Previous verify output (failed)"), "the fix hop gets the retry prompt");
-    assert!(prompts[2].contains("cdamux worker push") && prompts[2].contains("cdamux worker pr-create"), "{}", prompts[2]);
+    // Outside the kit repo the board script is named by an absolute path that exists.
+    let board = prompts[0].split("Board: ").nth(1).unwrap().lines().next().unwrap();
+    assert!(Path::new(board).is_absolute() && Path::new(board).is_file(), "{board}");
+    assert!(prompts[2].contains("git push origin HEAD:refs/heads/") && prompts[2].contains("gh pr create --title"), "{}", prompts[2]);
 
     // Events: the run, the hops, the verifies, the task.
     let kinds = lab.kinds();
@@ -263,6 +273,16 @@ fn a_fix_hop_and_the_open_pr_step_end_with_a_branch_a_green_verify_and_a_pr() {
 
     let before = lab.fold_equals_caches();
     assert!(before.contains("\"done\"") && before.contains("card-1"), "{before}");
+}
+
+#[test]
+fn a_run_without_a_board_script_is_refused_before_it_starts() {
+    let lab = Lab::new();
+    std::fs::remove_file(lab.root().join(".claude/skills/cda-kanban")).unwrap();
+    let out = lab.run(&[]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    assert!(text(&out.stderr).contains("foam-board.sh of the ai-dev-kit not found"), "{}", text(&out.stderr));
+    assert!(!lab.worktree().exists() && lab.prompts().is_empty());
 }
 
 #[test]

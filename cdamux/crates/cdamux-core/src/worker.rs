@@ -902,6 +902,11 @@ fn sandbox_base(host: &str, worktree: &Path, web: bool) -> Option<SandboxBase> {
     let cfg = crate::load_config().map(|c| c.worker).unwrap_or_default();
     let user_home = std::env::var_os("HOME").map(PathBuf::from);
     crate::nix_cache::add_to_run(&mut run, &cfg, main.as_deref(), user_home.as_deref(), &dir)?;
+    crate::dev_shell::add_to_run(&mut run, &dir);
+    // The worktree's mise config is trusted inside the sandbox only: nothing is written to the
+    // host's trust store, and `mise env` never runs on the host.
+    let trusted = run.worktree.to_string_lossy().into_owned();
+    run.env.push(("MISE_TRUSTED_CONFIG_PATHS".into(), trusted));
     Some(SandboxBase { dir, home, guard_dir, run })
 }
 
@@ -1915,6 +1920,17 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         slug_session(&name)
     };
     let host = unique_session_name(&session_base);
+    // Host-side flake evaluation of an opted-in project: now, while no worker has touched it.
+    if let (true, Some(repo)) = (sandbox, target_repo.as_deref()) {
+        let cfg = crate::load_config().map(|c| c.worker).unwrap_or_default();
+        let base = new_worktree.as_ref().map(|(.., base)| base.rev.as_str());
+        if let Err(why) = crate::dev_shell::prepare(&cfg, &host, repo, &spawn_path, base) {
+            if let Some((repo, dest, branch, _)) = &new_worktree {
+                crate::worktree::remove_new_worktree(repo, dest, branch);
+            }
+            return Err(WorkerError::Other(why));
+        }
+    }
     // Pinned now, before the worker runs: restore refuses any other branch.
     let branch = own_branch(&spawn_path);
     let rendered = if sandbox {

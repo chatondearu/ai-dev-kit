@@ -15,6 +15,6 @@ A worker under `--guard=sandbox` can run its project's verify command on a Nix o
 
 - [x] Private, capped, disposable Nix cache for Nix projects; `default_nix_cache` host opt-in.
 - [x] The worker prompt names `cdamux worker fetch` for network git.
-- [ ] PATH and dev-shell variables, mise trust (maintainer choice pending).
+- [x] Opted-in projects get the dev shell `PATH` / `*_HOME`; mise config trusted inside the sandbox.
 - [ ] Live (maintainer): a sandboxed worker runs the verify command of a Nix project and of a mise project.
 - [ ] `bash scripts/verify.sh` result stated.

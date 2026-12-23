@@ -76,6 +76,7 @@ pub use worker_archive::{agent_record_any, archived_agents, remove_worktree, Rem
 pub mod worker_git;
 mod worker_optin;
 pub mod nix_cache;
+mod dev_shell;
 pub use worker_optin::{check_config, ConfigCheck};
 pub mod sandbox_proxy;
 pub mod sandbox_profile;
@@ -350,6 +351,9 @@ pub struct WorkerProject {
     /// Sandboxed workers of this project write `~/.cache/nix` instead of a private cache.
     #[serde(default)]
     pub default_nix_cache: bool,
+    /// Sandboxed workers get the flake's dev shell `PATH`, computed on the host ([`dev_shell`]).
+    #[serde(default)]
+    pub dev_shell: bool,
 }
 
 impl Default for Config {

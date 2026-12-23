@@ -318,6 +318,7 @@ fn client_env(run: &SandboxRun, dir: &Path, port: u16) -> Result<Vec<(String, St
         .filter(|(k, _)| env_allowed(k) && !STRIPPED_ENV.contains(&k.as_str()))
         .collect();
     env.extend(run.env.iter().cloned());
+    crate::dev_shell::merge_path(&mut env);
     for k in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
         env.push((k.into(), proxy.clone()));
     }
@@ -447,7 +448,11 @@ pub fn sandbox_run(host: &str, agent_id: &str, argv: &[String]) -> Result<i32, S
         for p in plan.loopback_ports() {
             crate::sandbox_fwd::serve_relay(p, &plan.fwd_socket(p)).map_err(|e| format!("loopback relay {p}: {e}"))?;
         }
-        let mut c = Command::new("bwrap");
+        // Resolved on the pane's PATH, never the worker's: a dev shell must not name the
+        // program that builds the sandbox.
+        let host_path = std::env::var_os("PATH").unwrap_or_default();
+        let bwrap = crate::exec_view::find("bwrap", &host_path).ok_or("bwrap: not on PATH")?;
+        let mut c = Command::new(bwrap);
         let path = env.iter().rev().find(|(k, _)| k == "PATH").map_or("", |(_, v)| v.as_str());
         c.args(plan.bwrap(&run.cdamux, path.as_ref(), argv));
         c

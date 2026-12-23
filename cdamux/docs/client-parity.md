@@ -126,7 +126,7 @@ sandbox replaced and are deleted from the code.
 | `[worker.projects."<path>"] allow` (command prefix opt-in, `worker_optin.rs`) | yes: two allow rules per prefix + `--allow=` to the guard | no | no | no | no |
 | `--account <label>` / `[agents.claude.accounts]` (`account.rs`, PRD-513) | yes `env CLAUDE_CONFIG_DIR=<dir>` in front of the launch command, after the boundary is rendered; recorded as `account` on the agent doc, kept by restore | refused | refused | yes links the account home's `auth.json` into the worker's own `CODEX_HOME` (`[agents.codex.accounts]`); no file login: refused | refused |
 | rtk (ADR-019 rtk amendment; Grok: as codex) | yes: the push guard (`--settings=`) judges an `rtk` line as the argv it runs, against the worker rules, and rewrites a covered command to `rtk …` | not wired (refused worker client) | not wired (refused worker client) | not wired: `codex-guard` refuses `rtk` | not wired (refused worker client) |
-| `--tier` / `--model` (`tiers.rs` :46) | yes `--model` (+ effort) | yes `--model` | yes `-m` (rows unverified) | yes `-m` (rows unverified) | yes effort only (unverified) |
+| `--tier` / `--model` (`tiers.rs` :46) | yes `--model` (+ effort) | yes `--model` | yes `-m` (rows unverified) | yes `-m` (rows unverified) | yes `--model` (slug carries the effort; unverified) |
 | Restore keeps the boundary (`restore.rs` `guarded`); spawn branch pinned on the agent doc (`branch`): refused when the record has none (spawn a new worker) or `HEAD` is on another branch (switch it back). Also applies to `grok` | yes, pinned | same refusal rule (opted in: `--trust` + guard file), pinned | same refusal rule | yes (re-renders `CODEX_HOME`, `codex resume {id}`), pinned | same refusal rule |
 
 ### `--guard=sandbox` on Linux (bubblewrap, ADR-028, #686)
@@ -268,7 +268,7 @@ under the sandbox) is an `ask` to the maintainer.
 
 | Feature | factory |
 | ------- | ------- |
-| Spawn / resume | `droid exec -o stream-json --auto <tier> "$(cat <prompt file>)"` (tier flags go after `exec`; the TUI and resume keep `--auto` only); resume `droid -s {id}`; no `-w` (cdamux owns the worktree) |
+| Spawn / resume | `droid exec -o stream-json --auto <tier> "$(cat <prompt file>)"` (tier flags go after `exec` when a prompt file is given; otherwise and on resume they stay where typed); resume `droid -s {id}`; no `-w` (cdamux owns the worktree) |
 | Tiers | `--auto`, `-m` and `--reasoning-effort` per tier (`tiers.tsv`); unverified |
 | Stream | `system` → `agent.turn`, `message` → `agent.turn`, `tool_call` → `tool.call`, `tool_result` with `isError` → `tool.call` (`decision: error`), `completion` → `usage` + `agent.exit` |
 | Usage | `usage.factory_credits` (also under `result.usage`) → `unit: credits`, `source: result` |

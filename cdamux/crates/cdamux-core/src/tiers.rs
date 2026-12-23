@@ -197,12 +197,16 @@ pub fn launch_flags(client: &str, launch: Launch<'_>) -> Result<String, String> 
 }
 
 /// `command` with `flags` appended; a model-selection option `flags` sets replaces the
-/// one `command` already pins (`--model x`, `--model=x`).
+/// one `command` already pins (`--model x`, `--model=x`). Flags naming a model replace
+/// them all: a pinned effort does not fit another model.
 pub fn with_launch_flags(command: &str, flags: Option<&str>) -> String {
     let Some(flags) = flags.map(str::trim).filter(|f| !f.is_empty()) else {
         return command.to_string();
     };
-    let set: Vec<&str> = flags.split_whitespace().filter(|t| MODEL_OPTS.contains(t)).collect();
+    let mut set: Vec<&str> = flags.split_whitespace().filter(|t| MODEL_OPTS.contains(t)).collect();
+    if set.iter().any(|o| *o == "--model" || *o == "-m") {
+        set = MODEL_OPTS.to_vec();
+    }
     let pinned = |t: &str| {
         set.iter().any(|o| t == *o || t.strip_prefix(o).is_some_and(|r| r.starts_with('=')))
     };
@@ -355,5 +359,8 @@ mod tests {
         // Only what the flags set is replaced: a pinned model survives an effort-only tier.
         assert_eq!(with_launch_flags("agy --model g --effort low", Some("--effort high")), "agy --model g --effort high");
         assert_eq!(with_launch_flags("opencode -m a/b", Some("-m c/d --variant high")), "opencode -m c/d --variant high");
+        // A row that names a model also drops the pinned effort.
+        assert_eq!(with_launch_flags("agy --effort low", Some("--model g-high")), "agy --model g-high");
+        assert_eq!(with_launch_flags("opencode --variant=low -m a/b", Some("-m c/d#high")), "opencode -m c/d#high");
     }
 }

@@ -38,8 +38,9 @@ expensive one.
    **Effort bump** (amended 2026-12-23, #977): that retry, and the fix hop
    after a grounding miss, run the same tier and model with the effort one step
    up (`low` → `medium` → `high` → `xhigh` → `max`). It changes `--effort`,
-   `--variant` and `model_reasoning_effort`; rows whose model slug carries the
-   effort (cursor, grok), rows without one and pinned commands are unchanged.
+   `--variant`, `--reasoning-effort`, opencode's `#variant` and
+   `model_reasoning_effort`; rows whose model slug carries the effort (`agy`), rows
+   without one (cursor, grok) and pinned commands are unchanged.
    Review fix rounds are not bumped. It applies to `cdamux run`; the retired
    bash loop (`lib/graph.sh`) keeps the identical retry.
    Host-lab verify classes stay on the ADR-020 path (rc 5) and never reach this.
@@ -49,9 +50,12 @@ expensive one.
    | Tier | Claude | Cursor / Grok | When |
    | --- | --- | --- | --- |
    | small | sonnet, effort low | composer-2.5 | integrator, mechanical |
-   | medium | sonnet, effort medium | grok-4.7-medium | default writer and pr-fix |
-   | large | opus, effort high | grok-4.7-high-fast | reviewer floor; planner and research start here; parent asks for a harder pass |
-   | xxl | fable, effort high | grok-4.7-xhigh | parent asks, explicitly, on the maintainer's word |
+   | medium | sonnet, effort medium | grok-4.7 | default writer and pr-fix |
+   | large | opus, effort high | grok-4.7 | reviewer floor; planner and research start here; parent asks for a harder pass |
+   | xxl | fable, effort high | grok-4.7 | parent asks, explicitly, on the maintainer's word |
+
+   Amended 2026-12-23 (#978): the Cursor / Grok column lost its effort suffixes, which
+   no vendor page or model list names; `tiers.tsv` is the source for every row.
 
    Amended 2026-12-23 (#976): the "When" column above. The verifier has no row
    of its own: it runs at the writer's tier or above (point 4).
@@ -62,7 +66,8 @@ expensive one.
    Fable, 5.2 on this account). Other CLI rows are unchanged.
 
    opencode, codex, and antigravity shift the same way in `tiers.tsv`
-   (opencode and codex rows stay unverified). Antigravity `xxl` is effort `max`.
+   (opencode and codex rows stay unverified). Antigravity `xxl` is
+   `gemini-4-neon-xhigh` (#978; it was effort `max`).
    The cdamux copy of the table stays identical.
 4. **The reviewer runs at `large` at least** (amended 2026-12-23, #976; it was
    `medium`, following `ORCH_TIER`). `ORCH_TIER` is the writer's tier and does

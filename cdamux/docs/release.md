@@ -9,7 +9,8 @@ Run on request, after a batch of cdamux merges. The maintainer approves before a
 2. Set it in `cdamux/Cargo.toml`, `[workspace.package]`. Both Nix packages read it there.
 3. Run `cargo build` in `cdamux/` to refresh `Cargo.lock`.
 4. Add a section at the top of [`CHANGELOG.md`](../CHANGELOG.md): what to do before
-   upgrading, then known limits.
+   upgrading, then known limits. The section is the release notes: use absolute links,
+   pinned to the new tag (they resolve once the tag is published).
 5. `bash scripts/verify.sh`, then open the PR.
 
 ## 2. After the merge (maintainer)
@@ -20,6 +21,7 @@ place of `X.Y.Z`; the notes are that changelog section, saved to a file.
 ```sh
 git switch main
 git pull --ff-only
+grep -x 'version = "X.Y.Z"' cdamux/Cargo.toml   # no output: stop, HEAD is not this release
 git tag -a cdamux-vX.Y.Z -m "cdamux X.Y.Z"
 git push origin cdamux-vX.Y.Z
 gh release create cdamux-vX.Y.Z --verify-tag --title "cdamux X.Y.Z" --notes-file notes.md

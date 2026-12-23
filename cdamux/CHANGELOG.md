@@ -1,6 +1,7 @@
 # Changelog
 
-One section per release, newest first. How to cut one: [docs/release.md](docs/release.md).
+One section per release, newest first. How to cut one:
+[release step](https://github.com/chatondearu/ai-dev-kit/blob/cdamux-v0.1.0/cdamux/docs/release.md).
 
 ## 0.1.0
 
@@ -11,22 +12,27 @@ First tagged release. Earlier builds all reported `0.0.1`.
 - The worker guard is `sandbox` by default. A Claude worker needs a login of its own:
   `$CDAMUX_HOME/keys/claude-oauth` (subscription token) or `$CDAMUX_HOME/keys/claude`
   (API key). Without one the client stops at its login screen
-  ([client parity](docs/client-parity.md#claude-under---guardsandbox-hosts-and-login)).
+  ([client parity](https://github.com/chatondearu/ai-dev-kit/blob/cdamux-v0.1.0/cdamux/docs/client-parity.md#claude-under---guardsandbox-hosts-and-login)).
+- `--account` is refused under the `sandbox` default.
+- Login checks: the subscription token was checked live on neo-nix on 2026-12-23 (a
+  sandboxed worker started unattended with `keys/claude-oauth`). API key only, and restore
+  with a token, are not live-checked.
 - `cdamux run` needs `ORCH_GUARD=text` for Claude; the default guard is refused there.
   Another client needs `ORCH_UNGUARDED=1`, which means no boundary
-  ([run](docs/run.md#agents-of-a-run)).
+  ([run](https://github.com/chatondearu/ai-dev-kit/blob/cdamux-v0.1.0/cdamux/docs/run.md#agents-of-a-run)).
 - `orch.sh`, `orch-lock-retry.sh`, `merge-lock.sh`, `orch-auto.sh`, `orch-cleanup.sh` and
   `headless.sh` are shims over `cdamux` (#760), kept for this release only. #767 then
   deletes the bash harness.
 
 ### Known limits
 
-Not tested unless stated:
-
-- `.claude`, `.codex`, `.grok` and `.agents` may be creatable in the worktree when they
-  are absent at start.
-- `~/.config/fluffmind/credentials.toml`, if present, would be readable in the sandbox.
-- macOS has not been run
-  ([card](../foam/board/macos-parity-run.md)).
-- The headless `.git` residual remains
-  ([ADR-019](../foam/decisions/ADR-019-worker-permission-boundary.md)).
+- Linux only, not tested: `.claude`, `.codex`, `.cursor`, `.grok` and `.agents` may be
+  creatable in the worktree when they are absent at start.
+- Not tested: `~/.config/fluffmind/credentials.toml`, if present, would be readable in the
+  sandbox.
+- The parity acceptance test has not been run on macOS
+  ([card](https://github.com/chatondearu/ai-dev-kit/blob/cdamux-v0.1.0/foam/board/macos-parity-run.md)).
+- With the text guard (`cdamux run`), the hook judges Bash only: an agent editing
+  `.git/config`, or the worktree's `.git` file, with its file tools can still rewrite
+  remotes or the git dir. Branch protection and review remain the guard there
+  ([ADR-019](https://github.com/chatondearu/ai-dev-kit/blob/cdamux-v0.1.0/foam/decisions/ADR-019-worker-permission-boundary.md)).

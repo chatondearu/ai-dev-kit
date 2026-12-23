@@ -14,6 +14,6 @@ blocked_by: []
 ## Acceptance
 
 - [ ] Tests; `bash scripts/verify.sh` result stated.
-- [ ] Live (maintainer): token file in place, a spawned Claude worker reaches its first turn with no prompt.
+- [x] Live (maintainer): token file in place, a spawned Claude worker reaches its first turn with no prompt. Done on neo-nix 2026-12-23; the two checks below are not.
 - [ ] Live (maintainer): same with only `keys/claude` (API key).
 - [ ] Live (maintainer): `cdamux restore` of that worker shows no prompt.

@@ -882,7 +882,7 @@ fn sandbox_base(host: &str, worktree: &Path, web: bool) -> Option<SandboxBase> {
     let gitconfig = guard_dir.join("gitconfig");
     crate::state::write_atomic(&gitconfig, git_identity_config().as_bytes()).ok()?;
     // The main checkout as recorded at spawn, not as the worktree's (writable) gitdir names it.
-    let main = record.as_ref().and_then(|r| r.common.parent()?.canonicalize().ok());
+    let main = record.as_ref().and_then(|r| crate::worker_git::recorded_main(r, &wt));
     let mut run = ws::SandboxRun {
         readable,
         client: String::new(),
@@ -902,7 +902,7 @@ fn sandbox_base(host: &str, worktree: &Path, web: bool) -> Option<SandboxBase> {
     let cfg = crate::load_config().map(|c| c.worker).unwrap_or_default();
     let user_home = std::env::var_os("HOME").map(PathBuf::from);
     crate::nix_cache::add_to_run(&mut run, &cfg, main.as_deref(), user_home.as_deref(), &dir)?;
-    crate::dev_shell::add_to_run(&mut run, &dir);
+    crate::dev_shell::add_to_run(&mut run, &cfg, main.as_deref(), &dir);
     // The worktree's mise config is trusted inside the sandbox only: nothing is written to the
     // host's trust store, and `mise env` never runs on the host.
     let trusted = run.worktree.to_string_lossy().into_owned();
@@ -1920,11 +1920,13 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         slug_session(&name)
     };
     let host = unique_session_name(&session_base);
-    // Host-side flake evaluation of an opted-in project: now, while no worker has touched it.
+    // The host name is reused: an earlier worker's git record must not speak for this one.
+    crate::worker_git::forget_worker_git_record(&host).map_err(WorkerError::Other)?;
+    // Host-side flake evaluation of an opted-in project: now, before the worker exists.
     if let (true, Some(repo)) = (sandbox, target_repo.as_deref()) {
         let cfg = crate::load_config().map(|c| c.worker).unwrap_or_default();
         let base = new_worktree.as_ref().map(|(.., base)| base.rev.as_str());
-        if let Err(why) = crate::dev_shell::prepare(&cfg, &host, repo, &spawn_path, base) {
+        if let Err(why) = crate::dev_shell::prepare(&cfg, &host, repo, base) {
             if let Some((repo, dest, branch, _)) = &new_worktree {
                 crate::worktree::remove_new_worktree(repo, dest, branch);
             }

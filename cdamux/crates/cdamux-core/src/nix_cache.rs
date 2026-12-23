@@ -5,6 +5,8 @@
 //! `default_nix_cache` in the host config writes `~/.cache/nix` instead.
 
 use std::fs;
+use std::io;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -39,13 +41,16 @@ pub fn max_bytes(cfg: &WorkerConfig) -> u64 {
 pub fn add_to_run(run: &mut SandboxRun, cfg: &WorkerConfig, main: Option<&Path>, home: Option<&Path>, sandbox: &Path) -> Option<()> {
     let private = private_dir(sandbox);
     // A host name is reused: never hand a worker what another one wrote.
-    let _ = fs::remove_dir_all(&private);
+    if let Err(e) = wipe(&private) {
+        eprintln!("cdamux: cannot remove the old Nix cache {}: {e}", private.display());
+        return None;
+    }
     let dir = if main.is_some_and(|m| uses_default(cfg, m)) {
         let dir = home?.join(".cache/nix");
         fs::create_dir_all(&dir).ok()?;
         dir.canonicalize().ok()?
     } else if is_nix_project(&run.worktree) {
-        crate::paths::create_private_dir(&private).ok()?;
+        create_new(&private).ok()?;
         private
     } else {
         return Some(());
@@ -56,58 +61,113 @@ pub fn add_to_run(run: &mut SandboxRun, cfg: &WorkerConfig, main: Option<&Path>,
     Some(())
 }
 
-/// Empty `dir` (kept: it is a mount point of the running sandbox) when it weighs more than
-/// `max` bytes; true when it did.
-pub fn trim(dir: &Path, max: u64) -> bool {
-    if max == 0 || crate::worktree_clean::dir_size(dir) <= max {
-        return false;
-    }
-    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
-        let path = e.path();
-        let _ = match e.file_type() {
-            Ok(t) if t.is_dir() => fs::remove_dir_all(&path),
-            _ => fs::remove_file(&path),
-        };
-    }
-    true
+/// `mkdir` that fails when anything is already there (a link a surviving process made).
+fn create_new(dir: &Path) -> io::Result<()> {
+    fs::DirBuilder::new().mode(0o700).create(dir)
 }
 
-/// Supervisor side: keep the private cache of this run under its cap.
-pub fn watch(run: &SandboxRun, sandbox: &Path) {
+fn is_real_dir(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
+}
+
+/// Give the owner back read, write and search on every directory under `root` (links are not
+/// followed): a worker can `chmod` its cache to survive removal or hide its size.
+fn own_dirs(root: &Path) {
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(p) = stack.pop() {
+        let Ok(meta) = fs::symlink_metadata(&p) else { continue };
+        if !meta.is_dir() {
+            continue;
+        }
+        let mode = meta.permissions().mode();
+        if mode & 0o700 != 0o700 {
+            let _ = fs::set_permissions(&p, fs::Permissions::from_mode(mode | 0o700));
+        }
+        if let Ok(rd) = fs::read_dir(&p) {
+            stack.extend(rd.flatten().map(|e| e.path()));
+        }
+    }
+}
+
+/// Remove whatever is at `path` (a link itself, never its target); missing is fine.
+pub(crate) fn wipe(path: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+        Ok(m) if !m.is_dir() => fs::remove_file(path),
+        Ok(_) => {
+            own_dirs(path);
+            fs::remove_dir_all(path)
+        }
+    }
+}
+
+/// Empty `dir` (kept: it is a mount point of the running sandbox) when it weighs more than
+/// `max` bytes; true when it did, entirely.
+pub fn trim(dir: &Path, max: u64) -> bool {
+    if max == 0 || !is_real_dir(dir) {
+        return false;
+    }
+    own_dirs(dir);
+    if crate::worktree_clean::dir_size(dir) <= max {
+        return false;
+    }
+    let mut emptied = true;
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        emptied &= wipe(&e.path()).is_ok();
+    }
+    emptied
+}
+
+/// Supervisor side: keep the private cache of this run under its cap. An error stops the run:
+/// anything but a directory at its place would move the write set elsewhere.
+pub fn watch(run: &SandboxRun, sandbox: &Path) -> Result<(), String> {
     let dir = private_dir(sandbox);
     if !run.writable.contains(&dir) {
-        return;
+        return Ok(());
+    }
+    // `worker clean` may have removed it since spawn (dormant worker).
+    if !is_real_dir(&dir) {
+        create_new(&dir).map_err(|e| format!("Nix cache {}: {e}", dir.display()))?;
     }
     let max = max_bytes(&crate::load_config().map(|c| c.worker).unwrap_or_default());
-    // `worker clean` may have removed it since spawn (dormant worker).
-    let _ = crate::paths::create_private_dir(&dir);
     trim(&dir, max);
     std::thread::spawn(move || loop {
         std::thread::sleep(TRIM_EVERY);
         trim(&dir, max);
     });
+    Ok(())
 }
 
 /// Drop the private cache of the worker hosted in `host`.
 pub fn remove(host: &str) {
-    if let Some(dir) = crate::worker_sandbox::sandbox_dir(host) {
-        let _ = fs::remove_dir_all(private_dir(&dir));
+    if let Some(dir) = crate::worker_sandbox::sandbox_dir(host).map(|d| private_dir(&d)) {
+        if let Err(e) = wipe(&dir) {
+            eprintln!("cdamux: Nix cache {} not removed: {e}", dir.display());
+        }
     }
 }
 
-/// Private caches under `sandboxes` whose host is not in `live`, with their size; removed
-/// unless `dry_run`.
-pub fn sweep(sandboxes: &Path, live: &[String], dry_run: bool) -> Vec<(PathBuf, u64)> {
+/// One private cache [`sweep`] handled.
+#[derive(Debug)]
+pub struct Swept {
+    pub dir: PathBuf,
+    pub bytes: u64,
+    /// Why it is still there.
+    pub error: Option<String>,
+}
+
+/// Private caches under `sandboxes` whose host is not in `live`; removed unless `dry_run`.
+pub fn sweep(sandboxes: &Path, live: &[String], dry_run: bool) -> Vec<Swept> {
     let mut out = Vec::new();
     for e in fs::read_dir(sandboxes).into_iter().flatten().flatten() {
         let dir = private_dir(&e.path());
-        if !dir.is_dir() || live.iter().any(|h| e.file_name() == h.as_str()) {
+        if fs::symlink_metadata(&dir).is_err() || live.iter().any(|h| e.file_name() == h.as_str()) {
             continue;
         }
-        let size = crate::worktree_clean::dir_size(&dir);
-        if dry_run || fs::remove_dir_all(&dir).is_ok() {
-            out.push((dir, size));
-        }
+        let bytes = crate::worktree_clean::dir_size(&dir);
+        let error = if dry_run { None } else { wipe(&dir).err().map(|e| e.to_string()) };
+        out.push(Swept { dir, bytes, error });
     }
     out
 }
@@ -181,7 +241,32 @@ mod tests {
         assert_eq!(sweep(t.path(), &hosts, true).len(), 1);
         assert!(private_dir(&t.path().join("c-gone")).exists(), "dry run keeps it");
         let freed = sweep(t.path(), &hosts, false);
-        assert!(freed.len() == 1 && freed[0].1 >= 64 * 1024, "{freed:?}");
+        assert!(freed.len() == 1 && freed[0].bytes >= 64 * 1024 && freed[0].error.is_none(), "{freed:?}");
         assert!(live.is_dir() && !private_dir(&t.path().join("c-gone")).exists());
+    }
+
+    #[test]
+    fn a_hostile_leftover_is_removed_and_never_followed() {
+        let t = tempfile::tempdir().unwrap();
+        let (dir, outside) = (t.path().join("nix-cache"), t.path().join("outside"));
+        fs::create_dir_all(dir.join("eval/deep")).unwrap();
+        fs::write(dir.join("eval/deep/db"), vec![1u8; 64 * 1024]).unwrap();
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("keep"), "x").unwrap();
+        std::os::unix::fs::symlink(&outside, dir.join("eval/link")).unwrap();
+        let chmod = |p: &Path, m: u32| fs::set_permissions(p, fs::Permissions::from_mode(m)).unwrap();
+        // Unlistable root: still measured and trimmed.
+        chmod(&dir, 0o300);
+        assert!(trim(&dir, 1024) && !dir.join("eval").exists());
+        fs::create_dir_all(dir.join("eval")).unwrap();
+        fs::write(dir.join("eval/db"), "x").unwrap();
+        chmod(&dir.join("eval"), 0o500);
+        wipe(&dir).unwrap();
+        assert!(!dir.exists());
+        // A link where the cache goes: removed itself, and `create_new` refuses to go through.
+        std::os::unix::fs::symlink(&outside, &dir).unwrap();
+        assert!(create_new(&dir).is_err() && !trim(&dir, 1));
+        wipe(&dir).unwrap();
+        assert!(fs::symlink_metadata(&dir).is_err() && outside.join("keep").exists());
     }
 }

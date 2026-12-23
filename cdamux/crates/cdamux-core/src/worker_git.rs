@@ -50,6 +50,23 @@ pub fn worker_git_record(host: &str, wt: &Path) -> Option<WorkerGitRecord> {
     Some(rec)
 }
 
+/// Drop the record a previous worker of `host` left (spawn only: restore reads it).
+pub fn forget_worker_git_record(host: &str) -> Result<(), String> {
+    let Some(file) = record_file(host) else { return Ok(()) };
+    match fs::remove_file(&file) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{}: {e}", file.display())),
+        _ => Ok(()),
+    }
+}
+
+/// The main checkout `rec` grants host-config opt-ins to, only when it is the record of `wt`
+/// (its `.git` pointer, read-only in the sandbox, names the recorded gitdir).
+pub fn recorded_main(rec: &WorkerGitRecord, wt: &Path) -> Option<PathBuf> {
+    let pointer = fs::read_to_string(wt.join(".git")).ok()?;
+    let gitdir = wt.join(pointer.trim().strip_prefix("gitdir: ")?);
+    (gitdir == rec.gitdir).then(|| rec.common.parent()?.canonicalize().ok()).flatten()
+}
+
 /// The record of linked worktree `wt` as it is now, not persisted (a run that owns the
 /// worktree before any agent touches it, `cdamux run --mode pr-fix`).
 pub fn read_git_record(wt: &Path) -> Option<WorkerGitRecord> {
@@ -81,6 +98,29 @@ pub struct WorkerRepo {
 impl WorkerRepo {
     fn branch(&self) -> &str {
         &self.git.branch
+    }
+}
+
+#[cfg(test)]
+mod record_tests {
+    use super::*;
+
+    #[test]
+    fn another_worktrees_record_grants_no_main_checkout() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().canonicalize().unwrap();
+        for d in ["a/.git", "wt"] {
+            fs::create_dir_all(root.join(d)).unwrap();
+        }
+        fs::write(root.join("wt/.git"), format!("gitdir: {}\n", root.join("a/.git/worktrees/wt").display())).unwrap();
+        let rec = |repo: &str| WorkerGitRecord {
+            branch: "worker/r/fix".into(),
+            gitdir: root.join(repo).join(".git/worktrees/wt"),
+            common: root.join(repo).join(".git"),
+            ssh_auth_sock: None,
+        };
+        assert_eq!(recorded_main(&rec("a"), &root.join("wt")), Some(root.join("a")));
+        assert_eq!(recorded_main(&rec("opted-in"), &root.join("wt")), None);
     }
 }
 

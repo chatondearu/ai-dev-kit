@@ -38,7 +38,7 @@ Maintainer decision (option A): a sandboxed worker of a Nix project gets a writa
 
 Exception, decided the same day: `[worker.projects."<main checkout>"] default_nix_cache = true` in the host config (never a repo file; off by default) hands that project's workers `~/.cache/nix`, meant for the NixOS config project. **Accepted risk:** the maintainer's own `nix` trusts that cache.
 
-Dev shell, decided the same day: only for projects with `dev_shell = true` in the host config, `nix print-dev-env --json` runs on the host at spawn, on the fresh `origin/<default>` checkout, before the worker exists, and never at restore. The shellHook is not run; only `PATH` and `*_HOME` entries under `/nix/store` are kept. **Accepted risk:** the flake of the default branch is evaluated and built outside the sandbox. `mise env` never runs on the host; the worktree's mise config is trusted inside the sandbox only.
+Dev shell, decided the same day: only for projects with `dev_shell = true` in the host config, `nix print-dev-env --json` runs on the host at spawn, before the worker exists, and never at restore. It evaluates a copy of `origin/<default>` fetched from the remote into a repository no worker can write (the shared git objects are worker-writable, so the worktree is not trusted). The shellHook is not run; only `PATH` and a fixed list of `*_HOME` entries under `/nix/store` are kept. **Accepted risk:** the flake of the default branch is evaluated and built outside the sandbox. `mise env` never runs on the host; the worktree's mise config is trusted inside the sandbox only.
 
 ## Alternatives considered
 

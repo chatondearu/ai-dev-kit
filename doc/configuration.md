@@ -434,7 +434,7 @@ allowlists live in their own CLI config.
 `shell.nix` or `default.nix` gets `NIX_CACHE_HOME=$CDAMUX_HOME/sandbox/<host>/nix-cache`:
 private, empty at spawn (`/nix/store` stays shared, nothing is copied). Other projects get
 none. It is emptied when it passes 2048 MiB (checked every minute, so it can overshoot
-between checks), removed by `cdamux worker kill` / `reap`, and `cdamux worker clean` removes
+between checks; the cap guards against accidental growth, not a hostile worker), removed by `cdamux worker kill` / `reap`, and `cdamux worker clean` removes
 the ones whose tmux session is gone. `worker spawn` adds the cap to the `min_free_gib` check.
 Worst case on disk: the cap times `[orchestrator].max_workers`.
 
@@ -466,11 +466,15 @@ missing. Opt a project in, in the **user** config:
 dev_shell = true
 ```
 
-At spawn, before the worker exists, cdamux runs `nix print-dev-env --json` **on the host** on
-the new worktree (a freshly fetched `origin/<default>`; a stale base refuses the spawn, `--here`
-computes nothing). The flake is evaluated and built by your nix daemon; the shellHook is not
-run. Only `PATH` and `*_HOME` entries under `/nix/store` reach the worker. Restore reuses the
-stored values. A failing flake refuses the spawn. `flake.nix` only, not `shell.nix`.
+At spawn, before the worker exists, cdamux fetches `origin/<default>` from the remote into a
+new repository under `$CDAMUX_HOME/devshell-src/` (removed afterwards; never the worktree,
+whose git objects workers can write) and runs `nix print-dev-env --json` on it **on the host**.
+A base that could not be fetched refuses the spawn; `--here` computes nothing. The flake is
+evaluated and built by your nix daemon (10 minutes at most); the shellHook is not run. Only
+`PATH`, `JAVA_HOME`, `JDK_HOME`, `ANDROID_HOME`, `GRADLE_HOME` and `MAVEN_HOME` entries under
+`/nix/store` reach the worker. Restore reuses the stored values while the project stays opted
+in. A failing flake refuses the spawn. `flake.nix` only, not `shell.nix`; submodules are not
+fetched.
 
 ### Per-project command opt-in
 

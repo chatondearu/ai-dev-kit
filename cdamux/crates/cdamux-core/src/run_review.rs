@@ -469,7 +469,7 @@ mod tests {
             let t = tasks.tasks.values().next().unwrap();
             assert_eq!((t.status.as_str(), t.github_issue), ("done", Some(750)));
             let create = events.iter().find(|e| e["type"] == "task.create").unwrap();
-            // Medium unless a parent set ORCH_TIER (ADR-024 §4): `resolve_tier` owns the rule.
+            // The kind carries its floor (`large`, ADR-024 §4): `resolve_tier` owns the rule.
             let tier = resolve_tier("reviewer", None, None);
             assert_eq!((create["data"]["kind"].as_str(), create["data"]["tier"].as_str()), (Some("review"), Some(tier.as_str())));
         });

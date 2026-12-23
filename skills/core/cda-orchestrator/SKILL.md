@@ -144,7 +144,7 @@ Report per project (repo → workers → PRs); refs, not pasted transcripts.
 
 ### Planner worker
 
-After GO, spawn a planner — do not write issues/PRD/plans yourself:
+After GO, spawn a planner (`--tier large`) — do not write issues/PRD/plans yourself:
 
 ```markdown
 Goal: create issue(s), PRD, plan(s) per cda-dev from the approved breakdown
@@ -235,9 +235,10 @@ cdamux worker reap          # kill your finished workers (Killing workers)
 
 `--tier` picks the model from `cda-dev/config/tiers.tsv` for the worker's
 client: `small` for mechanical work (rebase and push, board sync, closing
-issues), `medium` for a writer, a reviewer, research or a live operation.
-`large` (Claude: Opus, effort high) and `xxl` (Claude: Fable, effort high)
-only when the maintainer names that tier. No flag = the configured default.
+issues), `medium` for a writer or a live operation, `large` (Claude: Opus,
+effort high) for a reviewer (never lower), a planner and research. A writer at
+`large` and any `xxl` (Claude: Fable, effort high) only when the maintainer names
+that tier. No flag = the configured default, so pass it.
 `--model <id>` only on the maintainer's explicit GO. Restore keeps the choice.
 A worker whose agent process is gone respawns at the same tier. A blocked worker stays stopped. The maintainer names `large` or `xxl` for another run.
 
@@ -420,7 +421,7 @@ failure is an `error`, never `done`. Otherwise list it ready to merge.
 1. `gh pr checks <url>`: pending → wait (`gh pr checks <url> --watch`, in the
    background); red → relay the failure to the worker once; no checks
    configured → say so.
-2. Review gate: `cdamux worker spawn <name>-review --tier medium --repo <same repo> --prompt-file`
+2. Review gate: `cdamux worker spawn <name>-review --tier large --repo <same repo> --prompt-file`
    whose spec says follow `cda-review` on `gh pr diff` or the **existing** writer
    worktree (never `gh pr checkout`). Reviewer `done` carries Approved / Request
    Changes + findings. **Two review rounds at most**: the first review, then one

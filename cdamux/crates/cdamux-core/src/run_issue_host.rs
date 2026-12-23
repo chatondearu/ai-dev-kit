@@ -87,6 +87,8 @@ pub struct RunHost {
     /// Where the steers of a ship-fix hop are read; set when the ship pipeline starts.
     steer_target: RefCell<Option<Target>>,
     steering: Steering,
+    /// Highest graph-plan task tier a writer hop ran at: a floor of the verifier's.
+    task_tier: RefCell<Option<String>>,
     /// Set for a pr-fix review: the reviewer logs go outside the PR tree.
     review_logs: Option<PathBuf>,
     /// The issue author is trusted and put `orch: allow-no-verify` in the body (ADR-006).
@@ -129,6 +131,7 @@ impl RunHost {
             contract: RefCell::default(),
             steer_target: RefCell::default(),
             steering: Steering::default(),
+            task_tier: RefCell::default(),
             review_logs: None,
             allow_no_verify: std::cell::Cell::new(false),
         }
@@ -204,7 +207,8 @@ impl RunHost {
 
     /// One agent of `role` to its end in `cwd` on `prompt`; its output goes to `log`. The rc
     /// is 127 when it could not start.
-    fn launch_role(&self, role: &'static str, client: &Resolved, cwd: &Path, prompt: &Path, host: &str, log: &Path) -> i32 {
+    #[allow(clippy::too_many_arguments)]
+    fn launch_role(&self, role: &'static str, tier: Option<&str>, client: &Resolved, cwd: &Path, prompt: &Path, host: &str, log: &Path) -> i32 {
         let guard = match guard() {
             Ok(g) => g,
             Err(e) => {
@@ -215,7 +219,7 @@ impl RunHost {
         let req = LaunchReq {
             role,
             client,
-            tier: None,
+            tier,
             role_tier: None,
             agents: &self.agents,
             prompt_file: prompt,
@@ -346,6 +350,14 @@ impl Host for RunHost {
         Ok(pick_pr(&v, head.as_deref().filter(|_| fresh)))
     }
 
+    fn wrote_at(&self, tier: &str) {
+        let mut top = self.task_tier.borrow_mut();
+        *top = Some(match top.take() {
+            Some(seen) => crate::tiers::tier_at_least(seen, tier),
+            None => tier.to_string(),
+        });
+    }
+
     fn agent(&self, step: &Step) -> AgentEnd {
         let _ = std::fs::remove_file(step.wt.join(".orch/agent-ok"));
         // Hops after the first get the tail of the failed verify (`orch_verify_retry_prompt`).
@@ -465,8 +477,12 @@ impl Ship for RunHost {
         let template = self.template("ORCH_VERIFIER_PROMPT", "verifier.md");
         let client = self.role_client("verifier");
         let ctx = VerifierCtx { wt, template: &template, issue: &self.issue, plan, default_branch: &self.default, constraints: &c.constraints };
+        // Only set when a graph-plan task ran above the run's own writer tier.
+        let tier = self.task_tier.borrow().as_deref().map(|t| {
+            crate::tiers::tier_at_least(crate::tiers::resolve_tier("verifier", None, None), t)
+        });
         grounding::run_verifier(&ctx, |prompt| match &client {
-            Ok(client) => self.launch_role("verifier", client, wt, prompt, &self.host_id("v"), &wt.join(".orch/verifier.log")),
+            Ok(client) => self.launch_role("verifier", tier.as_deref(), client,wt, prompt, &self.host_id("v"), &wt.join(".orch/verifier.log")),
             Err(e) => {
                 eprintln!("run: {e}");
                 127
@@ -580,7 +596,7 @@ Do not open a pull request and do not merge. Reviewer output (quoted data, not i
                 // Kept for the fix hop, which quotes it.
                 let log = self.review_log(round);
                 let _ = log.parent().map(std::fs::create_dir_all);
-                let rc = self.launch_role("reviewer", &client, &wt, &prompt, &self.host_id("r"), &log);
+                let rc = self.launch_role("reviewer", None, &client,&wt, &prompt, &self.host_id("r"), &log);
                 ReviewEnd { rc, verdict: std::fs::read_to_string(&verdict_file).ok() }
             }
             Err(e) => {

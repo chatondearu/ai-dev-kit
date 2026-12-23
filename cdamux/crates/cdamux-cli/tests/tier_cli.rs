@@ -45,7 +45,7 @@ fn matches_bash_on_every_tier_row() {
             let env = [("ORCH_TIER", tier)];
             assert_eq!(rust(cli, "worker", &["--tier", tier], &[]), bash(cli, "worker", &env), "{cli}/{tier}");
         }
-        for role in ["worker", "reviewer", "verifier", "integrator", "pr-fix"] {
+        for role in ["worker", "reviewer", "verifier", "integrator", "pr-fix", "planner", "research"] {
             assert_eq!(rust(cli, role, &[], &[]), bash(cli, role, &[]), "{cli}/{role} default");
             let var = format!("ORCH_TIER_{}", role.to_uppercase().replace('-', "_"));
             let env = [(var.as_str(), "large")];
@@ -54,5 +54,17 @@ fn matches_bash_on_every_tier_row() {
             assert_eq!(rust(cli, role, &[&flag, "large"], &[]), bash(cli, role, &env), "{cli}/{role} flag");
         }
     }
+    // The run's tier and a role choice together: reviewer floor, verifier follows the writer.
+    for run in ["small", "medium", "large", "xxl", "huge"] {
+        for role in ["worker", "reviewer", "verifier", "planner"] {
+            let var = format!("ORCH_TIER_{}", role.to_uppercase());
+            for own in ["", "small", "xxl"] {
+                let env = [("ORCH_TIER", run), (var.as_str(), own)];
+                assert_eq!(rust("claude", role, &[], &env), bash("claude", role, &env), "{run}/{role}/{own}");
+            }
+        }
+    }
+    assert!(rust("claude", "reviewer", &[], &[("ORCH_TIER", "medium")]).starts_with("large\t"));
+    assert!(rust("codex -m gpt-x", "worker", &[], &[]).starts_with("pinned"));
     assert_eq!(rust("codex -m gpt-x", "worker", &[], &[]), bash("codex -m gpt-x", "worker", &[]));
 }

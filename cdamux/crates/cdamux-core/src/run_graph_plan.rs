@@ -107,6 +107,7 @@ pub fn run(host: &dyn Host, text: &str, issue: &str, run: &str, repo: &Path, max
         let tier_before = std::env::var("ORCH_TIER").ok();
         if let Some(tier) = &t.tier {
             std::env::set_var("ORCH_TIER", tier);
+            host.wrote_at(tier);
         }
         let end = host.agent(&Step { wt, prompt: &file, iter: u32::try_from(i + 1).unwrap_or(u32::MAX), max: max_iter, phase: "implement", interrupt: &never });
         match tier_before {
@@ -181,6 +182,7 @@ mod tests {
         file: &'static str,
         rc: i32,
         tiers: RefCell<Vec<Option<String>>>,
+        wrote: RefCell<Vec<String>>,
     }
 
     impl Stub {
@@ -189,7 +191,7 @@ mod tests {
             let git = |a: &[&str]| assert!(Command::new("git").arg("-C").arg(dir.path()).args(a).output().unwrap().status.success());
             git(&["init", "-q"]);
             git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
-            Self { dir, file, rc, tiers: RefCell::default() }
+            Self { dir, file, rc, tiers: RefCell::default(), wrote: RefCell::default() }
         }
     }
 
@@ -207,6 +209,9 @@ mod tests {
             std::fs::create_dir_all(f.parent().unwrap()).unwrap();
             std::fs::write(f, "x").unwrap();
             AgentEnd { rc: self.rc, agent_ok: false, silent: None }
+        }
+        fn wrote_at(&self, tier: &str) {
+            self.wrote.borrow_mut().push(tier.to_string());
         }
         fn agent_exit(&self, _: &Path, _: i32, _: ExitClass) {}
         fn verify(&self, _: &Path) -> VerifyEnd {
@@ -242,6 +247,7 @@ mod tests {
         run(&host, ONE, "1", "r-gp3", Path::new("/repo"), 3).unwrap();
         assert!(host.dir.path().join(COMPLETE_MARKER).exists());
         assert_eq!(*host.tiers.borrow(), [Some("small".to_string())]);
+        assert_eq!(*host.wrote.borrow(), ["small"]);
     }
 
     const PLAN: &str = r#"{"issue": 7, "tasks": [

@@ -83,13 +83,15 @@ ORCH_AGENT_WORKER=codex bash "$SKILL/scripts/orch.sh" --mode ready-pickup --issu
 ```
 
 Each role also runs at a **tier** (`small`, `medium`, `large`, `xxl`; `integrator`
-defaults to `small`, the others to `medium`), turned into CLI flags by
+defaults to `small`, `planner` and `research` to `large`, the writer and `pr-fix`
+to `medium`; the reviewer is never below `large` and ignores `ORCH_TIER`; the
+verifier is never below the writer's tier), turned into CLI flags by
 [`config/tiers.tsv`](../skills/core/cda-dev/config/tiers.tsv) — e.g. `claude` at
 `medium` runs `claude -p --model sonnet --effort medium`, `large` is
 `opus --effort high`, and `xxl` is `fable --effort high`. `ORCH_TIER_<ROLE>` and
 `ORCH_TIERS_FILE` change it ([configuration](configuration.md)); an agent command that
-already passes `--model` / `-m` is `pinned`. `--dry-run` adds one
-`tier:` line for the worker. When that CLI is `grok`, the flags
+already passes `--model` / `-m` is `pinned`. `--dry-run` adds a
+`tier:` line for the worker, then `tier[reviewer]:` and `tier[verifier]:`. When that CLI is `grok`, the flags
 also include `--background-wait-timeout` (`ORCH_GROK_BG_WAIT`, default 3600) so a
 background verify longer than grok's 600 s default does not kill the worker.
 

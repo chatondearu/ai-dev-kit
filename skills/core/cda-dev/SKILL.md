@@ -84,6 +84,8 @@ Epic table: [templates/epic-breakdown.md](templates/epic-breakdown.md).
 7. A failure keeps the tier ([ADR-024](../../../foam/decisions/ADR-024-failure-class-and-tiers.md)).
    Infra stops. A product failure retries once at the same tier, then the run
    is **BLOCKED**. The parent names the next tier.
+8. The reviewer runs at `large` at least and the verifier never below the
+   writer's tier; planner and research start at `large`.
 
 Intake-only: no issues, PRD, plans, branches, or code before user **GO** on the
 epic breakdown. English for GitHub / foam artifacts; match user language in chat.

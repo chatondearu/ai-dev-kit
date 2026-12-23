@@ -28,6 +28,10 @@ pub enum DashboardAction {
     RenameSession,
     /// Open the row's PR, else its issue (`feat/<n>-*` / worktree), via `gh … --web`.
     OpenLink,
+    /// Open the selected repo's `foam/` in the `[open]` app.
+    OpenFoam,
+    /// Same for `foam/board/`.
+    OpenBoard,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +100,8 @@ pub const FLEET_KEYMAP: &[Binding] = &[
     b(&[K::Char('x')], "x", A::KillSession, "kill / forget (x x)", Some("x kill"), G::Session),
     b(&[K::Char('d')], "d", A::Dismiss, "dismiss finished/orphan", Some("d dismiss"), G::Session),
     b(&[K::Char('o')], "o", A::OpenLink, "open PR / issue", Some("o open"), G::Session),
+    b(&[K::Char('e')], "e", A::OpenFoam, "open foam/ in app", Some("e foam"), G::Session),
+    b(&[K::Char('E')], "E", A::OpenBoard, "open foam/board/", None, G::Session),
     b(&[K::Char(' ')], "Space", A::FocusComposer, "send text", Some("Space send"), G::Session),
     Binding { codes: &[K::Char('r')], ctrl: true, label: "Ctrl+R", action: A::StartReview, help: "hunk review TUI", footer: None, group: G::Session },
     // Help text ≤ 22 chars: the two-column `?` overlay wraps longer rows at 80 cols.
@@ -106,6 +112,7 @@ pub const FLEET_KEYMAP: &[Binding] = &[
     b(&[K::Char('G')], "G", A::CycleGroupBy, "group_by (not saved)", None, G::View),
     b(&[], "PgUp PgDn [ ]", A::None, "Preview: scroll", None, G::SideTabs),
     b(&[], "click", A::None, "switch side tab", None, G::SideTabs),
+    b(&[], "click foam .md", A::None, "open in app", None, G::SideTabs),
     b(&[], "1 / 2", A::None, "Fleet / Settings tab", Some("1/2 tabs"), G::App),
     b(&[K::Char('?')], "?", A::ToggleHelp, "this help", Some("? help"), G::App),
     b(&[K::Char('q')], "q", A::Quit, "quit", Some("q quit"), G::App),
@@ -178,6 +185,8 @@ mod tests {
         assert_eq!(map_key_event(key(K::Char('f'))), A::ForkSession);
         assert_eq!(map_key_event(key(K::Char('x'))), A::KillSession);
         assert_eq!(map_key_event(key(K::Char('d'))), A::Dismiss);
+        assert_eq!(map_key_event(key(K::Char('e'))), A::OpenFoam);
+        assert_eq!(map_key_event(key(K::Char('E'))), A::OpenBoard);
         assert_eq!(map_key_event(key(K::Char('k'))), A::SelectPrev);
         assert_eq!(map_key_event(key(K::Down)), A::SelectNext);
         assert_eq!(map_key_event(key(K::Esc)), A::None);
@@ -230,6 +239,9 @@ mod tests {
             "group_by (not saved)",
             "hunk review TUI",
             "switch side tab",
+            "open foam/ in app",
+            "open foam/board/",
+            "click foam .md",
         ] {
             assert!(help.contains(line), "{help}");
         }

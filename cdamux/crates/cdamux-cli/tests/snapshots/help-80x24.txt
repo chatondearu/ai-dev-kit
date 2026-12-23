@@ -8,17 +8,17 @@
 │  click          select row            Side tabs                              │
 │                                         PgUp PgDn [ ]  Preview: scroll       │
 │Sessions                                 click          switch side tab       │
-│  Enter          attach / restore                                             │
-│  n              new session (Fleet)   App                                    │
-│  m              rename session          1 / 2          Fleet / Settings tab  │
-│  f              fork session            ?              this help             │
-│  x              kill / forget (x x)     q              quit                  │
-│  d              dismiss                 Ctrl+C         quit                  │
-│finished/orphan                                                               │
+│  Enter          attach / restore        click foam .md open in app           │
+│  n              new session (Fleet)                                          │
+│  m              rename session        App                                    │
+│  f              fork session            1 / 2          Fleet / Settings tab  │
+│  x              kill / forget (x x)     ?              this help             │
+│  d              dismiss                 q              quit                  │
+│finished/orphan                          Ctrl+C         quit                  │
 │  o              open PR / issue                                              │
+│  e              open foam/ in app                                            │
+│  E              open foam/board/                                             │
 │  Space          send text                                                    │
 │  Ctrl+R         hunk review TUI                                              │
-│                                                                              │
-│                                                                              │
 │                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘

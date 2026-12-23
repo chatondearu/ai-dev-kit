@@ -615,6 +615,16 @@ are kept. Highlights:
   or a click. The Preview chrome box shows the session's PR (number, state, title) and
   issue as OSC 8 links. Fleet does not browse `foam/` or show the board: read project
   documents in their own app, and the board with `cdamux board`.
+- `[open]` — the external app for foam documents. `app`: `fluffmind` (default) |
+  `system` | `custom`; `custom_command`: words (quotes group) with `{path}`, `{dir}` and
+  `{heading}`. Both keys are in Settings. Fleet `e` opens the selected repo's `foam/`,
+  `E` its `foam/board/`, and a click on a foam `.md` path in the Preview opens that file.
+  - A path is opened only when it resolves (symlinks and `..` included) inside a
+    discovered project or one of its git worktrees.
+  - The app gets an argument list, never a shell line, and no terminal. The lookup and
+    the launch run off the UI thread; an app still running after 3 s counts as opened.
+  - `fluffmind` runs `fluffmind open <path>`; when that fails, the Fluffmind app (macOS,
+    file not selected) or `xdg-open` (Linux). The status line says what was opened.
 
 ## Session naming
 

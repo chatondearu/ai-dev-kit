@@ -2,8 +2,8 @@
 
 use crate::app_tabs::{tab_at_column, AppTab, cycle_group_by};
 use crate::fleet_draw::{
-    draw_app_screen, draw_rename_modal, row_index_from_mouse, scroll_preview, side_tab_at,
-    DrawState, FocusArea, RenameState, SideTab,
+    draw_app_screen, draw_rename_modal, preview_row_at, row_index_from_mouse, scroll_preview,
+    side_tab_at, DrawState, FocusArea, RenameState, SideTab,
 };
 use crate::graph_view::{load_orch_graph_view, node_session, worker_steps_text};
 use crate::dismiss::{dismiss_child, DismissOutcome};
@@ -31,6 +31,7 @@ use cdamux_core::{
     session_name_for_path, spawn_tmux_session_with_layout, switch_client_to_session, tail_lines,
     transcript_tail, unique_session_name, ChildKind, ChildRow, Config, EnrichedSession,
     PaneLayout, PreviewSource, ProjectSessionTree, session_registry, SessionChrome,
+    foam_doc_at, open_doc, run_opener, OpenTargetDoc, OPEN_WAIT,
 };
 use crossterm::event::{
     self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEvent, KeyModifiers,
@@ -40,6 +41,7 @@ use ratatui::{backend::CrosstermBackend, Terminal};
 use std::io::{self, stdout, Stdout};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 enum RenameAction {
@@ -103,6 +105,27 @@ fn spawn_hint(tree: &ProjectSessionTree, rows: &[TreeRow], idx: usize) -> SpawnH
             .or_else(|| dormant_at_row(rows, idx).map(|r| r.agent.clone())),
         project_agents: sessions.iter().map(|s| s.agent.clone()).collect(),
     }
+}
+
+/// Repository of the selected row: its project node, else the row's own directory.
+fn foam_repo(tree: &ProjectSessionTree, rows: &[TreeRow], idx: usize) -> Option<PathBuf> {
+    let node = session_at_row(rows, idx).and_then(|s| {
+        tree.nodes.iter().find(|n| n.sessions.iter().any(|x| x.name == s.name))
+    });
+    // Grouped by something else than project, a node is not a directory.
+    node.map(|n| n.project.path.clone())
+        .filter(|p| p.is_absolute())
+        .or_else(|| orch_repo_at_row(rows, idx).map(PathBuf::from))
+}
+
+/// Open `target` off the UI thread (project discovery, git and the app); the status
+/// line arrives on `done`.
+fn spawn_open(cfg: &Config, target: OpenTargetDoc, done: &mpsc::Sender<String>) {
+    let (open, projects, done) = (cfg.open.clone(), cfg.projects.clone(), done.clone());
+    std::thread::spawn(move || {
+        let out = open_doc(&open, &projects, &target, &|argv| run_opener(argv, OPEN_WAIT));
+        let _ = done.send(out.unwrap_or_else(|e| e));
+    });
 }
 
 /// Inside a tmux popup (`display-popup` sets `TMUX` but no `TMUX_PANE`).
@@ -224,6 +247,7 @@ pub fn run_dashboard() -> ExitCode {
     // Full-screen Graph view (`g`): selected node index in navigation order.
     let mut graph_view: Option<usize> = None;
     let mut status_line = String::new();
+    let (open_done, opened) = mpsc::channel::<String>();
     // Dormant row `x` was pressed on once: a second `x` on it forgets the record.
     let mut pending_forget: Option<String> = None;
     // Multi-entity dismiss: second `d` on the same token applies (#336).
@@ -261,6 +285,10 @@ pub fn run_dashboard() -> ExitCode {
         let now = Instant::now();
         let group_by = view_group_by;
         let mut anchor: Option<String> = None;
+        for message in opened.try_iter() {
+            status_line = message;
+            needs_draw = true;
+        }
         let repos = cached_tree.nodes.iter().map(|n| n.project.path.as_path());
         needs_draw |= status.refresh(repos, now);
         let repos = cached_tree.nodes.iter().map(|n| n.project.path.as_path());
@@ -554,6 +582,18 @@ pub fn run_dashboard() -> ExitCode {
                                     preview_for_session = None;
                                 }
                             }
+                            // A click on a foam path in the Preview opens it.
+                            let hit = sidecar_preview_rect
+                                .filter(|_| side_tab == SideTab::Preview && rename_overlay.is_none() && !show_help)
+                                .and_then(|a| preview_row_at(&preview_text, preview_scroll, a, m.column, m.row))
+                                .and_then(|(line, at)| foam_doc_at(&line, at));
+                            if let (Some((token, heading)), Some(base)) =
+                                (hit, orch_repo_at_row(&rows, selected_row))
+                            {
+                                status_line = format!("opening {token}…");
+                                let target = OpenTargetDoc::File { base: base.into(), token, heading };
+                                spawn_open(&cfg, target, &open_done);
+                            }
                         } else if side_tab == SideTab::Preview
                             && focus != FocusArea::Composer
                         {
@@ -846,6 +886,16 @@ pub fn run_dashboard() -> ExitCode {
                             Some(t) => open_target(&t, &run_command).unwrap_or_else(|e| e),
                             None => "no PR or issue on row (need a link, feat/<n>-* branch or orch worker id)"
                                 .into(),
+                        };
+                    }
+                    action @ (DashboardAction::OpenFoam | DashboardAction::OpenBoard) => {
+                        let sub = if action == DashboardAction::OpenBoard { "foam/board" } else { "foam" };
+                        status_line = match foam_repo(tree, &rows, selected_row) {
+                            Some(repo) => {
+                                spawn_open(&cfg, OpenTargetDoc::Dir { repo, sub }, &open_done);
+                                format!("opening {sub}/…")
+                            }
+                            None => "open: select a project or session row".into(),
                         };
                     }
                     DashboardAction::KillSession => {

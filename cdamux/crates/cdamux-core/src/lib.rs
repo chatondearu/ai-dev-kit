@@ -26,6 +26,8 @@ mod home_migrate;
 mod hooklog;
 mod markdown;
 mod notes;
+mod open;
+pub use open::{foam_doc_at, open_doc, run_opener, OpenApp, OpenConfig, OpenTargetDoc, OPEN_WAIT};
 mod issue_ref;
 mod links;
 pub mod lock;
@@ -297,6 +299,9 @@ pub struct Config {
     pub ui: UiConfig,
     #[serde(default)]
     pub notes: NotesConfig,
+    /// External app for foam documents (PRD-1005).
+    #[serde(default)]
+    pub open: OpenConfig,
     #[serde(default)]
     pub worktrees: WorktreesConfig,
     /// Retention for `cdamux state gc` (ADR-011 / PRD-239).
@@ -344,6 +349,7 @@ impl Default for Config {
             agents: AgentsConfig::default(),
             ui: UiConfig::default(),
             notes: NotesConfig::default(),
+            open: OpenConfig::default(),
             worktrees: WorktreesConfig::default(),
             state: StateConfig::default(),
             orchestrator: OrchestratorConfig::default(),

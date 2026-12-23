@@ -88,11 +88,12 @@ fn refused_prs_exit_1_with_the_bash_message_and_touch_nothing() {
     }
 }
 
-/// Red CI, so the run reaches the checkout; the stub head oid then never matches.
+/// Red CI, so the run reaches the checkout; the stub head oid then never matches. Unguarded:
+/// a guard that can never launch the stub would refuse before the checkout (#1033).
 fn red(lab: &Lab) -> Output {
     let prompt = lab.dir.path().join("pr-fix.md");
     std::fs::write(&prompt, "fix").unwrap();
-    lab.run("7", &[("GH_STUB_BUCKET", "fail"), ("ORCH_MIN_FREE_GIB", "0"), ("ORCH_PR_FIX_PROMPT", prompt.to_str().unwrap())])
+    lab.run("7", &[("ORCH_UNGUARDED", "1"), ("GH_STUB_BUCKET", "fail"),("ORCH_MIN_FREE_GIB", "0"), ("ORCH_PR_FIX_PROMPT", prompt.to_str().unwrap())])
 }
 
 fn git(dir: &Path, args: &[&str]) {

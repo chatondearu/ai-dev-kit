@@ -295,7 +295,7 @@ fn git_err_line(stderr: &str) -> String {
         .to_string()
 }
 
-fn wait_with_timeout(
+pub(crate) fn wait_with_timeout(
     child: &mut std::process::Child,
     timeout: Duration,
     what: &str,

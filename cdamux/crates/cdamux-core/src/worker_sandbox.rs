@@ -411,7 +411,7 @@ pub fn sandbox_run(host: &str, agent_id: &str, argv: &[String]) -> Result<i32, S
         return Err("sandbox-run needs an agent id (CDAMUX_AGENT_ID) and a command".into());
     }
     let domains = if run.web { Vec::new() } else { run.domains.clone() };
-    crate::nix_cache::watch(&run, &dir);
+    crate::nix_cache::watch(&run, &dir)?;
     let port = crate::sandbox_proxy::start_proxy(ProxyPolicy { domains, any_host: run.web, ports: vec![443], allow_private: false })
         .map_err(|e| format!("proxy: {e}"))?;
     let run_dir = dir.join("run");

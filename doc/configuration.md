@@ -434,8 +434,11 @@ allowlists live in their own CLI config.
 `shell.nix` or `default.nix` gets `NIX_CACHE_HOME=$CDAMUX_HOME/sandbox/<host>/nix-cache`:
 private, empty at spawn (`/nix/store` stays shared, nothing is copied). Other projects get
 none. It is emptied when it passes 2048 MiB (checked every minute, so it can overshoot
-between checks; the cap guards against accidental growth, not a hostile worker), removed by `cdamux worker kill` / `reap`, and `cdamux worker clean` removes
-the ones whose tmux session is gone. `worker spawn` adds the cap to the `min_free_gib` check.
+between checks; the cap guards against accidental growth, not a hostile worker). A directory
+that cannot be listed counts as over the cap; while the worker lives no permission is
+changed, so what cannot be removed stays and is reported in the pane. It is removed by
+`cdamux worker kill` / `reap`, and `cdamux worker clean` removes the ones whose tmux session
+is gone. `worker spawn` adds the cap to the `min_free_gib` check.
 Worst case on disk: the cap times `[orchestrator].max_workers`.
 
 One project can use your own cache instead, set in the **user** config only:

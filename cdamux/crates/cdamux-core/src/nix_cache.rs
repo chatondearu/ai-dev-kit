@@ -6,7 +6,7 @@
 
 use std::fs;
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -71,7 +71,8 @@ fn is_real_dir(path: &Path) -> bool {
 }
 
 /// Give the owner back read, write and search on every directory under `root` (links are not
-/// followed): a worker can `chmod` its cache to survive removal or hide its size.
+/// followed): a worker can `chmod` its cache to survive removal. For [`wipe`] only, once the
+/// worker is dead: a live one could swap a directory for a link between the check and the chmod.
 fn own_dirs(root: &Path) {
     let mut stack = vec![root.to_path_buf()];
     while let Some(p) = stack.pop() {
@@ -89,7 +90,8 @@ fn own_dirs(root: &Path) {
     }
 }
 
-/// Remove whatever is at `path` (a link itself, never its target); missing is fine.
+/// Remove whatever is at `path` (a link itself, never its target); missing is fine. Changes
+/// permissions: only for what no live worker can write.
 pub(crate) fn wipe(path: &Path) -> io::Result<()> {
     match fs::symlink_metadata(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -102,21 +104,61 @@ pub(crate) fn wipe(path: &Path) -> io::Result<()> {
     }
 }
 
+/// Bytes under `root`, links not followed; `None` when a part cannot be listed, so cannot be
+/// counted. What vanishes during the walk is skipped: the cache is in use.
+fn counted_size(root: &Path) -> Option<u64> {
+    let gone = |e: &io::Error| e.kind() == io::ErrorKind::NotFound;
+    let mut total = 0;
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(p) = stack.pop() {
+        let meta = match fs::symlink_metadata(&p) {
+            Ok(m) => m,
+            Err(e) if gone(&e) => continue,
+            Err(_) => return None,
+        };
+        total += meta.blocks() * 512;
+        if meta.is_dir() {
+            match fs::read_dir(&p) {
+                Ok(rd) => stack.extend(rd.flatten().map(|e| e.path())),
+                Err(e) if gone(&e) => {}
+                Err(_) => return None,
+            }
+        }
+    }
+    Some(total)
+}
+
 /// Empty `dir` (kept: it is a mount point of the running sandbox) when it weighs more than
-/// `max` bytes; true when it did, entirely.
-pub fn trim(dir: &Path, max: u64) -> bool {
-    if max == 0 || !is_real_dir(dir) {
-        return false;
+/// `max` bytes, or cannot be counted. Never changes a permission: the worker is alive (see
+/// [`own_dirs`]). `Ok(true)` when emptied; `Err` when something could not be removed.
+pub fn trim(dir: &Path, max: u64) -> Result<bool, String> {
+    if max == 0 || !is_real_dir(dir) || counted_size(dir).is_some_and(|n| n <= max) {
+        return Ok(false);
     }
-    own_dirs(dir);
-    if crate::worktree_clean::dir_size(dir) <= max {
-        return false;
+    let failed = |p: &Path, e: io::Error| format!("over its cap and not emptied: {}: {e}", p.display());
+    let mut left = None;
+    for entry in fs::read_dir(dir).map_err(|e| failed(dir, e))? {
+        let entry = entry.map_err(|e| failed(dir, e))?;
+        let path = entry.path();
+        // `remove_dir_all` never follows a link, even one swapped in while it runs.
+        let removed = match entry.file_type() {
+            Ok(t) if t.is_dir() => fs::remove_dir_all(&path),
+            _ => fs::remove_file(&path),
+        };
+        if let Err(e) = removed {
+            left.get_or_insert_with(|| failed(&path, e));
+        }
     }
-    let mut emptied = true;
-    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
-        emptied &= wipe(&e.path()).is_ok();
+    left.map_or(Ok(true), Err)
+}
+
+/// [`trim`], saying each new failure once (the pane shows the client).
+fn trim_and_report(dir: &Path, max: u64, last: &mut Option<String>) {
+    let error = trim(dir, max).err();
+    if let Some(e) = error.as_ref().filter(|e| last.as_ref() != Some(e)) {
+        eprintln!("cdamux: Nix cache {e}");
     }
-    emptied
+    *last = error;
 }
 
 /// Supervisor side: keep the private cache of this run under its cap. An error stops the run:
@@ -131,10 +173,11 @@ pub fn watch(run: &SandboxRun, sandbox: &Path) -> Result<(), String> {
         create_new(&dir).map_err(|e| format!("Nix cache {}: {e}", dir.display()))?;
     }
     let max = max_bytes(&crate::load_config().map(|c| c.worker).unwrap_or_default());
-    trim(&dir, max);
+    let mut last = None;
+    trim_and_report(&dir, max, &mut last);
     std::thread::spawn(move || loop {
         std::thread::sleep(TRIM_EVERY);
-        trim(&dir, max);
+        trim_and_report(&dir, max, &mut last);
     });
     Ok(())
 }
@@ -234,8 +277,8 @@ mod tests {
             fs::write(dir.join("eval/db"), vec![1u8; 64 * 1024]).unwrap();
         }
         let live = private_dir(&t.path().join("c-live"));
-        assert!(!trim(&live, 0) && !trim(&live, 1 << 30) && live.join("eval/db").exists());
-        assert!(trim(&live, 1024) && live.is_dir() && !live.join("eval").exists());
+        assert!(trim(&live, 0) == Ok(false) && trim(&live, 1 << 30) == Ok(false) && live.join("eval/db").exists());
+        assert!(trim(&live, 1024) == Ok(true) && live.is_dir() && !live.join("eval").exists());
 
         let hosts = ["c-live".to_string()];
         assert_eq!(sweep(t.path(), &hosts, true).len(), 1);
@@ -255,17 +298,22 @@ mod tests {
         fs::write(outside.join("keep"), "x").unwrap();
         std::os::unix::fs::symlink(&outside, dir.join("eval/link")).unwrap();
         let chmod = |p: &Path, m: u32| fs::set_permissions(p, fs::Permissions::from_mode(m)).unwrap();
-        // Unlistable root: still measured and trimmed.
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        // Live worker: what cannot be listed counts as over the cap and is reported; no chmod.
         chmod(&dir, 0o300);
-        assert!(trim(&dir, 1024) && !dir.join("eval").exists());
-        fs::create_dir_all(dir.join("eval")).unwrap();
-        fs::write(dir.join("eval/db"), "x").unwrap();
+        assert!(trim(&dir, 1 << 30).is_err() && mode(&dir) == 0o300);
+        chmod(&dir, 0o700);
+        fs::write(dir.join("big"), "x").unwrap();
+        chmod(&dir.join("eval"), 0o000);
+        assert!(trim(&dir, 1 << 30).is_err() && !dir.join("big").exists());
+        assert_eq!(mode(&dir.join("eval")), 0);
+        // Dead worker: `wipe` restores what it needs and removes everything.
         chmod(&dir.join("eval"), 0o500);
         wipe(&dir).unwrap();
         assert!(!dir.exists());
         // A link where the cache goes: removed itself, and `create_new` refuses to go through.
         std::os::unix::fs::symlink(&outside, &dir).unwrap();
-        assert!(create_new(&dir).is_err() && !trim(&dir, 1));
+        assert!(create_new(&dir).is_err() && trim(&dir, 1) == Ok(false));
         wipe(&dir).unwrap();
         assert!(fs::symlink_metadata(&dir).is_err() && outside.join("keep").exists());
     }

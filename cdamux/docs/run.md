@@ -48,8 +48,9 @@ silence bound per phase when `ORCH_SILENT_GRAPH_SECS` is unset (default 900 s).
 2. **implement** (hop 1), then **verify** at level `slice` (and `pr` once green, when declared).
 3. Verify `product` failure: one **fix** hop at the same tier and model, effort one step up (ADR-024 §2), with the tail of the failed log, then
    stop. `hostlab` failure: blocked, never retried. The loop never raises the tier.
-4. Green loop: if no PR exists for the head, one agent step opens it through the worker helpers
-   (`cdamux worker push`, `cdamux worker pr-create`). A PR merged mid-run ends the run as done.
+4. Green loop: if no PR exists for the head, one agent step opens it with
+   `git push origin HEAD:refs/heads/<branch>` and `gh pr create --body-file .orch/pr-body.md`, the
+   forms the text guard accepts. A PR merged mid-run ends the run as done.
 5. [Ship](#ship), on an open PR.
 
 ## Ship
@@ -148,7 +149,9 @@ the issues; `cdamux merge` runs it after a successful merge (`ORCH_BOARD_RECONCI
 A launch refusal (guard, client version or key, trust, settings) is never `agent exited 127`: the
 message carries its reason (a verifier that did not start is `blocked: verifier did not start: <why>`,
 rc 5). A guard setting that can never launch the client is refused with rc 1 before a worktree is
-made or a card is claimed.
+made or a card is claimed. So is a run of issues (`--issue`, `--watch`) when the kit's
+`foam-board.sh` is not found: the `cda-kanban` skill must be linked in the Claude config dir
+(`install.sh --claude`); with `ORCH_UNGUARDED=1`, any copy `--watch` would use also counts.
 
 Exit 75, `--queue` and `--max-parallel` apply to `--issue` and `--mode pr-fix` alike (both take the run
 lock; `--issue` queues a `ready-pickup` job) and to `run drain`. Rc 7 is the `orch.sh` loop code of an agent stopped

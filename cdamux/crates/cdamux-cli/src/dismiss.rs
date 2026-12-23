@@ -105,6 +105,7 @@ mod tests {
             agent_id: Some(agent_id.into()),
             unread: 0,
             pending_ask: false,
+            ask: None,
             links: Default::default(),
         }
     }
@@ -153,6 +154,7 @@ mod tests {
                 agent_id: None,
                 unread: 0,
                 pending_ask: false,
+                ask: None,
                 links: Default::default(),
             };
             let alive = |_: &str| false;

@@ -8,7 +8,7 @@ use crate::agent_status::{
 use crate::client_name::normalize_client_name;
 use crate::state::{state_get, StateKind};
 use crate::links::AgentLinks;
-use crate::msg::inbox_badges;
+use crate::msg::{inbox_badges, pending_ask_of, PendingAsk};
 use crate::session_chrome::{resolve_agent_label, AGENT_LABEL_MISSING};
 use crate::project_tree::project_for_path;
 use crate::tmux::{list_panes_all, SessionPaneInfo};
@@ -75,6 +75,9 @@ pub struct EnrichedSession {
     /// Worker has an unanswered `ask` in its parent's inbox (Fleet `?`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pending_ask: bool,
+    /// The oldest of those asks (age, question); local to the TUI, not on the wire.
+    #[serde(skip)]
+    pub ask: Option<PendingAsk>,
     /// Cached PR / source issue of [`Self::cdamux_id`] (Fleet badge, Review header).
     #[serde(default, skip_serializing_if = "AgentLinks::is_empty")]
     pub links: AgentLinks,
@@ -237,6 +240,7 @@ pub fn enrich_sessions_ex(
                 .map(inbox_badges)
                 .unwrap_or((0, false));
             let links = cdamux_id.as_deref().map(AgentLinks::load).unwrap_or_default();
+            let ask = cdamux_id.as_deref().filter(|_| pending_ask).and_then(pending_ask_of);
             EnrichedSession {
                 name: s.name.clone(),
                 path: s.path.clone(),
@@ -254,6 +258,7 @@ pub fn enrich_sessions_ex(
                 cdamux_id,
                 unread,
                 pending_ask,
+                ask,
                 links,
             }
         })

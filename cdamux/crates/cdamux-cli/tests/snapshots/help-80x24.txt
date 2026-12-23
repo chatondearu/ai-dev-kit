@@ -19,6 +19,6 @@
 │  e              open foam/ in app                                            │
 │  E              open foam/board/                                             │
 │  Space          send text                                                    │
+│  a              answer ask                                                   │
 │  Ctrl+R         hunk review TUI                                              │
-│                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘

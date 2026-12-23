@@ -1,5 +1,5 @@
 [ 1 Fleet ] [ 2 Settings ]   ○ idle ● working ◆ needs ⊘ blocked ✓ done
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+─ 3 working · 1 blocked ────────────────────────────────────────────────────────────────────────────────────────────────
  projects → sessions                         │ Preview · Orch graph
   ▼ ◇ alpha (3 sess · 2 orch) /src/alpha     │┌ session ───────────────────────────────────────────────────────────────┐
 ▸   ◈ run 20261103T090000Z running           ││repo: alpha  │  worktree: main  │  branch: main                         │

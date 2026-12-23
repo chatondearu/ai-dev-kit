@@ -581,17 +581,42 @@ pub fn ask_answered(ask: &Message, worker_msgs: &[Message]) -> bool {
     })
 }
 
-/// True when `worker` sent an `ask` to `parent` with no later `answer` back.
-pub fn has_pending_ask(worker_id: &str, parent_id: &str) -> bool {
-    let Ok(parent_msgs) = read_inbox_all(parent_id) else {
-        return false;
-    };
-    let Ok(worker_msgs) = read_inbox_all(worker_id) else {
-        return false;
-    };
+/// The oldest `ask` / `elevate` of `worker_id` in `parent_msgs` that nothing answers.
+fn oldest_open_ask<'a>(
+    worker_id: &str,
+    parent_msgs: &'a [Message],
+    worker_msgs: &[Message],
+) -> Option<&'a Message> {
     parent_msgs
         .iter()
-        .any(|ask| is_ask_kind(&ask.kind) && ask.from == worker_id && !ask_answered(ask, &worker_msgs))
+        .filter(|a| is_ask_kind(&a.kind) && a.from == worker_id && !ask_answered(a, worker_msgs))
+        .min_by_key(|a| a.ts)
+}
+
+fn load_open_ask(worker_id: &str, parent_id: &str) -> Option<Message> {
+    let parent_msgs = read_inbox_all(parent_id).ok()?;
+    let worker_msgs = read_inbox_all(worker_id).ok()?;
+    oldest_open_ask(worker_id, &parent_msgs, &worker_msgs).cloned()
+}
+
+/// True when `worker` sent an `ask` to `parent` with no later `answer` back.
+pub fn has_pending_ask(worker_id: &str, parent_id: &str) -> bool {
+    load_open_ask(worker_id, parent_id).is_some()
+}
+
+/// The oldest unanswered ask of an agent, as Fleet shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingAsk {
+    pub id: String,
+    /// `ask` or `elevate`.
+    pub kind: String,
+    pub text: String,
+    pub age_secs: u64,
+}
+
+pub fn pending_ask_of(agent_id: &str) -> Option<PendingAsk> {
+    let m = load_open_ask(agent_id, &agent_parent_id(agent_id)?)?;
+    Some(PendingAsk { age_secs: now_ts().saturating_sub(m.ts), id: m.id, kind: m.kind, text: m.text })
 }
 
 /// The inbox line with this message id, wherever it was delivered.
@@ -1316,6 +1341,31 @@ mod tests {
             };
             assert_eq!(append_message(&msg), Err(MsgError::TooLarge));
         });
+    }
+
+    #[test]
+    fn oldest_open_ask_skips_answered_and_keeps_elevate_until_named() {
+        let m = |id: &str, ts, from: &str, to: &str, kind: &str, r: Option<&str>| Message {
+            id: id.into(),
+            ts,
+            from: from.into(),
+            to: to.into(),
+            kind: kind.into(),
+            text: String::new(),
+            r#ref: r.map(Into::into),
+        };
+        let asks = [m("m-2", 20, "w", "o", "ask", None), m("m-1", 10, "w", "o", "ask", None)];
+        let oldest = |asks: &[Message], answers: &[Message]| {
+            oldest_open_ask("w", asks, answers).map(|a| a.id.clone())
+        };
+        assert_eq!(oldest(&asks, &[]).as_deref(), Some("m-1"), "two open: the oldest");
+        let one = [m("m-3", 30, "o", "w", "answer", Some("m-1"))];
+        assert_eq!(oldest(&asks, &one).as_deref(), Some("m-2"));
+        let all = [m("m-4", 40, "o", "w", "answer", None)];
+        assert_eq!(oldest(&asks, &all), None, "answered");
+        let elevate = [m("m-5", 10, "w", "o", "elevate", None)];
+        assert_eq!(oldest(&elevate, &all).as_deref(), Some("m-5"), "a plain reply does not answer it");
+        assert_eq!(oldest(&elevate, &[m("m-6", 50, "o", "w", "answer", Some("m-5"))]), None);
     }
 
     #[test]

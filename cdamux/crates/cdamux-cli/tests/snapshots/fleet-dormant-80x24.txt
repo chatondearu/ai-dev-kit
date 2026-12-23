@@ -1,5 +1,5 @@
 [ 1 Fleet ] [ 2 Settings ]   ○ idle ● working ◆ needs ⊘ blocked ✓ done
-────────────────────────────────────────────────────────────────────────────────
+─ 1 working ────────────────────────────────────────────────────────────────────
  projects → sessions                                                           │
   ▼ ◇ alpha (1) /src/alpha                                                     │
 ▸   ● alpha-main  claude  /src/alpha                                           │

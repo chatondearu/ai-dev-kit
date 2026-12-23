@@ -3,7 +3,7 @@
 //! render through in the Fleet tree.
 
 use crate::links::AgentLinks;
-use crate::msg::inbox_badges;
+use crate::msg::{inbox_badges, pending_ask_of, PendingAsk};
 use crate::orch_graph::OrchGraphRunSummary;
 use crate::orch_status::OrchWorkerStatus;
 use crate::session::{EnrichedSession, SessionState};
@@ -46,6 +46,8 @@ pub struct ChildRow {
     pub unread: usize,
     /// Unanswered `ask` still in the parent's inbox (any cursor position).
     pub pending_ask: bool,
+    /// The oldest of those asks (age, question).
+    pub ask: Option<PendingAsk>,
     /// Cached PR / source issue of [`Self::agent_id`].
     pub links: AgentLinks,
 }
@@ -66,6 +68,7 @@ impl ChildRow {
             .map(inbox_badges)
             .unwrap_or((0, false));
         let links = agent_id.as_deref().map(AgentLinks::load).unwrap_or_default();
+        let ask = agent_id.as_deref().filter(|_| pending_ask).and_then(pending_ask_of);
         let mut label = if w.message.is_empty() {
             w.phase.clone()
         } else {
@@ -90,6 +93,7 @@ impl ChildRow {
             agent_id,
             unread,
             pending_ask,
+            ask,
             links,
         }
     }
@@ -113,6 +117,7 @@ impl ChildRow {
             agent_id: None,
             unread: 0,
             pending_ask: false,
+            ask: None,
             links: AgentLinks::default(),
         }
     }

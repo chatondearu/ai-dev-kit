@@ -32,15 +32,17 @@ pub enum Glyph {
     Dropdown,
     Pointer,
     Cursor,
+    /// Pending CI checks, and a cut name.
+    Pending,
 }
 
 impl Glyph {
-    pub const ALL: [Glyph; 26] = [
+    pub const ALL: [Glyph; 27] = [
         Self::Idle, Self::Working, Self::NeedsInput, Self::Blocked, Self::Done, Self::Error,
         Self::Dormant, Self::Orch, Self::Queued, Self::Running, Self::Stale, Self::Worker,
         Self::WorkerIdle, Self::Run, Self::Project, Self::Expanded, Self::Collapsed,
         Self::Selected, Self::Nested, Self::Warning, Self::Inbox, Self::ArrowHead, Self::Arrow,
-        Self::Dropdown, Self::Pointer, Self::Cursor,
+        Self::Dropdown, Self::Pointer, Self::Cursor, Self::Pending,
     ];
 
     /// `(unicode, ascii)`.
@@ -72,6 +74,7 @@ impl Glyph {
             Self::Dropdown => ('▾', 'v'),
             Self::Pointer => ('›', '>'),
             Self::Cursor => ('█', '_'),
+            Self::Pending => ('…', '.'),
         }
     }
 

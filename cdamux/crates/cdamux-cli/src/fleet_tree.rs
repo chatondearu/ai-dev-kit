@@ -2,7 +2,7 @@
 
 use cdamux_core::{
     is_hidden_fleet_session, project_for_path, project_has_orch_artifacts, project_key,
-    session_forest,
+    session_forest, CheckState, Glyph,
     session_registry::SessionRecord, ChildKind, ChildRow, EnrichedSession, GroupBy,
     OrchGraphRunSummary, Project, ProjectSessionTree, ProjectTreeNode, SessionForest, SessionState,
 };
@@ -21,10 +21,99 @@ pub(crate) fn tree_node_key(node: &ProjectTreeNode, group_by: GroupBy) -> String
 
 pub(crate) fn session_passes_waiting_filter(session: &EnrichedSession, waiting_only: bool) -> bool {
     !waiting_only
+        || session.pending_ask
         || matches!(
             session.state,
             SessionState::NeedsInput | SessionState::Blocked | SessionState::Error
         )
+}
+
+/// Age of the ask on a row (`Some(0)` when pending without a known age); `None` = no ask.
+fn ask_rank(row: &TreeRow) -> Option<u64> {
+    let (pending, ask) = match row {
+        TreeRow::Session { session, .. } => (session.pending_ask, &session.ask),
+        TreeRow::Child { row, .. } => (row.pending_ask, &row.ask),
+        _ => return None,
+    };
+    pending.then(|| ask.as_ref().map_or(0, |a| a.age_secs))
+}
+
+/// The `w` view: inside each header block, rows with an ask first, oldest first, then the
+/// blocks by their oldest ask. Rows lose their nesting, which the new order would break.
+fn asks_first(rows: Vec<TreeRow>) -> Vec<TreeRow> {
+    let mut blocks: Vec<(TreeRow, Vec<TreeRow>)> = Vec::new();
+    for mut row in rows {
+        if matches!(row, TreeRow::Project { .. } | TreeRow::GlobalHeader | TreeRow::UnassignedHeader) {
+            blocks.push((row, Vec::new()));
+            continue;
+        }
+        if let TreeRow::Session { depth, expanded, .. } = &mut row {
+            (*depth, *expanded) = (1, None);
+        }
+        if let Some((_, body)) = blocks.last_mut() {
+            body.push(row);
+        }
+    }
+    for (_, body) in &mut blocks {
+        body.sort_by_key(|r| std::cmp::Reverse(ask_rank(r)));
+    }
+    blocks.sort_by_key(|(_, body)| std::cmp::Reverse(body.first().and_then(ask_rank)));
+    blocks.into_iter().flat_map(|(head, body)| std::iter::once(head).chain(body)).collect()
+}
+
+/// `3 working · 2 asks · 1 blocked · 5 PRs (4✓ 1✗)` over `rows`; zero counts are left
+/// out, and an agent or PR shown on two rows counts once.
+pub(crate) fn fleet_summary(rows: &[TreeRow]) -> String {
+    let (mut agents, mut prs) = (HashSet::new(), HashMap::new());
+    let (mut working, mut asks, mut blocked) = (0, 0, 0);
+    for (i, row) in rows.iter().enumerate() {
+        let (id, state, pending, links) = match row {
+            TreeRow::Session { session: s, .. } => {
+                (s.cdamux_id.as_deref(), s.state, s.pending_ask, &s.links)
+            }
+            TreeRow::Child { row, .. } if row.kind == ChildKind::Worker => {
+                (row.agent_id.as_deref(), row.state, row.pending_ask, &row.links)
+            }
+            _ => continue,
+        };
+        if let Some(pr) = &links.pr {
+            let key = pr.url.clone().unwrap_or_else(|| pr.number.to_string());
+            prs.insert(key, pr.checks);
+        }
+        if !agents.insert(id.map_or_else(|| format!("#{i}"), str::to_string)) {
+            continue;
+        }
+        if pending {
+            asks += 1;
+        } else if state == SessionState::Blocked {
+            blocked += 1;
+        } else if state == SessionState::Working {
+            working += 1;
+        }
+    }
+    let mut parts = Vec::new();
+    for (n, one, many) in [(working, "working", "working"), (asks, "ask", "asks"), (blocked, "blocked", "blocked")] {
+        if n > 0 {
+            parts.push(format!("{n} {}", if n == 1 { one } else { many }));
+        }
+    }
+    if !prs.is_empty() {
+        let marks: Vec<String> = [
+            (CheckState::Green, Glyph::Done),
+            (CheckState::Red, Glyph::Error),
+            (CheckState::Pending, Glyph::Pending),
+        ]
+        .into_iter()
+        .filter_map(|(state, glyph)| {
+            let n = prs.values().filter(|c| **c == Some(state)).count();
+            (n > 0).then(|| format!("{n}{}", glyph.ch()))
+        })
+        .collect();
+        let marks = if marks.is_empty() { String::new() } else { format!(" ({})", marks.join(" ")) };
+        let s = if prs.len() == 1 { "" } else { "s" };
+        parts.push(format!("{} PR{s}{marks}", prs.len()));
+    }
+    parts.join(" · ")
 }
 
 /// Fold key of a session with child sessions; present in the `expanded` set = collapsed,
@@ -296,6 +385,7 @@ pub(crate) fn flatten_tree(
             })
             .filter(|w| {
                 !waiting_only
+                    || w.pending_ask
                     || matches!(w.state, SessionState::Blocked | SessionState::Error)
             })
             .collect();
@@ -370,7 +460,21 @@ pub(crate) fn flatten_tree(
         }
         .push(&mut rows);
     }
-    rows
+    for row in &mut rows {
+        let (dir, links) = match row {
+            TreeRow::Session { session, .. } => (session.path.as_str(), &mut session.links),
+            TreeRow::Child { row, project_path, .. } => (project_path.as_str(), &mut row.links),
+            _ => continue,
+        };
+        if let Some(pr) = &mut links.pr {
+            pr.checks = status.checks.state(Path::new(dir), pr);
+        }
+    }
+    if waiting_only {
+        asks_first(rows)
+    } else {
+        rows
+    }
 }
 
 /// Which orch graph the sidecar Orch graph tab and the Graph view (`g`) show.

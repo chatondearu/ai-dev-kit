@@ -273,7 +273,7 @@ read (a line still being written stays unread). Each line is appended with a sin
 `blocked`; `kind=done` / `kind=error` set the sender `done` / `error` (a sticky status
 is kept, except that a blocked agent's own `done` replaces `blocked`; orch.sh reports its
 blocked workers as `error`, which keeps it); `kind=answer` or `kind=relay` to a
-`blocked` / `done` / `error` agent lifts it to `idle` and answers a pending ask (Fleet `?`).
+`blocked` / `done` / `error` agent lifts it to `idle` and answers a pending ask (Fleet `◆ ask` badge).
 A `relay` / `answer` to a `done` agent is delivered as usual and prints a note on stderr
 (`… had finished (done N min ago); this restarts it on its whole history`): a new worker
 with a short spec is often cheaper.

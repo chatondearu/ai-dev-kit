@@ -169,7 +169,7 @@ dependencies = [
 
 [[package]]
 name = "cda-hook"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -177,7 +177,7 @@ dependencies = [
 
 [[package]]
 name = "cdamux-cli"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "ansi-to-tui",
  "cdamux-core",
@@ -194,7 +194,7 @@ dependencies = [
 
 [[package]]
 name = "cdamux-core"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "libc",
  "pulldown-cmark",
@@ -208,7 +208,7 @@ dependencies = [
 
 [[package]]
 name = "cdamuxd"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "cdamux-core",
  "include_dir",

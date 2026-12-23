@@ -12,6 +12,7 @@ and pick sessions — with multi-root project discovery, a default **ratatui** d
 | [docs/research.md](docs/research.md) | Competitor matrix & operator requirements |
 | [docs/architecture.md](docs/architecture.md) | Daemon, CLI, API sketch |
 | [docs/dogfood.md](docs/dogfood.md) | Manual test checklist |
+| [docs/release.md](docs/release.md) | Release step; [CHANGELOG.md](CHANGELOG.md) |
 | [AGENTS.md](AGENTS.md) | Instructions for coding agents |
 | [../foam/prd/PRD-39-cdamux.md](../foam/prd/PRD-39-cdamux.md) | Product requirements |
 

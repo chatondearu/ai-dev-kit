@@ -14,16 +14,14 @@ A documented, low-effort release step, run periodically (e.g. after a batch of c
 merges), so the installed build can be identified. cdamux is still packaged as
 `cdamux-0.0.1` despite many shipped features.
 
-## Release step to document
+## Release step
 
-1. Bump the version: `cdamux/Cargo.toml` (`[workspace.package]`, then `Cargo.lock`),
-   `cdamux/nix/package.nix` and `cdamux/nix/cda-hook.nix`.
-2. Add a short changelog entry.
-3. Tag the release.
+Documented in `cdamux/docs/release.md`. 0.1.0 is prepared; after the merge the maintainer
+tags `cdamux-v0.1.0`, publishes and rebuilds.
 
 ## Acceptance
 
-- [ ] The release step is documented (version bump, changelog, tag)
+- [x] The release step is documented (version bump, changelog, tag)
 - [ ] The step is run once: after a rebuild, `cdamux --version` shows the new version
 
 ## Open question (maintainer)

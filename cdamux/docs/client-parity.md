@@ -189,7 +189,9 @@ the main checkout, approval of the API key, and `theme` in the rendered settings
 trust (`projects.<path>.hasTrustDialogAccepted`) is documented by Claude Code. The
 onboarding key (`hasCompletedOnboarding`) and the key-approval key
 (`customApiKeyResponses`) are **not documented by Claude**: a release can change them and
-bring the screens back. Not live-checked with a real token.
+bring the screens back. Checked live on neo-nix on 2026-12-23 with a subscription token (a
+sandboxed worker started unattended with `keys/claude-oauth`). API key only, and restore
+with a token, are not live-checked.
 
 ### `grok` (Grok Build) — cdamux OS sandbox (ADR-019 amendment 2026-12-08 (c))
 

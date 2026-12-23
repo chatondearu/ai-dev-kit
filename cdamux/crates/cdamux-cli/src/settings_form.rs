@@ -10,7 +10,7 @@ use crate::widgets::{
 };
 use cdamux_core::{
     agent_enabled, command_on_path, resolve_agent_command, save_config_to, AgentEntry, AgentsConfig, AttachMode, Config,
-    DiscoverMode, GroupBy, ProjectRoot, AGENT_IDS,
+    DiscoverMode, Glyph, GroupBy, ProjectRoot, AGENT_IDS,
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
@@ -145,7 +145,7 @@ fn raw_value(cfg: &Config, field: Field) -> String {
                 if r.label.is_empty() {
                     r.path.display().to_string()
                 } else {
-                    format!("{} → {}", r.label, r.path.display())
+                    format!("{} {} {}", r.label, Glyph::Arrow.ch(), r.path.display())
                 }
             })
             .unwrap_or_default(),

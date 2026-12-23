@@ -617,11 +617,17 @@ fn wrapped_preview_keeps_the_newest_line_visible() {
 fn ascii_icons_screens_hold_no_unicode_glyph() {
     cdamux_core::set_ascii_icons(true);
     let screens = || {
+        let mut cfg = Config::default();
+        cfg.ui.ascii_icons = true;
         let app = |rows, graph, view| {
-            let mut cfg = Config::default();
-            cfg.ui.ascii_icons = true;
-            render_app_cfg(cfg, 80, 24, AppTab::Fleet, SideTab::OrchGraph, rows, graph, view, false)
+            render_app_cfg(cfg.clone(), 80, 24, AppTab::Fleet, SideTab::OrchGraph, rows, graph, view, false)
         };
+        // Tall enough for the root row (`label > path`). Its footer keeps the key-name arrows.
+        let mut settings = render_app_cfg(
+            cfg.clone(), 120, 40, AppTab::Settings, SideTab::Preview, fixture_rows(), fixture_graph(), None, false,
+        );
+        settings.retain(|l| !l.contains("j/k move"));
+        assert!(settings.iter().any(|l| l.contains("root = src > /src")), "{settings:#?}");
         [
             app(fixture_rows(), fixture_graph(), None),
             app(fixture_nested_rows(), fixture_graph(), None),
@@ -630,20 +636,22 @@ fn ascii_icons_screens_hold_no_unicode_glyph() {
             app(fixture_link_rows(), fixture_graph(), None),
             app(fixture_rows(), fixture_graph(), Some(1)),
             app(fixture_rows(), fixture_steps_graph(), Some(0)),
+            settings,
         ]
         .concat()
         .join("\n")
     };
     let screen = screens();
     cdamux_core::set_ascii_icons(false);
-    // `█` is also the scrollbar thumb (chrome, like borders) and `·` also separates text:
-    // the queued node is checked in place instead.
+    // `█` is also the scrollbar thumb, `└` a border corner and `·` also separates text: the
+    // queued node and the nested row are checked in place instead.
     for unicode in cdamux_core::Glyph::ALL.map(|g| g.forms().0) {
-        if !['█', '·'].contains(&unicode) {
+        if !['█', '└', '·'].contains(&unicode) {
             assert!(!screen.contains(unicode), "{unicode}\n{screen}");
         }
     }
     assert!(screen.contains("│. integrator"), "{screen}");
+    assert!(screen.contains("` v ! alpha-fork"), "{screen}");
 }
 
 #[test]

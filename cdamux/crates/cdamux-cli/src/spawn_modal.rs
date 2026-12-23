@@ -696,11 +696,11 @@ pub(crate) fn draw_modal(f: &mut Frame, state: &mut ModalState) {
                     layout_line
                 }),
                 Line::from(if state.orchestrator && state.global {
-                    "role=orchestrator scope=global → `cdamux orch new --global`"
+                    format!("role=orchestrator scope=global {} `cdamux orch new --global`", cdamux_core::Glyph::Arrow.ch())
                 } else if state.orchestrator {
-                    "role=orchestrator → same as `cdamux orch new` + skill cda-orchestrator"
+                    format!("role=orchestrator {} same as `cdamux orch new` + skill cda-orchestrator", cdamux_core::Glyph::Arrow.ch())
                 } else {
-                    "secondary pane: shell when split"
+                    "secondary pane: shell when split".to_string()
                 }),
             ];
             if state.account_applies() {

@@ -43,6 +43,20 @@ session that launched the run, with explicit overrides per role.
    `small`, `medium`, `large`. `ORCH_TIERS_FILE` replaces the whole table; a missing or
    unreadable file is an error (`orch.sh` exits 2), never a silent fallback. opencode
    and codex rows are marked unverified until run on the maintainer host.
+   Amended 2026-12-23 (#978, [[../research/tier-policy-2026-12|tier policy]] § c.4):
+   every client block carries a dated verified or unverified comment.
+   - `codex`: `gpt-6-luna` at `high`, `gpt-6.2-sol` (medium, large), `gpt-6.3-astra` (xxl).
+   - `cursor`, `grok`: `grok-4.7`, without suffix. No effort syntax is documented for
+     `cursor-agent`, so `medium`, `large` and `xxl` are the same there (a raise changes
+     nothing). Grok Build documents `--effort`; not added until a host run accepts it.
+   - `opencode`: `provider/model#variant` replaces `--variant`.
+   - `antigravity` (`agy`) takes over from `gemini`: `gemini-helium` (small, medium),
+     `gemini-4-neon` (large, xxl), the effort as slug suffix, so the loop's retry does not
+     raise it. The `gemini` rows stay, deprecated.
+   - `factory`: each tier names a model and a `--reasoning-effort` beside `--auto`, sent
+     to `droid exec` only.
+   - `prices.tsv` holds one price per model (the short-prompt band); the schema of
+     [[ADR-030-agent-adapters|ADR-030]] is unchanged.
 8. **Tier per role** (`orch_tier_for_role`): `ORCH_TIER` (current tier, set by
    the parent) > `ORCH_TIER_<ROLE>` > default (`integrator` → `small`, `planner`
    and `research` → `large`, other roles → `medium`). Amended 2026-12-23 (#976,
@@ -67,7 +81,7 @@ command is already pinned. Interactive `cdamux worker spawn` uses
 `tiers.tsv` today. This decision does not add `cdamux worker spawn --model`.
 
 Cursor rows (ids from `cursor-agent --list-models`, superseded by
-[[ADR-024-failure-class-and-tiers|ADR-024]]): small `composer-2.5`, medium
+[[ADR-024-failure-class-and-tiers|ADR-024]], then point 7 as amended 2026-12-23): small `composer-2.5`, medium
 `grok-4.7-high-fast`, large `grok-4.7-xhigh`. No Claude Opus, Fable, or Sonnet on
 those rows. A `--model` that lives only on the cdamux command freezes interactive
 spawns and does not change the flags `orch.sh` takes from the TSV.

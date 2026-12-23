@@ -154,12 +154,14 @@ orch_model_effort() {
   for w in $1; do
     case "$prev" in
       --model|-m) m="$w" ;;
-      --effort|--variant) e="$w" ;;
+      --effort|--variant|--reasoning-effort) e="$w" ;;
       -c) case "$w" in model_reasoning_effort=*) e="${w#*=}" ;; esac ;;
     esac
     case "$w" in --model=*) m="${w#*=}" ;; esac
     prev="$w"
   done
+  # opencode: `provider/model#variant`.
+  case "$m" in *'#'*) e="${m##*#}"; m="${m%#*}" ;; esac
   printf '%s\t%s\n' "$m" "$e"
 }
 

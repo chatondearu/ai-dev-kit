@@ -360,7 +360,7 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   `ORCH_TIERS_FILE` replaces it, as for orch.sh); `--model <id>` is the escape hatch
   (`--model <id>`, `-m <id>` for opencode / codex; plain ids only). The two exclude each
   other. Unlike orch.sh, an explicit choice **replaces** a `--model` / `-m` / `--effort` /
-  `--variant` already pinned on the configured command. No row for that client and tier,
+  `--variant` / `--reasoning-effort` already pinned on the configured command. No row for that client and tier,
   or an unreadable table → the spawn is refused before any side effect. The flags are
   stored on the agent record (`launch_flags`) and reapplied by `restore` / `restart`
   ([ADR-010](../../foam/decisions/ADR-010-worker-cli-inheritance-and-tiers.md)).

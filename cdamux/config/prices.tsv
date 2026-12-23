@@ -3,13 +3,41 @@
 # when a client reports tokens and no amount (the event then gets `source: estimate`).
 # List prices, not invoices: override a row, or add one, in $CDAMUX_HOME/prices.tsv
 # (a user row wins over the same model here). A model absent from both tables gets no amount.
+# One price per model: where the vendor has a second band for long prompts, the short band
+# is here and a long request is under-estimated.
+# Anthropic, verified 2026-12-23 (platform.claude.com pricing). Haiku 5.5: up to 100k tokens.
 claude-fable-5-2	8.00	0.20	40.00
 claude-opus-5-6	4.00	0.20	20.00
 claude-sonnet-5-6	2.00	0.10	10.00
+claude-haiku-5-5	0.10	0.01	0.50
+# Factory's spelling of Fable 5.2, at Anthropic's price (droid itself reports credits).
+claude-fable-5.2	8.00	0.20	40.00
+# Unverified 2026-12-23 (older models, not rechecked).
 claude-opus-4-1	15.00	1.50	75.00
 claude-sonnet-4-5	3.00	0.30	15.00
 claude-haiku-4-5	1.00	0.10	5.00
+# OpenAI, verified 2026-12-23 (developers.openai.com pricing, standard, up to 272k tokens).
+gpt-6.3-astra	8.00	0.40	40.00
+gpt-6.2-sol	2.00	0.10	10.00
+gpt-6.1-sol	2.00	0.10	10.00
+gpt-6-astra	10.00	1.00	50.00
+gpt-6-luna	0.10	0.01	0.50
+# Unverified 2026-12-23: not on the pricing page any more.
 gpt-5	1.25	0.125	10.00
 gpt-5-codex	1.25	0.125	10.00
+# xAI, verified 2026-12-23 (docs.grok.com, standard speed; grok-4.7 up to 200k tokens).
+# Fast modes cost more.
+grok-4.7	2.00	0.50	6.00
+composer-2.5	0.50	0.20	2.50
+# Google, verified 2026-12-23 (Gemini API pricing, standard paid).
+gemini-4-carbon	4.00	0.20	20.00
+gemini-4-neon	3.00	0.15	15.00
+gemini-helium	1.50	0.075	7.50
+# agy slugs of the tier table: the price of their base model above (slugs unverified).
+gemini-4-neon-high	3.00	0.15	15.00
+gemini-4-neon-xhigh	3.00	0.15	15.00
+gemini-helium-low	1.50	0.075	7.50
+gemini-helium-medium	1.50	0.075	7.50
+# Deprecated, unverified 2026-12-23: last price the kit held (shut down 2026-12-01).
 gemini-2.5-pro	1.25	0.31	10.00
 gemini-2.5-flash	0.30	0.075	2.50

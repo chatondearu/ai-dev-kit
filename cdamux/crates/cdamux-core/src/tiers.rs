@@ -10,7 +10,7 @@ const KIT_TIERS: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/tiers.tsv"));
 
 /// Model-selection options an explicit choice replaces on a configured command.
-const MODEL_OPTS: &[&str] = &["--model", "-m", "--effort", "--variant"];
+const MODEL_OPTS: &[&str] = &["--model", "-m", "--effort", "--variant", "--reasoning-effort"];
 
 /// What the caller asked for: a tier of the table, or one model id (escape hatch).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,8 +31,11 @@ pub fn bump_effort(flags: &str) -> String {
     let words: Vec<String> = flags
         .split_whitespace()
         .map(|w| {
-            let next = if prev == "--effort" || prev == "--variant" {
+            let next = if matches!(prev, "--effort" | "--variant" | "--reasoning-effort") {
                 up(w).map(str::to_string)
+            } else if let Some((model, v)) = w.split_once('#') {
+                // opencode: `provider/model#variant`.
+                up(v).map(|v| format!("{model}#{v}"))
             } else {
                 ["model_reasoning_effort=", "--effort=", "--variant="]
                     .iter()
@@ -270,7 +273,9 @@ mod tests {
             ("--effort max", "--effort max"),
             ("-m a/b --variant low", "-m a/b --variant medium"),
             ("-m gpt-x -c model_reasoning_effort=high", "-m gpt-x -c model_reasoning_effort=xhigh"),
-            ("--model grok-4.7-medium", "--model grok-4.7-medium"),
+            ("--model grok-4.7", "--model grok-4.7"),
+            ("-m a/b#low", "-m a/b#medium"),
+            ("-m x --reasoning-effort high", "-m x --reasoning-effort xhigh"),
             ("", ""),
         ] {
             assert_eq!(bump_effort(flags), want, "{flags}");

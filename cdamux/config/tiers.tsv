@@ -4,40 +4,54 @@
 # `lib/agents.sh`, a `grok` binary (argv0 detection); cdamux's own `grok` product id uses the
 # `grok` rows. Replace the whole table with ORCH_TIERS_FILE. A command that already
 # passes --model / -m skips this table.
+# Each block says what was checked and when. "docs" = the vendor's own pages; "unverified" =
+# not run on the maintainer host.
+# claude: aliases verified in docs 2026-12-22 (code.claude.com model-config; guard #975).
 claude	small	--model sonnet --effort low
 claude	medium	--model sonnet --effort medium
 claude	large	--model opus --effort high
 claude	xxl	--model fable --effort high
+# cursor: `grok-4.7` is in `cursor-agent --list-models` (maintainer host, 2026-12-22, #973).
+# unverified 2026-12-23: `composer-2.5` as a CLI id; no effort syntax is documented for
+# cursor-agent, so medium, large and xxl run the same flags.
 cursor	small	--model composer-2.5
-cursor	medium	--model grok-4.7-medium
-cursor	large	--model grok-4.7-high-fast
-cursor	xxl	--model grok-4.7-xhigh
+cursor	medium	--model grok-4.7
+cursor	large	--model grok-4.7
+cursor	xxl	--model grok-4.7
+# grok: unverified 2026-12-23 (not run). docs: `grok-4.7` (xAI model page). Same flags as
+# `cursor`, which lib/agents.sh serves to a `grok` binary; Grok Build documents `--effort`,
+# not added until a host run accepts it.
 grok	small	--model composer-2.5
-grok	medium	--model grok-4.7-medium
-grok	large	--model grok-4.7-high-fast
-grok	xxl	--model grok-4.7-xhigh
-# unverified: opencode `run -m provider/model --variant <effort>` not run on the maintainer host.
-opencode	small	-m anthropic/claude-sonnet-5-6 --variant low
-opencode	medium	-m anthropic/claude-sonnet-5-6 --variant medium
-opencode	large	-m anthropic/claude-sonnet-5-6 --variant high
-opencode	xxl	-m anthropic/claude-opus-5-6 --variant high
-# unverified: codex `exec -m <model> -c model_reasoning_effort=<level>` not run on the maintainer host.
-codex	small	-m gpt-6-luna -c model_reasoning_effort=medium
-codex	medium	-m gpt-6.1-sol -c model_reasoning_effort=medium
-codex	large	-m gpt-6.1-sol -c model_reasoning_effort=high
-codex	xxl	-m gpt-6-astra -c model_reasoning_effort=high
-# unverified: `gemini -m <model>` not run on the maintainer host.
+grok	medium	--model grok-4.7
+grok	large	--model grok-4.7
+grok	xxl	--model grok-4.7
+# opencode: unverified 2026-12-23 (not run). docs: `provider/model#variant` (opencode.ai
+# models). An older opencode takes `--variant <effort>`: override with ORCH_TIERS_FILE.
+opencode	small	-m anthropic/claude-sonnet-5-6#low
+opencode	medium	-m anthropic/claude-sonnet-5-6#medium
+opencode	large	-m anthropic/claude-sonnet-5-6#high
+opencode	xxl	-m anthropic/claude-opus-5-6#high
+# codex: unverified 2026-12-23 (not run). docs: model ids, Luna at high (learn.chatgpt.com
+# models), `-m` / `-c` on `codex exec`; the `model_reasoning_effort` key is not on that page.
+codex	small	-m gpt-6-luna -c model_reasoning_effort=high
+codex	medium	-m gpt-6.2-sol -c model_reasoning_effort=medium
+codex	large	-m gpt-6.2-sol -c model_reasoning_effort=high
+codex	xxl	-m gpt-6.3-astra -c model_reasoning_effort=high
+# gemini: DEPRECATED, unverified 2026-12-23. Use `antigravity` (agy). Kept for existing
+# setups: the API shut both models down on 2026-12-01 and reroutes them to newer Flash models.
 gemini	small	-m gemini-2.5-flash
 gemini	medium	-m gemini-2.5-flash
 gemini	large	-m gemini-2.5-pro
 gemini	xxl	-m gemini-2.5-pro
-# unverified: `agy models` not run (no auth in CI). Model slugs omitted; effort is documented (low…max).
-antigravity	small	--effort low
-antigravity	medium	--effort medium
-antigravity	large	--effort high
-antigravity	xxl	--effort max
-# unverified: `droid exec --auto low|medium|high` not run on the maintainer host (no `droid`). Autonomy only, no model pin.
-factory	small	--auto low
-factory	medium	--auto medium
-factory	large	--auto high
-factory	xxl	--auto high
+# antigravity (agy): unverified 2026-12-23 (`agy models` not run). docs: `--model
+# <slug>-<effort>` (antigravity.google models); only the `-xhigh` slugs are shown verbatim.
+antigravity	small	--model gemini-helium-low
+antigravity	medium	--model gemini-helium-medium
+antigravity	large	--model gemini-4-neon-high
+antigravity	xxl	--model gemini-4-neon-xhigh
+# factory: unverified 2026-12-23 (no `droid` on the maintainer host). docs: `--auto`, `-m`,
+# `--reasoning-effort`, model ids and efforts (docs.factory.com CLI reference, models).
+factory	small	--auto low -m claude-sonnet-5-6 --reasoning-effort low
+factory	medium	--auto medium -m claude-sonnet-5-6 --reasoning-effort medium
+factory	large	--auto high -m claude-opus-5-6 --reasoning-effort high
+factory	xxl	--auto high -m claude-fable-5.2 --reasoning-effort high

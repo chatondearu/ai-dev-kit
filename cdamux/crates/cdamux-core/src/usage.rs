@@ -239,6 +239,29 @@ mod tests {
     }
 
     #[test]
+    fn kit_table_prices_every_model_of_the_tier_table() {
+        let kit = PriceTable::layered(None);
+        let tiers = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/tiers.tsv"));
+        for line in tiers.lines().filter(|l| !l.starts_with('#')) {
+            let mut words = line.split_whitespace();
+            while let Some(w) = words.next() {
+                if w != "--model" && w != "-m" {
+                    continue;
+                }
+                let id = words.next().unwrap_or_default();
+                let id = id.rsplit('/').next().unwrap_or(id).split('#').next().unwrap_or(id);
+                let id = match id {
+                    "sonnet" => "claude-sonnet-5-6",
+                    "opus" => "claude-opus-5-6",
+                    "fable" => "claude-fable-5-2",
+                    id => id,
+                };
+                assert!(kit.0.contains_key(id), "no price row for {id}");
+            }
+        }
+    }
+
+    #[test]
     fn transcript_turns_are_counted_once_with_the_role_and_tier_of_the_agent() {
         crate::paths::TempHome::with(|home| {
             let kind = crate::state::StateKind::Agents;

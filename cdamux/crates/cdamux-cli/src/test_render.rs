@@ -641,6 +641,7 @@ fn ascii_icons_screens_hold_no_unicode_glyph() {
             app(fixture_children_rows(), fixture_graph(), None),
             app(fixture_dormant_rows(), fixture_graph(), None),
             app(fixture_link_rows(), fixture_graph(), None),
+            app(fixture_ask_rows(), fixture_graph(), None),
             app(fixture_rows(), fixture_graph(), Some(1)),
             app(fixture_rows(), fixture_steps_graph(), Some(0)),
             settings,
@@ -694,6 +695,49 @@ pub(crate) fn fixture_ask_rows() -> Vec<TreeRow> {
         asking("7", 240),
         row(s, 1, None),
     ]
+}
+
+/// `w`: the oldest ask first, inside a project and between projects, folds ignored.
+#[test]
+fn waiting_view_lists_asks_oldest_first_through_folds() {
+    let asking = |name: &str, age_secs, parent: Option<&str>| {
+        let mut s = session(name, "/src/x", SessionState::Blocked, "claude", None);
+        s.parent = parent.map(Into::into);
+        s.pending_ask = true;
+        s.ask = Some(PendingAsk { id: format!("m-{name}"), kind: "ask".into(), text: String::new(), age_secs });
+        s
+    };
+    let node = |name: &str, sessions| ProjectTreeNode {
+        project: Project { name: name.into(), path: format!("/src/{name}").into(), root_label: "src".into() },
+        sessions,
+    };
+    let tree = ProjectSessionTree {
+        global: vec![],
+        nodes: vec![
+            node("alpha", vec![asking("a-new", 10, None)]),
+            node(
+                "beta",
+                vec![
+                    session("b-parent", "/src/beta", SessionState::NeedsInput, "claude", None),
+                    asking("b-mid", 60, None),
+                    asking("b-old", 600, Some("b-parent")),
+                ],
+            ),
+        ],
+        unassigned: vec![],
+    };
+    // Both projects folded, and the parent of the oldest ask too.
+    let folded = [crate::fleet_tree::session_fold_key("b-parent")].into_iter().collect();
+    let status = StatusCache::new(std::time::Duration::ZERO);
+    let names: Vec<String> = flatten_tree(&tree, &folded, GroupBy::Project, true, &status)
+        .iter()
+        .map(|r| match r {
+            TreeRow::Project { name, .. } => format!("[{name}]"),
+            TreeRow::Session { session, .. } => session.name.clone(),
+            _ => "?".into(),
+        })
+        .collect();
+    assert_eq!(names, ["[beta]", "b-old", "b-mid", "b-parent", "[alpha]", "a-new"]);
 }
 
 #[test]

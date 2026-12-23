@@ -652,12 +652,17 @@ pub fn inbox_badges(agent_id: &str) -> (usize, bool) {
 
 /// Orchestrator answers a worker ask (`kind=answer`); `from` is the parent id.
 pub fn reply_to_ask(worker_id: &str, text: &str) -> Result<SendOutcome, MsgError> {
+    reply_to_ask_ref(worker_id, None, text)
+}
+
+/// [`reply_to_ask`] for one ask: with `ask_id`, the other open asks of the worker stay open.
+pub fn reply_to_ask_ref(worker_id: &str, ask_id: Option<&str>, text: &str) -> Result<SendOutcome, MsgError> {
     let parent = agent_parent_id(worker_id).ok_or_else(|| {
         MsgError::Invalid(format!(
             "agent '{worker_id}' has no parent; cannot answer ask"
         ))
     })?;
-    msg_send(&parent, worker_id, "answer", text, None, None)
+    msg_send(&parent, worker_id, "answer", text, ask_id, None)
 }
 
 fn agent_status(id: &str) -> Result<Option<SessionState>, MsgError> {
@@ -1366,6 +1371,29 @@ mod tests {
         let elevate = [m("m-5", 10, "w", "o", "elevate", None)];
         assert_eq!(oldest(&elevate, &all).as_deref(), Some("m-5"), "a plain reply does not answer it");
         assert_eq!(oldest(&elevate, &[m("m-6", 50, "o", "w", "answer", Some("m-5"))]), None);
+    }
+
+    #[test]
+    fn answering_one_ask_leaves_the_other_open() {
+        TempHome::with(|_| {
+            for (id, role, parent) in [("a-o2", "orchestrator", None), ("a-w2", "worker", Some("a-o2"))] {
+                state_set(StateKind::Agents, id, &initial_agent_value(id, "claude", id, role, parent)).unwrap();
+            }
+            for (id, ts) in [("m-q1", 1), ("m-q2", 2)] {
+                append_message(&Message {
+                    id: id.into(),
+                    ts,
+                    from: "a-w2".into(),
+                    to: "a-o2".into(),
+                    kind: "ask".into(),
+                    text: id.into(),
+                    r#ref: None,
+                })
+                .unwrap();
+            }
+            reply_to_ask_ref("a-w2", Some("m-q1"), "yes").unwrap();
+            assert_eq!(pending_ask_of("a-w2").map(|a| a.id).as_deref(), Some("m-q2"));
+        });
     }
 
     #[test]

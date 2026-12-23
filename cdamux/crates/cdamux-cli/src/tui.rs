@@ -26,7 +26,7 @@ use cdamux_core::{
     build_project_session_tree_ex, AgentLinks, capture_pane_text, config_path,
     current_tmux_session, kill_permanent, load_config, preferred_spawn_agent,
     rename_tmux_session,
-    configured_agent_ids, resolve_agent_command, reply_to_ask, restore_one, restore_targets,
+    configured_agent_ids, resolve_agent_command, reply_to_ask_ref, restore_one, restore_targets,
     send_to_session,
     session_name_for_path, spawn_tmux_session_with_layout, switch_client_to_session, tail_lines,
     transcript_tail, unique_session_name, ChildKind, ChildRow, Config, EnrichedSession,
@@ -236,7 +236,7 @@ pub fn run_dashboard() -> ExitCode {
     let mut focus = FocusArea::Tree;
     let mut composer_line = String::new();
     // Target and question the composer was opened on.
-    let mut composer_pin: Option<(ComposerTarget, Option<String>)> = None;
+    let mut composer_pin: Option<(ComposerTarget, Option<PendingAsk>)> = None;
     let mut preview_text = String::new();
     let mut preview_for_session: Option<String> = None;
     // Only gathered for a session row: tmux is never queried with an empty target.
@@ -487,7 +487,8 @@ pub fn run_dashboard() -> ExitCode {
         let question = composer_pin
             .as_ref()
             .filter(|_| focus == FocusArea::Composer)
-            .and_then(|(_, q)| q.clone());
+            .and_then(|(_, ask)| ask.as_ref())
+            .map(|ask| format!("ask: {}", ask.text.replace('\n', " ")));
         let help_status = if let Some(question) = question {
             question
         } else if attention.is_empty() {
@@ -712,7 +713,9 @@ pub fn run_dashboard() -> ExitCode {
                             let text = composer_line.clone();
                             let send_result = if composer_answer {
                                 if let Some(id) = composer_agent_id.as_deref() {
-                                    reply_to_ask(id, &text)
+                                    // From `a`: only the ask that was shown. `Space` answers all.
+                                    let shown = composer_pin.as_ref().and_then(|(_, a)| a.as_ref());
+                                    reply_to_ask_ref(id, shown.map(|a| a.id.as_str()), &text)
                                         .map(|_| format!("answered {name}"))
                                         .map_err(|e| e.to_string())
                                 } else {
@@ -861,8 +864,7 @@ pub fn run_dashboard() -> ExitCode {
                             status_line = format!("elevate ask {0}: cdamux msg answer {0} --outcome …", ask.id);
                         }
                         Some(ask) => {
-                            let question = format!("ask: {}", ask.text.replace('\n', " "));
-                            composer_pin = Some((composer_target(&rows, selected_row), Some(question)));
+                            composer_pin = Some((composer_target(&rows, selected_row), Some(ask.clone())));
                             composer_line.clear();
                             side_tab = SideTab::Preview;
                             focus = FocusArea::Composer;

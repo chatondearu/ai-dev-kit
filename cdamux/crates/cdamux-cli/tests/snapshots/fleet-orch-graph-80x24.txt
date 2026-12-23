@@ -9,7 +9,7 @@
   ▶ ◇ beta (0) /src/beta                                                       │
   — unassigned sessions                                                        │
 ───────────────────────────────────────────────────────────────────────────────┘
- Preview  Foam  Board  Review  Orch graph
+ Preview · Orch graph
 run run-001 · running
 
 ╭worker──────╮

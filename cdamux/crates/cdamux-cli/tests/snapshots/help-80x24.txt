@@ -7,16 +7,16 @@
 │  F              fold/unfold all groups                                       │
 │  click          select row            Side tabs                              │
 │                                         PgUp PgDn [ ]  Preview: scroll       │
-│Sessions                                 t              Foam: focus tree      │
-│  Enter          attach / restore        m (Foam focus) Foam: raw / rendered  │
-│  n              new session (Fleet)     s              Board: cycle scope    │
-│  m              rename session          Enter          Review: hunk review   │
-│  f              fork session                                                 │
-│  x              kill / forget (x x)   App                                    │
-│  d              dismiss                 1 / 2          Fleet / Settings tab  │
-│finished/orphan                          ?              this help             │
-│  o              open PR / issue         q              quit                  │
-│  Space          send text               Ctrl+C         quit                  │
+│Sessions                                 click          switch side tab       │
+│  Enter          attach / restore                                             │
+│  n              new session (Fleet)   App                                    │
+│  m              rename session          1 / 2          Fleet / Settings tab  │
+│  f              fork session            ?              this help             │
+│  x              kill / forget (x x)     q              quit                  │
+│  d              dismiss                 Ctrl+C         quit                  │
+│finished/orphan                                                               │
+│  o              open PR / issue                                              │
+│  Space          send text                                                    │
 │  Ctrl+R         hunk review TUI                                              │
 │                                                                              │
 │                                                                              │

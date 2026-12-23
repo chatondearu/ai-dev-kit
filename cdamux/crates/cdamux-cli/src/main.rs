@@ -1,10 +1,8 @@
 //! cdamux — CLI for agent session orchestration on tmux.
 
 mod app_tabs;
-mod board_tab;
 mod dismiss;
 mod fleet_draw;
-mod foam_tab;
 mod fleet_tree;
 mod graph_view;
 mod keymap;

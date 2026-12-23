@@ -36,7 +36,7 @@ One JSON object per line. Every item has:
 | `human` | `id, agent, from, text` | `cdamux say` accepted a human prompt for orchestrator `agent` (`id` = the `say` message id), whether it was pasted or queued — see [`say.md`](say.md) |
 | `delivered` | `id, agent` | That `human` prompt (same `id`) was pasted into orchestrator `agent`'s pane: at once by `say`, or later by the turn-end drain of a queued prompt. At most one per `id` unless a killed drain pasted it twice. Always after its `human` item. Best effort (fail-open journal write): a `human` without a `delivered` is *probably* still queued — the [hook log](#hook-log-cdamux_homelogshookslog) (`pasted` by id) is authoritative. |
 | `board.card` | `card, column, foam_status, live, pr?` | Agent status write: foam status, attached live status, or column of the projection changed. `cdamux board refresh`: foam status differs from the previous resume index (`board-index.json`, ADR-021) — not live status or column alone. `card` is the snapshot id (`{project}:{slug}`). `ts` is unix seconds. `GET /v1/board` does not emit. |
-| `board.scope` | `card: null, scope` | The Fleet Board tab cycled scope (`s`). Reads do not emit it. |
+| `board.scope` | `card: null, scope` | No longer emitted: it came from the Fleet Board tab, removed by ADR-034. Older journals still hold it. |
 
 Gap: `foam-board.sh` claim and `set-status` stay git-only. A foam-only edit emits `board.card` on the next `cdamux board refresh`, not at the git commit.
 

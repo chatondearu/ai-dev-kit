@@ -3,8 +3,8 @@
 #architecture #cdamux #foam
 
 Read-only projection of [[../decisions/ADR-016-foam-first-kanban|ADR-016]] cards
-plus live agent status. Foam git stays the kanban. The Fleet Foam tab stays
-the `foam/` browser ([[../decisions/ADR-012-foam-browser-replaces-notes-sidecar|ADR-012]]).
+plus live agent status. Foam git stays the kanban. The TUI shows no board and no
+`foam/` browser ([[../decisions/ADR-034-fleet-side-tabs-preview-and-graph|ADR-034]]).
 
 Decision: [[../decisions/ADR-021-cdamux-live-board|ADR-021]].
 Product: [[../archive/prd/PRD-482-cdamux-live-board|PRD-482]].

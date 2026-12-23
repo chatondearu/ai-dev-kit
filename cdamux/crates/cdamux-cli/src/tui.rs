@@ -1,14 +1,10 @@
 //! Full-screen ratatui dashboard (default `cdamux` with no subcommand).
 
 use crate::app_tabs::{tab_at_column, AppTab, cycle_group_by};
-use crate::board_tab::{
-    board_key, cycle_board_scope, format_board, initial_board_scope, BoardKey, BoardScopeIds,
-};
 use crate::fleet_draw::{
-    draw_app_screen, draw_rename_modal, review_sidecar_hint, row_index_from_mouse,
-    scroll_preview, DrawState, FocusArea, RenameState, SideTab,
+    draw_app_screen, draw_rename_modal, row_index_from_mouse, scroll_preview, side_tab_at,
+    DrawState, FocusArea, RenameState, SideTab,
 };
-use crate::foam_tab::{foam_click_line, FoamState};
 use crate::graph_view::{load_orch_graph_view, node_session, worker_steps_text};
 use crate::dismiss::{dismiss_child, DismissOutcome};
 use crate::fleet_tree::{
@@ -27,16 +23,14 @@ use crate::spawn_modal::{
     SpawnModalAction,
 };
 use cdamux_core::{
-    build_project_session_tree_ex, emit_board_scope, project_for_path, snapshot_for_projects,
-    state_get, AgentLinks, capture_pane_text, config_path, current_tmux_session,
-    discover_projects, kill_permanent, load_config, preferred_spawn_agent,
+    build_project_session_tree_ex, AgentLinks, capture_pane_text, config_path,
+    current_tmux_session, kill_permanent, load_config, preferred_spawn_agent,
     rename_tmux_session,
     configured_agent_ids, resolve_agent_command, reply_to_ask, restore_one, restore_targets,
     send_to_session,
     session_name_for_path, spawn_tmux_session_with_layout, switch_client_to_session, tail_lines,
     transcript_tail, unique_session_name, ChildKind, ChildRow, Config, EnrichedSession,
-    PaneLayout, PreviewSource, Project, ProjectSessionTree, session_registry, SessionChrome,
-    StateKind,
+    PaneLayout, PreviewSource, ProjectSessionTree, session_registry, SessionChrome,
 };
 use crossterm::event::{
     self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEvent, KeyModifiers,
@@ -52,35 +46,6 @@ enum RenameAction {
     Continue,
     Cancel,
     Confirm,
-}
-
-/// Foam walk/render only while the Foam tab is visible (#294 / PRD-293).
-///
-/// Deep-link from preview text runs on Foam focus and while Foam stays selected —
-/// not on every Preview session focus (no auto-switch to Foam from Preview).
-fn maybe_refresh_foam_sidecar(
-    side_tab: SideTab,
-    cwd: &str,
-    session_key: &str,
-    preview_text: &str,
-    foam_for_session: &mut Option<String>,
-    foam: &mut FoamState,
-    foam_deep_link_applied: &mut Option<String>,
-) -> bool {
-    if side_tab != SideTab::Foam {
-        return false;
-    }
-    let mut changed = false;
-    if foam_for_session.as_deref() != Some(session_key) {
-        *foam = FoamState::load(cwd);
-        *foam_for_session = Some(session_key.to_string());
-        *foam_deep_link_applied = None;
-        changed = true;
-    }
-    if foam.apply_deep_link_from_preview(preview_text, foam_deep_link_applied) {
-        changed = true;
-    }
-    changed
 }
 
 fn rename_on_key(state: &mut RenameState, key: KeyEvent) -> RenameAction {
@@ -120,59 +85,6 @@ fn fork_selected_session(cfg: &Config, s: &EnrichedSession) -> Result<String, St
         Ok(o) => Ok(format!("forked '{}' with {}{}", base, agent, o.note())),
         Err(e) => Err(e.to_string()),
     }
-}
-
-fn board_ids_at_row(rows: &[TreeRow], idx: usize, projects: &[Project]) -> BoardScopeIds {
-    let mut ids = BoardScopeIds::default();
-    match rows.get(idx) {
-        Some(TreeRow::Project { name, .. }) => ids.project = Some(name.clone()),
-        Some(TreeRow::Session { session: s, .. }) => {
-            ids.session = Some(s.name.clone());
-            ids.project = project_for_path(&s.path, projects).map(|p| p.name.clone());
-            ids.orch = if s.role.as_deref() == Some("orchestrator") {
-                s.cdamux_id.clone()
-            } else {
-                s.cdamux_id.as_ref().and_then(|id| {
-                    state_get(StateKind::Agents, id)
-                        .ok()
-                        .flatten()
-                        .and_then(|v| {
-                            v.get("parent")
-                                .and_then(|p| p.as_str())
-                                .filter(|p| !p.is_empty())
-                                .map(str::to_string)
-                        })
-                        .or_else(|| s.cdamux_id.clone())
-                })
-            };
-        }
-        Some(TreeRow::Child { row, project_path, .. }) => {
-            ids.project = project_for_path(project_path, projects).map(|p| p.name.clone());
-            ids.orch = row.agent_id.as_ref().and_then(|id| {
-                state_get(StateKind::Agents, id)
-                    .ok()
-                    .flatten()
-                    .and_then(|v| {
-                        if v.get("role").and_then(|r| r.as_str()) == Some("orchestrator") {
-                            Some(id.clone())
-                        } else {
-                            v.get("parent")
-                                .and_then(|p| p.as_str())
-                                .filter(|p| !p.is_empty())
-                                .map(str::to_string)
-                        }
-                    })
-            });
-        }
-        Some(TreeRow::Dormant { record, .. }) => {
-            ids.session = Some(record.name.clone());
-            ids.project = project_for_path(&record.cwd.to_string_lossy(), projects)
-                .map(|p| p.name.clone());
-            ids.orch = record.cdamux_id.clone();
-        }
-        _ => {}
-    }
-    ids
 }
 
 /// Spawn modal context from the Fleet selection (`n` only reaches Fleet).
@@ -303,12 +215,6 @@ pub fn run_dashboard() -> ExitCode {
     let mut preview_for_session: Option<String> = None;
     // Only gathered for a session row: tmux is never queried with an empty target.
     let mut session_chrome: Option<SessionChrome> = None;
-    let mut foam = FoamState::message("");
-    let mut foam_for_session: Option<String> = None;
-    let mut board_scope = "global".to_string();
-    let mut board_text = String::new();
-    // Last foam path focused from preview capture (#269); reset on session change.
-    let mut foam_deep_link_applied: Option<String> = None;
     let mut orch_graph = load_orch_graph_view(&GraphTarget::None, 0, 72);
     let mut orch_graph_for_session: Option<String> = None;
     // Graph view `Tab`: which of the selected session's runs; reset when the target changes.
@@ -337,6 +243,7 @@ pub fn run_dashboard() -> ExitCode {
     let mut review_session: Option<String> = None;
     let mut fleet_tree_rect: Option<ratatui::layout::Rect> = None;
     let mut sidecar_preview_rect: Option<ratatui::layout::Rect> = None;
+    let mut side_tabs_rect: Option<ratatui::layout::Rect> = None;
     let mut preview_scroll = 0usize;
     let mut cached_tree = tree;
     // Per-tab data refreshed with the tree, never on every 100 ms poll.
@@ -346,9 +253,6 @@ pub fn run_dashboard() -> ExitCode {
     let mut tree_iv = Interval::new(Duration::from_millis(2000));
     let mut preview_iv = Interval::new(Duration::from_millis(800));
     let mut graph_iv = Interval::new(Duration::from_millis(800));
-    let mut board_iv = Interval::new(Duration::from_millis(800));
-    let mut board_tab_open = false;
-    let mut board_snap_key = String::new();
     // Redraw on input or when a refresh changed something visible.
     let mut needs_draw = true;
 
@@ -426,16 +330,7 @@ pub fn run_dashboard() -> ExitCode {
                 }
                 Sidecar::Idle => {}
             }
-            needs_draw |= maybe_refresh_foam_sidecar(
-                side_tab,
-                &s.path,
-                &s.name,
-                &preview_text,
-                &mut foam_for_session,
-                &mut foam,
-                &mut foam_deep_link_applied,
-            );
-        } else if let Some(repo) = orch_repo_at_row(&rows, selected_row) {
+        } else if orch_repo_at_row(&rows, selected_row).is_some() {
             session_chrome = None;
             match rows.get(selected_row) {
                 Some(TreeRow::Child { row, project_path, .. }) => {
@@ -512,26 +407,11 @@ pub fn run_dashboard() -> ExitCode {
                     preview_text = "(select a session for preview)".to_string();
                 }
             }
-            needs_draw |= maybe_refresh_foam_sidecar(
-                side_tab,
-                &repo,
-                &repo,
-                &preview_text,
-                &mut foam_for_session,
-                &mut foam,
-                &mut foam_deep_link_applied,
-            );
         } else {
             preview_for_session = None;
             session_chrome = None;
             preview_scroll = 0;
             preview_text = "(select a session for preview)".to_string();
-            foam_for_session = None;
-            foam_deep_link_applied = None;
-            foam = FoamState::message("Select a session to browse project foam.");
-        }
-        if let Some(area) = sidecar_preview_rect {
-            needs_draw |= foam.set_size(area.width, area.height);
         }
         let target = graph_target_at_row(&rows, selected_row, tree, &status);
         let target_key = format!("{target:?}");
@@ -549,34 +429,8 @@ pub fn run_dashboard() -> ExitCode {
             orch_graph = view;
             orch_graph_for_session = Some(graph_key);
         }
-        if side_tab == SideTab::Board {
-            let opened = !board_tab_open;
-            board_tab_open = true;
-            match sidecar_step(
-                true,
-                opened || board_snap_key != board_scope,
-                true,
-                &mut board_iv,
-                now,
-            ) {
-                Sidecar::Idle => {}
-                Sidecar::Load | Sidecar::Poll => {
-                    let projects = discover_projects(&cfg.projects);
-                    let text = match snapshot_for_projects(&projects, &board_scope) {
-                        Ok(snap) => format_board(&snap),
-                        Err(e) => format!("board: {e}"),
-                    };
-                    needs_draw |= text != board_text;
-                    board_text = text;
-                    board_snap_key = board_scope.clone();
-                }
-            }
-        } else {
-            board_tab_open = false;
-        }
-        let review_text = review_sidecar_hint(session);
         let no_links = AgentLinks::default();
-        let review_links = session.map_or(&no_links, |s| &s.links);
+        let links = session.map_or(&no_links, |s| &s.links);
 
         // Session rows always get a composer; worker ChildRows only when a pending ask
         // needs an `answer` (plan-257).
@@ -624,10 +478,7 @@ pub fn run_dashboard() -> ExitCode {
                                 focus,
                                 preview_text: &preview_text,
                                 preview_scroll,
-                                foam_text: &foam.text,
-                                board_text: &board_text,
-                                review_text: &review_text,
-                                review_links,
+                                links,
                                 orch_graph: &orch_graph,
                                 graph_view,
                                 composer_line: &composer_line,
@@ -644,6 +495,7 @@ pub fn run_dashboard() -> ExitCode {
                             show_help,
                             &mut fleet_tree_rect,
                             &mut sidecar_preview_rect,
+                            &mut side_tabs_rect,
                         );
                     }
                 })
@@ -675,14 +527,14 @@ pub fn run_dashboard() -> ExitCode {
                     if let Some(overlay) = spawn_overlay.as_mut() {
                         overlay.scroll_pick(wheel);
                     } else if app_tab == AppTab::Fleet && graph_view.is_none() {
-                        let foam_line = (side_tab == SideTab::Foam
-                            && m.kind == MouseEventKind::Down(MouseButton::Left))
-                        .then(|| sidecar_preview_rect.and_then(|a| foam_click_line(a, m.column, m.row)))
+                        let strip_tab = (m.kind == MouseEventKind::Down(MouseButton::Left)
+                            && rename_overlay.is_none()
+                            && !show_help)
+                        .then(|| side_tabs_rect.and_then(|a| side_tab_at(a, m.column, m.row)))
                         .flatten();
-                        if let Some(line) = foam_line {
-                            if foam.click_line(line) {
-                                focus = FocusArea::Foam;
-                            }
+                        if let Some(tab) = strip_tab {
+                            side_tab = tab;
+                            focus = FocusArea::Tree;
                         } else if focus != FocusArea::Composer
                             && m.kind == MouseEventKind::Down(MouseButton::Left)
                         {
@@ -699,7 +551,6 @@ pub fn run_dashboard() -> ExitCode {
                                     selected_row = clamp_selection(&rows, idx);
                                     focus = FocusArea::Tree;
                                     preview_for_session = None;
-                                    foam_for_session = None;
                                 }
                             }
                         } else if side_tab == SideTab::Preview
@@ -911,29 +762,6 @@ pub fn run_dashboard() -> ExitCode {
                     continue;
                 }
 
-                if side_tab == SideTab::Board
-                    && app_tab == AppTab::Fleet
-                    && graph_view.is_none()
-                    && key.modifiers.is_empty()
-                {
-                    if let Some(k) = board_key(key.code) {
-                        match k {
-                            BoardKey::CycleScope => {
-                                let projects = discover_projects(&cfg.projects);
-                                let ids = board_ids_at_row(&rows, selected_row, &projects);
-                                let next = cycle_board_scope(&board_scope, &ids);
-                                if next != board_scope {
-                                    board_scope = next;
-                                    emit_board_scope(&board_scope);
-                                }
-                            }
-                        }
-                        pending_forget = None;
-                        pending_dismiss = None;
-                        continue;
-                    }
-                }
-
                 if side_tab == SideTab::Preview && focus == FocusArea::Tree {
                     let view = sidecar_preview_rect.map_or(1, |r| r.height);
                     let delta = match key.code {
@@ -950,54 +778,12 @@ pub fn run_dashboard() -> ExitCode {
                     }
                 }
 
-                if focus == FocusArea::Foam && !foam.has_tree() {
-                    focus = FocusArea::Tree;
-                }
-                if side_tab == SideTab::Foam && foam.has_tree() {
-                    let foam_ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-                    let consumed = if focus == FocusArea::Foam {
-                        if key.code == KeyCode::Esc {
-                            focus = FocusArea::Tree;
-                            true
-                        } else {
-                            !foam_ctrl && foam.on_key(key.code)
-                        }
-                    } else if focus == FocusArea::Tree
-                        && key.modifiers.is_empty()
-                        && key.code == KeyCode::Char('t')
-                    {
-                        focus = FocusArea::Foam;
-                        true
-                    } else {
-                        false
-                    };
-                    if consumed {
-                        // A consumed key still cancels a pending forget / dismiss.
-                        pending_forget = None;
-                        pending_dismiss = None;
-                        continue;
-                    }
-                }
-
                 // Any other key cancels a pending forget / dismiss.
                 let forget_armed = pending_forget.take();
                 let dismiss_armed = pending_dismiss.take();
                 match map_key_event(key) {
                     DashboardAction::Quit => should_quit = true,
-                    DashboardAction::CycleSideTab => {
-                        side_tab = side_tab.next();
-                        if focus == FocusArea::Foam {
-                            focus = FocusArea::Tree;
-                        }
-                        if side_tab == SideTab::Board {
-                            let projects = discover_projects(&cfg.projects);
-                            board_scope = initial_board_scope(&board_ids_at_row(
-                                &rows,
-                                selected_row,
-                                &projects,
-                            ));
-                        }
-                    }
+                    DashboardAction::CycleSideTab => side_tab = side_tab.next(),
                     DashboardAction::FocusComposer => {
                         if side_tab == SideTab::Preview && composer_session.is_some() {
                             focus = FocusArea::Composer;
@@ -1006,12 +792,10 @@ pub fn run_dashboard() -> ExitCode {
                     DashboardAction::SelectNext => {
                         selected_row = move_selection(&rows, selected_row, 1);
                         preview_for_session = None;
-                        foam_for_session = None;
                     }
                     DashboardAction::SelectPrev => {
                         selected_row = move_selection(&rows, selected_row, -1);
                         preview_for_session = None;
-                        foam_for_session = None;
                     }
                     DashboardAction::Collapse => {
                         set_row_fold(&rows, selected_row, &mut expanded, false);
@@ -1026,14 +810,7 @@ pub fn run_dashboard() -> ExitCode {
                             status_line = "select a session for review".into();
                         }
                     }
-                    DashboardAction::Attach => {
-                        if side_tab == SideTab::Review {
-                            if let Some(s) = session_at_row(&rows, selected_row) {
-                                review_session = Some(s.name.clone());
-                            }
-                            continue;
-                        }
-                        match rows.get(selected_row) {
+                    DashboardAction::Attach => match rows.get(selected_row) {
                         Some(TreeRow::Session { session: s, .. }) => {
                             match switch_or_attach(&s.name) {
                                 Some(Ok(msg)) => {
@@ -1058,8 +835,7 @@ pub fn run_dashboard() -> ExitCode {
                             tree_dirty = true;
                         }
                         _ => toggle_row_fold(&rows, selected_row, &mut expanded),
-                        }
-                    }
+                    },
                     DashboardAction::Spawn => {
                         let hint = spawn_hint(tree, &rows, selected_row);
                         spawn_overlay = Some(ModalState::new(&cfg, &hint));
@@ -1262,12 +1038,6 @@ mod tests {
     }
 
     #[test]
-    fn board_tab_follows_foam() {
-        assert_eq!(SideTab::Foam.next(), SideTab::Board);
-        assert_eq!(SideTab::Board.label(), "Board");
-    }
-
-    #[test]
     fn map_waiting_and_help_keys() {
         assert_eq!(
             map_key_event(key(KeyCode::Char('w'))),
@@ -1276,64 +1046,5 @@ mod tests {
         assert_eq!(map_key_event(key(KeyCode::Char('F'))), DashboardAction::FoldAll);
         assert_eq!(map_key_event(key(KeyCode::Char('G'))), DashboardAction::CycleGroupBy);
         assert_eq!(map_key_event(key(KeyCode::Char('?'))), DashboardAction::ToggleHelp);
-    }
-
-    #[test]
-    fn preview_tab_skips_foam_walk() {
-        let tmp = tempfile::tempdir().unwrap();
-        let foam_dir = tmp.path().join("foam");
-        std::fs::create_dir_all(&foam_dir).unwrap();
-        std::fs::write(foam_dir.join("index.md"), "# moc").unwrap();
-        let cwd = tmp.path().to_str().unwrap();
-        let mut for_session = None;
-        let mut foam = FoamState::message("(untouched)");
-        let mut applied = None;
-        assert!(!maybe_refresh_foam_sidecar(
-            SideTab::Preview,
-            cwd,
-            "sess-a",
-            "see foam/index.md",
-            &mut for_session,
-            &mut foam,
-            &mut applied,
-        ));
-        assert_eq!(foam.text, "(untouched)");
-        assert!(for_session.is_none());
-        assert!(!foam.has_tree());
-    }
-
-    #[test]
-    fn foam_tab_loads_and_deep_links() {
-        let tmp = tempfile::tempdir().unwrap();
-        let foam_dir = tmp.path().join("foam");
-        std::fs::create_dir_all(&foam_dir).unwrap();
-        std::fs::write(foam_dir.join("index.md"), "# moc").unwrap();
-        std::fs::write(foam_dir.join("adr.md"), "a").unwrap();
-        let cwd = tmp.path().to_str().unwrap();
-        let mut for_session = None;
-        let mut foam = FoamState::message("");
-        let mut applied = None;
-        assert!(maybe_refresh_foam_sidecar(
-            SideTab::Foam,
-            cwd,
-            "sess-a",
-            "working on foam/adr.md",
-            &mut for_session,
-            &mut foam,
-            &mut applied,
-        ));
-        assert_eq!(for_session.as_deref(), Some("sess-a"));
-        assert_eq!(applied.as_deref(), Some("foam/adr.md"));
-        assert_eq!(foam.selected_file(), Some("foam/adr.md"));
-        assert!(foam.text.contains("▸     adr.md"), "{}", foam.text);
-        assert!(!maybe_refresh_foam_sidecar(
-            SideTab::Foam,
-            cwd,
-            "sess-a",
-            "working on foam/adr.md",
-            &mut for_session,
-            &mut foam,
-            &mut applied,
-        ));
     }
 }

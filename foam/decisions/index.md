@@ -17,7 +17,7 @@ Status values: `proposed` | `accepted` | `deprecated` | `superseded`.
 | [[ADR-009-cdamux-session-restore-registry|ADR-009]] | cdamux session restore registry | accepted | #architecture #tooling #resilience |
 | [[ADR-010-worker-cli-inheritance-and-tiers|ADR-010]] | Worker CLI inheritance and tiers | accepted | #architecture #tooling #autonomy #cost |
 | [[ADR-011-cdamux-unified-state-model|ADR-011]] | cdamux unified state model | accepted | #architecture #tooling #autonomy #resilience |
-| [[ADR-012-foam-browser-replaces-notes-sidecar|ADR-012]] | Foam browser replaces Fleet Notes sidecar | accepted | #architecture #cdamux #foam |
+| [[ADR-012-foam-browser-replaces-notes-sidecar|ADR-012]] | Foam browser replaces Fleet Notes sidecar | superseded by ADR-034 | #architecture #cdamux #foam |
 | [[ADR-013-mise-alongside-nix-devshell|ADR-013]] | Mise alongside Nix for daily Node/Rust toolchain (amended 2026-12-10: per-repo-kind policy, worktree trust) | accepted | #architecture #tooling |
 | [[ADR-014-cdamux-dedicated-navigator-session|ADR-014]] | cdamux dedicated navigator session (replaces join-pane sidebar) | accepted | #architecture #tooling #cdamux |
 | [[ADR-015-global-and-nested-orchestrators|ADR-015]] | Global and nested cdamux orchestrators | accepted | #architecture #tooling #cdamux #autonomy |
@@ -26,8 +26,8 @@ Status values: `proposed` | `accepted` | `deprecated` | `superseded`.
 | [[ADR-018-message-delivery-wake-line|ADR-018]] | Message delivery: wake line and hook hand-over, never a pasted body | accepted | #architecture #cdamux #security |
 | [[ADR-019-worker-permission-boundary|ADR-019]] | Worker permission boundary: dontAsk + allowlist + push guard, no relay, tailnet token | accepted | #security #tooling #cdamux #autonomy |
 | [[ADR-020-orch-run-liveness|ADR-020]] | orch run liveness: visible runs, no host-lab fix loop | superseded in part by ADR-031 (3, 5) and ADR-032 (4, queue amendment) | #architecture #tooling #autonomy #cdamux |
-| [[ADR-021-cdamux-live-board|ADR-021]] | Live Board is a projection, not a second kanban (`proj board` folds the `tasks` log, ADR-029) | accepted (final wording 2026-12-22) | #architecture #cdamux #foam |
-| [[ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] | Fleet TUI: two top tabs, agent availability in `[agents.<id>]` | proposed | #architecture #cdamux #ux |
+| [[ADR-021-cdamux-live-board|ADR-021]] | Live Board is a projection, not a second kanban (`proj board` folds the `tasks` log, ADR-029) | accepted (final wording 2026-12-22; Fleet Board tab removed by ADR-034) | #architecture #cdamux #foam |
+| [[ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] | Fleet TUI: two top tabs, agent availability in `[agents.<id>]` | accepted (side tabs amended by ADR-034) | #architecture #cdamux #ux |
 | [[ADR-023-owner-presence-aware-delivery|ADR-023]] | Owner-presence-aware delivery and digest-first wakes | accepted | #architecture #cdamux #cost |
 | [[ADR-024-failure-class-and-tiers|ADR-024]] | Failure class decides the next tier; the parent chooses | accepted (§6 channel superseded by ADR-031; §2, §3 kept) | #architecture #tooling #autonomy #cost |
 | [[ADR-025-foam-holds-prd-and-plans|ADR-025]] | foam is the project memory: PRDs and plans under `foam/` | accepted | #architecture #tooling #foam |
@@ -39,6 +39,7 @@ Status values: `proposed` | `accepted` | `deprecated` | `superseded`.
 | [[ADR-031-cdamux-run|ADR-031]] | `cdamux run`: the worker loop moves to Rust (supersedes ADR-020 in part and ADR-024 §6 channel) | accepted | #architecture #cdamux #autonomy |
 | [[ADR-032-cdamux-merge-locks-queue|ADR-032]] | `cdamux merge`, run lock and job queue (supersedes ADR-020 queue in part, amends ADR-002 run lock; accepts ADR-016) | accepted | #architecture #cdamux #autonomy #security |
 | [[ADR-033-cdamux-run-parity-shim|ADR-033]] | `cdamux run` parity: review task kind, frontier, `--watch`, bash shims (amends ADR-006, supersedes the ADR-002 poller in part) | accepted | #architecture #cdamux #autonomy |
+| [[ADR-034-fleet-side-tabs-preview-and-graph|ADR-034]] | Fleet side tabs: Preview and Orch graph only (supersedes ADR-012, amends ADR-021 and ADR-022) | accepted | #architecture #cdamux #ux |
 
 ## Template
 

@@ -26,16 +26,16 @@
 │                                                                                                                                                                                                      │
 │Side tabs                                                                                                                                                                                             │
 │  PgUp PgDn [ ]  Preview: scroll                                                                                                                                                                      │
-│  t              Foam: focus tree                                                                                                                                                                     │
-│  m (Foam focus) Foam: raw / rendered                                                                                                                                                                 │
-│  s              Board: cycle scope                                                                                                                                                                   │
-│  Enter          Review: hunk review                                                                                                                                                                  │
+│  click          switch side tab                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │App                                                                                                                                                                                                   │
 │  1 / 2          Fleet / Settings tab                                                                                                                                                                 │
 │  ?              this help                                                                                                                                                                            │
 │  q              quit                                                                                                                                                                                 │
 │  Ctrl+C         quit                                                                                                                                                                                 │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
+│                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │

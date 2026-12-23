@@ -1,13 +1,13 @@
 # PLAN-1005 — cdamux TUI redesign
 
-- **Status**: draft
+- **Status**: approved (with PRD-1005, 2026-12-23)
 - **PRD**: [[../prd/PRD-1005-cdamux-tui-redesign|PRD-1005]]
 - **GitHub**: [#1005](https://github.com/chatondearu/ai-dev-kit/issues/1005)
 - **Date**: 2026-12-23
 
 ## Summary
 
-Eight PRs turn the Fleet TUI into the design the owner validated: fewer tabs, documents in an external app, rows that show who needs attention, and one graph read from the event log. Work starts after the next cdamux release ([[../board/cdamux-release-cadence|cdamux-release-cadence]]).
+Eight PRs turn the Fleet TUI into the design the owner validated: fewer tabs, documents in an external app, rows that show who needs attention, and one graph read from the event log. cdamux 0.1.0 is published ([[../board/cdamux-release-cadence|cdamux-release-cadence]]), so work starts with slice 1.
 
 The issue body of each slice holds its scope and acceptance. This plan holds what they share: order, constraints, design choices and tests.
 
@@ -81,7 +81,7 @@ Recommended order: 1, then 2 and 3, then 4, 5, 6, 7, 8.
 
 ## Tasks
 
-- [ ] Slice 1 (#1006)
+- [x] Slice 1 (#1006)
 - [ ] Slice 2 (#1007)
 - [ ] Slice 3 (#1008)
 - [ ] Slice 4 (#1009)

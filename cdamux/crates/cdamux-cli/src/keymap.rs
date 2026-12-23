@@ -99,16 +99,13 @@ pub const FLEET_KEYMAP: &[Binding] = &[
     b(&[K::Char(' ')], "Space", A::FocusComposer, "send text", Some("Space send"), G::Session),
     Binding { codes: &[K::Char('r')], ctrl: true, label: "Ctrl+R", action: A::StartReview, help: "hunk review TUI", footer: None, group: G::Session },
     // Help text ≤ 22 chars: the two-column `?` overlay wraps longer rows at 80 cols.
-    // Graph view and Foam focus list their own keys in their footers.
+    // The Graph view lists its own keys in its footer.
     b(&[K::Tab], "Tab", A::CycleSideTab, "next side tab", None, G::View),
     b(&[K::Char('g')], "g", A::GraphView, "Orch graph full screen", Some("g graph"), G::View),
     b(&[K::Char('w')], "w", A::ToggleWaitingFilter, "waiting filter (◆)", None, G::View),
     b(&[K::Char('G')], "G", A::CycleGroupBy, "group_by (not saved)", None, G::View),
     b(&[], "PgUp PgDn [ ]", A::None, "Preview: scroll", None, G::SideTabs),
-    b(&[], "t", A::None, "Foam: focus tree", None, G::SideTabs),
-    b(&[], "m (Foam focus)", A::None, "Foam: raw / rendered", None, G::SideTabs),
-    b(&[], "s", A::None, "Board: cycle scope", None, G::SideTabs),
-    b(&[], "Enter", A::None, "Review: hunk review", None, G::SideTabs),
+    b(&[], "click", A::None, "switch side tab", None, G::SideTabs),
     b(&[], "1 / 2", A::None, "Fleet / Settings tab", Some("1/2 tabs"), G::App),
     b(&[K::Char('?')], "?", A::ToggleHelp, "this help", Some("? help"), G::App),
     b(&[K::Char('q')], "q", A::Quit, "quit", Some("q quit"), G::App),
@@ -229,24 +226,18 @@ mod tests {
             "new session (Fleet)",
             "Orch graph full screen",
             "group_by (not saved)",
-            "Board: cycle scope",
-            "Review: hunk review",
+            "hunk review TUI",
+            "switch side tab",
         ] {
             assert!(help.contains(line), "{help}");
+        }
+        for gone in ["Foam", "Board", "Review:"] {
+            assert!(!help.contains(gone), "{gone}: {help}");
         }
         // Removed by ADR-022 slice 3: Board highlight, tabs beyond 2.
         assert!(!help.contains("highlight") && !help.contains("1-5"), "{help}");
         for g in Group::ALL {
             assert!(HELP_LEFT.contains(&g) ^ HELP_RIGHT.contains(&g), "{g:?} in exactly one column");
-        }
-    }
-
-    #[test]
-    fn context_footers_keep_the_way_out() {
-        for f in [crate::board_tab::BOARD_FOOTER, crate::foam_tab::FOAM_FOOTER] {
-            assert!(f.ends_with("? help · q quit"), "{f}");
-            // fit_footer keeps the last two items on narrow terminals.
-            assert!(fit_footer(f, 20).ends_with("? help · q quit"), "{f}");
         }
     }
 

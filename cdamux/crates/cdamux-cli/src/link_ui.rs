@@ -48,6 +48,12 @@ pub(crate) fn record(buf: &Buffer, x: u16, y: u16, len: u16, url: &str) {
     SPOTS.with_borrow_mut(|s| s.push(Spot { url: url.to_string(), cells }));
 }
 
+/// Take the links recorded on this thread as `(row, url)`.
+#[cfg(test)]
+pub(crate) fn take_recorded() -> Vec<(u16, String)> {
+    SPOTS.with_borrow_mut(std::mem::take).into_iter().map(|s| (s.cells[0].1, s.url)).collect()
+}
+
 /// Drop the links whose cells changed since [`record`] (drawn over); run on the final frame.
 fn settle(buf: &Buffer) {
     SPOTS.with_borrow_mut(|spots| {

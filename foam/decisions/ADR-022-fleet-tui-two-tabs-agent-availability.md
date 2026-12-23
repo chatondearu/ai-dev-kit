@@ -5,6 +5,7 @@
   is not equivalent: it loses `command` / `resume` and breaks restore). Implemented in
   #498 (`[agents]` in Settings), #499 (two top tabs), #500 (keymap cleanup)
 - **Date**: 2026-12-07
+- **Amended 2026-12-23**: [[ADR-034-fleet-side-tabs-preview-and-graph|ADR-034]]: the side tabs of decision 1 are now Preview and Orch graph.
 - **Tags**: #architecture #cdamux #ux
 
 ## Context

@@ -29,19 +29,17 @@ impl AgentAdapter for Factory {
         crate::worker::factory_sandbox(req)
     }
     /// The tier flags belong to `exec`: those the caller already put after the executable move
-    /// behind it (`droid exec -o stream-json --auto low "<prompt>"`). The interactive TUI
-    /// keeps `--auto` only: there `-r` means `--resume`, and no model option is documented.
+    /// behind it (`droid exec -o stream-json --auto low "<prompt>"`).
     fn spawn(&self, spec: &SpawnSpec<'_>) -> String {
+        let Some(file) = spec.prompt_file else { return spec.command.to_string() };
         let (rest, auto, model) = split_exec(spec.command);
-        let Some(file) = spec.prompt_file else { return words(&[&rest, &auto]) };
         words(&[&rest, "exec -o stream-json", &auto, &model, &file_arg(file)])
     }
     fn print_cmd(&self, command: &str, flags: &str, prompt_file: &Path) -> PrintCmd {
         PrintCmd::arg(words(&[command, "exec -o stream-json", flags, &file_arg(prompt_file)]))
     }
     fn resume(&self, command: &str, id: &str) -> Option<String> {
-        let (rest, auto, _) = split_exec(command);
-        Some(format!("{} -s {id}", words(&[&rest, &auto])))
+        Some(format!("{command} -s {id}"))
     }
     /// `print_cmd` already streams.
     fn print_stream_args(&self) -> Option<&'static str> {
@@ -150,11 +148,11 @@ mod tests {
         let spec = SpawnSpec { command: "droid --auto low --foo", prompt_file: Some(Path::new("/p")), session_id: None };
         assert_eq!(Factory.spawn(&spec), "droid --foo exec -o stream-json --auto low \"$(cat /p)\"");
         assert_eq!(split_exec("droid --auto=high"), ("droid".into(), "--auto=high".into(), String::new()));
-        // Model and effort go behind `exec`, and never reach the TUI or a resume.
+        // Model and effort go behind `exec`; without a prompt file and on resume the command is kept.
         let command = "droid --auto low -m x --reasoning-effort low";
         let exec = SpawnSpec { command, ..spec };
         assert_eq!(Factory.spawn(&exec), "droid exec -o stream-json --auto low -m x --reasoning-effort low \"$(cat /p)\"");
-        assert_eq!(Factory.spawn(&SpawnSpec { command, ..Default::default() }), "droid --auto low");
-        assert_eq!(Factory.resume(command, "i1").unwrap(), "droid --auto low -s i1");
+        assert_eq!(Factory.spawn(&SpawnSpec { command, ..Default::default() }), command);
+        assert_eq!(Factory.resume(command, "i1").unwrap(), format!("{command} -s i1"));
     }
 }

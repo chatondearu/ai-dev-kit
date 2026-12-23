@@ -117,7 +117,7 @@ command = "grok"
 # domains = ["generativelanguage.googleapis.com"]
 
 # Factory `droid` (ADR-030). Workers run under the cdamux OS sandbox with the dedicated key
-# in $CDAMUX_HOME/keys/factory; spawn types `droid exec -o stream-json`, tiers add `--auto`.
+# in $CDAMUX_HOME/keys/factory; spawn types `droid exec -o stream-json`, tiers add `--auto`, `-m` and `--reasoning-effort`.
 # [agents.factory]
 # command = "droid"
 

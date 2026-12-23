@@ -106,6 +106,24 @@ fn both_modes_launch_claude_in_print_mode_under_the_text_guard() {
 }
 
 #[test]
+fn a_guard_that_can_never_launch_is_refused_before_a_worktree_or_a_claim() {
+    let lab = Lab::new(true);
+    let modes: [&[&str]; 3] = [
+        &["--issue", "7", "--agent", "claude"],
+        &["--mode", "pr-fix", "--pr", "7", "--agent", "claude"],
+        &["--watch", "--once", "--agent", "claude"],
+    ];
+    for args in modes {
+        // No blocker lookup: the stub `gh` has no issue body.
+        let out = lab.run(args, &[("ORCH_FRONTIER", "0")]);
+        assert!(!out.status.success(), "{args:?}");
+        assert!(stderr(&out).contains("infra: agent did not start: orch:"), "{args:?}: {}", stderr(&out));
+        assert!(!lab.root.join("repo/.orch/worktrees").exists(), "{args:?}: a worktree was made");
+        assert!(!lab.root.join("home/proj/tasks.json").exists(), "{args:?}: a task was claimed");
+    }
+}
+
+#[test]
 fn both_modes_refuse_to_start_an_agent_without_a_boundary_or_trust() {
     let table: [(bool, &[(&str, &str)], &str); 2] = [
         (true, &[], "cannot use --guard=sandbox yet"),

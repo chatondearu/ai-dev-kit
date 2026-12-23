@@ -140,10 +140,15 @@ the issues; `cdamux merge` runs it after a successful merge (`ORCH_BOARD_RECONCI
 | 0 | Done: PR checks green and in review, merged (meta PR), or merged by the maintainer mid-run | `ok` | `done: PR #N merged (ADR-016 allowlist)`, `done: PR #N checks green, in-review …` |
 | 1 | Iteration cap reached, no PR after the open-PR step, or a ship stop (review, CI, merge) | — | `no PR for branch …`, `blocked: review: changes_requested` |
 | 2 | Usage: no client resolved, bad flag | — | `run: …` |
-| 4 | Stopped: agent crash (`infra`), second failed verify (`quality`), or a second steer | `infra`, `product`, `steered` | `blocked: infra: agent exited N`, `blocked: quality: verify failed; parent decides the next tier`, `blocked: steered twice; parent decides` |
+| 4 | Stopped: agent crash (`infra`), second failed verify (`quality`), or a second steer | `infra`, `product`, `steered` | `blocked: infra: agent exited N`, `blocked: infra: agent did not start: <why>`, `blocked: quality: verify failed; parent decides the next tier`, `blocked: steered twice; parent decides` |
 | 5 | Blocked by the host lab (daemon, compose, containers, lab up/down) | verify `hostlab` | `blocked: …` |
 | 6 | Silent agent stopped by the watchdog; the next hop is skipped | `silent` | `silent implement 1/10 (900s)` |
 | 75 | Run lock held by another run (`orch.sh` or `cdamux`); no worker started | — | `orch: lock held by run <id> (<path>)` |
+
+A launch refusal (guard, client version or key, trust, settings) is never `agent exited 127`: the
+message carries its reason (a verifier that did not start is `blocked: verifier did not start: <why>`,
+rc 5). A guard setting that can never launch the client is refused with rc 1 before a worktree is
+made or a card is claimed.
 
 Exit 75, `--queue` and `--max-parallel` apply to `--issue` and `--mode pr-fix` alike (both take the run
 lock; `--issue` queues a `ready-pickup` job) and to `run drain`. Rc 7 is the `orch.sh` loop code of an agent stopped

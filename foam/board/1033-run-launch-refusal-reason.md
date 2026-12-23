@@ -1,6 +1,6 @@
 ---
 title: "fix(cdamux): report why a run agent did not start instead of exit 127"
-status: ready
+status: in-review
 priority: P1
 updated: 2026-12-23
 github_issue: 1033
@@ -22,7 +22,7 @@ Out of scope: the sandbox support itself ([[run-agents-sandbox-support]]).
 
 ## Acceptance
 
-- [ ] A launch refusal ends the run with its reason in the blocked reason, the `task.update` event and the parent notice.
-- [ ] A guard setting that can never launch is refused before a worktree is created or a card is claimed.
-- [ ] A real exit 127 of a started agent still reads `agent exited 127`.
-- [ ] One test per case; `bash scripts/verify.sh` green.
+- [x] A launch refusal ends the run with its reason in the blocked reason, the `task.update` event and the parent notice.
+- [x] A guard setting that can never launch is refused before a worktree is created or a card is claimed.
+- [x] A real exit 127 of a started agent still reads `agent exited 127`.
+- [x] One test per case; `bash scripts/verify.sh` green.

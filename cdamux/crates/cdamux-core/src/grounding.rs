@@ -76,9 +76,9 @@ pub struct VerifierCtx<'a> {
     pub constraints: &'a str,
 }
 
-/// One grounding pass. `agent` runs the verifier on the prompt file and returns its rc. Markers
-/// of a previous pass are removed first, so they cannot decide this one.
-pub fn run_verifier(c: &VerifierCtx, agent: impl FnOnce(&Path) -> i32) -> Verdict {
+/// One grounding pass. `agent` runs the verifier on the prompt file and returns its rc, or why
+/// it did not start. Markers of a previous pass are removed first, so they cannot decide this one.
+pub fn run_verifier(c: &VerifierCtx, agent: impl FnOnce(&Path) -> Result<i32, String>) -> Verdict {
     let Ok(tpl) = std::fs::read_to_string(c.template) else {
         return Verdict::Blocked(format!("verifier prompt missing ({}); grounding not checked", c.template.display()));
     };
@@ -98,8 +98,10 @@ pub fn run_verifier(c: &VerifierCtx, agent: impl FnOnce(&Path) -> i32) -> Verdic
     for m in ["agent-ok", "verifier-ok", "verifier-fail"] {
         let _ = std::fs::remove_file(orch.join(m));
     }
-    let rc = agent(&prompt);
-    judge(rc, orch.join("verifier-ok").exists())
+    match agent(&prompt) {
+        Ok(rc) => judge(rc, orch.join("verifier-ok").exists()),
+        Err(why) => Verdict::Blocked(format!("verifier did not start: {why}")),
+    }
 }
 
 /// `ORCH_GRAPH_VERIFY`: the verifier is part of the gate unless turned off (default on).
@@ -227,7 +229,7 @@ mod tests {
         ];
         for (v, want_class, want_rc) in rows {
             assert_eq!(class(&v), want_class, "{v:?}");
-            let out = run_loop::run(10, |_| AgentEnd { rc: 0, agent_ok: false, silent: None }, || verify_end(&v), |_, _| {});
+            let out = run_loop::run(10, |_| AgentEnd { rc: 0, agent_ok: false, silent: None, refused: None }, || verify_end(&v), |_, _| {});
             assert_eq!(out.rc, want_rc, "{v:?}: {}", out.reason);
         }
         assert_eq!(judge(0, true), Verdict::Grounded);
@@ -246,7 +248,7 @@ mod tests {
         let passes = Cell::new(0);
         let out = run_loop::run(
             10,
-            |_| AgentEnd { rc: 0, agent_ok: false, silent: None },
+            |_| AgentEnd { rc: 0, agent_ok: false, silent: None, refused: None },
             || {
                 let v = run_verifier(&ctx(&wt, &tpl), |prompt| {
                     passes.set(passes.get() + 1);
@@ -254,7 +256,7 @@ mod tests {
                     // Stub verifier: fail on an added marker and quote the hunk.
                     let hunk = diff.lines().find(|l| l.starts_with('+') && l.contains(marker.as_str())).unwrap();
                     std::fs::write(wt.join(".orch/verifier-fail"), format!("- added marker:\n{hunk}\n")).unwrap();
-                    0
+                    Ok(0)
                 });
                 assert_eq!(v, Verdict::NotGrounded);
                 verify_end(&v)
@@ -277,10 +279,12 @@ mod tests {
         std::fs::write(&tpl, "x").unwrap();
         std::fs::create_dir_all(wt.join(".orch")).unwrap();
         std::fs::write(wt.join(".orch/verifier-ok"), "old").unwrap();
-        assert_eq!(run_verifier(&ctx(&wt, &tpl), |_| 0), Verdict::NotGrounded);
+        assert_eq!(run_verifier(&ctx(&wt, &tpl), |_| Ok(0)), Verdict::NotGrounded);
+        let refused = run_verifier(&ctx(&wt, &tpl), |_| Err("trust: no".into()));
+        assert_eq!(refused, Verdict::Blocked("verifier did not start: trust: no".into()));
         let v = run_verifier(&ctx(&wt, &tpl), |_| {
             std::fs::write(wt.join(".orch/verifier-ok"), "grounded").unwrap();
-            0
+            Ok(0)
         });
         assert_eq!(v, Verdict::Grounded);
         let _ = std::fs::remove_dir_all(&wt);
@@ -294,7 +298,7 @@ mod tests {
         let ran = Cell::new(false);
         let v = run_verifier(&ctx(&d, &none), |_| {
             ran.set(true);
-            0
+            Ok(0)
         });
         assert!(matches!(&v, Verdict::Blocked(m) if m.contains("verifier prompt missing")), "{v:?}");
         let err = run_integrator(&d, "r1", &none, "", |_, _| {

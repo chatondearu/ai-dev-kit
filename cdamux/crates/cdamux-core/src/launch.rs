@@ -305,6 +305,18 @@ fn ingest_run(req: &LaunchReq<'_>, tier: &str, flags: &str, output: &str) {
     let _ = adapter::stream::ingest_kinds(a, agent, None, std::io::Cursor::new(output), &["usage"], &stamp);
 }
 
+/// Why `guard` can never run `client`, whatever the folder or the host: known before anything
+/// is created.
+pub(crate) fn guard_refusal(guard: Guard, client: &str, has_agent_id: bool) -> Option<String> {
+    match guard {
+        // `sandbox-run` refuses an empty id a second after the spawn: say it now.
+        Guard::Sandbox => (!has_agent_id).then(|| {
+            "orch: cdamux run agents cannot use --guard=sandbox yet (no agent id); set ORCH_GUARD=text (Claude only), or ORCH_UNGUARDED=1 to run without a boundary".into()
+        }),
+        Guard::Text => crate::worker::text_guard_refusal(client).map(|why| format!("orch: {why}; set ORCH_UNGUARDED=1 to run it without a boundary")),
+    }
+}
+
 /// The line `mode` runs and whether a sandbox wraps it. Refuses (one line) when the boundary
 /// cannot be rendered: a client never runs unguarded by accident.
 fn compose(req: &LaunchReq<'_>, flags: &str) -> Result<(String, bool), String> {
@@ -330,12 +342,11 @@ fn compose(req: &LaunchReq<'_>, flags: &str) -> Result<(String, bool), String> {
         eprintln!("orch: WARNING {client} runs WITHOUT the worker boundary (ORCH_UNGUARDED=1)");
         (wrapped, false)
     } else {
+        if let Some(why) = guard_refusal(req.guard, client, req.agent_id.is_some()) {
+            return Err(why);
+        }
         match req.guard {
             Guard::Sandbox => {
-                // `sandbox-run` refuses an empty id a second after the spawn: say it now.
-                if req.agent_id.is_none() {
-                    return Err("orch: cdamux run agents cannot use --guard=sandbox yet (no agent id); set ORCH_GUARD=text (Claude only), or ORCH_UNGUARDED=1 to run without a boundary".into());
-                }
                 if let Some(why) = crate::worker::sandbox_refusal(client) {
                     return Err(format!("orch: {why}; set ORCH_UNGUARDED=1 to run it without a boundary"));
                 }
@@ -344,9 +355,6 @@ fn compose(req: &LaunchReq<'_>, flags: &str) -> Result<(String, bool), String> {
                 (cmd, true)
             }
             Guard::Text => {
-                if let Some(why) = crate::worker::text_guard_refusal(client) {
-                    return Err(format!("orch: {why}; set ORCH_UNGUARDED=1 to run it without a boundary"));
-                }
                 let cmd = crate::worker::with_worker_permissions_as(&wrapped, client, req.host, req.cwd, (req.web, false))
                     .ok_or_else(|| format!("orch: {}; not running {client}", crate::worker::permission_settings_error()))?;
                 (cmd, false)

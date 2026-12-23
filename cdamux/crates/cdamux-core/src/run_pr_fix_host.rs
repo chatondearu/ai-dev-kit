@@ -34,11 +34,13 @@ pub struct GhHost {
     /// Recorded when the worktree is ready, before the agent runs.
     worker: RefCell<Option<WorkerRepo>>,
     default: RefCell<String>,
+    /// Why the last fix or reviewer launch was refused; `None` once one started.
+    refused: RefCell<Option<String>>,
 }
 
 impl GhHost {
     pub fn new(repo: PathBuf, client: Resolved) -> Self {
-        Self { repo, client, worker: RefCell::default(), default: RefCell::default() }
+        Self { repo, client, worker: RefCell::default(), default: RefCell::default(), refused: RefCell::default() }
     }
 
     /// The reviewer of an issue run, pointed at this PR; its logs stay outside the PR tree.
@@ -261,12 +263,17 @@ impl Host for GhHost {
         let hop = if prompt.ends_with("fix-prompt.md") { "review-fix".to_string() } else { iter.to_string() };
         let agent_log = self.repo.join(format!(".orch/run/{name}-agent-{hop}.log"));
         // A steer stops the agent (rc 1); the loop reads the class from the steer.
-        let rc = run_agent::run(
+        let started = run_agent::run(
             // The review fix passes `iter` 1: only the loop's own retry is past it.
             &run_agent::Hop { role: "pr-fix", retry: iter > 1, client: &self.client, agents: &agents, repo: &self.repo, cwd: wt, prompt: &input, env: &env, log: &agent_log },
             interrupt,
         );
-        AgentEnd { rc, agent_ok: wt.join(".orch/agent-ok").exists(), silent: None }
+        let (rc, refused) = match started {
+            Ok(rc) => (rc, None),
+            Err(why) => (127, Some(why)),
+        };
+        *self.refused.borrow_mut() = refused.clone();
+        AgentEnd { rc, agent_ok: wt.join(".orch/agent-ok").exists(), silent: None, refused }
     }
 
     fn agent_exit(&self, wt: &Path, rc: i32, class: ExitClass) {
@@ -332,7 +339,18 @@ impl Host for GhHost {
     }
 
     fn review(&self, pr: u64, round: u32) -> ReviewEnd {
-        self.reviewer(pr).review(pr, round)
+        let reviewer = self.reviewer(pr);
+        let end = reviewer.review(pr, round);
+        *self.refused.borrow_mut() = reviewer.refused.take();
+        end
+    }
+
+    fn preflight(&self) -> Option<String> {
+        crate::run_issue_host::guard_refusal(&self.client.client)
+    }
+
+    fn refusal(&self) -> Option<String> {
+        self.refused.borrow().clone()
     }
 
     fn review_notes(&self, pr: u64, round: u32) -> String {

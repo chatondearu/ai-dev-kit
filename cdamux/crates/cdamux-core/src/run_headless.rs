@@ -29,8 +29,8 @@ pub fn write_prompt(repo: &Path, task: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// One agent of `role` in `dir` on `prompt`; 127 when it cannot start.
-fn hop(role: &str, retry: bool, client: &Resolved, agents: &AgentsConfig, dir: &Path, prompt: &Path) -> i32 {
+/// One agent of `role` in `dir` on `prompt`; `Err` is why it did not start.
+fn hop(role: &str, retry: bool, client: &Resolved, agents: &AgentsConfig, dir: &Path, prompt: &Path) -> Result<i32, String> {
     let at = dir.to_string_lossy();
     let log = dir.join(format!(".orch/headless/{role}.log"));
     let env = [("ORCH_WT", at.as_ref()), ("ORCH_REPO", at.as_ref())];
@@ -47,8 +47,11 @@ pub fn run(repo: &Path, client: &Resolved, agents: &AgentsConfig, prompt: &Path,
             // Hops after the first get the tail of the failed verify (`orch_verify_retry_prompt`).
             let input = if iter > 1 { verify::write_retry_prompt(prompt, repo, &log, false).unwrap_or_else(|_| prompt.to_path_buf()) } else { prompt.to_path_buf() };
             let _ = std::fs::remove_file(repo.join(".orch/agent-ok"));
-            let rc = hop("worker", iter > 1, client, agents, repo, &input);
-            AgentEnd { rc, agent_ok: repo.join(".orch/agent-ok").exists(), silent: None }
+            let (rc, refused) = match hop("worker", iter > 1, client, agents, repo, &input) {
+                Ok(rc) => (rc, None),
+                Err(why) => (127, Some(why)),
+            };
+            AgentEnd { rc, agent_ok: repo.join(".orch/agent-ok").exists(), silent: None, refused }
         },
         || {
             let end = match verify::run(repo, Level::Slice, &env, &log) {

@@ -1399,6 +1399,9 @@ fn cmd_run_headless(repo: Option<String>, agent: Option<String>, dry_run: bool, 
         Err(e) => return usage(&format!("bad --repo: {e}")),
     };
     let max_iter = o.max_iter.or_else(|| std::env::var("ORCH_MAX_ITER").ok().and_then(|v| v.parse().ok())).filter(|n| *n > 0).unwrap_or(10);
+    if !dry_run && refused_by_guard(&client.client) {
+        return ExitCode::from(1);
+    }
     let prompt = match run_headless::write_prompt(&root, &task) {
         Ok(p) => p,
         Err(e) => return usage(&e),
@@ -1419,6 +1422,20 @@ fn cmd_run_headless(repo: Option<String>, agent: Option<String>, dry_run: bool, 
         eprintln!("{}", out.reason);
     }
     ExitCode::from(u8::try_from(out.rc).unwrap_or(1))
+}
+
+/// A guard setting that can never launch `client` ends the run before it makes a worktree or
+/// claims a card: said on stderr and to the parent.
+fn refused_by_guard(client: &str) -> bool {
+    let Some(why) = cdamux_core::run_issue_host::guard_refusal(client) else { return false };
+    let line = format!("blocked: {}", cdamux_core::run_loop::refused_reason(&why));
+    eprintln!("{line}");
+    if let Some(parent) = std::env::var("CDAMUX_AGENT_ID").ok().filter(|p| !p.is_empty()) {
+        if let Err(e) = cdamux_core::msg_send(&run_id(), &parent, "error", &line, None, None) {
+            eprintln!("run: cannot tell {parent}: {e}");
+        }
+    }
+    true
 }
 
 /// `cdamux run cleanup` (port of `orch-cleanup.sh`).
@@ -1607,6 +1624,13 @@ fn cmd_run_watch(repo: Option<String>, agent: Option<String>, dry_run: bool, onc
         return ExitCode::from(2);
     };
     let root = cdamux_core::merge::repo_root(&repo_dir(repo));
+    // Before the tick claims a card. An unresolved client is each job's own error.
+    let agents = cdamux_core::load_config().map(|c| c.agents).unwrap_or_default();
+    if let Ok(c) = cdamux_core::run_issue_host::worker_client(&agents, Some(&agent)) {
+        if !dry_run && refused_by_guard(&c.client) {
+            return ExitCode::from(1);
+        }
+    }
     let env_num = |k: &str| std::env::var(k).ok().and_then(|v| v.trim().parse::<u64>().ok()).filter(|n| *n > 0);
     let cap = max_parallel_of(max_parallel, 1);
     let lease_secs = env_num("ORCH_WATCH_LEASE_SECS").unwrap_or(run_watch::LEASE_SECS);
@@ -1997,6 +2021,9 @@ fn run_issues_gated(
             return many();
         }
         let issue = issues[0].as_str();
+        if refused_by_guard(&client.client) {
+            return 1;
+        }
         let base = run_issue_host::base_ref(&root);
         // A parent gets the heartbeat and the end notice (ADR-020 decision 5); none without one.
         let parent = std::env::var("CDAMUX_AGENT_ID").ok().filter(|p| !p.is_empty());

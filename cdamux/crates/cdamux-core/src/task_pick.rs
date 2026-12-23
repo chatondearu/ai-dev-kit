@@ -107,7 +107,7 @@ fn fm_get(text: &str, key: &str) -> String {
     String::new()
 }
 
-fn has_section(text: &str, names: &[&str]) -> bool {
+pub(crate) fn has_section(text: &str, names: &[&str]) -> bool {
     text.replace('\r', "").lines().any(|l| l.strip_prefix("## ").is_some_and(|h| names.contains(&h.trim_end())))
 }
 

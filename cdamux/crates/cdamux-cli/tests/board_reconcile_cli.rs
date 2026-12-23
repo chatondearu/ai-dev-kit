@@ -73,6 +73,9 @@ impl Lab {
         for (slug, status, issue) in [("1", "in-review", 1), ("2", "in-progress", 2), ("3", "ready", 3)] {
             std::fs::write(repo.join(format!("foam/board/{slug}.md")), card(status, issue)).unwrap();
         }
+        // 4: scoped, waits for card 1 only (#1037).
+        let waiting = card("backlog", 4).replace("---\n\nbody", "blocked_by: [1]\n---\n\n## Goal\n\n## Acceptance");
+        std::fs::write(repo.join("foam/board/4.md"), waiting).unwrap();
         git(&repo, &["add", "."]);
         git(&repo, &["commit", "-qm", "init"]);
         git(&repo, &["remote", "add", "origin", origin.to_str().unwrap()]);
@@ -156,6 +159,8 @@ fn one_commit_with_two_changed_lines_then_a_second_run_is_a_no_op() {
     assert_eq!(git(&origin, &["diff", "--numstat", "refs/heads/main~1", "refs/heads/main"]), "2\t2\tfoam/board/1.md", "status and updated of card 1 only");
     let done = git(&origin, &["show", "refs/heads/main:foam/board/1.md"]);
     assert!(done.contains("status: done"), "{done}");
+    assert!(text(&out).contains("unblocked\t4\t"), "{}", text(&out));
+    assert!(git(&origin, &["show", "refs/heads/main:foam/board/4.md"]).contains("status: backlog"), "reported, never promoted");
     assert!(lab.gh_log().contains("issue close 1 "), "the card's issue closes after the merge: {}", lab.gh_log());
 
     let before = lab.gh_log().matches("pr create").count();
@@ -252,6 +257,7 @@ fn a_pr_left_open_for_pending_checks_is_landed_by_the_next_run() {
     let out = lab.reconcile(&["--pr"]);
     assert!(out.status.success(), "{}", text(&out));
     assert!(text(&out).contains("merged reconcile PR #9"), "{}", text(&out));
+    assert!(text(&out).contains("unblocked\t4\t"), "{}", text(&out));
     assert_eq!(lab.commits(), 2);
     assert_eq!(lab.gh_log().matches("pr create").count(), 1, "one PR in total");
     assert!(lab.gh_log().contains("issue close 1 "), "{}", lab.gh_log());

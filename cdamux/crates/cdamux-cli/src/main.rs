@@ -545,6 +545,7 @@ enum BoardCommands {
     },
     /// Cards whose PR merged: report them (default), mark them done in the work tree, or land
     /// one foam-only commit through a PR under the merge lock (ADR-016 §3b). Idempotent.
+    /// Also lists scoped backlog cards whose blockers are done; their status is not changed.
     Reconcile {
         /// Mark the drifted cards done in the work tree.
         #[arg(long, conflicts_with = "pr")]

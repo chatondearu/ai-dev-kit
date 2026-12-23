@@ -1,10 +1,10 @@
 //! `cdamux merge` (PLAN-680 slice 3, ADR-032): the one command that writes the default
-//! branch. Same semantics, exit codes and refusal text as `merge-lock.sh merge` (rebase
+//! branch. Port of the former bash merge command, same exit codes and refusal text (rebase
 //! merges only, mergeable gate, `--match-head-commit`, auto-rebase of a PR head that lacks
-//! `origin/<base>`), plus the ADR-016 meta allowlist of `lib/meta.sh` on the PR files and on
+//! `origin/<base>`), plus the ADR-016 meta allowlist on the PR files and on
 //! the fetched head's diff. In that default (meta) mode the review verdict of the PR must be
 //! `approved` or `skipped` for the fetched head (ADR-033 decision 6, #757); `--allow-paths any`
-//! is a maintainer's hand merge and checks no verdict, as `merge-lock.sh merge` does.
+//! is a maintainer's hand merge and checks no verdict.
 //!
 //! Exit codes: 0 merged, 1 refused, 2 usage, 75 merge lock held. Every gh/git call runs in
 //! the repo root with `GH_REPO` cleared, so gh never resolves another repo.
@@ -25,7 +25,7 @@ pub const EXIT_REFUSED: u8 = 1;
 pub const EXIT_USAGE: u8 = 2;
 
 /// Which PR paths may be merged: the ADR-016 foam allowlist (default), or anything (a
-/// maintainer merging a code PR by hand, as `merge-lock.sh merge` does).
+/// maintainer merging a code PR by hand).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Paths {
     Foam,
@@ -39,7 +39,7 @@ pub struct Opts {
     pub no_rebase: bool,
 }
 
-/// Knobs `merge-lock.sh` / `lib/ci.sh` read from the environment, read once.
+/// Merge and CI knobs from the environment (names kept from the former bash), read once.
 #[derive(Clone, Debug)]
 struct Env {
     rebase_wait: Duration,
@@ -623,7 +623,7 @@ pub(crate) fn take_lock(repo: &Path) -> Result<lock::Lock, u8> {
     })
 }
 
-/// `merge-lock.sh merge PR`: exit code of the whole command.
+/// `cdamux merge PR`: exit code of the whole command.
 pub fn run_merge(dir: &Path, pr: u64, opts: Opts) -> u8 {
     install_signal_flag();
     let m = Merger::new(dir, pr, opts);
@@ -647,7 +647,7 @@ pub fn run_merge(dir: &Path, pr: u64, opts: Opts) -> u8 {
     }
 }
 
-/// `merge-lock.sh -- CMD...`: run CMD in the repo root under the merge lock; its status.
+/// `cdamux merge -- CMD...`: run CMD in the repo root under the merge lock; its status.
 pub fn run_locked(dir: &Path, cmd: &[String]) -> u8 {
     let repo = repo_root(dir);
     let Some((prog, args)) = cmd.split_first() else { return EXIT_USAGE };

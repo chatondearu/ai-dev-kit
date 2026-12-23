@@ -1,4 +1,4 @@
-//! `cdamux run cleanup` (PLAN-905, ADR-033 decision 8): port of `orch-cleanup.sh`. Removes leftover
+//! `cdamux run cleanup` (PLAN-905, ADR-033 decision 8): port of the former bash cleanup. Removes leftover
 //! worktrees under `<repo>/.orch/worktrees`, dry-run unless `apply`. Nothing outside that
 //! directory is touched; an entry that is no git worktree is skipped.
 
@@ -21,7 +21,7 @@ pub fn run(repo: &Path, names: &[String], apply: bool) -> Report {
     let mut rep = Report::default();
     let root = repo.join(".orch/worktrees");
     if !root.is_dir() {
-        rep.lines.push(format!("orch-cleanup: no {}", root.display()));
+        rep.lines.push(format!("cleanup: no {}", root.display()));
         return rep;
     }
     let paths: Vec<PathBuf> = if names.is_empty() {
@@ -47,7 +47,7 @@ pub fn run(repo: &Path, names: &[String], apply: bool) -> Report {
             rep.skipped += 1;
         }
     }
-    rep.lines.push(format!("orch-cleanup: candidates={} skipped={} apply={} dry-run={}", rep.removed, rep.skipped, u8::from(apply), u8::from(!apply)));
+    rep.lines.push(format!("cleanup: candidates={} skipped={} apply={} dry-run={}", rep.removed, rep.skipped, u8::from(apply), u8::from(!apply)));
     rep
 }
 

@@ -535,7 +535,7 @@
 {"cmd":"bash /kit/skills/core/cda-doc-hygiene/scripts/doc-hygiene.sh --check --archive-done","cwd":"{W}","wt":"{W}","kit":"/kit","own":"feat/a","rc":2}
 {"cmd":"bash /kit/skills/core/cda-doc-hygiene/scripts/doc-hygiene.sh --archive-done","cwd":"{W}","wt":"{W}","kit":"/kit","own":"feat/a","rc":2}
 {"cmd":"bash /kit/skills/core/cda-kanban/scripts/foam-board.sh reconcile --pr","cwd":"{W}","wt":"{W}","kit":"/kit","own":"feat/a","rc":2}
-{"cmd":"bash /kit/skills/core/cda-dev/scripts/orch.sh","cwd":"{W}","wt":"{W}","kit":"/kit","own":"feat/a","rc":2}
+{"cmd":"bash /kit/skills/core/cda-dev/scripts/other.sh","cwd":"{W}","wt":"{W}","kit":"/kit","own":"feat/a","rc":2}
 {"cmd":"sh {O}/x.sh","cwd":"{W}","wt":"{W}","kit":"/kit","own":"feat/a","rc":2}
 {"cmd":"zsh -c \"echo hi\"","cwd":"{W}","wt":"{W}","kit":"/kit","own":"feat/a","rc":2}
 {"cmd":"bash {W}/scripts/verify.sh","cwd":"{W}","wt":"{W}","kit":"/kit","own":"feat/a","rc":2}

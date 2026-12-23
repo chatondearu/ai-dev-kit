@@ -1,13 +1,6 @@
-//! `cdamux tier resolve` equals `orch_agent_tier` of `lib/agents.sh` on every tier row
-//! and every precedence level (PLAN-679 slice 2).
+//! `cdamux tier resolve` on every tier row and every precedence level (PLAN-679 slice 2).
 
 use cdamux_core::hermetic::Command;
-use std::path::PathBuf;
-
-fn agents_sh() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../skills/core/cda-dev/scripts/lib/agents.sh")
-}
 
 fn rust(command: &str, role: &str, args: &[&str], env: &[(&str, &str)]) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_cdamux"))
@@ -21,50 +14,83 @@ fn rust(command: &str, role: &str, args: &[&str], env: &[(&str, &str)]) -> Strin
     String::from_utf8(out.stdout).unwrap()
 }
 
-fn bash(command: &str, role: &str, env: &[(&str, &str)]) -> String {
-    let out = Command::new("bash")
-        .arg("-c")
-        .arg(format!(". '{}'; orch_agent_tier \"$1\" \"$2\" 2>/dev/null", agents_sh().display()))
-        .args(["bash", command, role])
-        .env_remove("ORCH_TIER")
-        .env_remove("ORCH_TIERS_FILE")
-        .envs(env.iter().copied())
-        .output()
-        .unwrap();
-    String::from_utf8(out.stdout).unwrap()
+const TIERS: [&str; 5] = ["small", "medium", "large", "xxl", "huge"];
+
+/// Flags per tier of [`TIERS`]; `huge` has no row.
+const CLAUDE: [&str; 5] = ["--model sonnet --effort low", "--model sonnet --effort medium", "--model opus --effort high", "--model fable --effort high", ""];
+const CURSOR: [&str; 5] = ["--model composer-2.5", "--model grok-4.7", "--model grok-4.7", "--model grok-4.7", ""];
+const OPENCODE: [&str; 5] = [
+    "-m anthropic/claude-sonnet-5-6#low",
+    "-m anthropic/claude-sonnet-5-6#medium",
+    "-m anthropic/claude-sonnet-5-6#high",
+    "-m anthropic/claude-opus-5-6#high",
+    "",
+];
+const CODEX: [&str; 5] = [
+    "-m gpt-6-luna -c model_reasoning_effort=high",
+    "-m gpt-6.2-sol -c model_reasoning_effort=medium",
+    "-m gpt-6.2-sol -c model_reasoning_effort=high",
+    "-m gpt-6.3-astra -c model_reasoning_effort=high",
+    "",
+];
+const AGY: [&str; 5] = ["--model gemini-helium-low", "--model gemini-helium-medium", "--model gemini-4-neon-high", "--model gemini-4-neon-xhigh", ""];
+const NONE: [&str; 5] = [""; 5];
+
+fn line(flags: &[&str; 5], tier: &str) -> String {
+    format!("{tier}\t{}\n", flags[TIERS.iter().position(|t| *t == tier).unwrap()])
 }
 
 #[test]
-fn matches_bash_on_every_tier_row() {
-    if Command::new("bash").arg("-c").arg("echo ${BASH_VERSINFO[0]}").output().map_or(true, |o| o.stdout.as_slice() < &b"4"[..]) {
-        return; // `${var^^}` in lib/agents.sh needs bash 4+
-    }
-    let clis = ["claude", "cursor", "agent", "cursor-agent", "grok", "opencode", "codex", "agy", "antigravity", "custom-stub"];
-    for cli in clis {
-        for tier in ["small", "medium", "large", "xxl", "huge"] {
-            let env = [("ORCH_TIER", tier)];
-            assert_eq!(rust(cli, "worker", &["--tier", tier], &[]), bash(cli, "worker", &env), "{cli}/{tier}");
+fn every_tier_row_and_precedence_level() {
+    let clis = [
+        ("claude", CLAUDE),
+        ("cursor", CURSOR),
+        ("agent", CURSOR),
+        ("cursor-agent", CURSOR),
+        ("grok", CURSOR),
+        ("opencode", OPENCODE),
+        ("codex", CODEX),
+        ("agy", AGY),
+        ("antigravity", AGY),
+        ("custom-stub", NONE),
+    ];
+    let roles = [
+        ("worker", "medium"),
+        ("reviewer", "large"),
+        ("verifier", "medium"),
+        ("integrator", "small"),
+        ("pr-fix", "medium"),
+        ("planner", "large"),
+        ("research", "large"),
+    ];
+    for (cli, flags) in &clis {
+        for tier in TIERS {
+            assert_eq!(rust(cli, "worker", &["--tier", tier], &[]), line(flags, tier), "{cli}/{tier}");
         }
-        for role in ["worker", "reviewer", "verifier", "integrator", "pr-fix", "planner", "research"] {
-            assert_eq!(rust(cli, role, &[], &[]), bash(cli, role, &[]), "{cli}/{role} default");
+        for (role, default) in roles {
+            assert_eq!(rust(cli, role, &[], &[]), line(flags, default), "{cli}/{role} default");
             let var = format!("ORCH_TIER_{}", role.to_uppercase().replace('-', "_"));
             let env = [(var.as_str(), "large")];
-            assert_eq!(rust(cli, role, &[], &env), bash(cli, role, &env), "{cli}/{role} env");
+            assert_eq!(rust(cli, role, &[], &env), line(flags, "large"), "{cli}/{role} env");
             let flag = format!("--tier-{role}");
-            assert_eq!(rust(cli, role, &[&flag, "large"], &[]), bash(cli, role, &env), "{cli}/{role} flag");
+            assert_eq!(rust(cli, role, &[&flag, "large"], &[]), line(flags, "large"), "{cli}/{role} flag");
         }
     }
     // The run's tier and a role choice together: reviewer floor, verifier follows the writer.
-    for run in ["small", "medium", "large", "xxl", "huge"] {
-        for role in ["worker", "reviewer", "verifier", "planner"] {
+    // Per run tier: the result for a role choice of none, `small`, `xxl`.
+    for run in TIERS {
+        let reviewer = ["large", "large", "xxl"];
+        let verifier = match run {
+            "huge" => ["huge", "small", "xxl"],
+            _ => [run, run, "xxl"],
+        };
+        for (role, want) in [("worker", [run; 3]), ("reviewer", reviewer), ("verifier", verifier), ("planner", [run; 3])] {
             let var = format!("ORCH_TIER_{}", role.to_uppercase());
-            for own in ["", "small", "xxl"] {
+            for (own, tier) in ["", "small", "xxl"].into_iter().zip(want) {
                 let env = [("ORCH_TIER", run), (var.as_str(), own)];
-                assert_eq!(rust("claude", role, &[], &env), bash("claude", role, &env), "{run}/{role}/{own}");
+                assert_eq!(rust("claude", role, &[], &env), line(&CLAUDE, tier), "{run}/{role}/{own}");
             }
         }
     }
-    assert!(rust("claude", "reviewer", &[], &[("ORCH_TIER", "medium")]).starts_with("large\t"));
-    assert!(rust("codex -m gpt-x", "worker", &[], &[]).starts_with("pinned"));
-    assert_eq!(rust("codex -m gpt-x", "worker", &[], &[]), bash("codex -m gpt-x", "worker", &[]));
+    assert_eq!(rust("codex -m gpt-x", "worker", &[], &[]), "pinned\t\n");
 }

@@ -1,14 +1,16 @@
 //! `cdamux merge` end to end (PLAN-680 slice 3): the cases of the four bash tests
 //! (`test_meta_merge.sh`, `test_merge_lock_rebase.sh`, `test_merge_lock_reconcile.sh`,
 //! `test_merge_freshness.sh`, merge side) against a bare origin and a `gh` stub that really
-//! rebase-merges into it, plus a scenario table run through `merge-lock.sh` and `cdamux merge`
-//! for the same exit code and refusal text. The default branch is `develop`, never assumed main.
+//! rebase-merges into it, plus a table of exit codes and refusal text. The default branch is `develop`, never assumed main.
 
 use cdamux_core::hermetic::Command;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
+
+#[path = "common/run_lock.rs"]
+mod run_lock;
 
 const GIT_ENV: [(&str, &str); 4] =
     [("GIT_AUTHOR_NAME", "t"), ("GIT_AUTHOR_EMAIL", "t@t"), ("GIT_COMMITTER_NAME", "t"), ("GIT_COMMITTER_EMAIL", "t@t")];
@@ -983,15 +985,10 @@ fn the_pr_may_come_with_repo_as_a_flag() {
     assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
 }
 
-// --- parity with merge-lock.sh ----------------------------------------------------------
+// --- refusal table ---------------------------------------------------------------------
 
-fn merge_lock_sh() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../skills/core/cda-dev/scripts/merge-lock.sh")
-}
-
-/// Exit code and refusal line of one scenario, through `merge-lock.sh` or `cdamux merge`; sha
-/// and lab path normalized so two labs compare.
-fn scenario(name: &str, bash: bool) -> (i32, String) {
+/// Exit code and refusal line of one scenario; sha and lab path normalized.
+fn scenario(name: &str) -> (i32, String) {
     let lab = Lab::new();
     let mut holder = None;
     let env_extra: &[(&str, &str)] = match name {
@@ -1031,23 +1028,7 @@ fn scenario(name: &str, bash: bool) -> (i32, String) {
     };
     lab.clear_gh_log();
     let repo = lab.repo();
-    let mut cmd = if bash {
-        let mut c = Command::new("bash");
-        c.arg(merge_lock_sh()).args(["--repo", repo.to_str().unwrap(), "merge", "1"]);
-        c.env("CDAMUX_BIN", env!("CARGO_BIN_EXE_cdamux"));
-        c.current_dir(lab.tmp.path().join("cwd"));
-        // The same environment `cdamux merge` gets from the lab.
-        let probe = lab.command(&[]);
-        for (k, v) in probe.get_envs() {
-            match v {
-                Some(v) => c.env(k, v),
-                None => c.env_remove(k),
-            };
-        }
-        c
-    } else {
-        lab.command(&[repo.to_str().unwrap(), "1", "--allow-paths", "any"])
-    };
+    let mut cmd = lab.command(&[repo.to_str().unwrap(), "1", "--allow-paths", "any"]);
     let out = cmd.envs(env_extra.iter().copied()).output().unwrap();
     if let Some(h) = holder {
         kill(h);
@@ -1073,14 +1054,19 @@ fn scenario(name: &str, bash: bool) -> (i32, String) {
 }
 
 #[test]
-fn cdamux_merge_and_merge_lock_sh_agree_on_exit_code_and_refusal_text() {
-    if !have("bash") || !have("perl") || !merge_lock_sh().is_file() {
+fn every_refusal_has_its_exit_code_and_line() {
+    if !have("perl") {
         return;
     }
-    for name in ["behind-conflict", "red-ci", "no-checks", "red-verify", "no-rebase-merges", "lock-held"] {
-        let (bash, rust) = (scenario(name, true), scenario(name, false));
-        assert_eq!(rust, bash, "{name}: cdamux vs merge-lock.sh");
-        assert!(!bash.1.is_empty(), "{name}: a refusal line was captured");
+    for (name, code, why) in [
+        ("behind-conflict", 1, "PR #1 not merged: behind origin/develop and the rebase conflicts: the worker rebases by hand"),
+        ("red-ci", 1, "PR #1 not merged: checks red on the rebased head <sha>"),
+        ("no-checks", 1, "PR #1 not merged: checks none on the rebased head <sha>"),
+        ("red-verify", 1, "PR #1 not merged: verify failed after rebase on origin/develop (log: <lab>/repo/.orch/merge-rebase-verify.log)"),
+        ("no-rebase-merges", 1, "PR #1 not merged: the repo does not allow rebase merges (rebaseMergeAllowed=false)"),
+        ("lock-held", 75, "<lab>/repo/.orch/merge.lock still held (ORCH_MERGE_LOCK_WAIT)"),
+    ] {
+        assert_eq!(scenario(name), (code, format!("merge-lock: {why}")), "{name}");
     }
 }
 
@@ -1110,23 +1096,6 @@ fn run_cmd(lab: &Lab, args: &[&str]) -> std::process::Output {
         .unwrap()
 }
 
-/// `orch.sh`'s run lock (`lib/lock.sh`), held by a background shell until killed.
-fn run_lock_holder(lab: &Lab, run: &str) -> Child {
-    let lib = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../skills/core/cda-dev/scripts/lib/lock.sh");
-    let mut child = Command::new("bash")
-        .args(["-c", "source \"$1\"; ORCH_REPO=\"$2\"; ORCH_RUN_ID=\"$3\"; orch_acquire_lock; echo ok; sleep 60", "_"])
-        .arg(lib)
-        .arg(lab.repo())
-        .arg(run)
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut line = String::new();
-    std::io::BufRead::read_line(&mut std::io::BufReader::new(child.stdout.take().unwrap()), &mut line).unwrap();
-    assert_eq!(line.trim(), "ok", "run lock holder did not take the lock");
-    child
-}
-
 /// `cdamux proj locks --json`, rebuilt from the log alone when `fresh` (cache deleted first).
 fn proj_locks(lab: &Lab, fresh: bool) -> String {
     if fresh {
@@ -1149,7 +1118,7 @@ fn queued_jobs(lab: &Lab) -> Vec<String> {
 /// of the log equals the lock and queue caches.
 #[test]
 fn contention_across_run_and_merge_on_one_repo() {
-    if !have("perl") || !have("bash") || !have("jq") {
+    if !have("perl") || !have("bash") {
         return;
     }
     let lab = Lab::new();
@@ -1157,7 +1126,7 @@ fn contention_across_run_and_merge_on_one_repo() {
     let r = repo.to_str().unwrap();
 
     // 1. Two runs: the first holds the lock, the second is queued, then the drain runs it.
-    let mut holder = run_lock_holder(&lab, "run-a");
+    let mut holder = run_lock::hold_run_lock(&lab.repo(), "run-a");
     let held = run_cmd(&lab, &["run", "--repo", r, "--mode", "pr-fix", "--pr", "7", "--agent", "true"]);
     assert_eq!(held.status.code(), Some(75), "{}", String::from_utf8_lossy(&held.stderr));
     assert!(String::from_utf8_lossy(&held.stderr).contains("orch: lock held by run run-a ("));

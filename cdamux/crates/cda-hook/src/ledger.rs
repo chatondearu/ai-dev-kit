@@ -193,7 +193,7 @@ pub fn append(fields: &[(&str, Value)]) {
 
 /// True when `pid` (the CLI itself, or the hook it spawned) belongs to the pane's top-level
 /// agent: on the way up to the pane's pid, at most one process is not a shell (the CLI;
-/// pane, login and `sh -c` hook shells are skipped). A nested CLI (`claude -p` or orch.sh
+/// pane, login and `sh -c` hook shells are skipped). A nested CLI (`claude -p` or `cdamux run`
 /// from a tool call) also passes the top CLI on the way, so it sees two. A ps error: false.
 // shortcut: a non-shell launcher that stays alive (npm's node wrapper of opencode) also
 // counts, so such an agent is skipped; add it here if one shows up.

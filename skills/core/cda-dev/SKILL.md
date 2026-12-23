@@ -160,7 +160,7 @@ ORCH_GUARD=text cdamux run --issue 12 --issue 15
 ORCH_GUARD=text cdamux run --mode pr-fix --pr 88 --agent claude
 cdamux run --issue 12 --dry-run
 ORCH_GUARD=text cdamux run --issue 42 --graph-plan foam/plans/graph/issue-42.json
-bash ~/.cursor/skills/cda-graph/scripts/graph-plan-validate.sh foam/plans/graph/issue-42.json
+cdamux run --issue 42 --graph-plan foam/plans/graph/issue-42.json --dry-run
 ORCH_GUARD=text ORCH_GRAPH_VERIFY=0 cdamux run --issue 12
 cdamux run gate-batch --repo "$REPO" 12 15 18
 ```
@@ -185,7 +185,7 @@ ORCH_GUARD=text ORCH_AGENT=claude cdamux run --watch --once --repo /path/to/repo
 
 Systemd user templates: `templates/systemd/` — copy, set `ORCH_REPO`,
 `ORCH_AGENT` (required: no parent session to inherit from) and keep `ORCH_GUARD=text`, then
-`systemctl --user enable --now cda-orch-auto.timer` (stop the timer to free the
+`systemctl --user enable --now cda-watch.timer` (stop the timer to free the
 machine). Prefer a dedicated host for AFK load. Units are **not** enabled by
 `install.sh`.
 
@@ -208,7 +208,7 @@ Host readiness (does not install packages): `./scripts/doctor.sh` from the kit r
 
 If the harness is missing, unusable, or no agent CLI is available, follow
 `cda-graph` § Cursor session fallback for the full procedure (worktrees,
-workers, verify, CI watch, graph nodes). A cdamux orchestrator does not run
+workers, verify, CI watch). A cdamux orchestrator does not run
 that fallback in its pane. Hard rules still apply: same prompts
 and ledger template; master never edits product source; no merge except
 ADR-016 allowlist after the review gate; no invented product decisions.
@@ -252,6 +252,6 @@ collision, max iterations, CI red needing product/decision input.
 | Conventions | [conventions.md](conventions.md) |
 | Intake / worker / reviewer / pr-fix | [prompts/](prompts/) |
 | Ledger | [templates/run-ledger.md](templates/run-ledger.md) |
-| Harness | [cdamux/docs/run.md](../../../cdamux/docs/run.md), [cdamux/docs/merge.md](../../../cdamux/docs/merge.md). The old bash entry points (`scripts/orch.sh` and the others) are shims over `cdamux`, kept for one release |
+| Harness | [cdamux/docs/run.md](../../../cdamux/docs/run.md), [cdamux/docs/merge.md](../../../cdamux/docs/merge.md) |
 | Systemd templates | [templates/systemd/](templates/systemd/) |
-| ADR-002 | [foam/decisions/ADR-002-orch-auto-and-fast-lane.md](../../../foam/decisions/ADR-002-orch-auto-and-fast-lane.md) |
+| ADR-002 | Ready poller and fast lane, in [foam/decisions/](../../../foam/decisions/) |

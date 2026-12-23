@@ -462,8 +462,8 @@ mod tests {
         };
         put(1_000, NewEvent::new("agent.spawn", json!({"agent": "a-orch", "role": "orchestrator", "host": "claude"})).client("cdamux").actor_agent("a-orch"));
         put(2_000, on(NewEvent::new("run.start", json!({"mode": "auto"})), "r-1"));
-        put(3_000, on(NewEvent::new("agent.spawn", json!({"agent": "a-w1", "client": "claude", "role": "worker", "parent": "a-orch", "name": "719"})).client("orch.sh").actor_agent("a-w1"), "r-1"));
-        put(4_000, on(NewEvent::new("agent.status", json!({"status": "working", "phase": "impl", "source": "orch"})).client("orch.sh").actor_agent("a-w1"), "r-1"));
+        put(3_000, on(NewEvent::new("agent.spawn", json!({"agent": "a-w1", "client": "claude", "role": "worker", "parent": "a-orch", "name": "719"})).client("orch").actor_agent("a-w1"), "r-1"));
+        put(4_000, on(NewEvent::new("agent.status", json!({"status": "working", "phase": "impl", "source": "orch"})).client("orch").actor_agent("a-w1"), "r-1"));
         put(5_000, NewEvent::new("msg", json!({"id": "m-1", "from": "a-w1", "to": "a-orch", "kind": "ask", "text": "which db?"})).client("cdamux"));
         put(6_000, NewEvent::new("msg", json!({"id": "m-2", "from": "a-w1", "to": "a-orch", "kind": "done", "text": "done", "ref": "m-1"})).client("cdamux"));
         put(7_000, NewEvent::new("msg.ack", json!({"id": "m-1", "by": "a-orch"})).client("cdamux"));

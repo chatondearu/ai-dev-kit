@@ -96,7 +96,7 @@ fn git_bounded(repo: &Path, args: &[&str], timeout: Duration) -> Option<String> 
     run_bounded(cmd, timeout)
 }
 
-/// Origin's default branch as orch.sh resolves it (W2): the remote's HEAD, else `gh`,
+/// Origin's default branch (W2): the remote's HEAD, else `gh`,
 /// else the cached `origin/HEAD`.
 fn remote_default_branch(repo: &Path, timeout: Duration) -> Option<String> {
     git_bounded(repo, &["ls-remote", "--symref", "origin", "HEAD"], timeout)

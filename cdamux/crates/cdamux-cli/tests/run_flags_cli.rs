@@ -1,4 +1,4 @@
-//! `cdamux run --issue` flag parity with `orch.sh` (PLAN-906): repeated `--issue`, `--fail-fast`,
+//! `cdamux run --issue` flag parity with the bash harness (PLAN-906): repeated `--issue`, `--fail-fast`,
 //! `--graph-plan`, `--sandbox`. A stub agent that fails keeps every case hermetic and fast.
 
 use cdamux_core::hermetic::Command;

@@ -121,7 +121,7 @@ Sidecar **viewer** (files, diff, markdown/mermaid) — complement, not mux. Phas
 embedded browser/editor, mobile companion, and an **experimental orchestration** layer
 (Run / Task / Dispatch, `worker_done`, decision gates). It overlaps cdamux on **fleet +
 worktrees + send + review** and overlaps the kit on **parallel workers + completion tracking**,
-but Orca owns the full GUI and supervised inbox; we keep **tmux + bash orch + foam**.
+but Orca owns the full GUI and supervised inbox; we keep **tmux + `cdamux run` + foam**.
 
 **Kit mapping (detailed):** [`doc/orca-mapping.md`](../../doc/orca-mapping.md).
 
@@ -129,14 +129,14 @@ but Orca owns the full GUI and supervised inbox; we keep **tmux + bash orch + fo
 
 | Attout | Orca | cdamux | Kit (`cda-dev` / `cda-graph`) |
 | ------ | ---- | ------ | ------------------------------ |
-| **Spawns agent sessions** | Yes (native + CLI) | Yes (`spawn`, tmux) | `orch.sh` workers (worktrees, not tmux API) |
+| **Spawns agent sessions** | Yes (native + CLI) | Yes (`spawn`, tmux) | `cdamux run` workers (worktrees) |
 | **Worktrees** | Core UX + CLI | Opt-in spawn modal; `worktree list` | `.orch/worktrees/` via orch |
 | **Structured multi-agent** | Orchestration inbox | Read-only Orch graph sidecar | `current.json`, integrator, `--graph-plan` |
 | **GitHub / Linear UI** | In-app | — | `cda-kanban`, `gh` |
 | **Review → agent** | Inline diff comments | Hunk review TUI | PR / `cda-review` |
 | **Remote** | SSH worktrees, federated workers | Tailnet HTTP + pane send | — |
 | **Mobile** | iOS / Android app | Web UI (tailnet) | — |
-| **Agent-driven CLI** | `orca … --json` | Partial (`cdamuxd` API) | `orch.sh`, `headless.sh` |
+| **Agent-driven CLI** | `orca … --json` | Partial (`cdamuxd` API) | `cdamux run` (incl. `--mode headless`) |
 | **Licence** | MIT | (extract-time dual licence) | MIT kit |
 
 **Liked (reference)**

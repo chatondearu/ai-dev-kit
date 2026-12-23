@@ -1,5 +1,5 @@
 //! `cdamux run cleanup` and `cdamux run --mode headless` through the binary (translations of
-//! `test_orch_cleanup.sh` and `test_headless.sh`).
+//! the former cleanup and headless bash tests).
 
 use cdamux_core::hermetic::Command;
 use std::path::Path;

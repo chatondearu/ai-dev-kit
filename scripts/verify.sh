@@ -3,7 +3,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-# The worker guard binary (PRD-533): orch.sh and the hook tests run the real one.
+# The worker guard binary (PRD-533): the hook tests run the real one.
 (cd cdamux && cargo build -q -p cda-hook)
 # A relative CARGO_TARGET_DIR is relative to cdamux/, where cargo ran.
 CDA_HOOK="$(cd cdamux && mkdir -p "${CARGO_TARGET_DIR:-target}" && cd "${CARGO_TARGET_DIR:-target}" && pwd -P)/debug/cda-hook"
@@ -11,15 +11,18 @@ export CDA_HOOK
 (cd cdamux && cargo build -q -p cdamux-cli)
 export CDAMUX_BIN="${CDA_HOOK%/cda-hook}/cdamux"
 
-for t in skills/core/cda-dev/scripts/tests/test_*.sh \
-  scripts/tests/test_doctor.sh \
+# Syntax of every shell script of the kit.
+while IFS= read -r t; do
+  bash -n "$t"
+done < <(git ls-files 'skills/*.sh')
+
+for t in scripts/tests/test_doctor.sh \
   scripts/tests/test_install_skills.sh \
   scripts/tests/test_onboard_audit.sh \
   scripts/tests/test_aitools_nix.sh \
   skills/core/cda-kanban/scripts/tests/test_closest_status.sh \
   skills/core/cda-kanban/scripts/tests/test_gh_board.sh \
   skills/core/cda-kanban/scripts/tests/test_foam_board.sh \
-  skills/core/cda-kanban/scripts/tests/test_foam_board_reconcile.sh \
   skills/quality/cda-kiss/hooks/test-install.sh \
   cdamux/hooks/test.sh \
   cdamux/hooks/test-wire.sh \
@@ -45,8 +48,6 @@ cmp -s "$tmp_claude" claude/CLAUDE.md || { rm -f "$tmp_claude"; echo "claude/CLA
 rm -f "$tmp_claude"
 [ "$(wc -c < AGENTS.md)" -le 2048 ] || { echo "AGENTS.md is over 2048 bytes" >&2; exit 1; }
 bash skills/design/cda-design-loop/scripts/tests/test_seed_design.sh
-bash -n skills/core/cda-kanban/scripts/gh-board.sh
-bash -n skills/core/cda-kanban/scripts/foam-board.sh
 bash skills/core/cda-kanban/scripts/gh-board.sh reconcile-backlog --help >/dev/null
 bash skills/core/cda-kanban/scripts/foam-board.sh --help >/dev/null
 # Runs `cargo test` twice against a sentinel CDAMUX_HOME (#675).

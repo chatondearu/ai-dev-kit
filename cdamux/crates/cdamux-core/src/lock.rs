@@ -1,8 +1,8 @@
-//! Run lock and merge lock (ADR-032), same files and holder format as `orch.sh`
-//! (`lib/lock.sh`), so a bash run and a Rust run exclude each other during the transition.
+//! Run lock and merge lock (ADR-032), same files and holder format as the bash
+//! harness, so a bash run and a Rust run exclude each other during the transition.
 //!
 //! - Run lock: `<repo>/.orch/orch.lock`, `flock(2)` the kernel drops with the holder;
-//!   `<lock>.run` holds the run id. Without `flock(1)` on PATH (stock macOS) `orch.sh` falls
+//!   `<lock>.run` holds the run id. Without `flock(1)` on PATH (stock macOS) the harness falls
 //!   back to `<lock>.d/{pid,run}` (atomic mkdir, dead-pid takeover); this module picks the
 //!   same mode so both sides look at the same file.
 //! - Merge lock: `<repo>/.orch/merge.lock`, `flock(2)`, bounded wait.
@@ -18,7 +18,7 @@ use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// `orch.sh` exits 75 (`EX_TEMPFAIL`) when the run lock is held.
+/// Exit 75 (`EX_TEMPFAIL`) when the run lock is held.
 pub const EXIT_LOCK_HELD: u8 = 75;
 const MERGE_WAIT_POLL: Duration = Duration::from_millis(100);
 
@@ -45,7 +45,7 @@ pub enum LockMode {
 }
 
 impl LockMode {
-    /// What `orch.sh` picks: `flock` when `flock(1)` is on PATH.
+    /// What the bash harness picks: `flock` when `flock(1)` is on PATH.
     pub fn detect() -> Self {
         let found = std::env::var_os("PATH")
             .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("flock").is_file()));
@@ -55,7 +55,7 @@ impl LockMode {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum LockError {
-    /// Held by another run (`orch.sh` exits 75). `run_id` is `unknown` when the file is gone.
+    /// Held by another run (exit 75). `run_id` is `unknown` when the file is gone.
     Held { run_id: String, path: PathBuf, holder: String },
     /// The merge lock stayed held for the whole bounded wait.
     MergeTimeout { path: PathBuf, waited: Duration },
@@ -158,9 +158,14 @@ fn read_trim(p: &Path) -> Option<String> {
     fs::read_to_string(p).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
+/// The program of this command line is the `cdamux` binary.
+fn is_cdamux(cmd: &str) -> bool {
+    cmd.split_whitespace().next().is_some_and(|a| a.rsplit('/').next() == Some("cdamux"))
+}
+
 /// `" holder pid N: <command>"` of a process that has `lock` open (Linux `/proc`), marked
-/// `(not an orch.sh)` when none is one (a leftover child of a finished run, #550).
-/// Empty without `/proc` or when no holder is visible. Same format as `_orch_lock_holder`.
+/// `(not cdamux)` when none is one (a leftover child of a finished run, #550).
+/// Empty without `/proc` or when no holder is visible.
 pub fn holder_of(lock: &Path) -> String {
     let Ok(target) = fs::canonicalize(lock) else { return String::new() };
     let Ok(procs) = fs::read_dir("/proc") else { return String::new() };
@@ -171,7 +176,7 @@ pub fn holder_of(lock: &Path) -> String {
     pids.sort_unstable();
     let me = std::process::id();
     let mut pick: Option<(u32, String)> = None;
-    let mut note = " (not an orch.sh)";
+    let mut note = " (not cdamux)";
     for pid in pids {
         let Ok(fds) = fs::read_dir(format!("/proc/{pid}/fd")) else { continue };
         if !fds.flatten().any(|fd| fs::read_link(fd.path()).is_ok_and(|l| l == target)) {
@@ -185,7 +190,7 @@ pub fn holder_of(lock: &Path) -> String {
         if pick.is_none() {
             pick = Some((pid, cmd.clone()));
         }
-        if cmd.contains("orch.sh") {
+        if is_cdamux(&cmd) {
             pick = Some((pid, cmd));
             note = "";
             break;
@@ -212,7 +217,7 @@ pub fn acquire_run(repo: &Path, run_id: &str) -> Result<Lock, LockError> {
     acquire_run_at(&repo.join(".orch/orch.lock"), run_id, LockMode::detect())
 }
 
-/// [`acquire_run`] on an explicit lock file (`orch-auto` uses `auto.lock`) and mode.
+/// [`acquire_run`] on an explicit lock file (the watcher uses `auto.lock`) and mode.
 pub fn acquire_run_at(lock: &Path, run_id: &str, mode: LockMode) -> Result<Lock, LockError> {
     if let Some(parent) = lock.parent() {
         fs::create_dir_all(parent)?;
@@ -307,7 +312,7 @@ pub fn acquire_merge(repo: &Path, run_id: &str, wait: Duration) -> Result<Lock, 
     }
 }
 
-/// Write the holder's run id like `orch.sh` does (`printf '%s\n' "$run" >"$lock.run"`); test helper.
+/// Write the holder's run id to `<lock>.run`, as a holder does; test helper.
 #[cfg(test)]
 fn write_run(lock: &Path, run: &str) {
     fs::write(run_file(lock), format!("{run}\n")).unwrap();
@@ -336,12 +341,15 @@ mod tests {
         out
     }
 
-    fn lib_lock() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../skills/core/cda-dev/scripts/lib/lock.sh")
-    }
-
     fn have(bin: &str) -> bool {
         Command::new("sh").args(["-c", &format!("command -v {bin}")]).output().is_ok_and(|o| o.status.success())
+    }
+
+    #[test]
+    fn a_cdamux_holder_is_told_from_a_leftover_child() {
+        assert!(is_cdamux("/nix/store/x/bin/cdamux run --issue 1 "));
+        assert!(!is_cdamux("sleep 600 "));
+        assert!(!is_cdamux("claude -p /home/u/cdamux "));
     }
 
     #[test]
@@ -390,26 +398,7 @@ mod tests {
     }
 
     #[test]
-    fn rust_flock_holder_blocks_bash_holder() {
-        if !have("flock") {
-            return;
-        }
-        let _home = TempHome::new();
-        let repo = tempfile::tempdir().unwrap();
-        let lock = repo.path().join(".orch/orch.lock");
-        let _a = acquire_run_at(&lock, "rust-run", LockMode::Flock).unwrap();
-        let out = Command::new("bash")
-            .args(["-c", "source \"$1\"; ORCH_REPO=\"$2\"; orch_acquire_lock", "_"])
-            .arg(lib_lock())
-            .arg(repo.path())
-            .output()
-            .unwrap();
-        assert_eq!(out.status.code(), Some(75));
-        assert!(String::from_utf8_lossy(&out.stderr).contains("lock held by run rust-run"));
-    }
-
-    #[test]
-    fn bash_flock_holder_blocks_rust_holder() {
+    fn foreign_flock_holder_blocks_rust_holder() {
         if !have("perl") {
             return;
         }
@@ -418,7 +407,7 @@ mod tests {
         let lock = repo.path().join(".orch/orch.lock");
         fs::create_dir_all(lock.parent().unwrap()).unwrap();
         write_run(&lock, "bash-run");
-        // perl flock(2) is what flock(1) does: same kernel lock as orch.sh's fd 8.
+        // perl flock(2) is what flock(1) does: same kernel lock.
         let mut holder = Command::new("perl")
             .args(["-MFcntl=:flock", "-e", "$|=1; open(F,'>',$ARGV[0]); flock(F,LOCK_EX); print qq(ok\\n); sleep 30;"])
             .arg(&lock)
@@ -428,53 +417,6 @@ mod tests {
         let mut line = String::new();
         std::io::BufRead::read_line(&mut std::io::BufReader::new(holder.stdout.take().unwrap()), &mut line).unwrap();
         let err = acquire_run_at(&lock, "rust-run", LockMode::Flock).unwrap_err();
-        holder.kill().unwrap();
-        holder.wait().unwrap();
-        assert!(matches!(&err, LockError::Held { run_id, .. } if run_id == "bash-run"), "{err}");
-    }
-
-    #[test]
-    fn rust_and_bash_exclude_each_other_in_mkdir_mode() {
-        let _home = TempHome::new();
-        let repo = tempfile::tempdir().unwrap();
-        let lock = repo.path().join(".orch/orch.lock");
-        // Bash with flock hidden from PATH uses the same mkdir fallback. A private
-        // bin dir, as /usr/bin:/bin holds no bash on NixOS and may hold flock elsewhere.
-        let bin = tempfile::tempdir().unwrap();
-        for tool in ["bash", "cat", "mkdir", "rm", "rmdir", "sleep"] {
-            let out = Command::new("sh").args(["-c", &format!("command -v {tool}")]).output().unwrap();
-            let path = String::from_utf8(out.stdout).unwrap();
-            std::os::unix::fs::symlink(path.trim(), bin.path().join(tool)).unwrap();
-        }
-        let bash = |script: &str| {
-            Command::new("bash")
-                .args(["-c", script, "_"])
-                .arg(lib_lock())
-                .arg(repo.path())
-                .env("PATH", bin.path())
-                .env_remove("BASH_ENV")
-                .output()
-                .unwrap()
-        };
-        // Rust holder blocks bash.
-        let a = acquire_run_at(&lock, "rust-run", LockMode::Mkdir).unwrap();
-        let out = bash("source \"$1\"; ORCH_REPO=\"$2\"; orch_acquire_lock");
-        assert_eq!(out.status.code(), Some(75), "{}", String::from_utf8_lossy(&out.stderr));
-        assert!(String::from_utf8_lossy(&out.stderr).contains("lock held by run rust-run"));
-        drop(a);
-        // Bash holder blocks Rust: hold it from a background bash for the check.
-        let mut holder = Command::new("bash")
-            .args(["-c", "source \"$1\"; ORCH_REPO=\"$2\"; ORCH_RUN_ID=bash-run; orch_acquire_lock; echo ok; sleep 30", "_"])
-            .arg(lib_lock())
-            .arg(repo.path())
-            .env("PATH", bin.path())
-            .env_remove("BASH_ENV")
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut line = String::new();
-        std::io::BufRead::read_line(&mut std::io::BufReader::new(holder.stdout.take().unwrap()), &mut line).unwrap();
-        let err = acquire_run_at(&lock, "rust-run", LockMode::Mkdir).unwrap_err();
         holder.kill().unwrap();
         holder.wait().unwrap();
         assert!(matches!(&err, LockError::Held { run_id, .. } if run_id == "bash-run"), "{err}");

@@ -12,7 +12,7 @@ against recorded decisions** instead of re-deciding from scratch. The pipeline i
 explicit: **explore (clear the fog) → PRD → plan → orchestrate (workers in
 worktrees, verify loops, CI-green PRs, never auto-merge) → review / test / docs →
 write it back to memory.** Clear bugs may take a **fast-lane** (triage agent
-brief → Ready → orch, no PRD/plan). AFK pickup is opt-in (`orch-auto` / systemd),
+brief → Ready → orch, no PRD/plan). AFK pickup is opt-in (`cdamux run --watch` / systemd),
 not default. Headless stays a local one-prompt loop without Kanban/PR. Operator
 guide: [`doc/orchestration.md`](doc/orchestration.md). One dependency language (`Blocked by:`), one
 out-of-scope register, one behavioral-brief contract run across the whole pipeline

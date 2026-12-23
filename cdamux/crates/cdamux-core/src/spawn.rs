@@ -505,7 +505,7 @@ fn uuid_v4() -> Option<String> {
 }
 
 /// Registry entry for a spawned session; `None` for the home session and unlabelled
-/// spawns (nothing to restore). Orch workers never reach this path (orch.sh spawns them).
+/// spawns (nothing to restore). Orch workers never reach this path (`cdamux run` launches them).
 fn registry_record(
     name: &str,
     path: &Path,

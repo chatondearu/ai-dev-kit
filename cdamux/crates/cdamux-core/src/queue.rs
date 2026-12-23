@@ -1,6 +1,6 @@
 //! Job queue for the run that holds the repo lock (ADR-032 decision 3; ADR-020 decision 4,
-//! amended 2026-12-11). Same files as `orch.sh` (`lib/queue.sh`), so an `orch.sh` holder and a
-//! `cdamux run` holder drain each other's jobs. Layout under `<repo>/.orch/queue/`:
+//! amended 2026-12-11). Same files as the
+//! former bash harness; `cdamux run` holders drain each other's jobs. Layout under `<repo>/.orch/queue/`:
 //!
 //! - `<job>.json`: queued job (written as `.tmp.<id>`, then renamed)
 //! - `claimed/<run_id>/<job>.json`: owned by run `<run_id>` (rename = one owner)
@@ -155,7 +155,7 @@ pub struct JobSpec {
     pub issues: Vec<String>,
 }
 
-/// `20261211T000000Z` (UTC, the shape of orch.sh run ids and job id prefixes).
+/// `20261211T000000Z` (UTC, the shape of run ids and job id prefixes).
 pub fn utc_stamp() -> String {
     crate::state_finalize::utc_now_iso().replace(['-', ':'], "")
 }
@@ -224,7 +224,7 @@ impl Queue {
     }
 
     /// Only claim jobs of these modes; the others stay queued for a holder that can run them
-    /// (an `orch.sh` holder runs every mode, `cdamux run` only `pr-fix` until slice 5b of #679).
+    /// (a holder may support only some modes).
     pub fn set_modes(&mut self, modes: &'static [&'static str]) {
         self.modes = Some(modes);
     }
@@ -701,7 +701,7 @@ pub fn default_held(root: &Path, ids: &[String]) -> Vec<(String, String)> {
     }
 }
 
-/// The frontier gate of a direct `run --issue` (as `orch.sh`): why the issue is held, if it is.
+/// The frontier gate of a direct `run --issue`: why the issue is held, if it is.
 /// Skipped for a foam slug, with `ORCH_FRONTIER=0` or without `gh`. The repo comes from `root`.
 pub fn direct_held(root: &Path, issue: &str) -> Option<String> {
     if !numeric_id(issue) || std::env::var("ORCH_FRONTIER").is_ok_and(|v| v == "0") {

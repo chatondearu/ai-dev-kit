@@ -1,22 +1,22 @@
 # Opt-in AFK Ready poller (ADR-002). NOT enabled by install.sh.
 #
 # Setup:
-#   1. Copy this file + cda-orch-auto.timer to ~/.config/systemd/user/
-#   2. Copy cda-orch-auto.env.example → ~/.config/cda-orch-auto.env and edit
+#   1. Copy this file + cda-watch.timer to ~/.config/systemd/user/
+#   2. Copy cda-watch.env.example → ~/.config/cda-watch.env and edit
 #   3. systemctl --user daemon-reload
-#   4. systemctl --user enable --now cda-orch-auto.timer
-# Stop (free the machine): systemctl --user stop cda-orch-auto.timer
+#   4. systemctl --user enable --now cda-watch.timer
+# Stop (free the machine): systemctl --user stop cda-watch.timer
 #
 # Prefer a dedicated host (clone + gh auth + agent CLI) so the laptop stays free.
 
 [Unit]
-Description=cda-dev orch-auto (one Ready pickup cycle)
+Description=cda-dev Ready poller (one pickup cycle)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=oneshot
-EnvironmentFile=-%h/.config/cda-orch-auto.env
+EnvironmentFile=-%h/.config/cda-watch.env
 # cdamux must be on PATH (see the env file); override the path after copy if needed.
 ExecStart=cdamux run --watch --once --repo ${ORCH_REPO}
 Nice=10

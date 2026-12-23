@@ -1,7 +1,7 @@
-//! `cdamux task pick` (ADR-031, slice 4 of #681; the Rust side of #664). Spec resolution of
-//! `orch_ready_pickup_one`: PLAN > `## Agent Brief` comment from a trusted author > ready card
+//! `cdamux task pick` (ADR-031, slice 4 of #681; the Rust side of #664). Spec resolution:
+//! PLAN > `## Agent Brief` comment from a trusted author > ready card
 //! with `## Acceptance` or `## Done when`, resolved once as `spec_ref` and `lane` (ADR-002,
-//! ADR-006). `lib/*.sh` keeps its copy until the shims of epic #682.
+//! ADR-006).
 
 use crate::run_prep::layout_find;
 use std::path::{Path, PathBuf};

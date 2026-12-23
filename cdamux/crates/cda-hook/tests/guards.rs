@@ -1,7 +1,7 @@
 //! Allow / deny tables of the worker guards (ADR-019), run against the built binary.
 //!
 //! `fixtures/guard_cases.jsonl` was recorded from the node push guard this crate replaced:
-//! every command `test_agents.sh` fed it, with the verdict it gave (`rc`). `{R}`, `{W}` and
+//! every command the former bash suite fed it, with the verdict it gave (`rc`). `{R}`, `{W}` and
 //! `{O}` are the fixture directories built by [`Fixtures::new`]. Changed on purpose since:
 //! `gh issue create` needs `--issue-create` (amendment 2026-12-11, `writer_flow.rs`).
 

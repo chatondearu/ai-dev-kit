@@ -1,6 +1,6 @@
 //! `cdamux run` holder side of the job queue (ADR-032 decision 3): take the run lock, drain
 //! queued jobs into a pool while the run's own work goes on, and the launcher side that queues
-//! a job when the lock is held (`--queue`, what `orch-lock-retry.sh` does for `orch.sh`).
+//! a job when the lock is held (`--queue`).
 //! No detached waiter: `cdamux run drain --job <id>` is the bounded waiter, called by the
 //! scheduler.
 
@@ -280,7 +280,7 @@ pub fn run_or_queue<T>(l: Launch, work: impl FnOnce() -> T) -> Gate<T> {
         Err(e @ LockError::Held { .. }) => e,
         Err(e) => return Gate::Held(e),
     };
-    // The notice orch.sh prints on a held lock, with the holder's run id.
+    // The held-lock notice, with the holder's run id.
     eprintln!("{held}");
     let (Some(spec), LockError::Held { run_id, .. }) = (spec, &held) else { return Gate::Held(held) };
     match unqueueable.map_or_else(|| q.enqueue(spec), |why| Err(why.to_string())) {
@@ -294,7 +294,7 @@ pub fn run_or_queue<T>(l: Launch, work: impl FnOnce() -> T) -> Gate<T> {
             Gate::Queued { held: run_id.clone(), job }
         }
         Err(why) => {
-            eprintln!("orch-lock-retry: job not queueable ({why}); waiting for the lock (#462)");
+            eprintln!("queue: job not queueable ({why}); waiting for the lock (#462)");
             q.say(&spec.requester, "report", &held.to_string());
             let start = Instant::now();
             loop {
@@ -369,7 +369,7 @@ pub fn wait_for_job(repo: &Path, job: &str, run: &str, spawner: &dyn Spawner, ma
                 .map(|j| j.requester)
                 .unwrap_or_default();
             let secs = wait.as_secs();
-            eprintln!("orch-lock-retry: job {job} still queued after {secs}s");
+            eprintln!("queue: job {job} still queued after {secs}s");
             q.say(
                 &req,
                 "error",

@@ -1,8 +1,8 @@
 //! Worktree trust preflight (ADR-013 rule 6, #531): an agent must not start on a trust
 //! prompt, and a worktree only inherits the trust of its source repo. mise and direnv trust
 //! is only checked here (the owner or `cda.aitools.trust` grants it); Claude folder trust is
-//! copied from the source repo to its own worktree. Same rules as orch.sh
-//! `orch_trust_preflight`.
+//! copied from the source repo to its own worktree. Port of the
+//! former bash trust preflight.
 
 use serde_json::{json, Value};
 use std::ffi::OsString;

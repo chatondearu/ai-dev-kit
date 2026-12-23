@@ -1,7 +1,6 @@
-//! Worktree and run context of `cdamux run` (ADR-031, slice 5a of #679). Same rules as
-//! `lib/worktree.sh` (`orch_worktree_add`, `orch_worktree_bootstrap`, `orch_disk_guard`) and
-//! `lib/loop.sh` (`orch_resolve_context`, `orch_render_prompt`, `orch_layout_find`), which
-//! orch.sh keeps until the shims of epic #682.
+//! Worktree and run context of `cdamux run` (ADR-031, slice 5a of #679). Port of the
+//! former bash worktree setup (add, bootstrap, disk guard) and run context (context,
+//! prompt, layout lookup).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

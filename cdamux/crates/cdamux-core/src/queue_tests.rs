@@ -1,5 +1,5 @@
 //! Unit tests of the job queue: the cases of `tests/test_lock_queue.sh` (PLAN-549) that sit
-//! below the launcher, plus both directions of the bash/Rust file compatibility.
+//! below the launcher, plus the on-disk job format.
 
 use super::*;
 use crate::hermetic::Command;
@@ -42,14 +42,6 @@ pub fn spec(mode: &str, pr: &str, req: &str, issues: &[&str]) -> JobSpec {
 pub fn queue_events() -> Vec<Value> {
     let dir = log::log_dir().unwrap();
     log::read_since(&dir, 0).into_iter().filter(|e| e["type"] == "queue").collect()
-}
-
-fn lib_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../skills/core/cda-dev/scripts/lib")
-}
-
-fn have(bin: &str) -> bool {
-    Command::new("sh").args(["-c", &format!("command -v {bin}")]).output().is_ok_and(|o| o.status.success())
 }
 
 #[test]
@@ -247,47 +239,15 @@ fn a_two_id_job_ends_once_after_the_last_terminal_line() {
 }
 
 #[test]
-fn a_job_bash_enqueued_is_taken_here_and_a_job_enqueued_here_passes_bash_validation() {
-    if !have("bash") || !have("jq") {
-        return;
-    }
-    let home = TempHome::new();
+fn a_job_file_of_the_shared_format_shows_its_claim_and_a_pr_job_is_taken_as_pr_id() {
+    let _home = TempHome::new();
     let repo = tempfile::tempdir().unwrap();
     let q = queue(repo.path());
-    let lib = lib_dir();
-    let bash = |script: &str, args: &[&str]| {
-        Command::new("bash")
-            .args(["-c", script, "_"])
-            .args(args)
-            .env("ORCH_REPO", repo.path())
-            .env("CDAMUX_HOME", home.path())
-            .output()
-            .unwrap()
-    };
-    // bash -> rust
-    let out = bash(
-        "source \"$1/queue.sh\"; orch_queue_enqueue ready-pickup '' a-bash '{\"ORCH_MAX_ITER\":\"2\"}' 11 12",
-        &[lib.to_str().unwrap()],
-    );
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    let id = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    assert_eq!(q.list().iter().map(|l| l.job.id.clone()).collect::<Vec<_>>(), std::slice::from_ref(&id));
-    let p = q.take("rust-run", &[], no_held).unwrap();
-    assert_eq!(p.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["11", "12"]);
-    // rust -> bash
-    let mine = q.enqueue(&spec("pr-fix", "58", "a-rust", &[])).unwrap();
-    let file = q.dir().join(format!("{mine}.json"));
-    let ok = bash("source \"$1/queue.sh\"; orch_queue_validate \"$2\"", &[lib.to_str().unwrap(), file.to_str().unwrap()]);
-    assert!(ok.status.success(), "bash rejects a job written here: {}", String::from_utf8_lossy(&ok.stderr));
-    // An orch.sh holder claims it: the claim lands where a Rust holder looks, with pr-<n> as id.
-    let took = bash(
-        "L=\"$1\"; for f in worktree loop progress frontier queue; do source \"$L/$f.sh\"; done; \
-         ORCH_RUN_ID=bash-run ORCH_FRONTIER=0; orch_queue_take 2>/dev/null; echo \"${ORCH_QUEUE_PENDING[*]}\"",
-        &[lib.to_str().unwrap()],
-    );
-    let line = String::from_utf8_lossy(&took.stdout).trim().to_string();
-    assert_eq!(line, format!("{}/claimed/bash-run/{mine}.json|pr-58", q.dir().display()), "{}", String::from_utf8_lossy(&took.stderr));
-    let listed = q.list();
-    // The first job is still claimed by the Rust holder above, the second by the bash one.
-    assert_eq!(listed.iter().map(|l| l.claimed_by.clone()).collect::<Vec<_>>(), [Some("bash-run".to_string()), Some("rust-run".to_string())]);
+    let id = "20261211T000000Z-0000abcd";
+    let raw = r#"{"id":"20261211T000000Z-0000abcd","created":"x","mode":"pr-fix","issues":[],"pr":"58","requester":"a-x","env":{"ORCH_MAX_ITER":"2"}}"#;
+    fs::create_dir_all(q.dir()).unwrap();
+    fs::write(q.dir().join(format!("{id}.json")), format!("{raw}\n")).unwrap();
+    let p = q.take("run-unit", &[], no_held).unwrap();
+    assert_eq!(p, vec![Pending { file: q.dir().join(format!("claimed/run-unit/{id}.json")), id: "pr-58".into() }]);
+    assert_eq!(q.list().iter().map(|l| l.claimed_by.clone()).collect::<Vec<_>>(), [Some("run-unit".to_string())]);
 }

@@ -29,6 +29,7 @@ case "$*" in
   *rebaseMergeAllowed*) echo true ;;
   *"repo view"*nameWithOwner*) echo '{{"nameWithOwner":"o/r","defaultBranchRef":{{"name":"main"}}}}' ;;
   *"pr list"*"--state merged"*)
+    [ ! -e "{s}/list-fail" ] || exit 1
     echo '[{{"number":5,"headRefName":"feat/1-issue-1","baseRefName":"main","mergedAt":"2026-12-10T10:00:00Z","closingIssuesReferences":[]}}]' ;;
   *"pr list"*"--state open"*) cat "{s}/open.json" 2>/dev/null || echo '[]' ;;
   *"pr create"*)
@@ -45,6 +46,7 @@ case "$*" in
   *"pr view"*) echo '{{"mergeable":"MERGEABLE","state":"OPEN"}}' ;;
   *"issue view"*) echo CLOSED ;;
   *"pr merge"*)
+    [ ! -e "{s}/merge-fail" ] || {{ echo "stub: merge refused" >&2; exit 1; }}
     set -e
     br="$(cat "{s}/pr-$3")"
     gc="{s}/gh-clone"
@@ -246,6 +248,85 @@ fn a_finished_plan_is_archived_in_the_reconcile_commit_once() {
     let again = lab.reconcile(&["--pr"]);
     assert!(text(&again).contains("no drift") && !text(&again).contains("archive\t"), "{}", text(&again));
     assert_eq!(lab.commits(), 3, "the second run changes nothing");
+}
+
+#[test]
+fn a_failing_gh_list_leaves_the_board_unchanged() {
+    let lab = Lab::new("green");
+    std::fs::write(lab.stub().join("list-fail"), "").unwrap();
+    for flags in [["--write"], ["--pr"]] {
+        let out = lab.reconcile(&flags);
+        assert!(!out.status.success(), "{}", text(&out));
+        assert!(text(&out).contains("board unchanged"), "{}", text(&out));
+    }
+    assert_eq!(git(&lab.repo(), &["status", "--porcelain", "--", "foam"]), "");
+    assert_eq!(lab.commits(), 1);
+}
+
+#[test]
+fn a_refused_merge_closes_no_issue() {
+    let lab = Lab::new("green");
+    std::fs::write(lab.stub().join("merge-fail"), "").unwrap();
+    let out = lab.reconcile(&["--pr"]);
+    assert!(text(&out).contains("not merged"), "{}", text(&out));
+    assert_eq!(lab.commits(), 1);
+    assert!(!lab.gh_log().contains("issue close"), "{}", lab.gh_log());
+}
+
+/// Leaves reconcile PR #9 open on pending checks, then lists it as PR #41 with green checks.
+/// Returns its head branch.
+fn open_reconcile_pr(lab: &Lab, cross_repository: bool) -> String {
+    let out = lab.reconcile(&["--pr"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let head = std::fs::read_to_string(lab.stub().join("pr-9")).unwrap().trim().to_string();
+    let open = serde_json::json!([{"number": 41, "headRefName": head, "isCrossRepository": cross_repository, "body": "Issues: 1\n"}]);
+    std::fs::write(lab.stub().join("open.json"), open.to_string()).unwrap();
+    std::fs::write(lab.stub().join("pr-41"), &head).unwrap();
+    std::fs::write(lab.stub().join("checks"), "green").unwrap();
+    std::fs::write(lab.stub().join("gh.log"), "").unwrap();
+    head
+}
+
+#[test]
+fn a_fork_pr_on_a_reconcile_branch_is_ignored() {
+    let lab = Lab::new("pending");
+    let head = open_reconcile_pr(&lab, true);
+    // The next run names its branch after its own pid: free the listed one as a fork would.
+    git(&lab.origin(), &["branch", "-D", &head]);
+    let out = lab.reconcile(&["--pr"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(!lab.gh_log().contains("pr merge 41"), "{}", lab.gh_log());
+    assert!(lab.gh_log().contains("pr create"), "{}", lab.gh_log());
+}
+
+#[test]
+fn an_open_reconcile_pr_with_extra_changes_is_left_for_the_maintainer() {
+    let lab = Lab::new("pending");
+    let head = open_reconcile_pr(&lab, false);
+    let meddle = lab.tmp.path().join("meddle");
+    git(lab.tmp.path(), &["clone", "-q", lab.origin().to_str().unwrap(), meddle.to_str().unwrap()]);
+    git(&meddle, &["checkout", "-q", &head]);
+    std::fs::write(meddle.join("foam/board/3.md"), card("ready", 3) + "x\n").unwrap();
+    git(&meddle, &["commit", "-qam", "meddle"]);
+    git(&meddle, &["push", "-q", "origin", &head]);
+    let out = lab.reconcile(&["--pr"]);
+    assert!(text(&out).contains("holds more than a reconcile"), "{}", text(&out));
+    assert!(!lab.gh_log().contains("pr merge"), "{}", lab.gh_log());
+    assert!(!lab.gh_log().contains("pr create"), "no duplicate while it is open: {}", lab.gh_log());
+    assert_eq!(lab.commits(), 1);
+}
+
+#[test]
+fn a_stale_reconcile_pr_is_closed_and_regenerated() {
+    let lab = Lab::new("pending");
+    open_reconcile_pr(&lab, false);
+    git(&lab.repo(), &["commit", "-q", "--allow-empty", "-m", "main moves"]);
+    git(&lab.repo(), &["push", "-q", "origin", "main"]);
+    let out = lab.reconcile(&["--pr"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(lab.gh_log().contains("pr close 41 --delete-branch"), "{}", lab.gh_log());
+    assert!(lab.gh_log().contains("pr create --base main"), "{}", lab.gh_log());
+    assert!(text(&out).contains("merged reconcile PR #9"), "{}", text(&out));
 }
 
 #[test]

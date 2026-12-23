@@ -212,12 +212,12 @@ enum Commands {
         #[command(subcommand)]
         command: WorktreeCommands,
     },
-    /// Model/effort tier of a role (same rules as `lib/agents.sh`, ADR-024).
+    /// Model/effort tier of a role (ADR-024).
     Tier {
         #[command(subcommand)]
         command: TierCommands,
     },
-    /// Resolve and run a repo's verify command (same rules as `lib/verify.sh`, ADR-031).
+    /// Resolve and run a repo's verify command (ADR-031).
     #[command(
         args_conflicts_with_subcommands = true,
         after_help = "Resolution: ORCH_VERIFY > AGENTS.md verify-<level>: > .cda/verify.toml > AGENTS.md \
@@ -256,7 +256,7 @@ ADR-016 meta PR only, the merge; run.* and task.* events, and with CDAMUX_AGENT_
 by review, gate, CI or merge, 4 stopped, 5 blocked, 6 silent agent. See cdamux/docs/run.md. \
 `--dry-run` prints the plan (context, client, tier, verify command) and spawns no agent;\n\
 with claude it asks the CLI which model the tier's alias resolves to and warns on a mismatch.\n\
-`--watch` is the Ready pickup tick (replaces `orch-auto.sh`): it lists the Ready cards, skips an open PR, an open \
+`--watch` is the Ready pickup tick: it lists the Ready cards, skips an open PR, an open \
 blocker, a missing spec and a card another watcher claimed (lease), claims up to `$ORCH_MAX_PARALLEL` (default 1) \
 in priority order, queues them as ready-pickup jobs and drains the queue. Each skip is on stderr with its reason; \
 `--dry-run` prints the ids that would start. `--once` ends after one tick, else it repeats every \
@@ -267,7 +267,7 @@ as untrusted (allowlisted commands only); pushes through the worker helpers and 
 to `<worktree>/.orch/pr-fix-summary.md`; then the review gate, the CI watch and the mergeable check. It never \
 merges. Exit 0 done, 1 blocked, 2 usage, 4 steered twice. The agent is `--agent`, `$ORCH_AGENT_PR_FIX`, \
 `$ORCH_AGENT`, the parent session's CLI, else the first on PATH.\n\
-A run takes the per-repo run lock (the one `orch.sh` takes): held by another run, it exits 75 with `orch: lock held by \
+A run takes the per-repo run lock: held by another run, it exits 75 with `orch: lock held by \
 run <id> (<path>)` on stderr and starts no worker. `--queue` queues the job for the holder instead and prints \
 `queued for run <id> (job <job>)` (a failed enqueue waits for the lock, `ORCH_QUEUE_WAIT_SECS`, never a third try). \
 The holder drains queued jobs into its pool while its own run goes on (`--max-parallel` covers both); \
@@ -336,7 +336,7 @@ The holder drains queued jobs into its pool while its own run goes on (`--max-pa
     },
     /// Merge a PR under the per-repo merge lock, or run a command under it (ADR-032).
     #[command(
-        after_help = "Same rules, exit codes and refusal text as `merge-lock.sh merge`: rebase merges only, \
+        after_help = "Rebase merges only,\
 mergeable gate, `gh pr merge --rebase --match-head-commit`; a PR behind origin/<base> is rebased, verified \
 (ORCH_MERGE_REBASE_VERIFY), pushed with a lease and merged once CI is green (ORCH_ALLOW_NO_CHECKS=1 or \
 `orch: allow-no-checks` accepts no checks). By default only ADR-016 foam paths merge (not foam/out-of-scope.md or foam/features/**), \
@@ -663,7 +663,7 @@ enum WorkerCommands {
         #[command(flatten)]
         launch: LaunchArgs,
     },
-    /// Trust preflight of a worktree before an agent starts in it (orch.sh): check mise and
+    /// Trust preflight of a worktree before an agent starts in it: check mise and
     /// direnv, and copy the Claude folder trust of its source repo. Exit 1: refused, with
     /// one line naming what to add.
     Trust {
@@ -1025,7 +1025,7 @@ enum LogCommands {
         /// Id of the event this one answers.
         #[arg(long)]
         cause: Option<String>,
-        /// Writer name (`orch.sh`, `hook`, `human`); default `cdamux`.
+        /// Writer name (`orch`, `hook`, `human`); default `cdamux`.
         #[arg(long)]
         client: Option<String>,
         /// Actor agent id (default: `$CDAMUX_AGENT_ID`).
@@ -1301,7 +1301,7 @@ Exit: 0 all pass, 1 a PR or the base failed, 2 usage, 3 merge conflict (stderr `
         /// Print the plan and exit; nothing is merged or verified.
         #[arg(long)]
         dry_run: bool,
-        /// Accepted for `orch.sh --gate-batch --agent` parity: no agent runs.
+        /// Accepted for parity with the former `--gate-batch --agent` flags: no agent runs.
         #[arg(long, hide = true)]
         agent: Option<String>,
         /// PR numbers, in merge order.
@@ -1309,7 +1309,7 @@ Exit: 0 all pass, 1 a PR or the base failed, 2 usage, 3 merge conflict (stderr `
         prs: Vec<u64>,
     },
     /// Remove leftover worktrees under `<repo>/.orch/worktrees` (dry-run unless `--apply`).
-    #[command(after_help = "Same output and exit codes as `orch-cleanup.sh`. An entry without a `.git` is skipped; \
+    #[command(after_help = "An entry without a `.git` is skipped; \
 only `git worktree remove --force` on a direct child of <repo>/.orch/worktrees runs. Exit 0.")]
     Cleanup {
         /// Repository (default: current directory).
@@ -1318,7 +1318,7 @@ only `git worktree remove --force` on a direct child of <repo>/.orch/worktrees r
         /// Remove for real (default: list only).
         #[arg(long, overrides_with = "dry_run")]
         apply: bool,
-        /// Accepted for `orch-cleanup.sh` parity: listing is already the default. Of
+        /// Accepted for parity with the former bash flags: listing is already the default. Of
         /// `--apply` and `--dry-run`, the last one wins.
         #[arg(long, overrides_with = "apply")]
         dry_run: bool,
@@ -1361,7 +1361,7 @@ struct HeadlessOpts {
     issue_only: bool,
 }
 
-/// `cdamux run --mode headless` (port of `headless.sh`): exit 0 done, 1 cap, 2 usage, 4 stopped, 5 blocked.
+/// `cdamux run --mode headless` (port of the former bash headless loop): exit 0 done, 1 cap, 2 usage, 4 stopped, 5 blocked.
 fn cmd_run_headless(repo: Option<String>, agent: Option<String>, dry_run: bool, o: HeadlessOpts) -> ExitCode {
     use cdamux_core::run_headless;
     let usage = |m: &str| {
@@ -1449,7 +1449,7 @@ fn refused_before_start(why: Option<String>) -> bool {
     true
 }
 
-/// `cdamux run cleanup` (port of `orch-cleanup.sh`).
+/// `cdamux run cleanup` (port of the former bash cleanup).
 fn cmd_run_cleanup(repo: Option<String>, apply: bool, names: &[String]) -> ExitCode {
     let root = cdamux_core::merge::repo_root(&repo_dir(repo));
     let rep = cdamux_core::run_cleanup::run(&root, names, apply);
@@ -1517,7 +1517,7 @@ fn cmd_gate_batch(repo: Option<String>, run_id: Option<String>, dry_run: bool, p
     ExitCode::from(rep.code)
 }
 
-/// Run id of this process: `$ORCH_RUN_ID`, else a UTC stamp like `orch.sh`'s.
+/// Run id of this process: `$ORCH_RUN_ID`, else a UTC stamp.
 fn run_id() -> String {
     std::env::var("ORCH_RUN_ID").ok().filter(|v| !v.is_empty()).unwrap_or_else(cdamux_core::queue::utc_stamp)
 }
@@ -1530,7 +1530,7 @@ fn exe_spawner(root: &std::path::Path, run: &str) -> cdamux_core::run_drain::Exe
     }
 }
 
-/// Exit code of a lock that stays held: 75 (`EX_TEMPFAIL`, as `orch.sh`); other errors 1.
+/// Exit code of a lock that stays held: 75 (`EX_TEMPFAIL`); other errors 1.
 fn lock_exit(e: &cdamux_core::lock::LockError) -> ExitCode {
     match e {
         cdamux_core::lock::LockError::Held { .. } => ExitCode::from(cdamux_core::lock::EXIT_LOCK_HELD),
@@ -1743,7 +1743,7 @@ fn cmd_run_drain(repo: Option<String>, job: Option<String>, max_parallel: Option
         },
     };
     match end {
-        // A drain has no work of its own: a failed job is its requester's (as `orch.sh`).
+        // A drain has no work of its own: a failed job is its requester's.
         DrainEnd::Done | DrainEnd::Failed => ExitCode::SUCCESS,
         DrainEnd::Held(holder) => {
             eprintln!("orch: lock held by run {holder} ({})", root.join(".orch/orch.lock").display());
@@ -1777,7 +1777,7 @@ fn spawn_issue(root: &std::path::Path, run: &str, id: &str, agent: Option<&str>,
     c.env("ORCH_RUN_ID", run).stdin(std::process::Stdio::null()).spawn()
 }
 
-/// The own issues of a multi-issue run, `max_p` at a time (`orch.sh` pool); returns the exit code
+/// The own issues of a multi-issue run, `max_p` at a time (the run's pool); returns the exit code
 /// of each issue that started. `--fail-fast` stops starting issues after the first failure.
 fn run_issues(
     root: &std::path::Path,
@@ -2217,7 +2217,7 @@ enum PrCommands {
     /// Watch a PR: CI to a verdict, then mergeable; ends early when it is merged or closed.
     #[command(
         after_help = "Prints one word: green (CI green, PR OPEN and MERGEABLE), red, none, timeout, merged \
-(by the maintainer, done) or closed. Env as lib/ci.sh: ORCH_CI_TIMEOUT (1800 s), ORCH_CI_POLL (5 s), \
+(by the maintainer, done) or closed. Env: ORCH_CI_TIMEOUT (1800 s), ORCH_CI_POLL (5 s), \
 ORCH_CI_NO_CHECKS_GRACE (60 s), ORCH_MERGEABLE_WAIT (60 s), ORCH_ALLOW_NO_CHECKS=1 or `orch: allow-no-checks` \
 in AGENTS.md (`none` is green only then). Every transition is a `pr` event with an idempotency key.\n\
 Exit: 0 green and mergeable, or merged; 1 otherwise; 2 usage."
@@ -3084,7 +3084,7 @@ fn cmd_worker_trust(repo: &std::path::Path, worktree: &std::path::Path) -> ExitC
 }
 
 fn cmd_worker_clean(dry_run: bool, roots: Vec<PathBuf>) -> ExitCode {
-    // One pass at a time (background kicks, orch.sh, manual): concurrent removals race.
+    // One pass at a time (background kicks, runs, manual): concurrent removals race.
     let lock = cdamux_core::cdamux_state_dir("logs").and_then(|d| {
         std::fs::create_dir_all(&d).ok()?;
         std::fs::OpenOptions::new()

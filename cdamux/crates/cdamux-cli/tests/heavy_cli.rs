@@ -1,17 +1,12 @@
 //! Heavy verify slots through `cdamux verify` (PLAN-679 slice 3, ADR-026 kept): the cases of
-//! `tests/test_heavy_lock.sh` that exercise the lock end to end, plus the cross-engine pair
-//! (a slot held by `lib/heavy-lock.sh` makes `cdamux verify` wait, and the reverse), since
-//! both engines share `$CDAMUX_HOME/heavy`.
+//! `tests/test_heavy_lock.sh` that exercise the lock end to end, plus a slot held by another
+//! process under `$CDAMUX_HOME/heavy`.
 
 use cdamux_core::hermetic::Command;
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
-
-fn heavy_sh() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../skills/core/cda-dev/scripts/lib/heavy-lock.sh")
-}
 
 struct Lab {
     home: tempfile::TempDir,
@@ -63,19 +58,12 @@ impl Lab {
             .collect()
     }
 
-    /// A bash process holding a slot until killed, as an `orch.sh` run would.
-    fn bash_holder(&self) -> Child {
-        let h = Command::new("bash")
-            .args(["-c", "source \"$1\"; orch_heavy_acquire; sleep 30"])
-            .arg("_")
-            .arg(heavy_sh())
-            .env("CDAMUX_HOME", self.home.path())
-            .env_remove("ORCH_HEAVY_SLOTS")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        assert!(until(|| self.held()), "bash holder wrote its pid");
+    /// Another live process holding slot 1 until killed.
+    fn holder(&self) -> Child {
+        let h = Command::new("sleep").arg("30").spawn().unwrap();
+        let slot = self.heavy().join(format!("slot-1.{}", h.id()));
+        std::fs::create_dir_all(&slot).unwrap();
+        std::fs::write(slot.join("pid"), format!("{}\n", h.id())).unwrap();
         h
     }
 }
@@ -131,36 +119,17 @@ fn a_heavy_marker_takes_a_slot() {
 }
 
 #[test]
-fn a_bash_holder_makes_cdamux_wait_then_dead_pid_is_reaped() {
+fn another_holder_makes_cdamux_wait_then_dead_pid_is_reaped() {
     let lab = Lab::new("verify-gate: true\n");
-    let mut holder = lab.bash_holder();
+    let mut holder = lab.holder();
     let mut c = lab.verify("gate");
     assert!(until(|| lab.status().starts_with("verify-wait|")), "queue shows verify-wait: {}", lab.status());
     std::thread::sleep(Duration::from_millis(300));
-    assert!(c.try_wait().unwrap().is_none(), "cdamux waits on the bash slot");
+    assert!(c.try_wait().unwrap().is_none(), "cdamux waits on the held slot");
     kill(&mut holder);
     assert!(finished(&mut c), "the dead holder is reaped and the verify runs");
     assert!(lab.status().is_empty(), "the phase is restored after the wait");
     assert_eq!(actions(&lab.locks()), ["wait", "acquire", "release"]);
-}
-
-#[test]
-fn cdamux_holder_makes_bash_wait() {
-    let lab = Lab::new("verify-gate: sleep 1.5\n");
-    let mut c = lab.verify("gate");
-    assert!(until(|| lab.held()));
-    let t0 = Instant::now();
-    let out = Command::new("bash")
-        .args(["-c", "source \"$1\"; orch_heavy_acquire; orch_heavy_release"])
-        .arg("_")
-        .arg(heavy_sh())
-        .env("CDAMUX_HOME", lab.home.path())
-        .env_remove("ORCH_HEAVY_SLOTS")
-        .output()
-        .unwrap();
-    assert!(out.status.success());
-    assert!(t0.elapsed() >= Duration::from_millis(500), "bash waited for the Rust slot");
-    assert!(finished(&mut c));
 }
 
 #[test]

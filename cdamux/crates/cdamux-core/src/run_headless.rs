@@ -1,4 +1,4 @@
-//! `cdamux run --mode headless` (PLAN-905, ADR-033 decision 8): port of `headless.sh`. One agent
+//! `cdamux run --mode headless` (PLAN-905, ADR-033 decision 8): port of the former bash headless loop. One agent
 //! against a repo with the verify loop: no issue, no PR, no worktree. The prompt is written to
 //! `<repo>/.orch/headless/prompt.md`; the agent is launched by [`crate::launch`] (boundary,
 //! trust preflight, tier, print mode) and logs next to it. The loop is [`crate::run_loop`],

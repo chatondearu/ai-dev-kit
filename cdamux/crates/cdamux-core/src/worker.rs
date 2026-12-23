@@ -1822,7 +1822,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
     // A private Nix cache may grow to its cap ([`crate::nix_cache`]).
     let checkout = checkout.saturating_add(target_repo.as_deref().filter(|r| sandbox && crate::nix_cache::is_nix_project(r)).map_or(0, |r| {
         let cfg = crate::load_config().map(|c| c.worker).unwrap_or_default();
-        let main = r.canonicalize().unwrap_or_else(|_| r.to_path_buf());
+        let main = crate::worker_optin::main_checkout(r).unwrap_or_else(|| r.to_path_buf());
         if crate::nix_cache::uses_default(&cfg, &main) { 0 } else { crate::nix_cache::max_bytes(&cfg) }
     }));
     if let Some(p) = guard_path {

@@ -428,6 +428,32 @@ runs `exec --sandbox workspace-write`, cursor-agent `-p --trust` without `--forc
 (`--trust` skips the workspace-trust prompt, not command approval); their
 allowlists live in their own CLI config.
 
+### Nix cache of sandboxed workers
+
+`~/.cache/nix` is not writable in the sandbox. A worker whose checkout has a `flake.nix`,
+`shell.nix` or `default.nix` gets `NIX_CACHE_HOME=$CDAMUX_HOME/sandbox/<host>/nix-cache`:
+private, empty at spawn (`/nix/store` stays shared, nothing is copied). Other projects get
+none. It is emptied when it passes 2048 MiB (checked every minute, so it can overshoot
+between checks), removed by `cdamux worker kill` / `reap`, and `cdamux worker clean` removes
+the ones whose tmux session is gone. `worker spawn` adds the cap to the `min_free_gib` check.
+Worst case on disk: the cap times `[orchestrator].max_workers`.
+
+One project can use your own cache instead, set in the **user** config only:
+
+```toml
+[worker]
+nix_cache_max_mib = 2048   # default; 0 = no cap
+
+[worker.projects."~/dev/nixos-config"]   # main checkout path
+default_nix_cache = true
+```
+
+Its sandboxed workers write `~/.cache/nix` (no cap, never cleaned by cdamux). **Risk:** your
+own `nix` trusts that cache, so a worker of that project can influence what you later
+evaluate and build outside the sandbox.
+
+Read at spawn and restore. Flake inputs not already in the store need a host the proxy allows.
+
 ### Per-project command opt-in
 
 A project can add command prefixes to its Claude workers' allowlist, in the **user** config

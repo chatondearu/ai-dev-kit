@@ -59,6 +59,14 @@ default = "claude"
 # [worker.projects."~/dev/my-app"]
 # allow = ["pnpm exec dotenvx", "dotenvx"]
 
+# Sandboxed workers of a Nix project get a private Nix cache, capped at `nix_cache_max_mib`
+# (default 2048, 0 = no cap). `default_nix_cache = true` hands one project's workers your own
+# ~/.cache/nix instead (they can then influence your later nix evaluations).
+# [worker]
+# nix_cache_max_mib = 2048
+# [worker.projects."~/dev/nixos-config"]
+# default_nix_cache = true
+
 [agents.cursor]
 command = "cursor-agent"
 

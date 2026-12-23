@@ -29,6 +29,10 @@ path, also for `msg`); git and gh have no network: publish with `__CDAMUX__ work
 [--force-with-lease]`, rebase input with `__CDAMUX__ worker fetch`, open the PR with
 `__CDAMUX__ worker pr-create --title "…" --body-file <file>`.
 
+In the sandbox (the default) git has no network for any client: `git fetch|pull|ls-remote`
+over SSH fails (an `ssh_config` ownership error means the same). Fetch with
+`__CDAMUX__ worker fetch`.
+
 To catch up with the default branch, always rebase; never merge it into your branch
 (a merge commit blocks the rebase merge of the PR). Note the remote head first
 (`git log -1 --format=%H origin/<your spawn branch>`), then `git fetch origin <default>`,

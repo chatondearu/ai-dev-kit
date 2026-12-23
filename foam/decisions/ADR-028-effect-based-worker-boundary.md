@@ -32,6 +32,12 @@ ADR-019 is superseded for the text guard and `--unguarded` only. These rules kee
 
 A sandboxed Claude worker has an empty config dir, so the maintainer's login does not reach it. Maintainer decision: a `claude setup-token` token in `$CDAMUX_HOME/keys/claude-oauth` (refused unless private to its owner) is passed as `CLAUDE_CODE_OAUTH_TOKEN` to Claude workers only, and it wins over `keys/claude`. **Accepted risk:** the sandboxed worker can read this one-year token; the network allowlist limits where it can send it, `--web` does not. It is never written to argv, `spec.json`, events or records. The supervisor also pre-seeds the first-run state in the worker's `.claude.json`.
 
+## Amendment 2026-12-23: Nix cache of the worker (#1036)
+
+Maintainer decision (option A): a sandboxed worker of a Nix project gets a writable, disposable Nix cache of its own (`NIX_CACHE_HOME` under `$CDAMUX_HOME/sandbox/<host>/`); the maintainer's `~/.cache/nix` stays unwritable. It starts empty, is capped (`[worker] nix_cache_max_mib`, default 2 GiB) and is removed on kill, reap and `worker clean`. One per worker, never shared, so no worker reads what another wrote.
+
+Exception, decided the same day: `[worker.projects."<main checkout>"] default_nix_cache = true` in the host config (never a repo file; off by default) hands that project's workers `~/.cache/nix`, meant for the NixOS config project. **Accepted risk:** the maintainer's own `nix` trusts that cache.
+
 ## Alternatives considered
 
 | Alternative | Why rejected |

@@ -212,6 +212,7 @@ pub fn kill_permanent(session: &str) -> io::Result<FinalizeReport> {
         Err(e) => return Err(io::Error::other(e.to_string())),
     }
     session_registry::remove(session)?;
+    crate::nix_cache::remove(session);
     let records: Vec<(String, Value)> = state_list(StateKind::Agents)
         .into_iter()
         .filter(|(_, _, v)| host_field(v) == Some(session))
@@ -245,6 +246,7 @@ pub fn kill_agent_permanent(id: &str) -> io::Result<(FinalizeReport, bool)> {
             }
             killed = true;
             session_registry::remove(&host)?;
+            crate::nix_cache::remove(&host);
             let ended = utc_now_iso();
             for (rid, _, run) in state_list(StateKind::Runs) {
                 if session_field(&run) == Some(host.as_str())

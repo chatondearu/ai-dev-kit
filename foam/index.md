@@ -46,7 +46,7 @@ Index: [[decisions/index|All ADRs]]
 - [[decisions/ADR-009-cdamux-session-restore-registry|ADR-009 — cdamux session restore registry]]
 - [[decisions/ADR-010-worker-cli-inheritance-and-tiers|ADR-010 — Worker CLI inheritance and tiers]]
 - [[decisions/ADR-011-cdamux-unified-state-model|ADR-011 — cdamux unified state model]]
-- [[decisions/ADR-012-foam-browser-replaces-notes-sidecar|ADR-012 — Foam browser replaces Notes sidecar]]
+- [[decisions/ADR-012-foam-browser-replaces-notes-sidecar|ADR-012 — Foam browser replaces Notes sidecar]] (superseded by ADR-034)
 - [[decisions/ADR-013-mise-alongside-nix-devshell|ADR-013 — Mise alongside Nix for daily Node/Rust]]
 - [[decisions/ADR-014-cdamux-dedicated-navigator-session|ADR-014 — cdamux dedicated navigator session]]
 - [[decisions/ADR-015-global-and-nested-orchestrators|ADR-015 — Global and nested cdamux orchestrators]]
@@ -55,10 +55,11 @@ Index: [[decisions/index|All ADRs]]
 - [[decisions/ADR-018-message-delivery-wake-line|ADR-018 — Message delivery: wake line, never a pasted body]]
 - [[decisions/ADR-019-worker-permission-boundary|ADR-019 — Worker permission boundary]]
 - [[decisions/ADR-020-orch-run-liveness|ADR-020 — orch run liveness]]
-- [[decisions/ADR-021-cdamux-live-board|ADR-021 — Live Board is a projection]]
+- [[decisions/ADR-021-cdamux-live-board|ADR-021 — Live Board is a projection]] (Fleet tab removed by ADR-034)
 - [[decisions/ADR-024-failure-class-and-tiers|ADR-024 — Failure class and four tiers]]
 - [[decisions/ADR-026-heavy-verify-lock|ADR-026 — Host-wide lock for heavy verify steps]]
 - [[decisions/ADR-033-cdamux-run-parity-shim|ADR-033 — `cdamux run` parity and the bash shims]]
+- [[decisions/ADR-034-fleet-side-tabs-preview-and-graph|ADR-034 — Fleet side tabs: Preview and Orch graph only]] (also covers ADR-022's side tabs)
 - [[board/README|Foam board]] (execution status; ADR-016)
 - [[graph/README|Foam machine graph + orch overlay]]
 - [[handoff/2026-12-21-kit-plan|Handoff 2026-12-21]] (ai-dev-kit improvement plan paused: status, critical path, resume)
@@ -67,7 +68,7 @@ Index: [[decisions/index|All ADRs]]
 
 | PRD | Status |
 | --- | ------ |
-| [[prd/PRD-1005-cdamux-tui-redesign|PRD-1005]] cdamux TUI redesign: external open, Fleet badges, orchestration graph (plan: [[plans/PLAN-1005-cdamux-tui-redesign|PLAN-1005]]; slices #1006–#1013, after the next cdamux release) | review |
+| [[prd/PRD-1005-cdamux-tui-redesign|PRD-1005]] cdamux TUI redesign: external open, Fleet badges, orchestration graph (plan: [[plans/PLAN-1005-cdamux-tui-redesign|PLAN-1005]]; slices #1006–#1013; 0.1.0 is out, #1006 first) | approved |
 | [[prd/PRD-682-orch-removal-docs-sweep|PRD-682]] remove orch.sh, docs sweep, skill triage, foam diet (plan: [[plans/PLAN-682-orch-removal-docs-sweep|PLAN-682]]; slices #763–#770) | review |
 | [[prd/PRD-681-orch-parity-shim|PRD-681]] orch.sh parity (review, frontier, pr-fix, watch) and shims; [[decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] (plan: [[plans/PLAN-681-orch-parity-shim|PLAN-681]]; slices #750–#762) | review |
 | [[prd/PRD-worker-flow-round-2|PRD worker flow round 2]] `orch.sh` parity, one kit source, verifier waivers, git fail-fast (plans: [[plans/PLAN-worker-flow-parity-permissions|parity]], [[plans/PLAN-orch-foam-card-brief-resolve|card brief]], [[plans/PLAN-kit-single-source-nix-hooks|single source]], [[plans/PLAN-verifier-waivers-skip-design|waivers]], [[plans/PLAN-git-fail-fast-network|git]], [[plans/PLAN-worker-flow-acceptance-run|acceptance]]) | approved |

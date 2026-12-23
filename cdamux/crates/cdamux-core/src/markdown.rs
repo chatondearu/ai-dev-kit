@@ -1,6 +1,6 @@
 //! Terminal-oriented markdown rendering (pulldown-cmark).
 //!
-//! Shared by `cdamux notes show --render` and the Fleet Foam sidecar preview.
+//! Used by `cdamux notes show --render`.
 
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
@@ -46,17 +46,6 @@ pub fn render_markdown_terminal(md: &str) -> String {
     out
 }
 
-/// Keep at most `max_lines` lines; append a visible cue when truncated.
-pub fn truncate_lines(body: &str, max_lines: usize) -> String {
-    let lines: Vec<&str> = body.lines().collect();
-    if lines.len() <= max_lines {
-        return body.to_string();
-    }
-    let mut out = lines[..max_lines].join("\n");
-    out.push_str("\n… (truncated)");
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -67,13 +56,5 @@ mod tests {
         assert!(out.contains("# Title"), "{out}");
         assert!(out.contains("- one"), "{out}");
         assert!(out.contains("- two"), "{out}");
-    }
-
-    #[test]
-    fn truncate_lines_adds_cue() {
-        let body = (0..5).map(|i| format!("L{i}")).collect::<Vec<_>>().join("\n");
-        let out = truncate_lines(&body, 3);
-        assert_eq!(out, "L0\nL1\nL2\n… (truncated)");
-        assert_eq!(truncate_lines(&body, 10), body);
     }
 }

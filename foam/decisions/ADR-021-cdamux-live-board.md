@@ -3,6 +3,7 @@
 - **Status**: accepted
 - **Date**: 2026-12-06
 - **Final wording 2026-12-22** ([#764](https://github.com/chatondearu/ai-dev-kit/issues/764)): see [Final wording](#final-wording-2026-12-22). Where older text below differs, that section wins.
+- **Amended 2026-12-23**: [[ADR-034-fleet-side-tabs-preview-and-graph|ADR-034]] removes the Fleet Board tab (decision 7 and its mention in the final wording); the projection stays.
 - **Tags**: #architecture #cdamux #foam
 - **GitHub**: [#482](https://github.com/chatondearu/ai-dev-kit/issues/482)
 

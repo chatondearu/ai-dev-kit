@@ -611,26 +611,10 @@ are kept. Highlights:
   - Default file: `<project>/.cdamux/notes.md`.
   - Optional `central_root` → one `{slug}.md` per project path under that directory.
   - CLI: `cdamux notes list|show|edit` (`show --render` uses **pulldown-cmark** for terminal output).
-  - **Fleet sidecar**: the former Notes tab is **Foam** (ADR-012) — read-only
-    **collapsible tree** of `foam/**/*.md` anchored at git toplevel / discovered
-    project root (not pane cwd), capped at 500 files. Missing or empty `foam/`
-    shows an explicit empty state. Press `t` on the Foam tab to focus the tree
-    (`Esc` leaves): `j k` / `↑ ↓` move, `h l` / `← →` collapse / expand (`h` on a
-    file jumps to its directory), `Enter` toggles a directory; a mouse click on a
-    row selects it (and toggles a directory). The painted rows are a **window
-    around the cursor** sized to the pane, with a **rendered markdown preview**
-    below (same pulldown-cmark path as `notes show --render`, capped at 64 KiB
-    input and 120 output lines with a `… (truncated)` cue; no HTML or images).
-    **Wikilinks**: `[[name]]`, `[[path|label]]` and `[[name#heading]]` of the
-    selected file are listed above the preview (4 at a time); `[` `]` pick one, `Enter` opens it,
-    `b` / `Backspace` goes back (50-entry history). `m` toggles the preview between the rendered view and the raw markdown
-    source (`── preview (raw) ──`; same 64 KiB / 120-line caps and scroll); the mode is kept
-    while browsing files. A target resolves only against
-    the listing — exact `foam/<target>.md`, then first file with the same stem —
-    otherwise it shows `(unresolved)`. CLI notes are unchanged. Deep-link (#269):
-    when pane **preview** text contains a `foam/...` path (last match wins), Fleet
-    selects that row (expanding its directories) on the Foam tab, or shows a
-    missing banner. Non-foam paths are ignored; in-app only (no `$EDITOR`).
+- **Fleet side tabs** (ADR-034): **Preview** and **Orch graph**, switched with `Tab`
+  or a click. The Preview chrome box shows the session's PR (number, state, title) and
+  issue as OSC 8 links. Fleet does not browse `foam/` or show the board: read project
+  documents in their own app, and the board with `cdamux board`.
 
 ## Session naming
 

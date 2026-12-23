@@ -1,6 +1,6 @@
 # ADR-012 — Foam browser replaces Fleet Notes sidecar
 
-- **Status**: accepted
+- **Status**: superseded by [[ADR-034-fleet-side-tabs-preview-and-graph|ADR-034]] (2026-12-23)
 - **Date**: 2026-11-13
 - **Tags**: #architecture #cdamux #foam
 - **GitHub**: [#266](https://github.com/chatondearu/ai-dev-kit/issues/266)

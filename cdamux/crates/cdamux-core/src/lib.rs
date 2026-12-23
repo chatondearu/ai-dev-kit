@@ -149,13 +149,8 @@ pub use live_board::{
     snapshot_for_projects, BoardCardView, BoardCounts, BoardError, BoardLive, BoardScope,
     BoardSnapshot, BOARD_COLUMNS, DONE_CAP,
 };
-pub use foam::{
-    extract_foam_path_from_text, extract_wikilinks, find_foam_entry, foam_file_wikilinks,
-    list_foam, normalize_foam_path, preview_foam_markdown, preview_foam_raw, resolve_foam_root,
-    resolve_project_root, resolve_wikilink, FoamListing, FoamRow, FoamTree, WikiLink, FOAM_DIR,
-    FOAM_LIST_CAP, FOAM_PREVIEW_MAX_BYTES, FOAM_PREVIEW_MAX_LINES,
-};
-pub use markdown::{render_markdown_terminal, truncate_lines};
+pub use foam::extract_foam_path_from_text;
+pub use markdown::render_markdown_terminal;
 pub use notes::{ensure_note_file, note_refs_for_projects, resolve_note_path, NoteRef};
 pub use orch_graph_layout::{
     graph_node_order, layout_orch_graph, CellClass, GraphCell, GraphLayout, NodeBox, NodeState, BOX_H,

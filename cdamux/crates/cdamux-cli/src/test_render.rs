@@ -385,21 +385,6 @@ pub(crate) fn render_app(w: u16, h: u16, tab: AppTab, side_tab: SideTab) -> Vec<
     render_app_ex(w, h, tab, side_tab, fixture_rows(), fixture_graph(), None, false)
 }
 
-/// Fleet Foam tab with a caller-supplied body (overflow / preview chrome tests).
-pub(crate) fn render_fleet_foam(w: u16, h: u16, foam_text: &str) -> Vec<String> {
-    render_app_ex_foam(
-        w,
-        h,
-        AppTab::Fleet,
-        SideTab::Foam,
-        fixture_rows(),
-        fixture_graph(),
-        None,
-        false,
-        foam_text,
-    )
-}
-
 /// [`render_app`] with `rows`, `graph`, the full-screen Graph view open on node
 /// `graph_view`, and the `?` overlay on top when `help`.
 #[allow(clippy::too_many_arguments)]
@@ -412,32 +397,6 @@ pub(crate) fn render_app_ex(
     graph: OrchGraphView,
     graph_view: Option<usize>,
     help: bool,
-) -> Vec<String> {
-    render_app_ex_foam(
-        w,
-        h,
-        tab,
-        side_tab,
-        rows,
-        graph,
-        graph_view,
-        help,
-        "(no foam)",
-    )
-}
-
-/// Like [`render_app_ex`] but with an explicit Foam sidecar body.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn render_app_ex_foam(
-    w: u16,
-    h: u16,
-    tab: AppTab,
-    side_tab: SideTab,
-    rows: Vec<TreeRow>,
-    graph: OrchGraphView,
-    graph_view: Option<usize>,
-    help: bool,
-    foam_text: &str,
 ) -> Vec<String> {
     let chrome = SessionChrome {
         repo: "alpha".into(),
@@ -453,8 +412,8 @@ pub(crate) fn render_app_ex_foam(
     let mut cfg = Config::default();
     cfg.projects.roots.push(ProjectRoot { path: "/src".into(), label: "src".into() });
     let settings = SettingsForm::new(None);
-    // The Review header follows the selected row, as in the live TUI.
-    let review_links = match &rows[1] {
+    // The chrome links follow the selected row, as in the live TUI.
+    let links = match &rows[1] {
         TreeRow::Session { session, .. } => session.links.clone(),
         _ => AgentLinks::default(),
     };
@@ -465,10 +424,7 @@ pub(crate) fn render_app_ex_foam(
         focus: FocusArea::Tree,
         preview_text: PREVIEW,
         preview_scroll: 0,
-        foam_text,
-        board_text: "scope global  ready:0  in-progress:0  in-review:0  blocked:0  done:0",
-        review_text: "Select a session.",
-        review_links: &review_links,
+        links: &links,
         orch_graph: &graph,
         graph_view,
         composer_line: "",
@@ -477,7 +433,7 @@ pub(crate) fn render_app_ex_foam(
         session_chrome: Some(&chrome),
         status_line: "",
     };
-    let (mut tree_rect, mut preview_rect) = (None, None);
+    let (mut tree_rect, mut preview_rect, mut tabs_rect) = (None, None, None);
     render(w, h, |f| {
         draw_app_screen(
             f,
@@ -491,6 +447,7 @@ pub(crate) fn render_app_ex_foam(
             help,
             &mut tree_rect,
             &mut preview_rect,
+            &mut tabs_rect,
         )
     })
 }
@@ -509,7 +466,7 @@ fn rename_fixture() -> RenameState {
 fn short_terminals_keep_tabs_composer_and_modal_hints() {
     // 99x14: stacked sidecar is too short for the chrome box; tabs and the input row stay.
     let screen = render_app(99, 14, AppTab::Fleet, SideTab::Preview).join("\n");
-    assert!(screen.contains("Preview  Foam  Board") && screen.contains("→ alpha-main"), "{screen}");
+    assert!(screen.contains("Preview · Orch graph") && screen.contains("→ alpha-main"), "{screen}");
     assert!(!screen.contains("┌ session"), "{screen}");
     let modal = render(80, 8, |f| draw_rename_modal(f, &rename_fixture())).join("\n");
     assert!(modal.contains("Enter save · Esc cancel"), "{modal}");
@@ -525,12 +482,30 @@ fn top_row_is_two_tabs_and_legend() {
 }
 
 #[test]
-fn board_tab_sits_after_foam_and_is_read_only() {
-    let screen = render_app(99, 24, AppTab::Fleet, SideTab::Board).join("\n");
-    assert!(screen.contains("Preview  Foam  Board  Review  Orch graph"), "{screen}");
-    // The Board footer keeps the way out (`? help · q quit`) and no longer claims `j/k`.
-    assert!(screen.contains("board: s scope (read-only) · ? help · q quit"), "{screen}");
-    assert!(!screen.contains("j/k highlight"), "{screen}");
+fn preview_chrome_shows_pr_state_title_and_issue() {
+    let chrome = |w, h| {
+        render_app_ex(w, h, AppTab::Fleet, SideTab::Preview, fixture_link_rows(), fixture_graph(), None, false)
+            .join("\n")
+    };
+    for (w, h) in SIZES {
+        let screen = chrome(w, h);
+        assert!(screen.contains("PR #318 OPEN · issue #312"), "{w}x{h}\n{screen}");
+        assert!(screen.contains("feat(cdamux): show links"), "{w}x{h}\n{screen}");
+    }
+    // Both labels on that line are clickable.
+    crate::link_ui::take_recorded();
+    let screen = chrome(120, 40);
+    let line = screen.lines().position(|l| l.contains("PR #318 OPEN")).expect("link line") as u16;
+    let on_line: Vec<String> = crate::link_ui::take_recorded()
+        .into_iter()
+        .filter_map(|(y, url)| (y == line).then_some(url))
+        .collect();
+    // The tree column shares screen rows with the side panel and is drawn first.
+    let expected = ["https://github.com/o/r/pull/318", "https://github.com/o/r/issues/312"].map(String::from);
+    assert!(on_line.ends_with(&expected), "{on_line:?}");
+    // A short side pane gives up preview rows before the links.
+    let short = chrome(120, 15);
+    assert!(short.contains("PR #318 OPEN"), "{short}");
 }
 
 #[test]
@@ -561,10 +536,7 @@ fn form_controls_render_input_bg_select_checkbox_and_active_tab() {
         focus: FocusArea::Tree,
         preview_text: PREVIEW,
         preview_scroll: 0,
-        foam_text: "(no foam)",
-        board_text: "scope global  ready:0  in-progress:0  in-review:0  blocked:0  done:0",
-        review_text: "Select a session.",
-        review_links: &no_links,
+        links: &no_links,
         orch_graph: &graph,
         graph_view: None,
         composer_line: "",
@@ -573,7 +545,7 @@ fn form_controls_render_input_bg_select_checkbox_and_active_tab() {
         session_chrome: Some(&chrome),
         status_line: "",
     };
-    let (mut tree_rect, mut preview_rect) = (None, None);
+    let (mut tree_rect, mut preview_rect, mut tabs_rect) = (None, None, None);
     term.draw(|f| {
         draw_app_screen(
             f,
@@ -587,6 +559,7 @@ fn form_controls_render_input_bg_select_checkbox_and_active_tab() {
             false,
             &mut tree_rect,
             &mut preview_rect,
+            &mut tabs_rect,
         )
     })
     .unwrap();
@@ -655,16 +628,9 @@ fn golden_screens() {
             ("spawn-modal", render_spawn_modal(w, h)),
             ("rename-modal", render(w, h, |f| draw_rename_modal(f, &rename_fixture()))),
             ("settings", render_app(w, h, AppTab::Settings, SideTab::Preview)),
-            ("fleet-foam", render_app(w, h, AppTab::Fleet, SideTab::Foam)),
-            ("fleet-board", render_app(w, h, AppTab::Fleet, SideTab::Board)),
-            ("fleet-review", render_app(w, h, AppTab::Fleet, SideTab::Review)),
             (
                 "fleet-links",
                 render_app_ex(w, h, AppTab::Fleet, SideTab::Preview, fixture_link_rows(), fixture_graph(), None, false),
-            ),
-            (
-                "fleet-links-review",
-                render_app_ex(w, h, AppTab::Fleet, SideTab::Review, fixture_link_rows(), fixture_graph(), None, false),
             ),
             (
                 "help",

@@ -1,10 +1,9 @@
 ---
 title: "refactor(cdamux): remove the Foam, Board and Review tabs, clickable tab strip (UI redesign slice 1)"
-status: backlog
+status: in-review
 priority: P2
 updated: 2026-12-23
 github_issue: 1006
-blocked_by: [cdamux-release-cadence]
 ---
 
 ## Goal
@@ -15,8 +14,8 @@ Plan: [[../plans/PLAN-1005-cdamux-tui-redesign]] § Slice 1 · brief: issue body
 
 ## Acceptance
 
-- [ ] `Tab` and a click switch between Preview and Orch graph; no Foam, Board or Review tab, key or help row is left.
-- [ ] The Preview chrome shows PR number, state and title, and the issue, as links; `Ctrl+R` opens the hunk review.
-- [ ] `cdamux board` and `GET /v1/board` tests pass unchanged.
-- [ ] ADR-034 accepted; ADR-012, ADR-021, ADR-022 and the index point to it.
-- [ ] Snapshots at three sizes; `bash scripts/verify.sh` green.
+- [x] `Tab` and a click switch between Preview and Orch graph; no Foam, Board or Review tab, key or help row is left.
+- [x] The Preview chrome shows PR number, state and title, and the issue, as links; `Ctrl+R` opens the hunk review.
+- [x] `cdamux board` and `GET /v1/board` tests pass unchanged.
+- [x] ADR-034 accepted; ADR-012, ADR-021, ADR-022 and the index point to it.
+- [x] Snapshots at three sizes; `bash scripts/verify.sh` green.

@@ -1,6 +1,6 @@
 ---
 title: "chore(cdamux): periodic release step so the live build is identifiable"
-status: ready
+status: done
 priority: P2
 updated: 2026-12-23
 ---
@@ -22,7 +22,7 @@ tags `cdamux-v0.1.0`, publishes and rebuilds.
 ## Acceptance
 
 - [x] The release step is documented (version bump, changelog, tag)
-- [ ] The step is run once: after a rebuild, `cdamux --version` shows the new version
+- [x] The step is run once: 0.1.0 published on 2026-12-23 (stated by the maintainer)
 
 ## Open question (maintainer)
 

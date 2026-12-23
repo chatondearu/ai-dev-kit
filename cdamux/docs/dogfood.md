@@ -195,11 +195,9 @@ parse — periodically prune with `cdamux state gc` (see `docs/architecture.md`)
 
 - [ ] `cdamux` shows project → session tree with status icons (○ ● ◆)
 - [ ] Preview sidecar updates when selecting a session
-- [ ] Foam tab lists `foam/**/*.md` for the session’s git toplevel / project root (empty/missing foam → clear empty state; CLI `cdamux notes` unchanged)
-- [ ] Foam tab: `[`/`]` select a listed `.md` → sidecar shows rendered preview under the ▸ row (`── preview ──`; long lists stay windowed so preview stays visible; oversize files truncate with a visible cue)
-- [ ] Foam tab: `m` (Foam focus) toggles rendered ↔ raw markdown source (`── preview (raw) ──`); mode stays when moving to another file
-- [ ] Preview text mentioning `foam/...` deep-links into the Foam tab (selects the row; missing path → empty/error; non-foam ignored)
-- [ ] Review tab: `Ctrl+R` or Enter opens hunk review TUI for selected session
+- [ ] Side strip `Preview · Orch graph`: `Tab` and a click on a label both switch
+- [ ] Preview chrome of a session with a PR: `PR #n STATE · issue #m` and the PR title; both labels open in the browser
+- [ ] `Ctrl+R` opens the hunk review TUI for the selected session
 - [ ] Composer (`Space`) sends to session without attach
 - [ ] `n` spawn modal: running / discovered / custom path; optional shell-only and pane split
 - [ ] App tabs `1`/`2`: Fleet, Settings (`S` saves config; `[agents]` checkboxes, ADR-022)
@@ -230,10 +228,9 @@ Form pieces (Select, Toggle, TextInput, FieldList, text modal) live in
 
 | Key | Action |
 | --- | --- |
-| `j`/`k` (`↓`/`↑`) | Move the Fleet tree selection (also with the Board tab open) |
+| `j`/`k` (`↓`/`↑`) | Move the Fleet tree selection |
 | `l`/`→` · `h`/`←` | Expand · collapse the selected project or parent session |
-| `Tab` | Cycle Preview / Foam / Board / Review / Orch graph |
-| `s` (Board tab) | Cycle Board scope `global` → `project` → `session` → `orch` (skip a step with no id); the Board is read-only, no card highlight |
+| `Tab` · click | Switch the side tab: Preview · Orch graph |
 | `PgUp`/`PgDn` · `[`/`]` | Scroll the preview into older / newer lines (page · 3 lines), clamped to the capture |
 | `Ctrl+R` | Open review TUI |
 | `n` | Spawn modal (Fleet only) |
@@ -244,7 +241,7 @@ Form pieces (Select, Toggle, TextInput, FieldList, text modal) live in
 | `F` | Expand or collapse all Fleet groups |
 | `g` | Full-screen Graph view of the selected row's orch run (drawn DAG + node detail); inside it `Tab` cycles the session's runs, newest first |
 | `G` | Cycle `group_by` for this view only, not saved (differs from agent-manager group tree) |
-| `?` | Keyboard help (Esc to close); Board and Foam footers keep `? help · q quit` |
+| `?` | Keyboard help (Esc to close) |
 | `1` / `2` | Fleet / Settings |
 
 ## Orchestration loop (live, ≤ 15 min)

@@ -1,6 +1,6 @@
 [ 1 Fleet ] [ 2 Settings ]   ○ idle ● working ◆ needs ⊘ blocked ✓ done
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- projects → sessions                                                       │ Preview  Foam  Board  Review  Orch graph
+ projects → sessions                                                       │ Preview · Orch graph
   ▼ ◇ alpha (5) /src/alpha                                                 │┌ session ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 ▸   ▼ ● alpha-main  claude  /src/alpha                                     ││repo: alpha  │  worktree: main  │  branch: main                                                                           │
     └ ▼ ◆ alpha-fork  #42  claude  /src/alpha                              ││agent: claude  │  up: 12m  │  context: 40%  │  tasks: 2/5                                                                 │

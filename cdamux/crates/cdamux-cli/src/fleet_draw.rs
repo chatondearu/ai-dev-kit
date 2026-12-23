@@ -2,8 +2,6 @@
 
 use crate::app_tabs::{draw_tab_bar, help_for_tab, AppTab};
 use crate::fleet_tree::TreeRow;
-use crate::board_tab::BOARD_FOOTER;
-use crate::foam_tab::FOAM_FOOTER;
 use crate::graph_view::{draw_graph_screen, draw_orch_graph_panel, OrchGraphView, GRAPH_FOOTER};
 use crate::keymap::{fit_footer, fleet_help_groups, fleet_help_text, HELP_LEFT, HELP_RIGHT};
 use crate::link_ui::{record, RowLink};
@@ -68,26 +66,22 @@ pub(crate) fn session_row_icon(session: &EnrichedSession) -> char {
 pub(crate) enum FocusArea {
     Tree,
     Composer,
-    /// Foam tab tree: arrows / Enter / `[` `]` / `b` drive the tree, `Esc` leaves.
-    Foam,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SideTab {
     Preview,
-    Foam,
-    Board,
-    Review,
     OrchGraph,
 }
+
+/// Strip order; drawing and click hit-testing both walk it.
+const SIDE_TABS: [SideTab; 2] = [SideTab::Preview, SideTab::OrchGraph];
+const SIDE_TAB_SEP: &str = "·";
 
 impl SideTab {
     pub(crate) fn next(self) -> Self {
         match self {
-            SideTab::Preview => SideTab::Foam,
-            SideTab::Foam => SideTab::Board,
-            SideTab::Board => SideTab::Review,
-            SideTab::Review => SideTab::OrchGraph,
+            SideTab::Preview => SideTab::OrchGraph,
             SideTab::OrchGraph => SideTab::Preview,
         }
     }
@@ -95,12 +89,25 @@ impl SideTab {
     pub(crate) fn label(self) -> &'static str {
         match self {
             SideTab::Preview => "Preview",
-            SideTab::Foam => "Foam",
-            SideTab::Board => "Board",
-            SideTab::Review => "Review",
             SideTab::OrchGraph => "Orch graph",
         }
     }
+}
+
+/// The side tab whose label (with its padding) is under a click on the `strip` row.
+pub(crate) fn side_tab_at(strip: ratatui::layout::Rect, column: u16, row: u16) -> Option<SideTab> {
+    if row < strip.y || row >= strip.bottom() || column >= strip.right() {
+        return None;
+    }
+    let mut x = strip.x;
+    for tab in SIDE_TABS {
+        let width = tab.label().len() as u16 + 2;
+        if column >= x && column < x + width {
+            return Some(tab);
+        }
+        x += width + SIDE_TAB_SEP.chars().count() as u16;
+    }
+    None
 }
 
 pub(crate) struct RenameState {
@@ -147,33 +154,6 @@ pub(crate) fn scroll_preview(cur: usize, delta: isize, total: usize, view: u16) 
     cur.saturating_add_signed(delta).min(total.saturating_sub(view as usize))
 }
 
-pub(crate) fn sidecar_plain_body(
-    tab: SideTab,
-    foam: &str,
-    board: &str,
-    review: &str,
-    orch_graph: &str,
-) -> String {
-    match tab {
-        SideTab::Preview => String::new(),
-        SideTab::Foam => foam.to_string(),
-        SideTab::Board => board.to_string(),
-        SideTab::Review => review.to_string(),
-        SideTab::OrchGraph => orch_graph.to_string(),
-    }
-}
-
-pub(crate) fn review_sidecar_hint(session: Option<&EnrichedSession>) -> String {
-    match session {
-        None => "Select a session.\n\nCtrl+R or Enter: open hunk review TUI.".to_string(),
-        Some(s) => format!(
-            "Session: {}\nRepo: {}\n\nCtrl+R or Enter: open hunk review (git diff → send to session).",
-            s.name,
-            s.path
-        ),
-    }
-}
-
 fn pr_state_color(state: Option<&str>) -> Color {
     match state {
         Some("MERGED") => node_state_color(NodeState::Done),
@@ -212,8 +192,9 @@ fn push_badges(
     }
 }
 
-/// Review tab header: `PR #12 OPEN · issue #7` (+ the PR title); `None` without links.
-pub(crate) fn review_header(links: &AgentLinks) -> Option<(Vec<Line<'static>>, Vec<RowLink>)> {
+/// Preview chrome lines: `PR #12 OPEN · issue #7` (+ the PR title); `None` without links.
+/// The links are on the first line.
+pub(crate) fn link_header(links: &AgentLinks) -> Option<(Vec<Line<'static>>, Vec<RowLink>)> {
     // Not `links.is_empty()`: an account alone has no PR/issue to show here.
     if links.pr.is_none() && links.issue.is_none() {
         return None;
@@ -253,11 +234,8 @@ pub(crate) struct DrawState<'a> {
     pub(crate) focus: FocusArea,
     pub(crate) preview_text: &'a str,
     pub(crate) preview_scroll: usize,
-    pub(crate) foam_text: &'a str,
-    pub(crate) board_text: &'a str,
-    pub(crate) review_text: &'a str,
-    /// PR / issue of the selected session, shown above the Review hint.
-    pub(crate) review_links: &'a AgentLinks,
+    /// PR / issue of the selected session, shown in the Preview chrome box.
+    pub(crate) links: &'a AgentLinks,
     pub(crate) orch_graph: &'a OrchGraphView,
     /// Full-screen Graph view open, with the selected node (navigation order).
     pub(crate) graph_view: Option<usize>,
@@ -352,6 +330,7 @@ pub(crate) fn draw_app_screen(
     show_help: bool,
     fleet_tree_rect: &mut Option<ratatui::layout::Rect>,
     sidecar_preview_rect: &mut Option<ratatui::layout::Rect>,
+    side_tabs_rect: &mut Option<ratatui::layout::Rect>,
 ) {
     let root = Layout::default()
         .direction(Direction::Vertical)
@@ -374,16 +353,14 @@ pub(crate) fn draw_app_screen(
         AppTab::Fleet if state.graph_view.is_some() => {
             draw_graph_screen(f, root[1], state.orch_graph, state.graph_view.unwrap_or(0));
         }
-        AppTab::Fleet => draw_fleet_body(f, root[1], &state, fleet_tree_rect, sidecar_preview_rect),
+        AppTab::Fleet => {
+            draw_fleet_body(f, root[1], &state, fleet_tree_rect, sidecar_preview_rect, side_tabs_rect)
+        }
         AppTab::Settings => draw_settings(f, root[1], cfg, settings, config_path),
     }
 
     let help = if app_tab == AppTab::Fleet && state.focus == FocusArea::Composer {
         "composer: type · Enter send+↵ · Esc back".to_string()
-    } else if app_tab == AppTab::Fleet && state.focus == FocusArea::Foam {
-        FOAM_FOOTER.to_string()
-    } else if app_tab == AppTab::Fleet && state.side_tab == SideTab::Board {
-        BOARD_FOOTER.to_string()
     } else if app_tab == AppTab::Fleet && state.graph_view.is_some() {
         GRAPH_FOOTER.to_string()
     } else {
@@ -455,6 +432,7 @@ pub(crate) fn draw_fleet_body(
     state: &DrawState<'_>,
     tree_rect: &mut Option<ratatui::layout::Rect>,
     preview_rect: &mut Option<ratatui::layout::Rect>,
+    tabs_rect: &mut Option<ratatui::layout::Rect>,
 ) {
     // Rule under the tab row; the legend lives on the tab row itself.
     let inner = Layout::default()
@@ -480,7 +458,7 @@ pub(crate) fn draw_fleet_body(
 
     *tree_rect = Some(tree_list_inner(columns[0], stacked));
     draw_tree_column(f, columns[0], state.rows, state.selected_row, None, stacked);
-    draw_sidecar(f, columns[1], state, preview_rect);
+    draw_sidecar(f, columns[1], state, preview_rect, tabs_rect);
 }
 
 pub(crate) fn draw_tree_column(
@@ -677,6 +655,7 @@ pub(crate) fn draw_sidecar(
     area: ratatui::layout::Rect,
     state: &DrawState,
     preview_rect: &mut Option<ratatui::layout::Rect>,
+    tabs_rect: &mut Option<ratatui::layout::Rect>,
 ) {
     // Only a session row can receive text: projects / workers get the rows back.
     let show_composer = state.side_tab == SideTab::Preview && state.composer_session.is_some();
@@ -684,50 +663,42 @@ pub(crate) fn draw_sidecar(
     let show_chrome = state.side_tab == SideTab::Preview
         && state.session_chrome.is_some()
         && area.height >= SIDECAR_CHROME_MIN_H;
-    let vertical = if show_composer {
-        Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(1),
-                Constraint::Length(if show_chrome { CHROME_H } else { 0 }),
-                Constraint::Min(1),
-                // Top border (with the label) + one input row.
-                Constraint::Length(2),
-            ])
-            .split(area)
-    } else {
-        Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(1),
-                Constraint::Length(if show_chrome { CHROME_H } else { 0 }),
-                Constraint::Min(1),
-            ])
-            .split(area)
-    };
+    // PR / issue rows inside the chrome box. On a short pane the body shrinks to 2 rows
+    // before they are dropped.
+    let (mut link_lines, links) =
+        link_header(state.links).filter(|_| show_chrome).unwrap_or_default();
+    link_lines.truncate(area.height.saturating_sub(SIDECAR_CHROME_MIN_H - 2) as usize);
+    let chrome_h = if show_chrome { CHROME_H + link_lines.len() as u16 } else { 0 };
+    let mut constraints = vec![
+        Constraint::Length(1),
+        Constraint::Length(chrome_h),
+        Constraint::Min(1),
+    ];
+    if show_composer {
+        // Top border (with the label) + one input row.
+        constraints.push(Constraint::Length(2));
+    }
+    let vertical = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints(constraints)
+        .split(area);
 
-    let tabs = Line::from(
-        [
-            SideTab::Preview,
-            SideTab::Foam,
-            SideTab::Board,
-            SideTab::Review,
-            SideTab::OrchGraph,
-        ]
-            .iter()
-            .map(|t| {
-                let style = if *t == state.side_tab {
-                    Style::default()
-                        .fg(theme::accent())
-                        .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
-                } else {
-                    Style::default().fg(theme::muted())
-                };
-                Span::styled(format!(" {} ", t.label()), style)
-            })
-            .collect::<Vec<_>>(),
-    );
-    f.render_widget(Paragraph::new(tabs), vertical[0]);
+    let mut tabs = Vec::new();
+    for t in SIDE_TABS {
+        if !tabs.is_empty() {
+            tabs.push(Span::styled(SIDE_TAB_SEP, Style::default().fg(theme::muted())));
+        }
+        let style = if t == state.side_tab {
+            Style::default()
+                .fg(theme::accent())
+                .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+        } else {
+            Style::default().fg(theme::muted())
+        };
+        tabs.push(Span::styled(format!(" {} ", t.label()), style));
+    }
+    f.render_widget(Paragraph::new(Line::from(tabs)), vertical[0]);
+    *tabs_rect = Some(vertical[0]);
 
     // Layout is always [tabs, chrome?, body, composer?]. Chrome may be height 0
     // when hidden — body is still index 2 (was wrongly 1 → zero-height / black panel).
@@ -744,8 +715,16 @@ pub(crate) fn draw_sidecar(
             .style(Style::default().bg(theme::sel()));
         let inner = chrome_block.inner(vertical[1]);
         f.render_widget(chrome_block, vertical[1]);
+        // A linked issue is shown (clickable) below: do not repeat the branch one.
+        let text = match state.links.issue {
+            Some(_) if !link_lines.is_empty() => {
+                SessionChrome { issue: None, ..chrome.clone() }.lines()
+            }
+            _ => chrome.lines(),
+        };
+        let info_h = text.len() as u16;
         f.render_widget(
-            Paragraph::new(chrome.lines().join("\n")).style(
+            Paragraph::new(text.join("\n")).style(
                 Style::default()
                     .fg(theme::text())
                     .bg(theme::sel())
@@ -753,6 +732,17 @@ pub(crate) fn draw_sidecar(
             ),
             inner,
         );
+        if info_h < inner.height && !link_lines.is_empty() {
+            let rest = ratatui::layout::Rect {
+                y: inner.y + info_h,
+                height: inner.height - info_h,
+                ..inner
+            };
+            f.render_widget(Paragraph::new(link_lines).style(Style::default().bg(theme::sel())), rest);
+            for l in links.iter().filter(|l| l.col + l.len <= rest.width) {
+                record(f.buffer_mut(), rest.x + l.col, rest.y, l.len, &l.url);
+            }
+        }
     }
 
     *preview_rect = Some(vertical[preview_idx]);
@@ -761,41 +751,15 @@ pub(crate) fn draw_sidecar(
         draw_orch_graph_panel(f, vertical[preview_idx], state.orch_graph, None);
         return;
     }
-    let body = if state.side_tab == SideTab::Preview {
-        let para = Paragraph::new(preview_display_lines(
-            state.preview_text,
-            state.preview_scroll,
-            view_rows,
-        ))
-            .wrap(Wrap { trim: false });
-        // Wrapped lines take more rows than the window holds: keep the newest at the bottom.
-        let overflow = para.line_count(vertical[preview_idx].width).saturating_sub(view_rows as usize);
-        para.scroll((overflow as u16, 0))
-    } else {
-        Paragraph::new(sidecar_plain_body(
-            state.side_tab,
-            state.foam_text,
-            state.board_text,
-            state.review_text,
-            &state.orch_graph.text,
-        ))
-            .style(Style::default().fg(theme::text()))
-            .wrap(Wrap { trim: false })
-    };
-    let mut body_rect = vertical[preview_idx];
-    if state.side_tab == SideTab::Review {
-        if let Some((lines, links)) = review_header(state.review_links) {
-            // Header rows + one spacer before the hint.
-            let head_h = (lines.len() as u16 + 1).min(body_rect.height);
-            let [head, rest] = Layout::vertical([Constraint::Length(head_h), Constraint::Min(0)]).areas(body_rect);
-            f.render_widget(Paragraph::new(lines), head);
-            for l in links.into_iter().filter(|l| l.col + l.len <= head.width) {
-                record(f.buffer_mut(), head.x + l.col, head.y, l.len, &l.url);
-            }
-            body_rect = rest;
-        }
-    }
-    f.render_widget(body, body_rect);
+    let para = Paragraph::new(preview_display_lines(
+        state.preview_text,
+        state.preview_scroll,
+        view_rows,
+    ))
+    .wrap(Wrap { trim: false });
+    // Wrapped lines take more rows than the window holds: keep the newest at the bottom.
+    let overflow = para.line_count(vertical[preview_idx].width).saturating_sub(view_rows as usize);
+    f.render_widget(para.scroll((overflow as u16, 0)), vertical[preview_idx]);
 
     if show_composer {
         let composer_idx = preview_idx + 1;
@@ -836,14 +800,14 @@ mod tests {
     use cdamux_core::EnrichedSession;
 
     #[test]
-    fn review_header_ignores_an_account_without_pr_or_issue() {
+    fn link_header_ignores_an_account_without_pr_or_issue() {
         let account_only = AgentLinks { account: Some("perso".into()), ..Default::default() };
-        assert!(review_header(&account_only).is_none());
+        assert!(link_header(&account_only).is_none());
         let with_pr = AgentLinks {
             pr: Some(cdamux_core::LinkRef { number: 12, url: None, state: None, title: None }),
             ..account_only
         };
-        assert!(review_header(&with_pr).is_some());
+        assert!(link_header(&with_pr).is_some());
     }
 
     #[test]
@@ -950,11 +914,22 @@ mod tests {
 
     #[test]
     fn side_tab_cycles() {
-        assert_eq!(SideTab::Preview.next(), SideTab::Foam);
-        assert_eq!(SideTab::Foam.next(), SideTab::Board);
-        assert_eq!(SideTab::Board.next(), SideTab::Review);
-        assert_eq!(SideTab::Review.next(), SideTab::OrchGraph);
+        assert_eq!(SideTab::Preview.next(), SideTab::OrchGraph);
         assert_eq!(SideTab::OrchGraph.next(), SideTab::Preview);
+    }
+
+    #[test]
+    fn side_tab_click_hits_each_label_and_not_the_rest() {
+        // ` Preview · Orch graph ` starting at column 40.
+        let strip = ratatui::layout::Rect::new(40, 2, 60, 1);
+        assert_eq!(side_tab_at(strip, 40, 2), Some(SideTab::Preview));
+        assert_eq!(side_tab_at(strip, 48, 2), Some(SideTab::Preview));
+        assert_eq!(side_tab_at(strip, 49, 2), None, "separator");
+        assert_eq!(side_tab_at(strip, 50, 2), Some(SideTab::OrchGraph));
+        assert_eq!(side_tab_at(strip, 61, 2), Some(SideTab::OrchGraph));
+        assert_eq!(side_tab_at(strip, 62, 2), None);
+        assert_eq!(side_tab_at(strip, 39, 2), None);
+        assert_eq!(side_tab_at(strip, 40, 3), None);
     }
 
     #[test]

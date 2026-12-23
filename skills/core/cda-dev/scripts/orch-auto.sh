@@ -17,7 +17,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-command -v "$bin" >/dev/null 2>&1 || die "cdamux not found (install it or set CDAMUX_BIN)"
+"$bin" help run 2>/dev/null | grep headless >/dev/null || die "cdamux not found or too old (install it or set CDAMUX_BIN)"
 # The kit's board script, so a target repo's own copy is not picked first.
 board="$(dirname "$0")/../../cda-kanban/scripts/foam-board.sh"
 if [ -z "${ORCH_FOAM_BOARD:-${ORCH_GH_BOARD:-}}" ] && [ -f "$board" ]; then

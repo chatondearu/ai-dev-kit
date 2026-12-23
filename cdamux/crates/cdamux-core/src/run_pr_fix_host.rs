@@ -4,11 +4,15 @@
 //! verify of [`crate::verify`] (#720). The agent is the client of `--agent` / `ORCH_AGENT`,
 //! launched in the worktree by [`crate::launch`] (boundary, trust preflight, tier, print mode).
 
-use crate::launch::{self, Probe};
+use crate::launch::Resolved;
+use crate::pr_watch::{self, HeadWait};
 use crate::run_agent;
+use crate::run_issue_host::RunHost;
 use crate::run_loop::{self, AgentEnd, ExitClass, VerifyEnd};
 use crate::run_pr_fix::{Host, PrMeta};
 use crate::run_prep;
+use crate::run_review::{self, DiffClass, ReviewConfig, ReviewEnd};
+use crate::run_ship::Ship;
 use crate::run_steer::Target;
 use crate::task::{self, NewTask};
 use crate::verify::{self, Level, VerifyEnv};
@@ -26,15 +30,24 @@ const THREADS_QUERY: &str = "query($owner: String!, $repo: String!, $num: Int!) 
 
 pub struct GhHost {
     repo: PathBuf,
-    agent: String,
+    client: Resolved,
     /// Recorded when the worktree is ready, before the agent runs.
     worker: RefCell<Option<WorkerRepo>>,
     default: RefCell<String>,
 }
 
 impl GhHost {
-    pub fn new(repo: PathBuf, agent: String) -> Self {
-        Self { repo, agent, worker: RefCell::default(), default: RefCell::default() }
+    pub fn new(repo: PathBuf, client: Resolved) -> Self {
+        Self { repo, client, worker: RefCell::default(), default: RefCell::default() }
+    }
+
+    /// The reviewer of an issue run, pointed at this PR; its logs stay outside the PR tree.
+    fn reviewer(&self, pr: u64) -> RunHost {
+        let head_ref = self.worker.borrow().as_ref().map(|w| w.git.branch.clone()).unwrap_or_default();
+        let default = self.default.borrow().clone();
+        let agents = crate::load_config().map(|c| c.agents).unwrap_or_default();
+        let run = std::env::var("ORCH_RUN_ID").unwrap_or_default();
+        RunHost::for_pr(self.repo.clone(), pr, head_ref, default, &run, self.client.clone(), agents)
     }
 
     /// `gh` in the repo; `(success, stdout)`, stderr kept in the error.
@@ -203,18 +216,14 @@ impl Host for GhHost {
         let env = [("ORCH_WT", wt_env.as_ref()), ("ORCH_ROLE", "pr-fix"), ("ORCH_PUSH_BRANCH", head_ref.as_str())];
         // Outside the PR tree: a link committed there must not redirect what we write.
         let name = wt.file_name().unwrap_or_default().to_string_lossy();
-        let agent_log = self.repo.join(format!(".orch/run/{name}-agent-{iter}.log"));
-        let rc = match launch::resolve_client("pr-fix", Some(&self.agent), &agents, &Probe::real()) {
-            // A steer stops the agent (rc 1); the loop reads the class from the steer.
-            Ok(client) => run_agent::run(
-                &run_agent::Hop { role: "pr-fix", client: &client, agents: &agents, repo: &self.repo, cwd: wt, prompt: &input, env: &env, log: &agent_log },
-                interrupt,
-            ),
-            Err(e) => {
-                eprintln!("run: {e}");
-                127
-            }
-        };
+        // The review fix hop keeps the log of the first hop.
+        let hop = if prompt.ends_with("fix-prompt.md") { "review-fix".to_string() } else { iter.to_string() };
+        let agent_log = self.repo.join(format!(".orch/run/{name}-agent-{hop}.log"));
+        // A steer stops the agent (rc 1); the loop reads the class from the steer.
+        let rc = run_agent::run(
+            &run_agent::Hop { role: "pr-fix", client: &self.client, agents: &agents, repo: &self.repo, cwd: wt, prompt: &input, env: &env, log: &agent_log },
+            interrupt,
+        );
         AgentEnd { rc, agent_ok: wt.join(".orch/agent-ok").exists(), silent: None }
     }
 
@@ -256,6 +265,43 @@ impl Host for GhHost {
         }
         // The body goes on stdin: gh never opens a file the sandboxed agent could swap.
         self.gh_raw(&["pr", "comment", &num, "--body-file", "-"], Some(body)).and_then(|(ok, _)| ok.then_some(()).ok_or_else(|| "gh pr comment failed".into()))
+    }
+
+    fn root(&self) -> PathBuf {
+        crate::merge::repo_root(&self.repo)
+    }
+
+    fn diff_class(&self, wt: &Path) -> Result<DiffClass, String> {
+        let base = format!("origin/{}", self.default.borrow());
+        run_review::diff_files(wt, &base).map(|files| run_review::classify(&files, &ReviewConfig::from_env()))
+    }
+
+    fn pr_head(&self, pr: u64) -> String {
+        pr_watch::read_head(&self.root(), pr)
+    }
+
+    fn wait_head(&self, pr: u64, new: &str, old: &str) -> bool {
+        let (wait, poll) = pr_watch::head_poll_env();
+        let sleep = |d: std::time::Duration| {
+            std::thread::sleep(d);
+            Ok::<(), ()>(())
+        };
+        matches!(pr_watch::wait_head(new, old, wait, poll, || self.pr_head(pr), sleep), Ok(HeadWait::Reached))
+    }
+
+    fn review(&self, pr: u64, round: u32) -> ReviewEnd {
+        self.reviewer(pr).review(pr, round)
+    }
+
+    fn review_notes(&self, pr: u64, round: u32) -> String {
+        let text = std::fs::read_to_string(self.reviewer(pr).review_log(round)).unwrap_or_default();
+        let start = text.char_indices().rev().nth(4000).map_or(0, |(i, _)| i);
+        text[start..].to_string()
+    }
+
+    fn watch(&self, pr: u64) -> pr_watch::Outcome {
+        let root = self.root();
+        pr_watch::Watcher::new(&root, pr, pr_watch::WatchEnv::read(&root)).watch()
     }
 }
 

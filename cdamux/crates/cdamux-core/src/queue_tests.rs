@@ -31,7 +31,7 @@ pub fn mkjob(path: &Path, id: &str, mode: &str, issues: &[&str], pr: &str, req: 
     fs::write(path, format!("{v}\n")).unwrap();
 }
 
-pub fn no_held(_: &[String]) -> Vec<(String, String)> {
+pub fn no_held(_: &Path, _: &[String]) -> Vec<(String, String)> {
     vec![]
 }
 
@@ -133,7 +133,7 @@ fn a_queued_issue_held_by_an_open_blocker_gets_one_error_and_does_not_run() {
     );
     let path = std::env::var_os("PATH").unwrap_or_default();
     std::env::set_var("PATH", std::env::join_paths(std::iter::once(stub.path().to_path_buf()).chain(std::env::split_paths(&path))).unwrap());
-    fn held(ids: &[String]) -> Vec<(String, String)> {
+    fn held(_: &Path, ids: &[String]) -> Vec<(String, String)> {
         gh_held("stub/repo", ids)
     }
     let q = queue(repo.path());
@@ -146,19 +146,22 @@ fn a_queued_issue_held_by_an_open_blocker_gets_one_error_and_does_not_run() {
 }
 
 #[test]
-fn orch_frontier_zero_disables_the_drain_gate() {
+fn the_drain_gate_reads_the_repo_of_the_queue_and_orch_frontier_zero_disables_it() {
     let _home = TempHome::new();
     let stub = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
     let gh = stub.path().join("gh");
-    crate::write_exe(&gh, "#!/bin/sh\ncase \"$*\" in\n  *\"--json body\"*) echo '{\"body\":\"Blocked by: #9\"}' ;;\n  *\"--json state\"*) echo OPEN ;;\n  *) exit 0 ;;\nesac\n");
+    // The slug is asked from the queue's repo root; an inherited GH_REPO is not read.
+    crate::write_exe(&gh, "#!/bin/sh\ncase \"$*\" in\n  *nameWithOwner*) [ -f here ] && echo stub/repo ;;\n  *\"--repo stub/repo --json body\"*) echo '{\"body\":\"Blocked by: #9\"}' ;;\n  *\"--json body\"*) echo '{\"body\":\"\"}' ;;\n  *\"--json state\"*) echo OPEN ;;\n  *) exit 0 ;;\nesac\n");
+    std::fs::write(repo.path().join("here"), "").unwrap();
     let path = std::env::var_os("PATH").unwrap_or_default();
     std::env::set_var("PATH", std::env::join_paths(std::iter::once(stub.path().to_path_buf()).chain(std::env::split_paths(&path))).unwrap());
-    std::env::set_var("GH_REPO", "stub/repo");
+    std::env::set_var("GH_REPO", "wrong/repo");
     let ids = vec!["20".to_string()];
     std::env::remove_var("ORCH_FRONTIER");
-    let gated = default_held(&ids);
+    let gated = default_held(repo.path(), &ids);
     std::env::set_var("ORCH_FRONTIER", "0");
-    let open = default_held(&ids);
+    let open = default_held(repo.path(), &ids);
     std::env::remove_var("ORCH_FRONTIER");
     std::env::remove_var("GH_REPO");
     std::env::set_var("PATH", path);

@@ -11,7 +11,7 @@ while [ $# -gt 0 ]; do
     --mode) [ $# -ge 2 ] || die "--mode needs a value"; mode="$2"; shift ;;
     --repo) [ $# -ge 2 ] || die "--repo needs a value"; repo=(--repo "$2"); shift ;;
     --issue|--agent|--graph-plan) [ $# -ge 2 ] || die "$1 needs a value"; args+=("$1" "$2"); shift ;;
-    --pr) [ $# -ge 2 ] || die "--pr needs a value"; args+=(--pr "${2##*/}"); shift ;;
+    --pr) [ $# -ge 2 ] || die "--pr needs a value"; u="${2%/}"; args+=(--pr "${u##*/}"); shift ;;
     --max-parallel) [ $# -ge 2 ] || die "$1 needs a value"; export ORCH_MAX_PARALLEL="$2"; shift ;;
     --max-iter) [ $# -ge 2 ] || die "$1 needs a value"; export ORCH_MAX_ITER="$2"; shift ;;
     --fail-fast|--force-clean|--dry-run|--sandbox|-h|--help) args+=("$1") ;;
@@ -23,7 +23,7 @@ while [ $# -gt 0 ]; do
 done
 [ "$gate" = 0 ] || [ -z "$mode" ] || die "--gate-batch does not combine with --mode"
 [ "$mode" != intake ] || { echo "intake bootstrap is skill-driven; after GO use ready-pickup with child issue numbers" >&2; exit 0; }
-command -v "$bin" >/dev/null 2>&1 || die "cdamux not found (install it or set CDAMUX_BIN)"
+"$bin" help run 2>/dev/null | grep headless >/dev/null || die "cdamux not found or too old (install it or set CDAMUX_BIN)"
 if [ "$gate" = 1 ]; then
   exec "$bin" run gate-batch "${repo[@]+"${repo[@]}"}" "${args[@]+"${args[@]}"}" "${prs[@]+"${prs[@]}"}"
 fi

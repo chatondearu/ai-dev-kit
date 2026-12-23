@@ -75,11 +75,11 @@ Each role (`worker`, `reviewer`, `verifier`, `integrator`, `pr-fix`) runs the CL
 resolved as `ORCH_AGENT_<ROLE>` > `ORCH_AGENT` / `--agent` > the CLI of the session
 that launched `orch.sh` > first CLI on `PATH`
 ([ADR-010](../foam/decisions/ADR-010-worker-cli-inheritance-and-tiers.md)). `--dry-run`
-prints one `agent[<role>]: <cli> (<source>)` line per role, source being
-`role-override`, `override`, `parent` or `path`:
+prints the worker's `client: <cli> (<source>)` line, source being
+`flag`, `role-override`, `override`, `parent` or `path`:
 
 ```bash
-ORCH_AGENT_VERIFIER=codex bash "$SKILL/scripts/orch.sh" --mode ready-pickup --issue 12 --dry-run
+ORCH_AGENT_WORKER=codex bash "$SKILL/scripts/orch.sh" --mode ready-pickup --issue 12 --dry-run
 ```
 
 Each role also runs at a **tier** (`small`, `medium`, `large`, `xxl`; `integrator`
@@ -88,8 +88,8 @@ defaults to `small`, the others to `medium`), turned into CLI flags by
 `medium` runs `claude -p --model sonnet --effort medium`, `large` is
 `opus --effort high`, and `xxl` is `fable --effort high`. `ORCH_TIER_<ROLE>` and
 `ORCH_TIERS_FILE` change it ([configuration](configuration.md)); an agent command that
-already passes `--model` / `-m` is `pinned`. `--dry-run` adds a
-`tier[<role>]: <tier> <flags>` line per role. When that CLI is `grok`, the flags
+already passes `--model` / `-m` is `pinned`. `--dry-run` adds one
+`tier:` line for the worker. When that CLI is `grok`, the flags
 also include `--background-wait-timeout` (`ORCH_GROK_BG_WAIT`, default 3600) so a
 background verify longer than grok's 600 s default does not kill the worker.
 
@@ -271,7 +271,7 @@ checks the branch PR state (`gh pr list --state all`): **MERGED** → `done`
 (`merged by maintainer`), no further pushes. Lookup accepts OPEN or MERGED.
 If the loop is green but no PR exists, one bounded agent step asks to commit,
 push, and open a PR with `Closes #N`, then re-looks up; still none → `blocked`.
-At run end `orch-cleanup.sh` removes the worktrees of `done` issues; `blocked` ones stay.
+Worktrees are kept at run end; `--force-clean` removes the one of a `done` run.
 See [ADR-006](../foam/decisions/ADR-006-review-gate-fail-closed-verify.md).
 
 **Verify levels.** `orch_resolve_verify <dir> [role]` picks the command for
@@ -296,8 +296,8 @@ and `bash scripts/verify.sh` are both fixed paths on that list). A leading
 `heavy` or `heavy:` is not part of that check: when the command under the
 marker is allowlisted, pr-fix keeps the marked line so the step still takes
 a slot.
-`ORCH_VERIFY` overrides every role. `--dry-run` prints `verify[worker]:`,
-`verify[pr]:` and `verify[gate]:`.
+`ORCH_VERIFY` overrides every role. `--dry-run` prints `verify: verify[worker]:`,
+`verify: verify[pr]:` and `verify: verify[gate]:`.
 
 **`cdamux verify`** ([PLAN-679](../foam/archive/plans/PLAN-679-cdamux-run-core.md) slice 1)
 is the same resolution, allowlist and failure classes in Rust; `lib/verify.sh` stays
@@ -400,8 +400,11 @@ today `ORCH_GUARD=text`, see [run.md](../cdamux/docs/run.md#agents-of-a-run)) an
 lines resolves). Then, through the worker helpers (hardened git pinned to the git dirs recorded
 before the agent ran), it checks that `origin/<head>` did not move, pushes, and posts
 `.orch/pr-fix-summary.md` (read without following links, sent on stdin to `gh pr comment
---body-file -`, marker added when missing, skipped when the agent already posted it). The run has no
-merge step. Review gate, CI watch and `--watch` belong to #750, #754 and #757.
+--body-file -`, marker added when missing, skipped when the agent already posted it). Then the review
+gate of step 5 (tiered by diff class, one fix hop, logs in `<R>/.orch/run/pr-N-review-<round>.log`),
+the CI watch and the `MERGEABLE` check; `done` only when all three pass. The run has no merge step.
+The agent is resolved before the lock (`--agent`, `ORCH_AGENT_PR_FIX`, `ORCH_AGENT`, the parent's
+client, `PATH`); `--dry-run` prints `pr-fix pr=N dry=1` and the verify lines.
 
 **`cdamux task pick <id>... [--repo R] [--wt W] [--base REF] [--check]`** ([PLAN-681](../foam/plans/PLAN-681-orch-parity-shim.md)
 slice 4, the Rust side of #664) resolves the spec of each issue number or card slug once.
@@ -423,7 +426,7 @@ script maps its flags to `cdamux` and `exec`s it, so the exit code is `cdamux`'s
 | --------- | -------- |
 | `--mode ready-pickup --issue N…` | `run --issue N…` |
 | `--mode pr-fix --pr N\|URL` | `run --mode pr-fix --pr N` |
-| `--mode drain` | `run drain`; `--help` shows its help, `--dry-run` starts nothing (exit 0), other flags are refused (exit 2), except the dropped ones and `--max-parallel`/`--max-iter`, which only set the env (`run drain` does not read `ORCH_MAX_PARALLEL`) |
+| `--mode drain` | `run drain`; `--help` shows its help, `--dry-run` starts nothing (exit 0), other flags are refused (exit 2), except the dropped ones and `--max-parallel`/`--max-iter`, which set the env |
 | `--gate-batch PR…` | `run gate-batch PR…` |
 | `--mode intake` | prints that intake is skill-driven, exit 0 |
 | `--graph-plan F`, `--agent`, `--fail-fast`, `--force-clean`, `--dry-run`, `--repo` | same flag |
@@ -431,7 +434,13 @@ script maps its flags to `cdamux` and `exec`s it, so the exit code is `cdamux`'s
 | `--no-progress`, `--no-graph` | accepted and dropped |
 | `--sandbox` | refused by `cdamux` (exit 2) |
 
-Not carried over: the bash SIGINT/SIGTERM trap and the `orch.sh --help` text (use `cdamux run --help`).
+`ready-pickup --dry-run` exits 1 when an issue has no spec. A shim whose `cdamux` is missing or too
+old (`cdamux help run`) exits 2.
+
+Not carried over: the bash SIGINT/SIGTERM trap, the `orch.sh --help` text (use `cdamux run --help`),
+removing the worktrees of `done` issues at run end (kept unless `--force-clean` or
+`ORCH_FORCE_CLEAN=1`; `cdamux run cleanup` removes them), board reconcile at run start and end (only
+`cdamux merge` runs it, else `cdamux board reconcile`), and the integrator agent.
 
 **Steer** ([PLAN-679](../foam/archive/plans/PLAN-679-cdamux-run-core.md) slice 7; supersedes ADR-024 §6):
 `cdamux task steer <task> "text"` appends `task.steer`. The module `cdamux-core::run_steer` is what
@@ -451,8 +460,8 @@ with the fix bound. A steer outside an implement/fix hop is dropped. The same ru
 rc 4 on the second) holds for the agent of `cdamux run --mode pr-fix` (task `pr-fix <n>`, file
 `.orch/run/pr-<n>.steer`) and for the ship-fix hops of an issue run (the issue's task and file);
 both go through `run_steer::Steering::hop`. A queued job is gated on `Blocked by:` when it is
-drained: `GH_REPO` if set, else the repo `gh` resolves from the current directory
-(`ORCH_FRONTIER=0` disables the gate).
+drained, against the repo `gh` resolves in the queue's repo root (an inherited
+`GH_REPO` is not read; `ORCH_FRONTIER=0` disables the gate).
 
 The grounding verifier and the integrator (slice 2 of #681, `cdamux-core::grounding`) are task
 kinds of that loop, ported from `orch_graph_verifier_pass` and `orch_integrator_agent_run`:
@@ -515,8 +524,8 @@ does not call `gh pr merge`. Merge those `pass` PRs in the printed order only
 through the existing ADR-016 path (`merge-lock.sh`, or the owner). With
 `origin`, the base is `origin/<default>` after fetch. Without `origin`, the
 base is the current branch. The full-run log is `.orch/gate-verify.log`.
-`--dry-run` prints the usual agent and verify lines, then
-`gate-batch branch=integration/<id> prs=…`, and does not merge or verify. Ready-pickup still runs `verify-gate` once per issue when
+`--dry-run` prints only `gate-batch branch=integration/<id> prs=…` and does not
+merge or verify. Ready-pickup still runs `verify-gate` once per issue when
 that level is declared; `--gate-batch` is the one gate for a set of open PRs.
 
 ```bash
@@ -568,17 +577,17 @@ bash orch-lock-retry.sh --repo <repo> --mode ready-pickup --issue 12 --issue 15
   `$CDAMUX_AGENT_ID`, an allowlisted env: `ORCH_AGENT`, `ORCH_MAX_ITER`,
   `ORCH_FORCE_CLEAN`, `ORCH_SILENT_GRAPH_SECS`, `ORCH_HEARTBEAT_SECS`,
   `ORCH_CI_TIMEOUT`, `ORCH_TIER`, `ORCH_TIER_MAX`). `--agent`, `--max-iter` and
-  `--force-clean` map to that env; `--max-parallel`, `--fail-fast`,
+  `--force-clean` map to that env; `--max-parallel` and `--fail-fast`
   follow the holder (the `orch-lock-retry.sh` shim accepts `--no-progress` and
-  `--no-graph` and drops them: cdamux has no such switch). `--sandbox` and
-  `--graph-plan` are not queueable: those take the wait + one retry fallback, as
+  `--no-graph` and drops them: cdamux has no such switch). `--sandbox` is refused.
+  `--graph-plan` is not queueable: it takes the wait + one retry fallback, as
   does an unwritable queue. Invalid files move to `.orch/queue/bad/`.
 - **Drain**: the holder (ready-pickup, pr-fix, or `orch.sh --mode drain`) claims
   jobs into `.orch/queue/claimed/<run_id>/` at start, between pool slots and
-  until the queue is empty, within `--max-parallel`. pr-fix runs its own PR in
-  the pool, so jobs drain while it waits on CI. Queued ids never join the
-  holder's own issues: its `--fail-fast`, integrator, summary and exit code see
-  only its own work.
+  until the queue is empty. Its own workers and the queued ones share
+  `--max-parallel` (`ORCH_MAX_PARALLEL`, default 3). Queued ids never join the
+  holder's own issues: its `--fail-fast`, summary and exit code see only its own
+  work.
 - **Messages**: a queued worker's `done` / `blocked` / `error` go to the job's
   requester, then one `report` `job <job> finished in run <id>`. An issue or PR
   another run already owns gets one `report` `#N not queued: already in run
@@ -587,14 +596,11 @@ bash orch-lock-retry.sh --repo <repo> --mode ready-pickup --issue 12 --issue 15
   reported as not found, not as an open issue.
 - **Durable**: jobs survive the run. Each holder requeues claims of other runs
   whose workers are gone (`<job>.json.<id>.pid`), never one with a live worker.
-  The launcher starts a detached waiter after every enqueue
-  (`.orch/queue/log/<job>.log`), and a run starts one for each job left when it
-  releases the lock. The waiter runs `orch.sh --mode drain` once the lock is free
-  and no holder (`.orch/queue/holder.pid`) or job worker is alive, retrying on 75.
-  After `ORCH_QUEUE_WAIT_SECS` (default 14400) with no live holder and no live
-  worker, the requester gets one `error` and the job stays queued.
-- `orch.sh --mode drain` has no own work and no parent: no heartbeat, no
-  run-end line, run JSON `parent: null`; it always ends `ok`.
+  No detached waiter: a job left when the holder releases waits for
+  `cdamux run drain` (`--job <id>` waits for one job, bounded by
+  `ORCH_QUEUE_WAIT_SECS`, default 14400, then tells the requester once).
+- `orch.sh --mode drain` (`cdamux run drain`) has no own work: it exits 0 when the
+  queue was drained, whatever the workers did.
 - Tuning: `ORCH_QUEUE_POLL_SECS` (holder poll, default 1),
   `ORCH_QUEUE_WAIT_POLL` (waiter poll, default 2).
 

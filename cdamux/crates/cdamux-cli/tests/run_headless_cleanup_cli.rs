@@ -105,12 +105,12 @@ fn headless_crashing_agent_stops_with_4() {
 }
 
 #[test]
-fn cleanup_accepts_dry_run_and_refuses_it_with_apply() {
+fn cleanup_takes_dry_run_and_apply_and_the_last_one_wins() {
     let (d, repo) = repo();
-    let out = cdamux(d.path()).args(["run", "cleanup", "--dry-run", "--repo"]).arg(&repo).output().unwrap();
-    assert!(out.status.success(), "{}", text(&out.stderr));
-    let out = cdamux(d.path()).args(["run", "cleanup", "--dry-run", "--apply", "--repo"]).arg(&repo).output().unwrap();
-    assert_eq!(out.status.code(), Some(2));
+    for flags in [&["--dry-run"][..], &["--dry-run", "--apply"], &["--apply", "--dry-run"]] {
+        let out = cdamux(d.path()).args(["run", "cleanup"]).args(flags).arg("--repo").arg(&repo).output().unwrap();
+        assert!(out.status.success(), "{flags:?}: {}", text(&out.stderr));
+    }
 }
 
 #[test]

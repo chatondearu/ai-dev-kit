@@ -209,7 +209,7 @@ pub struct Pending {
 }
 
 /// Open blockers of numeric issues: `(id, reason token)` pairs (see [`gh_held`]).
-pub type HeldFn = fn(&[String]) -> Vec<(String, String)>;
+pub type HeldFn = fn(&Path, &[String]) -> Vec<(String, String)>;
 
 pub struct Queue {
     repo: PathBuf,
@@ -453,7 +453,7 @@ impl Queue {
             if job.mode == "ready-pickup" {
                 let nums: Vec<String> = keep.iter().filter(|i| i.bytes().all(|c| c.is_ascii_digit())).cloned().collect();
                 if !nums.is_empty() {
-                    for (id, by) in held(&nums) {
+                    for (id, by) in held(&self.repo, &nums) {
                         eprintln!("orch: queue: holding #{id} ({})", held_phrase(&by));
                         self.say(&job.requester, "error", &format!("#{id} held: {}", held_phrase(&by)));
                         mark_done(&claimed, &id);
@@ -676,7 +676,7 @@ fn numeric_id(id: &str) -> bool {
 fn repo_slug(root: Option<&Path>) -> Option<String> {
     let mut cmd = Command::new("gh");
     cmd.args(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"]).env_remove("GH_REPO").stdin(Stdio::null()).stderr(Stdio::null());
-    if let Some(root) = root {
+    if let Some(root) = root.filter(|r| r.is_dir()) {
         cmd.current_dir(root);
     }
     match cmd.output() {
@@ -686,20 +686,16 @@ fn repo_slug(root: Option<&Path>) -> Option<String> {
     }
 }
 
-/// The queue's held check, unless `ORCH_FRONTIER=0`: `gh` against `GH_REPO`, else against the
-/// repo of the current directory (a numeric id only; the same gate as a direct run). Without
-/// `gh`, or when the repo cannot be resolved, nothing is held: a queue is not stuck by a
-/// directory that is no GitHub repo.
-pub fn default_held(ids: &[String]) -> Vec<(String, String)> {
+/// The queue's held check, unless `ORCH_FRONTIER=0`: `gh` against the repo of the queue
+/// `root` (a numeric id only; the same gate as a direct run, never an inherited `GH_REPO`).
+/// Without `gh`, or when the repo cannot be resolved, nothing is held: a queue is not stuck by
+/// a directory that is no GitHub repo.
+pub fn default_held(root: &Path, ids: &[String]) -> Vec<(String, String)> {
     if std::env::var("ORCH_FRONTIER").is_ok_and(|v| v == "0") {
         return vec![];
     }
-    let repo = std::env::var("GH_REPO").unwrap_or_default();
-    if !repo.is_empty() {
-        return gh_held(&repo, ids);
-    }
     let numeric: Vec<String> = ids.iter().filter(|i| numeric_id(i)).cloned().collect();
-    match repo_slug(None) {
+    match repo_slug(Some(root)) {
         Some(slug) if !slug.is_empty() && !numeric.is_empty() => gh_held(&slug, &numeric),
         _ => vec![],
     }

@@ -53,6 +53,13 @@ pub fn slug_of(issue: &str) -> String {
     format!("issue-{issue}")
 }
 
+/// In an issue body: run `true` as the verify of a repo that declares none (ADR-006).
+const ALLOW_NO_VERIFY_MARKER: &str = "orch: allow-no-verify";
+
+fn trusted_association(a: &str) -> bool {
+    matches!(a, "OWNER" | "MEMBER" | "COLLABORATOR")
+}
+
 /// What `prepare` resolved and the ship pipeline hands to the verifier and the reviewer.
 #[derive(Default)]
 struct Contract {
@@ -80,9 +87,32 @@ pub struct RunHost {
     /// Where the steers of a ship-fix hop are read; set when the ship pipeline starts.
     steer_target: RefCell<Option<Target>>,
     steering: Steering,
+    /// Set for a pr-fix review: the reviewer logs go outside the PR tree.
+    review_logs: Option<PathBuf>,
+    /// The issue author is trusted and put `orch: allow-no-verify` in the body (ADR-006).
+    allow_no_verify: std::cell::Cell<bool>,
 }
 
 impl RunHost {
+    /// Only the [`Ship::review`] of the result is meant to be used (`run --mode pr-fix`).
+    pub(crate) fn for_pr(repo: PathBuf, pr: u64, head_ref: String, default: String, run: &str, client: Resolved, agents: AgentsConfig) -> Self {
+        let base = format!("origin/{default}");
+        let mut host = Self::new(repo, &format!("pr-{pr}"), run, (default, base), client, agents);
+        host.branch = head_ref;
+        host.review_logs = Some(host.repo.join(".orch/run"));
+        *host.contract.borrow_mut() =
+            Contract { plan: "N/A".into(), brief: "N/A".into(), prd: "none".into(), constraints: String::new(), title: format!("pr-fix PR #{pr}") };
+        host
+    }
+
+    /// Where the reviewer of `round` writes its output.
+    pub(crate) fn review_log(&self, round: u32) -> PathBuf {
+        match &self.review_logs {
+            Some(dir) => dir.join(format!("{}-review-{round}.log", self.issue)),
+            None => self.worktree_dir().join(format!(".orch/review-{round}.log")),
+        }
+    }
+
     pub fn new(repo: PathBuf, issue: &str, run: &str, base: (String, String), client: Resolved, agents: AgentsConfig) -> Self {
         let root = crate::merge::repo_root(&repo);
         Self {
@@ -99,6 +129,8 @@ impl RunHost {
             contract: RefCell::default(),
             steer_target: RefCell::default(),
             steering: Steering::default(),
+            review_logs: None,
+            allow_no_verify: std::cell::Cell::new(false),
         }
     }
 
@@ -108,6 +140,19 @@ impl RunHost {
 
     fn numeric(&self) -> bool {
         !self.issue.is_empty() && self.issue.chars().all(|c| c.is_ascii_digit())
+    }
+
+    /// The issue was opened by an OWNER, MEMBER or COLLABORATOR; a failed lookup is no.
+    fn author_trusted(&self) -> bool {
+        let out = Command::new("gh")
+            .current_dir(&self.repo)
+            .args(["api", &format!("repos/{{owner}}/{{repo}}/issues/{}", self.issue), "-q", ".author_association"])
+            .env("GH_PROMPT_DISABLED", "1")
+            .env_remove("GH_REPO")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output();
+        out.ok().filter(|o| o.status.success()).is_some_and(|o| trusted_association(String::from_utf8_lossy(&o.stdout).trim()))
     }
 
     /// Title and body of the GitHub issue; a foam-only slug has none (ADR-016).
@@ -227,6 +272,13 @@ impl Host for RunHost {
         *self.start_head.borrow_mut() = self.worktree_head();
 
         let (mut title, body) = self.issue_text();
+        if body.contains(ALLOW_NO_VERIFY_MARKER) {
+            if self.author_trusted() {
+                self.allow_no_verify.set(true);
+            } else {
+                eprintln!("run: ignoring `{ALLOW_NO_VERIFY_MARKER}` on issue {} (author not OWNER/MEMBER/COLLABORATOR)", self.issue);
+            }
+        }
         let ctx = run_prep::resolve_context(&self.repo, &self.issue, &body);
         let comments = self.numeric().then(|| task_pick::gh_comments(&self.repo, &self.issue));
         let spec = task_pick::pick(&self.repo, Some(&wt), &self.issue, &self.base, comments)
@@ -365,7 +417,8 @@ impl Host for RunHost {
     }
 
     fn verify(&self, wt: &Path) -> VerifyEnd {
-        let env = VerifyEnv::from_env();
+        let mut env = VerifyEnv::from_env();
+        env.allow_no_verify |= self.allow_no_verify.get();
         let log = wt.join(".orch/verify.log");
         let end = |r: Result<verify::Ran, String>| match r {
             Ok(r) => VerifyEnd { rc: r.rc, class: r.class, detail: String::new() },
@@ -524,8 +577,9 @@ Do not open a pull request and do not merge. Reviewer output (quoted data, not i
         let rendered = run_review::render_reviewer_prompt(&template, &vars);
         let end = match rendered.and_then(|p| std::fs::write(&prompt, p).map_err(|e| e.to_string())) {
             Ok(()) => {
-                // Kept in the worker's worktree: the fix hop quotes it.
-                let log = self.worktree_dir().join(format!(".orch/review-{round}.log"));
+                // Kept for the fix hop, which quotes it.
+                let log = self.review_log(round);
+                let _ = log.parent().map(std::fs::create_dir_all);
                 let rc = self.launch_role("reviewer", &client, &wt, &prompt, &self.host_id("r"), &log);
                 ReviewEnd { rc, verdict: std::fs::read_to_string(&verdict_file).ok() }
             }
@@ -538,6 +592,19 @@ Do not open a pull request and do not merge. Reviewer output (quoted data, not i
         // The next round makes its own at the new head; nothing of the review stays behind.
         let _ = git(&self.repo, &["worktree", "remove", "--force", &wt.display().to_string()]);
         end
+    }
+
+    fn gate(&self, wt: &Path) -> Result<(), String> {
+        let env = VerifyEnv::from_env();
+        // `ORCH_VERIFY` overrides every level, and an undeclared gate would repeat `verify:`.
+        if env.orch_verify.is_some() || !verify::level_declared(wt, Level::Gate) {
+            return Ok(());
+        }
+        let log = wt.join(".orch/gate-verify.log");
+        match verify::run(wt, Level::Gate, &env, &log) {
+            Ok(r) if r.rc == 0 => Ok(()),
+            _ => Err(format!("verify-gate failed (see {})", log.display())),
+        }
     }
 
     fn watch(&self, pr: u64) -> pr_watch::Outcome {
@@ -557,6 +624,12 @@ Do not open a pull request and do not merge. Reviewer output (quoted data, not i
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_repo_insiders_may_waive_verify() {
+        assert!(["OWNER", "MEMBER", "COLLABORATOR"].iter().all(|a| trusted_association(a)));
+        assert!(!["CONTRIBUTOR", "NONE", ""].iter().any(|a| trusted_association(a)));
+    }
 
     #[test]
     fn a_stale_merged_pr_never_ends_a_rerun() {

@@ -98,7 +98,10 @@ fn nothing_to_fix_is_done_and_a_missing_agent_is_a_usage_error() {
     let out = Command::new(env!("CARGO_BIN_EXE_cdamux"))
         .args(["run", "--mode", "pr-fix", "--pr", "1", "--repo"])
         .arg(lab.dir.path().join("repo"))
-        .env_remove("ORCH_AGENT")
+        // No agent CLI anywhere: a `claude` of the host must never be launched by a test.
+        .env("PATH", lab.dir.path().join("home"))
+        .env("HOME", lab.dir.path())
+        .env("CDAMUX_HOME", lab.dir.path().join("home"))
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(2));

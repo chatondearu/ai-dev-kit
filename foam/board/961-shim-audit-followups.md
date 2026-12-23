@@ -1,8 +1,8 @@
 ---
 title: "fix(cdamux): shim parity follow-ups from the audit (lost flags, parallelism, flag combos, doc drift, nits)"
-status: backlog
+status: in-review
 priority: P2
-updated: 2026-12-22
+updated: 2026-12-23
 github_issue: 961
 ---
 
@@ -14,5 +14,5 @@ Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681]] · brief: issue body
 
 ## Acceptance
 
-- [ ] Every item of the issue #961 checklist is fixed, or its drop is recorded and the docs match.
-- [ ] `bash scripts/verify.sh` green.
+- [x] Every item of the issue #961 checklist is fixed, or its drop is recorded and the docs match.
+- [x] `bash scripts/verify.sh` green.

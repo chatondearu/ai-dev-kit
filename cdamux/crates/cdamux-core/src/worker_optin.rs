@@ -67,16 +67,16 @@ pub fn project_allow(cfg: &WorkerConfig, path: &Path) -> Result<Vec<String>, Str
     let Some(root) = main_checkout(path) else {
         return Ok(Vec::new());
     };
+    projects_of(cfg, &root).flat_map(|p| p.allow.iter().map(|e| validate_entry(e))).collect()
+}
+
+/// The `[worker.projects]` blocks naming the canonical main checkout `root`.
+pub(crate) fn projects_of<'a>(cfg: &'a WorkerConfig, root: &'a Path) -> impl Iterator<Item = &'a crate::WorkerProject> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     cfg.projects
         .iter()
-        .filter(|(key, _)| {
-            crate::account::expand_tilde(key, home.clone())
-                .canonicalize()
-                .is_ok_and(|k| k == root)
-        })
-        .flat_map(|(_, p)| p.allow.iter().map(|e| validate_entry(e)))
-        .collect()
+        .filter(move |(key, _)| crate::account::expand_tilde(key, home.clone()).canonicalize().is_ok_and(|k| k == root))
+        .map(|(_, p)| p)
 }
 
 /// What `cdamux config check` reports.
@@ -172,8 +172,8 @@ mod tests {
         let mut cfg = crate::Config::default();
         cfg.projects.roots = vec![crate::ProjectRoot { path: dir.path().into(), label: String::new() }];
         cfg.worker.projects = [
-            (repo.display().to_string(), WorkerProject { allow: vec!["pnpm  build".into()] }),
-            ("/elsewhere".into(), WorkerProject { allow: vec!["pnpm".into()] }),
+            (repo.display().to_string(), WorkerProject { allow: vec!["pnpm  build".into()], ..Default::default() }),
+            ("/elsewhere".into(), WorkerProject { allow: vec!["pnpm".into()], ..Default::default() }),
         ]
         .into();
 
@@ -194,7 +194,8 @@ mod tests {
             assert!(ok.success());
         }
         let with = |allow: &str| WorkerConfig {
-            projects: [(repo.path().display().to_string(), WorkerProject { allow: vec![allow.into()] })].into(),
+            projects: [(repo.path().display().to_string(), WorkerProject { allow: vec![allow.into()], ..Default::default() })].into(),
+            ..Default::default()
         };
         assert_eq!(project_allow(&with("dotenvx"), repo.path()).unwrap(), ["dotenvx"]);
         assert!(project_allow(&with("dotenvx"), other.path()).unwrap().is_empty());

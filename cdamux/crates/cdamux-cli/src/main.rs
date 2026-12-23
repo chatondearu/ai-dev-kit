@@ -3196,6 +3196,14 @@ fn cmd_worker_clean(dry_run: bool, roots: Vec<PathBuf>) -> ExitCode {
         cdamux_core::format_bytes(total),
         if dry_run { " (dry-run)" } else { "" }
     );
+    // Private Nix caches of workers that are gone (#1036); unreadable tmux keeps them all.
+    if let (Some(sessions), Some(sandboxes)) = (&sessions, cdamux_core::cdamux_state_dir("sandbox")) {
+        let live: Vec<String> = sessions.iter().map(|(name, _)| name.clone()).collect();
+        for (dir, size) in cdamux_core::nix_cache::sweep(&sandboxes, &live, dry_run) {
+            let verb = if dry_run { "would free" } else { "freed" };
+            println!("{verb} {}\t{}\t(Nix cache of a gone worker)", cdamux_core::format_bytes(size), dir.display());
+        }
+    }
     if failed {
         ExitCode::from(1)
     } else {

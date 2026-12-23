@@ -881,7 +881,9 @@ fn sandbox_base(host: &str, worktree: &Path, web: bool) -> Option<SandboxBase> {
     // `~/.gitconfig` is unreadable: the sandboxed git gets the user's identity only.
     let gitconfig = guard_dir.join("gitconfig");
     crate::state::write_atomic(&gitconfig, git_identity_config().as_bytes()).ok()?;
-    let run = ws::SandboxRun {
+    // The main checkout as recorded at spawn, not as the worktree's (writable) gitdir names it.
+    let main = record.as_ref().and_then(|r| r.common.parent()?.canonicalize().ok());
+    let mut run = ws::SandboxRun {
         readable,
         client: String::new(),
         worktree: wt,
@@ -897,6 +899,9 @@ fn sandbox_base(host: &str, worktree: &Path, web: bool) -> Option<SandboxBase> {
         cdamux: PathBuf::from(&cdamux),
         writable: Vec::new(),
     };
+    let cfg = crate::load_config().map(|c| c.worker).unwrap_or_default();
+    let user_home = std::env::var_os("HOME").map(PathBuf::from);
+    crate::nix_cache::add_to_run(&mut run, &cfg, main.as_deref(), user_home.as_deref(), &dir)?;
     Some(SandboxBase { dir, home, guard_dir, run })
 }
 
@@ -1809,6 +1814,12 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
             .map_or(0, |r| crate::worktree_clean::checkout_bytes(r, "HEAD"));
         (worktree_root.clone(), bytes)
     };
+    // A private Nix cache may grow to its cap ([`crate::nix_cache`]).
+    let checkout = checkout.saturating_add(target_repo.as_deref().filter(|r| sandbox && crate::nix_cache::is_nix_project(r)).map_or(0, |r| {
+        let cfg = crate::load_config().map(|c| c.worker).unwrap_or_default();
+        let main = r.canonicalize().unwrap_or_else(|_| r.to_path_buf());
+        if crate::nix_cache::uses_default(&cfg, &main) { 0 } else { crate::nix_cache::max_bytes(&cfg) }
+    }));
     if let Some(p) = guard_path {
         crate::worktree_clean::check_free_space(&p, req.min_free_gib, checkout)
             .map_err(WorkerError::Other)?;

@@ -75,6 +75,7 @@ mod worker_archive;
 pub use worker_archive::{agent_record_any, archived_agents, remove_worktree, RemovedWorktree};
 pub mod worker_git;
 mod worker_optin;
+pub mod nix_cache;
 pub use worker_optin::{check_config, ConfigCheck};
 pub mod sandbox_proxy;
 pub mod sandbox_profile;
@@ -330,11 +331,14 @@ pub struct WorkerConfig {
     /// `[worker.projects."<main checkout path>"]` (`~` expanded).
     #[serde(default)]
     pub projects: std::collections::BTreeMap<String, WorkerProject>,
+    /// Cap of a sandboxed worker's private Nix cache ([`nix_cache`], `0` = no cap).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nix_cache_max_mib: Option<u64>,
 }
 
 impl WorkerConfig {
     fn is_empty(&self) -> bool {
-        self.projects.is_empty()
+        self.projects.is_empty() && self.nix_cache_max_mib.is_none()
     }
 }
 
@@ -343,6 +347,9 @@ pub struct WorkerProject {
     /// Extra command prefixes this project's Claude workers may run ([`worker_optin`]).
     #[serde(default)]
     pub allow: Vec<String>,
+    /// Sandboxed workers of this project write `~/.cache/nix` instead of a private cache.
+    #[serde(default)]
+    pub default_nix_cache: bool,
 }
 
 impl Default for Config {

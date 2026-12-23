@@ -16,6 +16,7 @@ mod client_name;
 mod daemon;
 mod diff;
 mod digest;
+mod escalation;
 mod events;
 pub mod fold;
 mod foam;
@@ -120,6 +121,7 @@ pub use events::{
     EventTail, EventsError, EVENTS_SCHEMA_VERSION, EXIT_CURSOR_REFUSED, MAX_REPLY_BYTES,
 };
 pub use digest::{digest, DIGEST_MAX_BYTES};
+pub use escalation::{decide as decide_tier, REASON_CLASSES};
 pub use diff::{
     format_review_prompt, git_diff_unified, parse_unified_diff, DiffError, DiffHunk,
 };

@@ -94,6 +94,27 @@ expensive one.
    - **Trust:** `$ORCH_REPO/.orch` was already writable by workers, so the file
      adds no new reach.
 
+7. **The parent's escalation rule** (amended 2026-12-23, #977; points 1 and 2
+   are unchanged). Source: [[../research/tier-policy-2026-12|tier policy]] § d.1–d.3.
+   - **Invariants:** `infra` and host-lab never change the tier. A rerun is a
+     fresh run from the original spec plus the failure evidence. One escalation
+     per task. `xxl` is never automatic.
+   - **Start high** (writer at `large` before any failure): a bug with no
+     reproducer; concurrency, locking, sandbox, permission or security code; a
+     change across crates or to the event log or state model; fast-lane work with
+     no command to check it.
+   - **After a `quality` stop:** `spec` (brief or plan wrong) and `effort` (the
+     agent skipped something) rerun at the same tier; `capability` (same
+     deterministic failure after the retry, or `changes_requested` twice with
+     proven findings) goes one rung up, once; a failure at `large` goes to the
+     maintainer.
+   - **Record:** `cdamux tier decide <repo>#<id> --failed <tier> --class <class>`
+     appends a `tier.decide` event, prints the rerun tier and refuses (exit 1) a
+     failure at `large` or a second raise. `cdamux digest` lists the caller's
+     decisions of the last day. The log keeps them 30 days.
+   - **Limit:** the refusal binds a parent that records first; the command does
+     not gate `worker spawn` or `cdamux run`.
+
 ## Alternatives considered
 
 | Alternative | Why rejected |

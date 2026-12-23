@@ -22,6 +22,30 @@ const INTENT_CHARS: usize = 40;
 /// Ask text shown on a due-ask line.
 const ASK_PREVIEW_CHARS: usize = 60;
 
+/// Tier decisions (#977) listed: the newest ones of the last day.
+const DECISION_MAX: usize = 3;
+const DECISION_MAX_AGE: u64 = 24 * 3600;
+
+/// `raise <subject> · <from> -> <to> · <class> · <age>` (`rerun … · <tier> · …` when the
+/// tier was kept), for the decisions `caller` recorded, oldest first.
+fn decision_lines(events: &[Value], caller: &str, now: u64) -> Vec<String> {
+    let mut lines: Vec<String> = events
+        .iter()
+        .rev()
+        .filter(|e| e["type"] == "tier.decide" && e["actor"]["agent"] == caller)
+        .filter_map(|e| {
+            let age = now.saturating_sub(e["ts"].as_u64()? / 1000);
+            let s = |k: &str| e["data"][k].as_str();
+            let (subject, from, to, class) = (s("subject")?, s("from")?, s("to")?, s("class")?);
+            let tier = if from == to { format!("rerun {subject} · {to}") } else { format!("raise {subject} · {from} -> {to}") };
+            (age <= DECISION_MAX_AGE).then(|| format!("{tier} · {class} · {}", format_age(age)))
+        })
+        .take(DECISION_MAX)
+        .collect();
+    lines.reverse();
+    lines
+}
+
 /// `inbox: <n> unread — <k> ask (<ids>), <k> error, <k> done, <k> report`: the line the
 /// `UserPromptSubmit` hook injects on a human prompt (`cda-hook` `ledger.rs` `digest_line`,
 /// ADR-023 rule 2); both are tested against `hooks/digest-line.cases.json`.
@@ -128,7 +152,8 @@ fn digest_at(caller: &str, live: &HashSet<String>, now: u64) -> Result<String, M
                     || worker_inboxes.get(m.from.as_str()).is_some_and(|inbox| !ask_answered(m, inbox)))
         })
         .collect();
-    let tasks = Tasks::load();
+    let events = crate::log::log_dir().map(|d| crate::log::read_since(&d, 0)).unwrap_or_default();
+    let tasks = Tasks::fold(&events);
 
     let mut lines = vec![inbox_counts_line(&unread)];
     lines.extend(asks.iter().map(|m| {
@@ -144,6 +169,7 @@ fn digest_at(caller: &str, live: &HashSet<String>, now: u64) -> Result<String, M
                 format_age(now.saturating_sub(m.ts))
             )
     }));
+    lines.extend(decision_lines(&events, caller, now));
     if workers.is_empty() {
         lines.push("workers: none".into());
     }
@@ -375,6 +401,20 @@ mod tests {
         assert!(out.len() <= 100, "{}", out.len());
         assert!(out.ends_with("\n… 1 more line(s)"), "{out}");
         assert_eq!(cap_lines(&["a".into(), "b".into()], 100), "a\nb");
+    }
+
+    #[test]
+    fn a_raise_is_listed_with_its_class_for_its_parent_only() {
+        TempHome::with(|_| {
+            crate::escalation::decide("kit#1", "medium", "capability", Some("a-orch1")).unwrap();
+            crate::escalation::decide("kit#2", "medium", "spec", Some("a-orch2")).unwrap();
+            let now = crate::session_registry::now_secs();
+            let out = digest_at("a-orch1", &live(&[]), now).unwrap();
+            assert!(out.contains("\nraise kit#1 · medium -> large · capability · "), "{out}");
+            assert!(!out.contains("kit#2"), "{out}");
+            let later = digest_at("a-orch1", &live(&[]), now + DECISION_MAX_AGE + 1).unwrap();
+            assert!(!later.contains("kit#1"), "{later}");
+        });
     }
 
     /// The same cases `cda-hook` runs through `ledger.rs` `digest_line`: the counts

@@ -32,11 +32,22 @@ orch_test_stub_cdamux "$TMP"
 export STUB_LOG="$TMP/worker.log" STUB_TIERS="$TMP/tiers.log"
 
 # Stub worker: log start/end markers, optionally write STUB_WRITE (relative to the worktree).
+# STUB_BARRIER=N: hold until N workers have started, so overlap does not depend on host
+# load. The wait is bounded (~30 s): if tasks run serially, `end` gets logged and the
+# overlap assert fails instead of hanging. Without it, the sleep widens the window in
+# which a broken cap would be seen.
 orch_graph_worker() {
-  local wt="$1"
+  local wt="$1" i
   echo "start $ORCH_WORKER_ID" >>"$STUB_LOG"
   echo "$ORCH_WORKER_ID ${ORCH_TIER:-none}" >>"$STUB_TIERS"
-  sleep 0.3
+  if [ -n "${STUB_BARRIER:-}" ]; then
+    for ((i = 0; i < 600; i++)); do
+      [ "$(grep -c '^start' "$STUB_LOG")" -ge "$STUB_BARRIER" ] && break
+      sleep 0.05
+    done
+  else
+    sleep 0.3
+  fi
   if [ -n "${STUB_WRITE:-}" ]; then
     mkdir -p "$wt/$(dirname "$STUB_WRITE")"
     echo x >"$wt/$STUB_WRITE"
@@ -63,7 +74,7 @@ assert_eq "$(awk '{print $1}' "$STUB_LOG" | paste -sd' ' -)" "start end start en
 # Control: cap 3 does overlap (proves the check above can fail).
 sed 's/"issue":11/"issue":12/' "$PLAN3" >"$TMP/plan3b.json"
 : >"$STUB_LOG"
-ORCH_MAX_PARALLEL=3 orch_graph_plan_run "$TMP/plan3b.json" 12 2>/dev/null
+STUB_BARRIER=3 ORCH_MAX_PARALLEL=3 orch_graph_plan_run "$TMP/plan3b.json" 12 2>/dev/null
 assert_eq "$(head -n3 "$STUB_LOG" | awk '{print $1}' | paste -sd' ' -)" "start start start" "cap 3: tasks overlap"
 
 # (b) file outside paths → blocked, file named in the reason.

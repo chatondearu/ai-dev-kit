@@ -665,19 +665,18 @@ mod tests {
 
     #[test]
     fn path_drops_dirs_the_sandbox_can_write() {
-        let _g = crate::paths::env_lock();
         let wt = tempfile::tempdir().unwrap();
-        let wt_real = wt.path().canonicalize().unwrap();
-        let bin = wt_real.join("node_modules/.bin");
+        let bin = wt.path().canonicalize().unwrap().join("node_modules/.bin");
         fs::create_dir_all(&bin).unwrap();
-        let saved = std::env::var_os("PATH");
-        std::env::set_var("PATH", format!("{}:.:relative/bin:/usr/bin:/bin", bin.display()));
-        let p = trusted_path(&wt_real);
-        match saved {
-            Some(v) => std::env::set_var("PATH", v),
-            None => std::env::remove_var("PATH"),
+        let path = format!("{}:.:relative/bin:/usr/bin:/bin", bin.display());
+        let this = concat!(module_path!(), "::path_drops_dirs_the_sandbox_can_write");
+        if crate::hermetic::ran_in_child_with_path(this, path) {
+            return;
         }
-        assert_eq!(p, std::ffi::OsString::from("/usr/bin:/bin"));
+        // The child's worktree is the parent's: the one its first `PATH` entry is in.
+        let first = std::env::split_paths(&std::env::var_os("PATH").unwrap()).next().unwrap();
+        let wt_real = first.ancestors().nth(2).unwrap();
+        assert_eq!(trusted_path(wt_real), std::ffi::OsString::from("/usr/bin:/bin"));
     }
 
     #[test]

@@ -587,6 +587,7 @@ mod tests {
     /// Refusals are table cases with the bash message; none may reach checkout or the agent.
     #[test]
     fn refusals_name_the_bash_message_and_stop_before_checkout() {
+        let _home = crate::paths::TempHome::new();
         let wt = tmp("refuse");
         let case = |edit: fn(&mut Fake)| {
             let mut f = Fake::new(&wt);
@@ -627,6 +628,7 @@ mod tests {
 
     #[test]
     fn a_head_ref_that_is_not_a_plain_branch_is_refused() {
+        let _home = crate::paths::TempHome::new();
         let wt = tmp("plain");
         let mut f = Fake::new(&wt);
         f.meta.as_mut().unwrap().head_ref = "--upload-pack=x".into();
@@ -638,6 +640,7 @@ mod tests {
 
     #[test]
     fn diverged_head_is_refused_before_the_agent_and_before_the_push() {
+        let _home = crate::paths::TempHome::new();
         let wt = tmp("diverged");
         let f = Fake::new(&wt);
         *f.head.borrow_mut() = "ccccccc3333333333333333333333333333333cc".into();
@@ -655,6 +658,7 @@ mod tests {
 
     #[test]
     fn unreadable_feedback_blocks_without_an_agent() {
+        let _home = crate::paths::TempHome::new();
         let wt = tmp("fb-err");
         let mut f = Fake::new(&wt);
         f.feedback = Err("gh failed".into());
@@ -667,6 +671,7 @@ mod tests {
 
     #[test]
     fn nothing_to_fix_is_done_without_checkout_or_agent() {
+        let _home = crate::paths::TempHome::new();
         let wt = tmp("nothing");
         let mut f = Fake::new(&wt);
         f.green = true;
@@ -804,6 +809,7 @@ mod tests {
 
     #[test]
     fn a_failing_verify_is_retried_once_then_blocks_with_no_push() {
+        let _home = crate::paths::TempHome::new();
         let wt = tmp("verify");
         let mut f = Fake::new(&wt);
         f.feedback = Ok(mixed());

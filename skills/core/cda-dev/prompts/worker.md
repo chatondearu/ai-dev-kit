@@ -92,6 +92,8 @@ files.
    - Follow [reviewer.md](reviewer.md) and/or skill `cda-review`
    - Fix Critical and Important findings; re-review until clean or BLOCKED
 7. **PR**
+   - Publish with exactly `git push origin HEAD:refs/heads/{{BRANCH}}`
+   - Body: write `.orch/pr-body.md` with the Write tool, then `gh pr create --title "<title>" --body-file .orch/pr-body.md`
    - If `{{ISSUE}}` is a GitHub issue number: open PR with `Closes #{{ISSUE}}`
    - Foam-only (slug): do **not** `gh issue create`; mention the card path in the PR body
    - English title/body; link plan + epic PRD when `full`, or the issue brief when `fast`

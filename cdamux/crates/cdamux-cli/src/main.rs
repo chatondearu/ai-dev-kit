@@ -1427,7 +1427,17 @@ fn cmd_run_headless(repo: Option<String>, agent: Option<String>, dry_run: bool, 
 /// A guard setting that can never launch `client` ends the run before it makes a worktree or
 /// claims a card: said on stderr and to the parent.
 fn refused_by_guard(client: &str) -> bool {
-    let Some(why) = cdamux_core::run_issue_host::guard_refusal(client) else { return false };
+    refused_before_start(cdamux_core::run_issue_host::guard_refusal(client))
+}
+
+/// [`refused_by_guard`] plus what only a run of issues needs: the board script of its prompt.
+fn issue_run_refused(client: &str, repo: &std::path::Path) -> bool {
+    use cdamux_core::run_issue_host::{board_refusal, guard_refusal};
+    refused_before_start(guard_refusal(client).or_else(|| board_refusal(repo)))
+}
+
+fn refused_before_start(why: Option<String>) -> bool {
+    let Some(why) = why else { return false };
     let line = format!("blocked: {}", cdamux_core::run_loop::refused_reason(&why));
     eprintln!("{line}");
     if let Some(parent) = std::env::var("CDAMUX_AGENT_ID").ok().filter(|p| !p.is_empty()) {
@@ -1629,7 +1639,7 @@ fn cmd_run_watch(repo: Option<String>, agent: Option<String>, dry_run: bool, onc
     // As the job child resolves it: it only gets `ORCH_AGENT=<agent>`, so `ORCH_AGENT_WORKER` wins.
     let role_agent = std::env::var("ORCH_AGENT_WORKER").ok().filter(|v| !v.is_empty());
     if let Ok(c) = cdamux_core::run_issue_host::worker_client(&agents, Some(role_agent.as_deref().unwrap_or(&agent))) {
-        if !dry_run && refused_by_guard(&c.client) {
+        if !dry_run && issue_run_refused(&c.client, &root) {
             return ExitCode::from(1);
         }
     }
@@ -2023,7 +2033,7 @@ fn run_issues_gated(
             return many();
         }
         let issue = issues[0].as_str();
-        if refused_by_guard(&client.client) {
+        if issue_run_refused(&client.client, &root) {
             return 1;
         }
         let base = run_issue_host::base_ref(&root);

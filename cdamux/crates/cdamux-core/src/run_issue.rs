@@ -108,7 +108,13 @@ pub fn heartbeat_period(raw: Option<&str>) -> Duration {
     Duration::from_secs_f64(secs.unwrap_or(DEFAULT_HEARTBEAT_SECS))
 }
 
-/// Prompt of the open-PR step: the helpers of ADR-028 are the only way to push and open it.
+/// The one publishing form of the run prompts: the text guard's own (ADR-019). The
+/// `cdamux worker` helpers need a worker record that a run agent does not have.
+pub fn publish_command(branch: &str) -> String {
+    format!("git push origin HEAD:refs/heads/{branch}")
+}
+
+/// Prompt of the open-PR step, in commands the run agent's guard accepts.
 pub fn open_pr_prompt(issue: &str, branch: &str, base: &str) -> String {
     let numeric = !issue.is_empty() && issue.chars().all(|c| c.is_ascii_digit());
     let body = if numeric {
@@ -116,14 +122,15 @@ pub fn open_pr_prompt(issue: &str, branch: &str, base: &str) -> String {
     } else {
         "open a pull request. Do not create a GitHub issue; mention the foam/board card in the body.".to_string()
     };
+    let publish = publish_command(branch);
     format!(
         "Commit all changes in this worktree, push branch `{branch}`, and {body}\n\
 Do not merge. Stay on `{branch}`.\n\
 Commit with `git commit -F <file>`.\n\
-Push with exactly: `cdamux worker push`\n\
+Push with exactly: `{publish}`\n\
 Write the PR body to `.orch/pr-body.md` with the Write tool, then open the PR with exactly:\n\
-`cdamux worker pr-create --title \"<title>\" --body-file .orch/pr-body.md --base {base}`\n\
-Never `git push`, `gh pr create`, an inline body, `$(…)`, a heredoc or `-R`.\n"
+`gh pr create --title \"<title>\" --body-file .orch/pr-body.md --base {base}`\n\
+Never force, an inline body, `$(…)`, a heredoc or `-R`.\n"
     )
 }
 
@@ -545,8 +552,8 @@ mod tests {
         assert_eq!((r.rc, r.pr), (0, Some(11)));
         assert_eq!(*host.calls.borrow(), ["implement#1", "verify", "open-pr#1"]);
         let prompt = std::fs::read_to_string(host.wt.join(".orch/open-pr-prompt.md")).unwrap();
-        assert!(prompt.contains("Closes #42") && prompt.contains("cdamux worker push") && prompt.contains("cdamux worker pr-create"));
-        assert!(!prompt.contains("git push -u"), "the helpers are the only push");
+        assert!(prompt.contains("Closes #42") && prompt.contains("`git push origin HEAD:refs/heads/feat/42-issue-42`"));
+        assert!(prompt.contains("`gh pr create --title") && !prompt.contains("cdamux worker"), "{prompt}");
         // Still no PR after the step: blocked, rc 1.
         let none = Fake::new(&[0], &[(0, "ok")], vec![None]);
         let r = execute(&none, &cfg(10, quiet().0));

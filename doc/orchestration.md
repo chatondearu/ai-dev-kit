@@ -362,8 +362,13 @@ The real run (`cdamux-core::run_issue`, host `run_issue_host`) does, in order:
    committed: a merged PR of an earlier run never ends a rerun). Exit codes are the loop's: 0 done, 1 cap reached, 4 infra or a second product
    miss or a second steer, 5 host lab, 6 silent (see below).
 4. A green loop with no PR gets one bounded agent step (`.orch/open-pr-prompt.md`): commit, then
-   `cdamux worker push` and `cdamux worker pr-create` (ADR-028; the run itself never pushes). No PR
-   afterwards is `blocked: no PR for branch …`, rc 1.
+   `git push origin HEAD:refs/heads/<branch>` and `gh pr create --body-file .orch/pr-body.md`, the
+   forms the text guard accepts (ADR-019; the run itself never pushes). No PR afterwards is
+   `blocked: no PR for branch …`, rc 1.
+
+   The prompts name the kit's `foam-board.sh` by absolute path, found through the `cda-kanban` skill
+   link in the Claude config dir (the same path the guard is given). Without it a run of issues is
+   refused before it starts; with `ORCH_UNGUARDED=1`, any copy `run --watch` would use also counts.
 5. The ship pipeline (`cdamux-core::run_ship`, [ADR-033](../foam/decisions/ADR-033-cdamux-run-parity-shim.md)
    decision 6), on an OPEN PR, in this order; each stop is `blocked`, rc 1 unless noted:
    - **Grounding verifier** (`ORCH_GRAPH_VERIFY`, default on): one pass of `prompts/verifier.md`
@@ -375,7 +380,7 @@ The real run (`cdamux-core::run_issue`, host `run_issue_host`) does, in order:
      `skipped` with its class as reason; otherwise a fresh reviewer (`prompts/reviewer.md`,
      `ORCH_REVIEWER_PROMPT`, `ORCH_AGENT_REVIEWER`) reads the head in a throwaway worktree and writes a
      verdict file outside it. `changes_requested` gets one fix hop (the agent pushes with
-     `cdamux worker push`; the run waits for GitHub to show the new head) and one re-review, then
+     the same `git push` line; the run waits for GitHub to show the new head) and one re-review, then
      `blocked: review: changes_requested`. A missing or unreadable verdict, a crashed reviewer or a
      head that moved while it ran is `error`: blocked at once, no fix hop. A review outcome is not an
      ADR-024 failure class.

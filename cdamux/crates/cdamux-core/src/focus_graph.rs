@@ -60,6 +60,8 @@ impl FocusNode {
 pub struct FocusGraph {
     pub nodes: Vec<FocusNode>,
     pub edges: Vec<(usize, usize)>,
+    /// The one node that stands for each agent: its task, else its own node.
+    of_agent: HashMap<String, usize>,
 }
 
 /// The part of a [`FocusGraph`] around one node.
@@ -77,13 +79,11 @@ pub struct FocusView {
 
 impl FocusGraph {
     /// `agents` are `agents/<id>.json` records; `runs` are cache files, used only for a
-    /// run that owns no task. An agent that owns a task is that task's node.
+    /// run that owns no task. An agent holding a task ([`Tasks::owned_by`]) is that
+    /// task's node.
     pub fn build(tasks: &Tasks, agents: &[Value], runs: &[OrchGraphFile]) -> Self {
         let mut g = Self::default();
         let mut index: HashMap<String, usize> = HashMap::new();
-        // Agent id -> node that stands for it (parent links go there).
-        let mut of_agent: HashMap<String, usize> = HashMap::new();
-
         for t in tasks.tasks.values() {
             let mut n = FocusNode::new(t.id.clone(), FocusKind::Task);
             n.title = t.title.clone();
@@ -97,11 +97,13 @@ impl FocusGraph {
             n.issue = t.github_issue;
             n.pr = t.pr;
             n.checks = t.checks.clone();
-            if let Some(owner) = &t.owner {
-                of_agent.insert(owner.clone(), g.nodes.len());
-            }
             index.insert(n.id.clone(), g.nodes.len());
             g.nodes.push(n);
+        }
+        for owner in tasks.tasks.values().filter_map(|t| t.owner.as_deref()) {
+            if let Some(held) = tasks.owned_by(owner) {
+                g.of_agent.insert(owner.to_string(), index[&held.id]);
+            }
         }
         for e in &tasks.edges {
             let (Some(&waiter), Some(on)) = (index.get(&e.from), tasks.resolve(&e.to)) else { continue };
@@ -112,7 +114,7 @@ impl FocusGraph {
         let mut parents = Vec::new();
         for a in agents {
             let Some(id) = text(a, "id") else { continue };
-            let i = *of_agent.entry(id.clone()).or_insert_with(|| {
+            let i = *g.of_agent.entry(id.clone()).or_insert_with(|| {
                 let mut n = FocusNode::new(id.clone(), FocusKind::Agent);
                 n.title = text(a, "name").unwrap_or_else(|| id.clone());
                 n.status = text(a, "status").unwrap_or_default();
@@ -121,7 +123,6 @@ impl FocusGraph {
                 n.agent = Some(id.clone());
                 n.parent = text(a, "parent");
                 n.repo = text(a, "repo").or_else(|| text(a, "cwd"));
-                index.insert(id.clone(), g.nodes.len());
                 g.nodes.push(n);
                 g.nodes.len() - 1
             });
@@ -131,13 +132,13 @@ impl FocusGraph {
         }
         for (child, parent) in parents {
             // An orchestrator waits for its workers.
-            if let Some(&p) = of_agent.get(&parent) {
+            if let Some(&p) = g.of_agent.get(&parent) {
                 g.link(child, p);
             }
         }
 
         for run in runs.iter().filter(|r| !tasks.tasks.values().any(|t| t.run.as_deref() == Some(r.run_id.as_str()))) {
-            g.add_run(run, &of_agent);
+            g.add_run(run);
         }
         g
     }
@@ -148,10 +149,10 @@ impl FocusGraph {
         }
     }
 
-    fn add_run(&mut self, run: &OrchGraphFile, of_agent: &HashMap<String, usize>) {
+    fn add_run(&mut self, run: &OrchGraphFile) {
         let mut local: HashMap<&str, usize> = HashMap::new();
         for f in &run.nodes {
-            let known = of_agent.get(&f.id).copied().filter(|_| f.kind == "agent");
+            let known = self.of_agent.get(&f.id).copied().filter(|_| f.kind == "agent");
             let i = known.unwrap_or_else(|| {
                 let mut n = FocusNode::new(format!("{}/{}", run.run_id, f.id), FocusKind::Task);
                 n.title = if f.message.is_empty() { f.id.clone() } else { f.message.clone() };
@@ -168,9 +169,9 @@ impl FocusGraph {
         let mut linked = BTreeSet::new();
         for e in &run.edges {
             let (Some(&a), Some(&b)) = (local.get(e.from.as_str()), local.get(e.to.as_str())) else { continue };
-            // `orch.sh` writes `step` in execution order; `depends` and `aggregates`
+            // `step` and `feeds` are in execution order; `depends` and `aggregates`
             // point from the waiter.
-            if e.edge_type == "step" {
+            if matches!(e.edge_type.as_str(), "step" | "feeds") {
                 self.link(a, b);
             } else {
                 self.link(b, a);
@@ -187,18 +188,18 @@ impl FocusGraph {
         }
     }
 
-    /// The node a session is about: its claimed open task, else an open task of its run,
-    /// else any node of the run, else its agent node.
+    /// The node a session is about: the task its agent holds, else an open task of its
+    /// run, else any task of the run, else its agent node, else any node of the run.
     pub fn root_for(&self, agent: Option<&str>, run: Option<&str>) -> Option<usize> {
         let open = |n: &FocusNode| !is_terminal(&n.status);
         let task = |n: &FocusNode| n.kind == FocusKind::Task;
-        let mine = |n: &FocusNode| agent.is_some() && n.agent.as_deref() == agent;
+        let own = agent.and_then(|a| self.of_agent.get(a).copied());
         let in_run = |n: &FocusNode| run.is_some() && n.run.as_deref() == run;
         let find = |f: &dyn Fn(&FocusNode) -> bool| self.nodes.iter().position(f);
-        find(&|n| task(n) && mine(n) && open(n))
+        own.filter(|&i| task(&self.nodes[i]))
             .or_else(|| find(&|n| task(n) && in_run(n) && open(n)))
             .or_else(|| find(&|n| task(n) && in_run(n)))
-            .or_else(|| find(&mine))
+            .or(own)
             .or_else(|| find(&in_run))
     }
 
@@ -385,11 +386,12 @@ impl TaskFeed {
     /// Fold what `dir` gained since the last call; true when something did.
     pub fn tick(&mut self, dir: &Path) -> bool {
         let last = log::last_seq(dir);
-        if last < self.cursor {
+        let reset = last < self.cursor;
+        if reset {
             *self = Self::default();
         }
         if last == self.cursor {
-            return false;
+            return reset;
         }
         let live = dir.join("events.jsonl");
         let mut tail = Vec::new();
@@ -408,7 +410,7 @@ impl TaskFeed {
             new = log::read_since(dir, self.cursor);
             self.offset = std::fs::read(&live).map_or(0, |b| b.iter().rposition(|&c| c == b'\n').map_or(0, |i| i as u64 + 1));
         }
-        let Some(seq) = new.iter().filter_map(|v| v["seq"].as_u64()).max() else { return false };
+        let Some(seq) = new.iter().filter_map(|v| v["seq"].as_u64()).max() else { return reset };
         // Events appended between the two reads above are read again next tick.
         self.cursor = seq;
         self.tasks.apply_events(&new);
@@ -434,6 +436,30 @@ mod tests {
 
     fn waits(from: &str, to: &str) -> Value {
         ev("task.edge", None, json!({"from": from, "to": to}))
+    }
+
+    /// A claim whose lease has not lapsed.
+    fn claim(id: &str, owner: &str) -> Value {
+        ev("task.claim", None, json!({"id": id, "owner": owner, "lease_ms": u64::MAX / 2}))
+    }
+
+    #[test]
+    fn a_finished_task_does_not_stand_for_its_agent() {
+        let log = [task("t1", "r-1"), claim("t1", "a-orch"), ev("task.update", None, json!({"id": "t1", "status": "done"}))];
+        let agents = [agent("a-orch", None), agent("a-w1", Some("a-orch"))];
+        let g = FocusGraph::build(&Tasks::fold(&log), &agents, &[]);
+        assert_eq!(g.root_for(Some("a-orch"), None), Some(at(&g, "a-orch")));
+        assert_eq!(g.edges, [(at(&g, "a-w1"), at(&g, "a-orch"))]);
+    }
+
+    #[test]
+    fn an_agent_with_two_open_tasks_has_one_for_focus_and_links() {
+        let log = [task("t1", "r-1"), task("t2", "r-1"), claim("t1", "a-orch"), claim("t2", "a-orch")];
+        let agents = [agent("a-orch", None), agent("a-w1", Some("a-orch"))];
+        let g = FocusGraph::build(&Tasks::fold(&log), &agents, &[]);
+        let root = g.root_for(Some("a-orch"), None).unwrap();
+        assert_eq!(root, at(&g, "t2"), "newest first, as Tasks::owned_by");
+        assert_eq!(g.edges, [(at(&g, "a-w1"), root)]);
     }
 
     fn agent(id: &str, parent: Option<&str>) -> Value {
@@ -464,7 +490,8 @@ mod tests {
             ],
             "edges": [
                 {"from": "integrator", "to": "worker-1", "type": "aggregates"},
-                {"from": "worker-1", "to": "worker-1-agent", "type": "step"}
+                {"from": "worker-1", "to": "worker-1-agent", "type": "step"},
+                {"from": "worker-1-agent", "to": "loose", "type": "feeds"}
             ]
         }))
         .unwrap();
@@ -504,7 +531,7 @@ mod tests {
 
     #[test]
     fn a_session_finds_its_task_by_claim_then_run_and_without_either_nothing() {
-        let log = [task("t1", "r-1"), task("t2", "r-1"), ev("task.claim", None, json!({"id": "t2", "owner": "a-w1"}))];
+        let log = [task("t1", "r-1"), task("t2", "r-1"), claim("t2", "a-w1")];
         let agents = [agent("a-orch", None), agent("a-w1", Some("a-orch"))];
         let g = FocusGraph::build(&Tasks::fold(&log), &agents, &[]);
         assert_eq!(g.nodes.len(), 3, "the owner is its task node");
@@ -519,7 +546,9 @@ mod tests {
     fn a_run_known_only_by_its_file_is_read_and_a_run_with_tasks_is_not() {
         let g = file_run();
         let has = |a: &str, b: &str| g.edges.contains(&(at(&g, &format!("r-f/{a}")), at(&g, &format!("r-f/{b}"))));
-        assert!(has("worker-1", "integrator") && has("worker-1", "worker-1-agent") && has("loose", "integrator"));
+        // `loose` has an edge, so its `parent` adds none.
+        assert!(has("worker-1", "integrator") && has("worker-1", "worker-1-agent") && has("worker-1-agent", "loose"));
+        assert!(!has("loose", "integrator"));
         assert_eq!(g.root_for(None, Some("r-f")), Some(at(&g, "r-f/integrator")));
 
         let run: OrchGraphFile = serde_json::from_value(json!({"run_id": "r-1", "nodes": [{"id": "stale"}]})).unwrap();
@@ -595,6 +624,7 @@ mod tests {
         assert!(feed.tick(&dir));
         assert_eq!(feed.tasks.tasks.keys().map(String::as_str).collect::<Vec<_>>(), ["t1", "t2", "t3", "t4"]);
         std::fs::remove_dir_all(&dir).unwrap();
-        assert!(!feed.tick(&dir) && feed.tasks.tasks.is_empty());
+        assert!(feed.tick(&dir) && feed.tasks.tasks.is_empty(), "a removed log is a change");
+        assert!(!feed.tick(&dir));
     }
 }

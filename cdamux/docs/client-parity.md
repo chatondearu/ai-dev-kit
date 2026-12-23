@@ -162,11 +162,32 @@ live-checked with those clients).
 Without `--web` the proxy opens `api.anthropic.com`, `platform.claude.com` (first-run
 connectivity check, OAuth token exchange and refresh), `console.anthropic.com` and
 `statsig.anthropic.com`. The worker's `CLAUDE_CONFIG_DIR` is its own sandbox `home/`, and
-`~/.claude` is unreadable there: the maintainer's login does not carry over. Put a
-dedicated API key in `$CDAMUX_HOME/keys/claude` (one line); without it the client stops at
-its own login screen. `CLAUDE_CODE_OAUTH_TOKEN` is not passed into the sandbox. Not
-live-checked: the fresh config dir may also show first-run prompts (theme, API key
-confirmation) that an unattended worker cannot answer.
+`~/.claude` is unreadable there: the maintainer's login does not carry over. Give the
+worker one of these (one line each; without either the client stops at its login screen):
+
+- **Subscription** (Pro, Max, Team or Enterprise): run these yourself, outside any worker.
+  `claude setup-token` prints a one-year token and stores nothing; copy it into the file.
+
+  ```sh
+  claude setup-token
+  install -d -m 700 "${CDAMUX_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/cdamux}/keys"
+  install -m 600 /dev/null "${CDAMUX_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/cdamux}/keys/claude-oauth"
+  ${EDITOR:-vi} "${CDAMUX_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/cdamux}/keys/claude-oauth"
+  ```
+
+  It reaches the client as `CLAUDE_CODE_OAUTH_TOKEN`. A file readable by group or others
+  is refused. **The sandboxed worker can read the token** (its environment), an accepted
+  risk (ADR-028 amendment 2026-12-23). `--account` does not change it.
+- **API key**: `$CDAMUX_HOME/keys/claude`, passed as `ANTHROPIC_API_KEY`. Ignored when
+  `keys/claude-oauth` exists (the key would take precedence inside the client).
+
+Only Claude workers get either. A token exported in the pane is not passed.
+
+Before the client starts, the supervisor seeds the worker's config dir so no first-run
+screen is shown: `hasCompletedOnboarding` (theme, login), folder trust of the worktree and
+the main checkout, approval of the API key, and `theme` in the rendered settings. Folder
+trust is documented by Claude Code; the other `.claude.json` keys are internal to it and
+can change with a release. Not live-checked with a real token.
 
 ### `grok` (Grok Build) — cdamux OS sandbox (ADR-019 amendment 2026-12-08 (c))
 

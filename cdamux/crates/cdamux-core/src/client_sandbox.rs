@@ -94,7 +94,8 @@ pub fn sandbox_settings(worktree: &str, write: &[String], web: bool) -> Option<S
     }
     allow.extend(write.iter().cloned());
     deny.extend(["~/.ssh", "~/.gnupg", "~/.aws", "~/.config/gh"].map(|d| format!("Read({d}/**)")));
-    serde_json::to_string_pretty(&json!({ "permissions": { "allow": allow, "deny": deny } })).ok()
+    // `theme`: no theme question in the fresh config dir of an unattended worker.
+    serde_json::to_string_pretty(&json!({ "theme": "dark", "permissions": { "allow": allow, "deny": deny } })).ok()
 }
 
 #[cfg(test)]

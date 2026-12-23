@@ -76,9 +76,12 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         std::process::id(),
         TMP_SEQ.fetch_add(1, Ordering::Relaxed)
     ));
+    // `create_new`: never write through a link planted at the tmp name (a sandboxed worker
+    // can write some target dirs).
+    let _ = std::fs::remove_file(&tmp);
     crate::paths::private_file_options()
         .write(true)
-        .truncate(true)
+        .create_new(true)
         .open(&tmp)
         .and_then(|mut f| f.write_all(bytes))?;
     std::fs::rename(&tmp, path).inspect_err(|_| {

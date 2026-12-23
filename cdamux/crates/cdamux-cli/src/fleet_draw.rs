@@ -224,6 +224,11 @@ fn link_badges(links: &AgentLinks, branch_issue: Option<u32>) -> Vec<(String, Op
             Some(CheckState::Pending) => (Some(Glyph::Pending), theme::warn()),
             None => (None, pr_state_color(pr.state.as_deref())),
         };
+        // A merged or closed PR keeps its own colour; the mark still shows.
+        let color = match pr.state.as_deref() {
+            Some("MERGED" | "CLOSED") => pr_state_color(pr.state.as_deref()),
+            _ => color,
+        };
         let mark = mark.map(|g| format!(" {}", g.ch())).unwrap_or_default();
         out.push((format!("PR#{}{mark}", pr.number), pr.url.clone(), color));
     }

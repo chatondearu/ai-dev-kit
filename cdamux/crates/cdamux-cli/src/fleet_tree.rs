@@ -294,6 +294,14 @@ pub(crate) fn flatten_tree(
     status: &StatusCache,
 ) -> Vec<TreeRow> {
     let mut rows = Vec::new();
+    // The `w` view opens every project and session: a fold must not hide an ask.
+    let all_open: HashSet<String>;
+    let expanded = if waiting_only {
+        all_open = tree.nodes.iter().map(|n| tree_node_key(n, group_by)).collect();
+        &all_open
+    } else {
+        expanded
+    };
     // Live tmux sessions, so worker rows preview the pane only while it exists.
     // Index layout for dormant buckets: [project…][global][unassigned].
     let global_idx = tree.nodes.len();

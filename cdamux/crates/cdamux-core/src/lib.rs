@@ -220,7 +220,7 @@ pub use msg::{
     format_unread_digest, generate_msg_id, has_pending_ask, inbox_badges, inbox_due_in, msg_send,
     WakePolicy, DEFAULT_WAKE_DONE_SECS, DEFAULT_WAKE_PRESENCE_SECS, DEFAULT_WAKE_REPORT_SECS,
     presence_hold, wake_presence_secs,
-    pending_ask_of, PendingAsk,
+    pending_ask_of, reply_to_ask_ref, PendingAsk,
     read_inbox_all, read_messages, read_messages_max, reply_to_ask, resolve_agent_id, run_waker, unread_count,
     valid_kind, wake_once, wake_plan, wake_quiet_secs, wake_text, Delivery, Message, MsgError,
     SendOutcome, WakePlan, DEFAULT_NUDGE_QUIET_SECS, DEFAULT_WAKE_QUIET_SECS, MAX_MSG_BYTES,

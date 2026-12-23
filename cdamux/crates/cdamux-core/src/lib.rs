@@ -83,6 +83,7 @@ pub mod trust;
 pub mod heavy;
 pub mod gate_batch;
 pub mod launch;
+pub mod model_guard;
 pub mod grounding;
 pub mod run_cleanup;
 pub mod run_graph_plan;

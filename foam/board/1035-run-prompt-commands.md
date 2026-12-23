@@ -1,6 +1,6 @@
 ---
 title: "fix(cdamux): run prompts name commands the run agent cannot execute"
-status: in-review
+status: done
 priority: P1
 updated: 2026-12-23
 github_issue: 1035

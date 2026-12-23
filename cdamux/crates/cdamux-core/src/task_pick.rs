@@ -90,7 +90,7 @@ pub fn pick_brief(id: &str, comments: &[Comment]) -> Result<String, String> {
         })
 }
 
-fn fm_get(text: &str, key: &str) -> String {
+pub(crate) fn fm_get(text: &str, key: &str) -> String {
     let mut bars = 0;
     for line in text.replace('\r', "").lines() {
         if line.trim_end() == "---" {

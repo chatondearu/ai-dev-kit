@@ -117,6 +117,8 @@ pub const FLEET_KEYMAP: &[Binding] = &[
     b(&[K::Char('g')], "g", A::GraphView, "graph full screen", Some("g graph"), G::View),
     b(&[K::Char('p')], "p", A::PinFocus, "pin graph focus", None, G::View),
     b(&[K::Char('v')], "v", A::GraphMode, "graph focus / all", None, G::View),
+    // Full-screen Graph view only: routed there, never by this map.
+    b(&[], "f  + -", A::None, "graph filter, size", None, G::View),
     b(&[K::Char('w')], "w", A::ToggleWaitingFilter, "waiting filter (◆)", None, G::View),
     b(&[K::Char('G')], "G", A::CycleGroupBy, "group_by (not saved)", None, G::View),
     b(&[], "PgUp PgDn [ ]", A::None, "Preview: scroll", None, G::SideTabs),
@@ -247,6 +249,7 @@ mod tests {
             "graph full screen",
             "pin graph focus",
             "graph focus / all",
+            "graph filter, size",
             "group_by (not saved)",
             "hunk review TUI",
             "switch side tab",

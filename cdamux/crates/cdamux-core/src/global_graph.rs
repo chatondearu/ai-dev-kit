@@ -73,7 +73,7 @@ fn finished(n: &FocusNode) -> bool {
 impl FocusGraph {
     /// `project` names the lane of a node: a path, shown by its last part. A group of
     /// finished nodes linked to each other and to nothing unfinished is only counted.
-    pub fn global(&self, q: &GlobalQuery, project: impl Fn(&FocusNode) -> String) -> GlobalView {
+    pub fn global(&self, q: &GlobalQuery, mut project: impl FnMut(&FocusNode) -> String) -> GlobalView {
         let window = q.done_hours.saturating_mul(3_600_000);
         let shown: BTreeSet<usize> = (0..self.nodes.len())
             .filter(|&i| {
@@ -96,7 +96,11 @@ impl FocusGraph {
             .collect();
         let is_blocked = |i: usize| {
             let n = &self.nodes[i];
-            !finished(n) && !n.asks() && (blocked.contains(&i) || matches!(n.status.as_str(), "blocked" | "waiting"))
+            !finished(n)
+                && !n.asks()
+                && (blocked.contains(&i)
+                    || matches!(n.status.as_str(), "blocked" | "waiting")
+                    || n.holder.as_deref() == Some("blocked"))
         };
 
         let keys: BTreeMap<usize, String> = shown.iter().map(|&i| (i, project(&self.nodes[i]))).collect();
@@ -266,6 +270,25 @@ mod tests {
         let (g, attention) = global(&log, &[], 6, GraphFilter::Attention);
         assert_eq!(ids(&g, &attention), ["f"]);
         assert_eq!(attention.lanes, v.lanes);
+    }
+
+    #[test]
+    fn a_task_whose_holder_is_blocked_or_asking_is_not_working() {
+        let log = [
+            task("t", "/p", "running", NOW),
+            json!({"type": "task.claim", "ts": NOW, "data": {"id": "t", "owner": "a-w", "lease_ms": u64::MAX / 2}}),
+        ];
+        let agents = [json!({"id": "a-w", "status": "blocked"})];
+        let (g, v) = global(&log, &agents, 6, GraphFilter::Attention);
+        assert_eq!(ids(&g, &v), ["t"]);
+        assert_eq!((v.lanes[0].blocked, v.lanes[0].working), (1, 0));
+
+        let mut g = FocusGraph::build(&Tasks::fold(&log), &agents, &[]);
+        g.nodes[0].asking = true;
+        let gone = HashSet::new();
+        let q = GlobalQuery { now_ms: NOW, done_hours: 6, gone: &gone, filter: GraphFilter::Attention };
+        let v = g.global(&q, |_| String::new());
+        assert_eq!((v.view.nodes.len(), v.lanes[0].asks, v.lanes[0].blocked), (1, 1, 0));
     }
 
     #[test]

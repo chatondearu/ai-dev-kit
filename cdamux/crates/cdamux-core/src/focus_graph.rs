@@ -40,16 +40,21 @@ pub struct FocusNode {
     pub checks: Option<String>,
     /// Epoch ms a task reached its terminal status.
     pub finished_at: Option<u64>,
+    /// Record status of the agent holding a task node (`msg ask` writes `blocked` there only).
+    pub holder: Option<String>,
+    /// An ask of the agent is unanswered; set by the caller, which reads the inboxes.
+    pub asking: bool,
 }
 
 impl FocusNode {
     fn new(id: String, kind: FocusKind) -> Self {
-        Self { id, kind, title: String::new(), status: String::new(), role: None, run: None, agent: None, parent: None, repo: None, card: None, issue: None, pr: None, checks: None, finished_at: None }
+        Self { id, kind, title: String::new(), status: String::new(), role: None, run: None, agent: None, parent: None, repo: None, card: None, issue: None, pr: None, checks: None, finished_at: None, holder: None, asking: false }
     }
 
     /// Waiting for a human.
     pub fn asks(&self) -> bool {
-        matches!(self.status.as_str(), "needs_input" | "needs-input")
+        self.asking
+            || matches!(self.status.as_str(), "needs_input" | "needs-input")
             || (self.kind == FocusKind::Agent && self.status == "waiting")
     }
 
@@ -135,6 +140,9 @@ impl FocusGraph {
                 g.nodes.push(n);
                 g.nodes.len() - 1
             });
+            if g.nodes[i].kind == FocusKind::Task {
+                g.nodes[i].holder = text(a, "status");
+            }
             if let Some(p) = text(a, "parent") {
                 parents.push((i, p));
             }

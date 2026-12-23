@@ -110,7 +110,7 @@ impl GraphScene {
     /// `h`/`l` follow an edge left or right, `j`/`k` stay in the rank.
     pub(crate) fn step_from(&self, from: usize, key: char) -> usize {
         let layout = self.layout(1, 1);
-        let at =|node: usize| layout.cards.iter().find(|c| c.node == node).map_or((0, 0), |c| (c.x, c.y));
+        let at = |node: usize| layout.cards.iter().find(|c| c.node == node).map_or((0, 0), |c| (c.x, c.y));
         let (x, y) = at(from);
         let near = |nodes: Vec<usize>| nodes.into_iter().min_by_key(|&n| at(n).1.abs_diff(y));
         let edges = &self.view.edges;
@@ -179,8 +179,10 @@ pub(crate) struct GraphPane {
     agents: (Vec<(PathBuf, Option<SystemTime>)>, Vec<serde_json::Value>),
     /// `[graph] done_hours`.
     pub(crate) done_hours: u32,
-    /// Live tmux sessions; `None` when unknown (every agent counts as live).
-    pub(crate) hosts: Option<HashSet<String>>,
+    /// Live tmux sessions, asked by the global view only; `None` when unknown.
+    pub(crate) list_hosts: fn() -> Option<HashSet<String>>,
+    /// Whether the agent has an unanswered ask (inbox read).
+    has_ask: fn(&str) -> bool,
     /// `v` against the default: `Some(true)` = global.
     forced_global: Option<bool>,
     /// The default for the current selection: nothing to focus.
@@ -204,7 +206,8 @@ impl GraphPane {
             row_repo: String::new(),
             agents: Default::default(),
             done_hours: cdamux_core::GraphConfig::default().done_hours,
-            hosts: None,
+            list_hosts: || None,
+            has_ask: |id| cdamux_core::pending_ask_of(id).is_some(),
             forced_global: None,
             auto_global: false,
             filter: GraphFilter::default(),
@@ -322,20 +325,24 @@ impl GraphPane {
             let record = self.agents.1.iter().find(|a| node.agent.is_some() && a["id"].as_str() == node.agent.as_deref());
             node.repo = record.and_then(|a| a["repo"].as_str().or(a["cwd"].as_str())).map(str::to_string);
         }
+        // `msg ask` leaves the record `blocked`: only those are worth an inbox read.
+        for node in &mut graph.nodes {
+            let Some(id) = node.agent.as_deref() else { continue };
+            let blocked = node.holder.as_deref() == Some("blocked")
+                || (node.kind == FocusKind::Agent && node.status == "blocked");
+            node.asking = blocked && (self.has_ask)(id);
+        }
         graph
     }
 
     /// Every project, one lane each; `root` is the id of the selection's node.
     fn global_scene(&mut self, root: Option<&str>) -> GraphScene {
         let graph = self.graph_of(&[]);
-        for repo in graph.nodes.iter().filter_map(|n| n.repo.as_ref()) {
-            self.roots.entry(repo.clone()).or_insert_with(|| {
-                cdamux_core::merge::repo_root(repo.as_ref()).display().to_string()
-            });
-        }
+        let hosts = (self.list_hosts)();
+        // An agent without a tmux session cannot be told alive: only its task shows it.
         let dead = |a: &serde_json::Value| {
-            let host = a["host"].as_str().filter(|h| !h.is_empty())?;
-            let live = self.hosts.as_ref()?.contains(host);
+            let host = a["host"].as_str().filter(|h| !h.is_empty());
+            let live = host.is_some_and(|h| hosts.as_ref().is_none_or(|live| live.contains(h)));
             (!live).then(|| a["id"].as_str().map(str::to_string)).flatten()
         };
         let gone: HashSet<String> = self.agents.1.iter().filter_map(dead).collect();
@@ -345,8 +352,12 @@ impl GraphPane {
             gone: &gone,
             filter: self.filter,
         };
+        // Called for shown nodes only: `git` never runs for hidden ones.
+        let roots = &mut self.roots;
         let global = graph.global(&query, |n| {
-            n.repo.as_ref().and_then(|r| self.roots.get(r)).cloned().unwrap_or_default()
+            let Some(repo) = &n.repo else { return String::new() };
+            let root = || cdamux_core::merge::repo_root(repo.as_ref()).display().to_string();
+            roots.entry(repo.clone()).or_insert_with(root).clone()
         });
         GraphScene::global(&graph, global, self.filter, root)
     }
@@ -689,7 +700,7 @@ mod tests {
         }
         put(&log, "task.edge", json!({"from": "b", "to": "a"}));
         for (id, parent) in [("a-orch", None), ("a-w1", Some("a-orch"))] {
-            let record = json!({"id": id, "role": "worker", "status": "working", "parent": parent});
+            let record = json!({"id": id, "role": "worker", "status": "working", "parent": parent, "host": format!("c-{id}")});
             std::fs::write(agents.join(format!("{id}.json")), record.to_string()).unwrap();
         }
         let pane = GraphPane::new(Some(log), Some(agents));
@@ -795,10 +806,27 @@ mod tests {
         let (tmp, mut pane) = lab();
         let record = json!({"id": "a-w1", "status": "working", "host": "c-w1"});
         std::fs::write(tmp.path().join("agents/a-w1.json"), record.to_string()).unwrap();
-        pane.hosts = Some(HashSet::new());
+        std::fs::write(tmp.path().join("agents/a-none.json"), json!({"id": "a-none", "status": "working"}).to_string())
+            .unwrap();
+        pane.list_hosts = || Some(HashSet::from(["c-a-orch".to_string()]));
         pane.update(true, false, &GraphTarget::None, None);
         let ids: Vec<&str> = pane.scene.as_ref().unwrap().nodes.iter().map(|n| n.id.as_str()).collect();
-        assert!(!ids.contains(&"a-w1") && ids.contains(&"a-orch"), "{ids:?}");
+        assert!(!ids.contains(&"a-w1") && !ids.contains(&"a-none") && ids.contains(&"a-orch"), "{ids:?}");
+    }
+
+    #[test]
+    fn a_worker_with_a_claim_and_an_open_ask_counts_as_an_ask() {
+        let (tmp, mut pane) = lab();
+        let record = json!({"id": "a-w1", "status": "blocked", "host": "c-w1"});
+        std::fs::write(tmp.path().join("agents/a-w1.json"), record.to_string()).unwrap();
+        put(&tmp.path().join("log"), "task.claim", json!({"id": "a", "owner": "a-w1", "lease_ms": 600_000}));
+        pane.has_ask = |id| id == "a-w1";
+        pane.filter = GraphFilter::Attention;
+        pane.update(true, false, &GraphTarget::None, None);
+        let scene = pane.scene.as_ref().unwrap();
+        // `b` waits for `a`: blocked. `a` itself asks.
+        assert!(scene.nodes.iter().any(|n| n.id == "a" && n.asks()), "{:?}", scene.nodes);
+        assert_eq!(scene.global.as_ref().unwrap().lanes.iter().map(|l| l.asks).sum::<usize>(), 1);
     }
 
     /// Every card of a scrolled global view can be selected and is drawn inside the pane.

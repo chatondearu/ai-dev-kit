@@ -169,9 +169,9 @@ fn git(root: &Path, args: &[&str]) -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// The card of `id` in `root`: exact file name, `github_issue`, or `<id>-` prefix (as
-/// `foam-board.sh path`). Its text comes from `base`, never from the working tree.
-pub fn find_card(root: &Path, id: &str, base: &str) -> Result<Card, String> {
+/// Card file of `id` in the working tree of `root`: exact file name, `github_issue`, or
+/// `<id>-` prefix (as `foam-board.sh path`).
+pub fn card_file(root: &Path, id: &str) -> Option<PathBuf> {
     let dir = root.join("foam/board");
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
         .into_iter()
@@ -183,12 +183,20 @@ pub fn find_card(root: &Path, id: &str, base: &str) -> Result<Card, String> {
     let stem = |p: &PathBuf| p.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
     let by_issue = |p: &PathBuf| std::fs::read_to_string(p).is_ok_and(|t| fm_get(&t, "github_issue") == id);
     let numeric = !id.is_empty() && id.chars().all(|c| c.is_ascii_digit());
-    let found = files
+    files
         .iter()
         .find(|p| stem(p) == id || by_issue(p))
         .or_else(|| files.iter().find(|p| numeric && stem(p).starts_with(&format!("{id}-"))))
+        .cloned()
+}
+
+/// The card of `id` in `root`, matched as [`card_file`]. Its text comes from `base`, never
+/// from the working tree.
+pub fn find_card(root: &Path, id: &str, base: &str) -> Result<Card, String> {
+    let found = card_file(root, id)
         .ok_or_else(|| format!("no foam/board card for {id}: create `foam/board/{id}-<slug>.md` with `## Acceptance`"))?;
-    let rel = format!("foam/board/{}.md", stem(found));
+    let stem = found.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    let rel = format!("foam/board/{stem}.md");
     let text = git(root, &["show", &format!("{base}:{rel}")])
         .ok_or_else(|| format!("card {rel} is not on {base}: merge it first (only merged text is the contract)"))?;
     let title = fm_get(&text, "title");

@@ -19,6 +19,32 @@ pub enum Launch<'a> {
     Model(&'a str),
 }
 
+/// Effort levels a tier row may name, lowest first.
+const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+/// `flags` with the effort one step up and the model untouched: the loop's own quality
+/// retry (ADR-024 §2). A row without an effort setting (the model slug carries it, or the
+/// command is pinned) and `max` are returned as they are.
+pub fn bump_effort(flags: &str) -> String {
+    let up = |v: &str| EFFORTS.iter().position(|e| *e == v).and_then(|i| EFFORTS.get(i + 1)).copied();
+    let mut prev = "";
+    let words: Vec<String> = flags
+        .split_whitespace()
+        .map(|w| {
+            let next = if prev == "--effort" || prev == "--variant" {
+                up(w).map(str::to_string)
+            } else {
+                ["model_reasoning_effort=", "--effort=", "--variant="]
+                    .iter()
+                    .find_map(|k| Some(format!("{k}{}", up(w.strip_prefix(k)?)?)))
+            };
+            prev = w;
+            next.unwrap_or_else(|| w.to_string())
+        })
+        .collect();
+    words.join(" ")
+}
+
 /// Flags of `tier` for product client `cli`: its row of `ORCH_TIERS_FILE` (else the kit
 /// table, as orch.sh). `Err`: unreadable table, or no row for this client and tier.
 pub(crate) fn tier_flags(cli: &str, tier: &str) -> Result<String, String> {
@@ -234,6 +260,21 @@ mod tests {
         assert_eq!(medium.unwrap(), "--model haiku");
         assert!(large.is_err());
         assert!(missing.unwrap_err().contains("not readable"));
+    }
+
+    #[test]
+    fn effort_bump_keeps_the_model() {
+        for (flags, want) in [
+            ("--model sonnet --effort medium", "--model sonnet --effort high"),
+            ("--model opus --effort high", "--model opus --effort xhigh"),
+            ("--effort max", "--effort max"),
+            ("-m a/b --variant low", "-m a/b --variant medium"),
+            ("-m gpt-x -c model_reasoning_effort=high", "-m gpt-x -c model_reasoning_effort=xhigh"),
+            ("--model grok-4.7-medium", "--model grok-4.7-medium"),
+            ("", ""),
+        ] {
+            assert_eq!(bump_effort(flags), want, "{flags}");
+        }
     }
 
     #[test]

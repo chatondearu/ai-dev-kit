@@ -129,9 +129,11 @@ events carry the model of the transcript.
 
 **Failures** ([ADR-024](../foam/decisions/ADR-024-failure-class-and-tiers.md)): the loop
 does not raise the tier. An agent crash stops at once (`infra: …`, rc 4). A red
-verify or a failed grounding check retries once at the same tier, then stops
-(`quality: …; parent decides the next tier`, rc 4). The parent sets `ORCH_TIER`
-on the next run, including `xxl`. A `graph implement` or `graph fix` phase with no new worker-log or
+verify or a failed grounding check retries once at the same tier and model, with
+the effort one step up where the tier row names one, then stops
+(`quality: …; parent decides the next tier`, rc 4). The parent picks the next
+run's tier by ADR-024 §7 (`cdamux tier decide`); `xxl` only on the maintainer's
+word. A `graph implement` or `graph fix` phase with no new worker-log or
 pane bytes and no file edited in the worktree for `ORCH_SILENT_GRAPH_SECS` (default 900) is `blocked` with one parent
 `kind=report` and does not start another fix hop. Worker Agents and graph nodes
 under `$CDAMUX_HOME` show the tier of the latest run.

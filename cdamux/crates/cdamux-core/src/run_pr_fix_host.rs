@@ -262,7 +262,8 @@ impl Host for GhHost {
         let agent_log = self.repo.join(format!(".orch/run/{name}-agent-{hop}.log"));
         // A steer stops the agent (rc 1); the loop reads the class from the steer.
         let rc = run_agent::run(
-            &run_agent::Hop { role: "pr-fix", client: &self.client, agents: &agents, repo: &self.repo, cwd: wt, prompt: &input, env: &env, log: &agent_log },
+            // The review fix passes `iter` 1: only the loop's own retry is past it.
+            &run_agent::Hop { role: "pr-fix", retry: iter > 1, client: &self.client, agents: &agents, repo: &self.repo, cwd: wt, prompt: &input, env: &env, log: &agent_log },
             interrupt,
         );
         AgentEnd { rc, agent_ok: wt.join(".orch/agent-ok").exists(), silent: None }

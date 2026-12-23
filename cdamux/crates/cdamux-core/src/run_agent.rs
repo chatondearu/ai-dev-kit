@@ -11,6 +11,8 @@ use std::path::Path;
 
 pub(crate) struct Hop<'a> {
     pub role: &'a str,
+    /// The loop's quality retry ([`LaunchReq::retry`]).
+    pub retry: bool,
     pub client: &'a Resolved,
     pub agents: &'a AgentsConfig,
     /// Main checkout, for the trust preflight.
@@ -48,6 +50,7 @@ pub(crate) fn run(hop: &Hop<'_>, interrupt: &dyn Fn() -> bool) -> i32 {
         client: hop.client,
         tier: None,
         role_tier: None,
+        retry: hop.retry,
         agents: hop.agents,
         prompt_file: hop.prompt,
         cwd: hop.cwd,

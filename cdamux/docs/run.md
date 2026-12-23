@@ -46,7 +46,7 @@ silence bound per phase when `ORCH_SILENT_GRAPH_SECS` is unset (default 900 s).
 1. Worktree `.orch/worktrees/<issue>-issue-<issue>` on branch `feat/<issue>-issue-<issue>`, from
    `origin/<default>`; the spec is resolved once as `spec_ref` (`cdamux task pick`).
 2. **implement** (hop 1), then **verify** at level `slice` (and `pr` once green, when declared).
-3. Verify `product` failure: one **fix** hop at the same tier with the tail of the failed log, then
+3. Verify `product` failure: one **fix** hop at the same tier and model, effort one step up (ADR-024 §2), with the tail of the failed log, then
    stop. `hostlab` failure: blocked, never retried. The loop never raises the tier.
 4. Green loop: if no PR exists for the head, one agent step opens it through the worker helpers
    (`cdamux worker push`, `cdamux worker pr-create`). A PR merged mid-run ends the run as done.

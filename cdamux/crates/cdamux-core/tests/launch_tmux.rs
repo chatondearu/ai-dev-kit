@@ -90,6 +90,7 @@ fn request<'a>(
         client,
         tier: None,
         role_tier: None,
+        retry: false,
         agents,
         prompt_file: prompt,
         cwd,

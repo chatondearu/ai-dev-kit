@@ -30,11 +30,11 @@ pub fn write_prompt(repo: &Path, task: &str) -> Result<PathBuf, String> {
 }
 
 /// One agent of `role` in `dir` on `prompt`; 127 when it cannot start.
-fn hop(role: &str, client: &Resolved, agents: &AgentsConfig, dir: &Path, prompt: &Path) -> i32 {
+fn hop(role: &str, retry: bool, client: &Resolved, agents: &AgentsConfig, dir: &Path, prompt: &Path) -> i32 {
     let at = dir.to_string_lossy();
     let log = dir.join(format!(".orch/headless/{role}.log"));
     let env = [("ORCH_WT", at.as_ref()), ("ORCH_REPO", at.as_ref())];
-    run_agent::run(&run_agent::Hop { role, client, agents, repo: dir, cwd: dir, prompt, env: &env, log: &log }, &|| false)
+    run_agent::run(&run_agent::Hop { role, retry, client, agents, repo: dir, cwd: dir, prompt, env: &env, log: &log }, &|| false)
 }
 
 /// Run the loop; `Outcome.rc` is the exit code of the command (0 done, 1 cap, 4 stopped, 5 blocked).
@@ -47,7 +47,7 @@ pub fn run(repo: &Path, client: &Resolved, agents: &AgentsConfig, prompt: &Path,
             // Hops after the first get the tail of the failed verify (`orch_verify_retry_prompt`).
             let input = if iter > 1 { verify::write_retry_prompt(prompt, repo, &log, false).unwrap_or_else(|_| prompt.to_path_buf()) } else { prompt.to_path_buf() };
             let _ = std::fs::remove_file(repo.join(".orch/agent-ok"));
-            let rc = hop("worker", client, agents, repo, &input);
+            let rc = hop("worker", iter > 1, client, agents, repo, &input);
             AgentEnd { rc, agent_ok: repo.join(".orch/agent-ok").exists(), silent: None }
         },
         || {
@@ -69,7 +69,7 @@ fn ground(repo: &Path, client: &Resolved, agents: &AgentsConfig) -> grounding::V
     let candidates = crate::run_pr_fix_host::template_candidates(repo, "ORCH_VERIFIER_PROMPT", "verifier.md");
     let template = candidates.iter().find(|p| p.is_file()).or(candidates.first()).cloned().unwrap_or_default();
     let ctx = VerifierCtx { wt: repo, template: &template, issue: "headless", plan: "none", default_branch: "", constraints: "" };
-    grounding::run_verifier(&ctx, |prompt| hop("verifier", client, agents, repo, prompt))
+    grounding::run_verifier(&ctx, |prompt| hop("verifier", false, client, agents, repo, prompt))
 }
 
 #[cfg(test)]

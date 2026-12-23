@@ -1,7 +1,8 @@
 //! Failure class of the run loop (PLAN-679 slice 6, ADR-024 §2, ADR-020, ADR-031 §4): the
 //! loop port of `orch_graph_worker` and `orch_loop_failure_kind` in `lib/graph.sh`. The
 //! agent and verify steps are closures, so the loop is tested with stubs and the caller
-//! wires the real launch and `verify::run`. The loop never raises the tier (ADR-024).
+//! wires the real launch and `verify::run`. The loop never raises the tier (ADR-024); a hop
+//! past the first is the quality retry, which callers launch with one more effort step.
 
 use crate::log::{emit, NewEvent};
 use serde_json::json;

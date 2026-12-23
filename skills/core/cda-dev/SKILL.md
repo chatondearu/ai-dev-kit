@@ -82,8 +82,8 @@ Epic table: [templates/epic-breakdown.md](templates/epic-breakdown.md).
 5. Harness uses `cdamux` / `git` / `gh` only — no proprietary IDE APIs.
 6. Do **not** invent product decisions to unblock; surface **BLOCKED**.
 7. A failure keeps the tier ([ADR-024](../../../foam/decisions/ADR-024-failure-class-and-tiers.md)).
-   Infra stops. A product failure retries once at the same tier, then the run
-   is **BLOCKED**. The parent names the next tier (Escalation, below).
+   Infra stops. A product failure retries once at the same tier and model
+   (effort one step up), then the run is **BLOCKED**. The parent names the next tier (Escalation, below).
 8. The reviewer runs at `large` at least and the verifier never below the
    writer's tier; planner and research start at `large`.
 

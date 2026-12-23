@@ -296,6 +296,8 @@ Titles, scope and acceptance only. Order: 1 and 2 first; 3 and 4 can follow at o
 3. **Budget.** Is +11 % to +42 % per slice acceptable on the Max plan? The model cannot say what that is in plan usage, because the per-model weight is not published.
 4. **Effort bump on the loop's own retry** (§ d.4): accept, and amend ADR-024 §1–2, or keep the retry identical?
 5. **Second review by another model family** on risk paths (for example `ORCH_AGENT_REVIEWER=codex` at an equal tier): the support is one preprint and one vendor rule. Recommended: not by default; decide after slice 7.
+   **Decided 2026-12-23** (slice 7, [[tier-reviewer-depth|reviewer depth]]): not by default;
+   manual opt-in; revisit if a defect escapes a review at `large`.
 6. **Meaning of `xxl`.** Keep Fable at `high` as an opt-in for long-horizon and research work, knowing Opus 5.6 scores above it on the vendor's coding benchmarks and that Fable may bill usage credits in `-p` mode?
 7. **`planner` and `research` as real roles** of `resolve_tier` (so a tier can be set per role by env or flag), or spawn-time guidance in the skill only?
 8. **Reviewer floor and small diffs.** ADR-033 skips review under 50 changed lines outside risk paths. Does the floor apply only where a review runs (recommended), or should small diffs get a cheap pass?

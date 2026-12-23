@@ -43,6 +43,7 @@ case "$*" in
   *"pr view"*baseRefName*) echo main ;;
   *"pr view"*headRefName*) cat "{s}/pr-$3" ;;
   *"pr view"*) echo '{{"mergeable":"MERGEABLE","state":"OPEN"}}' ;;
+  *"issue view"*) echo CLOSED ;;
   *"pr merge"*)
     set -e
     br="$(cat "{s}/pr-$3")"
@@ -76,6 +77,10 @@ impl Lab {
         // 4: scoped, waits for card 1 only (#1037).
         let waiting = card("backlog", 4).replace("---\n\nbody", "blocked_by: [1]\n---\n\n## Goal\n\n## Acceptance");
         std::fs::write(repo.join("foam/board/4.md"), waiting).unwrap();
+        // 6 has an invalid status: it still blocks 5, although gh says its issue is closed.
+        std::fs::write(repo.join("foam/board/6-odd.md"), card("review", 6)).unwrap();
+        let held = card("backlog", 5).replace("---\n\nbody", "blocked_by: [6]\n---\n\n## Goal\n\n## Acceptance");
+        std::fs::write(repo.join("foam/board/5.md"), held).unwrap();
         git(&repo, &["add", "."]);
         git(&repo, &["commit", "-qm", "init"]);
         git(&repo, &["remote", "add", "origin", origin.to_str().unwrap()]);
@@ -138,6 +143,7 @@ fn report_changes_nothing_and_write_marks_the_work_tree_only() {
     assert!(shown.contains("drift\t1\tin-review\tPR #5"), "{shown}");
     assert!(!shown.contains("drift\t2") && !shown.contains("drift\t3"), "{shown}");
     assert!(shown.contains("unblocked\t4\tblockers done: 1 (drift);"), "{shown}");
+    assert!(!shown.contains("unblocked\t5\t"), "{shown}");
     assert!(std::fs::read_to_string(lab.repo().join("foam/board/1.md")).unwrap().contains("status: in-review"));
     let out = lab.reconcile(&["--write"]);
     assert!(out.status.success(), "{}", text(&out));

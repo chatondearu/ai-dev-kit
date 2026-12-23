@@ -14,7 +14,7 @@ Study: [[../research/tier-policy-2026-12|tier policy]] § d.1–d.3 · brief: is
 
 ## Acceptance
 
-- [ ] The skill holds the decision table; the start-high list is in the spec template.
-- [ ] A test shows the loop still never climbs; a raise appears in the digest with its class.
-- [ ] A second failure at `large` produces an ask, not a spawn.
-- [ ] ADR-024 amended with the parent rule.
+- [x] The skill holds the decision table; the start-high list is in the spec template.
+- [x] A test shows the loop still never climbs; a raise appears in the digest with its class.
+- [x] A second failure at `large` produces an ask, not a spawn.
+- [x] ADR-024 amended with the parent rule.

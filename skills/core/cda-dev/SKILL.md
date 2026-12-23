@@ -83,12 +83,24 @@ Epic table: [templates/epic-breakdown.md](templates/epic-breakdown.md).
 6. Do **not** invent product decisions to unblock; surface **BLOCKED**.
 7. A failure keeps the tier ([ADR-024](../../../foam/decisions/ADR-024-failure-class-and-tiers.md)).
    Infra stops. A product failure retries once at the same tier, then the run
-   is **BLOCKED**. The parent names the next tier.
+   is **BLOCKED**. The parent names the next tier (Escalation, below).
 8. The reviewer runs at `large` at least and the verifier never below the
    writer's tier; planner and research start at `large`.
 
 Intake-only: no issues, PRD, plans, branches, or code before user **GO** on the
 epic breakdown. English for GitHub / foam artifacts; match user language in chat.
+
+## Escalation
+
+Whoever launches the run is the parent (ADR-024 §7). The writer starts at `large`
+for a bug with no reproducer; concurrency, locking, sandbox, permission or
+security code; a change across crates or to the event log or state model;
+fast-lane work with no command to check it. Else `medium`.
+
+After a `quality` stop, classify it: `spec` or `effort` → fresh run at the same
+tier; `capability` → one rung up, once; a failure at `large` → ask the maintainer
+(`xxl` only on their word). Record it first with `cdamux tier decide`; exit 1 =
+no run. Full decision table: `cda-orchestrator` § Escalation.
 
 ## Pipeline
 

@@ -211,6 +211,7 @@ The worker does not see your chat: the spec is all it knows. Write it to a file
 and pass `--prompt-file`:
 
 ```markdown
+Tier: <medium, or large when the spec is on the start-high list (Escalation)>
 Goal: <one sentence: what changes and why>
 Scope: <repo paths it may touch>
 Out of scope: <what it must not do or decide>
@@ -237,10 +238,11 @@ cdamux worker reap          # kill your finished workers (Killing workers)
 client: `small` for mechanical work (rebase and push, board sync, closing
 issues), `medium` for a writer or a live operation, `large` (Claude: Opus,
 effort high) for a reviewer (never lower), a planner and research. A writer at
-`large` and any `xxl` (Claude: Fable, effort high) only when the maintainer names
-that tier. No flag = the configured default, so pass it.
+`large` only from the start-high list or the decision table (Escalation), or when
+the maintainer names it; any `xxl` (Claude: Fable, effort high) only on the
+maintainer's word. No flag = the configured default, so pass it.
 `--model <id>` only on the maintainer's explicit GO. Restore keeps the choice.
-A worker whose agent process is gone respawns at the same tier. A blocked worker stays stopped. The maintainer names `large` or `xxl` for another run.
+A worker whose agent process is gone respawns at the same tier. A blocked worker stays stopped; another run follows Escalation.
 
 `--web` allows web tools for that worker only: Claude WebSearch / WebFetch, Codex live
 web search and sandbox network, Grok (macOS) web search / fetch and any-host proxy,
@@ -261,6 +263,45 @@ Default spawn creates a worktree + branch from a freshly fetched `origin/<defaul
 (output `base=<rev>@<commit>`); a `warning:` line means the fetch failed and the
 base is the local default, possibly stale. The preamble already tells the
 worker how to report, verify, self-review and open a PR.
+
+## Escalation
+
+The loop never raises the tier; you decide (ADR-024 §7).
+
+**Start-high list** — start the writer at `large`, before any failure, when the
+spec is one of:
+
+- a bug with no failing test or reproducer;
+- concurrency, locking, sandbox, permission or security code;
+- a change across crates, or to the event log or state model;
+- fast-lane work whose acceptance is not checkable by a command.
+
+Everything else starts at `medium`.
+
+**After a `quality` stop** (rc 4, or a review `changes_requested` twice) read the
+evidence (verify tail, verifier and review findings), then pick one row:
+
+| Evidence | Class | Action |
+| -------- | ----- | ------ |
+| Acceptance ambiguous, plan wrong, or context missing | `spec` | Fix the brief or plan. Rerun at the **same** tier |
+| The agent skipped files, tests or a check it was told to run | `effort` | Rerun at the same tier with the correction |
+| The same deterministic failure survived the same-tier retry, or review `changes_requested` twice with proven findings | `capability` | Rerun **one rung up** (`medium` → `large`), once |
+| A failure at `large` | — | Stop. `ask` the maintainer; `xxl` only on their word |
+
+Before each rerun, record the class and use the tier it prints:
+
+```bash
+cdamux tier decide <repo>#<issue> --failed <tier of the failed run> --class spec|effort|capability
+```
+
+Exit 1 = **no spawn and no run**: ask the maintainer. `cdamux digest` lists the
+decision for a day. One escalation per task.
+
+A rerun is a **fresh run** from the original spec plus the failure evidence, never
+a continuation: a new worker with `--tier`, or `ORCH_TIER_WORKER=<tier>`
+(`ORCH_TIER_PR_FIX` for `pr-fix`) on a new `cdamux run`, with the evidence added
+to the spec or the trusted `## Agent Brief`. `infra` and host-lab stops never
+change the tier and are not recorded.
 
 ## Relay (maintainer → worker)
 
@@ -414,7 +455,8 @@ an order.
 CI. If `cdamux run` already merged it (ADR-016 allowlist), report merged. A merge
 failure is an `error`, never `done`. Otherwise list it ready to merge.
 `blocked` / `error` → read the `ref`, then
-`pr-fix` (Route the work, in the background) or escalate.
+`pr-fix` (Route the work, in the background) or escalate. A `quality` stop →
+Escalation first.
 
 **From a spawned worker**, on `done` with a PR:
 

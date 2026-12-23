@@ -166,7 +166,8 @@ One JSON object per line, at most 16 KiB:
 
 Types: `task.create|edge|update|claim|release|steer`, `agent.spawn|status|turn|exit|archive`,
 `msg`, `msg.ack`, `msg.refused`, `tool.call`, `usage`, `verify.start|end`, `review.verdict`,
-`pr`, `lock`, `queue`, `run.start|end`, `human`, `delivered`, `board.card`, `board.scope`.
+`pr`, `lock`, `queue`, `run.start|end`, `human`, `delivered`, `board.card`, `board.scope`,
+`tier.decide`.
 The payload of each is the audit §5.1 table; only the ones listed under "Written by" below
 are produced today.
 
@@ -178,6 +179,7 @@ are produced today.
 | `queue.rs` (`cdamux run --queue`, the holder's drain) | `queue` `{action: enqueue\|claim\|drop\|drain, job: {id, mode, issues[], pr, requester}}` with `repo`: `enqueue` = a job written (or a dead run's claim requeued, `requeued_from`); `claim` = a holder took it (`run` = that run); `drop` = it left without running (rejected to `bad/`, every id owned elsewhere or held by an open blocker; `reason`); `drain` = its last worker ended. An `orch.sh` writer logs none: its jobs appear at their `claim` |
 | `merge.rs` (`cdamux merge`) | `pr` `{action: update\|checks\|mergeable\|merge, number, head, allowlist, …}` with `repo`: `update` = a behind PR rebased and published (`from` = the old head); `checks` `{state}` = CI on the new head; `mergeable` `{mergeable, ok}`; `merge` `{ok, reason?}`, the only one with an idempotency key, `pr.merge:<repo>#<n>:<sha>` (success only). `lock {name: merge}` events come from `lock.rs` above. See [`merge.md`](merge.md) |
 | `orch.sh` `lib/log.sh` | `run.start`, `run.end`, `agent.spawn` (once per agent), `agent.status` (once per phase and run) |
+| `cdamux tier decide` (`escalation.rs`) | `tier.decide` `{subject, from, to, class: spec\|effort\|capability}`, `actor.agent` = the parent (ADR-024 §7); a refused decision writes nothing |
 | `cdamux task ...` (`task.rs`) | `task.create`, `task.update`, `task.edge`, `task.claim`, `task.steer` |
 | `verify.rs` (`cdamux verify`, the run loop) | `verify.start` `{level: slice\|pr\|gate, heavy, cmd_ref, cmd?}`, `verify.end` `{…, rc, class: ok\|product\|hostlab\|infra, log_ref, detail?}`. `hostlab` covers the bash classes lab-up, lab-down, compose, containers, daemon (`detail` names which); `infra` = the command could not run at all. `cause` of the end is the start |
 | `run_loop.rs` (`cdamux run`) | `agent.exit` `{rc, class: ok\|infra\|quality\|steered\|silent\|killed}`, one per hop. `infra`: non-zero exit without `.orch/agent-ok`; `silent`: stopped by the watchdog; `steered`: stopped by a steer; `killed`: Fleet kill or dismiss. `quality` is in the vocabulary but a failed verify is not an agent exit: it shows as `verify.end` `class: product` and the stop message `quality: verify failed; parent decides the next tier` |

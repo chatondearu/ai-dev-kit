@@ -1268,6 +1268,18 @@ Exit 1: tier table not readable.")]
         #[arg(long)]
         tier_research: Option<String>,
     },
+    /// Record why a run stopped and print the tier of its fresh rerun (ADR-024 §7). Parent only.
+    #[command(after_help = "spec and effort keep the tier; capability goes one rung up, once per subject. \
+Exit 1: failed at large or above, or already raised once: ask the maintainer, do not spawn.")]
+    Decide {
+        /// `<repo>#<issue or worker>`, the same on every rerun of the task.
+        subject: String,
+        /// Tier of the run that failed.
+        #[arg(long)]
+        failed: String,
+        #[arg(long = "class", value_parser = cdamux_core::REASON_CLASSES)]
+        class: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -2388,6 +2400,19 @@ fn main() -> ExitCode {
                     }
                     Err(e) => {
                         eprintln!("orch: {e}");
+                        ExitCode::from(1)
+                    }
+                }
+            }
+            TierCommands::Decide { subject, failed, class } => {
+                let caller = std::env::var("CDAMUX_AGENT_ID").ok().filter(|v| !v.is_empty());
+                match cdamux_core::decide_tier(&subject, &failed, &class, caller.as_deref()) {
+                    Ok(tier) => {
+                        println!("{tier}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => {
+                        eprintln!("tier decide: {e}");
                         ExitCode::from(1)
                     }
                 }

@@ -56,6 +56,7 @@ pub enum EventType {
     Delivered,
     BoardCard,
     BoardScope,
+    TierDecide,
     Unknown(String),
 }
 
@@ -88,6 +89,7 @@ const KNOWN: &[(&str, EventType)] = &[
     ("delivered", EventType::Delivered),
     ("board.card", EventType::BoardCard),
     ("board.scope", EventType::BoardScope),
+    ("tier.decide", EventType::TierDecide),
 ];
 
 impl EventType {

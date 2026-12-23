@@ -2,7 +2,7 @@
 title: "feat(cdamux): full sandbox support for cdamux run agents"
 status: backlog
 priority: P1
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 ## Goal
@@ -29,5 +29,7 @@ Paths are under `cdamux/crates/cdamux-core/src/`.
 - [ ] A missing client key is refused before the run starts, with the fix named.
 - [ ] A test covers the guarded launch of a run agent.
 - [ ] `bash scripts/verify.sh` green.
+
+Seen again 2026-12-22 (field report): every issue of a run without `ORCH_GUARD=text` failed as `infra: agent exited 127`. The hidden reason is [[1033-run-launch-refusal-reason]]; the prompts that name the worker helpers are [[1035-run-prompt-commands]]. Tracked in #989.
 
 Related: #959 routed pr-fix and headless through `launch::launch`. Until this card, `launch` refuses the sandbox guard for an agent without an id, for issue runs too: remove that refusal in `launch.rs` here.

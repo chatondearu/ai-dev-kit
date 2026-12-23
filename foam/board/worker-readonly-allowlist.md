@@ -218,3 +218,25 @@ plus the "`-D` inside the worktree" check.
 `gh pr edit <n>` (a number) was denied and cost a round trip. Still this
 card's `gh pr edit <n> --body-file <file>` acceptance; do not widen it.
 Other denials from that run: [[orch-prfix-and-guard-gaps]] item 5.
+
+## Seen again (2026-12-22/23): input for the pending decision
+
+Field report from a consumer project plus this repo's workers, text guard of cdamux 0.1.0. Causes read in `push_guard.rs` and `worker-settings.json`.
+
+| Denied | Cause | Reproduced |
+| ------ | ----- | ---------- |
+| `grep` or `git log` whose pattern or file name holds the guarded word | Any line holding "push" is judged as a push, before the literal read path | yes, 3 reads |
+| `cdamux msg send` whose text holds such a word | Same rule | reported |
+| `grep` with `=` in the pattern | Off the literal path, the line is split on `;&\|(){}` even inside quotes, and a part starting with `NAME=` is refused | from code |
+| `git -c core.editor=true rebase --continue` | Git global options are refused; interactive workers get no `GIT_EDITOR`, so the plain form may open an editor | reported |
+| `git reset --soft` | No allow rule | reported |
+| `env VAR=1 cargo test` | Wrappers are refused | reported |
+| `gh pr edit <N>` | Already in this card | reported |
+| `gh label list`, `cdamux log --help`, `git check-ignore` | No allow rule | yes |
+
+Options for the maintainer (none chosen):
+
+- **A. Drop this card.** The sandbox replaces the text guard, which stays for one release. First [[run-agents-sandbox-support]] and [[1036-sandbox-project-toolchain]] must land: until then some work can only run under the text guard.
+- **B. Cut it to false positives on reads and messages.** Judge a push by the command, not by a word in an argument of `grep`, `cat`, `git log` or `cdamux msg`. Nothing new can write.
+- **C. B plus closed write forms:** `git rebase --continue` with the editor disabled, `git reset --soft` on the own branch, a short `VAR=` list for `cargo test`. This widens the boundary: `git -c` and `env` can both run another program, so only exact forms.
+- **D. Keep the guard, fix the prompts.** Every worker prompt lists the denied shapes and their replacements.

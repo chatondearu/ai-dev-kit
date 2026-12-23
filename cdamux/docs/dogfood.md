@@ -72,6 +72,14 @@ set -as terminal-features ',*:hyperlinks'
 Without it (or in a terminal without OSC 8) the labels are plain text; `o` still opens the
 PR, else the issue, in the browser.
 
+## Open foam documents (`[open]`)
+
+`e` / `E` open the selected repo's `foam/` / `foam/board/`; a click on a foam `.md` path in
+the Preview opens that file. Choose the app in Settings (`[open] app`). Until
+`fluffmind open` exists, the default falls back to `xdg-open` (Linux) or to the Fluffmind
+app without selecting the file (macOS); `app = "system"` opens the exact file. A path that
+wraps over two Preview lines is not clickable.
+
 ## Scenarios (v0)
 
 - [ ] Configure two `[[projects.roots]]` paths

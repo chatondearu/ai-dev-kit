@@ -15,6 +15,8 @@
 │  x              kill / forget (x x)                                                                                                                                                                  │
 │  d              dismiss finished/orphan                                                                                                                                                              │
 │  o              open PR / issue                                                                                                                                                                      │
+│  e              open foam/ in app                                                                                                                                                                    │
+│  E              open foam/board/                                                                                                                                                                     │
 │  Space          send text                                                                                                                                                                            │
 │  Ctrl+R         hunk review TUI                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
@@ -27,15 +29,13 @@
 │Side tabs                                                                                                                                                                                             │
 │  PgUp PgDn [ ]  Preview: scroll                                                                                                                                                                      │
 │  click          switch side tab                                                                                                                                                                      │
+│  click foam .md open in app                                                                                                                                                                          │
 │                                                                                                                                                                                                      │
 │App                                                                                                                                                                                                   │
 │  1 / 2          Fleet / Settings tab                                                                                                                                                                 │
 │  ?              this help                                                                                                                                                                            │
 │  q              quit                                                                                                                                                                                 │
 │  Ctrl+C         quit                                                                                                                                                                                 │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
-│                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │

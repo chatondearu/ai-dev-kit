@@ -10,7 +10,7 @@ use crate::widgets::{
 };
 use cdamux_core::{
     agent_enabled, command_on_path, resolve_agent_command, save_config_to, AgentEntry, AgentsConfig, AttachMode, Config,
-    DiscoverMode, Glyph, GroupBy, ProjectRoot, AGENT_IDS,
+    DiscoverMode, Glyph, GroupBy, OpenApp, ProjectRoot, AGENT_IDS,
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
@@ -33,6 +33,8 @@ const GROUP_BYS: [GroupBy; 5] = [
 const DISCOVER_MODES: [DiscoverMode; 3] =
     [DiscoverMode::Flat, DiscoverMode::GitOnly, DiscoverMode::Depth];
 
+const OPEN_APPS: [OpenApp; 3] = [OpenApp::Fluffmind, OpenApp::System, OpenApp::Custom];
+
 pub const SETTINGS_FOOTER: &str =
     "j/k move · ←→/Enter change · S save · Space toggle · a add root · d delete root · 1/2 tabs · q quit";
 
@@ -42,6 +44,8 @@ pub enum Field {
     GroupBy,
     PreviewMaxLines,
     AsciiIcons,
+    OpenApp,
+    OpenCommand,
     ListenTailnet,
     TailnetPort,
     IdleSeconds,
@@ -68,11 +72,15 @@ enum Kind {
 impl Field {
     fn kind(self) -> Kind {
         match self {
-            Field::AttachMode | Field::GroupBy | Field::Discover | Field::AgentDefault => Kind::Enum,
-            Field::AsciiIcons | Field::ListenTailnet | Field::Agent(_) => Kind::Bool,
-            Field::PreviewMaxLines | Field::TailnetPort | Field::IdleSeconds | Field::MaxDepth => {
-                Kind::Scalar
+            Field::AttachMode | Field::GroupBy | Field::OpenApp | Field::Discover | Field::AgentDefault => {
+                Kind::Enum
             }
+            Field::AsciiIcons | Field::ListenTailnet | Field::Agent(_) => Kind::Bool,
+            Field::PreviewMaxLines
+            | Field::OpenCommand
+            | Field::TailnetPort
+            | Field::IdleSeconds
+            | Field::MaxDepth => Kind::Scalar,
             Field::Root(_) => Kind::Root,
             Field::AddRoot => Kind::Action,
         }
@@ -82,6 +90,7 @@ impl Field {
         match self {
             Field::AttachMode | Field::GroupBy => "[sessions]",
             Field::PreviewMaxLines | Field::AsciiIcons => "[ui]",
+            Field::OpenApp | Field::OpenCommand => "[open]",
             Field::ListenTailnet | Field::TailnetPort | Field::IdleSeconds => "[daemon]",
             Field::Discover | Field::MaxDepth | Field::Root(_) | Field::AddRoot => "[projects]",
             Field::AgentDefault | Field::Agent(_) => AGENTS_SECTION,
@@ -94,6 +103,8 @@ impl Field {
             Field::GroupBy => "group_by",
             Field::PreviewMaxLines => "preview_max_lines",
             Field::AsciiIcons => "ascii_icons",
+            Field::OpenApp => "app",
+            Field::OpenCommand => "custom_command",
             Field::ListenTailnet => "listen_tailnet",
             Field::TailnetPort => "tailnet_port",
             Field::IdleSeconds => "idle_seconds_for_needs_input",
@@ -114,6 +125,8 @@ pub fn fields(cfg: &Config) -> Vec<Field> {
         Field::GroupBy,
         Field::PreviewMaxLines,
         Field::AsciiIcons,
+        Field::OpenApp,
+        Field::OpenCommand,
         Field::ListenTailnet,
         Field::TailnetPort,
         Field::IdleSeconds,
@@ -132,6 +145,8 @@ fn raw_value(cfg: &Config, field: Field) -> String {
         Field::AttachMode => format!("{:?}", cfg.sessions.attach_mode).to_lowercase(),
         Field::GroupBy => format!("{:?}", cfg.sessions.group_by),
         Field::PreviewMaxLines => cfg.ui.preview_max_lines.to_string(),
+        Field::OpenApp => format!("{:?}", cfg.open.app).to_lowercase(),
+        Field::OpenCommand => cfg.open.custom_command.clone(),
         Field::AsciiIcons | Field::ListenTailnet => String::new(),
         Field::TailnetPort => cfg.daemon.tailnet_port.to_string(),
         Field::IdleSeconds => cfg.daemon.idle_seconds_for_needs_input.to_string(),
@@ -332,6 +347,7 @@ impl SettingsForm {
             Field::GroupBy => {
                 cfg.sessions.group_by = cycle(&GROUP_BYS, cfg.sessions.group_by, delta);
             }
+            Field::OpenApp => cfg.open.app = cycle(&OPEN_APPS, cfg.open.app, delta),
             Field::Discover => {
                 cfg.projects.discover = cycle(&DISCOVER_MODES, cfg.projects.discover, delta);
             }
@@ -454,6 +470,7 @@ fn set_scalar(cfg: &mut Config, field: Field, input: &str) -> Result<(), String>
         Field::TailnetPort => cfg.daemon.tailnet_port = input.parse().map_err(bad)?,
         Field::IdleSeconds => cfg.daemon.idle_seconds_for_needs_input = input.parse().map_err(bad)?,
         Field::MaxDepth => cfg.projects.max_depth = input.parse().map_err(bad)?,
+        Field::OpenCommand => cfg.open.custom_command = input.into(),
         _ => {}
     }
     Ok(())
@@ -690,6 +707,28 @@ mod tests {
         let before = cfg.daemon.listen_tailnet;
         form.handle_key(&mut cfg, key(KeyCode::Char(' ')));
         assert_eq!(cfg.daemon.listen_tailnet, !before);
+    }
+
+    #[test]
+    fn open_keys_edit_save_and_load_back() {
+        let path = temp_path("open");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        // A config written before `[open]` existed.
+        std::fs::write(&path, "schema_version = 1\n").unwrap();
+        let mut cfg = load_config_from(&path).unwrap();
+        assert_eq!(cfg.open.app, OpenApp::Fluffmind);
+        let mut form = SettingsForm::new(Some(path.clone()));
+        focus_on(&mut form, &cfg, Field::OpenApp);
+        form.handle_key(&mut cfg, key(KeyCode::Left));
+        focus_on(&mut form, &cfg, Field::OpenCommand);
+        form.handle_key(&mut cfg, key(KeyCode::Enter));
+        typ(&mut form, &mut cfg, "code {path}");
+        form.handle_key(&mut cfg, key(KeyCode::Enter));
+        form.handle_key(&mut cfg, key(KeyCode::Char('S')));
+        assert_eq!(form.status, "saved config");
+        let loaded = load_config_from(&path).unwrap().open;
+        assert_eq!((loaded.app, loaded.custom_command.as_str()), (OpenApp::Custom, "code {path}"));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     #[test]

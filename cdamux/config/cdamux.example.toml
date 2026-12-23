@@ -162,6 +162,19 @@ ascii_icons = false
 # own inbox. 0 = no cap. Env CDAMUX_SENDER_MAX_UNREAD.
 # sender_max_unread = 20
 
+# External app for foam documents: `e` (foam/), `E` (foam/board/), click on a foam `.md`
+# path in the Preview. Only paths inside a discovered project (or one of its git worktrees)
+# are opened.
+# fluffmind = `fluffmind open <path>`; when that fails, the Fluffmind app (macOS, file not
+#             selected) or `xdg-open` (Linux)
+# system    = `open` / `xdg-open`
+# custom    = `custom_command`, split into words (quotes group) and run without a shell,
+#             with {path}, {dir} and {heading} (empty without one). It gets no terminal:
+#             for a terminal editor use e.g. "tmux new-window nvim {path}".
+[open]
+app = "fluffmind"
+# custom_command = "code {path}"
+
 [notes]
 # Default: <project>/.cdamux/notes.md
 # Optional central store (slug per project path):

@@ -148,6 +148,38 @@ pub(crate) fn preview_display_lines(
     text.lines[start..end].to_vec()
 }
 
+/// The preview body as drawn in `area`: wrapped, newest line at the bottom.
+fn preview_paragraph(raw: &str, scroll: usize, area: ratatui::layout::Rect) -> Paragraph<'_> {
+    let para = Paragraph::new(preview_display_lines(raw, scroll, area.height))
+        .wrap(Wrap { trim: false });
+    // Wrapped lines take more rows than the window holds: keep the newest at the bottom.
+    let overflow = para.line_count(area.width).saturating_sub(area.height as usize);
+    para.scroll((overflow as u16, 0))
+}
+
+/// The preview row under a click, and the byte offset of the clicked column in it.
+pub(crate) fn preview_row_at(
+    raw: &str,
+    scroll: usize,
+    area: ratatui::layout::Rect,
+    column: u16,
+    row: u16,
+) -> Option<(String, usize)> {
+    if !area.contains((column, row).into()) {
+        return None;
+    }
+    let mut buf = ratatui::buffer::Buffer::empty(area);
+    ratatui::widgets::Widget::render(preview_paragraph(raw, scroll, area), area, &mut buf);
+    let (mut line, mut at) = (String::new(), 0);
+    for x in area.x..area.right() {
+        if x == column {
+            at = line.len();
+        }
+        line.push_str(buf[(x, row)].symbol());
+    }
+    Some((line, at))
+}
+
 /// Preview scroll: `delta` > 0 goes up into older lines; clamped so the top of
 /// the capture is the furthest you can go (`total` lines, `view` visible rows).
 pub(crate) fn scroll_preview(cur: usize, delta: isize, total: usize, view: u16) -> usize {
@@ -758,20 +790,12 @@ pub(crate) fn draw_sidecar(
     }
 
     *preview_rect = Some(vertical[preview_idx]);
-    let view_rows = vertical[preview_idx].height;
     if state.side_tab == SideTab::OrchGraph {
         draw_orch_graph_panel(f, vertical[preview_idx], state.orch_graph, None);
         return;
     }
-    let para = Paragraph::new(preview_display_lines(
-        state.preview_text,
-        state.preview_scroll,
-        view_rows,
-    ))
-    .wrap(Wrap { trim: false });
-    // Wrapped lines take more rows than the window holds: keep the newest at the bottom.
-    let overflow = para.line_count(vertical[preview_idx].width).saturating_sub(view_rows as usize);
-    f.render_widget(para.scroll((overflow as u16, 0)), vertical[preview_idx]);
+    let body = vertical[preview_idx];
+    f.render_widget(preview_paragraph(state.preview_text, state.preview_scroll, body), body);
 
     if show_composer {
         let composer_idx = preview_idx + 1;
@@ -950,6 +974,16 @@ mod tests {
         let lines = preview_display_lines(raw, 0, 10);
         assert_eq!(lines.len(), 1);
         assert!(!lines[0].spans.is_empty());
+    }
+
+    #[test]
+    fn click_reads_the_wrapped_preview_row() {
+        let area = ratatui::layout::Rect::new(10, 5, 12, 3);
+        let raw = "old\nold\nsee the file foam/a.md";
+        // The long line wraps onto the last two of the three rows.
+        let (line, at) = preview_row_at(raw, 0, area, 12, 7).unwrap();
+        assert_eq!(cdamux_core::foam_doc_at(&line, at).unwrap().0, "foam/a.md", "{line:?}");
+        assert_eq!(preview_row_at(raw, 0, area, 9, 7), None);
     }
 
     #[test]

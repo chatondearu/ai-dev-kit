@@ -36,5 +36,5 @@
                                              │
                                              │send──────────────────────────────────────────────────────────────────────
                                              │→ alpha-main
-j/k nav · Enter attach · n new · m rename · f fork · x kill · d dismiss · o open · Space send · ? help · q quit
+j/k nav · Enter attach · n new · m rename · f fork · x kill · d dismiss · o open · e foam · Space send · ? help · q quit
 

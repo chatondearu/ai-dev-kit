@@ -632,6 +632,20 @@ mod tests {
     }
 
     #[test]
+    fn the_gate_runs_only_a_declared_verify_gate() {
+        let _env = crate::paths::env_lock();
+        let client = Resolved { client: "x".into(), command: "true".into(), source: launch::Source::Override };
+        for (agents, ok) in [("verify-gate: false", false), ("verify-gate: true", true), ("verify: false", true)] {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::create_dir_all(dir.path().join(".orch")).unwrap();
+            std::fs::write(dir.path().join("AGENTS.md"), format!("{agents}\n")).unwrap();
+            let base = ("main".into(), "origin/main".into());
+            let host = RunHost::new(dir.path().into(), "1", "r", base, client.clone(), AgentsConfig::default());
+            assert_eq!(host.gate(dir.path()).is_ok(), ok, "{agents}");
+        }
+    }
+
+    #[test]
     fn a_stale_merged_pr_never_ends_a_rerun() {
         let list = json!([{"number": 3, "state": "MERGED", "headRefOid": "old"}, {"number": 5, "state": "CLOSED", "headRefOid": "x"}]);
         // No commit made by this run yet: nothing matches.

@@ -37,7 +37,7 @@ shows its old path); either outside the list refuses the merge before anything i
    verdict (default mode), `mergeable` (asked again while `UNKNOWN`), CI state. Empty checks count
    as green only with `ORCH_ALLOW_NO_CHECKS=1` or `orch: allow-no-checks` in `AGENTS.md`.
 3. A PR behind `origin/<default>` is rebased in a temporary worktree, verified (light, or docs-only
-   skip), pushed with `--force-with-lease`, and its new head is waited for on GitHub; a conflict, a
+   skip; in the default meta mode a declared `verify-gate`, else `verify:`, runs, docs or not), pushed with `--force-with-lease`, and its new head is waited for on GitHub; a conflict, a
    red verify, a head moved meanwhile or a red CI on the new head refuses. The worktree is always
    removed, SIGTERM included.
 4. `gh pr merge --rebase --match-head-commit <sha>`.
@@ -63,7 +63,7 @@ With `-- CMD` the rc of `CMD` is returned as is, after 75 on a held lock.
 | -------- | ------- | ------- |
 | `ORCH_MERGE_LOCK_WAIT` | `ORCH_CI_TIMEOUT` + 900 | Seconds to wait for the merge lock. |
 | `ORCH_MERGEABLE_WAIT` | `60` | Seconds to ask again while `mergeable` is `UNKNOWN`. |
-| `ORCH_MERGE_REBASE_VERIFY` | repo verify-slice | Light verify after a rebase; `none` / `0` skips it. |
+| `ORCH_MERGE_REBASE_VERIFY` | repo verify-slice | Verify after a rebase (meta mode: the gate command, step 3); `none` / `0` skips it. |
 | `ORCH_MERGE_REBASE_WAIT` | `60` | Seconds to wait for GitHub to show the rebased head. |
 | `ORCH_ALLOW_NO_CHECKS` | `0` | `1`: empty PR checks count as green. |
 | `ORCH_BOARD_RECONCILE` | on | `0`: no reconcile after the merge. |

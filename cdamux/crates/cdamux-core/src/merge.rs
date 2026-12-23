@@ -506,10 +506,11 @@ impl Merger {
         }
         check_signal()?;
         let diff = run_in(wt, "git", &["diff", "--name-only", "--no-renames", &format!("origin/{base}"), "HEAD"]);
-        // A meta merge (ADR-016) of a repo with a `verify-gate` re-verifies at that level, docs or
-        // not: the meta paths are all docs, so the docs skip would never let it run.
+        // A meta merge (ADR-016) of a repo that declares a gate command (`verify-gate`, else
+        // `verify:`) re-verifies with it: the meta paths are all docs, so the docs skip would
+        // never let it run.
         let level = match self.opts.paths {
-            Paths::Foam if verify::level_declared(wt, Level::Gate) => Level::Gate,
+            Paths::Foam if verify::command_declared(wt, Level::Gate) => Level::Gate,
             _ => Level::Slice,
         };
         if level == Level::Slice && docs_only(&diff.stdout) {

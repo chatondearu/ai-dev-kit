@@ -96,7 +96,7 @@ Resolve context (repo, foam, board, agent CLI)
   → Frontier gating (hold children with an open `Blocked by:` issue)
   → Ownership check (non-overlapping paths when parallel)
   → Provision worktrees under .orch/worktrees/
-  → Dispatch workers (job pool, cap ORCH_MAX_PARALLEL, default 1, queue overflow)
+  → Dispatch workers (job pool, cap ORCH_MAX_PARALLEL, default 3, queue overflow)
   → Live graph in `$CDAMUX_HOME/runs/<run_id>.json` (skill `cda-graph`; cdamux Orch graph tab)
   → Per worker: graph nodes implement → verify → (optional) fix → grounding verifier
   → Per worker: systematic review → open/update PR
@@ -133,8 +133,9 @@ Workers inherit the CLI of this session (ADR-010). Set nothing unless the user a
 for another CLI; then put the request on the `cdamux run` command line:
 "worker en codex" → `--agent codex`, "verifier en codex" →
 `ORCH_AGENT_VERIFIER=codex`, "tout en cursor" → `ORCH_AGENT=agent`. Role variables:
-`ORCH_AGENT_WORKER`, `ORCH_AGENT_REVIEWER`, `ORCH_AGENT_VERIFIER`. `--mode pr-fix` reads
-only `--agent` or `ORCH_AGENT` and needs one of them.
+`ORCH_AGENT_WORKER`, `ORCH_AGENT_REVIEWER`, `ORCH_AGENT_VERIFIER`, `ORCH_AGENT_PR_FIX`.
+`--mode pr-fix` resolves like any run: `--agent`, `ORCH_AGENT_PR_FIX`, `ORCH_AGENT`, this
+session's CLI, `PATH`.
 Set `ORCH_GUARD=text` on every run that launches an agent (issue, pr-fix, headless, watch): run
 agents cannot use the default sandbox guard yet. It covers Claude only; another CLI (the `codex`
 examples above) needs `ORCH_UNGUARDED=1`, which runs it with no boundary: ask the user first.

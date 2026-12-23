@@ -139,13 +139,15 @@ maintainer merge runs nothing). `foam-board.sh reconcile --pr` closes that gap:
   regenerated; red checks leave it for the maintainer. An open PR is adopted
   only from this repository (not a fork) and only if its diff against the
   merge base is still status/updated lines; otherwise it is left alone.
-- **Callers**: orch.sh at run start (after syncing the default branch, before
-  any merge, so repos with real CI land the previous run's PR), after a
-  successful ADR-016 merge and at the end of every run; `merge-lock.sh` after
-  a successful `merge`, once it has released the merge lock
-  (`ORCH_BOARD_RECONCILE=0` turns it off). One reconcile per repo
-  (mkdir lock in the git common dir; dead pid, or no pid after a minute, is
-  stale); the open-PR check runs under that lock, so no duplicate PRs.
+- **Callers** (amended 2026-12-23, owner decision, audit I7 of #961):
+  `cdamux merge` only, after a successful merge, once it has released the merge
+  lock; this covers a run's ADR-016 merge and the `merge-lock.sh` shim
+  (`ORCH_BOARD_RECONCILE=0` turns it off). The reconcile at run start and at
+  run end is **dropped**: a PR merged by hand, or a reconcile PR left open, waits
+  for the next `cdamux merge` or a manual `cdamux board reconcile --pr`. One
+  reconcile per repo (mkdir lock in the git common dir; dead pid, or no pid
+  after a minute, is stale); the open-PR check runs under that lock, so no
+  duplicate PRs.
 - **`cdamux board refresh` stays read-only**: it reports drift in the index
   (`drift`) and on stderr, never commits or opens a PR. Refresh runs on every
   orchestrator turn and across many projects; writes there would race the

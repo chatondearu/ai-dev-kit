@@ -131,13 +131,13 @@ would also allow `/path/to/projects-other`.
 | `ORCH_CI_TIMEOUT` | `1800` | Seconds to wait for PR checks; still pending at the deadline → `CI timeout` (reported apart from a red check) |
 | `ORCH_MERGEABLE_WAIT` | `60` | Seconds to re-ask GitHub while `mergeable` is `UNKNOWN`; still `UNKNOWN` → not mergeable |
 | `ORCH_MERGE_LOCK_WAIT` | `ORCH_CI_TIMEOUT` + 900 | Seconds an ADR-016 merge waits for `.orch/merge.lock` (one merge at a time per repo) before failing; also used by `scripts/merge-lock.sh` |
-| `ORCH_MERGE_REBASE_VERIFY` | unset | `scripts/merge-lock.sh merge` light verify after it rebases a behind PR: a command run in the temp worktree; `none` / `0` = skip; unset = the repo's verify-slice. A docs-only diff skips it either way |
+| `ORCH_MERGE_REBASE_VERIFY` | unset | `scripts/merge-lock.sh merge` light verify after it rebases a behind PR: a command run in the temp worktree; `none` / `0` = skip; unset = the repo's verify-slice, and a docs-only diff skips it. A meta merge (ADR-016) of a repo that declares `verify-gate` or `verify:` runs that command instead, docs or not |
 | `ORCH_MERGE_REBASE_WAIT` | `60` | Seconds `merge-lock.sh merge` waits for GitHub to show the rebased head before refusing |
 | `ORCH_COPY_ENV` | `0` | `1` → copy `.env` into worktrees |
 | `ORCH_VERIFY` | unset | Override verify command for every role (`worker`, `pr`, `gate`). Allowlisted under pr-fix. A level the allowlist rejects falls through to an allowlisted legacy command (`bash scripts/check.sh`, `bash scripts/verify.sh`). A `heavy` / `heavy:` prefix is not part of that check: an allowlisted command keeps its marker |
 | `ORCH_FRONTIER` | `auto` | `0` disables Blocked-by gating |
 | `ORCH_FORCE_CLEAN` | off | Remove worktrees after success |
-| `ORCH_BOARD_RECONCILE` | `1` | At run start, after an ADR-016 self-merge, after `merge-lock.sh merge` or `cdamux merge` releases the lock (`cdamux merge` runs `cdamux board reconcile --pr`), and at run end, `foam-board.sh reconcile --pr` moves cards whose PR merged to `done` via a foam-only self-merged PR; `0` = off ([ADR-016](../foam/decisions/ADR-016-foam-first-kanban.md) §3b) |
+| `ORCH_BOARD_RECONCILE` | `1` | After `cdamux merge` (or the `merge-lock.sh merge` shim, or a run's ADR-016 meta merge) releases the lock, one `cdamux board reconcile --pr` moves cards whose PR merged to `done` via a foam-only self-merged PR; `0` = off. A run does not reconcile at its start or end ([ADR-016](../foam/decisions/ADR-016-foam-first-kanban.md) §3b) |
 | `ORCH_MIN_FREE_GIB` | `40` | Refuse to create a worktree below this free space (plus the checkout size) on `.orch/`'s filesystem, or when `df` fails; `0` = off. At the end of a run orch.sh frees build dirs of finished `.orch/worktrees` with `cdamux worker clean` when cdamux is on PATH ([ADR-017](../foam/decisions/ADR-017-worktree-build-cache-cleanup.md)) |
 | `ORCH_REPO` | cwd / `--repo` | Target git tree (required in systemd env) |
 | `ORCH_FOAM_BOARD` | discovered | Path to `foam-board.sh` for orch-auto Ready listing |

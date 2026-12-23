@@ -178,7 +178,8 @@ leaves it stale; merges by hand use `skills/core/cda-dev/scripts/merge-lock.sh -
 (same lock, fetch, `--rebase --match-head-commit`). A PR that is only behind
 `origin/<default>` is rebased by the script itself: temp worktree on the PR head,
 `git rebase`, a light verify (verify-slice, `ORCH_MERGE_REBASE_VERIFY` overrides,
-a docs-only diff skips it), a leased update of the PR branch, a bounded wait
+a docs-only diff skips it, except that a meta merge runs a declared `verify-gate` or `verify:`
+command), a leased update of the PR branch, a bounded wait
 (`ORCH_MERGE_REBASE_WAIT`) for GitHub to show the new head, a CI watch on that head
 (green only; no checks need `ORCH_ALLOW_NO_CHECKS=1`), `MERGEABLE`, then
 the merge pinned to that head; the temp worktree is always removed, also on
@@ -357,6 +358,8 @@ The real run (`cdamux-core::run_issue`, host `run_issue_host`) does, in order:
      `blocked: review: changes_requested`. A missing or unreadable verdict, a crashed reviewer or a
      head that moved while it ran is `error`: blocked at once, no fix hop. A review outcome is not an
      ADR-024 failure class.
+   - **Gate**: a declared `verify-gate` then runs in the worktree (log `.orch/gate-verify.log`); a
+     failure blocks. Without that line, or with `ORCH_VERIFY` set, this step is skipped.
    - **CI watch** (`pr_watch`): red, no checks (without `orch: allow-no-checks`), a timeout
      (`ORCH_CI_TIMEOUT`) and a PR that is not `MERGEABLE` each block. A PR the maintainer merged during
      the watch ends the run `done: merged by maintainer`.
@@ -633,7 +636,8 @@ cdamux proj locks [--json]                                           # holders a
 - **Drain**: the holder claims jobs by rename and requeues the claims of a dead run at start,
   and while its own run goes on starts each queued id as a child `cdamux run` in a pool of
   `--max-parallel` (default 3). An id the holder or another run owns is reported, not run;
-  `Blocked by:` issues are held when `GH_REPO` is set (`ORCH_FRONTIER=0` skips). A job's worker
+  an open `Blocked by:` issue holds the job, the repo being `GH_REPO` or the one `gh` resolves
+  (`ORCH_FRONTIER=0` skips). A job's worker
   lines (`done`, or `error` with the exit code) and the closing `report` go to its requester, never to
   the holder's parent.
 - **No detached waiter**: a job left when the holder releases (or one enqueued after its last

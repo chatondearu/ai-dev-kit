@@ -435,11 +435,12 @@ allowlists live in their own CLI config.
 private, empty at spawn (`/nix/store` stays shared, nothing is copied). Other projects get
 none. It is emptied when it passes 2048 MiB (checked every minute, so it can overshoot
 between checks; the cap guards against accidental growth, not a hostile worker). A directory
-that cannot be listed counts as over the cap; while the worker lives no permission is
-changed, so what cannot be removed stays and is reported in the pane. It is removed by
-`cdamux worker kill` / `reap`, and `cdamux worker clean` removes the ones whose tmux session
-is gone. `worker spawn` adds the cap to the `min_free_gib` check.
-Worst case on disk: the cap times `[orchestrator].max_workers`.
+that cannot be listed counts as over the cap. It is removed by `cdamux worker kill` / `reap`,
+and `cdamux worker clean` removes the ones no worker runs on (a renamed session is kept).
+cdamux never changes a permission there: a directory a worker locked stays on disk, is
+reported, and its host name is not reused until you delete it (`chmod -R u+rwX` it first,
+once no worker runs on it). `worker spawn` adds the cap to the `min_free_gib` check.
+Worst case on disk: the cap times `[orchestrator].max_workers`, plus such locked leftovers.
 
 One project can use your own cache instead, set in the **user** config only:
 

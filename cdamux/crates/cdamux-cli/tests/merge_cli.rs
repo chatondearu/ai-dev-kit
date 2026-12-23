@@ -277,16 +277,21 @@ fn a_behind_meta_pr_is_reverified_at_the_gate_level() {
     if !have("bash") {
         return;
     }
-    for (gate, merges) in [("false", false), ("true", true)] {
+    for (agents, merges) in [
+        ("verify-slice: true\nverify-gate: false", false),
+        ("verify-slice: true\nverify-gate: true", true),
+        // No gate line: the gate falls back to `verify:`, which still runs.
+        ("verify: false", false),
+    ] {
         let lab = Lab::new();
-        lab.sibling_push("AGENTS.md", &format!("verify-slice: true\nverify-gate: {gate}"));
+        lab.sibling_push("AGENTS.md", agents);
         lab.pr_branch(7, "feat/meta", &[("foam/plans/PLAN-7-x.md", "plan")]);
         lab.approve(7, "feat/meta");
         lab.sibling_push("other.txt", "moved");
         let repo = lab.repo();
         let out = lab.command(&[repo.to_str().unwrap(), "7"]).env("ORCH_MERGE_REBASE_VERIFY", "").output().unwrap();
         let err = String::from_utf8_lossy(&out.stderr);
-        assert_eq!((out.status.success(), lab.merged_by_gh()), (merges, merges), "gate {gate}: {err}");
+        assert_eq!((out.status.success(), lab.merged_by_gh()), (merges, merges), "{agents}: {err}");
     }
 }
 

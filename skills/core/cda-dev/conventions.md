@@ -224,7 +224,7 @@ cdamux run cleanup --repo DIR --apply
 
 | Variable | Default | Meaning |
 | -------- | ------- | ------- |
-| `ORCH_MAX_PARALLEL` | `1` | Concurrent workers of one `cdamux run` with several `--issue`, and cards per `--watch` tick; jobs drained from the queue use `--max-parallel` (default 3) |
+| `ORCH_MAX_PARALLEL` | `3` | Workers the run lock holder runs at once, its own `--issue` and queued jobs together (`--max-parallel` wins); cards per `--watch` tick default to `1` |
 | `ORCH_MAX_ITER` | `10` | Ceiling on verify/fix attempts per worker; the loop allows one quality retry (ADR-024) |
 | `ORCH_FRONTIER` | `auto` | Frontier gating on blocking edges; `0` = dispatch every requested issue regardless of blockers |
 | `ORCH_ALLOW_NO_CHECKS` | `0` | If `1`, empty `gh pr checks` counts as green. Else empty → fail-fast `none`. Also: `orch: allow-no-checks` in `AGENTS.md`. |
@@ -240,7 +240,7 @@ Graph orchestration cookbook: [doc/graph-orchestration.md](../../../doc/graph-or
 
 ## Parallelism
 
-- Default concurrent cap: **1** (`ORCH_MAX_PARALLEL`): workers run one after the other.
+- Default concurrent cap: **3** (`ORCH_MAX_PARALLEL`; `1` for `--watch`): `1` runs workers one after the other.
 - When `ORCH_MAX_PARALLEL` **> 1**, `cdamux run` runs a **job pool** (up to N
   concurrent workers, overflow queued), one git worktree per issue.
 - **`--graph-plan`**: tasks share one worktree and run one at a time, in `deps` order.

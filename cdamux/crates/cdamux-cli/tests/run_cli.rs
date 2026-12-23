@@ -23,6 +23,8 @@ case "$*" in
   *"issue view 12 "*state*) echo OPEN ;;
   *"issue view 13 "*state*) exit 1 ;;
   *"issue view 8 "*body*) echo '{"body":"Blocked by: #13"}' ;;
+  *"issue view 20 "*body*) echo '{"title":"Waive","body":"orch: allow-no-verify"}' ;;
+  *author_association*) echo "${GH_STUB_ASSOC:-NONE}" ;;
   *"issue view"*body*) echo '{"body":"Blocked by: #12"}' ;;
   *"pr list"*)
     if [ -n "${GH_STUB_STATE:-}" ]; then printf '[{"number":9,"state":"%s"}]' "$GH_STUB_STATE"
@@ -415,6 +417,33 @@ fn a_stale_merged_pr_of_the_branch_does_not_end_a_rerun() {
     assert_eq!(out.status.code(), Some(1), "{all}");
     assert!(all.contains("no PR for branch") && !all.contains("merged by maintainer"), "{all}");
     assert!(!lab.prompts().is_empty(), "the agent ran: the stale PR did not end the run");
+}
+
+/// ADR-006: the marker of the issue body waives a missing verify command for insiders only.
+#[test]
+fn allow_no_verify_in_the_issue_body_counts_only_from_a_trusted_author() {
+    // Without a command nothing runs, so the refused run has no `verify.end`.
+    for (assoc, classes, refused) in [("MEMBER", &["ok"][..], false), ("NONE", &[], true)] {
+        let lab = Lab::new();
+        let repo = lab.root().join("repo");
+        std::fs::write(repo.join("foam/board/20-card.md"), CARD).unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-qm", "card"]);
+        git(&repo, &["push", "-q", "origin", "main"]);
+        let out = lab.cdamux(&["run", "--issue", "20", "--repo", repo.to_str().unwrap()], &[("ORCH_VERIFY", ""), ("GH_STUB_ASSOC", assoc)]);
+        let err = text(&out.stderr);
+        assert_eq!(lab.verify_classes(), classes, "{assoc}: {err}");
+        assert_eq!(err.contains("no verify command found"), refused, "{assoc}: {err}");
+    }
+}
+
+/// `ORCH_FORCE_CLEAN=1` is what a drained job's worker gets for `--force-clean`.
+#[test]
+fn force_clean_from_the_env_removes_the_worktree_of_a_done_run() {
+    let lab = Lab::new();
+    let out = lab.run(&[("ORCH_FORCE_CLEAN", "1")]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert!(!lab.worktree().exists(), "{}", text(&out.stderr));
 }
 
 #[test]

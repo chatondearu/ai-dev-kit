@@ -137,7 +137,7 @@ fn an_issue_run_exits_75_on_a_held_lock_and_queues_a_ready_pickup_job() {
     assert!(stderr(&held).contains("orch: lock held by run bash-run ("), "{}", stderr(&held));
     assert!(jobs(&repo).is_empty(), "no --queue: nothing queued");
 
-    let out = lab.cdamux(&["run", "--queue", "--repo", r, "--issue", "42", "--agent", "true"]);
+    let out = lab.cdamux(&["run", "--queue", "--force-clean", "--repo", r, "--issue", "42", "--agent", "true"]);
     holder.kill().unwrap();
     holder.wait().unwrap();
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
@@ -146,6 +146,8 @@ fn an_issue_run_exits_75_on_a_held_lock_and_queues_a_ready_pickup_job() {
     assert_eq!(queued.len(), 1);
     let job: Value = serde_json::from_str(&std::fs::read_to_string(repo.join(".orch/queue").join(&queued[0])).unwrap()).unwrap();
     assert_eq!((job["mode"].as_str(), job["issues"][0].as_str(), job["env"]["ORCH_AGENT"].as_str()), (Some("ready-pickup"), Some("42"), Some("true")));
+    // `--force-clean` travels as env: the drained worker reads it back (`run_cli.rs`).
+    assert_eq!(job["env"]["ORCH_FORCE_CLEAN"].as_str(), Some("1"), "{job}");
 }
 
 /// With `GH_REPO` unset the drain resolves the repo through `gh`: a queued job with an open

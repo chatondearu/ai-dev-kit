@@ -190,7 +190,13 @@ pub fn level_declared(dir: &Path, level: Level) -> bool {
     explicit(dir, level).is_some()
 }
 
-/// `_orch_verify_is_allowed`: the commands a pr-fix run on an untrusted tree may execute.
+/// The repo states a command that `level` runs: that level, or the `verify:` it falls back to.
+/// Heuristics do not count.
+pub fn command_declared(dir: &Path, level: Level) -> bool {
+    level_declared(dir, level) || read(&dir.join("AGENTS.md")).as_deref().and_then(extract_agents_verify).is_some()
+}
+
+/// `_orch_verify_is_allowed`:the commands a pr-fix run on an untrusted tree may execute.
 pub fn is_allowed(cmd: &str) -> bool {
     matches!(
         cmd,

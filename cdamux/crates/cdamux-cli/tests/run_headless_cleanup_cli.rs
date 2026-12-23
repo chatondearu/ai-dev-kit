@@ -107,9 +107,13 @@ fn headless_crashing_agent_stops_with_4() {
 #[test]
 fn cleanup_takes_dry_run_and_apply_and_the_last_one_wins() {
     let (d, repo) = repo();
-    for flags in [&["--dry-run"][..], &["--dry-run", "--apply"], &["--apply", "--dry-run"]] {
+    let wt = repo.join(".orch/worktrees/1-issue-1");
+    git(&repo, &["worktree", "add", "-q", "-b", "feat/last-wins", wt.to_str().unwrap()]);
+    // The removing order comes last: the earlier cases need the worktree.
+    for (flags, removes) in [(&["--dry-run"][..], false), (&["--apply", "--dry-run"], false), (&["--dry-run", "--apply"], true)] {
         let out = cdamux(d.path()).args(["run", "cleanup"]).args(flags).arg("--repo").arg(&repo).output().unwrap();
         assert!(out.status.success(), "{flags:?}: {}", text(&out.stderr));
+        assert_eq!(!wt.exists(), removes, "{flags:?}: {}", text(&out.stdout));
     }
 }
 

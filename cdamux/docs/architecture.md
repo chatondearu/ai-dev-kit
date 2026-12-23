@@ -372,7 +372,8 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
 - `cdamux digest [--agent <id>]` (ADR-023 rule 4) — the orchestrator's status read, at
   most 1 KB: the rule-2 counts line (it names the unread ask ids), one
   `ask <id> · <worker> · <age> · <text>` line per due ask (unread, or a listed worker's
-  ask with no `answer` / `relay` back), then one `worker <name> · <status> · live|dormant · <age> · last <kind> <age> · "<intent>" · PR #<n> <state> · checks <c> · $<cost> · awaiting <ask id>`
+  ask with no `answer` / `relay` back), then up to three `raise <subject> · <from> -> <to> · <class> · <age>`
+  / `rerun <subject> · <tier> · <class> · <age>` lines (the caller's `tier decide` of the last day, ADR-024 §7), then one `worker <name> · <status> · live|dormant · <age> · last <kind> <age> · "<intent>" · PR #<n> <state> · checks <c> · $<cost> · awaiting <ask id>`
   line per recorded worker of the caller (v2, ADR-029), and the same line shaped
   `orch <name> · …` per child orchestrator of the caller; a child orchestrator's asks are
   due asks like a worker's (#788). A reaped or killed worker (host
@@ -381,7 +382,7 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   id; each part only when present); without a task the PR comes from the cached `pr`
   field (no `gh`). `awaiting` names a due ask of that worker. Past the cap whole lines are
   cut from the end (`… <n> more line(s)`), so the counts line and due asks stay. Reads
-  `agents/`, `inbox/` and the task projection only: no ack, no reap.
+  `agents/`, `inbox/` and the event log only: no ack, no reap.
 - `cdamux task create|update|edge|claim|steer|plan` (ADR-029) — the write surface of the
   task graph; see [events.md](events.md) "Task graph". `cdamux proj tasks|board [--json]`
   and `proj rebuild` read the projections.

@@ -214,6 +214,8 @@ pub struct LaunchReq<'a> {
     /// `--tier`, then `ORCH_TIER`, then `--tier-<role>`, `ORCH_TIER_<ROLE>` ([`crate::resolve_tier`]).
     pub tier: Option<&'a str>,
     pub role_tier: Option<&'a str>,
+    /// The loop's own quality retry: same tier and model, effort one step up (ADR-024 §2).
+    pub retry: bool,
     pub agents: &'a AgentsConfig,
     pub prompt_file: &'a Path,
     /// The worktree the agent works in.
@@ -376,7 +378,10 @@ pub fn launch_watched(req: &LaunchReq<'_>, watch: Option<&Watch<'_>>) -> Result<
     if let Some(why) = adapter.and_then(|a| a.detect(&req.client.command)) {
         return Err(why);
     }
-    let (tier, flags) = tier_and_flags(adapter, &req.client.command, req)?;
+    let (tier, mut flags) = tier_and_flags(adapter, &req.client.command, req)?;
+    if req.retry {
+        flags = crate::tiers::bump_effort(&flags);
+    }
     let (line, sandbox) = compose(req, &flags)?;
     // Before any agent starts: a trust prompt would leave a dead pane (#531).
     if let Some(repo) = req.repo {
@@ -746,6 +751,7 @@ mod tests {
             client,
             tier: None,
             role_tier: None,
+            retry: false,
             agents,
             prompt_file: prompt,
             cwd,
@@ -978,6 +984,30 @@ mod tests {
         assert_eq!((d["role"].as_str(), d["tier"].as_str(), d["sandbox"].as_bool()), (Some("worker"), Some("medium"), Some(false)));
         assert_eq!(d["launch_flags"], json!([]));
         assert_eq!(spawns[0]["run"], "r1");
+    }
+
+    /// ADR-024 §2: the retry hop runs the same tier and model, one effort step up.
+    #[test]
+    fn a_retry_hop_launches_with_more_effort_on_the_same_model() {
+        let _home = crate::TempHome::new();
+        std::env::remove_var("ORCH_TIERS_FILE");
+        std::env::remove_var("ORCH_TIER");
+        std::env::remove_var("ORCH_TIER_WORKER");
+        let tmp = tempfile::tempdir().unwrap();
+        let stub = tmp.path().join("claude");
+        crate::write_exe(&stub, "#!/bin/sh\necho \"$*\"\n");
+        let prompt = tmp.path().join("prompt.md");
+        std::fs::write(&prompt, "p").unwrap();
+        let agents = AgentsConfig::default();
+        let c = client(&stub.to_string_lossy());
+        let mut r = req(&c, &agents, &prompt, tmp.path(), Mode::Print);
+        let first = launch(&r).unwrap();
+        r.retry = true;
+        let retry = launch(&r).unwrap();
+        assert_eq!((first.tier.as_str(), retry.tier.as_str()), ("medium", "medium"));
+        assert_eq!(first.launch_flags, ["--model", "sonnet", "--effort", "medium"]);
+        assert_eq!(retry.launch_flags, ["--model", "sonnet", "--effort", "high"]);
+        assert!(retry.command.contains("--effort high"), "{}", retry.command);
     }
 
     #[test]

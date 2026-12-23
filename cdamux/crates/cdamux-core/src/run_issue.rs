@@ -48,6 +48,8 @@ pub struct Step<'a> {
     pub iter: u32,
     pub max: u32,
     pub phase: &'static str,
+    /// A quality retry: the agent runs with one more step of effort (ADR-024 §2).
+    pub retry: bool,
     /// Polled while the agent runs: `true` means a steer arrived, stop the agent now.
     pub interrupt: &'a dyn Fn() -> bool,
 }
@@ -255,7 +257,7 @@ fn body(host: &dyn Host, cfg: &Cfg, task: Option<&str>, update: &dyn Fn(&[(&str,
                 target.as_ref(),
                 &prep.wt,
                 &prompt,
-                &|cur, poll| host.agent(&Step { wt: &prep.wt, prompt: cur, iter: i, max, phase, interrupt: poll }),
+                &|cur, poll| host.agent(&Step { wt: &prep.wt, prompt: cur, iter: i, max, phase, retry: i > 1, interrupt: poll }),
                 &|rc| host.agent_exit(&prep.wt, rc, ExitClass::Steered),
                 &|| update(&[("message", json!(format!("{phase} {i}/{max} (steered)")))]),
             )
@@ -321,7 +323,7 @@ fn body(host: &dyn Host, cfg: &Cfg, task: Option<&str>, update: &dyn Fn(&[(&str,
     }
     set_phase(PHASE_OPEN_PR);
     update(&[("message", json!("open missing PR"))]);
-    let end = host.agent(&Step { wt: &prep.wt, prompt: &prompt, iter: 1, max: 1, phase: PHASE_OPEN_PR, interrupt: &|| false });
+    let end = host.agent(&Step { wt: &prep.wt, prompt: &prompt, iter: 1, max: 1, phase: PHASE_OPEN_PR, retry: false, interrupt: &|| false });
     host.agent_exit(&prep.wt, end.rc, agent_class(end.rc, end.agent_ok));
     match lookup() {
         Some(pr) => done(pr),
@@ -389,7 +391,7 @@ mod tests {
             Ok(if q.len() > 1 { q.pop_front().unwrap() } else { q.front().cloned().flatten() })
         }
         fn agent(&self, s: &Step) -> AgentEnd {
-            self.calls.borrow_mut().push(format!("{}#{}", s.phase, s.iter));
+            self.calls.borrow_mut().push(format!("{}#{}{}", s.phase, s.iter, if s.retry { "+effort" } else { "" }));
             if s.phase == PHASE_OPEN_PR {
                 if let Some(pr) = self.pr_after_open.clone() {
                     *self.prs.borrow_mut() = VecDeque::from([Some(pr)]);
@@ -450,7 +452,7 @@ mod tests {
         let host = Fake::new(&[0, 0], &[(1, "product"), (0, "ok")], vec![open(8)]);
         let r = execute(&host, &cfg(10, quiet().0));
         assert_eq!(r.rc, 0);
-        assert_eq!(*host.calls.borrow(), ["implement#1", "verify", "fix#2", "verify"]);
+        assert_eq!(*host.calls.borrow(), ["implement#1", "verify", "fix#2+effort", "verify"]);
     }
 
     #[test]

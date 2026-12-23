@@ -22,8 +22,10 @@ expensive one.
 
 ## Decision
 
-1. **The loop does not raise the tier.** `orch_graph_worker` no longer calls
-   `orch_tier_escalate`. A parent sets `ORCH_TIER` (or `ORCH_TIER_<ROLE>`) for
+1. **The loop does not raise the tier** (amended 2026-12-23, #977, maintainer
+   decision Q1 on #973: the loop never changes the tier or the model; its own
+   quality retry raises the **effort** one step, point 2). `orch_graph_worker`
+   no longer calls `orch_tier_escalate`. A parent sets `ORCH_TIER` (or `ORCH_TIER_<ROLE>`) for
    the next run. `orch_tier_escalate` stays available for a parent script.
 2. **Two classes.**
    - `infra` — the agent process exited non-zero and did not leave
@@ -33,6 +35,13 @@ expensive one.
      failed. One retry at the **same** tier, with the existing retry prompt.
      A second miss stops. Reason `quality: <fail>; parent decides the next tier`,
      loop rc 4.
+   **Effort bump** (amended 2026-12-23, #977): that retry, and the fix hop
+   after a grounding miss, run the same tier and model with the effort one step
+   up (`low` → `medium` → `high` → `xhigh` → `max`). It changes `--effort`,
+   `--variant` and `model_reasoning_effort`; rows whose model slug carries the
+   effort (cursor, grok), rows without one and pinned commands are unchanged.
+   Review fix rounds are not bumped. It applies to `cdamux run`; the retired
+   bash loop (`lib/graph.sh`) keeps the identical retry.
    Host-lab verify classes stay on the ADR-020 path (rc 5) and never reach this.
 3. **Four tiers**, low to high: `small`, `medium`, `large`, `xxl`.
    `ORCH_TIER_MAX` accepts `xxl`. The loop does not climb toward it.
@@ -95,7 +104,7 @@ expensive one.
      adds no new reach.
 
 7. **The parent's escalation rule** (amended 2026-12-23, #977; points 1 and 2
-   are unchanged). Source: [[../research/tier-policy-2026-12|tier policy]] § d.1–d.3.
+   keep the classes and the single retry). Source: [[../research/tier-policy-2026-12|tier policy]] § d.1–d.3.
    - **Invariants:** `infra` and host-lab never change the tier. A rerun is a
      fresh run from the original spec plus the failure evidence. One escalation
      per task. `xxl` is never automatic.

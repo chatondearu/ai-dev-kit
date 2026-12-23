@@ -109,7 +109,7 @@ pub fn run(host: &dyn Host, text: &str, issue: &str, run: &str, repo: &Path, max
             std::env::set_var("ORCH_TIER", tier);
             host.wrote_at(tier);
         }
-        let end = host.agent(&Step { wt, prompt: &file, iter: u32::try_from(i + 1).unwrap_or(u32::MAX), max: max_iter, phase: "implement", interrupt: &never });
+        let end = host.agent(&Step { wt, prompt: &file, iter: u32::try_from(i + 1).unwrap_or(u32::MAX), max: max_iter, phase: "implement", retry: false, interrupt: &never });
         match tier_before {
             Some(v) => std::env::set_var("ORCH_TIER", v),
             None if t.tier.is_some() => std::env::remove_var("ORCH_TIER"),

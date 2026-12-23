@@ -1,11 +1,11 @@
 [ 1 Fleet ] [ 2 Settings ]
-run run-002 · running
+focus: CI red on lint
 
-╭worker──────────────╮    ╭verifier────────────╮
-│⊘ worker-7          │───▶│✓ worker-7-grounding│
-╰────────────────────╯    ╰────────────────────╯
-
-
+╭────────────────────────────╮    ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+│✓ ok                        │    ┃⊘ CI red on lint            ┃
+│verifier · worker-7-groundin│───▶┃worker · worker-7           ┃
+│[ done ]                    │    ┃[ blocked ]                 ┃
+╰────────────────────────────╯    ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 
 
@@ -30,11 +30,11 @@ run run-002 · running
 
 
  node ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-⊘ worker-7 · worker · status blocked · phase ci
+⊘ run-002/worker-7 · worker · status blocked
 CI red on lint
-
+run run-002
 
 
 ✓ implement 2m00s → ✓ verify 10s → ✓ verifier → · review → ⊘ CI 1m00s → · PR
-j/k ↑↓ select node · Tab next run · Enter jump to session · g/Esc back · q quit
+h j k l move · Enter jump · e card · o PR · p pin · g/Esc back · q quit
 

@@ -1,13 +1,13 @@
 [ 1 Fleet ] [ 2 Settings ]
-run run-001 · running
+focus: waits for workers
 
-╭worker──────╮
-│✓ w1        │──┐
-╰────────────╯  │ ╭integrator──╮
-                ├▶│· integrator│
-╭worker──────╮  │ ╰────────────╯
-│◎ w2        │──┘
-╰────────────╯
+╭────────────────────────────╮
+│✓ ok                        │──┐
+╰────────────────────────────╯  │ ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+                                ├▶┃· waits for workers         ┃
+╭────────────────────────────╮  │ ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+│◎ writing the parser tests  │──┘
+╰────────────────────────────╯
 
 
 
@@ -15,10 +15,10 @@ run run-001 · running
 
 
  node ──────────────────────────────────────────────────────────────────────────
-◎ w2 · worker · status running · phase implement
+◎ run-001/w2 · worker · status running
 writing the parser tests
+run run-001
 
 
-
-j/k ↑↓ select node · Tab next run · Enter jump to session · g/Esc back · q quit
+h j k l move · Enter jump · e card · o PR · p pin · g/Esc back · q quit
 

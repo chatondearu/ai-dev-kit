@@ -67,7 +67,7 @@ A task may list `deps` (ids of other tasks of the plan). `cdamux run --graph-pla
 
 ### 4 — Watch the graph
 
-- **cdamux** TUI: Fleet → **project** or session → sidecar **Orch graph**; expand project for `⚙` worker Agents under `$CDAMUX_HOME/agents/`; `o` opens GitHub issue from `feat/<n>-*`; `g` = full-screen drawn DAG + steps bar of the selected worker (`G` cycles `group_by`)
+- **cdamux** TUI: Fleet → **project** or session → sidecar **Graph** (focus graph, `p` pins); expand project for `⚙` worker Agents under `$CDAMUX_HOME/agents/`; `o` opens GitHub issue from `feat/<n>-*`; `g` = the graph full screen + steps bar of the selected worker (`G` cycles `group_by`)
 - `cdamux run` workers are print mode, with no tmux session: follow them with `cdamux proj progress`. CLI sub-agents appear as child rows when `./install.sh --cdamux-hooks` is on ([ADR-007](../../../foam/decisions/ADR-007-cdamux-session-hierarchy.md))
 - Hooks: `tmux set-option -t SESSION @cdamux_state running|waiting|done|error` (Fleet prefers over pane heuristics)
 - One run file per id: `$CDAMUX_HOME/runs/<run_id>.json` (`session`, `pid`); Fleet / API read that tree (no in-repo `.orch/graph` writers)

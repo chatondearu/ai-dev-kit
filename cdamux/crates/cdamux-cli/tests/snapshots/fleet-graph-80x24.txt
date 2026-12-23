@@ -9,16 +9,16 @@
   ▶ ◇ beta (0) /src/beta                                                       │
   — unassigned sessions                                                        │
 ───────────────────────────────────────────────────────────────────────────────┘
- Preview · Orch graph
-run run-001 · running
+ Preview · Graph
+focus: waits for workers
 
-╭worker──────╮
-│✓ w1        │──┐
-╰────────────╯  │ ╭integrator──╮
-                ├▶│· integrator│
-╭worker──────╮  │ ╰────────────╯
-│◎ w2        │──┘
-╰────────────╯
+╭────────────────────────────╮
+│✓ ok                        │──┐
+╰────────────────────────────╯  │ ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+                                ├▶┃· waits for workers         ┃
+╭────────────────────────────╮  │ ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+│◎ writing the parser tests  │──┘
+╰────────────────────────────╯
 
 j/k nav · Enter attach · n new · m rename · f fork · x kill · ? help · q quit
 

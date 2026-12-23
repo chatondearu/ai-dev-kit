@@ -23,7 +23,8 @@
 │                                                                                                                                                                                                      │
 │View                                                                                                                                                                                                  │
 │  Tab            next side tab                                                                                                                                                                        │
-│  g              Orch graph full screen                                                                                                                                                               │
+│  g              graph full screen                                                                                                                                                                    │
+│  p              pin graph focus                                                                                                                                                                      │
 │  w              waiting filter (◆)                                                                                                                                                                   │
 │  G              group_by (not saved)                                                                                                                                                                 │
 │                                                                                                                                                                                                      │
@@ -37,7 +38,6 @@
 │  ?              this help                                                                                                                                                                            │
 │  q              quit                                                                                                                                                                                 │
 │  Ctrl+C         quit                                                                                                                                                                                 │
-│                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │

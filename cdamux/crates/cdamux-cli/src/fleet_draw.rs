@@ -2,7 +2,7 @@
 
 use crate::app_tabs::{draw_tab_bar, help_for_tab, AppTab};
 use crate::fleet_tree::TreeRow;
-use crate::graph_view::{draw_graph_screen, draw_orch_graph_panel, OrchGraphView, GRAPH_FOOTER};
+use crate::graph_view::{draw_graph_panel, draw_graph_screen, GraphScene, GRAPH_FOOTER};
 use crate::keymap::{fit_footer, fleet_help_groups, fleet_help_text, HELP_LEFT, HELP_RIGHT};
 use crate::link_ui::{record, RowLink};
 use crate::settings_form::{draw_settings, SettingsForm};
@@ -90,25 +90,25 @@ pub(crate) enum FocusArea {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SideTab {
     Preview,
-    OrchGraph,
+    Graph,
 }
 
 /// Strip order; drawing and click hit-testing both walk it.
-const SIDE_TABS: [SideTab; 2] = [SideTab::Preview, SideTab::OrchGraph];
+const SIDE_TABS: [SideTab; 2] = [SideTab::Preview, SideTab::Graph];
 const SIDE_TAB_SEP: &str = "·";
 
 impl SideTab {
     pub(crate) fn next(self) -> Self {
         match self {
-            SideTab::Preview => SideTab::OrchGraph,
-            SideTab::OrchGraph => SideTab::Preview,
+            SideTab::Preview => SideTab::Graph,
+            SideTab::Graph => SideTab::Preview,
         }
     }
 
     pub(crate) fn label(self) -> &'static str {
         match self {
             SideTab::Preview => "Preview",
-            SideTab::OrchGraph => "Orch graph",
+            SideTab::Graph => "Graph",
         }
     }
 }
@@ -298,8 +298,8 @@ pub(crate) struct DrawState<'a> {
     pub(crate) preview_scroll: usize,
     /// PR / issue of the selected session, shown in the Preview chrome box.
     pub(crate) links: &'a AgentLinks,
-    pub(crate) orch_graph: &'a OrchGraphView,
-    /// Full-screen Graph view open, with the selected node (navigation order).
+    pub(crate) graph: Option<&'a GraphScene>,
+    /// Full-screen Graph view open, with the selected node (position in the scene).
     pub(crate) graph_view: Option<usize>,
     pub(crate) composer_line: &'a str,
     pub(crate) composer_session: Option<&'a str>,
@@ -417,7 +417,7 @@ pub(crate) fn draw_app_screen(
 
     match app_tab {
         AppTab::Fleet if state.graph_view.is_some() => {
-            draw_graph_screen(f, root[1], state.orch_graph, state.graph_view.unwrap_or(0));
+            draw_graph_screen(f, root[1], state.graph, state.graph_view.unwrap_or(0));
         }
         AppTab::Fleet => {
             draw_fleet_body(f, root[1], &state, fleet_tree_rect, sidecar_preview_rect, side_tabs_rect)
@@ -822,8 +822,8 @@ pub(crate) fn draw_sidecar(
     }
 
     *preview_rect = Some(vertical[preview_idx]);
-    if state.side_tab == SideTab::OrchGraph {
-        draw_orch_graph_panel(f, vertical[preview_idx], state.orch_graph, None);
+    if state.side_tab == SideTab::Graph {
+        draw_graph_panel(f, vertical[preview_idx], state.graph, None);
         return;
     }
     let body = vertical[preview_idx];
@@ -989,20 +989,20 @@ mod tests {
 
     #[test]
     fn side_tab_cycles() {
-        assert_eq!(SideTab::Preview.next(), SideTab::OrchGraph);
-        assert_eq!(SideTab::OrchGraph.next(), SideTab::Preview);
+        assert_eq!(SideTab::Preview.next(), SideTab::Graph);
+        assert_eq!(SideTab::Graph.next(), SideTab::Preview);
     }
 
     #[test]
     fn side_tab_click_hits_each_label_and_not_the_rest() {
-        // ` Preview · Orch graph ` starting at column 40.
+        // ` Preview · Graph ` starting at column 40.
         let strip = ratatui::layout::Rect::new(40, 2, 60, 1);
         assert_eq!(side_tab_at(strip, 40, 2), Some(SideTab::Preview));
         assert_eq!(side_tab_at(strip, 48, 2), Some(SideTab::Preview));
         assert_eq!(side_tab_at(strip, 49, 2), None, "separator");
-        assert_eq!(side_tab_at(strip, 50, 2), Some(SideTab::OrchGraph));
-        assert_eq!(side_tab_at(strip, 61, 2), Some(SideTab::OrchGraph));
-        assert_eq!(side_tab_at(strip, 62, 2), None);
+        assert_eq!(side_tab_at(strip, 50, 2), Some(SideTab::Graph));
+        assert_eq!(side_tab_at(strip, 56, 2), Some(SideTab::Graph));
+        assert_eq!(side_tab_at(strip, 57, 2), None);
         assert_eq!(side_tab_at(strip, 39, 2), None);
         assert_eq!(side_tab_at(strip, 40, 3), None);
     }

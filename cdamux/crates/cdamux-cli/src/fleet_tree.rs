@@ -485,13 +485,13 @@ pub(crate) fn flatten_tree(
     }
 }
 
-/// Which orch graph the sidecar Orch graph tab and the Graph view (`g`) show.
+/// Which run the Graph tab and the full-screen view (`g`) read for the selected row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum GraphTarget {
     None,
     /// Latest `$CDAMUX_HOME/runs/` match for this path: project rows / harness fallback.
     Latest(String),
-    /// These runs (newest first, `Tab` cycles in the Graph view), found from `cwd`.
+    /// These runs (newest first), found from `cwd`.
     Runs { cwd: String, runs: Vec<String> },
     /// A session that started no run, in a repo with per-run graphs.
     NoRun,

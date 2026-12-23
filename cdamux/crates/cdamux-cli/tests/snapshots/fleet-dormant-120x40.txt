@@ -1,6 +1,6 @@
 [ 1 Fleet ] [ 2 Settings ]   ○ idle ● working ◆ needs ⊘ blocked ✓ done
 ─ 1 working ────────────────────────────────────────────────────────────────────────────────────────────────────────────
- projects → sessions                         │ Preview · Orch graph
+ projects → sessions                         │ Preview · Graph
   ▼ ◇ alpha (1) /src/alpha                   │┌ session ───────────────────────────────────────────────────────────────┐
 ▸   ● alpha-main  claude  /src/alpha         ││repo: alpha  │  worktree: main  │  branch: main                         │
     ◌ alpha-old  dormant · cursor  /src/alpha││agent: claude  │  up: 12m  │  context: 40%  │  tasks: 2/5               │

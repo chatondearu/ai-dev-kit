@@ -18,8 +18,10 @@ pub enum DashboardAction {
     ToggleWaitingFilter,
     FoldAll,
     CycleGroupBy,
-    /// Full-screen drawn orch graph of the selected row's repo.
+    /// Full-screen focus graph of the selected row.
     GraphView,
+    /// Keep the focus of the graph whatever is selected.
+    PinFocus,
     ToggleHelp,
     KillSession,
     /// Dismiss finished/orphan under-session run or worker (#336).
@@ -110,7 +112,8 @@ pub const FLEET_KEYMAP: &[Binding] = &[
     // Help text ≤ 22 chars: the two-column `?` overlay wraps longer rows at 80 cols.
     // The Graph view lists its own keys in its footer.
     b(&[K::Tab], "Tab", A::CycleSideTab, "next side tab", None, G::View),
-    b(&[K::Char('g')], "g", A::GraphView, "Orch graph full screen", Some("g graph"), G::View),
+    b(&[K::Char('g')], "g", A::GraphView, "graph full screen", Some("g graph"), G::View),
+    b(&[K::Char('p')], "p", A::PinFocus, "pin graph focus", None, G::View),
     b(&[K::Char('w')], "w", A::ToggleWaitingFilter, "waiting filter (◆)", None, G::View),
     b(&[K::Char('G')], "G", A::CycleGroupBy, "group_by (not saved)", None, G::View),
     b(&[], "PgUp PgDn [ ]", A::None, "Preview: scroll", None, G::SideTabs),
@@ -238,7 +241,8 @@ mod tests {
             "dismiss finished/orphan",
             "attach / restore",
             "new session (Fleet)",
-            "Orch graph full screen",
+            "graph full screen",
+            "pin graph focus",
             "group_by (not saved)",
             "hunk review TUI",
             "switch side tab",

@@ -65,7 +65,7 @@ Rough “same intent” paths (Orca → CDA). Orca commands require the Orca app
 | One-shot prompt in existing pane | `orca terminal send` | `cdamux send <session> "…"` |
 | New isolated branch + agent | `orca worktree create` / `worker-start --worktree new-child` | `orch.sh --mode ready-pickup --issue N` or spawn modal + git worktree |
 | Supervised worker with completion | `orca orchestration worker-start` … `worker_done` | Worker prompt + `worker-result.json`; graph nodes in `$CDAMUX_HOME/runs/` |
-| Wait for workers | `orca orchestration check --wait` | Poll `.orch/run/*.rc` or watch cdamux Orch graph (`$CDAMUX_HOME/runs/`) |
+| Wait for workers | `orca orchestration check --wait` | Poll `.orch/run/*.rc` or watch cdamux Graph tab (`$CDAMUX_HOME/runs/`) |
 | Multi-issue parallel + merge story | Run + tasks + workers | `orch.sh --issue A --issue B` → integrator |
 | Intra-issue parallel (disjoint paths) | Multiple tasks / workers | `--graph-plan foam/plans/graph/….json` |
 | DAG blocked on dependency | Task deps / gates | `Blocked by:` on issue body |

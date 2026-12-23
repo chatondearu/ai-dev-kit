@@ -1,6 +1,6 @@
 [ 1 Fleet ] [ 2 Settings ]   ○ idle ● working ◆ needs ⊘ blocked ✓ done
 ─ 2 working · 2 PRs ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- projects → sessions                                                       │ Preview · Orch graph
+ projects → sessions                                                       │ Preview · Graph
   ▼ ◇ alpha (2 sess · 1 orch) /src/alpha                                   │┌ session ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 ▸   ● alpha-312  PR#318  #312  claude  /src/alpha                          ││repo: alpha  │  worktree: main  │  branch: main                                                                           │
     ○ alpha-9  #9  cursor  /src/alpha                                      ││agent: claude  │  up: 12m  │  context: 40%  │  tasks: 2/5                                                                 │

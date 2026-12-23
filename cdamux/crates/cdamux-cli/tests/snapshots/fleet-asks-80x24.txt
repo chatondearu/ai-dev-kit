@@ -6,7 +6,7 @@
     ⊘ #7 ◆ ask 4m blocked  needs a decision                                    │
     ● alpha-main  PR#712 ✗  claude  /src/alpha                                 │
 ───────────────────────────────────────────────────────────────────────────────┘
- Preview · Orch graph
+ Preview · Graph
 ┌ session ─────────────────────────────────────────────────────────────────────┐
 │repo: alpha  │  worktree: main  │  branch: main                               │
 │agent: claude  │  up: 12m  │  context: 40%  │  tasks: 2/5                     │

@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): focus graph from the task projection, card() widget (UI redesign slice 5)"
-status: in-progress
+status: review
 priority: P2
 updated: 2026-12-23
 github_issue: 1010
@@ -17,8 +17,8 @@ Two PRs: (1) model and layout in `cdamux-core::focus_graph`; (2) `card()`, `Grap
 
 ## Acceptance
 
-- [ ] Model tests: dependencies, workers without a task, session with no run, run known only by its file, cycle.
-- [ ] Layout tests: ranks left to right, no overlap, each edge ends on two visible cards and crosses none.
-- [ ] Changing the selection changes the focus; a pinned focus stays.
-- [ ] The log is read from the last position, only while a graph is visible.
-- [ ] The step bar is still shown in full screen; snapshots at three sizes; `bash scripts/verify.sh` green.
+- [x] Model tests: dependencies, workers without a task, session with no run, run known only by its file, cycle.
+- [x] Layout tests: ranks left to right, no overlap, each edge ends on two visible cards and crosses none.
+- [x] Changing the selection changes the focus; a pinned focus stays.
+- [x] The log is read from the last position, only while a graph is visible.
+- [x] The step bar is still shown in full screen; snapshots at three sizes; `bash scripts/verify.sh` green.

@@ -10,7 +10,8 @@ use crate::theme;
 use crate::fleet_draw::{draw_app_screen, draw_rename_modal, DrawState, FocusArea, RenameState, SideTab};
 use crate::fleet_tree::{flatten_tree, TreeRow};
 use crate::refresh::{RepoRuns, StatusCache};
-use crate::graph_view::OrchGraphView;
+use crate::graph_view::GraphScene;
+use cdamux_core::focus_graph::FocusGraph;
 use crate::settings_form::SettingsForm;
 use crate::spawn_modal::{draw_modal, ModalState};
 use cdamux_core::{
@@ -334,7 +335,15 @@ pub(crate) fn fixture_dormant_rows() -> Vec<TreeRow> {
     flatten_tree(&tree, &open, GroupBy::Project, false, &status)
 }
 
-pub(crate) fn fixture_graph() -> OrchGraphView {
+/// The scene of a run file, rooted on its node `root`.
+fn run_scene(graph: OrchGraphFile, root: &str) -> GraphScene {
+    let run = graph.run_id.clone();
+    let graph = FocusGraph::build(&Default::default(), &[], &[graph]);
+    let at = graph.nodes.iter().position(|n| n.id == format!("{run}/{root}")).unwrap();
+    GraphScene::new(&graph, at)
+}
+
+pub(crate) fn fixture_graph() -> GraphScene {
     let graph: OrchGraphFile = serde_json::from_str(
         r#"{"run_id":"run-001","repo":"/src/alpha","updated_at":"2026-01-01T00:00:00Z",
         "status":"running",
@@ -345,19 +354,12 @@ pub(crate) fn fixture_graph() -> OrchGraphView {
         "edges":[{"from":"w1","to":"integrator","type":"feeds"},{"from":"w2","to":"integrator","type":"feeds"}]}"#,
     )
     .unwrap();
-    OrchGraphView {
-        text: cdamux_core::format_orch_graph_panel_ex(&graph, 80, Some(5)),
-        // Fixed header: the live one carries the file age.
-        header: "run run-001 · running".into(),
-        stale: false,
-        graph: Some(graph),
-        workers: Vec::new(),
-    }
+    run_scene(graph, "integrator")
 }
 
 /// Graph with a `worker-7` node tied to a CDAMUX_HOME Agents worker, for the step bar.
 /// The worker is blocked so no step is still running: durations never read the clock.
-pub(crate) fn fixture_steps_graph() -> OrchGraphView {
+pub(crate) fn fixture_steps_graph() -> GraphScene {
     let graph: OrchGraphFile = serde_json::from_str(
         r#"{"run_id":"run-002","repo":"/src/alpha","updated_at":"2026-01-01T00:00:00Z",
         "status":"running",
@@ -373,13 +375,7 @@ pub(crate) fn fixture_steps_graph() -> OrchGraphView {
           {"phase":"ci","started_at":230},{"phase":"blocked","started_at":290}]}"#,
     )
     .unwrap();
-    OrchGraphView {
-        text: cdamux_core::format_orch_graph_panel_ex(&graph, 80, Some(5)),
-        header: "run run-002 · running".into(),
-        stale: false,
-        graph: Some(graph),
-        workers: vec![worker],
-    }
+    GraphScene { workers: vec![worker], workers_run: Some("run-002".into()), ..run_scene(graph, "worker-7") }
 }
 
 const PREVIEW: &str = "$ cargo test\n   Compiling alpha v0.1.0\nrunning 3 tests\ntest parse ... ok\ntest render ... ok\ntest send ... ok\nwarning: unused import `std::collections::HashMap` in src/parser.rs, remove it or prefix with an underscore to silence this lint\ntest result: ok. 3 passed";
@@ -398,7 +394,7 @@ pub(crate) fn render_app_ex(
     tab: AppTab,
     side_tab: SideTab,
     rows: Vec<TreeRow>,
-    graph: OrchGraphView,
+    graph: GraphScene,
     graph_view: Option<usize>,
     help: bool,
 ) -> Vec<String> {
@@ -413,7 +409,7 @@ fn render_app_cfg(
     tab: AppTab,
     side_tab: SideTab,
     rows: Vec<TreeRow>,
-    graph: OrchGraphView,
+    graph: GraphScene,
     graph_view: Option<usize>,
     help: bool,
 ) -> Vec<String> {
@@ -445,7 +441,7 @@ fn render_app_cfg(
         preview_text: PREVIEW,
         preview_scroll: 0,
         links: &links,
-        orch_graph: &graph,
+        graph: Some(&graph),
         graph_view,
         composer_line: "",
         composer_session: Some("alpha-main"),
@@ -486,7 +482,7 @@ fn rename_fixture() -> RenameState {
 fn short_terminals_keep_tabs_composer_and_modal_hints() {
     // 99x14: stacked sidecar is too short for the chrome box; tabs and the input row stay.
     let screen = render_app(99, 14, AppTab::Fleet, SideTab::Preview).join("\n");
-    assert!(screen.contains("Preview · Orch graph") && screen.contains("→ alpha-main"), "{screen}");
+    assert!(screen.contains("Preview · Graph") &&screen.contains("→ alpha-main"), "{screen}");
     assert!(!screen.contains("┌ session"), "{screen}");
     let modal = render(80, 8, |f| draw_rename_modal(f, &rename_fixture())).join("\n");
     assert!(modal.contains("Enter save · Esc cancel"), "{modal}");
@@ -558,7 +554,7 @@ fn form_controls_render_input_bg_select_checkbox_and_active_tab() {
         preview_text: PREVIEW,
         preview_scroll: 0,
         links: &no_links,
-        orch_graph: &graph,
+        graph: Some(&graph),
         graph_view: None,
         composer_line: "",
         composer_session: Some("alpha-main"),
@@ -627,7 +623,7 @@ fn ascii_icons_screens_hold_no_unicode_glyph() {
         let mut cfg = Config::default();
         cfg.ui.ascii_icons = true;
         let app = |rows, graph, view| {
-            render_app_cfg(cfg.clone(), 80, 24, AppTab::Fleet, SideTab::OrchGraph, rows, graph, view, false)
+            render_app_cfg(cfg.clone(), 80, 24, AppTab::Fleet, SideTab::Graph, rows, graph, view, false)
         };
         // Tall enough for the root row (`label > path`). Its footer keeps the key-name arrows.
         let mut settings = render_app_cfg(
@@ -658,7 +654,7 @@ fn ascii_icons_screens_hold_no_unicode_glyph() {
             assert!(!screen.contains(unicode), "{unicode}\n{screen}");
         }
     }
-    assert!(screen.contains("│. integrator"), "{screen}");
+    assert!(screen.contains("┃. waits for"), "{screen}");
     assert!(screen.contains("` v ! alpha-fork"), "{screen}");
 }
 
@@ -761,7 +757,7 @@ fn golden_screens() {
     for (w, h) in SIZES {
         let screens = [
             ("fleet", render_app(w, h, AppTab::Fleet, SideTab::Preview)),
-            ("fleet-orch-graph", render_app(w, h, AppTab::Fleet, SideTab::OrchGraph)),
+            ("fleet-graph", render_app(w, h, AppTab::Fleet, SideTab::Graph)),
             ("graph-view", render_app_ex(w, h, AppTab::Fleet, SideTab::Preview, fixture_rows(), fixture_graph(), Some(1), false)),
             (
                 "graph-steps",

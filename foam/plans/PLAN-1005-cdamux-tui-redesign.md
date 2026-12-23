@@ -85,7 +85,7 @@ Recommended order: 1, then 2 and 3, then 4, 5, 6, 7, 8.
 - [ ] Slice 2 (#1007)
 - [ ] Slice 3 (#1008)
 - [ ] Slice 4 (#1009)
-- [ ] Slice 5 (#1010)
+- [x] Slice 5 (#1010)
 - [ ] Slice 6 (#1011)
 - [ ] Slice 7 (#1012)
 - [ ] Slice 8 (#1013)

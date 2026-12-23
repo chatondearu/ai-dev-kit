@@ -9,7 +9,7 @@
     └ ◈ run 20261103T100000Z running                                           │
       └ ⚙ #7 agent  iter 1/10                                                  │
 ───────────────────────────────────────────────────────────────────────────────┘
- Preview · Orch graph
+ Preview · Graph
 ┌ session ─────────────────────────────────────────────────────────────────────┐
 │repo: alpha  │  worktree: main  │  branch: main                               │
 │agent: claude  │  up: 12m  │  context: 40%  │  tasks: 2/5                     │

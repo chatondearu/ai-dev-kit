@@ -60,6 +60,16 @@ A Fleet row with a pending ask carries a filled `warn` badge right after its nam
 oldest unanswered ask); on a narrow tree the name is cut, never the badge. A PR badge ends with its CI
 mark: `✓` green, `✗` red, `…` pending, none when unknown.
 
+## Cards and focus graph
+
+`card()` (`graph_view.rs`) draws one node: title (state glyph + title), meta (role · agent or run-file node)
+and badges (status, PR with its CI mark, issue). Below 100 columns only the title row. Heavy border for the focus
+root only; amber for `needs_input`; muted otherwise. Siblings are `DIM`; the full-screen selection is bold on `sel`.
+
+The `Graph` side tab follows the Fleet selection, `p` pins the focus. Full screen (`g`): `h`/`l` follow an edge,
+`j`/`k` stay in the rank, `Enter` jumps to the session, `e` opens the card, `o` the PR or issue. The graph is read
+only while visible.
+
 ## Glyphs
 
 One table, `crates/cdamux-core/src/glyphs.rs`, gives each glyph the TUI draws a Unicode and a one-column ASCII

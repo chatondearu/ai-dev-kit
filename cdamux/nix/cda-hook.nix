@@ -6,7 +6,7 @@
 }:
 rustPlatform.buildRustPackage {
   pname = "cda-hook";
-  version = "0.0.1";
+  version = (lib.importTOML ../Cargo.toml).workspace.package.version;
 
   src = lib.cleanSource ../.;
   cargoLock.lockFile = ../Cargo.lock;

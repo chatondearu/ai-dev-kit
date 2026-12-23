@@ -188,6 +188,10 @@ ascii_icons = false
 app = "fluffmind"
 # custom_command = "code {path}"
 
+# Fleet graph: hours a finished task stays on the global view (0 hides them).
+[graph]
+done_hours = 6
+
 [notes]
 # Default: <project>/.cdamux/notes.md
 # Optional central store (slug per project path):

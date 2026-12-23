@@ -46,5 +46,5 @@ run run-002
 
 
 ✓ implement 2m00s → ✓ verify 10s → ✓ verifier → · review → ⊘ CI 1m00s → · PR
-h j k l move · Enter jump · e card · o PR · p pin · g/Esc back · q quit
+h j k l move · Enter jump · e card · o PR · v view · f filter · +/- size · p pin · g/Esc back · q quit
 

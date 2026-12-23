@@ -136,11 +136,12 @@ fn node_edges(graph: &OrchGraphFile) -> Vec<(usize, usize)> {
 }
 
 fn build_layers(graph: &OrchGraphFile) -> Layered {
-    layers_of(graph.nodes.len(), &node_edges(graph))
+    layers_of(graph.nodes.len(), &node_edges(graph), &[])
 }
 
-/// Longest-path layering of `n` nodes; `edges` go left to right.
-pub(crate) fn layers_of(n: usize, edges: &[(usize, usize)]) -> Layered {
+/// Longest-path layering of `n` nodes; `edges` go left to right. `lane_of` (empty = one
+/// lane) groups each layer's items first; a long edge's dummies take its target's lane.
+pub(crate) fn layers_of(n: usize, edges: &[(usize, usize)], lane_of: &[usize]) -> Layered {
     // Longest path; the `< n` cap ends relaxation on cycles.
     let mut layer = vec![0usize; n];
     for _ in 0..n {
@@ -200,7 +201,11 @@ pub(crate) fn layers_of(n: usize, edges: &[(usize, usize)]) -> Layered {
                 Item::Node(i) => i,
                 Item::Dummy(e) => n + e,
             };
-            (pred, tie)
+            let node = match items[l][k] {
+                Item::Node(i) => i,
+                Item::Dummy(e) => edges[e].1,
+            };
+            (lane_of.get(node).copied().unwrap_or(0), pred, tie)
         };
         order.sort_by_cached_key(|&k| key(k));
         for (slot, &k) in order.iter().enumerate() {

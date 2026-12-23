@@ -3,20 +3,20 @@
 │  j ↓            next row                                    Tab            next side tab                             │
 │  k ↑            previous row                                g              graph full screen                         │
 │  h ←            collapse row                                p              pin graph focus                           │
-│  l →            expand row                                  w              waiting filter (◆)                        │
-│  F              fold/unfold all groups                      G              group_by (not saved)                      │
-│  click          select row                                                                                           │
-│                                                           Side tabs                                                  │
-│Sessions                                                     PgUp PgDn [ ]  Preview: scroll                           │
-│  Enter          attach / restore                            click          switch side tab                           │
-│  n              new session (Fleet)                         click foam .md open in app                               │
-│  m              rename session                                                                                       │
-│  f              fork session                              App                                                        │
-│  x              kill / forget (x x)                         1 / 2          Fleet / Settings tab                      │
-│  d              dismiss finished/orphan                     ?              this help                                 │
-│  o              open PR / issue                             q              quit                                      │
-│  e              open foam/ in app                           Ctrl+C         quit                                      │
-│  E              open foam/board/                                                                                     │
+│  l →            expand row                                  v              graph focus / all                         │
+│  F              fold/unfold all groups                      w              waiting filter (◆)                        │
+│  click          select row                                  G              group_by (not saved)                      │
+│                                                                                                                      │
+│Sessions                                                   Side tabs                                                  │
+│  Enter          attach / restore                            PgUp PgDn [ ]  Preview: scroll                           │
+│  n              new session (Fleet)                         click          switch side tab                           │
+│  m              rename session                              click foam .md open in app                               │
+│  f              fork session                                                                                         │
+│  x              kill / forget (x x)                       App                                                        │
+│  d              dismiss finished/orphan                     1 / 2          Fleet / Settings tab                      │
+│  o              open PR / issue                             ?              this help                                 │
+│  e              open foam/ in app                           q              quit                                      │
+│  E              open foam/board/                            Ctrl+C         quit                                      │
 │  Space          send text                                                                                            │
 │  a              answer ask                                                                                           │
 │  Ctrl+R         hunk review TUI                                                                                      │

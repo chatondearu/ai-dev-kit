@@ -41,6 +41,9 @@ pub struct Task {
     pub lease_until: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// Epoch ms of the event that made `status` terminal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pr: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -271,6 +274,8 @@ impl Task {
             self.title = v;
         }
         if let Some(v) = s("status") {
+            // A repeated terminal status keeps the first time; reopening clears it.
+            self.finished_at = is_terminal(&v).then(|| self.finished_at.unwrap_or(ts));
             self.status = v;
         }
         for (field, key) in [(&mut self.card, "card"), (&mut self.kind, "kind"), (&mut self.key, "key"), (&mut self.message, "message"), (&mut self.checks, "checks"), (&mut self.pr_state, "pr_state")] {

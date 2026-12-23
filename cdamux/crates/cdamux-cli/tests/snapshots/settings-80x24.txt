@@ -9,7 +9,7 @@
 │[ui]                                                                          █
 │  preview_max_lines = 80                                                      █
 │  ascii_icons = [ ]                                                           █
-│                                                                              █
+│                                                                              ║
 │[open]                                                                        ║
 │  app = [ fluffmind ▾ ]                                                       ║
 │  custom_command =                                                            ║

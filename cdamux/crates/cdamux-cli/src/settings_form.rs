@@ -53,6 +53,7 @@ pub enum Field {
     MaxDepth,
     Root(usize),
     AddRoot,
+    DoneHours,
     AgentDefault,
     /// Index into `AGENT_IDS`.
     Agent(usize),
@@ -80,7 +81,8 @@ impl Field {
             | Field::OpenCommand
             | Field::TailnetPort
             | Field::IdleSeconds
-            | Field::MaxDepth => Kind::Scalar,
+            | Field::MaxDepth
+            | Field::DoneHours => Kind::Scalar,
             Field::Root(_) => Kind::Root,
             Field::AddRoot => Kind::Action,
         }
@@ -93,6 +95,7 @@ impl Field {
             Field::OpenApp | Field::OpenCommand => "[open]",
             Field::ListenTailnet | Field::TailnetPort | Field::IdleSeconds => "[daemon]",
             Field::Discover | Field::MaxDepth | Field::Root(_) | Field::AddRoot => "[projects]",
+            Field::DoneHours => "[graph]",
             Field::AgentDefault | Field::Agent(_) => AGENTS_SECTION,
         }
     }
@@ -112,6 +115,7 @@ impl Field {
             Field::MaxDepth => "max_depth",
             Field::Root(_) => "root",
             Field::AddRoot => "+ add root",
+            Field::DoneHours => "done_hours",
             Field::AgentDefault => "default",
             // The checkbox row carries the id in its value (`[x] claude  claude  ok`).
             Field::Agent(_) => "",
@@ -135,6 +139,7 @@ pub fn fields(cfg: &Config) -> Vec<Field> {
     ];
     out.extend((0..cfg.projects.roots.len()).map(Field::Root));
     out.push(Field::AddRoot);
+    out.push(Field::DoneHours);
     out.push(Field::AgentDefault);
     out.extend((0..AGENT_IDS.len()).map(Field::Agent));
     out
@@ -152,6 +157,7 @@ fn raw_value(cfg: &Config, field: Field) -> String {
         Field::IdleSeconds => cfg.daemon.idle_seconds_for_needs_input.to_string(),
         Field::Discover => format!("{:?}", cfg.projects.discover),
         Field::MaxDepth => cfg.projects.max_depth.to_string(),
+        Field::DoneHours => cfg.graph.done_hours.to_string(),
         Field::Root(i) => cfg
             .projects
             .roots
@@ -470,6 +476,7 @@ fn set_scalar(cfg: &mut Config, field: Field, input: &str) -> Result<(), String>
         Field::TailnetPort => cfg.daemon.tailnet_port = input.parse().map_err(bad)?,
         Field::IdleSeconds => cfg.daemon.idle_seconds_for_needs_input = input.parse().map_err(bad)?,
         Field::MaxDepth => cfg.projects.max_depth = input.parse().map_err(bad)?,
+        Field::DoneHours => cfg.graph.done_hours = input.parse().map_err(bad)?,
         Field::OpenCommand => cfg.open.custom_command = input.into(),
         _ => {}
     }

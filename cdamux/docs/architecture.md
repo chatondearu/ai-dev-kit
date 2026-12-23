@@ -616,6 +616,13 @@ are kept. Highlights:
   or a click. The Preview chrome box shows the session's PR (number, state, title) and
   issue as OSC 8 links. Fleet does not browse `foam/` or show the board: read project
   documents in their own app, and the board with `cdamux board`.
+- **Graph**: focus (around the Fleet selection) or global (every unfinished task and
+  live agent, one lane per project); `v` switches, global is the default when the
+  selection has no node. Full screen (`g`): `f` cycles the global filter (all, active,
+  blocked and asks), `+` / `-` change the card size.
+- `[graph] done_hours` (default 6, `0` hides them; in Settings): how long a finished
+  task stays on the global graph. Finished tasks linked only to each other are counted
+  in the lane header. `runs/*.json` files are not read by the global view.
 - `[open]` — the external app for foam documents. `app`: `fluffmind` (default) |
   `system` | `custom`; `custom_command`: words (quotes group) with `{path}`, `{dir}` and
   `{heading}`. Both keys are in Settings. Fleet `e` opens the selected repo's `foam/`,

@@ -22,6 +22,8 @@ pub enum DashboardAction {
     GraphView,
     /// Keep the focus of the graph whatever is selected.
     PinFocus,
+    /// Graph of all projects, or around the selection.
+    GraphMode,
     ToggleHelp,
     KillSession,
     /// Dismiss finished/orphan under-session run or worker (#336).
@@ -114,6 +116,7 @@ pub const FLEET_KEYMAP: &[Binding] = &[
     b(&[K::Tab], "Tab", A::CycleSideTab, "next side tab", None, G::View),
     b(&[K::Char('g')], "g", A::GraphView, "graph full screen", Some("g graph"), G::View),
     b(&[K::Char('p')], "p", A::PinFocus, "pin graph focus", None, G::View),
+    b(&[K::Char('v')], "v", A::GraphMode, "graph focus / all", None, G::View),
     b(&[K::Char('w')], "w", A::ToggleWaitingFilter, "waiting filter (◆)", None, G::View),
     b(&[K::Char('G')], "G", A::CycleGroupBy, "group_by (not saved)", None, G::View),
     b(&[], "PgUp PgDn [ ]", A::None, "Preview: scroll", None, G::SideTabs),
@@ -243,6 +246,7 @@ mod tests {
             "new session (Fleet)",
             "graph full screen",
             "pin graph focus",
+            "graph focus / all",
             "group_by (not saved)",
             "hunk review TUI",
             "switch side tab",

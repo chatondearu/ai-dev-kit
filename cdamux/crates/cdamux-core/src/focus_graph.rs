@@ -38,11 +38,19 @@ pub struct FocusNode {
     pub issue: Option<u64>,
     pub pr: Option<u64>,
     pub checks: Option<String>,
+    /// Epoch ms a task reached its terminal status.
+    pub finished_at: Option<u64>,
 }
 
 impl FocusNode {
     fn new(id: String, kind: FocusKind) -> Self {
-        Self { id, kind, title: String::new(), status: String::new(), role: None, run: None, agent: None, parent: None, repo: None, card: None, issue: None, pr: None, checks: None }
+        Self { id, kind, title: String::new(), status: String::new(), role: None, run: None, agent: None, parent: None, repo: None, card: None, issue: None, pr: None, checks: None, finished_at: None }
+    }
+
+    /// Waiting for a human.
+    pub fn asks(&self) -> bool {
+        matches!(self.status.as_str(), "needs_input" | "needs-input")
+            || (self.kind == FocusKind::Agent && self.status == "waiting")
     }
 
     pub fn state(&self) -> NodeState {
@@ -97,6 +105,7 @@ impl FocusGraph {
             n.issue = t.github_issue;
             n.pr = t.pr;
             n.checks = t.checks.clone();
+            n.finished_at = t.finished_at;
             index.insert(n.id.clone(), g.nodes.len());
             g.nodes.push(n);
         }
@@ -275,6 +284,8 @@ pub struct FocusLayout {
     pub glyphs: BTreeMap<(usize, usize), char>,
     /// Edges closing a cycle: not drawn.
     pub undrawn: Vec<(usize, usize)>,
+    /// Header row of each lane; empty without lanes.
+    pub lane_y: Vec<usize>,
 }
 
 /// `edges` split into an acyclic set and the ones closing a cycle (depth-first).
@@ -301,16 +312,51 @@ fn split_cycles(n: usize, edges: &[(usize, usize)]) -> (Vec<(usize, usize)>, Vec
 
 /// Ranks left to right, `card_w` x `card_h` cards; unbounded, the widget scrolls.
 pub fn layout_focus(view: &FocusView, card_w: usize, card_h: usize) -> FocusLayout {
+    layout_lanes(view, &[], 0, card_w, card_h)
+}
+
+/// [`layout_focus`] with `lanes` horizontal bands, one header row each: node `i` stays in
+/// band `lane_of[i]`, whatever its rank. A long edge passes in the band of its target.
+pub fn layout_lanes(view: &FocusView, lane_of: &[usize], lanes: usize, card_w: usize, card_h: usize) -> FocusLayout {
     let n = view.nodes.len();
-    if n == 0 {
+    if n == 0 && lanes == 0 {
         return FocusLayout::default();
     }
     let (edges, undrawn) = split_cycles(n, &view.edges);
-    let Layered { layers, segs, seg_edge } = layers_of(n, &edges);
+    let Layered { layers, segs, seg_edge } = layers_of(n, &edges, lane_of);
     let pitch = card_h + 1;
     let max_slots = layers.iter().map(Vec::len).max().unwrap_or(1);
     let col_x = |l: usize| l * (card_w + GAP);
-    let slot_y = |l: usize, s: usize| (max_slots - layers[l].len()) * pitch / 2 + s * pitch;
+
+    let lane = |item: &Item| match *item {
+        Item::Node(i) => lane_of.get(i).copied().unwrap_or(0),
+        Item::Dummy(e) => lane_of.get(edges[e].1).copied().unwrap_or(0),
+    };
+    // Slot of each item within its band, and the slots each band needs.
+    let mut rows = vec![0usize; lanes];
+    let mut within: Vec<Vec<usize>> = Vec::new();
+    if lanes > 0 {
+        for layer in &layers {
+            let mut used = vec![0usize; lanes];
+            let slots = layer.iter().map(|item| {
+                let l = lane(item);
+                used[l] += 1;
+                used[l] - 1
+            });
+            within.push(slots.collect());
+            rows.iter_mut().zip(used).for_each(|(r, u)| *r = (*r).max(u));
+        }
+    }
+    let mut lane_y = Vec::new();
+    let mut bottom = 0;
+    for r in &rows {
+        lane_y.push(bottom);
+        bottom += 1 + r * pitch;
+    }
+    let slot_y = |l: usize, s: usize| match lanes {
+        0 => (max_slots - layers[l].len()) * pitch / 2 + s * pitch,
+        _ => lane_y[lane(&layers[l][s])] + 1 + within[l][s] * pitch,
+    };
 
     let mut cards = Vec::new();
     for (l, layer) in layers.iter().enumerate() {
@@ -361,15 +407,21 @@ pub fn layout_focus(view: &FocusView, card_w: usize, card_h: usize) -> FocusLayo
     let mut glyphs: BTreeMap<(usize, usize), char> = mask.into_iter().map(|(p, m)| (p, junction(m))).collect();
     glyphs.extend(arrows.into_iter().map(|p| (p, Glyph::ArrowHead.ch())));
 
+    let height = match lanes {
+        0 => max_slots * pitch - 1,
+        // The blank row under the last card is not part of the graph.
+        _ => bottom - usize::from(rows.last().is_some_and(|&r| r > 0)),
+    };
     FocusLayout {
-        width: layers.len() * (card_w + GAP) - GAP,
-        height: max_slots * pitch - 1,
+        width: (layers.len() * (card_w + GAP)).saturating_sub(GAP),
+        height,
         card_w,
         card_h,
         cards,
         routes,
         glyphs,
         undrawn,
+        lane_y,
     }
 }
 
@@ -415,6 +467,36 @@ impl TaskFeed {
         self.cursor = seq;
         self.tasks.apply_events(&new);
         true
+    }
+}
+
+/// Ranks go left to right, cards do not overlap, every edge is drawn from one card to
+/// another through cells that no card covers.
+#[cfg(test)]
+pub(crate) fn check_layout(v: &FocusView, lay: &FocusLayout) {
+    let card = |node: usize| lay.cards.iter().find(|c| c.node == node).expect("card drawn");
+    let inside = |c: &Card, (x, y): (usize, usize)| x >= c.x && x < c.x + lay.card_w && y >= c.y && y < c.y + lay.card_h;
+    assert_eq!(lay.cards.len(), v.nodes.len());
+    for (i, a) in lay.cards.iter().enumerate() {
+        assert!(a.x + lay.card_w <= lay.width && a.y + lay.card_h <= lay.height);
+        for b in &lay.cards[i + 1..] {
+            let apart = a.x + lay.card_w <= b.x || b.x + lay.card_w <= a.x || a.y + lay.card_h <= b.y || b.y + lay.card_h <= a.y;
+            assert!(apart, "{a:?} overlaps {b:?}");
+        }
+    }
+    assert_eq!(lay.routes.len() + lay.undrawn.len(), v.edges.len());
+    for r in &lay.routes {
+        let (a, b) = (card(r.from), card(r.to));
+        assert!(a.x < b.x, "rank order {r:?}");
+        assert_eq!(r.cells.first(), Some(&(a.x + lay.card_w, a.y + lay.card_h / 2)), "{r:?}");
+        assert_eq!(r.cells.last(), Some(&(b.x - 1, b.y + lay.card_h / 2)), "{r:?}");
+        for w in r.cells.windows(2) {
+            assert!(w[0].0.abs_diff(w[1].0) + w[0].1.abs_diff(w[1].1) <= 1, "gap in {r:?}");
+        }
+        for &p in &r.cells {
+            assert!(!lay.cards.iter().any(|c| inside(c, p)), "{r:?} crosses a card at {p:?}");
+            assert!(lay.glyphs.contains_key(&p));
+        }
     }
 }
 
@@ -564,42 +646,13 @@ mod tests {
         assert_eq!(layout_focus(&v, 12, 3).undrawn.len(), 1);
     }
 
-    /// Ranks go left to right, cards do not overlap, every edge is drawn from one card to
-    /// another through cells that no card covers.
-    fn check(v: &FocusView, lay: &FocusLayout) {
-        let card = |node: usize| lay.cards.iter().find(|c| c.node == node).expect("card drawn");
-        let inside = |c: &Card, (x, y): (usize, usize)| x >= c.x && x < c.x + lay.card_w && y >= c.y && y < c.y + lay.card_h;
-        assert_eq!(lay.cards.len(), v.nodes.len());
-        for (i, a) in lay.cards.iter().enumerate() {
-            assert!(a.x + lay.card_w <= lay.width && a.y + lay.card_h <= lay.height);
-            for b in &lay.cards[i + 1..] {
-                let apart = a.x + lay.card_w <= b.x || b.x + lay.card_w <= a.x || a.y + lay.card_h <= b.y || b.y + lay.card_h <= a.y;
-                assert!(apart, "{a:?} overlaps {b:?}");
-            }
-        }
-        assert_eq!(lay.routes.len() + lay.undrawn.len(), v.edges.len());
-        for r in &lay.routes {
-            let (a, b) = (card(r.from), card(r.to));
-            assert!(a.x < b.x, "rank order {r:?}");
-            assert_eq!(r.cells.first(), Some(&(a.x + lay.card_w, a.y + lay.card_h / 2)), "{r:?}");
-            assert_eq!(r.cells.last(), Some(&(b.x - 1, b.y + lay.card_h / 2)), "{r:?}");
-            for w in r.cells.windows(2) {
-                assert!(w[0].0.abs_diff(w[1].0) + w[0].1.abs_diff(w[1].1) <= 1, "gap in {r:?}");
-            }
-            for &p in &r.cells {
-                assert!(!lay.cards.iter().any(|c| inside(c, p)), "{r:?} crosses a card at {p:?}");
-                assert!(lay.glyphs.contains_key(&p));
-            }
-        }
-    }
-
     #[test]
     fn layout_holds_on_every_fixture_focus_and_card_size() {
         for g in [dependencies(), workers_only(), file_run(), cycle()] {
             for root in 0..g.nodes.len() {
                 let v = g.view(root);
                 for (w, h) in [(24, 5), (16, 3)] {
-                    check(&v, &layout_focus(&v, w, h));
+                    check_layout(&v, &layout_focus(&v, w, h));
                 }
             }
         }

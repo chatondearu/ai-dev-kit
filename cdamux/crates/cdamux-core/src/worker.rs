@@ -1047,7 +1047,8 @@ fn with_native_sandbox(
     // Claude only: a subscription token wins over an API key file. One variable is passed,
     // since `ANTHROPIC_API_KEY` would take precedence inside the client.
     if client == "claude" {
-        if let Some(token) = cdamux_state_dir("keys").map(|d| d.join(ws::CLAUDE_TOKEN_FILE)).filter(|p| p.is_file()) {
+        // Anything at that name counts: an unreadable one stops the run, never the API key.
+        if let Some(token) = cdamux_state_dir("keys").map(|d| d.join(ws::CLAUDE_TOKEN_FILE)).filter(|p| p.symlink_metadata().is_ok()) {
             run.key_file = Some(token);
             run.key_env = Some(ws::CLAUDE_TOKEN_ENV.into());
         }
@@ -2669,6 +2670,40 @@ r user_tmp cat {user_tmp}
             assert!(backend_set, "GEMINI_SANDBOX missing for {cmd}");
         }
         assert_eq!(none, None, "an unknown mode renders no launch line");
+    }
+
+    /// The subscription token goes to Claude only, and wins over `keys/claude` (#1019).
+    #[test]
+    fn only_claude_gets_the_subscription_token_and_it_wins_over_the_api_key() {
+        let home = crate::paths::TempHome::new();
+        if let Some(why) = test_binary_unrenderable() {
+            eprintln!("skip: {why}");
+            return;
+        }
+        let wt = tempfile::tempdir().unwrap();
+        let prev_hook = std::env::var_os("CDA_HOOK");
+        std::env::set_var("CDA_HOOK", std::env::current_exe().unwrap());
+        let keys = home.path().join("keys");
+        std::fs::create_dir_all(&keys).unwrap();
+        for f in ["claude", "cursor", crate::worker_sandbox::CLAUDE_TOKEN_FILE] {
+            std::fs::write(keys.join(f), "k\n").unwrap();
+        }
+        let render = |client: &str| {
+            with_sandbox_guard(client, client, "c-tk", wt.path(), false, None, &[]).expect("renders");
+            let spec: crate::worker_sandbox::SandboxRun =
+                serde_json::from_str(&std::fs::read_to_string(home.path().join("sandbox/c-tk/spec.json")).unwrap()).unwrap();
+            (spec.key_env.unwrap(), spec.key_file.unwrap().file_name().unwrap().to_string_lossy().into_owned())
+        };
+        let with_token = (render("claude"), render("cursor"));
+        std::fs::remove_file(keys.join(crate::worker_sandbox::CLAUDE_TOKEN_FILE)).unwrap();
+        let without = render("claude");
+        match prev_hook {
+            Some(v) => std::env::set_var("CDA_HOOK", v),
+            None => std::env::remove_var("CDA_HOOK"),
+        }
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(with_token, (pair("CLAUDE_CODE_OAUTH_TOKEN", "claude-oauth"), pair("CURSOR_API_KEY", "cursor")));
+        assert_eq!(without, pair("ANTHROPIC_API_KEY", "claude"));
     }
 
     /// `--guard=sandbox` on every client (ADR-028, slice 1): the launch is the supervisor around

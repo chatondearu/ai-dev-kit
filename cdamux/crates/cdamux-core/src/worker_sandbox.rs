@@ -355,19 +355,21 @@ fn client_env(run: &SandboxRun, dir: &Path, port: u16) -> Result<Vec<(String, St
 pub const CLAUDE_TOKEN_ENV: &str = "CLAUDE_CODE_OAUTH_TOKEN";
 pub const CLAUDE_TOKEN_FILE: &str = "claude-oauth";
 
+/// Size cap of the `.claude.json` read back from a worker's home.
+const CLAUDE_STATE_MAX: u64 = 16 * 1024 * 1024;
+
 /// Answer Claude Code's first-run screens in `<home>/.claude.json` (`home` is the worker's
 /// `CLAUDE_CONFIG_DIR`): onboarding (theme picker and login), folder trust of `wt` and of the
 /// main checkout of a linked worktree, and the approval of `api_key`. Other keys are kept.
 fn seed_claude_state(home: &Path, wt: &Path, api_key: Option<&str>) -> std::io::Result<()> {
     use serde_json::{json, Value};
     let file = home.join(".claude.json");
-    // The worker can write `home`: never follow a link it left there (read outside the sandbox).
-    let old = match fs::symlink_metadata(&file) {
-        Ok(m) if m.is_file() => fs::read_to_string(&file).ok(),
-        _ => None,
-    };
+    // The worker can write `home`, and on macOS a detached process of it can outlive the pane:
+    // one descriptor, no link followed, so this read never leaves the sandbox. The write is
+    // safe too: the profile denies renaming `home`, and `write_atomic` replaces a link.
+    let old = crate::worker_git::read_nofollow(home, &file, CLAUDE_STATE_MAX).ok();
     let mut doc = old
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|s| serde_json::from_slice::<Value>(&s).ok())
         .filter(Value::is_object)
         .unwrap_or_else(|| json!({}));
     let object = |v: &mut Value| {

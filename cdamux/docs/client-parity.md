@@ -268,8 +268,8 @@ under the sandbox) is an `ask` to the maintainer.
 
 | Feature | factory |
 | ------- | ------- |
-| Spawn / resume | `droid exec -o stream-json --auto <tier> "$(cat <prompt file>)"` (tier flags go after `exec`, interactive and print alike); resume `droid -s {id}`; no `-w` (cdamux owns the worktree) |
-| Tiers | `--auto low` / `medium` / `high` / `high` (`tiers.tsv`: small, medium, large, xxl); unverified |
+| Spawn / resume | `droid exec -o stream-json --auto <tier> "$(cat <prompt file>)"` (tier flags go after `exec`; the TUI and resume keep `--auto` only); resume `droid -s {id}`; no `-w` (cdamux owns the worktree) |
+| Tiers | `--auto`, `-m` and `--reasoning-effort` per tier (`tiers.tsv`); unverified |
 | Stream | `system` → `agent.turn`, `message` → `agent.turn`, `tool_call` → `tool.call`, `tool_result` with `isError` → `tool.call` (`decision: error`), `completion` → `usage` + `agent.exit` |
 | Usage | `usage.factory_credits` (also under `result.usage`) → `unit: credits`, `source: result` |
 | Sandbox | `--guard=sandbox` only; native `sandbox.mode` is not typed until #741; dedicated key in `$CDAMUX_HOME/keys/factory` (`FACTORY_API_KEY`); domains `*.factory.ai`, `api.workos.com` (inferred) |
@@ -285,7 +285,7 @@ for the hooks or `stream-json`.
 | Feature | gemini |
 | ------- | ------ |
 | Spawn / resume | `gemini -i "$(cat <prompt file>)"`; resume `gemini --resume {id}` |
-| Tiers | `-m gemini-2.5-flash` (small, medium), `-m gemini-2.5-pro` (large, xxl); unverified |
+| Tiers | deprecated rows (use `antigravity`): `-m gemini-2.5-flash` (small, medium), `-m gemini-2.5-pro` (large, xxl); unverified |
 | Print mode | `gemini -p "$(cat f)" --output-format stream-json <tier flags>` |
 | Stream | `init` → `agent.turn` (start), assistant `message` → `agent.turn` (end), `tool_use` → `tool.call`, `tool_result` → `tool.call` (`phase: result`), `result` → `usage` + `agent.exit` |
 | Hooks | `SessionStart` → `agent.status` working, `SessionEnd` → idle, `BeforeTool` / `AfterTool` → `tool.call` with the broker's `decision`; settings block rendered and tested, not written into Gemini's settings until the live check (#741) |

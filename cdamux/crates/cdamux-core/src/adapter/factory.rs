@@ -1,7 +1,7 @@
 //! Factory `droid`: `exec -o stream-json` print mode, `-s <id>` resume, credit usage.
 //!
-//! Autonomy comes from the tier rows (`--auto low|medium|high`); `-w` is never typed because
-//! cdamux owns the worktree. Hooks are the Claude ones (same hook names and stdin fields).
+//! Autonomy, model and effort come from the tier rows (`--auto`, `-m`, `--reasoning-effort`);
+//! `-w` is never typed because cdamux owns the worktree. Hooks are the Claude ones (same hook names and stdin fields).
 
 use super::stream::Parsed;
 use super::{file_arg, words, AgentAdapter, BoundaryReq, Caps, PrintCmd, SpawnSpec};
@@ -28,18 +28,20 @@ impl AgentAdapter for Factory {
     fn sandbox(&self, req: &BoundaryReq<'_>) -> Option<String> {
         crate::worker::factory_sandbox(req)
     }
-    /// `--auto` belongs to `exec`: the tier flags the caller already put after the executable
-    /// move behind it (`droid exec -o stream-json --auto low "<prompt>"`).
+    /// The tier flags belong to `exec`: those the caller already put after the executable move
+    /// behind it (`droid exec -o stream-json --auto low "<prompt>"`). The interactive TUI
+    /// keeps `--auto` only: there `-r` means `--resume`, and no model option is documented.
     fn spawn(&self, spec: &SpawnSpec<'_>) -> String {
-        let Some(file) = spec.prompt_file else { return spec.command.to_string() };
-        let (rest, auto) = split_auto(spec.command);
-        words(&[&rest, "exec -o stream-json", &auto, &file_arg(file)])
+        let (rest, auto, model) = split_exec(spec.command);
+        let Some(file) = spec.prompt_file else { return words(&[&rest, &auto]) };
+        words(&[&rest, "exec -o stream-json", &auto, &model, &file_arg(file)])
     }
     fn print_cmd(&self, command: &str, flags: &str, prompt_file: &Path) -> PrintCmd {
         PrintCmd::arg(words(&[command, "exec -o stream-json", flags, &file_arg(prompt_file)]))
     }
     fn resume(&self, command: &str, id: &str) -> Option<String> {
-        Some(format!("{command} -s {id}"))
+        let (rest, auto, _) = split_exec(command);
+        Some(format!("{} -s {id}", words(&[&rest, &auto])))
     }
     /// `print_cmd` already streams.
     fn print_stream_args(&self) -> Option<&'static str> {
@@ -76,21 +78,25 @@ impl AgentAdapter for Factory {
     }
 }
 
-/// `command` without its `--auto <level>` / `--auto=<level>` option, and that option.
-fn split_auto(command: &str) -> (String, String) {
-    let (mut rest, mut auto) = (Vec::new(), Vec::new());
+/// `command` without its `exec` tier options, then `--auto`, then the model and effort ones.
+fn split_exec(command: &str) -> (String, String, String) {
+    let (mut rest, mut auto, mut model) = (Vec::new(), Vec::new(), Vec::new());
     let mut it = command.split_whitespace();
     while let Some(w) = it.next() {
-        if w == "--auto" {
-            auto.push(w);
-            auto.extend(it.next());
-        } else if w.starts_with("--auto=") {
-            auto.push(w);
-        } else {
-            rest.push(w);
+        let into = match w.split('=').next() {
+            Some("--auto") => &mut auto,
+            Some("-m" | "--model" | "--reasoning-effort") => &mut model,
+            _ => {
+                rest.push(w);
+                continue;
+            }
+        };
+        into.push(w);
+        if !w.contains('=') {
+            into.extend(it.next());
         }
     }
-    (rest.join(" "), auto.join(" "))
+    (rest.join(" "), auto.join(" "), model.join(" "))
 }
 
 /// `agent.turn` for the text of an assistant message.
@@ -143,6 +149,12 @@ mod tests {
     fn tier_flags_follow_exec() {
         let spec = SpawnSpec { command: "droid --auto low --foo", prompt_file: Some(Path::new("/p")), session_id: None };
         assert_eq!(Factory.spawn(&spec), "droid --foo exec -o stream-json --auto low \"$(cat /p)\"");
-        assert_eq!(split_auto("droid --auto=high"), ("droid".into(), "--auto=high".into()));
+        assert_eq!(split_exec("droid --auto=high"), ("droid".into(), "--auto=high".into(), String::new()));
+        // Model and effort go behind `exec`, and never reach the TUI or a resume.
+        let command = "droid --auto low -m x --reasoning-effort low";
+        let exec = SpawnSpec { command, ..spec };
+        assert_eq!(Factory.spawn(&exec), "droid exec -o stream-json --auto low -m x --reasoning-effort low \"$(cat /p)\"");
+        assert_eq!(Factory.spawn(&SpawnSpec { command, ..Default::default() }), "droid --auto low");
+        assert_eq!(Factory.resume(command, "i1").unwrap(), "droid --auto low -s i1");
     }
 }

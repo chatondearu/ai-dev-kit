@@ -622,7 +622,8 @@ are kept. Highlights:
   blocked and asks), `+` / `-` change the card size.
 - `[graph] done_hours` (default 6, `0` hides them; in Settings): how long a finished
   task stays on the global graph. Finished tasks linked only to each other are counted
-  in the lane header. `runs/*.json` files are not read by the global view.
+  in the lane header. `runs/*.json` files are not read by the global view. An agent
+  without a task is shown only while its tmux session exists.
 - `[open]` — the external app for foam documents. `app`: `fluffmind` (default) |
   `system` | `custom`; `custom_command`: words (quotes group) with `{path}`, `{dir}` and
   `{heading}`. Both keys are in Settings. Fleet `e` opens the selected repo's `foam/`,

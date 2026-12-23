@@ -26,6 +26,7 @@
 │  g              graph full screen                                                                                                                                                                    │
 │  p              pin graph focus                                                                                                                                                                      │
 │  v              graph focus / all                                                                                                                                                                    │
+│  f  + -         graph filter, size                                                                                                                                                                   │
 │  w              waiting filter (◆)                                                                                                                                                                   │
 │  G              group_by (not saved)                                                                                                                                                                 │
 │                                                                                                                                                                                                      │
@@ -39,7 +40,6 @@
 │  ?              this help                                                                                                                                                                            │
 │  q              quit                                                                                                                                                                                 │
 │  Ctrl+C         quit                                                                                                                                                                                 │
-│                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │

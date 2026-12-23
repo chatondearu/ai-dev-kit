@@ -244,6 +244,7 @@ pub fn run_dashboard() -> ExitCode {
     // Only gathered for a session row: tmux is never queried with an empty target.
     let mut session_chrome: Option<SessionChrome> = None;
     let mut graph = GraphPane::new(cdamux_core::log::log_dir().ok(), cdamux_core::orch_agents_dir());
+    graph.list_hosts = || list_tmux_sessions_strict().map(|s| s.into_iter().map(|s| s.name).collect());
     // Full-screen Graph view (`g`), and the id of its selected node (none = the focus).
     let mut graph_full = false;
     let mut graph_cursor: Option<String> = None;
@@ -453,9 +454,6 @@ pub fn run_dashboard() -> ExitCode {
             }
             graph.row_repo = orch_repo_at_row(&rows, selected_row).unwrap_or_default();
             graph.done_hours = cfg.graph.done_hours;
-            if due {
-                graph.hosts = list_tmux_sessions_strict().map(|s| s.into_iter().map(|s| s.name).collect());
-            }
             needs_draw |= graph.update(true, due, &target, agent_at_row(&rows, selected_row).as_deref());
             // The step bar of a running worker counts time.
             needs_draw |= due && graph_full;

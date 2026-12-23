@@ -408,7 +408,7 @@ pub(crate) fn fixture_global() -> GraphScene {
     GraphScene::global(&graph, global, GraphFilter::All, Some("a2"))
 }
 
-const PREVIEW: &str ="$ cargo test\n   Compiling alpha v0.1.0\nrunning 3 tests\ntest parse ... ok\ntest render ... ok\ntest send ... ok\nwarning: unused import `std::collections::HashMap` in src/parser.rs, remove it or prefix with an underscore to silence this lint\ntest result: ok. 3 passed";
+const PREVIEW: &str = "$ cargo test\n   Compiling alpha v0.1.0\nrunning 3 tests\ntest parse ... ok\ntest render ... ok\ntest send ... ok\nwarning: unused import `std::collections::HashMap` in src/parser.rs, remove it or prefix with an underscore to silence this lint\ntest result: ok. 3 passed";
 
 /// Full-screen render of `tab` (Fleet side panel = `side_tab`) with the fixed fixtures.
 pub(crate) fn render_app(w: u16, h: u16, tab: AppTab, side_tab: SideTab) -> Vec<String> {

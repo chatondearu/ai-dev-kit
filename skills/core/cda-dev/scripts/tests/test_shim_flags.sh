@@ -12,21 +12,49 @@ trap 'rm -rf "$TMP"' EXIT
 # Prints its argv and the flag-mapped env, then exits $FAKE_RC.
 cat >"$TMP/cdamux" <<'EOF'
 #!/usr/bin/env bash
+# The shims' version probe.
+[ "${1:-}" != help ] || { echo "headless allow-paths"; exit 0; }
 printf '%s' "$*"
 [ -z "${ORCH_MAX_PARALLEL:-}" ] || printf ' [max=%s]' "$ORCH_MAX_PARALLEL"
+[ -z "${ORCH_MAX_ITER:-}" ] || printf ' [iter=%s]' "$ORCH_MAX_ITER"
 echo
 exit "${FAKE_RC:-0}"
 EOF
 chmod +x "$TMP/cdamux"
+# The built binary (scripts/verify.sh exports it): the table is also parsed by it, below.
+REAL="${CDAMUX_BIN:-}"
 export CDAMUX_BIN="$TMP/cdamux"
-unset ORCH_MAX_PARALLEL
+unset ORCH_MAX_PARALLEL ORCH_MAX_ITER
+
+# A repo that is no git repo, with nothing of the host: no gh, no agent, no config.
+mkdir -p "$TMP/lab/repo" "$TMP/lab/home" "$TMP/lab/bin"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$TMP/lab/bin/gh"
+chmod +x "$TMP/lab/bin/gh"
+echo task >"$TMP/lab/repo/t.md"
+
+# assert_parses <cdamux argv>: clap and the usage checks of the real binary accept it.
+assert_parses() {
+  local argv="${1%% \[*}" rc=0
+  [ -n "$REAL" ] || return 0
+  case " $argv " in *" --sandbox "*) return 0 ;; esac # refused on purpose, exit 2
+  # shellcheck disable=SC2086 # the table argv has no spaces inside a word
+  (cd "$TMP/lab/repo" && env HOME="$TMP/lab/home" CDAMUX_HOME="$TMP/lab/home" XDG_CONFIG_HOME="$TMP/lab/home" \
+    PATH="$TMP/lab/bin:$PATH" ORCH_AGENT=true ORCH_QUEUE_WAIT_SECS=1 ORCH_PR_FIX_PROMPT=/dev/null \
+    timeout 60 "$REAL" ${argv//\/r/$TMP\/lab\/repo}) >/dev/null 2>&1 || rc=$?
+  assert_eq "$([ "$rc" != 2 ] && [ "$rc" != 124 ] && echo parsed || echo "rc=$rc")" "parsed" "cdamux takes: $argv"
+}
 
 # script | old argv | cdamux argv
 while IFS='|' read -r script old want; do
   # shellcheck disable=SC2086 # the table argv has no spaces inside a word
   got="$(bash "$SCRIPTS/$script" $old)"
   assert_eq "$got" "$want" "$script $old"
+  assert_parses "$want"
 done <<'EOF'
+merge-lock.sh|--repo /r merge https://github.com/o/r/pull/88/|merge --repo /r --allow-paths any 88
+orch.sh|--mode pr-fix --pr https://github.com/o/r/pull/88/|run --mode pr-fix --pr 88
+orch-lock-retry.sh|--mode pr-fix --pr https://github.com/o/r/pull/5/|run --queue --mode pr-fix --pr 5
+orch.sh|--repo /r --gate-batch 9 --agent x|run gate-batch --repo /r --agent x 9
 merge-lock.sh|--repo /r merge 88|merge --repo /r --allow-paths any 88
 merge-lock.sh|merge 88|merge --repo . --allow-paths any 88
 merge-lock.sh|--repo /r -- git status|merge --repo /r -- git status
@@ -36,7 +64,7 @@ orch-auto.sh|--repo /r|run --watch --once --repo /r
 orch-auto.sh|--max-parallel 2|run --watch --once [max=2]
 orch-auto.sh|--help|run --watch --once --help
 orch-lock-retry.sh|--repo /r --mode pr-fix --pr 5|run --queue --repo /r --mode pr-fix --pr 5
-orch-lock-retry.sh|--repo /r --issue 3 --agent x --max-iter 2 --fail-fast|run --queue --repo /r --issue 3 --agent x --max-iter 2 --fail-fast
+orch-lock-retry.sh|--repo /r --issue 3 --agent x --max-iter 2 --fail-fast|run --queue --repo /r --issue 3 --agent x --fail-fast [iter=2]
 orch-lock-retry.sh|--repo /r --no-progress --no-graph --issue 3|run --queue --repo /r --issue 3
 orch-lock-retry.sh|--drain 20261211T101010Z-0000abcd --repo /r|run drain --job 20261211T101010Z-0000abcd --repo /r
 orch-lock-retry.sh|--repo /r --mode ready-pickup --issue 12 --issue 15|run --queue --repo /r --issue 12 --issue 15
@@ -49,7 +77,7 @@ orch.sh|--repo /r --mode ready-pickup --issue 12 --issue 15|run --repo /r --issu
 orch.sh|--mode ready-pickup --issue 12 --dry-run|run --issue 12 --dry-run
 orch.sh|--mode ready-pickup --issue card-ok --agent x --fail-fast --force-clean|run --issue card-ok --agent x --fail-fast --force-clean
 orch.sh|--mode ready-pickup --issue 7 --graph-plan p.json --dry-run|run --issue 7 --graph-plan p.json --dry-run
-orch.sh|--mode ready-pickup --issue 1 --max-parallel 2 --max-iter 4 --no-progress --no-graph|run --issue 1 [max=2]
+orch.sh|--mode ready-pickup --issue 1 --max-parallel 2 --max-iter 4 --no-progress --no-graph|run --issue 1 [max=2] [iter=4]
 orch.sh|--mode pr-fix --pr 88|run --mode pr-fix --pr 88
 orch.sh|--mode pr-fix --pr 88 --sandbox|run --mode pr-fix --pr 88 --sandbox
 orch.sh|--repo /r --mode pr-fix --pr https://github.com/o/r/pull/88|run --mode pr-fix --repo /r --pr 88

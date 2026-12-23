@@ -50,8 +50,10 @@ Planned 2026-12-19 from audit §7 rows 13–18, 22–25 and Phase C:
   Run on Linux; the macOS run is waived for #762 and tracked on [[../board/macos-parity-run|its card]].
 - Decision 8, `--sandbox`: the shims pass it through and `cdamux` refuses it with exit 2; nothing
   maps it to the client's sandbox flags.
-- Decision 8, `ORCH_*` names: `run --mode pr-fix` ignores `ORCH_AGENT_PR_FIX`, and nothing reads
-  `ORCH_FORCE_CLEAN` (the queue only carries it).
+- Decision 8, `ORCH_*` names: `ORCH_AGENT_PR_FIX` and `ORCH_FORCE_CLEAN` are read (#961).
+- Decision 8, also dropped (#961): removing the worktrees of `done` issues at run end (kept unless
+  `--force-clean`), board reconcile at run start and end (only `cdamux merge` runs it), and the
+  integrator agent in every run.
 - Decision 4: `run` and `run --watch` do not parse `Blocked by:` into edges; they gate on a live `gh`
   read. Only `task create --body` writes `depends` edges.
 - Epic #681 stays open until [#959](https://github.com/chatondearu/ai-dev-kit/issues/959),

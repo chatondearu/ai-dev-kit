@@ -7,6 +7,7 @@ use crate::hermetic::Command;
 use crate::paths::TempHome;
 use crate::queue::tests::{kinds, mkjob, no_held, queue, queue_events, spec};
 use std::fs;
+use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
 
 /// One worker per id: exit 1 for id `9`, else 0.
@@ -19,7 +20,48 @@ impl Spawner for Fake {
 }
 
 fn launch<'a>(repo: &'a Path, run: &'a str, spec: Option<&'a JobSpec>, wait: Duration) -> Launch<'a> {
-    Launch { repo, run, spec, spawner: &Fake, own_ids: vec![], max_parallel: 3, wait }
+    static BUSY: AtomicUsize = AtomicUsize::new(0);
+    Launch { repo, run, spec, spawner: &Fake, own_ids: vec![], max_parallel: 3, own_busy: &BUSY, unqueueable: None, wait }
+}
+
+#[test]
+fn own_and_queued_workers_share_the_cap() {
+    let _home = TempHome::new();
+    fast_poll();
+    let repo = tempfile::tempdir().unwrap();
+    let q = queue(repo.path());
+    q.enqueue(&spec("pr-fix", "78", "a-cap", &[])).unwrap();
+    let holder = Holder::acquire(repo.path(), "hold-1").unwrap();
+    let busy = AtomicUsize::new(1);
+    let (ran_while_full, failed) = holder.run_sharing(&busy, &Fake, vec!["1".into()], 1, no_held, || {
+        std::thread::sleep(Duration::from_millis(300));
+        !kinds("a-cap", "worker #pr-78").is_empty()
+    });
+    assert!(!ran_while_full, "the own worker takes the only slot");
+    assert_eq!((kinds("a-cap", "worker #pr-78 done").as_str(), failed), ("done", 0), "run once the own work ended");
+}
+
+#[test]
+fn an_unqueueable_job_waits_for_the_lock() {
+    let _home = TempHome::new();
+    let repo = tempfile::tempdir().unwrap();
+    let q = queue(repo.path());
+    let _holder = Holder::acquire(repo.path(), "hold-1").unwrap();
+    let s = spec("ready-pickup", "", "a-gp", &["1"]);
+    let mut l = launch(repo.path(), "run-2", Some(&s), Duration::from_millis(100));
+    l.unqueueable = Some("--graph-plan");
+    assert!(matches!(run_or_queue(l, || ()), Gate::Held(_)));
+    assert!(q.list().is_empty(), "nothing queued");
+}
+
+#[test]
+fn a_pass_with_a_failing_worker_is_reported_as_failed() {
+    let _home = TempHome::new();
+    fast_poll();
+    let repo = tempfile::tempdir().unwrap();
+    let q = queue(repo.path());
+    q.enqueue(&spec("ready-pickup", "", "a-f", &["9"])).unwrap();
+    assert_eq!(drain_once(repo.path(), "run-d", &Fake, 3), Ok(DrainEnd::Failed));
 }
 
 fn fast_poll() {

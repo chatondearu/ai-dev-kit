@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 /// Bound of the drain waiter (`ORCH_QUEUE_WAIT_SECS`).
@@ -49,6 +49,10 @@ impl Spawner for ExeSpawner {
         c.arg("run").arg("--repo").arg(&self.repo).args(["--under-run", &self.run]);
         if job.mode == "pr-fix" {
             c.args(["--mode", "pr-fix", "--pr", &job.pr]);
+            // The requester's agent, over any `ORCH_AGENT_PR_FIX` of the holder.
+            if let Some(agent) = job.env.get("ORCH_AGENT") {
+                c.args(["--agent", agent]);
+            }
         } else {
             c.args(["--issue", id]);
         }
@@ -72,6 +76,8 @@ pub struct DrainOpts<'a> {
     /// Ids of the holder's own work (dedupe: a queued job never duplicates them).
     pub own_ids: Vec<String>,
     pub max_parallel: usize,
+    /// Slots of `max_parallel` the holder's own workers use: the two pools never add up.
+    pub own_busy: &'a AtomicUsize,
     pub poll: Duration,
     pub spawner: &'a dyn Spawner,
     pub held: HeldFn,
@@ -79,23 +85,31 @@ pub struct DrainOpts<'a> {
 
 /// Claim jobs and keep up to `max_parallel` workers running. Returns once `own_done` is set,
 /// the pool is empty and nothing is queued. A job enqueued mid-run starts as soon as a slot is
-/// free (no blocking wait).
-pub fn drain(q: &Queue, o: &DrainOpts, own_done: &AtomicBool) {
+/// free (no blocking wait). Returns how many queued workers failed.
+pub fn drain(q: &Queue, o: &DrainOpts, own_done: &AtomicBool) -> usize {
     let mut pool: Vec<(Child, Pending)> = vec![];
     let mut pending: VecDeque<Pending> = VecDeque::new();
+    let mut failed = 0;
+    let finalize = |p: &Pending, rc: i32, failed: &mut usize| {
+        *failed += usize::from(rc != 0);
+        q.finalize(&p.file, &p.id, rc, &o.run);
+    };
     loop {
         pool.retain_mut(|(child, p)| match child.try_wait() {
             Ok(None) => true,
             Ok(Some(st)) => {
-                q.finalize(&p.file, &p.id, st.code().unwrap_or(1), &o.run);
+                finalize(p, st.code().unwrap_or(1), &mut failed);
                 false
             }
             Err(_) => {
-                q.finalize(&p.file, &p.id, 1, &o.run);
+                finalize(p, 1, &mut failed);
                 false
             }
         });
-        while pool.len() < o.max_parallel.max(1) {
+        let done = own_done.load(Ordering::SeqCst);
+        let own = if done { 0 } else { o.own_busy.load(Ordering::SeqCst) };
+        let cap = o.max_parallel.max(1).saturating_sub(own);
+        while pool.len() < cap {
             let Some(p) = pending.pop_front() else {
                 match q.take(&o.run, &o.own_ids, o.held) {
                     Some(v) => pending.extend(v),
@@ -104,7 +118,7 @@ pub fn drain(q: &Queue, o: &DrainOpts, own_done: &AtomicBool) {
                 continue;
             };
             let Some(job) = std::fs::read_to_string(&p.file).ok().and_then(|t| serde_json::from_str(&t).ok()).and_then(|v| Job::parse(&v).ok()) else {
-                q.finalize(&p.file, &p.id, 1, &o.run);
+                finalize(&p, 1, &mut failed);
                 continue;
             };
             match o.spawner.spawn(&job, &p.id) {
@@ -116,12 +130,13 @@ pub fn drain(q: &Queue, o: &DrainOpts, own_done: &AtomicBool) {
                 }
                 Err(e) => {
                     eprintln!("orch: queue: cannot start #{}: {e}", p.id);
-                    q.finalize(&p.file, &p.id, 127, &o.run);
+                    finalize(&p, 127, &mut failed);
                 }
             }
         }
-        if pool.is_empty() && pending.is_empty() && own_done.load(Ordering::SeqCst) {
-            return;
+        // `done` as read before the claim above: the last pass claimed with every slot free.
+        if pool.is_empty() && pending.is_empty() && done {
+            return failed;
         }
         std::thread::sleep(o.poll);
     }
@@ -158,20 +173,35 @@ impl Holder {
     /// Run `work` (the holder's own job) while queued jobs drain into the pool, drain what is
     /// left, then release the lock. A job still queued afterwards waits for `cdamux run drain`.
     pub fn run<T>(self, spawner: &dyn Spawner, own_ids: Vec<String>, max_parallel: usize, held: HeldFn, work: impl FnOnce() -> T) -> T {
+        self.run_sharing(&AtomicUsize::new(0), spawner, own_ids, max_parallel, held, work).0
+    }
+
+    /// [`Holder::run`] where `work` keeps `own_busy` at the slots it uses; also returns how
+    /// many queued workers failed.
+    pub fn run_sharing<T>(
+        self,
+        own_busy: &AtomicUsize,
+        spawner: &dyn Spawner,
+        own_ids: Vec<String>,
+        max_parallel: usize,
+        held: HeldFn,
+        work: impl FnOnce() -> T,
+    ) -> (T, usize) {
         let (mut work, mut out) = (Some(work), None);
-        self.pass(spawner, own_ids, max_parallel, held, &mut || out = work.take().map(|w| w()));
-        out.expect("the holder's work ran once")
+        let failed = self.pass(own_busy, spawner, own_ids, max_parallel, held, &mut || out = work.take().map(|w| w()));
+        (out.expect("the holder's work ran once"), failed)
     }
 
     // Not generic: the final pass below calls it again.
-    fn pass(mut self, spawner: &dyn Spawner, own_ids: Vec<String>, max_parallel: usize, held: HeldFn, work: &mut dyn FnMut()) {
+    fn pass(mut self, own_busy: &AtomicUsize, spawner: &dyn Spawner, own_ids: Vec<String>, max_parallel: usize, held: HeldFn, work: &mut dyn FnMut()) -> usize {
         self.queue.set_modes(spawner.modes());
-        let opts = DrainOpts { run: self.run.clone(), own_ids, max_parallel, poll: poll_interval(), spawner, held };
+        let opts = DrainOpts { run: self.run.clone(), own_ids, max_parallel, own_busy, poll: poll_interval(), spawner, held };
         let own_done = AtomicBool::new(false);
+        let mut failed = 0;
         std::thread::scope(|s| {
             // A drain that panics must not lose the holder's own result.
             s.spawn(|| {
-                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drain(&self.queue, &opts, &own_done)));
+                failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drain(&self.queue, &opts, &own_done))).unwrap_or(1);
             });
             // Set on unwind too: the scope joins the drain, which only ends once it is set.
             let _done = OnDrop(&own_done);
@@ -184,10 +214,11 @@ impl Holder {
         let left = self.queue.pending_after(&self.run);
         if left > 0 {
             match Holder::acquire(&self.repo, &self.run) {
-                Ok(h) => h.pass(spawner, vec![], max_parallel, held, &mut || ()),
+                Ok(h) => failed += h.pass(&AtomicUsize::new(0), spawner, vec![], max_parallel, held, &mut || ()),
                 Err(_) => eprintln!("orch: queue: {left} job(s) left in {}; `cdamux run drain` runs them", self.queue.dir().display()),
             }
         }
+        failed
     }
 }
 
@@ -229,6 +260,10 @@ pub struct Launch<'a> {
     pub spawner: &'a dyn Spawner,
     pub own_ids: Vec<String>,
     pub max_parallel: usize,
+    /// Slots `work` uses, kept by it; starts at its own ids, up to `max_parallel`.
+    pub own_busy: &'a AtomicUsize,
+    /// Why the job cannot be queued (`--graph-plan`): wait for the lock instead.
+    pub unqueueable: Option<&'a str>,
     /// Bound of the wait that follows a failed enqueue.
     pub wait: Duration,
 }
@@ -237,17 +272,18 @@ pub struct Launch<'a> {
 /// the holder. A failed enqueue falls back to waiting for the lock (#462) up to `wait`,
 /// then one attempt; never a third. Reports go to the requester of the job.
 pub fn run_or_queue<T>(l: Launch, work: impl FnOnce() -> T) -> Gate<T> {
-    let Launch { repo, run, spec, spawner, own_ids, max_parallel, wait } = l;
+    let Launch { repo, run, spec, spawner, own_ids, max_parallel, own_busy, unqueueable, wait } = l;
     let q = Queue::new(repo);
+    own_busy.store(own_ids.len().min(max_parallel.max(1)), Ordering::SeqCst);
     let held = match Holder::acquire(repo, run) {
-        Ok(h) => return Gate::Ran(h.run(spawner, own_ids, max_parallel, queue::default_held, work)),
+        Ok(h) => return Gate::Ran(h.run_sharing(own_busy, spawner, own_ids, max_parallel, queue::default_held, work).0),
         Err(e @ LockError::Held { .. }) => e,
         Err(e) => return Gate::Held(e),
     };
     // The notice orch.sh prints on a held lock, with the holder's run id.
     eprintln!("{held}");
     let (Some(spec), LockError::Held { run_id, .. }) = (spec, &held) else { return Gate::Held(held) };
-    match q.enqueue(spec) {
+    match unqueueable.map_or_else(|| q.enqueue(spec), |why| Err(why.to_string())) {
         Ok(job) => {
             q.say(&spec.requester, "report", &format!("orch: queued job {job} for run {run_id}"));
             // The holder may have released between our refusal and the enqueue and never see
@@ -263,7 +299,7 @@ pub fn run_or_queue<T>(l: Launch, work: impl FnOnce() -> T) -> Gate<T> {
             let start = Instant::now();
             loop {
                 match Holder::acquire(repo, run) {
-                    Ok(h) => return Gate::Ran(h.run(spawner, own_ids, max_parallel, queue::default_held, work)),
+                    Ok(h) => return Gate::Ran(h.run_sharing(own_busy, spawner, own_ids, max_parallel, queue::default_held, work).0),
                     Err(e @ LockError::Held { .. }) if start.elapsed() >= wait => {
                         q.say(&spec.requester, "report", &e.to_string());
                         return Gate::Held(e);
@@ -280,6 +316,8 @@ pub fn run_or_queue<T>(l: Launch, work: impl FnOnce() -> T) -> Gate<T> {
 pub enum DrainEnd {
     /// The queue was drained (`--job`: the job is gone).
     Done,
+    /// One pass drained the queue and a worker failed.
+    Failed,
     /// Another run holds the lock (one pass, no `--job`): exit 75.
     Held(String),
     /// `--job`: still queued after the bound, with no live holder or worker.
@@ -290,8 +328,8 @@ pub enum DrainEnd {
 pub fn drain_once(repo: &Path, run: &str, spawner: &dyn Spawner, max_parallel: usize) -> Result<DrainEnd, LockError> {
     match Holder::acquire(repo, run) {
         Ok(h) => {
-            h.run(spawner, vec![], max_parallel, queue::default_held, || ());
-            Ok(DrainEnd::Done)
+            let (_, failed) = h.run_sharing(&AtomicUsize::new(0), spawner, vec![], max_parallel, queue::default_held, || ());
+            Ok(if failed == 0 { DrainEnd::Done } else { DrainEnd::Failed })
         }
         Err(LockError::Held { run_id, .. }) => Ok(DrainEnd::Held(run_id)),
         Err(e) => Err(e),

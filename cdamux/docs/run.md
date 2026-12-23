@@ -22,9 +22,9 @@ Every command that launches an agent needs `ORCH_GUARD=text` today: see
 | Flag | Meaning |
 | ---- | ------- |
 | `--repo R` | Repository (default: current directory). |
-| `--issue N` | Issue number, or the slug of a foam card. Required unless `--mode`. Repeat it to run several under one run lock: each issue is a child `cdamux run --under-run`, `$ORCH_MAX_PARALLEL` at once (default 1). A held issue (open blocker) is skipped with `orch: holding #N (...)`; none left is exit 1. Ends with one `summary #N done\|blocked` line per issue; exit 1 when any is blocked or held. |
+| `--issue N` | Issue number, or the slug of a foam card. Required unless `--mode`. Repeat it to run several under one run lock: each issue is a child `cdamux run --under-run`, `--max-parallel` at once. A held issue (open blocker) is skipped with `orch: holding #N (...)`; none left is exit 1. Ends with one `summary #N done\|blocked` line per issue; exit 1 when any is blocked or held. |
 | `--fail-fast` | Several `--issue`: no new issue starts after the first failure; running ones finish; exit 1, no summary (as `orch.sh`). |
-| `--force-clean` | Remove the worktree of an issue that ended done (default: kept). |
+| `--force-clean` | Remove the worktree of an issue (or of `--mode pr-fix`) that ended done (default: kept). Same as `ORCH_FORCE_CLEAN=1`; a queued job carries it. |
 | `--graph-plan FILE` | One `--issue` only (else exit 2). The plan's tasks (`{issue?, tasks: [{id, prompt, paths?, deps?, tier?}]}`) are created with `task plan` (ADR-029), then the agent runs each in the issue worktree in `deps` order and may only touch its `paths` (a prefix, or a `*` suffix; else the issue is blocked, exit 1). `.orch/graph-plan-complete` then tells the issue run to do review, PR and CI only. A missing file exits 1, a plan for another issue or a bad `tier` exits 1. `--dry-run` prints `graph-plan issue=N file=F` and the file. Differences from bash: tasks always run one at a time (`ORCH_GRAPH_PLAN_PARALLEL` is ignored), and the integrator agent does not run. |
 | `--sandbox` | Not supported (the old bwrap switch): refused with exit 2; put the client's own sandbox flags in `--agent` ([ADR-033](../../foam/decisions/ADR-033-cdamux-run-parity-shim.md) decision 8). |
 | `--agent CMD` | Client of the run and its flags ([agents of a run](#agents-of-a-run)); default `$ORCH_AGENT`, then the client resolution of [`client-parity.md`](client-parity.md). |
@@ -33,7 +33,7 @@ Every command that launches an agent needs `ORCH_GUARD=text` today: see
 | `--mode headless` | Port of `headless.sh`: needs `--prompt TEXT` or `--prompt-file FILE`, a non-empty prompt, an agent (same resolution as `run --issue`: `--agent`, `ORCH_AGENT_WORKER`, `ORCH_AGENT`, parent session, first CLI on `PATH`), and `--repo` (default cwd); `--pr` is refused (exit 2); `--max-iter N` (default `$ORCH_MAX_ITER`, 10); `--dry-run` prints agent, repo, verify, prompt path and stops. Its agent is [guarded](#agents-of-a-run). The prompt goes to `<repo>/.orch/headless/prompt.md`; the loop is the one below (verify at `slice`, then the grounding verifier unless `ORCH_GRAPH_VERIFY=0`). No run lock, no PR. Exit 0 done, 1 cap, 2 usage, 4 stopped, 5 blocked. `--sandbox` (the old bwrap switch) is refused with exit 2: put the client's own sandbox flags in `--agent`. |
 | `cleanup [--apply \| --dry-run] [NAME...]` | Port of `orch-cleanup.sh`: lists what `git worktree remove --force` would remove under `<repo>/.orch/worktrees` (dry-run by default); `--apply` removes. An entry without `.git` is skipped, names with a path separator are ignored. Exit 0. |
 | `--queue` | Run lock held: queue the job for the holder instead of exiting 75 (`--mode pr-fix`, ADR-032). |
-| `--max-parallel N` | Workers the lock holder runs at once for queued jobs (default 3). |
+| `--max-parallel N` | Workers the lock holder runs at once, its own issues and queued jobs together (default `$ORCH_MAX_PARALLEL`, else 3). |
 
 Environment (names kept from `orch.sh`): `ORCH_AGENT`, `ORCH_MAX_ITER` (loop cap, default 10),
 `ORCH_VERIFY` (verify command override), `ORCH_SILENT_GRAPH_SECS` (silence bound, seconds, a fraction
@@ -57,7 +57,9 @@ silence bound per phase when `ORCH_SILENT_GRAPH_SECS` is unset (default 900 s).
 1. **Grounding verifier** (a `verify` task; off with `ORCH_GRAPH_VERIFY=0`; prompt `verifier.md`).
    One fix hop, then `blocked: quality: grounding verifier failed` (rc 4). A missing prompt blocks
    (rc 5).
-2. **Review gate** by diff class (below).
+2. **Review gate** by diff class (below). Then `verify-gate`, when the repo declares one and
+   `ORCH_VERIFY` is unset (log `.orch/gate-verify.log`); a red gate blocks before CI and merge. A meta
+   PR rebased by `cdamux merge` is re-verified at that level.
 3. **CI watch** (`cdamux pr watch`): a red, absent or timed-out CI blocks. A PR merged by the
    maintainer during the watch ends done.
 4. **Merge**, for a PR inside the ADR-016 allowlist only: [`cdamux merge`](merge.md), which checks the
@@ -92,8 +94,14 @@ It needs `--agent` or `ORCH_AGENT` (exit 2). Run it from the global orchestrator
 with neither it is done without an agent. It refuses a fork, a head on the default branch, a merged or
 closed PR and a diverged head. Only trusted feedback reaches the prompt, as quoted data. The tree is
 verified as untrusted (allowlisted commands only), pushed through the worker helpers (https / ssh
-origin only), and `.orch/pr-fix-summary.md` is posted as a comment. It never merges. Exit 0 done,
-1 blocked, 2 usage, 4 steered twice.
+origin only), and `.orch/pr-fix-summary.md` is posted as a comment. Then the [review
+gate](#review-gate) (one fix hop) and the CI watch: done needs both, and a `MERGEABLE` PR. It never
+merges. Exit 0 done, 1 blocked, 2 usage, 4 steered twice. The agent (`--agent`, `ORCH_AGENT_PR_FIX`,
+`ORCH_AGENT`, parent session, first CLI on `PATH`) is resolved before the lock; a queued job carries
+it. `--dry-run` prints `pr-fix pr=N dry=1` and the verify lines.
+
+An issue body with `orch: allow-no-verify`, from an `OWNER`/`MEMBER`/`COLLABORATOR`, lets an issue
+run without a verify command (ADR-006).
 
 ## Agents of a run
 
@@ -151,7 +159,8 @@ holder's release with the lock. A held lock exits 75 (`orch: lock held by run <i
 - `--queue` writes the job to `<repo>/.orch/queue/<job>.json` (atomic rename) and prints
   `queued for run <id> (job <job>)`, exit 0. A job is data: env keys are an allowlist, ids a pattern;
   a rejected file goes to `queue/bad/`.
-- The holder drains the queue into its pool (`--max-parallel`, default 3). `cdamux run drain
+- The holder drains the queue into its pool; `--max-parallel` (default 3) covers its own workers
+  too. `--graph-plan` is never queued: it waits for the lock. `cdamux run drain
   [--repo R] [--max-parallel N]` takes the lock when it is free, claims by rename into
   `queue/claimed/<run>/`, requeues the claims of dead runs (not one whose worker is alive), runs the
   jobs and sends each job's `done` / `blocked` / `error` lines to its requester. Held lock: exit 75,
@@ -176,7 +185,7 @@ a watched shim: it becomes one `task.steer` event and is removed (`<wid>` is the
 
 A direct `run --issue N` with an open `Blocked by:` issue starts no worker and exits 1, also when the
 blocker or the repo cannot be read. Skipped for a foam slug, with `ORCH_FRONTIER=0` or without `gh`,
-and for `--under-run` workers (the drain checks its jobs when `GH_REPO` is set).
+and for `--under-run` workers (the drain checks its jobs against the repo of the queue).
 
 ## Silence
 
@@ -218,8 +227,9 @@ their own. They are kept for one release; epic #682 deletes them. `cdamux` is `$
 | `orch-cleanup.sh` | `cdamux run cleanup` |
 | `headless.sh` | `cdamux run --mode headless` |
 
-Dropped: `--sandbox` (exit 2), parallel `--graph-plan` tasks and the integrator agent (ADR-033
-decision 8).
+Dropped: `--sandbox` (exit 2), parallel `--graph-plan` tasks and the integrator agent, removing
+worktrees at run end (kept unless `--force-clean`) and board reconcile at run start and end (ADR-033
+decision 8). A shim also exits 2 when `cdamux` is too old.
 
 ## Tests
 

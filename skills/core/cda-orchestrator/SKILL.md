@@ -137,7 +137,7 @@ Report per project (repo → workers → PRs); refs, not pasted transcripts.
 | Work | How |
 | ---- | --- |
 | Board card or issue with a plan or agent brief | **Always** a `cdamux run --queue` sub-run (below), every issue of the repo in one call. Never a hand-built chain of interactive writer / reviewer / fix workers. Lock held → `--queue` queues the job for the holding run, never spawn |
-| A PR that needs a fix | `ORCH_GUARD=text cdamux run --queue --repo <repo> --mode pr-fix --pr <N> --agent claude` (`--agent` or `ORCH_AGENT` is required) |
+| A PR that needs a fix | `ORCH_GUARD=text cdamux run --queue --repo <repo> --mode pr-fix --pr <N> --agent claude`; done only after review and green CI |
 | Feature or fix in chat, no issue yet | One question round + GO here → **planner worker** (or fast-lane brief for small work, ADR-002) → then dispatch |
 | Research, spike, trivial fix, live operation | `cdamux worker spawn` with a spec (below) |
 | A quick lookup or answer | Do it yourself; no worker |
@@ -159,8 +159,8 @@ Then dispatch those issues (`cdamux run --queue` or `worker spawn`).
 
 `cdamux run` sub-run: one `cdamux run --queue` call per repo with every issue,
 **in the background** (Claude Code `run_in_background`; elsewhere `setsid … &`):
-it runs for long. Issues run one at a time; put `ORCH_MAX_PARALLEL=3` in front to
-run up to three at once.
+it runs for long. Up to three issues run at once (its own and queued ones together);
+put `ORCH_MAX_PARALLEL=1` in front to run them one at a time.
 
 ```bash
 ORCH_GUARD=text cdamux run --queue --repo <repo> --issue 12 --issue 15
@@ -180,9 +180,9 @@ or PR already owned by a run gets one `report` `#N not queued: already in run
 <id>`: its outcome goes to whoever dispatched it first. A queued issue held by
 an open `Blocked by:` gets one `error`. If the holder dies, the job stays queued:
 run `ORCH_GUARD=text cdamux run drain --repo <repo>` in the background (`cdamux proj locks` shows
-holders and queued jobs). A queued job does not carry `--graph-plan`: dispatch that
-one without `--queue`. Only when the job cannot be queued (unwritable queue) does
-the command wait for the release (`ORCH_QUEUE_WAIT_SECS`, default 4 h) and run
+holders and queued jobs). A queued job does not carry `--graph-plan`, so that run is
+never queued. When the job cannot be queued (`--graph-plan`, unwritable queue)
+the command waits for the release (`ORCH_QUEUE_WAIT_SECS`, default 4 h) and run
 once; still held → exit 75. On Linux the `lock held` line names the holder pid and
 command; a command that is not a `cdamux run` is a leftover process
 keeping the lock: escalate it, do not kill it.

@@ -15,5 +15,5 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-command -v "$bin" >/dev/null 2>&1 || die "cdamux not found (install it or set CDAMUX_BIN)"
+"$bin" help run 2>/dev/null | grep headless >/dev/null || die "cdamux not found or too old (install it or set CDAMUX_BIN)"
 exec "$bin" run cleanup "${args[@]+"${args[@]}"}"

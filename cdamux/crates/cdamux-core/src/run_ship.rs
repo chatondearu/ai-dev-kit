@@ -31,6 +31,8 @@ pub trait Ship {
     fn head(&self, pr: u64) -> String;
     /// One independent reviewer on the PR head (`round` 1 or 2).
     fn review(&self, pr: u64, round: u32) -> ReviewEnd;
+    /// `verify-gate` of the worktree, `Ok` when it is green or not declared (ADR-006).
+    fn gate(&self, wt: &Path) -> Result<(), String>;
     fn watch(&self, pr: u64) -> pr_watch::Outcome;
     /// Every file of the PR is inside the ADR-016 allowlist.
     fn is_meta(&self, pr: u64) -> Result<bool, String>;
@@ -67,6 +69,24 @@ fn blocked(rc: i32, message: String) -> Shipped {
     Shipped { rc, message: format!("blocked: {message}") }
 }
 
+/// End of the CI watch of `pr`: `Ok(true)` merged by the maintainer meanwhile, `Ok(false)`
+/// green and `MERGEABLE`, else why it is blocked.
+pub fn ci_end(pr: u64, outcome: pr_watch::Outcome) -> Result<bool, String> {
+    match outcome {
+        pr_watch::Outcome::Merged => Ok(true),
+        pr_watch::Outcome::Closed => Err(format!("PR #{pr} was closed")),
+        pr_watch::Outcome::Ci { ci: Ci::Green, mergeable } => match mergeable.unwrap_or_default().as_str() {
+            "MERGEABLE" => Ok(false),
+            m => Err(format!("PR #{pr} is not mergeable (mergeable={})", if m.is_empty() { "UNKNOWN" } else { m })),
+        },
+        pr_watch::Outcome::Ci { ci: Ci::Red, .. } => Err(format!("CI checks failed for PR #{pr}")),
+        pr_watch::Outcome::Ci { ci: Ci::None, .. } => {
+            Err(format!("PR #{pr} has no checks (set ORCH_ALLOW_NO_CHECKS=1 or `orch: allow-no-checks` in AGENTS.md)"))
+        }
+        pr_watch::Outcome::Ci { ci: Ci::Timeout, .. } => Err(format!("CI checks of PR #{pr} still pending at ORCH_CI_TIMEOUT")),
+    }
+}
+
 pub fn ship(host: &dyn Ship, cx: &Ctx) -> Shipped {
     let pr = cx.pr;
     if cx.verifier {
@@ -92,20 +112,15 @@ pub fn ship(host: &dyn Ship, cx: &Ctx) -> Shipped {
         return blocked(1, out.reason);
     }
 
-    match host.watch(pr) {
-        pr_watch::Outcome::Merged => return done(crate::run_issue::MERGED_REASON.into()),
-        pr_watch::Outcome::Closed => return blocked(1, format!("PR #{pr} was closed")),
-        pr_watch::Outcome::Ci { ci: Ci::Green, mergeable } => {
-            let m = mergeable.unwrap_or_default();
-            if m != "MERGEABLE" {
-                return blocked(1, format!("PR #{pr} is not mergeable (mergeable={})", if m.is_empty() { "UNKNOWN" } else { &m }));
-            }
-        }
-        pr_watch::Outcome::Ci { ci: Ci::Red, .. } => return blocked(1, format!("CI checks failed for PR #{pr}")),
-        pr_watch::Outcome::Ci { ci: Ci::None, .. } => {
-            return blocked(1, format!("PR #{pr} has no checks (set ORCH_ALLOW_NO_CHECKS=1 or `orch: allow-no-checks` in AGENTS.md)"))
-        }
-        pr_watch::Outcome::Ci { ci: Ci::Timeout, .. } => return blocked(1, format!("CI checks of PR #{pr} still pending at ORCH_CI_TIMEOUT")),
+    // Once, after the review (fix hop included) and before the CI watch.
+    if let Err(why) = host.gate(cx.wt) {
+        return blocked(1, why);
+    }
+
+    match ci_end(pr, host.watch(pr)) {
+        Ok(true) => return done(crate::run_issue::MERGED_REASON.into()),
+        Ok(false) => {}
+        Err(why) => return blocked(1, why),
     }
 
     // ADR-016: only a meta diff is merged here. An unreadable file list fails closed: not meta.
@@ -141,6 +156,7 @@ mod tests {
         watch: Watched,
         meta: Result<bool, String>,
         merge_rc: u8,
+        gate_ok: bool,
         calls: RefCell<Vec<String>>,
         head: Cell<u32>,
     }
@@ -155,6 +171,7 @@ mod tests {
                 watch: Watched::Ci { ci: Ci::Green, mergeable: Some("MERGEABLE".into()) },
                 meta: Ok(meta),
                 merge_rc: 0,
+                gate_ok: true,
                 calls: RefCell::default(),
                 head: Cell::new(0),
             }
@@ -190,6 +207,10 @@ mod tests {
         fn review(&self, _: u64, round: u32) -> ReviewEnd {
             self.log(&format!("review:{round}"));
             self.reviews.borrow_mut().pop_front().expect("reviewer ran more often than the row allows")
+        }
+        fn gate(&self, _: &Path) -> Result<(), String> {
+            self.log("gate");
+            if self.gate_ok { Ok(()) } else { Err("verify-gate failed".into()) }
         }
         fn watch(&self, _: u64) -> Watched {
             self.log("watch");
@@ -227,7 +248,7 @@ mod tests {
             let f = Fake::new(DiffClass::Small { lines: 12 }, true);
             let r = run(&f, true);
             assert_eq!(r, Shipped { rc: 0, message: "done: PR #9 merged (ADR-016 allowlist)".into() });
-            assert_eq!(f.calls(), ["verifier", "watch", "merge"], "no reviewer on a small diff");
+            assert_eq!(f.calls(), ["verifier", "gate", "watch", "merge"], "no reviewer on a small diff");
             assert_eq!(verdicts(), [("skipped".to_string(), 9)]);
         });
     }
@@ -239,7 +260,7 @@ mod tests {
             let r = run(&f, true);
             assert_eq!(r.rc, 0);
             assert!(r.message.starts_with("done: PR #9 checks green, in-review"), "{}", r.message);
-            assert_eq!(f.calls(), ["verifier", "review:1", "watch"]);
+            assert_eq!(f.calls(), ["verifier", "review:1", "gate", "watch"]);
             assert_eq!(verdicts(), [("approved".to_string(), 9)]);
         });
     }
@@ -281,7 +302,17 @@ mod tests {
                 [ReviewEnd { rc: 0, verdict: Some("changes_requested".into()) }, ReviewEnd { rc: 0, verdict: Some("approved".into()) }].into(),
             );
             assert_eq!(run(&f, false).rc, 0);
-            assert_eq!(f.calls(), ["review:1", "fix:review:1", "review:2", "watch"]);
+            assert_eq!(f.calls(), ["review:1", "fix:review:1", "review:2", "gate", "watch"]);
+        });
+    }
+
+    #[test]
+    fn a_red_gate_stops_before_ci_and_merge() {
+        TempHome::with(|_| {
+            let mut f = Fake::new(DiffClass::Small { lines: 1 }, true);
+            f.gate_ok = false;
+            assert_eq!(run(&f, false), Shipped { rc: 1, message: "blocked: verify-gate failed".into() });
+            assert_eq!(f.calls(), ["gate"]);
         });
     }
 

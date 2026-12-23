@@ -506,9 +506,15 @@ impl Merger {
         }
         check_signal()?;
         let diff = run_in(wt, "git", &["diff", "--name-only", "--no-renames", &format!("origin/{base}"), "HEAD"]);
-        if docs_only(&diff.stdout) {
+        // A meta merge (ADR-016) of a repo with a `verify-gate` re-verifies at that level, docs or
+        // not: the meta paths are all docs, so the docs skip would never let it run.
+        let level = match self.opts.paths {
+            Paths::Foam if verify::level_declared(wt, Level::Gate) => Level::Gate,
+            _ => Level::Slice,
+        };
+        if level == Level::Slice && docs_only(&diff.stdout) {
             eprintln!("merge-lock: docs-only diff, verify skipped");
-        } else if !self.rebase_verify(wt)? {
+        } else if !self.rebase_verify(wt, level)? {
             let log = self.repo.join(".orch/merge-rebase-verify.log");
             return refuse(format!("verify failed after rebase on origin/{base} (log: {})", log.display()));
         }
@@ -545,13 +551,13 @@ impl Merger {
     }
 
     /// Light verify of the rebased tree: `ORCH_MERGE_REBASE_VERIFY` (`none`|`0` skips), else
-    /// the repo's slice verify. Output goes to a log, its tail is shown on failure.
-    fn rebase_verify(&self, wt: &Path) -> Result<bool, Stop> {
+    /// the repo's verify at `level`. Output goes to a log, its tail is shown on failure.
+    fn rebase_verify(&self, wt: &Path, level: Level) -> Result<bool, Stop> {
         let log = self.repo.join(".orch/merge-rebase-verify.log");
         let cmd = self.env.rebase_verify.as_str();
         let ok = match cmd {
             "none" | "0" => return Ok(true),
-            "" => verify::run(wt, Level::Slice, &VerifyEnv::from_env(), &log).is_ok_and(|r| r.rc == 0),
+            "" => verify::run(wt, level, &VerifyEnv::from_env(), &log).is_ok_and(|r| r.rc == 0),
             cmd => {
                 let file = fs::File::create(&log).map_err(|e| format!("cannot write {}: {e}", log.display()))?;
                 let mut child = Command::new("bash")

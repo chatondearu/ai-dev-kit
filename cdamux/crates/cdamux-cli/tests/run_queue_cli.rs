@@ -170,6 +170,28 @@ fn a_drained_job_with_an_open_blocker_is_held_without_gh_repo() {
     assert!(!stderr(&drained).contains("started #42"), "{}", stderr(&drained));
 }
 
+/// I3 (#960): without `--agent` or `ORCH_AGENT`, pr-fix resolves the client like any run, and the
+/// queued job carries it, so it cannot fail later for lack of one.
+#[test]
+fn a_queued_pr_fix_job_carries_the_client_resolved_at_launch() {
+    if !have("bash") {
+        return;
+    }
+    let lab = Lab::new();
+    // A fake `claude`, first on PATH: the job never runs, the lock is held.
+    cdamux_core::hermetic::write_exe(&lab.stub.join("claude"), "#!/bin/sh\nexit 1\n");
+    let mut holder = lab.bash_holder("bash-run");
+    let repo = lab.repo();
+    let out = lab.cdamux(&["run", "--queue", "--repo", repo.to_str().unwrap(), "--mode", "pr-fix", "--pr", "58"]);
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let queued = jobs(&repo);
+    let job: Value = serde_json::from_str(&std::fs::read_to_string(repo.join(".orch/queue").join(&queued[0])).unwrap()).unwrap();
+    let agent = job["env"]["ORCH_AGENT"].as_str().unwrap_or_default();
+    assert!(!agent.is_empty(), "{job}");
+}
+
 #[test]
 fn queue_flag_queues_for_the_holder_and_a_drain_runs_the_job() {
     if !have("bash") || !have("jq") {

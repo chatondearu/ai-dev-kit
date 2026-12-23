@@ -622,7 +622,7 @@ pub fn run_dashboard() -> ExitCode {
                                     Ok(()) => {
                                         let _ = session_registry::rename(&old, &new);
                                         tree_dirty = true;
-                                        status_line = format!("renamed {} → {}", old, new);
+                                        status_line = format!("renamed {old} {} {new}", cdamux_core::Glyph::Arrow.ch());
                                     }
                                     Err(e) => status_line = format!("rename: {e}"),
                                 }

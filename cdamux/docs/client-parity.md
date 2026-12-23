@@ -177,7 +177,7 @@ worker one of these (one line each; without either the client stops at its login
 
   It reaches the client as `CLAUDE_CODE_OAUTH_TOKEN`. A file readable by group or others
   is refused. **The sandboxed worker can read the token** (its environment), an accepted
-  risk (ADR-028 amendment 2026-12-23). `--account` does not change it.
+  risk (ADR-028 amendment 2026-12-23). `--account` is refused under `--guard=sandbox`.
 - **API key**: `$CDAMUX_HOME/keys/claude`, passed as `ANTHROPIC_API_KEY`. Ignored when
   `keys/claude-oauth` exists (the key would take precedence inside the client).
 
@@ -186,8 +186,10 @@ Only Claude workers get either. A token exported in the pane is not passed.
 Before the client starts, the supervisor seeds the worker's config dir so no first-run
 screen is shown: `hasCompletedOnboarding` (theme, login), folder trust of the worktree and
 the main checkout, approval of the API key, and `theme` in the rendered settings. Folder
-trust is documented by Claude Code; the other `.claude.json` keys are internal to it and
-can change with a release. Not live-checked with a real token.
+trust (`projects.<path>.hasTrustDialogAccepted`) is documented by Claude Code. The
+onboarding key (`hasCompletedOnboarding`) and the key-approval key
+(`customApiKeyResponses`) are **not documented by Claude**: a release can change them and
+bring the screens back. Not live-checked with a real token.
 
 ### `grok` (Grok Build) — cdamux OS sandbox (ADR-019 amendment 2026-12-08 (c))
 

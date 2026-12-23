@@ -6,9 +6,9 @@
 
 use std::fs;
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::worker_sandbox::SandboxRun;
 use crate::WorkerConfig;
@@ -17,6 +17,8 @@ use crate::WorkerConfig;
 pub const DEFAULT_MAX_MIB: u64 = 2048;
 
 const TRIM_EVERY: Duration = Duration::from_secs(60);
+/// How long the run of a session that just ended may take to release its cache.
+const RELEASE: Duration = Duration::from_secs(5);
 
 pub fn private_dir(sandbox: &Path) -> PathBuf {
     sandbox.join("nix-cache")
@@ -41,9 +43,16 @@ pub fn max_bytes(cfg: &WorkerConfig) -> u64 {
 pub fn add_to_run(run: &mut SandboxRun, cfg: &WorkerConfig, main: Option<&Path>, home: Option<&Path>, sandbox: &Path) -> Option<()> {
     let private = private_dir(sandbox);
     // A host name is reused: never hand a worker what another one wrote.
-    if let Err(e) = wipe(&private) {
-        eprintln!("cdamux: cannot remove the old Nix cache {}: {e}", private.display());
-        return None;
+    match reclaim(&private, RELEASE) {
+        Ok(true) => {}
+        Ok(false) => {
+            eprintln!("cdamux: Nix cache {} is held by a running worker", private.display());
+            return None;
+        }
+        Err(e) => {
+            eprintln!("cdamux: cannot remove the old Nix cache {}: {e}", private.display());
+            return None;
+        }
     }
     let dir = if main.is_some_and(|m| uses_default(cfg, m)) {
         let dir = home?.join(".cache/nix");
@@ -70,38 +79,69 @@ fn is_real_dir(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
 }
 
-/// Give the owner back read, write and search on every directory under `root` (links are not
-/// followed): a worker can `chmod` its cache to survive removal. For [`wipe`] only, once the
-/// worker is dead: a live one could swap a directory for a link between the check and the chmod.
-fn own_dirs(root: &Path) {
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(p) = stack.pop() {
-        let Ok(meta) = fs::symlink_metadata(&p) else { continue };
-        if !meta.is_dir() {
-            continue;
-        }
-        let mode = meta.permissions().mode();
-        if mode & 0o700 != 0o700 {
-            let _ = fs::set_permissions(&p, fs::Permissions::from_mode(mode | 0o700));
-        }
-        if let Ok(rd) = fs::read_dir(&p) {
-            stack.extend(rd.flatten().map(|e| e.path()));
+/// Remove every entry of `dir`, going on past a failure and returning the first. No permission
+/// is ever changed (a `chmod` follows a link a worker can swap in): a directory a worker locked
+/// stays. `remove_dir_all` never follows a link, even one swapped in while it runs.
+fn empty(dir: &Path) -> io::Result<()> {
+    let mut first = Ok(());
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let removed = match entry.file_type() {
+            Ok(t) if t.is_dir() => fs::remove_dir_all(&path),
+            _ => fs::remove_file(&path),
+        };
+        if let Err(e) = removed {
+            first = first.and(Err(io::Error::new(e.kind(), format!("{}: {e}", path.display()))));
         }
     }
+    first
 }
 
-/// Remove whatever is at `path` (a link itself, never its target); missing is fine. Changes
-/// permissions: only for what no live worker can write.
+/// Remove whatever is at `path` (a link itself, never its target); missing is fine.
 pub(crate) fn wipe(path: &Path) -> io::Result<()> {
     match fs::symlink_metadata(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),
         Ok(m) if !m.is_dir() => fs::remove_file(path),
-        Ok(_) => {
-            own_dirs(path);
-            fs::remove_dir_all(path)
+        Ok(_) => empty(path).and_then(|()| fs::remove_dir(path)),
+    }
+}
+
+/// The lock of the private cache `private`, next to it where the worker cannot write. A run
+/// holds it for its whole life, so a renamed session keeps its cache. `None`: still held.
+fn lock(private: &Path, wait: Duration) -> io::Result<Option<fs::File>> {
+    let end = Instant::now() + wait;
+    loop {
+        match crate::state::try_entity_lock(private)? {
+            None if Instant::now() < end => std::thread::sleep(Duration::from_millis(50)),
+            got => return Ok(got),
         }
     }
+}
+
+/// [`wipe`] the private cache unless a run holds it (`Ok(false)` after `wait`).
+fn reclaim(private: &Path, wait: Duration) -> io::Result<bool> {
+    if fs::symlink_metadata(private).is_err_and(|e| e.kind() == io::ErrorKind::NotFound) {
+        return Ok(true);
+    }
+    let Some(_lock) = lock(private, wait)? else { return Ok(false) };
+    wipe(private).map(|()| true)
+}
+
+/// Must a new worker avoid the host name `host`? Yes while a run holds its cache, or when what
+/// a worker left there cannot be removed.
+pub fn name_taken(host: &str) -> bool {
+    let Some(dir) = crate::worker_sandbox::sandbox_dir(host).map(|d| private_dir(&d)) else {
+        return false;
+    };
+    reclaim(&dir, Duration::ZERO).map_or_else(
+        |e| {
+            eprintln!("cdamux: host {host} not reused, its Nix cache {} stays: {e}", dir.display());
+            true
+        },
+        |free| !free,
+    )
 }
 
 /// Bytes under `root`, links not followed; `None` when a part cannot be listed, so cannot be
@@ -129,27 +169,13 @@ fn counted_size(root: &Path) -> Option<u64> {
 }
 
 /// Empty `dir` (kept: it is a mount point of the running sandbox) when it weighs more than
-/// `max` bytes, or cannot be counted. Never changes a permission: the worker is alive (see
-/// [`own_dirs`]). `Ok(true)` when emptied; `Err` when something could not be removed.
+/// `max` bytes, or cannot be counted. `Ok(true)` when emptied; `Err` when something could not
+/// be removed.
 pub fn trim(dir: &Path, max: u64) -> Result<bool, String> {
     if max == 0 || !is_real_dir(dir) || counted_size(dir).is_some_and(|n| n <= max) {
         return Ok(false);
     }
-    let failed = |p: &Path, e: io::Error| format!("over its cap and not emptied: {}: {e}", p.display());
-    let mut left = None;
-    for entry in fs::read_dir(dir).map_err(|e| failed(dir, e))? {
-        let entry = entry.map_err(|e| failed(dir, e))?;
-        let path = entry.path();
-        // `remove_dir_all` never follows a link, even one swapped in while it runs.
-        let removed = match entry.file_type() {
-            Ok(t) if t.is_dir() => fs::remove_dir_all(&path),
-            _ => fs::remove_file(&path),
-        };
-        if let Err(e) = removed {
-            left.get_or_insert_with(|| failed(&path, e));
-        }
-    }
-    left.map_or(Ok(true), Err)
+    empty(dir).map(|()| true).map_err(|e| format!("{} over its cap and not emptied: {e}", dir.display()))
 }
 
 /// [`trim`], saying each new failure once (the pane shows the client).
@@ -162,12 +188,17 @@ fn trim_and_report(dir: &Path, max: u64, last: &mut Option<String>) {
 }
 
 /// Supervisor side: keep the private cache of this run under its cap. An error stops the run:
-/// anything but a directory at its place would move the write set elsewhere.
-pub fn watch(run: &SandboxRun, sandbox: &Path) -> Result<(), String> {
+/// anything but a directory at its place would move the write set elsewhere. Keep the returned
+/// lock for as long as the run lasts.
+pub fn watch(run: &SandboxRun, sandbox: &Path) -> Result<Option<fs::File>, String> {
     let dir = private_dir(sandbox);
     if !run.writable.contains(&dir) {
-        return Ok(());
+        return Ok(None);
     }
+    // Taken before the directory is looked at: a `worker clean` may be removing it.
+    let held = lock(&dir, Duration::from_secs(60))
+        .map_err(|e| format!("Nix cache {}: {e}", dir.display()))?
+        .ok_or_else(|| format!("Nix cache {} is held by another run", dir.display()))?;
     // `worker clean` may have removed it since spawn (dormant worker).
     if !is_real_dir(&dir) {
         create_new(&dir).map_err(|e| format!("Nix cache {}: {e}", dir.display()))?;
@@ -179,14 +210,17 @@ pub fn watch(run: &SandboxRun, sandbox: &Path) -> Result<(), String> {
         std::thread::sleep(TRIM_EVERY);
         trim_and_report(&dir, max, &mut last);
     });
-    Ok(())
+    Ok(Some(held))
 }
 
 /// Drop the private cache of the worker hosted in `host`.
 pub fn remove(host: &str) {
     if let Some(dir) = crate::worker_sandbox::sandbox_dir(host).map(|d| private_dir(&d)) {
-        if let Err(e) = wipe(&dir) {
-            eprintln!("cdamux: Nix cache {} not removed: {e}", dir.display());
+        // The run of the killed session releases its lock as it exits.
+        match reclaim(&dir, RELEASE) {
+            Ok(true) => {}
+            Ok(false) => eprintln!("cdamux: Nix cache {} not removed: a run still holds it", dir.display()),
+            Err(e) => eprintln!("cdamux: Nix cache {} not removed: {e}", dir.display()),
         }
     }
 }
@@ -200,7 +234,8 @@ pub struct Swept {
     pub error: Option<String>,
 }
 
-/// Private caches under `sandboxes` whose host is not in `live`; removed unless `dry_run`.
+/// Private caches under `sandboxes` of no live worker (host not in `live`, and no run holds the
+/// lock: a renamed session); removed unless `dry_run`.
 pub fn sweep(sandboxes: &Path, live: &[String], dry_run: bool) -> Vec<Swept> {
     let mut out = Vec::new();
     for e in fs::read_dir(sandboxes).into_iter().flatten().flatten() {
@@ -208,8 +243,17 @@ pub fn sweep(sandboxes: &Path, live: &[String], dry_run: bool) -> Vec<Swept> {
         if fs::symlink_metadata(&dir).is_err() || live.iter().any(|h| e.file_name() == h.as_str()) {
             continue;
         }
+        // Held until the removal is done, so no run starts on a cache being removed.
+        let held = lock(&dir, Duration::ZERO);
+        if matches!(held, Ok(None)) {
+            continue;
+        }
         let bytes = crate::worktree_clean::dir_size(&dir);
-        let error = if dry_run { None } else { wipe(&dir).err().map(|e| e.to_string()) };
+        let error = match held {
+            Err(e) => Some(e.to_string()),
+            Ok(_) if dry_run => None,
+            Ok(_) => wipe(&dir).err().map(|e| e.to_string()),
+        };
         out.push(Swept { dir, bytes, error });
     }
     out
@@ -219,6 +263,7 @@ pub fn sweep(sandboxes: &Path, live: &[String], dry_run: bool) -> Vec<Swept> {
 mod tests {
     use super::*;
     use crate::WorkerProject;
+    use std::os::unix::fs::PermissionsExt;
 
     fn run(worktree: &Path) -> SandboxRun {
         SandboxRun {
@@ -289,6 +334,37 @@ mod tests {
     }
 
     #[test]
+    fn sweep_spares_a_renamed_worker_whose_run_holds_the_cache() {
+        let t = tempfile::tempdir().unwrap();
+        // Spawned as `c-old`, its session since renamed: only the lock still says it lives.
+        let dir = private_dir(&t.path().join("c-old"));
+        fs::create_dir_all(&dir).unwrap();
+        let mut r = run(t.path());
+        r.writable.push(dir.clone());
+        let held = watch(&r, &t.path().join("c-old")).unwrap();
+        let renamed = ["c-new".to_string()];
+        assert!(sweep(t.path(), &renamed, false).is_empty() && dir.is_dir());
+        assert_eq!(reclaim(&dir, Duration::ZERO).ok(), Some(false), "name not reused");
+        drop(held);
+        assert_eq!(sweep(t.path(), &renamed, false).len(), 1);
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn a_locked_leftover_keeps_its_host_name_taken() {
+        let t = crate::paths::TempHome::new();
+        let sandbox = crate::worker_sandbox::sandbox_dir("c-locked").unwrap();
+        let eval = private_dir(&sandbox).join("eval");
+        fs::create_dir_all(&eval).unwrap();
+        fs::write(eval.join("db"), "x").unwrap();
+        fs::set_permissions(&eval, fs::Permissions::from_mode(0o500)).unwrap();
+        assert!(name_taken("c-locked") && eval.join("db").exists() && !name_taken("c-free"));
+        fs::set_permissions(&eval, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(!name_taken("c-locked") && !private_dir(&sandbox).exists());
+        drop(t);
+    }
+
+    #[test]
     fn a_hostile_leftover_is_removed_and_never_followed() {
         let t = tempfile::tempdir().unwrap();
         let (dir, outside) = (t.path().join("nix-cache"), t.path().join("outside"));
@@ -306,9 +382,11 @@ mod tests {
         fs::write(dir.join("big"), "x").unwrap();
         chmod(&dir.join("eval"), 0o000);
         assert!(trim(&dir, 1 << 30).is_err() && !dir.join("big").exists());
+        // Dead worker: still no chmod. The locked directory stays and is said; the rest goes.
+        fs::write(dir.join("big"), "x").unwrap();
+        assert!(wipe(&dir).is_err() && !dir.join("big").exists());
         assert_eq!(mode(&dir.join("eval")), 0);
-        // Dead worker: `wipe` restores what it needs and removes everything.
-        chmod(&dir.join("eval"), 0o500);
+        chmod(&dir.join("eval"), 0o700);
         wipe(&dir).unwrap();
         assert!(!dir.exists());
         // A link where the cache goes: removed itself, and `create_new` refuses to go through.

@@ -709,6 +709,11 @@ Operator curl examples: [tailnet-api.md](tailnet-api.md).
   The Orch graph tab and the full-screen Graph view (`g`) draw a layered DAG
   (`cdamux-core::orch_graph_layout`, longest-path layers over `edges` + `parent`)
   and fall back to the indented text tree when the layers do not fit the width.
+  `cdamux-core::focus_graph` (#1010, not drawn yet) is the model the `Graph` tab will
+  use: nodes are the tasks of the projection and the agent records that own no task,
+  an edge `(before, after)` means `after` waits for `before` (a parent agent waits for
+  its workers), and `runs/<id>.json` is read only for a run that owns no task.
+  `TaskFeed` folds the log from its last position.
   Execution lives in cdamux (ADR-031 and ADR-033, reversing ADR-005): `cdamux run --repo R
   --issue N` starts the worker, runs the implement / verify / fix loop, opens the PR and ships
   it (verifier, review gate, CI watch, merge of a meta PR), appending every fact to the log

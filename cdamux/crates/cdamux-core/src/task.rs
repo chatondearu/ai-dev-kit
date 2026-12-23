@@ -101,6 +101,13 @@ impl Tasks {
     /// Fold `task.*` events (any order of types, `seq` order within the slice).
     pub fn fold(events: &[Value]) -> Self {
         let mut out = Self::default();
+        out.apply_events(events);
+        out
+    }
+
+    /// Fold more events on top; the caller must not pass one twice.
+    pub fn apply_events(&mut self, events: &[Value]) {
+        let out = self;
         for v in events {
             let (Some(kind), d) = (v["type"].as_str(), &v["data"]) else { continue };
             let ts = v["ts"].as_u64().unwrap_or(0);
@@ -152,7 +159,6 @@ impl Tasks {
                 _ => {}
             }
         }
-        out
     }
 
     /// The projection of `$CDAMUX_HOME/log`; empty when there is none.
@@ -163,7 +169,7 @@ impl Tasks {
     /// An edge end is a task id, or `#<n>` (a `Blocked by:` ref) naming the task whose
     /// `github_issue` is `n`. `task plan` sub-tasks carry the issue too (they have a `key`):
     /// the issue-level task, without a `key`, wins over them.
-    fn resolve(&self, r: &str) -> Option<&Task> {
+    pub(crate) fn resolve(&self, r: &str) -> Option<&Task> {
         match r.strip_prefix('#').map(str::parse::<u64>) {
             Some(Ok(n)) => {
                 let mut of_issue = self.tasks.values().filter(|t| t.github_issue == Some(n));

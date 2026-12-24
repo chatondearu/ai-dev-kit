@@ -35,7 +35,7 @@ Map of Content (MOC). Start here before product or architecture decisions.
 
 Index: [[decisions/index|All ADRs]]
 
-- [[decisions/ADR-001-host-tools-vs-kit|ADR-001 — Host tools stay outside the kit]]
+- [[decisions/ADR-001-host-tools-vs-kit|ADR-001 — Host tools stay outside the kit]] (orchestration is cdamux)
 - [[decisions/ADR-002-orch-auto-and-fast-lane|ADR-002 — Orch auto poller and fast-lane]] (poller superseded in part by ADR-033)
 - [[decisions/ADR-003-cda-aitools|ADR-003 — cda.aitools companion (experimental)]]
 - [[decisions/ADR-004-cdamux|ADR-004 — cdamux in-tree orchestrator]]
@@ -57,6 +57,7 @@ Index: [[decisions/index|All ADRs]]
 - [[decisions/ADR-020-orch-run-liveness|ADR-020 — orch run liveness]]
 - [[decisions/ADR-021-cdamux-live-board|ADR-021 — Live Board is a projection]] (Fleet tab removed by ADR-034)
 - [[decisions/ADR-024-failure-class-and-tiers|ADR-024 — Failure class and four tiers]]
+- [[decisions/ADR-025-foam-holds-prd-and-plans|ADR-025 — foam is the project memory]] (amended: card = contract, finished plans and PRDs in `foam/archive/`)
 - [[decisions/ADR-026-heavy-verify-lock|ADR-026 — Host-wide lock for heavy verify steps]]
 - [[decisions/ADR-033-cdamux-run-parity-shim|ADR-033 — `cdamux run` parity and the bash shims]]
 - [[decisions/ADR-034-fleet-side-tabs-preview-and-graph|ADR-034 — Fleet side tabs: Preview and Orch graph only]] (also covers ADR-022's side tabs)

@@ -47,6 +47,9 @@ bash scripts/tests/test_check_doc_commands.sh
 bash scripts/tests/test_check_orch_skill.sh
 node scripts/check-doc-commands.mjs skills/core/cda-orchestrator/SKILL.md skills/core/cda-orchestrator/references/*.md
 bash skills/quality/cda-kiss/hooks/test.sh
+# Final layout: no deleted path referenced, no finished plan left (#770).
+bash scripts/tests/test_check_final_layout.sh
+bash scripts/check-final-layout.sh
 # Always-injected budget (#676): assemble enforces CLAUDE.md <= 3072 bytes; AGENTS.md <= 2048.
 tmp_claude="$(mktemp)"
 bash scripts/assemble-claude-md.sh "$tmp_claude" 2>/dev/null

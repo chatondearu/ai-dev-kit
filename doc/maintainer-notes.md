@@ -20,7 +20,10 @@ This repo **is** the ai-dev-kit: skills under `skills/<category>/<name>/`, linke
 agents by `install.sh`. Index: `skills/README.md`. Ideology: `PHILOSOPHY.md`.
 Operator docs: `doc/README.md`. External tools list: `docs/recommended.md` only. Do not
 create `docs/superpowers/` or PRDs/plans outside `foam/prd/` / `foam/plans/`
-(`foam/product/documentation-layout.md`). Closed issue plans: `foam/archive/plans/`.
+(`foam/product/documentation-layout.md`). A `foam/board` card is the contract of single-PR
+work; `cdamux board reconcile` archives finished plans and PRDs under `foam/archive/`
+(ADR-025). No `foam/features/`, no bash harness: orchestration is `cdamux`.
+`scripts/check-final-layout.sh` (run by verify) keeps that layout.
 
 **cdamux** (Rust agent/tmux orchestrator, ADR-004): in-tree at `cdamux/` until v0; see
 `cdamux/AGENTS.md` and `cdamux/docs/research.md`. Nix package: `nix build .#cdamux`

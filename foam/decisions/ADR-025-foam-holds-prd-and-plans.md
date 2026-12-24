@@ -40,6 +40,19 @@ every project carried three top-level directories for one thing.
 - A scaffold run on a not-yet-migrated repo creates no `foam/prd/` or
   `foam/plans/`, so that the migration cannot clash with a fresh template.
 
+## Amendment (2026-12-24, #770): foam diet
+
+1. **The card is the contract.** A single-PR task needs only a `foam/board` card
+   with `## Goal` and `## Acceptance` (or `## Done when`). A PRD and a plan are
+   for multi-PR work or an architecture decision
+   ([[ADR-016-foam-first-kanban|ADR-016]]).
+2. **Finished plans and PRDs are archived.** `cdamux board reconcile` moves a plan
+   whose cards are all `done` to `foam/archive/plans/`, and its PRD to
+   `foam/archive/prd/` with the last plan that names it (#766). `foam/plans/`
+   holds no finished plan; `scripts/check-final-layout.sh` checks it.
+3. **No `foam/features/`.** The feature catalog is archived. The auto-merge
+   allowlist keeps refusing the path.
+
 ## Links
 
 - [[ADR-016-foam-first-kanban|ADR-016]]

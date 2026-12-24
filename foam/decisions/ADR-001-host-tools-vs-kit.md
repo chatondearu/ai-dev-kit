@@ -18,14 +18,21 @@ or fast-moving host apps.
    `install.sh`.
 3. `./scripts/doctor.sh` **checks** `PATH` and points at
    [`docs/recommended.md`](../../docs/recommended.md); it never installs.
-4. Autonomous one-task runs use
-   `skills/core/cda-dev/scripts/headless.sh` (agent + verify loop). Kanban /
-   worktree orchestration remains `orch.sh`.
+4. Autonomous one-task runs use `cdamux run --mode headless` (agent + verify
+   loop). Kanban / worktree orchestration is `cdamux run` (see the note below).
 5. **Companion (opt-in):** an experimental **`aitools/`** Nix module
    (`cda.aitools`, see [[ADR-003-cda-aitools|ADR-003]]) may install
    Nix-friendly session tools (e.g. tmux) and wire versioned configs. It is
    **never** enabled by `install.sh`. Proprietary agent IDEs stay on official
    installers.
+
+## Note (2026-12-24, #770): orchestration is cdamux
+
+Orchestration is **cdamux**, part of this kit ([[ADR-004-cdamux|ADR-004]]): not a
+host tool outside the kit, and not bash. The `headless.sh` and `orch.sh` of the
+original decision 4 were replaced by `cdamux run`
+([[ADR-031-cdamux-run|ADR-031]], [[ADR-033-cdamux-run-parity-shim|ADR-033]]) and
+deleted (#767). The host-tool boundary for agent apps is unchanged.
 
 ## Alternatives considered
 
@@ -45,6 +52,6 @@ or fast-moving host apps.
 ## References
 
 - Operator docs: [`doc/orchestration.md`](../../doc/orchestration.md)
-- `scripts/doctor.sh`, `skills/core/cda-dev/scripts/headless.sh`
+- `scripts/doctor.sh`, `cdamux run --mode headless` ([`cdamux/`](../../cdamux/AGENTS.md))
 - Companion: [[ADR-003-cda-aitools|ADR-003]], `aitools/`
 - Personal notes: chatondearu foam `dev/openclaw-agents-autonomes`

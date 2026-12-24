@@ -44,5 +44,6 @@ runtime graph or integrator/verifier nodes.
 ## References
 
 - Skill `skills/core/cda-graph/SKILL.md`
-- `skills/core/cda-dev/scripts/lib/graph.sh`
+- Engine: `cdamux run` ([[ADR-031-cdamux-run|ADR-031]]). The bash harness that
+  implemented §2, §4 and §6 (`orch.sh`, its graph library) was deleted in #767.
 - OpenClaw Swarm docs (program orchestration, structured child results)

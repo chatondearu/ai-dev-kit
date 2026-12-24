@@ -6,7 +6,7 @@ Status values: `proposed` | `accepted` | `deprecated` | `superseded`.
 
 | ID | Title | Status | Tags |
 | -- | ----- | ------ | ---- |
-| [[ADR-001-host-tools-vs-kit|ADR-001]] | Host tools stay outside the kit | accepted | #architecture #tooling |
+| [[ADR-001-host-tools-vs-kit|ADR-001]] | Host tools stay outside the kit | accepted (note 2026-12-24: orchestration is cdamux) | #architecture #tooling |
 | [[ADR-002-orch-auto-and-fast-lane|ADR-002]] | Orch auto poller and fast-lane pickup | accepted ("one run at a time" amended by ADR-032; poller superseded in part by ADR-033) | #architecture #tooling #autonomy |
 | [[ADR-003-cda-aitools|ADR-003]] | cda.aitools companion (experimental) | accepted | #architecture #tooling #deployment |
 | [[ADR-004-cdamux|ADR-004]] | cdamux in-tree orchestrator | accepted | #architecture #tooling |
@@ -30,7 +30,7 @@ Status values: `proposed` | `accepted` | `deprecated` | `superseded`.
 | [[ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] | Fleet TUI: two top tabs, agent availability in `[agents.<id>]` | accepted (side tabs amended by ADR-034) | #architecture #cdamux #ux |
 | [[ADR-023-owner-presence-aware-delivery|ADR-023]] | Owner-presence-aware delivery and digest-first wakes | accepted | #architecture #cdamux #cost |
 | [[ADR-024-failure-class-and-tiers|ADR-024]] | Failure class decides the next tier; the parent chooses | accepted (§6 channel superseded by ADR-031; §2, §3 kept) | #architecture #tooling #autonomy #cost |
-| [[ADR-025-foam-holds-prd-and-plans|ADR-025]] | foam is the project memory: PRDs and plans under `foam/` | accepted | #architecture #tooling #foam |
+| [[ADR-025-foam-holds-prd-and-plans|ADR-025]] | foam is the project memory: PRDs and plans under `foam/` | accepted (amended 2026-12-24: card = contract, `foam/archive/`, no `foam/features/`) | #architecture #tooling #foam |
 | [[ADR-026-heavy-verify-lock|ADR-026]] | Host-wide lock for heavy verify steps | accepted (kept by ADR-031) | #architecture #tooling |
 | [[ADR-027-event-log-source-of-truth|ADR-027]] | The event log is the source of truth (supersedes ADR-011 §2, §4) | proposed | #architecture #cdamux #resilience |
 | [[ADR-028-effect-based-worker-boundary|ADR-028]] | Effect-based, client-agnostic worker boundary (supersedes ADR-019) | proposed | #security #cdamux #autonomy |

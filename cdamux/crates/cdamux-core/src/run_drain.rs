@@ -288,17 +288,49 @@ pub struct Launch<'a> {
     pub unqueueable: Option<&'a str>,
     /// Bound of the wait that follows a failed enqueue.
     pub wait: Duration,
+    /// Asked after `work`, per own id: was its launch refused?
+    pub own_refused: &'a dyn Fn(&str) -> bool,
+}
+
+/// Run the holder's own `work`; a queued duplicate dropped for an id whose launch was then
+/// refused is queued again, so it is not lost.
+fn run_own<T>(h: Holder, own_busy: &AtomicUsize, spawner: &dyn Spawner, own_ids: Vec<String>, max_parallel: usize, own_refused: &dyn Fn(&str) -> bool, work: impl FnOnce() -> T) -> T {
+    let (shadowed, q) = (h.queue.shadowed(), Queue::new(&h.repo));
+    let out = h.run_sharing(own_busy, spawner, own_ids, max_parallel, queue::default_held, work).0;
+    let dropped = shadowed.lock().map(|mut s| std::mem::take(&mut *s)).unwrap_or_default();
+    for (id, spec) in dropped.into_iter().filter(|(id, _)| own_refused(id)) {
+        match q.enqueue(&spec) {
+            Ok(job) => {
+                eprintln!("orch: queue: #{id} refused here; queued again as job {job}");
+                q.say(&spec.requester, "error", &format!("#{id} not started: launch refused; queued again as job {job}"));
+            }
+            Err(e) => {
+                eprintln!("orch: queue: #{id} refused here and cannot be queued again: {e}");
+                q.say(&spec.requester, "error", &format!("#{id} not started: launch refused and not queued: {e}"));
+            }
+        }
+    }
+    out
+}
+
+/// The post-enqueue drain of `--queue`, for a holder that released in between. True when the
+/// launch of `job` was refused.
+fn drain_queued(repo: &Path, run: &str, spawner: &dyn Spawner, max_parallel: usize, job: &str) -> bool {
+    let Ok(h) = Holder::acquire(repo, run) else { return false };
+    let refused = h.queue.refused();
+    h.run(spawner, vec![], max_parallel, queue::default_held, || ());
+    refused.lock().is_ok_and(|r| r.contains(job))
 }
 
 /// Take the lock and run `work`, or on a held lock (`spec` set, `--queue`) queue the job for
 /// the holder. A failed enqueue falls back to waiting for the lock (#462) up to `wait`,
 /// then one attempt; never a third. Reports go to the requester of the job.
 pub fn run_or_queue<T>(l: Launch, work: impl FnOnce() -> T) -> Gate<T> {
-    let Launch { repo, run, spec, spawner, own_ids, max_parallel, own_busy, unqueueable, wait } = l;
+    let Launch { repo, run, spec, spawner, own_ids, max_parallel, own_busy, unqueueable, wait, own_refused } = l;
     let q = Queue::new(repo);
     own_busy.store(own_ids.len().min(max_parallel.max(1)), Ordering::SeqCst);
     let held = match Holder::acquire(repo, run) {
-        Ok(h) => return Gate::Ran(h.run_sharing(own_busy, spawner, own_ids, max_parallel, queue::default_held, work).0),
+        Ok(h) => return Gate::Ran(run_own(h, own_busy, spawner, own_ids, max_parallel, own_refused, work)),
         Err(e @ LockError::Held { .. }) => e,
         Err(e) => return Gate::Held(e),
     };
@@ -310,12 +342,8 @@ pub fn run_or_queue<T>(l: Launch, work: impl FnOnce() -> T) -> Gate<T> {
             q.say(&spec.requester, "report", &format!("orch: queued job {job} for run {run_id}"));
             // The holder may have released between our refusal and the enqueue and never see
             // this job: take the lock and drain it ourselves (the post-release check).
-            if let Ok(h) = Holder::acquire(repo, run) {
-                let refused = h.queue.refused();
-                h.run(spawner, vec![], max_parallel, queue::default_held, || ());
-                if refused.lock().is_ok_and(|r| r.contains(&job)) {
-                    return Gate::Refused { job };
-                }
+            if drain_queued(repo, run, spawner, max_parallel, &job) {
+                return Gate::Refused { job };
             }
             Gate::Queued { held: run_id.clone(), job }
         }
@@ -325,7 +353,7 @@ pub fn run_or_queue<T>(l: Launch, work: impl FnOnce() -> T) -> Gate<T> {
             let start = Instant::now();
             loop {
                 match Holder::acquire(repo, run) {
-                    Ok(h) => return Gate::Ran(h.run_sharing(own_busy, spawner, own_ids, max_parallel, queue::default_held, work).0),
+                    Ok(h) => return Gate::Ran(run_own(h, own_busy, spawner, own_ids, max_parallel, own_refused, work)),
                     Err(e @ LockError::Held { .. }) if start.elapsed() >= wait => {
                         q.say(&spec.requester, "report", &e.to_string());
                         return Gate::Held(e);

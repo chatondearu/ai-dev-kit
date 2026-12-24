@@ -1616,6 +1616,7 @@ fn cmd_run_pr_fix(repo: Option<String>, pr: u64, agent: Option<String>, lock: Ru
         own_busy: &std::sync::atomic::AtomicUsize::new(0),
         unqueueable: None,
         wait,
+        own_refused: &|_| cdamux_core::run_loop::launch_refused(),
     };
     match run_drain::run_or_queue(launch, work) {
         run_drain::Gate::Ran(rc) => ExitCode::from(rc),
@@ -1693,6 +1694,9 @@ fn cmd_run_watch(repo: Option<String>, agent: Option<String>, dry_run: bool, onc
             ids.iter().for_each(|id| println!("{id}"));
         } else {
             eprintln!("run --watch: starting {}", ids.join(" "));
+            let q = cdamux_core::queue::Queue::new(&root);
+            // A kept (refused) job still holds its ids: drain it again, do not queue them twice.
+            let ids = q.not_queued(ids);
             let mut env = std::collections::BTreeMap::new();
             for k in cdamux_core::queue::ENV_KEYS {
                 if let Ok(v) = std::env::var(k) {
@@ -1707,12 +1711,13 @@ fn cmd_run_watch(repo: Option<String>, agent: Option<String>, dry_run: bool, onc
                 env,
                 issues: ids,
             };
-            let q = cdamux_core::queue::Queue::new(&root);
-            match q.enqueue(&spec) {
-                Ok(job) => eprintln!("run --watch: queued job {job}"),
-                Err(e) => {
-                    eprintln!("run --watch: cannot queue: {e}");
-                    return ExitCode::from(1);
+            if !spec.issues.is_empty() {
+                match q.enqueue(&spec) {
+                    Ok(job) => eprintln!("run --watch: queued job {job}"),
+                    Err(e) => {
+                        eprintln!("run --watch: cannot queue: {e}");
+                        return ExitCode::from(1);
+                    }
                 }
             }
             // The holder of the run lock, if any, drains it; else this tick does, up to the cap.
@@ -2032,8 +2037,12 @@ fn run_issues_gated(
         eprintln!("orch: no frontier — every requested issue is blocked");
         return ExitCode::from(1);
     }
+    // Issues of a multi-issue run whose child was refused at launch.
+    let refused_ids = std::cell::RefCell::new(Vec::<String>::new());
     let many = || {
         let done = run_issues(&root, &run, &issues, agent.as_deref(), &opts, max_p, &own_busy);
+        let refused = done.iter().filter(|(_, rc)| *rc == i32::from(cdamux_core::run_loop::RC_REFUSED));
+        refused_ids.borrow_mut().extend(refused.map(|(id, _)| id.clone()));
         if opts.fail_fast && done.iter().any(|(_, rc)| *rc != 0) {
             return 1u8;
         }
@@ -2146,6 +2155,7 @@ fn run_issues_gated(
         // A job carries no plan: it would ship the issue without it.
         unqueueable: opts.graph_plan.as_ref().map(|_| "--graph-plan is not queueable"),
         wait,
+        own_refused: &|id| cdamux_core::run_loop::launch_refused() || refused_ids.borrow().iter().any(|r| r == id),
     };
     match cdamux_core::run_drain::run_or_queue(launch, work) {
         cdamux_core::run_drain::Gate::Ran(rc) => ExitCode::from(rc),

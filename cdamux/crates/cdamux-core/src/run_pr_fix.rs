@@ -472,6 +472,7 @@ mod tests {
         reviews: RefCell<std::collections::VecDeque<&'static str>>,
         watch: pr_watch::Outcome,
         refusal: Option<String>,
+        preflight: Option<String>,
     }
 
     impl Fake {
@@ -497,6 +498,7 @@ mod tests {
                 reviews: RefCell::default(),
                 watch: pr_watch::Outcome::Ci { ci: pr_watch::Ci::Green, mergeable: Some("MERGEABLE".into()) },
                 refusal: None,
+                preflight: None,
             }
         }
         fn called(&self, name: &str) -> bool {
@@ -588,6 +590,9 @@ mod tests {
         fn refusal(&self) -> Option<String> {
             self.refusal.clone()
         }
+        fn preflight(&self) -> Option<String> {
+            self.preflight.clone()
+        }
         fn watch(&self, _: u64) -> pr_watch::Outcome {
             self.calls.borrow_mut().push("watch".into());
             self.watch.clone()
@@ -641,6 +646,17 @@ mod tests {
             assert_eq!(out, Outcome { rc: 1, message: msg.into() }, "{name}");
             assert!(host.calls.borrow().is_empty(), "{name}: reached {:?}", host.calls.borrow());
         }
+    }
+
+    #[test]
+    fn a_preflight_refusal_is_noted_as_a_refused_launch() {
+        let _home = crate::paths::TempHome::new();
+        let wt = tmp("preflight");
+        let mut f = Fake::new(&wt);
+        f.preflight = Some("guard".into());
+        assert!(!run_loop::launch_refused());
+        assert_eq!(run(&f, 41, 3).rc, 1);
+        assert!(run_loop::launch_refused());
     }
 
     #[test]

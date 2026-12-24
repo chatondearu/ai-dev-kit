@@ -21,7 +21,34 @@ impl Spawner for Fake {
 
 fn launch<'a>(repo: &'a Path, run: &'a str, spec: Option<&'a JobSpec>, wait: Duration) -> Launch<'a> {
     static BUSY: AtomicUsize = AtomicUsize::new(0);
-    Launch { repo, run, spec, spawner: &Fake, own_ids: vec![], max_parallel: 3, own_busy: &BUSY, unqueueable: None, wait }
+    Launch { repo, run, spec, spawner: &Fake, own_ids: vec![], max_parallel: 3, own_busy: &BUSY, unqueueable: None, wait, own_refused: &|_| false }
+}
+
+#[test]
+fn a_refused_direct_run_queues_its_dropped_duplicate_again() {
+    let _home = TempHome::new();
+    fast_poll();
+    let repo = tempfile::tempdir().unwrap();
+    let q = queue(repo.path());
+    q.enqueue(&spec("ready-pickup", "", "a-sh", &["1"])).unwrap();
+    let mut l = launch(repo.path(), "run-1", None, Duration::from_millis(50));
+    l.own_ids = vec!["1".into()];
+    l.own_refused = &|id| id == "1";
+    assert!(matches!(run_or_queue(l, || ()), Gate::Ran(())));
+    let left = q.list();
+    assert_eq!((left.len(), left[0].job.issues.clone()), (1, vec!["1".to_string()]));
+}
+
+/// What `run --queue` does when the holder released right after the enqueue.
+#[test]
+fn the_post_enqueue_drain_reports_a_refused_job() {
+    let _home = TempHome::new();
+    fast_poll();
+    let repo = tempfile::tempdir().unwrap();
+    let q = queue(repo.path());
+    let job = q.enqueue(&spec("ready-pickup", "", "a-pe", &["8"])).unwrap();
+    assert!(drain_queued(repo.path(), "run-q", &Refusing, 3, &job));
+    assert_eq!(q.list().len(), 1, "kept");
 }
 
 #[test]

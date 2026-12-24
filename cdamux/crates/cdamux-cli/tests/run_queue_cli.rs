@@ -179,6 +179,28 @@ fn a_drain_refused_by_the_guard_keeps_the_job_and_exits_non_zero() {
     assert_eq!(jobs(&repo), queued, "the job is still queued");
 }
 
+/// No agent CLI on `PATH`: a drain child exits 78, so its job is kept; a direct run exits 2.
+#[test]
+fn an_unresolved_client_is_a_refused_launch_for_a_drain_child() {
+    let lab = Lab::new();
+    let repo = lab.repo();
+    let r = repo.to_str().unwrap();
+    for target in [&["--mode", "pr-fix", "--pr", "1"][..], &["--issue", "1"]] {
+        for (under, code) in [(&["--under-run", "x"][..], 78), (&[], 2)] {
+            let out = Command::new(env!("CARGO_BIN_EXE_cdamux"))
+                .args(["run", "--repo", r])
+                .args(under)
+                .args(target)
+                .env("CDAMUX_HOME", lab.home())
+                .env("HOME", lab.root.path())
+                .env("PATH", &lab.stub)
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(code), "{target:?}: {}", stderr(&out));
+        }
+    }
+}
+
 /// I3 (#960): without `--agent` or `ORCH_AGENT`, pr-fix resolves the client like any run, and the
 /// queued job carries it, so it cannot fail later for lack of one.
 #[test]

@@ -1,9 +1,9 @@
 # PLAN-689 — Effect-based boundary docs, ADR-019 superseded
 
 - **Status**: done
-- **PRD**: [[../prd/PRD-cdamux-single-source-of-truth|PRD]]
+- **PRD**: [[../../prd/PRD-cdamux-single-source-of-truth|PRD]]
 - **Epic plan**: [[PLAN-674-effect-based-boundary|PLAN-674 § Slice 5]]
-- **Card**: [[../board/689-boundary-docs-adr-019-superseded|689]]
+- **Card**: [[../../board/689-boundary-docs-adr-019-superseded|689]]
 - **GitHub**: [#689](https://github.com/chatondearu/ai-dev-kit/issues/689)
 - **Blocked by**: #688
 - **Date**: 2026-12-19
@@ -16,8 +16,8 @@ Docs-only slice: align docs, skills and ADR statuses with the boundary shipped i
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-028-effect-based-worker-boundary\|ADR-028]] | Status `accepted` |
-| [[../decisions/ADR-019-worker-permission-boundary\|ADR-019]] | Status `superseded by ADR-028`; its "no relay, tailnet token" rules noted as still true |
+| [[../../decisions/ADR-028-effect-based-worker-boundary\|ADR-028]] | Status `accepted` |
+| [[../../decisions/ADR-019-worker-permission-boundary\|ADR-019]] | Status `superseded by ADR-028`; its "no relay, tailnet token" rules noted as still true |
 | ADR-010, ADR-017 | Add the amendment references ADR-028 already declares |
 
 ## Scope

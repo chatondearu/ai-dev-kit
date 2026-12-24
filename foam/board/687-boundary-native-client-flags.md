@@ -11,7 +11,7 @@ blocked_by: [685]
 
 Render each client's native sandbox flag inside the cdamux sandbox, add the deny patterns and the report / commit-message `Write` allowances. macOS-testable part of slice 3 of epic #674; the live per-client checks are [[741-boundary-native-flags-live-checks|741]]. Merge after #686 (both edit `worker.rs` and `client-parity.md`).
 
-Plan: [[../plans/PLAN-687-boundary-native-client-flags|PLAN-687]] · epic [[../plans/PLAN-674-effect-based-boundary|PLAN-674 § Slice 3]]
+Plan: [[../archive/plans/PLAN-687-boundary-native-client-flags|PLAN-687]] · epic [[../plans/PLAN-674-effect-based-boundary|PLAN-674 § Slice 3]]
 
 ## Acceptance
 

@@ -1,9 +1,9 @@
 # PLAN-688 — Sandbox by default, delete the text guard and `--unguarded`
 
 - **Status**: draft (starts after #685, #686, #687 are merged)
-- **PRD**: [[../prd/PRD-cdamux-single-source-of-truth|PRD]]
+- **PRD**: [[../../prd/PRD-cdamux-single-source-of-truth|PRD]]
 - **Epic plan**: [[PLAN-674-effect-based-boundary|PLAN-674 § Slice 4]]
-- **Card**: [[../board/688-boundary-default-flip-delete-guard|688]]
+- **Card**: [[../../board/688-boundary-default-flip-delete-guard|688]]
 - **GitHub**: [#688](https://github.com/chatondearu/ai-dev-kit/issues/688)
 - **Blocked by**: #685 (merged), #686, #687. Not gated on #741: live checks run in the final QA ([[PLAN-674-effect-based-boundary|PLAN-674 § Final QA at plan end]], owner decision 2026-12-19)
 - **Date**: 2026-12-19
@@ -16,9 +16,9 @@ Make `--guard=sandbox` the default for every client, keep `--guard=text` as a on
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-028-effect-based-worker-boundary\|ADR-028]] | Text guard off by default; `codex_guard.rs`, `agy_hook.rs` guard logic, `--unguarded` deleted |
-| [[../decisions/ADR-019-worker-permission-boundary\|ADR-019]] | Superseded in #689, not here; "no relay, tailnet token" stays true |
-| [[../decisions/ADR-027-event-log-source-of-truth\|ADR-027]] | Deny decisions are `tool.call` events (ADR-028 § 5) journaled through the event log once #673 is merged: decision and rule id, no bodies; a `hooks.log` line until then (ADR-029 covers `task.*` only, not these) |
+| [[../../decisions/ADR-028-effect-based-worker-boundary\|ADR-028]] | Text guard off by default; `codex_guard.rs`, `agy_hook.rs` guard logic, `--unguarded` deleted |
+| [[../../decisions/ADR-019-worker-permission-boundary\|ADR-019]] | Superseded in #689, not here; "no relay, tailnet token" stays true |
+| [[../../decisions/ADR-027-event-log-source-of-truth\|ADR-027]] | Deny decisions are `tool.call` events (ADR-028 § 5) journaled through the event log once #673 is merged: decision and rule id, no bodies; a `hooks.log` line until then (ADR-029 covers `task.*` only, not these) |
 
 ## Scope
 

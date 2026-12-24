@@ -1,7 +1,7 @@
 # PLAN-909 — `usage` events for claude, codex and factory workers
 
 - **Status**: draft
-- **PRD**: [[../../prd/PRD-678-agent-adapter-acp|PRD-678]]
+- **PRD**: [[../prd/PRD-678-agent-adapter-acp|PRD-678]]
 - **GitHub**: [#909](https://github.com/chatondearu/ai-dev-kit/issues/909) (blocks closing #678)
 - **Date**: 2026-12-21
 

@@ -13,14 +13,14 @@ One `AgentAdapter` trait with one implementation per client; the ACP adapter fir
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-030-agent-adapters|ADR-030]] | Proposed with this plan; amends ADR-010 §2.4 and §7, ADR-011 §1, ADR-024 §3 |
-| [[../decisions/ADR-027-event-log-source-of-truth|ADR-027]] | Every adapter output is appended through `cdamux log append`; slice 1 (#673) first |
-| [[../decisions/ADR-028-effect-based-worker-boundary|ADR-028]] | `sandbox()` returns native flags stacked **inside** the cdamux sandbox; no CLI refused for lack of a guard |
-| [[../decisions/ADR-029-task-graph|ADR-029]] | `usage` carries `task` when known; `digest` v2 (#677) already reserves the cost field |
-| [[../decisions/ADR-010-worker-cli-inheritance-and-tiers|ADR-010]] | A client inherits the parent's CLI; tiers stay one table |
-| [[../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] | Persisted product names stay; new names (`factory`, `gemini`, `acp`) are additive |
-| [[../decisions/ADR-024-failure-class-and-tiers|ADR-024]] | `tiers.tsv`: factory and gemini rows added, existing rows unchanged; consumed through `tier_flags()` |
-| [[../decisions/ADR-018-message-delivery-wake-line|ADR-018]] | Wake line and hook hand-over stay the delivery path for pane clients |
+| [[../../decisions/ADR-030-agent-adapters|ADR-030]] | Proposed with this plan; amends ADR-010 §2.4 and §7, ADR-011 §1, ADR-024 §3 |
+| [[../../decisions/ADR-027-event-log-source-of-truth|ADR-027]] | Every adapter output is appended through `cdamux log append`; slice 1 (#673) first |
+| [[../../decisions/ADR-028-effect-based-worker-boundary|ADR-028]] | `sandbox()` returns native flags stacked **inside** the cdamux sandbox; no CLI refused for lack of a guard |
+| [[../../decisions/ADR-029-task-graph|ADR-029]] | `usage` carries `task` when known; `digest` v2 (#677) already reserves the cost field |
+| [[../../decisions/ADR-010-worker-cli-inheritance-and-tiers|ADR-010]] | A client inherits the parent's CLI; tiers stay one table |
+| [[../../decisions/ADR-011-cdamux-unified-state-model|ADR-011]] | Persisted product names stay; new names (`factory`, `gemini`, `acp`) are additive |
+| [[../../decisions/ADR-024-failure-class-and-tiers|ADR-024]] | `tiers.tsv`: factory and gemini rows added, existing rows unchanged; consumed through `tier_flags()` |
+| [[../../decisions/ADR-018-message-delivery-wake-line|ADR-018]] | Wake line and hook hand-over stay the delivery path for pane clients |
 
 Do not violate accepted ADRs without superseding them.
 

@@ -11,7 +11,7 @@ blocked_by: [699, 697]
 
 Native Codex adapter: `exec --json` parse, token usage turned into estimated cost, native sandbox flags stacked. Slice 7 of epic #678.
 
-Plan: [[../plans/PLAN-678-agent-adapter-acp|PLAN-678 § Slice 7]] · fast lane brief: the issue comment
+Plan: [[../archive/plans/PLAN-678-agent-adapter-acp|PLAN-678 § Slice 7]] · fast lane brief: the issue comment
 
 ## Acceptance
 

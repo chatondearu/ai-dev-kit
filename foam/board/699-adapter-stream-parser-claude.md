@@ -11,7 +11,7 @@ blocked_by: [673, 695, 696]
 
 `parse` and `usage` of the trait proven on Claude `stream-json`, plus `cdamux adapter ingest`. Slice 4 of epic #678.
 
-Plan: [[../plans/PLAN-678-agent-adapter-acp|PLAN-678 § Slice 4]] · fast lane brief: the issue comment
+Plan: [[../archive/plans/PLAN-678-agent-adapter-acp|PLAN-678 § Slice 4]] · fast lane brief: the issue comment
 
 ## Acceptance
 

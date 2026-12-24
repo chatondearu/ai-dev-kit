@@ -11,7 +11,7 @@ blocked_by: [699, 697]
 
 Native Gemini adapter: hooks, `stream-json` parse, stacked `--sandbox`; ACP stays the fallback. Slice 9 of epic #678.
 
-Plan: [[../plans/PLAN-678-agent-adapter-acp|PLAN-678 § Slice 9]] · fast lane brief: the issue comment
+Plan: [[../archive/plans/PLAN-678-agent-adapter-acp|PLAN-678 § Slice 9]] · fast lane brief: the issue comment
 
 ## Acceptance
 

@@ -11,7 +11,7 @@ blocked_by: [673]
 
 A `usage` event per turn, a price table for token-only clients, a `cost` projection and `cdamux cost`. Slice 2 of epic #678.
 
-Plan: [[../plans/PLAN-678-agent-adapter-acp|PLAN-678 § Slice 2]] · fast lane brief: the issue comment
+Plan: [[../archive/plans/PLAN-678-agent-adapter-acp|PLAN-678 § Slice 2]] · fast lane brief: the issue comment
 
 ## Acceptance
 

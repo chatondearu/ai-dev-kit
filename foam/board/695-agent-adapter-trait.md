@@ -10,7 +10,7 @@ github_issue: 695
 
 One `AgentAdapter` trait and registry; the six clients ported behaviour-for-behaviour for spawn, resume, tier flags and prompt argument. Slice 1 of epic #678.
 
-Plan: [[../plans/PLAN-678-agent-adapter-acp|PLAN-678 § Slice 1]] · fast lane brief: the issue comment
+Plan: [[../archive/plans/PLAN-678-agent-adapter-acp|PLAN-678 § Slice 1]] · fast lane brief: the issue comment
 
 ## Acceptance
 

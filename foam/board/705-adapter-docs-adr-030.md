@@ -11,7 +11,7 @@ blocked_by: [702, 703, 704]
 
 ADR-030 accepted, ADR-010 (§2.4, §7), ADR-011 (§1), ADR-024 (§3) amended, client-parity and events docs per adapter. Slice 10 of epic #678.
 
-Plan: [[../plans/PLAN-678-agent-adapter-acp|PLAN-678 § Slice 10]] · fast lane brief: the issue comment
+Plan: [[../archive/plans/PLAN-678-agent-adapter-acp|PLAN-678 § Slice 10]] · fast lane brief: the issue comment
 
 ## Acceptance
 

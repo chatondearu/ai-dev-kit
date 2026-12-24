@@ -207,6 +207,7 @@ impl Steering {
             let cur = prompt.borrow().clone();
             let end = agent(&cur, &poll);
             let Some(text) = pending.borrow_mut().take() else { return end };
+            crate::run_loop::note_ran();
             steered(end.rc);
             let base = std::fs::read_to_string(&cur).unwrap_or_default();
             let decision = self.budget.borrow_mut().apply(&base, &text);

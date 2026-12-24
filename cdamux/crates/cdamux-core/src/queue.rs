@@ -54,6 +54,10 @@ const DEFAULT_SEND: SendFn = tests::record;
 /// Ids of the jobs a launch was refused for ([`Queue::refuse`]).
 pub type Refused = std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>;
 
+/// Queued work dropped because the holder runs that id itself, one spec per `(id, spec)`;
+/// queued again when the holder's own launch is refused.
+pub type Shadowed = std::sync::Arc<std::sync::Mutex<Vec<(String, JobSpec)>>>;
+
 /// One queued job, as stored in `<job>.json`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Job {
@@ -220,11 +224,12 @@ pub struct Queue {
     send: SendFn,
     modes: Option<&'static [&'static str]>,
     refused: Refused,
+    shadowed: Shadowed,
 }
 
 impl Queue {
     pub fn new(repo: &Path) -> Self {
-        Self { repo: repo.to_path_buf(), dir: repo.join(".orch/queue"), send: DEFAULT_SEND, modes: None, refused: Refused::default() }
+        Self { repo: repo.to_path_buf(), dir: repo.join(".orch/queue"), send: DEFAULT_SEND, modes: None, refused: Refused::default(), shadowed: Shadowed::default() }
     }
 
     /// Only claim jobs of these modes; the others stay queued for a holder that can run them
@@ -412,6 +417,20 @@ impl Queue {
         self.refused = refused;
     }
 
+    pub fn shadowed(&self) -> Shadowed {
+        self.shadowed.clone()
+    }
+
+    /// `ids` without those a queued or claimed job still has to run.
+    pub fn not_queued(&self, ids: Vec<String>) -> Vec<String> {
+        let waiting: Vec<String> = self
+            .list()
+            .iter()
+            .flat_map(|l| l.job.ids().into_iter().filter(|i| !done_marker(&l.path, i).exists()).collect::<Vec<_>>())
+            .collect();
+        ids.into_iter().filter(|i| !waiting.contains(i)).collect()
+    }
+
     fn is_refused(&self, job: &str) -> bool {
         self.refused.lock().is_ok_and(|r| r.contains(job))
     }
@@ -487,6 +506,11 @@ impl Queue {
                     eprintln!("orch: queue: #{id} not queued: already in run {owner}");
                     self.say(&job.requester, "report", &format!("#{id} not queued: already in run {owner}"));
                     mark_done(&claimed, &id);
+                    if let (true, Ok(mut s)) = (own.contains(&id), self.shadowed.lock()) {
+                        let issues = if job.mode == "ready-pickup" { vec![id.clone()] } else { vec![] };
+                        let spec = JobSpec { mode: job.mode.clone(), pr: job.pr.clone(), requester: job.requester.clone(), env: job.env.clone(), issues };
+                        s.push((id, spec));
+                    }
                     continue;
                 }
                 owned.push((id.clone(), run.to_string()));

@@ -52,6 +52,7 @@ fn enqueue_writes_one_valid_job_and_refuses_bad_input() {
     let mut s = spec("ready-pickup", "", "a-req", &["11", "12"]);
     s.env.insert("ORCH_MAX_ITER".into(), "2".into());
     let id = q.enqueue(&s).unwrap();
+    assert_eq!(q.not_queued(vec!["11".into(), "13".into()]), ["13"], "a watch tick never queues an id twice");
     let file = q.dir().join(format!("{id}.json"));
     let v: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!((v["issues"].clone(), v["requester"].clone()), (json!(["11", "12"]), json!("a-req")));

@@ -7,7 +7,7 @@
 use crate::log::{emit, NewEvent};
 use serde_json::json;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::cell::Cell;
 
 /// Loop rc: verify green.
 pub const RC_DONE: i32 = 0;
@@ -75,15 +75,24 @@ pub fn refused_reason(why: &str) -> String {
 /// Exit code of a drain child (`--under-run`) whose launch was refused: its job stays queued.
 pub const RC_REFUSED: u8 = 78;
 
-/// Process-wide: this run was refused before any agent of it started.
-static REFUSED: AtomicBool = AtomicBool::new(false);
-
-pub fn note_refused() {
-    REFUSED.store(true, Ordering::SeqCst);
+thread_local! {
+    // Per thread: the run's own loop notes and reads them; test threads stay apart.
+    static REFUSED: Cell<bool> = const { Cell::new(false) };
+    static RAN: Cell<bool> = const { Cell::new(false) };
 }
 
+pub fn note_refused() {
+    REFUSED.set(true);
+}
+
+/// An agent of this run started: a later refusal (a steer relaunch) no longer counts.
+pub fn note_ran() {
+    RAN.set(true);
+}
+
+/// This run was refused before any agent of it started.
 pub fn launch_refused() -> bool {
-    REFUSED.load(Ordering::SeqCst)
+    REFUSED.get() && !RAN.get()
 }
 
 /// One verify run: [`crate::verify::Ran`] plus the detailed host-lab class (`lab-up`,
@@ -182,6 +191,19 @@ mod tests {
 
     fn ver(rc: i32, class: &'static str, detail: &str) -> VerifyEnd {
         VerifyEnd { rc, class, detail: detail.into() }
+    }
+
+    /// Guard, trust and boundary refusals all arrive as [`AgentEnd::refused`].
+    #[test]
+    fn only_a_refusal_before_any_agent_counts_as_refused() {
+        let _home = crate::paths::TempHome::new();
+        let end = |refused: bool| AgentEnd { rc: 0, agent_ok: false, silent: None, refused: refused.then(|| "untrusted".into()) };
+        run(3, |i| end(i == 2), || ver(1, "product", ""), |_, _| {});
+        assert!(!launch_refused(), "a later hop: the job ran");
+        run(3, |_| end(true), || ver(0, "ok", ""), |_, _| {});
+        assert!(launch_refused());
+        note_ran();
+        assert!(!launch_refused(), "a refused steer relaunch: an agent had started");
     }
 
     #[test]

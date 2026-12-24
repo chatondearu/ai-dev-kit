@@ -11,7 +11,7 @@ blocked_by: [685, 686, 687]
 
 Flip the default to the sandbox for every client and delete the guard code, `--unguarded` and their fixtures. Slice 4 of epic #674; closes #667 and #615.
 
-Plan: [[../plans/PLAN-688-boundary-default-flip-delete-guard|PLAN-688]] · epic [[../plans/PLAN-674-effect-based-boundary|PLAN-674 § Slice 4]]
+Plan: [[../archive/plans/PLAN-688-boundary-default-flip-delete-guard|PLAN-688]] · epic [[../plans/PLAN-674-effect-based-boundary|PLAN-674 § Slice 4]]
 
 ## Acceptance
 

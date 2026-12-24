@@ -1,11 +1,11 @@
 # PLAN-687 — Native client sandbox flags stacked in the boundary (macOS-testable part)
 
 - **Status**: ready
-- **PRD**: [[../prd/PRD-cdamux-single-source-of-truth|PRD]]
+- **PRD**: [[../../prd/PRD-cdamux-single-source-of-truth|PRD]]
 - **Epic plan**: [[PLAN-674-effect-based-boundary|PLAN-674 § Slice 3]]
-- **Card**: [[../board/687-boundary-native-client-flags|687]]
+- **Card**: [[../../board/687-boundary-native-client-flags|687]]
 - **GitHub**: [#687](https://github.com/chatondearu/ai-dev-kit/issues/687)
-- **Follow-up**: [[../board/741-boundary-native-flags-live-checks|741]] · [#741](https://github.com/chatondearu/ai-dev-kit/issues/741) (live per-client checks, owner-run)
+- **Follow-up**: [[../../board/741-boundary-native-flags-live-checks|741]] · [#741](https://github.com/chatondearu/ai-dev-kit/issues/741) (live per-client checks, owner-run)
 - **Blocked by**: #685 (merged, PR #710)
 - **Merge order**: #686 first, then #687 rebases (both edit `worker.rs` and `client-parity.md`), #741 later, in the final QA (PLAN-674)
 - **Date**: 2026-12-19
@@ -18,9 +18,9 @@ ADR-028 decision 2: a client's native sandbox runs inside the cdamux sandbox. #6
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-028-effect-based-worker-boundary\|ADR-028]] | One write set and one network policy for all; a flag that fails nested is dropped, the cdamux sandbox stays |
-| [[../decisions/ADR-010-worker-cli-inheritance-and-tiers\|ADR-010]] | No CLI refused for lack of a native flag |
-| [[../decisions/ADR-019-worker-permission-boundary\|ADR-019]] | Text guard remains default until #688; deny patterns only behind `--guard=sandbox` |
+| [[../../decisions/ADR-028-effect-based-worker-boundary\|ADR-028]] | One write set and one network policy for all; a flag that fails nested is dropped, the cdamux sandbox stays |
+| [[../../decisions/ADR-010-worker-cli-inheritance-and-tiers\|ADR-010]] | No CLI refused for lack of a native flag |
+| [[../../decisions/ADR-019-worker-permission-boundary\|ADR-019]] | Text guard remains default until #688; deny patterns only behind `--guard=sandbox` |
 
 ## Scope
 

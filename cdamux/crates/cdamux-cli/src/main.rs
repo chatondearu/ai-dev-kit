@@ -1439,6 +1439,7 @@ fn issue_run_refused(client: &str, repo: &std::path::Path) -> bool {
 
 fn refused_before_start(why: Option<String>) -> bool {
     let Some(why) = why else { return false };
+    cdamux_core::run_loop::note_refused();
     let line = format!("blocked: {}", cdamux_core::run_loop::refused_reason(&why));
     eprintln!("{line}");
     if let Some(parent) = std::env::var("CDAMUX_AGENT_ID").ok().filter(|p| !p.is_empty()) {
@@ -1558,7 +1559,7 @@ fn cmd_run_pr_fix(repo: Option<String>, pr: u64, agent: Option<String>, lock: Ru
         other => {
             let why = other.err().unwrap_or_else(|| "--agent or ORCH_AGENT".into());
             eprintln!("run: --mode pr-fix needs an agent command: {why}");
-            return ExitCode::from(2);
+            return refused_exit(&lock, 2);
         }
     };
     let force_clean = force_clean || force_clean_env();
@@ -1575,12 +1576,13 @@ fn cmd_run_pr_fix(repo: Option<String>, pr: u64, agent: Option<String>, lock: Ru
         }
         u8::try_from(out.rc).unwrap_or(1)
     };
-    if let Some(held_by) = lock.under_run {
-        if !run_drain::under_run_ok(&lock_root, &held_by) {
+    if let Some(held_by) = &lock.under_run {
+        if !run_drain::under_run_ok(&lock_root, held_by) {
             eprintln!("run: --under-run {held_by}: that run does not hold the lock of {}", lock_root.display());
-            return ExitCode::from(2);
+            return refused_exit(&lock, 2);
         }
-        return ExitCode::from(work());
+        let rc = work();
+        return if cdamux_core::run_loop::launch_refused() { refused_exit(&lock, rc) } else { ExitCode::from(rc) };
     }
     let run = run_id();
     let spec = lock.queue.then(|| {
@@ -1621,8 +1623,21 @@ fn cmd_run_pr_fix(repo: Option<String>, pr: u64, agent: Option<String>, lock: Ru
             println!("queued for run {held} (job {job})");
             ExitCode::SUCCESS
         }
+        run_drain::Gate::Refused { job } => refused_job(&job),
         run_drain::Gate::Held(e) => lock_exit(&e),
     }
+}
+
+/// A refused launch exits `direct`, or [`cdamux_core::run_loop::RC_REFUSED`] for a drain child,
+/// so the drain keeps its job queued.
+fn refused_exit(lock: &RunLock, direct: u8) -> ExitCode {
+    ExitCode::from(if lock.under_run.is_some() { cdamux_core::run_loop::RC_REFUSED } else { direct })
+}
+
+/// `--queue` drained its own job at once and the launch was refused.
+fn refused_job(job: &str) -> ExitCode {
+    eprintln!("run: launch refused (reason above); job {job} stays queued");
+    ExitCode::from(1)
 }
 
 /// `cdamux run --watch`: one Ready pickup tick (or a tick every `ORCH_WATCH_POLL_SECS`).
@@ -1705,7 +1720,7 @@ fn cmd_run_watch(repo: Option<String>, agent: Option<String>, dry_run: bool, onc
             match cdamux_core::run_drain::drain_once(&root, &run, &exe_spawner(&root, &run), cap) {
                 Ok(cdamux_core::run_drain::DrainEnd::Held(holder)) => eprintln!("run --watch: run {holder} holds the lock and drains the job"),
                 // A one-tick caller (the timer) must see a failed worker.
-                Ok(cdamux_core::run_drain::DrainEnd::Failed) if once => return ExitCode::from(1),
+                Ok(cdamux_core::run_drain::DrainEnd::Failed | cdamux_core::run_drain::DrainEnd::Refused) if once => return ExitCode::from(1),
                 Ok(_) => {}
                 Err(e) => return lock_exit(&e),
             }
@@ -1748,6 +1763,10 @@ fn cmd_run_drain(repo: Option<String>, job: Option<String>, max_parallel: Option
         DrainEnd::Held(holder) => {
             eprintln!("orch: lock held by run {holder} ({})", root.join(".orch/orch.lock").display());
             ExitCode::from(cdamux_core::lock::EXIT_LOCK_HELD)
+        }
+        DrainEnd::Refused => {
+            eprintln!("run drain: launch refused (reason above); the job(s) stay queued in {}", root.join(".orch/queue").display());
+            ExitCode::from(1)
         }
         DrainEnd::Expired => ExitCode::from(1),
     }
@@ -1977,7 +1996,7 @@ fn run_issues_gated(
         Ok(c) => c,
         Err(e) => {
             eprintln!("run: {e}");
-            return ExitCode::from(2);
+            return refused_exit(&lock, 2);
         }
     };
     let run = std::env::var("ORCH_RUN_ID")
@@ -2085,12 +2104,13 @@ fn run_issues_gated(
         u8::try_from(report.rc).unwrap_or(1)
     };
     // The pipeline merges and cleans up: one run per repo (ADR-032 decision 3), as pr-fix.
-    if let Some(held_by) = lock.under_run {
-        if !cdamux_core::run_drain::under_run_ok(&lock_root, &held_by) {
+    if let Some(held_by) = &lock.under_run {
+        if !cdamux_core::run_drain::under_run_ok(&lock_root, held_by) {
             eprintln!("run: --under-run {held_by}: that run does not hold the lock of {}", lock_root.display());
-            return ExitCode::from(2);
+            return refused_exit(&lock, 2);
         }
-        return ExitCode::from(work());
+        let rc = work();
+        return if cdamux_core::run_loop::launch_refused() { refused_exit(&lock, rc) } else { ExitCode::from(rc) };
     }
     let spec = lock.queue.then(|| {
         let mut env = std::collections::BTreeMap::new();
@@ -2133,6 +2153,7 @@ fn run_issues_gated(
             println!("queued for run {held} (job {job})");
             ExitCode::SUCCESS
         }
+        cdamux_core::run_drain::Gate::Refused { job } => refused_job(&job),
         cdamux_core::run_drain::Gate::Held(e) => lock_exit(&e),
     }
 }

@@ -156,6 +156,29 @@ fn a_drained_job_with_an_open_blocker_is_held_without_gh_repo() {
     assert!(!stderr(&drained).contains("started #42"), "{}", stderr(&drained));
 }
 
+/// The drain's child inherits the default guard, which cannot launch a run agent: the job is
+/// kept and the drain says why.
+#[test]
+fn a_drain_refused_by_the_guard_keeps_the_job_and_exits_non_zero() {
+    if !have("perl") {
+        return;
+    }
+    let lab = Lab::new();
+    let mut holder = run_lock::hold_run_lock(&lab.repo(), "bash-run");
+    let repo = lab.repo();
+    let r = repo.to_str().unwrap();
+    let out = lab.cdamux(&["run", "--queue", "--repo", r, "--issue", "42", "--agent", "true"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+    let queued = jobs(&repo);
+
+    let drained = lab.cdamux(&["run", "drain", "--max-parallel", "1", "--repo", r]);
+    assert_eq!(drained.status.code(), Some(1), "{}", stderr(&drained));
+    assert!(stderr(&drained).contains("infra: agent did not start: "), "{}", stderr(&drained));
+    assert_eq!(jobs(&repo), queued, "the job is still queued");
+}
+
 /// I3 (#960): without `--agent` or `ORCH_AGENT`, pr-fix resolves the client like any run, and the
 /// queued job carries it, so it cannot fail later for lack of one.
 #[test]

@@ -24,11 +24,17 @@ expect() { ! run || fail "passed with: $1"; grep -q "$1" "$tmp/out" || { cat "$t
 
 run || { cat "$tmp/out" >&2; fail "clean fixture"; }
 
-echo 'bash skills/core/cda-dev/scripts/x.sh' >"$repo/README.md"
-expect 'deleted path'; rm "$repo/README.md"
+for ref in skills/core/cda-dev/scripts/x.sh skills/core/cda-graph/scripts/x.sh \
+  scripts/orch.sh scripts/merge-lock.sh scripts/import-kanban.sh cda-orch-auto.timer; do
+  echo "bash $ref" >"$repo/README.md"
+  expect 'deleted path'
+done
+rm "$repo/README.md"
 
-echo 'Run orch.sh.' >>"$repo/AGENTS.md"
-expect 'removed script named'; echo 'Use cdamux.' >"$repo/AGENTS.md"
+for f in AGENTS.md claude/CLAUDE.md; do
+  echo 'Run orch.sh.' >>"$repo/$f"
+  expect 'removed script named'; echo 'Use cdamux.' >"$repo/$f"
+done
 
 mkdir -p "$repo/skills/core/extra"; echo x >"$repo/skills/core/extra/SKILL.md"
 expect 'differs from skills/'; rm -r "$repo/skills/core/extra"

@@ -9,7 +9,9 @@ report() { echo "check-final-layout: $*" >&2; bad=1; }
 
 # 1. No reference to a deleted path. foam/ and archive/ are history; the excluded files
 # are this check, its test and two test fixtures that only need a path-shaped string.
-hits="$(git grep -nIE 'cda-dev/scripts|cda-graph/scripts|import-kanban\.sh|cda-orch-auto\.timer' -- . \
+# The scripts/<name>.sh form is how a skill names its own scripts.
+removed='(orch|orch-auto|orch-cleanup|orch-lock-retry|merge-lock|headless)\.sh'
+hits="$(git grep -nIE "cda-dev/scripts|cda-graph/scripts|scripts/$removed|import-kanban\.sh|cda-orch-auto\.timer" -- . \
   ':!foam' ':!archive' ':!scripts/check-final-layout.sh' ':!scripts/tests/test_check_final_layout.sh' \
   ':!cdamux/crates/cdamux-core/src/run_review.rs' \
   ':!cdamux/crates/cda-hook/tests/fixtures/guard_cases.jsonl')" || [ $? = 1 ]
@@ -17,8 +19,7 @@ hits="$(git grep -nIE 'cda-dev/scripts|cda-graph/scripts|import-kanban\.sh|cda-o
 $hits"
 
 # 2. The always-read files name cdamux, never a removed script.
-hits="$(grep -nE '(orch|orch-auto|orch-cleanup|orch-lock-retry|merge-lock|headless)\.sh' \
-  AGENTS.md claude/CLAUDE.md)" || [ $? = 1 ]
+hits="$(grep -nE "$removed" AGENTS.md claude/CLAUDE.md)" || [ $? = 1 ]
 [ -z "$hits" ] || report "removed script named:
 $hits"
 

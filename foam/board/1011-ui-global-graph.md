@@ -11,7 +11,7 @@ blocked_by: [1010]
 
 One graph shows all running work, one lane per project, with recently finished tasks.
 
-Plan: [[../plans/PLAN-1005-cdamux-tui-redesign]] § Slice 6 · brief: issue body
+Plan: [[../archive/plans/PLAN-1005-cdamux-tui-redesign]] § Slice 6 · brief: issue body
 
 ## Acceptance
 

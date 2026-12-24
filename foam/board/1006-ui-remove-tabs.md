@@ -10,7 +10,7 @@ github_issue: 1006
 
 The side panel keeps Preview and Orch graph, with a clickable strip. ADR-034 records why the other tabs go.
 
-Plan: [[../plans/PLAN-1005-cdamux-tui-redesign]] § Slice 1 · brief: issue body
+Plan: [[../archive/plans/PLAN-1005-cdamux-tui-redesign]] § Slice 1 · brief: issue body
 
 ## Acceptance
 

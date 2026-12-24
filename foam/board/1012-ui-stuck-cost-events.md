@@ -11,7 +11,7 @@ blocked_by: [1009, 1010]
 
 Rows and cards show a stuck worker and its cost, and `r` shows what happened last.
 
-Plan: [[../plans/PLAN-1005-cdamux-tui-redesign]] § Slice 7 · brief: issue body
+Plan: [[../archive/plans/PLAN-1005-cdamux-tui-redesign]] § Slice 7 · brief: issue body
 
 ## Acceptance
 

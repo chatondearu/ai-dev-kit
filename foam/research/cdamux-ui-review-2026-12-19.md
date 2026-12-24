@@ -277,9 +277,9 @@ turn it into the `Ctrl+R` action alone — open question 3); `G`/`g` semantics (
 
 ## 6. Suggested slicing (for the owner to turn into issues; not created here)
 
-**Planned 2026-12-23** in [PLAN-1005](../plans/PLAN-1005-cdamux-tui-redesign.md) (epic
+**Planned 2026-12-23** in [PLAN-1005](../archive/plans/PLAN-1005-cdamux-tui-redesign.md) (epic
 [#1005](https://github.com/chatondearu/ai-dev-kit/issues/1005)). The plan wins where it differs from this list;
-the answers to section 8 are in [PRD-1005](../prd/PRD-1005-cdamux-tui-redesign.md).
+the answers to section 8 are in [PRD-1005](../archive/prd/PRD-1005-cdamux-tui-redesign.md).
 
 1. **Slice A (M)** — remove Foam/Board tabs + clickable strip (proposal 1) — independent, lands first.
 2. **Slice B (S–M)** — `[open]` setting, `open_path`, keys, chrome links (2). Fluffmind issue F1+F2 in parallel.

@@ -100,7 +100,7 @@ fast-lane work with no command to check it. Else `medium`.
 After a `quality` stop, classify it: `spec` or `effort` → fresh run at the same
 tier; `capability` → one rung up, once; a failure at `large` → ask the maintainer
 (`xxl` only on their word). Record it first with `cdamux tier decide`; exit 1 =
-no run. Full decision table: `cda-orchestrator` § Escalation.
+no run. Full decision table: `cda-orchestrator` `references/escalation.md`.
 
 ## Pipeline
 

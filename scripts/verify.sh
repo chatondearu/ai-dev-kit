@@ -43,6 +43,9 @@ node scripts/check-links.mjs
 # Fenced `cdamux` commands of the operator docs exist (#768).
 node scripts/check-doc-commands.mjs
 bash scripts/tests/test_check_doc_commands.sh
+# Orchestrator skill: body at most 8 KB, references linked, fenced commands exist (#769).
+bash scripts/tests/test_check_orch_skill.sh
+node scripts/check-doc-commands.mjs skills/core/cda-orchestrator/SKILL.md skills/core/cda-orchestrator/references/*.md
 bash skills/quality/cda-kiss/hooks/test.sh
 # Always-injected budget (#676): assemble enforces CLAUDE.md <= 3072 bytes; AGENTS.md <= 2048.
 tmp_claude="$(mktemp)"

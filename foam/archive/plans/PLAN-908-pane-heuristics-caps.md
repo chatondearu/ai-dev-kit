@@ -1,7 +1,7 @@
 # PLAN-908 — pane heuristics only for clients with neither hooks nor a stream
 
 - **Status**: draft
-- **PRD**: [[../../prd/PRD-678-agent-adapter-acp|PRD-678]]
+- **PRD**: [[../prd/PRD-678-agent-adapter-acp|PRD-678]]
 - **GitHub**: [#908](https://github.com/chatondearu/ai-dev-kit/issues/908) (blocks closing #678)
 - **Date**: 2026-12-21
 

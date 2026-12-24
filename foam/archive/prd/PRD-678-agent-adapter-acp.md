@@ -7,7 +7,7 @@
 
 ## Problem
 
-Six clients are special-cased in six `match` sites (`spawn.rs`, `worker.rs` x3, `restore.rs`, `GUARDED_CLIENTS`); adding a client means touching all of them, and the clients the owner wants first-class (factory, gemini, and every ACP CLI such as goose and copilot) have no path (amp runs as `amp -x --stream-json`, not ACP: out of scope, follow-up). Nothing records what a worker costs: no `usage` event exists, so the digest cannot show cost and the owner cannot see where tokens go. Source: [[../research/system-audit-2026-12-18|system audit]] §5.3, §9 slice 6.
+Six clients are special-cased in six `match` sites (`spawn.rs`, `worker.rs` x3, `restore.rs`, `GUARDED_CLIENTS`); adding a client means touching all of them, and the clients the owner wants first-class (factory, gemini, and every ACP CLI such as goose and copilot) have no path (amp runs as `amp -x --stream-json`, not ACP: out of scope, follow-up). Nothing records what a worker costs: no `usage` event exists, so the digest cannot show cost and the owner cannot see where tokens go. Source: [[../../research/system-audit-2026-12-18|system audit]] §5.3, §9 slice 6.
 
 ## Goals
 
@@ -35,7 +35,7 @@ Six clients are special-cased in six `match` sites (`spawn.rs`, `worker.rs` x3, 
 
 ### Functional
 
-- [ ] Decisions of [[../decisions/ADR-030-agent-adapters|ADR-030]] hold as written.
+- [ ] Decisions of [[../../decisions/ADR-030-agent-adapters|ADR-030]] hold as written.
 - [ ] `usage` events validate against the audit §5.1 schema; `unit` is one of `usd|tokens|credits|acu`.
 - [ ] Parsers ignore unknown fields and event types; a missing usage block yields no event, not an error.
 
@@ -47,9 +47,9 @@ Six clients are special-cased in six `match` sites (`spawn.rs`, `worker.rs` x3, 
 
 ## Related project memory
 
-- ADRs: [[../decisions/ADR-030-agent-adapters|ADR-030]], [[../decisions/ADR-027-event-log-source-of-truth|ADR-027]], [[../decisions/ADR-028-effect-based-worker-boundary|ADR-028]], [[../decisions/ADR-029-task-graph|ADR-029]]
+- ADRs: [[../../decisions/ADR-030-agent-adapters|ADR-030]], [[../../decisions/ADR-027-event-log-source-of-truth|ADR-027]], [[../../decisions/ADR-028-effect-based-worker-boundary|ADR-028]], [[../../decisions/ADR-029-task-graph|ADR-029]]
 - PRD: [[PRD-cdamux-single-source-of-truth|PRD cdamux single source of truth]]
-- Research: [[../research/system-audit-2026-12-18|system-audit-2026-12-18]]
+- Research: [[../../research/system-audit-2026-12-18|system-audit-2026-12-18]]
 
 ## Open questions
 

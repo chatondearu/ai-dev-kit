@@ -11,7 +11,7 @@ blocked_by: [688, 695]
 
 The remaining client `match` sites of `worker.rs` call the adapter; `GUARDED_CLIENTS` is gone. Slice 3 of epic #678.
 
-Plan: [[../plans/PLAN-678-agent-adapter-acp|PLAN-678 § Slice 3]] · fast lane brief: the issue comment
+Plan: [[../archive/plans/PLAN-678-agent-adapter-acp|PLAN-678 § Slice 3]] · fast lane brief: the issue comment
 
 ## Acceptance
 

@@ -36,6 +36,6 @@ Owner decision 6 (2026-12-18), planned 2026-12-19:
 
 ## References
 
-- Issue [#678](https://github.com/chatondearu/ai-dev-kit/issues/678), plan [[../plans/PLAN-678-agent-adapter-acp|PLAN-678]], PRD [[../prd/PRD-678-agent-adapter-acp|PRD-678]]
+- Issue [#678](https://github.com/chatondearu/ai-dev-kit/issues/678), plan [[../archive/plans/PLAN-678-agent-adapter-acp|PLAN-678]], PRD [[../archive/prd/PRD-678-agent-adapter-acp|PRD-678]]
 - `foam/research/system-audit-2026-12-18.md` §5.3, §9
 - `cdamux/crates/cdamux-core/src/{spawn,restore,worker,tiers,client_name}.rs`

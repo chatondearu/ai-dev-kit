@@ -11,7 +11,7 @@ blocked_by: [700, 697]
 
 `client = "acp"`: spawn any ACP CLI from one `[agents.<name>]` block under the cdamux sandbox. Slice 6 of epic #678.
 
-Plan: [[../plans/PLAN-678-agent-adapter-acp|PLAN-678 § Slice 6]] · fast lane brief: the issue comment
+Plan: [[../archive/plans/PLAN-678-agent-adapter-acp|PLAN-678 § Slice 6]] · fast lane brief: the issue comment
 
 ## Acceptance
 

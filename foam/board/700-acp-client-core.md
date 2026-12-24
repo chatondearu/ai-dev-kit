@@ -11,7 +11,7 @@ blocked_by: [673, 695, 696]
 
 An ACP client library driving one prompt turn over stdio, mapped to log events, tested against a fake ACP agent. Slice 5 of epic #678.
 
-Plan: [[../plans/PLAN-678-agent-adapter-acp|PLAN-678 § Slice 5]] · fast lane brief: the issue comment
+Plan: [[../archive/plans/PLAN-678-agent-adapter-acp|PLAN-678 § Slice 5]] · fast lane brief: the issue comment
 
 ## Acceptance
 

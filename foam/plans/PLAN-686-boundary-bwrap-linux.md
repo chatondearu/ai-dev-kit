@@ -3,7 +3,8 @@
 - **Status**: ready
 - **PRD**: [[../prd/PRD-cdamux-single-source-of-truth|PRD]]
 - **Epic plan**: [[PLAN-674-effect-based-boundary|PLAN-674 § Slice 2]]
-- **Card**: [[../board/686-boundary-bwrap-linux|686]] · **GitHub**: [#686](https://github.com/chatondearu/ai-dev-kit/issues/686)
+- **Card**: [[../board/686-boundary-bwrap-linux|686]]
+- **GitHub**: [#686](https://github.com/chatondearu/ai-dev-kit/issues/686)
 - **Blocked by**: #685 (merged, PR #710)
 - **Date**: 2026-12-19
 

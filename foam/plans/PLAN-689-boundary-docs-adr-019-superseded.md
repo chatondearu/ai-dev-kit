@@ -3,7 +3,8 @@
 - **Status**: done
 - **PRD**: [[../prd/PRD-cdamux-single-source-of-truth|PRD]]
 - **Epic plan**: [[PLAN-674-effect-based-boundary|PLAN-674 § Slice 5]]
-- **Card**: [[../board/689-boundary-docs-adr-019-superseded|689]] · **GitHub**: [#689](https://github.com/chatondearu/ai-dev-kit/issues/689)
+- **Card**: [[../board/689-boundary-docs-adr-019-superseded|689]]
+- **GitHub**: [#689](https://github.com/chatondearu/ai-dev-kit/issues/689)
 - **Blocked by**: #688
 - **Date**: 2026-12-19
 

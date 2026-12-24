@@ -1,8 +1,8 @@
 ---
 title: "docs(kit): ADR-001 and ADR-025 notes, final repo check for the removal and the foam diet"
-status: backlog
+status: in-review
 priority: P2
-updated: 2026-12-19
+updated: 2026-12-24
 github_issue: 770
 blocked_by: [764, 765, 766, 767, 768, 769]
 ---

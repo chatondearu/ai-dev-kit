@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): `cdamux digest` — one ≤ 1 KB read of live workers, unread counts and due asks (ADR-023 slice 3)"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-07
+updated: 2026-12-24
 ---
 
 ## Goal

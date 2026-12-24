@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): role defaults, reviewer floor large, planner and research start large (tier policy slice 3)"
-status: ready
+status: done
 priority: P2
-updated: 2026-12-22
+updated: 2026-12-24
 github_issue: 976
 ---
 

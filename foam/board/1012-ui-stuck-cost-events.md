@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): stuck badge, cost and event tail in the TUI (UI redesign slice 7)"
-status: review
+status: done
 priority: P2
 updated: 2026-12-24
 github_issue: 1012

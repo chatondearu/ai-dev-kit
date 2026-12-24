@@ -1,8 +1,8 @@
 ---
 title: "fix(cdamux): Settings save keeps config comments and unknown keys"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-07
+updated: 2026-12-24
 ---
 
 PR: [#501](https://github.com/chatondearu/ai-dev-kit/pull/501)

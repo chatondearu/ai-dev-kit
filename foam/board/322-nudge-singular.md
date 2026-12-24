@@ -1,8 +1,8 @@
 ---
 title: "fix(cdamux): orchestrator nudge uses the singular for one message"
-status: backlog
+status: done
 priority: P2
-updated: 2026-11-23
+updated: 2026-12-24
 github_issue: 322
 ---
 

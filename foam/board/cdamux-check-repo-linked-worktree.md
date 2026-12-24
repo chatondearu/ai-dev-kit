@@ -1,8 +1,8 @@
 ---
 title: "fix(cdamux): check_repo refuses every linked worktree (config --worktree)"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 ## Goal

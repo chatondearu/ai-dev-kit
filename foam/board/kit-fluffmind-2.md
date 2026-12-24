@@ -1,8 +1,8 @@
 ---
 title: "feat(cda-hook): Fluffmind mapped-folder guard (K3) and worker allowlist/sandbox (K5)"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-16
+updated: 2026-12-24
 ---
 
 ## Goal

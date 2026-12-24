@@ -1,8 +1,8 @@
 ---
 title: "fix(cdamux): report why a run agent did not start instead of exit 127"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-23
+updated: 2026-12-24
 github_issue: 1033
 ---
 

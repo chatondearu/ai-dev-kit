@@ -1,8 +1,8 @@
 ---
 title: "feat(kit): parent escalation rule with recorded reason class (tier policy slice 4)"
-status: ready
+status: done
 priority: P2
-updated: 2026-12-22
+updated: 2026-12-24
 github_issue: 977
 ---
 

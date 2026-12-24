@@ -1,8 +1,8 @@
 ---
 title: "research(kit): reviewer depth at tier large (tier policy slice 7)"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-23
+updated: 2026-12-24
 github_issue: 980
 blocked_by: [976]
 ---

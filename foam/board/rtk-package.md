@@ -1,8 +1,8 @@
 ---
 title: "feat(aitools): package rtk 1.3.0 and opt-in cda.aitools.rtk"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-12
+updated: 2026-12-24
 ---
 
 ## Goal

@@ -1,8 +1,8 @@
 ---
 title: "fix(cdamux): pr-fix fails when the PR branch is checked out in another worktree"
-status: ready
+status: done
 priority: P1
-updated: 2026-12-23
+updated: 2026-12-24
 github_issue: 1034
 ---
 

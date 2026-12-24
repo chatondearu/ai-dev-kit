@@ -1,8 +1,8 @@
 ---
 title: "fix(cdamux): --web means the same for every worker client"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-07
+updated: 2026-12-24
 ---
 
 ## Goal

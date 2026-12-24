@@ -1,8 +1,8 @@
 ---
 title: "fix(cdamux): a sandboxed Claude worker starts unattended with a subscription token (release blocker)"
-status: review
+status: in-review
 priority: P1
-updated: 2026-12-23
+updated: 2026-12-24
 github_issue: 1019
 blocked_by: []
 ---

@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): resolved-model guard for the Claude tier rows (tier policy slice 2)"
-status: ready
+status: done
 priority: P1
-updated: 2026-12-22
+updated: 2026-12-24
 github_issue: 975
 ---
 

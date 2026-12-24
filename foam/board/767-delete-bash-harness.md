@@ -1,6 +1,6 @@
 ---
 title: "chore(kit): delete the bash orchestration harness (orch.sh, lib, merge-lock, queue scripts) and its tests"
-status: in-review
+status: done
 priority: P2
 updated: 2026-12-24
 github_issue: 767

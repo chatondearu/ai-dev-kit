@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): per-sender inbox bound — drop identical repeats, cap unacked lines per sender (decision 6a)"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-07
+updated: 2026-12-24
 blocked_by: [orch-presence-wake, orch-human-turn-digest, orch-cdamux-digest]
 ---
 

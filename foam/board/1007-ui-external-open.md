@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): open foam files in an external app, [open] setting (UI redesign slice 2)"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-23
+updated: 2026-12-24
 github_issue: 1007
 blocked_by: [1006]
 ---

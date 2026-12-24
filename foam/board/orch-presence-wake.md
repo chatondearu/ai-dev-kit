@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): presence-aware paste — hold the wake line while a human types (ADR-023 slice 1)"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-07
+updated: 2026-12-24
 ---
 
 ## Goal

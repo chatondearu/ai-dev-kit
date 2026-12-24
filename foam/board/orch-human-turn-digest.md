@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): human turns stay human — digest line on the owner's prompt, Stop hand-over only for due ask/error (ADR-023 slice 2)"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-07
+updated: 2026-12-24
 ---
 
 ## Goal

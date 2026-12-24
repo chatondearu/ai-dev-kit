@@ -152,7 +152,7 @@ the variable is the only way. A flag wins over its variable unless the row says 
 Removed with the bash harness, no longer read: `ORCH_GRAPH` (and `--no-graph`),
 `ORCH_GRAPH_INTEGRATOR`, `ORCH_GRAPH_PLAN_PARALLEL`, `ORCH_GRAPH_PLAN_MAX_PARALLEL`,
 `ORCH_PROGRESS`, `ORCH_SANDBOX` (and `--sandbox`), `ORCH_TMUX`, `ORCH_TMUX_KEEP`,
-`ORCH_TIER_MAX`.
+`ORCH_TIER_MAX` (a queued job still carries it, but it is ignored).
 
 `cdamux tier resolve --command <cmd>` prints `<tier><TAB><flags>` for an agent command
 run as a role (exit 1: tier table not readable). `cdamux tier decide <repo>#<id> --failed

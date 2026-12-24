@@ -221,7 +221,7 @@ exit 75; with it, the job is queued for the holder.
 
 ```bash
 ORCH_GUARD=text cdamux run --queue --repo /path/to/repo --issue 12
-cdamux run drain --repo /path/to/repo
+ORCH_GUARD=text cdamux run drain --repo /path/to/repo
 cdamux proj locks
 ```
 

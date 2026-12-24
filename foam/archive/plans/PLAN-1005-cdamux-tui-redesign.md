@@ -7,7 +7,7 @@
 
 ## Summary
 
-Eight PRs turn the Fleet TUI into the design the owner validated: fewer tabs, documents in an external app, rows that show who needs attention, and one graph read from the event log. cdamux 0.1.0 is published ([[../board/cdamux-release-cadence|cdamux-release-cadence]]), so work starts with slice 1.
+Eight PRs turn the Fleet TUI into the design the owner validated: fewer tabs, documents in an external app, rows that show who needs attention, and one graph read from the event log. cdamux 0.1.0 is published ([[../../board/cdamux-release-cadence|cdamux-release-cadence]]), so work starts with slice 1.
 
 The issue body of each slice holds its scope and acceptance. This plan holds what they share: order, constraints, design choices and tests.
 
@@ -26,12 +26,12 @@ The issue body of each slice holds its scope and acceptance. This plan holds wha
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-012-foam-browser-replaces-notes-sidecar|ADR-012]] | Accepted today: slice 1 supersedes it with ADR-034 in the same PR that removes the tab |
-| [[../decisions/ADR-021-cdamux-live-board|ADR-021]] | Only the Fleet tab goes; the projection, `cdamux board` and `GET /v1/board` stay |
-| [[../decisions/ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] | Top tabs stay Fleet and Settings; ADR-034 amends the list of side tabs |
-| [[../decisions/ADR-004-cdamux|ADR-004]] | Few dependencies; no network on a draw or refresh path |
-| [[../decisions/ADR-014-cdamux-dedicated-navigator-session|ADR-014]] | The navigator never splits or joins a pane of an agent session |
-| [[../decisions/ADR-027-event-log-source-of-truth|ADR-027]] / [[../decisions/ADR-029-task-graph|ADR-029]] | The TUI only reads projections; it adds no store |
+| [[../../decisions/ADR-012-foam-browser-replaces-notes-sidecar|ADR-012]] | Accepted today: slice 1 supersedes it with ADR-034 in the same PR that removes the tab |
+| [[../../decisions/ADR-021-cdamux-live-board|ADR-021]] | Only the Fleet tab goes; the projection, `cdamux board` and `GET /v1/board` stay |
+| [[../../decisions/ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] | Top tabs stay Fleet and Settings; ADR-034 amends the list of side tabs |
+| [[../../decisions/ADR-004-cdamux|ADR-004]] | Few dependencies; no network on a draw or refresh path |
+| [[../../decisions/ADR-014-cdamux-dedicated-navigator-session|ADR-014]] | The navigator never splits or joins a pane of an agent session |
+| [[../../decisions/ADR-027-event-log-source-of-truth|ADR-027]] / [[../../decisions/ADR-029-task-graph|ADR-029]] | The TUI only reads projections; it adds no store |
 
 Do not violate accepted ADRs without superseding them.
 

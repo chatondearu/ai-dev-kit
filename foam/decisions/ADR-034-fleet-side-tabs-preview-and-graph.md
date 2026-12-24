@@ -11,7 +11,7 @@
 
 The Fleet side panel had five tabs. The Foam browser and the Board repeat what the
 owner reads better in Fluffmind, and the Review tab showed little more than the PR
-and issue of the session ([[../prd/PRD-1005-cdamux-tui-redesign|PRD-1005]]).
+and issue of the session ([[../archive/prd/PRD-1005-cdamux-tui-redesign|PRD-1005]]).
 
 ## Decision
 
@@ -42,5 +42,5 @@ and issue of the session ([[../prd/PRD-1005-cdamux-tui-redesign|PRD-1005]]).
 
 ## References
 
-- Plan: [[../plans/PLAN-1005-cdamux-tui-redesign|PLAN-1005]] § Slice 1
+- Plan: [[../archive/plans/PLAN-1005-cdamux-tui-redesign|PLAN-1005]] § Slice 1
 - [[ADR-004-cdamux|ADR-004]]

@@ -45,7 +45,7 @@ On the `low disk` error, run `cdamux worker clean` (finished worktrees only) and
 once; still low → report to the owner.
 Report per project (repo → workers → PRs); refs, not pasted transcripts.
 
-Its heartbeat is a `report` every 300 s. A cdamux with the wake policy
+A `cdamux run` heartbeat is a `report` every 300 s. A cdamux with the wake policy
 (`cdamux msg due` exists) lets them ride the next wake. On an older cdamux each
 one wakes you: put `ORCH_HEARTBEAT_SECS=1800` in front of the launch line.
 

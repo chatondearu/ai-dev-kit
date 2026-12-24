@@ -47,9 +47,9 @@ prints a session's pane text read-only
 ## Runs
 
 ```bash
-cdamux run --repo /path/to/repo --issue 12 --issue 15
+ORCH_GUARD=text cdamux run --repo /path/to/repo --issue 12 --issue 15
 cdamux run --repo /path/to/repo --issue 12 --dry-run
-cdamux run --repo /path/to/repo --mode pr-fix --pr 88
+ORCH_GUARD=text cdamux run --repo /path/to/repo --mode pr-fix --pr 88
 ```
 
 A run needs `gh`, an agent CLI and a spec for each issue: a `foam/plans/PLAN-<id>-*`

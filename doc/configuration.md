@@ -258,12 +258,13 @@ Under foam / `CDA_FOAM_HOME`, commit `architecture.json`, `descriptions/`, and t
 | Path | Purpose |
 | ---- | ------- |
 | `.orch/worktrees/` | Per-issue worktrees |
-| `.orch/run/` | Worker logs and `.steer` files |
+| `.orch/worktrees/<N>-issue-<N>/.orch/` | Logs of `run --issue N`: `agent-<phase>-<iter>.log`, `verify.log`, `verifier.log`, `review-<round>.log`, `gate-verify.log` |
+| `.orch/run/` | `.steer` files, and the pr-fix logs `pr-<N>-fix-agent-<hop>.log`, `pr-<N>-review-<round>.log` |
 | `.orch/queue/` | Jobs queued behind the run lock |
 | `.orch/headless/` | Headless prompt copy and agent logs |
 | `.orch/orch.lock` | Run lock. Without `flock` it is the dir `.orch/orch.lock.d/` holding the owner `pid`; a dead pid is taken over |
 | `.orch/merge.lock` | Merge lock |
-| `.orch/gate-verify.log` | Output of the `gate` verify |
+| `.orch/gate-verify.log` | Output of the `run gate-batch` verify (also `gate-base.log`, `gate-pr-<N>.log` on red) |
 | `$CDAMUX_HOME/runs/<run_id>.json` | Run graph cache (Fleet / API) |
 
 `cdamux run cleanup` lists leftover `.orch/worktrees`, and removes them with `--apply`.

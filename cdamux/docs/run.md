@@ -168,7 +168,9 @@ holder's release with the lock. A held lock exits 75 (`orch: lock held by run <i
 
 - `--queue` writes the job to `<repo>/.orch/queue/<job>.json` (atomic rename) and prints
   `queued for run <id> (job <job>)`, exit 0. A job is data: env keys are an allowlist, ids a pattern;
-  a rejected file goes to `queue/bad/`.
+  a rejected file goes to `queue/bad/`. A job carries only `ORCH_AGENT`, `ORCH_MAX_ITER`,
+  `ORCH_FORCE_CLEAN`, `ORCH_SILENT_GRAPH_SECS`, `ORCH_HEARTBEAT_SECS`, `ORCH_CI_TIMEOUT`,
+  `ORCH_TIER` and `ORCH_TIER_MAX`; `--agent` and `--force-clean` set the matching variable.
 - The holder drains the queue into its pool; `--max-parallel` (default 3) covers its own workers
   too. `--graph-plan` is never queued: it waits for the lock. `cdamux run drain
   [--repo R] [--max-parallel N]` takes the lock when it is free, claims by rename into

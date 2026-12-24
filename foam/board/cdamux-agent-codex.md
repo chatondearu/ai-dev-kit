@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): codex as a spawnable agent ([agents.codex])"
-status: done
+status: in-review
 priority: P2
 updated: 2026-12-24
 ---

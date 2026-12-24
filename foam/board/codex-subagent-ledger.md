@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): codex sub-agents in the sub-agent ledger"
 status: backlog
-priority: P3
-updated: 2026-12-07
+priority: P2
+updated: 2026-12-24
 ---
 
 ## Goal

@@ -2,7 +2,7 @@
 
 - **Status**: done
 - **PRD**: [[../prd/PRD-678-agent-adapter-acp|PRD-678]]
-- **GitHub**: [#678](https://github.com/chatondearu/ai-dev-kit/issues/678) — slices #695–#705
+- **GitHub**: [#678](https://github.com/chatondearu/ai-dev-kit/issues/678) — slices #695–#697, #699–#705
 - **Date**: 2026-12-19
 
 ## Summary

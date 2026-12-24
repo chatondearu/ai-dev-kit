@@ -48,8 +48,10 @@ every project carried three top-level directories for one thing.
    ([[ADR-016-foam-first-kanban|ADR-016]]).
 2. **Finished plans and PRDs are archived.** `cdamux board reconcile` moves a plan
    whose cards are all `done` to `foam/archive/plans/`, and its PRD to
-   `foam/archive/prd/` with the last plan that names it (#766). `foam/plans/`
-   holds no finished plan; `scripts/check-final-layout.sh` checks it.
+   `foam/archive/prd/` with the last plan that names it (#766). The rule, and
+   the check in `scripts/check-final-layout.sh`, only see plans whose `**GitHub**`
+   line (and `## Slices` table, if any) names issues that all have a card. Other
+   plans, such as those with only a `**Card**` line, are archived by hand.
 3. **No `foam/features/`.** The feature catalog is archived. The auto-merge
    allowlist keeps refusing the path.
 

@@ -177,12 +177,13 @@ pub fn fleet_help_text() -> String {
 /// Keep the footer on one row: drop items (right to left) before the last two
 /// (`? help · q quit`), so the way out stays visible on narrow terminals.
 pub fn fit_footer(footer: &str, width: usize) -> String {
-    let mut items: Vec<&str> = footer.split(" · ").collect();
-    let len = |items: &[&str]| items.join(" · ").chars().count();
+    let sep = if footer.contains(" · ") { " · " } else { "·" };
+    let mut items: Vec<&str> = footer.split(sep).collect();
+    let len = |items: &[&str]| items.join(sep).chars().count();
     while len(&items) > width && items.len() > 2 {
         items.remove(items.len() - 3);
     }
-    items.join(" · ")
+    items.join(sep)
 }
 
 #[cfg(test)]

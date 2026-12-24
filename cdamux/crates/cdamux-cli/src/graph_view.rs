@@ -7,6 +7,7 @@ use crate::refresh::Marks;
 use crate::theme;
 use cdamux_core::focus_graph::{layout_lanes, FocusGraph, FocusKind, FocusLayout, FocusNode, FocusView, TaskFeed};
 use cdamux_core::global_graph::{GlobalQuery, GlobalView, GraphFilter, Lane};
+use cdamux_core::task::is_terminal;
 use cdamux_core::{
     find_orch_graph_from_cwd, find_orch_run_from_cwd, find_orch_run_status_from_cwd,
     load_orch_graph_at, worker_steps, Glyph, NodeState, OrchGraphFile, OrchWorkerStatus, Step,
@@ -474,10 +475,14 @@ pub(crate) fn worker_steps_text(worker: Option<&OrchWorkerStatus>) -> String {
         .unwrap_or_default()
 }
 
+/// The stuck badge of a card. A finished task keeps its owner, who may be stuck elsewhere.
+fn stuck_of(node: &FocusNode, marks: &Marks) -> Option<String> {
+    marks.stuck(node.agent.as_deref()).filter(|_| !is_terminal(&node.status))
+}
+
 fn badges(node: &FocusNode, marks: &Marks) -> Line<'static> {
     let mut spans = Vec::new();
-    let agent = node.agent.as_deref();
-    if let Some(stuck) = marks.stuck(agent) {
+    if let Some(stuck) = stuck_of(node, marks) {
         // Instead of the status: the card is narrow, and stuck means working.
         spans.push(theme::badge(&stuck, theme::warn(), false));
     } else if !node.status.is_empty() {
@@ -526,7 +531,7 @@ pub(crate) fn card(buf: &mut Buffer, area: Rect, node: &FocusNode, marks: &Marks
     let state = node.state();
     let mut head = Line::from(vec![Span::styled(format!("{} ", state.icon()), Style::default().fg(node_state_color(state)))]);
     // A one-row card has no badge line: the stuck badge leads its title.
-    if let Some(stuck) = marks.stuck(node.agent.as_deref()).filter(|_| inner.height == 1) {
+    if let Some(stuck) = stuck_of(node, marks).filter(|_| inner.height == 1) {
         head.push_span(Span::styled(format!("{stuck} "), Style::default().fg(theme::warn())));
     }
     head.push_span(Span::styled(title.clone(), Style::default().fg(theme::text())));
@@ -617,7 +622,7 @@ impl Widget for FocusWidget<'_> {
             let mut one = Buffer::empty(size);
             let node = &self.scene.nodes[c.node];
             let root = rooted && c.node == view.focus;
-            card(&mut one, size, node, &self.scene.marks, root,self.cursor == Some(c.node), view.dimmed[c.node]);
+            card(&mut one, size, node, &self.scene.marks, root, self.cursor == Some(c.node), view.dimmed[c.node]);
             for y in 0..size.height {
                 for x in 0..size.width {
                     if let Some(to) = place(c.x + x as usize, c.y + y as usize).and_then(|p| buf.cell_mut(p)) {
@@ -917,13 +922,43 @@ mod tests {
     #[test]
     fn cards_show_the_stuck_badge_and_the_cost_of_their_agent() {
         let mut s = scene();
-        s.nodes[0].agent = Some("a-1".into());
+        let open = s.position(Some("b"));
+        s.nodes[open].agent = Some("a-1".into());
         s.marks.stuck.insert("a-1".into(), "15m".into());
         s.marks.cost.insert("a-1".into(), "1.5000 usd".into());
-        let wide = screen(120, 24, &s, 0);
+        let wide = screen(120, 24, &s, open);
         assert!(wide.contains("stuck 15m") && wide.contains("1.5000 usd"), "{wide}");
-        assert!(screen(80, 24, &s, 0).contains("stuck 15m"));
+        assert!(screen(80, 24, &s, open).contains("stuck 15m"));
         assert!(GRAPH_FOOTER_NARROW.chars().count() <= 80, "{GRAPH_FOOTER_NARROW}");
+        let short = crate::keymap::fit_footer(GRAPH_FOOTER_NARROW, 60);
+        assert!(short.chars().count() <= 60 && short.ends_with("g back·q quit"), "{short}");
+    }
+
+    #[test]
+    fn a_finished_task_shows_no_stuck_badge() {
+        let mut s = scene();
+        let done = s.position(Some("a"));
+        s.nodes[done].agent = Some("a-1".into());
+        s.marks.stuck.insert("a-1".into(), "15m".into());
+        for width in [80, 120] {
+            let text = screen(width, 24, &s, done);
+            assert!(!text.contains("stuck"), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_task_holder_waiting_for_input_counts_as_an_ask() {
+        for (status, lease_ms) in [("needs_input", 0), ("waiting", 0), ("needs_input", 600_000)] {
+            let (tmp, mut pane) = lab();
+            let record = json!({"id": "a-w1", "status": status, "host": "c-w1"});
+            std::fs::write(tmp.path().join("agents/a-w1.json"), record.to_string()).unwrap();
+            put(&tmp.path().join("log"), "task.claim", json!({"id": "a", "owner": "a-w1", "lease_ms": lease_ms}));
+            pane.filter = GraphFilter::Attention;
+            pane.update(true, false, &GraphTarget::None, None);
+            let scene = pane.scene.as_ref().unwrap();
+            assert!(scene.nodes.iter().any(|n| n.id == "a" && n.asks()), "{status} {lease_ms}: {:?}", scene.nodes);
+            assert_eq!(scene.global.as_ref().unwrap().lanes.iter().map(|l| l.asks).sum::<usize>(), 1);
+        }
     }
 
     /// Every card of a scrolled global view can be selected and is drawn inside the pane.

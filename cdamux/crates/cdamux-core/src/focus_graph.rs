@@ -59,6 +59,7 @@ impl FocusNode {
         self.asking
             || matches!(self.status.as_str(), "needs_input" | "needs-input")
             || (self.kind == FocusKind::Agent && self.status == "waiting")
+            || matches!(self.holder.as_deref(), Some("needs_input" | "needs-input" | "waiting"))
     }
 
     pub fn state(&self) -> NodeState {

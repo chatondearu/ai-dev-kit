@@ -11,7 +11,7 @@ blocked_by: [1007, 1008]
 
 The Graph tab follows the Fleet selection and shows its tasks and agents with what they wait for and what waits for them.
 
-Plan: [[../plans/PLAN-1005-cdamux-tui-redesign]] § Slice 5 · brief: issue body
+Plan: [[../archive/plans/PLAN-1005-cdamux-tui-redesign]] § Slice 5 · brief: issue body
 
 Two PRs: (1) model and layout in `cdamux-core::focus_graph`; (2) `card()`, `Graph` tab, keys, snapshots, `DESIGN.md`.
 

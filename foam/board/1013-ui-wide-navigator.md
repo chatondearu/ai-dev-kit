@@ -11,7 +11,7 @@ blocked_by: [1011]
 
 From 160 columns, `cdamux nav` shows the tree and the graph side by side.
 
-Plan: [[../plans/PLAN-1005-cdamux-tui-redesign]] § Slice 8 · brief: issue body
+Plan: [[../archive/plans/PLAN-1005-cdamux-tui-redesign]] § Slice 8 · brief: issue body
 
 ## Acceptance
 

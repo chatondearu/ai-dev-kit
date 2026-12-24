@@ -11,7 +11,7 @@ blocked_by: [1006, 1008]
 
 Fleet shows who waits for the owner, for how long, and which PR is red, and `a` answers.
 
-Plan: [[../plans/PLAN-1005-cdamux-tui-redesign]] § Slice 4 · brief: issue body
+Plan: [[../archive/plans/PLAN-1005-cdamux-tui-redesign]] § Slice 4 · brief: issue body
 
 ## Acceptance
 

@@ -11,7 +11,7 @@ blocked_by: [1006]
 
 `e`, `E` and a click on a foam path open the document in the app chosen in `[open]`, Fluffmind by default.
 
-Plan: [[../plans/PLAN-1005-cdamux-tui-redesign]] § Slice 2 · brief: issue body
+Plan: [[../archive/plans/PLAN-1005-cdamux-tui-redesign]] § Slice 2 · brief: issue body
 
 ## Acceptance
 

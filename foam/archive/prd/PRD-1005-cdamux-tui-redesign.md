@@ -11,7 +11,7 @@ The Fleet screen spends its side panel on a Foam browser and a Board that the ow
 
 The event log, the task projection, the cost projection and the stuck detector now exist in the core (#673, #677, #696, #719, #727), but the TUI shows almost none of it.
 
-Source: [cdamux UI review](../research/cdamux-ui-review-2026-12-19.md) and its [prototype](../research/cdamux-ui-review-2026-12-19.html).
+Source: [cdamux UI review](../../research/cdamux-ui-review-2026-12-19.md) and its [prototype](../../research/cdamux-ui-review-2026-12-19.html).
 
 ## Goals
 
@@ -19,7 +19,7 @@ Source: [cdamux UI review](../research/cdamux-ui-review-2026-12-19.md) and its [
 - [ ] A foam document opens in the owner's app with one key or one click.
 - [ ] A Fleet row shows a pending ask with its age, the PR check state, a stuck worker and its cost.
 - [ ] One graph shows tasks and agents, either around the Fleet selection or across all projects.
-- [ ] The look follows [`cdamux/DESIGN.md`](../../cdamux/DESIGN.md), and stays readable in 16 colours and without Unicode icons.
+- [ ] The look follows [`cdamux/DESIGN.md`](../../../cdamux/DESIGN.md), and stays readable in 16 colours and without Unicode icons.
 
 ## Non-goals
 
@@ -62,8 +62,8 @@ Source: [cdamux UI review](../research/cdamux-ui-review-2026-12-19.md) and its [
 
 ## Related project memory
 
-- [[../decisions/ADR-034-fleet-side-tabs-preview-and-graph|ADR-034]] (#1006): supersedes [[../decisions/ADR-012-foam-browser-replaces-notes-sidecar|ADR-012]], amends [[../decisions/ADR-021-cdamux-live-board|ADR-021]] (Fleet Board tab only) and [[../decisions/ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] (list of side tabs)
-- [[../decisions/ADR-004-cdamux|ADR-004]], [[../decisions/ADR-014-cdamux-dedicated-navigator-session|ADR-014]], [[../decisions/ADR-027-event-log-source-of-truth|ADR-027]], [[../decisions/ADR-029-task-graph|ADR-029]]
+- [[../../decisions/ADR-034-fleet-side-tabs-preview-and-graph|ADR-034]] (#1006): supersedes [[../../decisions/ADR-012-foam-browser-replaces-notes-sidecar|ADR-012]], amends [[../../decisions/ADR-021-cdamux-live-board|ADR-021]] (Fleet Board tab only) and [[../../decisions/ADR-022-fleet-tui-two-tabs-agent-availability|ADR-022]] (list of side tabs)
+- [[../../decisions/ADR-004-cdamux|ADR-004]], [[../../decisions/ADR-014-cdamux-dedicated-navigator-session|ADR-014]], [[../../decisions/ADR-027-event-log-source-of-truth|ADR-027]], [[../../decisions/ADR-029-task-graph|ADR-029]]
 - Earlier PRDs: [[PRD-265-cdamux-foam-browser|PRD-265]] (its Foam tab goes away), [[PRD-315-cdamux-orchestration-cockpit|PRD-315]]
 
 ## Open questions

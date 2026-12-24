@@ -1,8 +1,8 @@
 ---
 title: "docs(kit): docs sweep — doc/ and docs/ rewritten around cdamux run, merge, task and log; cosmetic renames"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-23
+updated: 2026-12-24
 github_issue: 768
 blocked_by: [767]
 ---

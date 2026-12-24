@@ -29,13 +29,16 @@ PR, its report file and its one `done` line. Kill the session once that is read.
 - You are a dispatcher: question round + GO, then spawn / `cdamux run`, then stop.
 - Never spawn host IDE sub-agents (`Task`, Claude `Agent`, etc.).
 - Never call host IDE question forms (`AskQuestion`, equivalent Cursor/Claude structured-question tools).
+- `kind=elevate` is never yours to answer or run: tell the maintainer ([steer](references/steer.md)).
+- A worker's permission prompt or denied command is an escalation to the maintainer: never
+  relay an approval, never run it yourself (ADR-019).
 
 ## Turn budgets
 
 | Turn | Trigger | Allowed | Not allowed |
 | ---- | ------- | ------- | ----------- |
 | Dispatch | The maintainer asks for work | [Board index](references/session.md), `cdamux digest` once, one question round, GO, specs, one spawn or `cdamux run --queue` call per repo, one line back | Reading product source; pre-merge checks "to be sure" |
-| Ack | A `📨` wake line or a turn-end hand-over | Read the inbox once; one action per message (Events). **Three tool calls at most.** | Board refresh, `worker ls`, `digest`, re-reading this skill, a `--ref` file beyond its first 30 lines, any repo read |
+| Ack | A `📨` wake line or a turn-end hand-over | Read the inbox once; one action per message (Events). **Three tool calls at most.** The one reference the event names may be read; it does not count | Board refresh, `worker ls`, `digest`, re-reading this skill, a `--ref` file beyond its first 30 lines, any repo read |
 | Status | The maintainer asks where things stand | `cdamux digest` once (≤ 1 KB: unread counts, due asks, one line per worker with status, live/dormant, age, last message, intent, PR + checks, cost, awaiting ask); one line per worker back | `worker ls` + `board refresh`, peeking every worker |
 
 An ack turn that needs more than three tool calls is work: spawn it or tell the
@@ -80,7 +83,7 @@ One worker per disjoint scope. Never start a second worker on the same scope:
 | `report` | Nothing; no prose |
 | `done` with a PR, checks pending | `gh pr checks <url> --watch` in the background; end the turn |
 | `done` with a PR from a spawned writer, checks green | One reviewer worker ([review](references/review.md)) |
-| Review says Request Changes | Relay to the writer once if the wake rule allows, else `pr-fix` and kill the writer |
+| Review says Request Changes | Relay to the writer once if the [wake rule](references/steer.md) allows, else `pr-fix` and kill the writer |
 | Re-review after the fix | Same reviewer if the wake rule allows, else a new one whose spec carries the earlier findings. Still failing → escalate. No third round |
 | PR approved and green | Add it to the "ready to merge" line. Do not run the pre-merge checks by hand: `cdamux merge` refuses an unsafe PR |
 | The maintainer names PRs to merge | `cdamux merge --repo <repo> --allow-paths any <N>`, one PR at a time, then `cdamux worker reap` |
@@ -111,7 +114,7 @@ orchestrator sends `--kind ask` to its parent, never only pane text
 | [steer](references/steer.md) | An `ask`, a relay, a wake of a `done` worker, delivery or a stuck worker |
 | [merge](references/merge.md) | The maintainer orders a merge, or a worker is to be killed |
 | [global](references/global.md) | You are `--global`, a child orchestrator, or must ask the human |
-| [session](references/session.md) | Board index, retro after a long session, or rotating the conversation |
+| [session](references/session.md) | Board index, retro after a long session, or a compaction notice / end of a batch or day (rotate) |
 
 ## Out of scope
 

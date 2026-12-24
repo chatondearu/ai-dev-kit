@@ -22,7 +22,8 @@ Operator docs: `doc/README.md`. External tools list: `docs/recommended.md` only.
 create `docs/superpowers/` or PRDs/plans outside `foam/prd/` / `foam/plans/`
 (`foam/product/documentation-layout.md`). A `foam/board` card is the contract of single-PR
 work; `cdamux board reconcile` archives finished plans and PRDs under `foam/archive/`
-(ADR-025). No `foam/features/`, no bash harness: orchestration is `cdamux`.
+(ADR-025; a plan with no `**GitHub**` line is archived by hand). No `foam/features/`, no
+bash harness: orchestration is `cdamux`.
 `scripts/check-final-layout.sh` (run by verify) keeps that layout.
 
 **cdamux** (Rust agent/tmux orchestrator, ADR-004): in-tree at `cdamux/` until v0; see

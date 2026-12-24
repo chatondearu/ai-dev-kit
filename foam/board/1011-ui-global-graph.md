@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): global graph across projects (UI redesign slice 6)"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-23
+updated: 2026-12-24
 github_issue: 1011
 blocked_by: [1010]
 ---

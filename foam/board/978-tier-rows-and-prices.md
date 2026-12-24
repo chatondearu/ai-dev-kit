@@ -1,8 +1,8 @@
 ---
 title: "chore(cdamux): refresh non-Claude tier rows and the price table (tier policy slice 5)"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-23
+updated: 2026-12-24
 github_issue: 978
 ---
 

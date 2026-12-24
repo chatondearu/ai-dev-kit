@@ -9,7 +9,7 @@ use crate::app_tabs::AppTab;
 use crate::theme;
 use crate::fleet_draw::{draw_app_screen, draw_rename_modal, DrawState, FocusArea, RenameState, SideTab};
 use crate::fleet_tree::{flatten_tree, TreeRow};
-use crate::refresh::{RepoRuns, StatusCache};
+use crate::refresh::{Marks, RepoRuns, StatusCache};
 use crate::graph_view::GraphScene;
 use cdamux_core::focus_graph::FocusGraph;
 use cdamux_core::global_graph::{GlobalQuery, GraphFilter};
@@ -428,7 +428,16 @@ pub(crate) fn render_app_ex(
     graph_view: Option<usize>,
     help: bool,
 ) -> Vec<String> {
-    render_app_cfg(Config::default(), w, h, tab, side_tab, rows, graph, graph_view, help)
+    render_app_cfg(Config::default(), w, h, tab, side_tab, rows, graph, graph_view, help, Marks::default())
+}
+
+/// Stuck badge on the newer asker, cost on both rows with an agent, today's total.
+fn fixture_marks() -> Marks {
+    let mut marks = Marks { today: Some("3.5000 usd".into()), ..Marks::default() };
+    marks.stuck.insert("a-8".into(), "15m".into());
+    marks.cost.insert("a-8".into(), "0.4200 usd".into());
+    marks.cost.insert("a-7".into(), "1.2000 usd + 3.0000 credits".into());
+    marks
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -442,6 +451,7 @@ fn render_app_cfg(
     graph: GraphScene,
     graph_view: Option<usize>,
     help: bool,
+    marks: Marks,
 ) -> Vec<String> {
     let chrome = SessionChrome {
         repo: "alpha".into(),
@@ -461,9 +471,13 @@ fn render_app_cfg(
         Some(TreeRow::Session { session, .. }) => session.links.clone(),
         _ => AgentLinks::default(),
     };
-    let summary = crate::fleet_tree::fleet_summary(&rows);
+    let mut summary = crate::fleet_tree::fleet_summary(&rows);
+    if let Some(today) = &marks.today {
+        summary = format!("{summary} · today {today}");
+    }
     let state = DrawState {
         summary: &summary,
+        marks: &marks,
         rows: &rows,
         selected_row: 1,
         side_tab,
@@ -575,8 +589,10 @@ fn form_controls_render_input_bg_select_checkbox_and_active_tab() {
     let rows = fixture_rows();
     let graph = fixture_graph();
     let no_links = AgentLinks::default();
+    let marks = Marks::default();
     let state = DrawState {
         summary: "",
+        marks: &marks,
         rows: &rows,
         selected_row: 1,
         side_tab: SideTab::Preview,
@@ -653,11 +669,12 @@ fn ascii_icons_screens_hold_no_unicode_glyph() {
         let mut cfg = Config::default();
         cfg.ui.ascii_icons = true;
         let app = |rows, graph, view| {
-            render_app_cfg(cfg.clone(), 80, 24, AppTab::Fleet, SideTab::Graph, rows, graph, view, false)
+            render_app_cfg(cfg.clone(), 80, 24, AppTab::Fleet, SideTab::Graph, rows, graph, view, false, fixture_marks())
         };
         // Tall enough for the root row (`label > path`). Its footer keeps the key-name arrows.
         let mut settings = render_app_cfg(
             cfg.clone(), 120, 40, AppTab::Settings, SideTab::Preview, fixture_rows(), fixture_graph(), None, false,
+            Marks::default(),
         );
         settings.retain(|l| !l.contains("j/k move"));
         assert!(settings.iter().any(|l| l.contains("root = src > /src")), "{settings:#?}");
@@ -783,6 +800,19 @@ fn ask_badge_is_never_cut() {
 }
 
 #[test]
+fn events_overlay_keeps_the_newest_and_says_when_there_are_none() {
+    use crate::fleet_draw::{draw_events_overlay, EventsView};
+    use cdamux_core::event_tail::EventLine;
+    let lines = (0..20).map(|i| EventLine { ts: i * 1000, text: format!("event-{i:02}") }).collect();
+    let mut view = EventsView { title: "alpha".into(), lines };
+    let screen = render(60, 8, |f| draw_events_overlay(f, f.area(), &view, 60_000)).join("\n");
+    assert!(screen.contains("41s  event-19") && !screen.contains("event-13"), "{screen}");
+    view.lines.clear();
+    let empty = render(60, 8, |f| draw_events_overlay(f, f.area(), &view, 0)).join("\n");
+    assert!(empty.contains("(no events)"), "{empty}");
+}
+
+#[test]
 fn golden_screens() {
     for (w, h) in SIZES {
         let screens = [
@@ -820,7 +850,7 @@ fn golden_screens() {
             // The new badges and marks on one screen.
             (
                 "fleet-asks",
-                render_app_ex(w, h, AppTab::Fleet, SideTab::Preview, fixture_ask_rows(), fixture_graph(), None, false),
+                render_app_cfg(Config::default(), w, h, AppTab::Fleet, SideTab::Preview, fixture_ask_rows(), fixture_graph(), None, false, fixture_marks()),
             ),
             (
                 "help",

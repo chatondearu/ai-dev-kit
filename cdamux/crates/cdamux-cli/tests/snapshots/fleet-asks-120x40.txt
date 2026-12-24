@@ -1,9 +1,9 @@
 [ 1 Fleet ] [ 2 Settings ]   ○ idle ● working ◆ needs ⊘ blocked ✓ done
-─ 1 working · 2 asks · 1 PR (1✗) ───────────────────────────────────────────────────────────────────────────────────────
+─ 1 working · 2 asks · 1 PR (1✗) · today 3.5000 usd ────────────────────────────────────────────────────────────────────
  projects → sessions                         │ Preview · Graph
   ▼ ◇ alpha (1 sess · 2 orch) /src/alpha     │┌ session ───────────────────────────────────────────────────────────────┐
-▸   ⊘ #8 ◆ ask 30s blocked  needs a decision ││repo: alpha  │  worktree: main  │  branch: main                         │
-    ⊘ #7 ◆ ask 4m blocked  needs a decision  ││agent: claude  │  up: 12m  │  context: 40%  │  tasks: 2/5               │
+▸   ⊘ #8 ◆ ask 30s ⚠ stuck 15m  0.4200 usd  b││repo: alpha  │  worktree: main  │  branch: main                         │
+    ⊘ #7 ◆ ask 4m 1.2000 usd + 3.0000 credits││agent: claude  │  up: 12m  │  context: 40%  │  tasks: 2/5               │
     ● alpha-main  PR#712 ✗  claude  /src/alph│└────────────────────────────────────────────────────────────────────────┘
                                              │$ cargo test
                                              │   Compiling alpha v0.1.0

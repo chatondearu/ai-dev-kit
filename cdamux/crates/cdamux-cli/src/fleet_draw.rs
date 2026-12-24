@@ -2,13 +2,15 @@
 
 use crate::app_tabs::{draw_tab_bar, help_for_tab, AppTab};
 use crate::fleet_tree::TreeRow;
-use crate::graph_view::{draw_graph_panel, draw_graph_screen, GraphScene, GRAPH_FOOTER};
+use crate::graph_view::{draw_graph_panel, draw_graph_screen, graph_footer, GraphScene};
+use crate::refresh::Marks;
 use crate::keymap::{fit_footer, fleet_help_groups, fleet_help_text, HELP_LEFT, HELP_RIGHT};
 use crate::link_ui::{record, RowLink};
 use crate::settings_form::{draw_settings, SettingsForm};
 use crate::theme;
 use crate::widgets::{draw_scrollbar, draw_text_modal, text_field, text_modal_inner_width};
 use ansi_to_tui::IntoText as _;
+use cdamux_core::event_tail::EventLine;
 use cdamux_core::{
     set_ascii_icons, state_icon, AgentLinks, CheckState, ChildKind, Config, EnrichedSession, Glyph,
     GroupBy, NodeState, PendingAsk, SessionChrome, SessionState,
@@ -32,7 +34,7 @@ fn inbox_badge_span(unread: usize) -> Option<Span<'static>> {
 }
 
 /// `45s`, `4m`, `2h`, `3d`.
-fn age_label(secs: u64) -> String {
+pub(crate) fn age_label(secs: u64) -> String {
     match secs {
         0..=59 => format!("{secs}s"),
         60..=3599 => format!("{}m", secs / 60),
@@ -309,6 +311,8 @@ pub(crate) struct DrawState<'a> {
     pub(crate) status_line: &'a str,
     /// Fleet counts drawn on the rule under the tab row; empty = plain rule.
     pub(crate) summary: &'a str,
+    /// Stuck badges and costs of the rows.
+    pub(crate) marks: &'a Marks,
 }
 
 /// One state → colour map for orch graph nodes; Fleet sessions map onto it.
@@ -428,7 +432,7 @@ pub(crate) fn draw_app_screen(
     let help = if app_tab == AppTab::Fleet && state.focus == FocusArea::Composer {
         "composer: type · Enter send+↵ · Esc back".to_string()
     } else if app_tab == AppTab::Fleet && state.graph_view.is_some() {
-        GRAPH_FOOTER.to_string()
+        graph_footer(root[2].width).to_string()
     } else {
         help_for_tab(app_tab, settings.dirty)
     };
@@ -445,6 +449,41 @@ pub(crate) fn draw_app_screen(
     if show_help {
         draw_help_overlay(f, f.area());
     }
+}
+
+/// The events of one row or card, opened with `r`.
+pub(crate) struct EventsView {
+    pub(crate) title: String,
+    pub(crate) lines: Vec<EventLine>,
+}
+
+/// Full-screen overlay: one event per line with its age, newest last. A short screen keeps
+/// the newest.
+pub(crate) fn draw_events_overlay(f: &mut Frame, area: ratatui::layout::Rect, view: &EventsView, now_ms: u64) {
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme::accent()))
+        .title(format!("events: {} (r / Esc close)", view.title));
+    let inner = block.inner(area);
+    f.render_widget(Clear, area);
+    f.render_widget(block, area);
+    let muted = Style::default().fg(theme::muted());
+    if view.lines.is_empty() {
+        f.render_widget(Paragraph::new("(no events)").style(muted), inner);
+        return;
+    }
+    let skip = view.lines.len().saturating_sub(inner.height as usize);
+    let lines: Vec<Line> = view.lines[skip..]
+        .iter()
+        .map(|e| {
+            let age = age_label(now_ms.saturating_sub(e.ts) / 1000);
+            Line::from(vec![
+                Span::styled(format!("{age:>4}  "), muted),
+                Span::styled(e.text.as_str(), Style::default().fg(theme::text())),
+            ])
+        })
+        .collect();
+    f.render_widget(Paragraph::new(lines), inner);
 }
 
 pub(crate) fn draw_help_overlay(f: &mut Frame, area: ratatui::layout::Rect) {
@@ -533,7 +572,7 @@ pub(crate) fn draw_fleet_body(
     };
 
     *tree_rect = Some(tree_list_inner(columns[0], stacked));
-    draw_tree_column(f, columns[0], state.rows, state.selected_row, None, stacked);
+    draw_tree_column(f, columns[0], state.rows, state.selected_row, None, stacked, state.marks);
     draw_sidecar(f, columns[1], state, preview_rect, tabs_rect);
 }
 
@@ -544,6 +583,7 @@ pub(crate) fn draw_tree_column(
     selected_row: usize,
     hovered_row: Option<usize>,
     stacked: bool,
+    marks: &Marks,
 ) {
     let items: Vec<ListItem> = if rows.is_empty() {
         vec![ListItem::new(Span::styled(
@@ -554,7 +594,7 @@ pub(crate) fn draw_tree_column(
         rows.iter()
             .enumerate()
             .map(|(i, row)| {
-                let item = tree_row_parts(row, tree_list_block(stacked).inner(area).width).0;
+                let item = tree_row_parts(row, tree_list_block(stacked).inner(area).width, marks).0;
                 // Hover is paint-only and must not look like selection.
                 if hovered_row == Some(i) && i != selected_row {
                     item.style(Style::default().bg(theme::hover()))
@@ -582,7 +622,7 @@ pub(crate) fn draw_tree_column(
     let inner = tree_list_block(stacked).inner(area);
     let offset = list_state.offset();
     for (i, row) in rows.iter().enumerate().skip(offset).take(inner.height as usize) {
-        for l in tree_row_parts(row, inner.width).1.into_iter().filter(|l| 2 + l.col + l.len <= inner.width) {
+        for l in tree_row_parts(row, inner.width, marks).1.into_iter().filter(|l| 2 + l.col + l.len <= inner.width) {
             record(f.buffer_mut(), inner.x + 2 + l.col, inner.y + (i - offset) as u16, l.len, &l.url);
         }
     }
@@ -601,11 +641,19 @@ fn tree_indent(depth: usize) -> String {
 
 #[cfg(test)]
 pub(crate) fn tree_row_item(row: &TreeRow) -> ListItem<'_> {
-    tree_row_parts(row, u16::MAX).0
+    tree_row_parts(row, u16::MAX, &Marks::default()).0
+}
+
+fn stuck_span(badge: String) -> Span<'static> {
+    Span::styled(format!("{badge}  "), Style::default().fg(theme::warn()))
+}
+
+fn cost_span(marks: &Marks, agent: Option<&str>) -> Option<Span<'static>> {
+    marks.cost(agent).map(|c| Span::styled(format!("{c}  "), Style::default().fg(theme::muted())))
 }
 
 /// The row's list item and the clickable links inside it, for a list `width` columns wide.
-fn tree_row_parts(row: &TreeRow, width: u16) -> (ListItem<'_>, Vec<RowLink>) {
+fn tree_row_parts<'a>(row: &'a TreeRow, width: u16, marks: &Marks) -> (ListItem<'a>, Vec<RowLink>) {
     let mut row_links = Vec::new();
     let item = match row {
         TreeRow::Project {
@@ -661,8 +709,11 @@ fn tree_row_parts(row: &TreeRow, width: u16) -> (ListItem<'_>, Vec<RowLink>) {
                 Span::styled(format!("{icon} "), Style::default().fg(color)),
             ];
             push_name_and_ask(&mut spans, head, "", row.pending_ask, row.ask.as_ref(), width);
+            let agent = row.agent_id.as_deref();
+            spans.extend(marks.stuck(agent).map(stuck_span));
             let pr = AgentLinks { pr: row.links.pr.clone(), ..Default::default() };
             push_badges(&mut spans, &mut row_links, link_badges(&pr, None));
+            spans.extend(cost_span(marks, agent));
             spans.extend(inbox_badge_span(row.unread));
             spans.push(Span::styled(tail, Style::default().fg(theme::muted())));
             ListItem::new(Line::from(spans))
@@ -684,13 +735,18 @@ fn tree_row_parts(row: &TreeRow, width: u16) -> (ListItem<'_>, Vec<RowLink>) {
             ));
             push_name_and_ask(&mut spans, s.name.clone(), "  ", s.pending_ask, s.ask.as_ref(), width);
             spans.extend(inbox_badge_span(s.unread));
-            if s.working_stale {
+            let agent = s.cdamux_id.as_deref();
+            // The detector's badge replaces the age-only `⚠` mark.
+            if let Some(badge) = marks.stuck(agent) {
+                spans.push(stuck_span(badge));
+            } else if s.working_stale {
                 spans.push(Span::styled(
                     format!("{}  ", Glyph::Warning.ch()),
                     Style::default().fg(theme::warn()),
                 ));
             }
             push_badges(&mut spans, &mut row_links, link_badges(&s.links, s.issue));
+            spans.extend(cost_span(marks, agent));
             let account = s.links.account.as_deref().map(|a| format!("@{a}")).unwrap_or_default();
             spans.push(Span::styled(
                 format!("{}{account}  ", s.agent),
@@ -930,7 +986,7 @@ mod tests {
         for stacked in [false, true] {
             let mut term =
                 ratatui::Terminal::new(ratatui::backend::TestBackend::new(40, 12)).unwrap();
-            term.draw(|f| draw_tree_column(f, f.area(), &session_rows(5), 0, None, stacked))
+            term.draw(|f| draw_tree_column(f, f.area(), &session_rows(5), 0, None, stacked, &Marks::default()))
                 .unwrap();
             let col = tree_right_column(&term);
             assert!(
@@ -946,7 +1002,7 @@ mod tests {
                 "stacked={stacked}: thumb must not overwrite text: {content_col}"
             );
 
-            term.draw(|f| draw_tree_column(f, f.area(), &session_rows(30), 29, None, stacked))
+            term.draw(|f| draw_tree_column(f, f.area(), &session_rows(30), 29, None, stacked, &Marks::default()))
                 .unwrap();
             let col = tree_right_column(&term);
             assert!(

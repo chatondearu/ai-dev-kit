@@ -67,6 +67,8 @@ mod state;
 mod state_finalize;
 mod state_gc;
 mod stuck;
+pub use stuck::verdicts as stuck_verdicts;
+pub mod event_tail;
 mod subagent_ledger;
 mod wip;
 mod worktree;

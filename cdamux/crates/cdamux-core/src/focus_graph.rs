@@ -9,7 +9,6 @@ use crate::task::{is_terminal, Tasks};
 use crate::Glyph;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 /// Columns between two ranks: out stub, lane, in stub, arrow.
@@ -99,6 +98,12 @@ impl FocusGraph {
     /// run that owns no task. An agent holding a task ([`Tasks::owned_by`]) is that
     /// task's node.
     pub fn build(tasks: &Tasks, agents: &[Value], runs: &[OrchGraphFile]) -> Self {
+        Self::build_held(tasks, agents, runs, |_| false)
+    }
+
+    /// [`Self::build`], where an agent `hold` accepts (a live one) stays on the unfinished
+    /// task it owns after the claim lapsed, so it is not counted a second time on its own.
+    pub fn build_held(tasks: &Tasks, agents: &[Value], runs: &[OrchGraphFile], hold: impl Fn(&str) -> bool) -> Self {
         let mut g = Self::default();
         let mut index: HashMap<String, usize> = HashMap::new();
         for t in tasks.tasks.values() {
@@ -123,6 +128,11 @@ impl FocusGraph {
         for owner in tasks.tasks.values().filter_map(|t| t.owner.as_deref()) {
             if let Some(held) = tasks.owned_by(owner) {
                 g.of_agent.insert(owner.to_string(), index[&held.id]);
+            }
+        }
+        for t in tasks.tasks.values().rev().filter(|t| !is_terminal(&t.status)) {
+            if let Some(owner) = t.owner.as_deref().filter(|o| hold(o)) {
+                g.of_agent.entry(owner.to_string()).or_insert(index[&t.id]);
             }
         }
         for e in &tasks.edges {
@@ -443,42 +453,19 @@ pub fn layout_lanes(view: &FocusView, lane_of: &[usize], lanes: usize, card_w: u
 #[derive(Debug, Default)]
 pub struct TaskFeed {
     pub tasks: Tasks,
-    cursor: u64,
-    /// Bytes of the live segment already folded.
-    offset: u64,
+    tail: log::LogTail,
 }
 
 impl TaskFeed {
     /// Fold what `dir` gained since the last call; true when something did.
     pub fn tick(&mut self, dir: &Path) -> bool {
-        let last = log::last_seq(dir);
-        let reset = last < self.cursor;
+        let (reset, new) = self.tail.read(dir);
         if reset {
-            *self = Self::default();
+            self.tasks = Tasks::default();
         }
-        if last == self.cursor {
+        if new.is_empty() {
             return reset;
         }
-        let live = dir.join("events.jsonl");
-        let mut tail = Vec::new();
-        if let Ok(mut f) = std::fs::File::open(&live) {
-            if f.seek(SeekFrom::Start(self.offset)).is_ok() {
-                let _ = f.read_to_end(&mut tail);
-            }
-        }
-        // A line still being written waits for the next tick.
-        let end = tail.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
-        let mut new: Vec<Value> = String::from_utf8_lossy(&tail[..end]).lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
-        if self.cursor > 0 && new.first().and_then(|v| v["seq"].as_u64()) == Some(self.cursor + 1) {
-            self.offset += end as u64;
-        } else {
-            // First call, or the live segment was sealed: read across segments.
-            new = log::read_since(dir, self.cursor);
-            self.offset = std::fs::read(&live).map_or(0, |b| b.iter().rposition(|&c| c == b'\n').map_or(0, |i| i as u64 + 1));
-        }
-        let Some(seq) = new.iter().filter_map(|v| v["seq"].as_u64()).max() else { return reset };
-        // Events appended between the two reads above are read again next tick.
-        self.cursor = seq;
         self.tasks.apply_events(&new);
         true
     }
@@ -681,10 +668,10 @@ mod tests {
         assert!(!feed.tick(&dir));
         put("t1", BIG);
         assert!(feed.tick(&dir) && !feed.tick(&dir));
-        let first = feed.offset;
+        let first = feed.tail.offset;
         put("t2", BIG);
         assert!(feed.tick(&dir));
-        assert!(feed.offset > first);
+        assert!(feed.tail.offset > first);
         // A one-byte limit seals the live segment before each append.
         put("t3", 1);
         put("t4", 1);

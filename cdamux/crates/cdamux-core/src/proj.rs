@@ -164,6 +164,12 @@ pub struct Totals {
 }
 
 impl Totals {
+    /// Amounts per unit, never added across units; `None` for tokens only.
+    pub fn cost_cell(&self) -> Option<String> {
+        let parts: Vec<String> = self.amounts.iter().map(|(u, a)| format!("{a:.4} {u}")).collect();
+        (!parts.is_empty()).then(|| parts.join(" + "))
+    }
+
     fn add(&mut self, o: &Totals) {
         self.input += o.input;
         self.cached += o.cached;
@@ -231,7 +237,7 @@ impl By {
 }
 
 /// `YYYY-MM-DD` (UTC) of a unix-millisecond timestamp (Hinnant's civil-from-days).
-fn utc_day(ts_ms: u64) -> String {
+pub fn utc_day(ts_ms: u64) -> String {
     let z = (ts_ms / 86_400_000) as i64 + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
@@ -320,17 +326,40 @@ pub fn refresh_cost(home: &Path) -> CostState {
     state
 }
 
+/// The same fold as [`refresh_cost`], kept in memory by a reader that polls: the first call
+/// loads it, later ones fold the appended events only.
+#[derive(Debug, Default)]
+pub struct CostFeed {
+    pub state: CostState,
+    tail: Option<log::LogTail>,
+}
+
+impl CostFeed {
+    /// True when the costs may have changed.
+    pub fn tick(&mut self, home: &Path) -> bool {
+        let Some(tail) = &mut self.tail else {
+            self.state = refresh_cost(home);
+            self.tail = Some(log::LogTail::at(self.state.cursor));
+            return true;
+        };
+        let (reset, new) = tail.read(&home.join("log"));
+        if reset {
+            self.state = CostState::default();
+        }
+        if !new.is_empty() {
+            self.state.fold(&new);
+        }
+        reset || !new.is_empty()
+    }
+}
+
 /// One-screen table: key, token counts, amount per unit.
 pub fn render(groups: &[(String, Totals)], by: By) -> String {
     let head = by.name();
     let mut out = format!("{head:<24} {:>12} {:>12} {:>12}  cost\n", "input", "cached", "output");
     let mut total = Totals::default();
     let line = |key: &str, t: &Totals| {
-        let cost = if t.amounts.is_empty() {
-            NONE.to_string()
-        } else {
-            t.amounts.iter().map(|(u, a)| format!("{a:.4} {u}")).collect::<Vec<_>>().join(" + ")
-        };
+        let cost = t.cost_cell().unwrap_or_else(none);
         format!("{key:<24} {:>12} {:>12} {:>12}  {cost}\n", t.input, t.cached, t.output)
     };
     for (k, t) in groups {
@@ -487,6 +516,23 @@ mod tests {
         // A cache ahead of a reset log is dropped, not trusted.
         std::fs::remove_dir_all(home.join("log")).unwrap();
         assert!(refresh_cost(home).rows.is_empty());
+    }
+
+    #[test]
+    fn a_polling_feed_gives_the_cost_of_proj_cost() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        fixture(home);
+        let mut feed = CostFeed::default();
+        assert!(feed.tick(home) && !feed.tick(home));
+        for i in 0..2 {
+            usage(&home.join("log"), 20_806 * DAY + i, "a-w1", None, json!({"input": 1, "unit": "usd", "amount": 2.0, "source": "result"}));
+            assert!(feed.tick(home));
+        }
+        assert_eq!(feed.state.group(None, By::Agent), refresh_cost(home).group(None, By::Agent));
+        let agents = feed.state.group(None, By::Agent);
+        assert_eq!(agents[0].1.cost_cell().as_deref(), Some("5.5000 usd"));
+        assert_eq!(Totals::default().cost_cell(), None, "tokens only: no amount");
     }
 
     #[test]

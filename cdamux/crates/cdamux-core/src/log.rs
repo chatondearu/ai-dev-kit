@@ -7,7 +7,7 @@ use crate::paths::{cdamux_home, create_private_dir, private_file_options};
 use crate::session_links::read_tail;
 use crate::state::{random_bytes, try_entity_lock};
 use serde_json::{json, Map, Value};
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -527,6 +527,55 @@ pub fn read_since(dir: &Path, since: u64) -> Vec<Value> {
     out.sort_by_key(|v| seq_of(v).unwrap_or(0));
     out.dedup_by_key(|v| seq_of(v));
     out
+}
+
+/// A reading position in the log, for a projection kept in memory: only the bytes appended
+/// to the live segment are read, except on the first call and after a seal.
+#[derive(Debug, Default)]
+pub struct LogTail {
+    cursor: u64,
+    /// Bytes of the live segment already read.
+    pub(crate) offset: u64,
+}
+
+impl LogTail {
+    /// Read on after `seq` `cursor`.
+    pub fn at(cursor: u64) -> Self {
+        Self { cursor, offset: 0 }
+    }
+
+    /// The events `dir` gained since the last call. `true` when the log was reset: the
+    /// caller drops its state, and the events are all of it.
+    pub fn read(&mut self, dir: &Path) -> (bool, Vec<Value>) {
+        let last = last_seq(dir);
+        let reset = last < self.cursor;
+        if reset {
+            *self = Self::default();
+        }
+        if last == self.cursor {
+            return (reset, Vec::new());
+        }
+        let live = live_path(dir);
+        let mut tail = Vec::new();
+        if let Ok(mut f) = std::fs::File::open(&live) {
+            if f.seek(SeekFrom::Start(self.offset)).is_ok() {
+                let _ = f.read_to_end(&mut tail);
+            }
+        }
+        // A line still being written waits for the next call.
+        let end = tail.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+        let mut new: Vec<Value> = String::from_utf8_lossy(&tail[..end]).lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+        if self.cursor > 0 && new.first().and_then(seq_of) == Some(self.cursor + 1) {
+            self.offset += end as u64;
+        } else {
+            // First call, or the live segment was sealed: read across segments.
+            new = read_since(dir, self.cursor);
+            self.offset = std::fs::read(&live).map_or(0, |b| b.iter().rposition(|&c| c == b'\n').map_or(0, |i| i as u64 + 1));
+        }
+        // Events appended between the two reads above are read again next call.
+        self.cursor = new.iter().filter_map(seq_of).max().unwrap_or(self.cursor);
+        (reset, new)
+    }
 }
 
 /// Map a `v: 1` feed item (`events::emit`) to its v2 event; `None` for an item with no

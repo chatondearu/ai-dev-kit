@@ -1,24 +1,24 @@
 ┌keyboard help (? / Esc close)─────────────────────────────────────────────────────────────────────────────────────────┐
 │Navigate                                                   View                                                       │
 │  j ↓            next row                                    Tab            next side tab                             │
-│  k ↑            previous row                                g              graph full screen                         │
-│  h ←            collapse row                                p              pin graph focus                           │
-│  l →            expand row                                  v              graph focus / all                         │
-│  F              fold/unfold all groups                      f  + -         graph filter, size                        │
-│  click          select row                                  w              waiting filter (◆)                        │
-│                                                             G              group_by (not saved)                      │
-│Sessions                                                                                                              │
-│  Enter          attach / restore                          Side tabs                                                  │
-│  n              new session (Fleet)                         PgUp PgDn [ ]  Preview: scroll                           │
-│  m              rename session                              click          switch side tab                           │
-│  f              fork session                                click foam .md open in app                               │
-│  x              kill / forget (x x)                                                                                  │
-│  d              dismiss finished/orphan                   App                                                        │
-│  o              open PR / issue                             1 / 2          Fleet / Settings tab                      │
-│  e              open foam/ in app                           ?              this help                                 │
-│  E              open foam/board/                            q              quit                                      │
-│  Space          send text                                   Ctrl+C         quit                                      │
-│  a              answer ask                                                                                           │
+│  k ↑            previous row                                r              last events                               │
+│  h ←            collapse row                                g              graph full screen                         │
+│  l →            expand row                                  p              pin graph focus                           │
+│  F              fold/unfold all groups                      v              graph focus / all                         │
+│  click          select row                                  f  + -         graph filter, size                        │
+│                                                             w              waiting filter (◆)                        │
+│Sessions                                                     G              group_by (not saved)                      │
+│  Enter          attach / restore                                                                                     │
+│  n              new session (Fleet)                       Side tabs                                                  │
+│  m              rename session                              PgUp PgDn [ ]  Preview: scroll                           │
+│  f              fork session                                click          switch side tab                           │
+│  x              kill / forget (x x)                         click foam .md open in app                               │
+│  d              dismiss finished/orphan                                                                              │
+│  o              open PR / issue                           App                                                        │
+│  e              open foam/ in app                           1 / 2          Fleet / Settings tab                      │
+│  E              open foam/board/                            ?              this help                                 │
+│  Space          send text                                   q              quit                                      │
+│  a              answer ask                                  Ctrl+C         quit                                      │
 │  Ctrl+R         hunk review TUI                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │

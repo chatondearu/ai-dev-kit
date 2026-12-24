@@ -64,6 +64,34 @@ fn a_pass_with_a_failing_worker_is_reported_as_failed() {
     assert_eq!(drain_once(repo.path(), "run-d", &Fake, 3), Ok(DrainEnd::Failed));
 }
 
+/// Id `8` is refused at launch, every other id runs.
+struct Refusing;
+
+impl Spawner for Refusing {
+    fn spawn(&self, _job: &Job, id: &str) -> io::Result<Child> {
+        Command::new("sh").args(["-c", if id == "8" { "exit 78" } else { "exit 0" }]).spawn()
+    }
+}
+
+#[test]
+fn a_refused_launch_keeps_its_id_queued_and_is_not_retried() {
+    let _home = TempHome::new();
+    fast_poll();
+    let repo = tempfile::tempdir().unwrap();
+    let q = queue(repo.path());
+    let job = q.enqueue(&spec("ready-pickup", "", "a-ref", &["3", "8"])).unwrap();
+    assert_eq!(drain_once(repo.path(), "run-d", &Refusing, 3), Ok(DrainEnd::Refused));
+    let left = q.list();
+    assert_eq!((left.len(), left[0].job.id.clone(), left[0].claimed_by.clone()), (1, job.clone(), None));
+    assert!(queue::done_marker(&left[0].path, "3").exists(), "the id that ran is not run again");
+    assert!(!queue::done_marker(&left[0].path, "8").exists());
+    assert_eq!(kinds("a-ref", "worker #8 not started"), "error");
+    let waited = wait_for_job(repo.path(), &job, "run-w", &Refusing, 3, Duration::from_secs(60), Duration::from_millis(20));
+    assert_eq!(waited, DrainEnd::Refused, "the waiter does not retry a refusal until its bound");
+    assert_eq!(drain_once(repo.path(), "run-e", &Fake, 3), Ok(DrainEnd::Done));
+    assert!(q.list().is_empty(), "runs once the launch is accepted");
+}
+
 fn fast_poll() {
     std::env::set_var("ORCH_QUEUE_POLL_SECS", "0.02");
 }

@@ -146,6 +146,7 @@ the issues; `cdamux merge` runs it after a successful merge (`ORCH_BOARD_RECONCI
 | 5 | Blocked by the host lab (daemon, compose, containers, lab up/down) | verify `hostlab` | `blocked: …` |
 | 6 | Silent agent stopped by the watchdog; the next hop is skipped | `silent` | `silent implement 1/10 (900s)` |
 | 75 | Run lock held by another run; no worker started | — | `orch: lock held by run <id> (<path>)` |
+| 78 | Drain child only (`--under-run`): launch refused before any agent started; the job stays queued | — | the refusal's own message |
 
 A launch refusal (guard, client version or key, trust, settings) is never `agent exited 127`: the
 message carries its reason (a verifier that did not start is `blocked: verifier did not start: <why>`,
@@ -178,6 +179,11 @@ holder's release with the lock. A held lock exits 75 (`orch: lock held by run <i
   jobs and sends each job's `done` / `blocked` / `error` lines to its requester. Held lock: exit 75,
   the jobs stay. No detached waiter: the scheduler calls the drain, bounded by `ORCH_QUEUE_WAIT_SECS`
   (default 14 400 s; `ORCH_QUEUE_POLL_SECS`, `ORCH_QUEUE_WAIT_POLL` set the polls).
+- A refused launch never consumes a job: when no agent could start (guard, missing board script,
+  unresolved client, trust or boundary refusal, a child that cannot be spawned), the worker exits 78,
+  the id stays unmarked and the job goes back to the queue; the holder does not retry it, and the
+  requester gets an `error`. `run drain` (also `--job`) then exits 1, as does `--queue` when it
+  drained its own job. A holder with its own work keeps its own exit code.
 - Events: `lock {name: run}` and `queue {enqueue|claim|drop|drain}`. `cdamux proj locks [--json]` is
   their fold (holders, then queued and claimed jobs); `.orch/orch.lock*` and `.orch/queue/` are the
   cache, `cdamux proj rebuild` recreates the projection from the log alone.

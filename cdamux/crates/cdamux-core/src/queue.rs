@@ -51,6 +51,9 @@ const DEFAULT_SEND: SendFn = send_msg;
 #[cfg(test)]
 const DEFAULT_SEND: SendFn = tests::record;
 
+/// Ids of the jobs a launch was refused for ([`Queue::refuse`]).
+pub type Refused = std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>;
+
 /// One queued job, as stored in `<job>.json`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Job {
@@ -216,11 +219,12 @@ pub struct Queue {
     dir: PathBuf,
     send: SendFn,
     modes: Option<&'static [&'static str]>,
+    refused: Refused,
 }
 
 impl Queue {
     pub fn new(repo: &Path) -> Self {
-        Self { repo: repo.to_path_buf(), dir: repo.join(".orch/queue"), send: DEFAULT_SEND, modes: None }
+        Self { repo: repo.to_path_buf(), dir: repo.join(".orch/queue"), send: DEFAULT_SEND, modes: None, refused: Refused::default() }
     }
 
     /// Only claim jobs of these modes; the others stay queued for a holder that can run them
@@ -377,21 +381,59 @@ impl Queue {
                 continue;
             }
             for f in sorted_entries(&d).into_iter().filter(|p| p.is_file() && name_of(p).ends_with(".json")) {
-                if Self::job_live(&f) {
-                    continue;
+                if !Self::job_live(&f) {
+                    self.requeue(&f, &name_of(&d));
                 }
-                let name = name_of(&f);
-                if fs::rename(&f, self.dir.join(&name)).is_err() {
-                    continue;
-                }
-                remove_markers(&f, ".pid");
-                move_markers(&f, &self.dir, ".done");
-                eprintln!("orch: queue: requeued {name} from run {}", name_of(&d));
-                let job = json!({"id": name.trim_end_matches(".json")});
-                self.emit("enqueue", job, None, json!({"requeued_from": name_of(&d)}));
             }
             let _ = fs::remove_dir(&d);
         }
+    }
+
+    /// Move claimed job `file` of run `from` back to the queue, its done markers with it.
+    pub fn requeue(&self, file: &Path, from: &str) {
+        let name = name_of(file);
+        if fs::rename(file, self.dir.join(&name)).is_err() {
+            return;
+        }
+        remove_markers(file, ".pid");
+        move_markers(file, &self.dir, ".done");
+        eprintln!("orch: queue: requeued {name} from run {from}");
+        let job = json!({"id": name.trim_end_matches(".json")});
+        self.emit("enqueue", job, None, json!({"requeued_from": from}));
+    }
+
+    /// Jobs a launch was refused for: this process does not claim them again. The handle is
+    /// shared with the next holder pass and read by the drain's caller.
+    pub fn refused(&self) -> Refused {
+        self.refused.clone()
+    }
+
+    pub fn set_refused(&mut self, refused: Refused) {
+        self.refused = refused;
+    }
+
+    fn is_refused(&self, job: &str) -> bool {
+        self.refused.lock().is_ok_and(|r| r.contains(job))
+    }
+
+    /// The launch of worker `id` of claimed job `file` was refused: nothing ran, so the id is
+    /// not marked done. The caller requeues the job once none of its workers is left.
+    pub fn refuse(&self, file: &Path, id: &str) {
+        let name = name_of(file);
+        let job = name.trim_end_matches(".json");
+        let req = fs::read_to_string(file)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .and_then(|v| Job::parse(&v).ok())
+            .map(|j| j.requester)
+            .unwrap_or_default();
+        if let Ok(mut r) = self.refused.lock() {
+            r.insert(job.to_string());
+        }
+        println!("summary #{id} blocked");
+        eprintln!("orch: queue: #{id} not started (launch refused, reason above); job {job} stays queued");
+        self.say(&req, "error", &format!("worker #{id} not started: launch refused; job {job} stays queued"));
+        let _ = fs::remove_file(pid_marker(file, id));
     }
 
     /// `"<wid>" → run` for every id owned outside claimed job `skip`: this run's own ids, then
@@ -429,7 +471,7 @@ impl Queue {
                     continue;
                 }
             };
-            if !self.accepts(&job.mode) {
+            if !self.accepts(&job.mode) || self.is_refused(&job.id) {
                 continue;
             }
             let Some(claimed) = self.claim(&f, run) else { continue };
@@ -517,7 +559,7 @@ impl Queue {
 
     /// Runnable job files still queued or claimed by `run` (a job enqueued after the last drain).
     pub fn pending_after(&self, run: &str) -> usize {
-        self.list().iter().filter(|l| self.accepts(&l.job.mode) && l.claimed_by.as_deref().is_none_or(|r| r == run)).count()
+        self.list().iter().filter(|l| self.accepts(&l.job.mode) && !self.is_refused(&l.job.id) && l.claimed_by.as_deref().is_none_or(|r| r == run)).count()
     }
 }
 

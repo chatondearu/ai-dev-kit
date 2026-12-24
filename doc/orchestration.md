@@ -186,7 +186,6 @@ Moves `in-progress` / `in-review` cards whose PR merged to `done`; `cdamux merge
 `--write` edits the work tree, `--pr` lands one commit through a `board/reconcile-*`
 PR, merged when green, and closes the cards' issues. A PR whose checks are not green
 stays open for the next run.
-
 The same commit archives finished plans: when every card a plan names is `done`, it
 moves to `foam/archive/plans/`, its PRD to `foam/archive/prd/` with the last plan
 naming it, and Markdown links follow (`--no-archive` skips this). Every mode also

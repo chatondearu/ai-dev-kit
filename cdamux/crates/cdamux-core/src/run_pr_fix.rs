@@ -209,6 +209,7 @@ pub fn run(host: &dyn Host, pr: u64, max_iter: u32) -> Outcome {
         Err(e) => return blocked(&format!("prompt unreadable: {e}")),
     };
     if let Some(why) = host.preflight() {
+        run_loop::note_refused();
         return blocked(&run_loop::refused_reason(&why));
     }
     let wt = match host.checkout(pr, &meta) {

@@ -6,6 +6,7 @@
 
 use crate::lock::{self, Lock, LockError, LockMode};
 use crate::queue::{self, HeldFn, Job, JobSpec, Pending, Queue};
+use crate::run_loop::RC_REFUSED;
 use std::collections::VecDeque;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -94,9 +95,16 @@ pub fn drain(q: &Queue, o: &DrainOpts, own_done: &AtomicBool) -> usize {
         *failed += usize::from(rc != 0);
         q.finalize(&p.file, &p.id, rc, &o.run);
     };
+    // Files of claimed jobs with a refused launch, requeued once none of their ids is left.
+    let mut kept: Vec<PathBuf> = vec![];
     loop {
         pool.retain_mut(|(child, p)| match child.try_wait() {
             Ok(None) => true,
+            Ok(Some(st)) if st.code() == Some(i32::from(RC_REFUSED)) => {
+                q.refuse(&p.file, &p.id);
+                kept.push(p.file.clone());
+                false
+            }
             Ok(Some(st)) => {
                 finalize(p, st.code().unwrap_or(1), &mut failed);
                 false
@@ -130,10 +138,18 @@ pub fn drain(q: &Queue, o: &DrainOpts, own_done: &AtomicBool) -> usize {
                 }
                 Err(e) => {
                     eprintln!("orch: queue: cannot start #{}: {e}", p.id);
-                    finalize(&p, 127, &mut failed);
+                    q.refuse(&p.file, &p.id);
+                    kept.push(p.file.clone());
                 }
             }
         }
+        kept.retain(|f| {
+            let busy = pool.iter().any(|(_, p)| &p.file == f) || pending.iter().any(|p| &p.file == f);
+            if !busy {
+                q.requeue(f, &o.run);
+            }
+            busy
+        });
         // `done` as read before the claim above: the last pass claimed with every slot free.
         if pool.is_empty() && pending.is_empty() && done {
             return failed;
@@ -214,7 +230,10 @@ impl Holder {
         let left = self.queue.pending_after(&self.run);
         if left > 0 {
             match Holder::acquire(&self.repo, &self.run) {
-                Ok(h) => failed += h.pass(&AtomicUsize::new(0), spawner, vec![], max_parallel, held, &mut || ()),
+                Ok(mut h) => {
+                    h.queue.set_refused(self.queue.refused());
+                    failed += h.pass(&AtomicUsize::new(0), spawner, vec![], max_parallel, held, &mut || ());
+                }
                 Err(_) => eprintln!("orch: queue: {left} job(s) left in {}; `cdamux run drain` runs them", self.queue.dir().display()),
             }
         }
@@ -247,6 +266,9 @@ pub enum Gate<T> {
     Ran(T),
     /// The lock is held: the job was queued for `held`; no worker was started here.
     Queued { held: String, job: String },
+    /// The holder released at once, and the launch of the queued job was refused here: it
+    /// stays queued.
+    Refused { job: String },
     /// The lock is held and the job was not queued (or the wait ended): exit 75.
     Held(LockError),
 }
@@ -289,7 +311,11 @@ pub fn run_or_queue<T>(l: Launch, work: impl FnOnce() -> T) -> Gate<T> {
             // The holder may have released between our refusal and the enqueue and never see
             // this job: take the lock and drain it ourselves (the post-release check).
             if let Ok(h) = Holder::acquire(repo, run) {
+                let refused = h.queue.refused();
                 h.run(spawner, vec![], max_parallel, queue::default_held, || ());
+                if refused.lock().is_ok_and(|r| r.contains(&job)) {
+                    return Gate::Refused { job };
+                }
             }
             Gate::Queued { held: run_id.clone(), job }
         }
@@ -318,6 +344,8 @@ pub enum DrainEnd {
     Done,
     /// One pass drained the queue and a worker failed.
     Failed,
+    /// A launch was refused (`--job`: of that job): the job stays queued.
+    Refused,
     /// Another run holds the lock (one pass, no `--job`): exit 75.
     Held(String),
     /// `--job`: still queued after the bound, with no live holder or worker.
@@ -328,7 +356,11 @@ pub enum DrainEnd {
 pub fn drain_once(repo: &Path, run: &str, spawner: &dyn Spawner, max_parallel: usize) -> Result<DrainEnd, LockError> {
     match Holder::acquire(repo, run) {
         Ok(h) => {
+            let refused = h.queue.refused();
             let (_, failed) = h.run_sharing(&AtomicUsize::new(0), spawner, vec![], max_parallel, queue::default_held, || ());
+            if refused.lock().is_ok_and(|r| !r.is_empty()) {
+                return Ok(DrainEnd::Refused);
+            }
             Ok(if failed == 0 { DrainEnd::Done } else { DrainEnd::Failed })
         }
         Err(LockError::Held { run_id, .. }) => Ok(DrainEnd::Held(run_id)),
@@ -356,7 +388,11 @@ pub fn wait_for_job(repo: &Path, job: &str, run: &str, spawner: &dyn Spawner, ma
             break;
         }
         if let Ok(h) = Holder::acquire(repo, run) {
+            let refused = h.queue.refused();
             h.run(spawner, vec![], max_parallel, queue::default_held, || ());
+            if refused.lock().is_ok_and(|r| r.contains(job)) {
+                return DrainEnd::Refused;
+            }
             if q.find(job).is_none() {
                 break;
             }

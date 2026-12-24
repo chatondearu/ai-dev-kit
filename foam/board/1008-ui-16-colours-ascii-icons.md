@@ -11,7 +11,7 @@ blocked_by: [1006]
 
 The TUI stays readable in a 16-colour terminal and in a font without the status glyphs. Left over from #786.
 
-Plan: [[../plans/PLAN-1005-cdamux-tui-redesign]] § Slice 3 · brief: issue body
+Plan: [[../archive/plans/PLAN-1005-cdamux-tui-redesign]] § Slice 3 · brief: issue body
 
 ## Acceptance
 

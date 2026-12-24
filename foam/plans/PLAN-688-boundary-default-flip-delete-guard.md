@@ -3,7 +3,8 @@
 - **Status**: draft (starts after #685, #686, #687 are merged)
 - **PRD**: [[../prd/PRD-cdamux-single-source-of-truth|PRD]]
 - **Epic plan**: [[PLAN-674-effect-based-boundary|PLAN-674 § Slice 4]]
-- **Card**: [[../board/688-boundary-default-flip-delete-guard|688]] · **GitHub**: [#688](https://github.com/chatondearu/ai-dev-kit/issues/688)
+- **Card**: [[../board/688-boundary-default-flip-delete-guard|688]]
+- **GitHub**: [#688](https://github.com/chatondearu/ai-dev-kit/issues/688)
 - **Blocked by**: #685 (merged), #686, #687. Not gated on #741: live checks run in the final QA ([[PLAN-674-effect-based-boundary|PLAN-674 § Final QA at plan end]], owner decision 2026-12-19)
 - **Date**: 2026-12-19
 

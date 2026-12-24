@@ -41,6 +41,10 @@ tree. It never splits or `join-pane`s into agent sessions — only `switch-clien
 `Enter` focuses the selected live session; `q` returns to the previous session;
 `?` shows help. Alt-P popup above is unchanged.
 
+From 160 columns the tree keeps 38 columns and the graph of the selected row fills
+the rest: a click selects a card, `v` switches between all projects and the
+selection, `p` pins the focus.
+
 ```tmux
 bind-key -n M-n run-shell "cdamux nav --client '#{client_name}'"
 ```

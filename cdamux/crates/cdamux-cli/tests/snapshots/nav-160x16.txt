@@ -1,0 +1,16 @@
+ projects → sessions                 │focus: lexer
+  ▼ ◇ alpha (2 sess · 2 orch) /src/al│
+    ● alpha-main  claude  /src/alpha │┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓    ╭────────────────────────────╮
+▸   ◆ alpha-42  #42  cursor  /src/alp│┃✓ lexer                     ┃    │· printer                   │
+    ⚙ #7 running  implementing parser│┃                            ┃───▶│                            │
+    ⊘ #8 blocked  waiting on review  │┃[ done ]                    ┃    │[ pending ]                 │
+  ▶ ◇ beta (0) /src/beta             │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛    ╰────────────────────────────╯
+  — unassigned sessions              │
+    ○ scratch  shell  /tmp/scratch   │
+                                     │
+                                     │
+                                     │
+                                     │
+                                     │
+j/k · ⏎ · d · x · v view · p pin · ? · q
+ok

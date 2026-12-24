@@ -676,6 +676,13 @@ running `cdamux nav --in-session`. Opening it uses `switch-client` only — neve
 back. `cdamux sidebar` (join-pane, #321) is deprecated and redirects to `nav`.
 Alt-P popup is unchanged.
 
+Wide layout (#1013): from 160 columns the tree takes 38 columns and the graph of the
+selected row (Fleet's Graph tab) the rest; below, the tree alone, and no graph is
+loaded or refreshed. The layout follows a terminal resize and keeps the selection.
+A click on a tree row activates it as before; a click on a card only selects it.
+`v` and `p` act as on Fleet's Graph tab. The graph is drawn by the navigator process,
+so no agent pane is split or joined.
+
 ## Nested tmux
 
 When `$TMUX` is set (popup or inner session):

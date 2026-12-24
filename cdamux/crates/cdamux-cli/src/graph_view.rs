@@ -578,19 +578,36 @@ struct FocusWidget<'a> {
     compact: bool,
 }
 
-impl Widget for FocusWidget<'_> {
-    fn render(self, area: Rect, buf: &mut Buffer) {
-        let view = &self.scene.view;
+/// Where the cards are for one area: shared by drawing and clicks.
+struct Geometry {
+    layout: FocusLayout,
+    card_w: usize,
+    card_h: usize,
+    /// Scroll of the graph.
+    left: usize,
+    top: usize,
+}
+
+impl FocusWidget<'_> {
+    fn geometry(&self, area: Rect) -> Geometry {
         let ranks = ((self.scene.layout(1, 1).width + 4) / 5).max(1);
         let level = self.scene.size.filter(|_| self.cursor.is_some()).unwrap_or(usize::from(!self.compact));
         let (min_w, max_w, card_h) = SIZES[level.min(SIZES.len() - 1)];
         let card_w = ((area.width as usize).saturating_sub((ranks - 1) * 4) / ranks).clamp(min_w, max_w);
         let layout = self.scene.layout(card_w, card_h);
-        let rooted = self.scene.global.as_ref().is_none_or(|g| g.rooted);
-        let anchor = self.cursor.unwrap_or(view.focus);
+        let anchor = self.cursor.unwrap_or(self.scene.view.focus);
         let (ax, ay) = layout.cards.iter().find(|c| c.node == anchor).map_or((0, 0), |c| (c.x, c.y));
         let left = scroll(ax, card_w, layout.width, area.width as usize);
         let top = scroll(ay, card_h, layout.height, area.height as usize);
+        Geometry { layout, card_w, card_h, left, top }
+    }
+}
+
+impl Widget for FocusWidget<'_> {
+    fn render(self, area: Rect, buf: &mut Buffer) {
+        let view = &self.scene.view;
+        let rooted = self.scene.global.as_ref().is_none_or(|g| g.rooted);
+        let Geometry { layout, card_w, card_h, left, top } = self.geometry(area);
         // Screen position of the graph cell `(x, y)`, when it is in view.
         let place = |x: usize, y: usize| {
             let (x, y) = (x.checked_sub(left)?, y.checked_sub(top)?);
@@ -634,6 +651,26 @@ impl Widget for FocusWidget<'_> {
     }
 }
 
+/// Header rows, then the graph.
+fn panel_parts(area: Rect) -> [Rect; 2] {
+    Layout::vertical([Constraint::Length(2), Constraint::Min(1)]).areas(area)
+}
+
+/// Card under `(column, row)` in a [`draw_graph_panel`] drawn in `area`, on a screen of at
+/// least [`COMPACT_BELOW_COLS`] columns.
+pub(crate) fn card_at(scene: &GraphScene, cursor: Option<usize>, area: Rect, column: u16, row: u16) -> Option<usize> {
+    let [_, graph] = panel_parts(area);
+    if !graph.contains((column, row).into()) {
+        return None;
+    }
+    let g = FocusWidget { scene, cursor, compact: false }.geometry(graph);
+    let (x, y) = ((column - graph.x) as usize + g.left, (row - graph.y) as usize + g.top);
+    let under = |c: &&cdamux_core::focus_graph::Card| {
+        (c.x..c.x + g.card_w).contains(&x) && (c.y..c.y + g.card_h).contains(&y)
+    };
+    g.layout.cards.iter().find(under).map(|c| c.node)
+}
+
 /// Header line + focus graph. `cursor` is the selected card of the full-screen view.
 pub(crate) fn draw_graph_panel(f: &mut Frame, area: Rect, scene: Option<&GraphScene>, cursor: Option<usize>) {
     let muted = Style::default().fg(theme::muted());
@@ -653,10 +690,7 @@ pub(crate) fn draw_graph_panel(f: &mut Frame, area: Rect, scene: Option<&GraphSc
     if undrawn > 0 {
         header.push_str(&format!(" · cycle: {undrawn} edge not drawn"));
     }
-    let parts = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(2), Constraint::Min(1)])
-        .split(area);
+    let parts = panel_parts(area);
     f.render_widget(Paragraph::new(header).style(muted), parts[0]);
     if scene.global.as_ref().is_some_and(|g| g.lanes.is_empty()) {
         f.render_widget(Paragraph::new(EMPTY_GLOBAL).style(muted), parts[1]);

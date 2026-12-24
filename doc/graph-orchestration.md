@@ -30,7 +30,8 @@ ORCH_GUARD=text cdamux run --issue 42 --graph-plan foam/plans/graph/issue-42.jso
 | `$CDAMUX_HOME/runs/<run_id>.json` | Cache of one run's graph: `session`, `pid`, `status`; `parent` = `$CDAMUX_AGENT_ID` for sub-runs. `cdamux proj rebuild` recreates it from the log |
 | `$CDAMUX_HOME/agents/<id>.json` | One record per agent (`role=worker`, `phase`, links) |
 | `pr` / `issue` on an Agent | `cdamux link <agent-id\|session>` detects them from the branch (`gh pr list --head`); `--pr` / `--issue` pin one, `--clear` drops both. No `gh` or offline: no link, no error |
-| `.orch/run/` | Worker logs and `.steer` files |
+| `.orch/worktrees/<N>-issue-<N>/.orch/agent-<phase>-<iter>.log` | Agent log of each hop of `run --issue N`, next to its verify and review logs |
+| `.orch/run/` | `.steer` files and pr-fix logs |
 
 Nodes and agents carry `cli`, `model`, `effort` and `tier`
 ([ADR-010](../foam/decisions/ADR-010-worker-cli-inheritance-and-tiers.md)); cdamux shows

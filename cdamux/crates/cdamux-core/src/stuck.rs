@@ -176,7 +176,7 @@ pub fn alert_stuck(now: u64, tail: impl Fn(&str) -> Option<String>) -> Vec<Strin
             continue;
         };
         stuck.insert(id.clone(), since);
-        let claimed =state_update(StateKind::Agents, &id, |cur| {
+        let claimed = state_update(StateKind::Agents, &id, |cur| {
             let mut cur = cur?;
             let alerted = cur.get("stuck_alert_ts").and_then(Value::as_u64).unwrap_or(0);
             if cur.get("status").and_then(Value::as_str) != Some("working") || alerted >= since {

@@ -241,7 +241,8 @@ Form pieces (Select, Toggle, TextInput, FieldList, text modal) live in
 | `j`/`k` (`↓`/`↑`) | Move the Fleet tree selection |
 | `l`/`→` · `h`/`←` | Expand · collapse the selected project or parent session |
 | `Tab` · click | Switch the side tab: Preview · Graph |
-| `g` · `p` | Graph full screen (`h j k l`, `Enter`, `e`, `o`) · pin the focus |
+| `g` · `p` | Graph full screen (`h j k l`, `Enter`, `e`, `o`, `r`) · pin the focus |
+| `r` | Last 20 events of the session, worker or card (`r` / `Esc` closes) |
 | `PgUp`/`PgDn` · `[`/`]` | Scroll the preview into older / newer lines (page · 3 lines), clamped to the capture |
 | `Ctrl+R` | Open review TUI |
 | `n` | Spawn modal (Fleet only) |

@@ -3,8 +3,9 @@
 use crate::app_tabs::{tab_at_column, AppTab, cycle_group_by};
 use crate::fleet_draw::{
     draw_app_screen, draw_rename_modal, preview_row_at, row_index_from_mouse, scroll_preview,
-    side_tab_at, DrawState, FocusArea, RenameState, SideTab,
+    side_tab_at, DrawState, FocusArea, RenameState, SideTab, draw_events_overlay, EventsView,
 };
+use cdamux_core::event_tail;
 use crate::graph_view::{worker_steps_text, GraphPane};
 use crate::dismiss::{dismiss_child, DismissOutcome};
 use crate::fleet_tree::{
@@ -15,7 +16,7 @@ use crate::fleet_tree::{
 };
 use crate::keymap::{map_key_event, DashboardAction};
 use crate::link_ui::{self, open_target, run_command, OpenTarget};
-use cdamux_core::focus_graph::FocusNode;
+use cdamux_core::focus_graph::{FocusKind, FocusNode};
 use cdamux_core::{tmux_has_session, OrchWorkerStatus};
 use crate::refresh::{sidecar_step, Interval, Sidecar, StatusCache};
 use crate::settings_form::SettingsForm;
@@ -248,6 +249,8 @@ pub fn run_dashboard() -> ExitCode {
     // Full-screen Graph view (`g`), and the id of its selected node (none = the focus).
     let mut graph_full = false;
     let mut graph_cursor: Option<String> = None;
+    // `r`: a snapshot of the events, taken when opened.
+    let mut events_view: Option<EventsView> = None;
     let mut status_line = String::new();
     let (open_done, opened) = mpsc::channel::<String>();
     // Dormant row `x` was pressed on once: a second `x` on it forgets the record.
@@ -304,6 +307,7 @@ pub fn run_dashboard() -> ExitCode {
             .map(|s| s.name.as_str());
         needs_draw |= status.refresh_subagents(names, now);
         needs_draw |= status.refresh_checks(now);
+        needs_draw |= status.refresh_marks(now);
         tree_dirty |= status.refresh_registry(now);
         if tree_dirty || app_tab != cached_tab || tree_iv.due(now) {
             // Remember the selected session by name: rows shift when sessions come and go.
@@ -454,6 +458,7 @@ pub fn run_dashboard() -> ExitCode {
             }
             graph.row_repo = orch_repo_at_row(&rows, selected_row).unwrap_or_default();
             graph.done_hours = cfg.graph.done_hours;
+            graph.marks.clone_from(&status.marks);
             needs_draw |= graph.update(true, due, &target, agent_at_row(&rows, selected_row).as_deref());
             // The step bar of a running worker counts time.
             needs_draw |= due && graph_full;
@@ -505,7 +510,8 @@ pub fn run_dashboard() -> ExitCode {
             cdamux_core::set_ascii_icons(cfg.ui.ascii_icons);
             let summary = if app_tab == AppTab::Fleet {
                 let open = tree.nodes.iter().map(|n| tree_node_key(n, group_by)).collect();
-                fleet_summary(&flatten_tree(tree, &open, group_by, false, &status))
+                let counts = fleet_summary(&flatten_tree(tree, &open, group_by, false, &status));
+                with_today(counts, status.marks.today.as_deref())
             } else {
                 String::new()
             };
@@ -538,6 +544,7 @@ pub fn run_dashboard() -> ExitCode {
                                 session_chrome: session_chrome.as_ref(),
                                 status_line: help_status.as_str(),
                                 summary: &summary,
+                                marks: &status.marks,
                             },
                             &cfg,
                             &settings,
@@ -549,6 +556,9 @@ pub fn run_dashboard() -> ExitCode {
                             &mut sidecar_preview_rect,
                             &mut side_tabs_rect,
                         );
+                        if let Some(view) = &events_view {
+                            draw_events_overlay(f, f.area(), view, cdamux_core::log::now_millis());
+                        }
                     }
                 })
                 .ok();
@@ -557,6 +567,8 @@ pub fn run_dashboard() -> ExitCode {
         if event::poll(Duration::from_millis(100)).unwrap_or(false) {
             needs_draw = true;
             match event::read() {
+                // The events overlay owns the screen: no click reaches what it hides.
+                Ok(Event::Mouse(_)) if events_view.is_some() => continue,
                 Ok(Event::Mouse(m)) => {
                     // Tab row click → same as digit keys (gaps ignored).
                     if m.kind == MouseEventKind::Down(MouseButton::Left)
@@ -696,6 +708,12 @@ pub fn run_dashboard() -> ExitCode {
                 }
                 let ctrl_c = key.modifiers.contains(KeyModifiers::CONTROL)
                     && key.code == KeyCode::Char('c');
+                if events_view.is_some() && !ctrl_c {
+                    if matches!(key.code, KeyCode::Esc | KeyCode::Char('r' | 'q')) {
+                        events_view = None;
+                    }
+                    continue;
+                }
                 // The composer owns every key (n, q, digits) except Ctrl-C and Esc.
                 if focus == FocusArea::Composer && app_tab == AppTab::Fleet {
                     if ctrl_c {
@@ -813,6 +831,13 @@ pub fn run_dashboard() -> ExitCode {
                     }
                     match key.code {
                         KeyCode::Esc | KeyCode::Char('g') => graph_full = false,
+                        KeyCode::Char('r') => match node {
+                            Some(node) => {
+                                let task = (node.kind == FocusKind::Task).then_some(node.id.as_str());
+                                events_view = Some(load_events(&node.title, node.agent.as_deref(), task));
+                            }
+                            None => status_line = "no graph node selected".into(),
+                        },
                         KeyCode::Char('p') => status_line = graph.toggle_pin().into(),
                         KeyCode::Char('v') => status_line = graph.toggle_mode().into(),
                         KeyCode::Char('f') => status_line = graph.cycle_filter(),
@@ -1095,6 +1120,10 @@ pub fn run_dashboard() -> ExitCode {
                             "pin: open the Graph tab (Tab) or g".into()
                         };
                     }
+                    DashboardAction::Events => match events_target(&rows, selected_row) {
+                        Some((name, agent)) => events_view = Some(load_events(&name, agent.as_deref(), None)),
+                        None => status_line = "events: select a session or worker row".into(),
+                    },
                     DashboardAction::ToggleHelp => show_help = !show_help,
                     DashboardAction::None => {}
                 }
@@ -1136,6 +1165,30 @@ fn composer_target(rows: &[TreeRow], idx: usize) -> ComposerTarget {
 
 /// `(name, answer?, agent id)`.
 type ComposerTarget = (Option<String>, bool, Option<String>);
+
+/// Summary line with today's cost, when anything was spent.
+fn with_today(counts: String, today: Option<&str>) -> String {
+    let Some(today) = today else { return counts };
+    let sep = if counts.is_empty() { "" } else { " · " };
+    format!("{counts}{sep}today {today}")
+}
+
+/// Name and agent of a row `r` acts on: a session or a worker.
+fn events_target(rows: &[TreeRow], idx: usize) -> Option<(String, Option<String>)> {
+    match rows.get(idx)? {
+        TreeRow::Session { session, .. } => Some((session.name.clone(), session.cdamux_id.clone())),
+        TreeRow::Child { row, .. } if row.kind == ChildKind::Worker => {
+            Some((format!("#{}", row.id), row.agent_id.clone()))
+        }
+        _ => None,
+    }
+}
+
+/// Read once per keypress: the whole log, never on a draw or refresh path.
+fn load_events(name: &str, agent: Option<&str>, task: Option<&str>) -> EventsView {
+    let events = cdamux_core::log::log_dir().map(|d| cdamux_core::log::read_since(&d, 0)).unwrap_or_default();
+    EventsView { title: name.to_string(), lines: event_tail::tail(&events, agent, task, 20) }
+}
 
 /// Agent id of the row: what the focus graph is rooted on.
 fn agent_at_row(rows: &[TreeRow], idx: usize) -> Option<String> {

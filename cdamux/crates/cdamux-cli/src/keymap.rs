@@ -38,6 +38,8 @@ pub enum DashboardAction {
     OpenFoam,
     /// Same for `foam/board/`.
     OpenBoard,
+    /// Last events of the row's agent.
+    Events,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,6 +116,7 @@ pub const FLEET_KEYMAP: &[Binding] = &[
     // Help text ≤ 22 chars: the two-column `?` overlay wraps longer rows at 80 cols.
     // The Graph view lists its own keys in its footer.
     b(&[K::Tab], "Tab", A::CycleSideTab, "next side tab", None, G::View),
+    b(&[K::Char('r')], "r", A::Events, "last events", None, G::View),
     b(&[K::Char('g')], "g", A::GraphView, "graph full screen", Some("g graph"), G::View),
     b(&[K::Char('p')], "p", A::PinFocus, "pin graph focus", None, G::View),
     b(&[K::Char('v')], "v", A::GraphMode, "graph focus / all", None, G::View),
@@ -251,6 +254,7 @@ mod tests {
             "graph focus / all",
             "graph filter, size",
             "group_by (not saved)",
+            "last events",
             "hunk review TUI",
             "switch side tab",
             "open foam/ in app",

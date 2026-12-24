@@ -20,5 +20,5 @@ task graph
 
 
 
-h j k l move · Enter jump · e card · o PR · v view · g/Esc back · q quit
+hjkl·Enter jump·e card·o PR·r log·v view·f filter·+/- size·p pin·g back·q quit
 

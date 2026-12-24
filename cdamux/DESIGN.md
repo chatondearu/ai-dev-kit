@@ -75,6 +75,13 @@ then non-zero counts (`● n working`, `◆ n ask`, `⊘ n blocked`, `✓ n done
 shared by all lanes, so a dependency between projects goes left to right. No heavy border unless the Fleet
 selection has a card. `f` filters; `+`/`-` picks one of three card sizes (3 rows, 5 rows, 5 rows wide).
 
+## Stuck, cost, events
+
+`⚠ stuck 15m` (amber) is the stuck detector's current verdict: on Fleet rows it replaces the age-only `⚠`, on a
+card the status badge, and on a one-row card it leads the title. Cost is muted, one amount per unit, never summed
+across units: after the PR on a row, first on a card's meta line. The summary line ends with `today <amounts>`
+(UTC day). `r` opens the last 20 events of the row or card, newest last, control characters blanked.
+
 ## Glyphs
 
 One table, `crates/cdamux-core/src/glyphs.rs`, gives each glyph the TUI draws a Unicode and a one-column ASCII

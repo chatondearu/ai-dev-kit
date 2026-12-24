@@ -3,6 +3,7 @@
 
 use crate::fleet_draw::node_state_color;
 use crate::fleet_tree::GraphTarget;
+use crate::refresh::Marks;
 use crate::theme;
 use cdamux_core::focus_graph::{layout_lanes, FocusGraph, FocusKind, FocusLayout, FocusNode, FocusView, TaskFeed};
 use cdamux_core::global_graph::{GlobalQuery, GlobalView, GraphFilter, Lane};
@@ -23,8 +24,19 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Footer while the full-screen Graph view is open.
-pub(crate) const GRAPH_FOOTER: &str =
-    "h j k l move · Enter jump · e card · o PR · v view · f filter · +/- size · p pin · g/Esc back · q quit";
+const GRAPH_FOOTER: &str =
+    "h j k l move · Enter jump · e card · o PR · r log · v view · f filter · +/- size · p pin · g/Esc back · q quit";
+/// Same keys in 80 columns, so none is dropped.
+const GRAPH_FOOTER_NARROW: &str =
+    "hjkl·Enter jump·e card·o PR·r log·v view·f filter·+/- size·p pin·g back·q quit";
+
+pub(crate) fn graph_footer(width: u16) -> &'static str {
+    if (width as usize) < GRAPH_FOOTER.chars().count() {
+        GRAPH_FOOTER_NARROW
+    } else {
+        GRAPH_FOOTER
+    }
+}
 
 /// Below this terminal width a card is one row.
 pub(crate) const COMPACT_BELOW_COLS: u16 = 100;
@@ -65,6 +77,8 @@ pub(crate) struct GraphScene {
     pub(crate) global: Option<GlobalScene>,
     /// Card size picked with `+` / `-` (full screen only).
     pub(crate) size: Option<usize>,
+    /// Stuck badges and costs of the agents.
+    pub(crate) marks: Marks,
 }
 
 impl GraphScene {
@@ -74,7 +88,7 @@ impl GraphScene {
 
     fn of(graph: &FocusGraph, view: FocusView) -> Self {
         let nodes = view.nodes.iter().map(|&i| graph.nodes[i].clone()).collect();
-        Self { nodes, view, pinned: false, repo: String::new(), workers: Vec::new(), workers_run: None, global: None, size: None }
+        Self { nodes, view, pinned: false, repo: String::new(), workers: Vec::new(), workers_run: None, global: None, size: None, marks: Marks::default() }
     }
 
     /// All projects; `root` is the id of the selection's node.
@@ -183,6 +197,10 @@ pub(crate) struct GraphPane {
     pub(crate) list_hosts: fn() -> Option<HashSet<String>>,
     /// Whether the agent has an unanswered ask (inbox read).
     has_ask: fn(&str) -> bool,
+    /// Its answers, kept while no inbox and no agent record moves.
+    asks: (Vec<(PathBuf, Option<SystemTime>, u64)>, HashMap<String, bool>),
+    /// Set by the caller from its status cache.
+    pub(crate) marks: Marks,
     /// `v` against the default: `Some(true)` = global.
     forced_global: Option<bool>,
     /// The default for the current selection: nothing to focus.
@@ -208,6 +226,8 @@ impl GraphPane {
             done_hours: cdamux_core::GraphConfig::default().done_hours,
             list_hosts: || None,
             has_ask: |id| cdamux_core::pending_ask_of(id).is_some(),
+            asks: Default::default(),
+            marks: Marks::default(),
             forced_global: None,
             auto_global: false,
             filter: GraphFilter::default(),
@@ -286,7 +306,8 @@ impl GraphPane {
             }
         }
         self.read_agents();
-        let graph = self.graph_of(&runs);
+        self.check_inboxes();
+        let graph = self.graph_of(&runs, &HashSet::new());
         let pinned = self.pin.as_ref().and_then(|p| {
             let same = graph.nodes.iter().position(|n| n.id == p.id);
             same.or_else(|| {
@@ -303,11 +324,12 @@ impl GraphPane {
         let root = pinned.or_else(|| graph.root_for(agent, run.as_deref()));
         self.auto_global = root.is_none();
         let mut scene = if self.forced_global.unwrap_or(self.auto_global) {
-            self.global_scene(root.map(|i| graph.nodes[i].id.as_str()))
+            self.global_scene(root.map(|i| &graph.nodes[i]))
         } else {
             GraphScene::new(&graph, root?)
         };
         scene.size = self.size;
+        scene.marks = self.marks.clone();
         let repo = self.pin.as_ref().map_or(self.cwd.as_str(), |p| p.cwd.as_str());
         let status = (!repo.is_empty()).then(|| find_orch_run_status_from_cwd(repo)).flatten();
         scene.pinned = pinned.is_some();
@@ -318,9 +340,31 @@ impl GraphPane {
         Some(scene)
     }
 
-    /// Tasks, agents and `runs`; a task without a directory takes its agent's.
-    fn graph_of(&self, runs: &[OrchGraphFile]) -> FocusGraph {
-        let mut graph = FocusGraph::build(&self.feed.tasks, &self.agents.1, runs);
+    /// Forget the cached asks when an inbox or an agent record changed.
+    fn check_inboxes(&mut self) {
+        let inbox = self.agents_dir.as_ref().map(|d| d.with_file_name("inbox"));
+        let mut stamp: Vec<(PathBuf, Option<SystemTime>, u64)> = inbox
+            .and_then(|d| std::fs::read_dir(d).ok())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| {
+                let meta = e.metadata().ok();
+                let at = meta.as_ref().and_then(|m| m.modified().ok());
+                (e.path(), at, meta.map_or(0, |m| m.len()))
+            })
+            .collect();
+        stamp.extend(self.agents.0.iter().map(|(p, at)| (p.clone(), *at, 0)));
+        stamp.sort();
+        if stamp != self.asks.0 {
+            self.asks = (stamp, HashMap::new());
+        }
+    }
+
+    /// Tasks, agents and `runs`; a task without a directory takes its agent's. `live` agents
+    /// stay on their task after the claim lapsed.
+    fn graph_of(&mut self, runs: &[OrchGraphFile], live: &HashSet<String>) -> FocusGraph {
+        let mut graph = FocusGraph::build_held(&self.feed.tasks, &self.agents.1, runs, |a| live.contains(a));
         for node in graph.nodes.iter_mut().filter(|n| n.repo.is_none()) {
             let record = self.agents.1.iter().find(|a| node.agent.is_some() && a["id"].as_str() == node.agent.as_deref());
             node.repo = record.and_then(|a| a["repo"].as_str().or(a["cwd"].as_str())).map(str::to_string);
@@ -330,14 +374,14 @@ impl GraphPane {
             let Some(id) = node.agent.as_deref() else { continue };
             let blocked = node.holder.as_deref() == Some("blocked")
                 || (node.kind == FocusKind::Agent && node.status == "blocked");
-            node.asking = blocked && (self.has_ask)(id);
+            let has_ask = self.has_ask;
+            node.asking = blocked && *self.asks.1.entry(id.to_string()).or_insert_with(|| has_ask(id));
         }
         graph
     }
 
-    /// Every project, one lane each; `root` is the id of the selection's node.
-    fn global_scene(&mut self, root: Option<&str>) -> GraphScene {
-        let graph = self.graph_of(&[]);
+    /// Every project, one lane each; `root` is the selection's node.
+    fn global_scene(&mut self, root: Option<&FocusNode>) -> GraphScene {
         let hosts = (self.list_hosts)();
         // An agent without a tmux session cannot be told alive: only its task shows it.
         let dead = |a: &serde_json::Value| {
@@ -346,6 +390,20 @@ impl GraphPane {
             (!live).then(|| a["id"].as_str().map(str::to_string)).flatten()
         };
         let gone: HashSet<String> = self.agents.1.iter().filter_map(dead).collect();
+        let live: HashSet<String> = self
+            .agents
+            .1
+            .iter()
+            .filter(|a| !matches!(a["status"].as_str(), Some("done" | "error")))
+            .filter_map(|a| a["id"].as_str().map(str::to_string))
+            .filter(|id| !gone.contains(id))
+            .collect();
+        let graph = self.graph_of(&[], &live);
+        // An agent whose claim lapsed is on its task here, not on a card of its own.
+        let root = root.and_then(|r| {
+            let same = graph.nodes.iter().position(|n| n.id == r.id);
+            same.or_else(|| graph.root_for(r.agent.as_deref(), None)).map(|i| graph.nodes[i].id.clone())
+        });
         let query = GlobalQuery {
             now_ms: cdamux_core::log::now_millis(),
             done_hours: self.done_hours.into(),
@@ -359,7 +417,7 @@ impl GraphPane {
             let root = || cdamux_core::merge::repo_root(repo.as_ref()).display().to_string();
             roots.entry(repo.clone()).or_insert_with(root).clone()
         });
-        GraphScene::global(&graph, global, self.filter, root)
+        GraphScene::global(&graph, global, self.filter, root.as_deref())
     }
 
     /// Parse the records again only when a file came, went or was rewritten.
@@ -416,9 +474,13 @@ pub(crate) fn worker_steps_text(worker: Option<&OrchWorkerStatus>) -> String {
         .unwrap_or_default()
 }
 
-fn badges(node: &FocusNode) -> Line<'static> {
+fn badges(node: &FocusNode, marks: &Marks) -> Line<'static> {
     let mut spans = Vec::new();
-    if !node.status.is_empty() {
+    let agent = node.agent.as_deref();
+    if let Some(stuck) = marks.stuck(agent) {
+        // Instead of the status: the card is narrow, and stuck means working.
+        spans.push(theme::badge(&stuck, theme::warn(), false));
+    } else if !node.status.is_empty() {
         spans.push(theme::badge(&node.status, node_state_color(node.state()), false));
     }
     if let Some(pr) = node.pr {
@@ -438,7 +500,7 @@ fn badges(node: &FocusNode) -> Line<'static> {
 
 /// One node: title, meta and badge rows (title only when `area` is three rows high).
 /// Heavy border for the focus root only.
-pub(crate) fn card(buf: &mut Buffer, area: Rect, node: &FocusNode, root: bool, selected: bool, dimmed: bool) {
+pub(crate) fn card(buf: &mut Buffer, area: Rect, node: &FocusNode, marks: &Marks, root: bool, selected: bool, dimmed: bool) {
     let border = if root {
         theme::accent()
     } else if node.asks() {
@@ -462,19 +524,23 @@ pub(crate) fn card(buf: &mut Buffer, area: Rect, node: &FocusNode, root: bool, s
     block.render(area, buf);
     let title = if node.title.is_empty() { &node.id } else { &node.title };
     let state = node.state();
-    let head = Line::from(vec![
-        Span::styled(format!("{} ", state.icon()), Style::default().fg(node_state_color(state))),
-        Span::styled(title.clone(), Style::default().fg(theme::text())),
-    ]);
+    let mut head = Line::from(vec![Span::styled(format!("{} ", state.icon()), Style::default().fg(node_state_color(state)))]);
+    // A one-row card has no badge line: the stuck badge leads its title.
+    if let Some(stuck) = marks.stuck(node.agent.as_deref()).filter(|_| inner.height == 1) {
+        head.push_span(Span::styled(format!("{stuck} "), Style::default().fg(theme::warn())));
+    }
+    head.push_span(Span::styled(title.clone(), Style::default().fg(theme::text())));
     // A run-file node is `<run>/<node>`: name the node, its title is only a message.
     let name = node.id.rsplit_once('/').map(|(_, n)| n);
-    let meta = [node.role.as_deref(), node.agent.as_deref().or(name).or(node.run.as_deref())]
+    // Cost first: a narrow card cuts the end of the line.
+    let cost = marks.cost(node.agent.as_deref());
+    let meta = [cost, node.role.as_deref(), node.agent.as_deref().or(name).or(node.run.as_deref())]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
         .join(" · ");
     let meta = Line::styled(meta, Style::default().fg(theme::muted()));
-    for (y, line) in [head, meta, badges(node)].iter().take(inner.height as usize).enumerate() {
+    for (y, line) in [head, meta, badges(node, marks)].iter().take(inner.height as usize).enumerate() {
         buf.set_line(inner.x, inner.y + y as u16, line, inner.width);
     }
 }
@@ -551,7 +617,7 @@ impl Widget for FocusWidget<'_> {
             let mut one = Buffer::empty(size);
             let node = &self.scene.nodes[c.node];
             let root = rooted && c.node == view.focus;
-            card(&mut one, size, node, root, self.cursor == Some(c.node), view.dimmed[c.node]);
+            card(&mut one, size, node, &self.scene.marks, root,self.cursor == Some(c.node), view.dimmed[c.node]);
             for y in 0..size.height {
                 for x in 0..size.width {
                     if let Some(to) = place(c.x + x as usize, c.y + y as usize).and_then(|p| buf.cell_mut(p)) {
@@ -827,6 +893,37 @@ mod tests {
         // `b` waits for `a`: blocked. `a` itself asks.
         assert!(scene.nodes.iter().any(|n| n.id == "a" && n.asks()), "{:?}", scene.nodes);
         assert_eq!(scene.global.as_ref().unwrap().lanes.iter().map(|l| l.asks).sum::<usize>(), 1);
+    }
+
+    #[test]
+    fn a_live_owner_of_a_lapsed_claim_is_counted_once_and_its_ask_is_read_once() {
+        static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let (tmp, mut pane) = lab();
+        let record = json!({"id": "a-w1", "status": "blocked", "host": "c-w1"});
+        std::fs::write(tmp.path().join("agents/a-w1.json"), record.to_string()).unwrap();
+        put(&tmp.path().join("log"), "task.claim", json!({"id": "a", "owner": "a-w1", "lease_ms": 0}));
+        pane.has_ask = |_| {
+            READS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            true
+        };
+        pane.update(true, false, &GraphTarget::None, None);
+        pane.update(true, true, &GraphTarget::None, None);
+        let scene = pane.scene.as_ref().unwrap();
+        assert!(!scene.nodes.iter().any(|n| n.id == "a-w1"), "no card of its own: {:?}", scene.nodes);
+        assert_eq!(scene.global.as_ref().unwrap().lanes.iter().map(|l| l.asks).sum::<usize>(), 1);
+        assert_eq!(READS.load(std::sync::atomic::Ordering::SeqCst), 1, "cached across ticks");
+    }
+
+    #[test]
+    fn cards_show_the_stuck_badge_and_the_cost_of_their_agent() {
+        let mut s = scene();
+        s.nodes[0].agent = Some("a-1".into());
+        s.marks.stuck.insert("a-1".into(), "15m".into());
+        s.marks.cost.insert("a-1".into(), "1.5000 usd".into());
+        let wide = screen(120, 24, &s, 0);
+        assert!(wide.contains("stuck 15m") && wide.contains("1.5000 usd"), "{wide}");
+        assert!(screen(80, 24, &s, 0).contains("stuck 15m"));
+        assert!(GRAPH_FOOTER_NARROW.chars().count() <= 80, "{GRAPH_FOOTER_NARROW}");
     }
 
     /// Every card of a scrolled global view can be selected and is drawn inside the pane.

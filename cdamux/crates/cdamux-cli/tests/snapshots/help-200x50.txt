@@ -23,6 +23,7 @@
 │                                                                                                                                                                                                      │
 │View                                                                                                                                                                                                  │
 │  Tab            next side tab                                                                                                                                                                        │
+│  r              last events                                                                                                                                                                          │
 │  g              graph full screen                                                                                                                                                                    │
 │  p              pin graph focus                                                                                                                                                                      │
 │  v              graph focus / all                                                                                                                                                                    │
@@ -40,7 +41,6 @@
 │  ?              this help                                                                                                                                                                            │
 │  q              quit                                                                                                                                                                                 │
 │  Ctrl+C         quit                                                                                                                                                                                 │
-│                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │
 │                                                                                                                                                                                                      │

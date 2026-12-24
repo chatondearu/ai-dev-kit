@@ -76,7 +76,8 @@ fn draw_nav(
     show_help: bool,
 ) {
     let (tree_area, footer_area) = nav_layout(f.area());
-    draw_tree_column(f, tree_area, rows, selected_row, hovered_row, false);
+    // No badges in the navigator: they are Fleet's.
+    draw_tree_column(f, tree_area, rows, selected_row, hovered_row, false, &Default::default());
     f.render_widget(
         Paragraph::new(vec![
             Line::raw(fit_footer(FOOTER, footer_area.width as usize)),

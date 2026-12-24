@@ -5,8 +5,10 @@
 use cdamux_core::{
     list_live_orch_runs, list_orch_graph_runs, load_orch_run_status, orch_agents_dir,
     orch_graph_runs_dir, session_registry, session_subagents, ChildRow, OrchGraphRunSummary,
-    OrchRunStatusFile, OrchWorkerStatus, PrChecks,
+    OrchRunStatusFile, OrchWorkerStatus, PrChecks, Glyph,
 };
+use crate::fleet_draw::age_label;
+use cdamux_core::proj::{utc_day, By, CostFeed, CostState};
 use session_registry::SessionRecord;
 use std::collections::HashMap;
 use std::fs;
@@ -79,6 +81,35 @@ fn mtime(path: &Path) -> Option<SystemTime> {
     fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
+/// What rows and cards add per agent: the stuck badge, its cost, and today's total.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Marks {
+    /// Agent id → age of its stuck episode (`15m`).
+    pub(crate) stuck: HashMap<String, String>,
+    /// Agent id → amount per unit; agents with tokens only are absent.
+    pub(crate) cost: HashMap<String, String>,
+    /// Today's total (UTC day), for the summary line.
+    pub(crate) today: Option<String>,
+}
+
+impl Marks {
+    /// `⚠ stuck 15m`, when the detector holds the agent stuck.
+    pub(crate) fn stuck(&self, agent: Option<&str>) -> Option<String> {
+        self.stuck.get(agent?).map(|age| format!("{} stuck {age}", Glyph::Warning.ch()))
+    }
+
+    pub(crate) fn cost(&self, agent: Option<&str>) -> Option<&str> {
+        self.cost.get(agent?).map(String::as_str)
+    }
+}
+
+/// The same fold as `cdamux proj cost`, per agent and for `today`.
+fn costs(state: &CostState, today: &str) -> (HashMap<String, String>, Option<String>) {
+    let per_agent = state.group(None, By::Agent).into_iter().filter_map(|(a, t)| Some((a, t.cost_cell()?))).collect();
+    let day = state.group(Some(today), By::Day).into_iter().find(|(d, _)| d == today);
+    (per_agent, day.and_then(|(_, t)| t.cost_cell()))
+}
+
 /// Orch workers per repo, re-read only when the file's mtime moved, orch runs per repo
 /// (same rule on the graph dirs), CLI sub-agent rows per tmux session (ledger,
 /// mtime-cached in core), and the restore registry (same rule on its dir), on the same interval.
@@ -94,6 +125,11 @@ pub(crate) struct StatusCache {
     registry: Option<(Option<SystemTime>, Vec<SessionRecord>)>,
     checks_iv: Interval,
     pub(crate) checks: PrChecks,
+    marks_iv: Interval,
+    cost: CostFeed,
+    /// Day `marks.today` was summed for.
+    day: String,
+    pub(crate) marks: Marks,
 }
 
 impl StatusCache {
@@ -109,7 +145,33 @@ impl StatusCache {
             registry: None,
             checks_iv: Interval::new(every),
             checks: PrChecks::default(),
+            marks_iv: Interval::new(every),
+            cost: CostFeed::default(),
+            day: String::new(),
+            marks: Marks::default(),
         }
+    }
+
+    /// Stuck verdicts, and costs when the log or the day moved. True when a mark changed.
+    pub(crate) fn refresh_marks(&mut self, now: Instant) -> bool {
+        if !self.marks_iv.due(now) {
+            return false;
+        }
+        self.marks_iv.mark(now);
+        let before = self.marks.clone();
+        let secs = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        self.marks.stuck = cdamux_core::stuck_verdicts()
+            .into_iter()
+            .map(|(id, since)| (id, age_label(secs.saturating_sub(since))))
+            .collect();
+        if let Some(home) = cdamux_core::cdamux_home() {
+            let (moved, day) = (self.cost.tick(&home), utc_day(secs * 1000));
+            if moved || day != self.day {
+                (self.marks.cost, self.marks.today) = costs(&self.cost.state, &day);
+                self.day = day;
+            }
+        }
+        self.marks != before
     }
 
     /// Fold the `pr` check events appended to the log. True when a PR's state changed.

@@ -466,7 +466,10 @@ only, so timers and spinners do not count) unchanged for M minutes while `turn` 
 `running` (`stuck_quiet_mins`, env `CDAMUX_STUCK_QUIET_MINS`, default 20; clocks in
 `logs/stuck-tails.json`). Either sends the parent one `error` from `cdamux-stuck` per
 episode (`stuck_alert_ts` claimed under the record lock; a new run or a changed tail
-starts a new episode). The worker's status is not changed. `0` turns a rule off. The
+starts a new episode). The worker's status is not changed. `0` turns a rule off. Each pass
+also writes its verdict to `logs/stuck.json` (worker → episode start), which the TUI badge
+reads and drops as soon as the record leaves `working`; the badge can therefore outlive a
+worker that moved again until the next pass. The
 status hook logs one `tool` line per worker tool call and kicks `state tick`, so the
 check runs while a looping worker is the only active one. It sits next to the 15 min
 reminder above and the ADR-020 silent-graph watchdog of runs (900 s without
@@ -622,6 +625,11 @@ are kept. Highlights:
   blocked and asks), `+` / `-` change the card size.
   An unfinished task is hidden when no live claim or owner holds it and its run ended
   (`run.end`) or its claim lapsed (PLAN-1005); a task never claimed of no ended run stays.
+  A live agent stays on the unfinished task it owns after the claim lapsed, so it is
+  counted once.
+- **Cost and events**: rows and cards show the agent's amounts as `cdamux proj cost` does
+  (per unit; tokens only shows none), the summary line today's total (UTC). `r` reads the
+  log once and shows the last 20 events of the row or card.
 - `[graph] done_hours` (default 6, `0` hides them; in Settings): how long a finished
   task stays on the global graph. Finished tasks linked only to each other are counted
   in the lane header. `runs/*.json` files are not read by the global view. An agent

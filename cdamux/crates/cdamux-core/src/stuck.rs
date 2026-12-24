@@ -127,9 +127,13 @@ pub fn alert_stuck(now: u64, tail: impl Fn(&str) -> Option<String>) -> Vec<Strin
     let Some(logs) = crate::paths::cdamux_state_dir("logs") else {
         return Vec::new();
     };
+    let verdicts_path = logs.join(VERDICTS);
     if calls == 0 && quiet == 0 {
+        let _ = std::fs::remove_file(&verdicts_path);
         return Vec::new();
     }
+    // Workers stuck at this tick, with the start of the episode: what [`verdicts`] reads.
+    let mut stuck: HashMap<String, u64> = HashMap::new();
     let runs = match calls {
         0 => HashMap::new(),
         _ => repeat_runs(&std::fs::read_to_string(logs.join("hooks.log")).unwrap_or_default()),
@@ -171,7 +175,8 @@ pub fn alert_stuck(now: u64, tail: impl Fn(&str) -> Option<String>) -> Vec<Strin
         let Some((since, what)) = why else {
             continue;
         };
-        let claimed = state_update(StateKind::Agents, &id, |cur| {
+        stuck.insert(id.clone(), since);
+        let claimed =state_update(StateKind::Agents, &id, |cur| {
             let mut cur = cur?;
             let alerted = cur.get("stuck_alert_ts").and_then(Value::as_u64).unwrap_or(0);
             if cur.get("status").and_then(Value::as_str) != Some("working") || alerted >= since {
@@ -196,7 +201,24 @@ pub fn alert_stuck(now: u64, tail: impl Fn(&str) -> Option<String>) -> Vec<Strin
             let _ = std::fs::create_dir_all(&logs).and_then(|()| std::fs::write(&clocks_path, json));
         }
     }
+    if let Ok(json) = serde_json::to_vec(&stuck) {
+        let _ = std::fs::create_dir_all(&logs).and_then(|()| crate::state::write_atomic(&verdicts_path, &json));
+    }
     out
+}
+
+const VERDICTS: &str = "stuck.json";
+
+/// The detector's current verdict: agent id → start of its stuck episode (unix seconds).
+/// A worker that left `working` since the last tick is dropped at once.
+pub fn verdicts() -> HashMap<String, u64> {
+    let file = crate::paths::cdamux_state_dir("logs").and_then(|d| std::fs::read(d.join(VERDICTS)).ok());
+    let mut stuck: HashMap<String, u64> = file.and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    stuck.retain(|id, _| {
+        let record = crate::state::state_get(StateKind::Agents, id).ok().flatten();
+        record.is_some_and(|r| r["status"] == "working")
+    });
+    stuck
 }
 
 /// [`alert_stuck`] on live panes (`tmux capture-pane` of each worker's host session).
@@ -309,6 +331,27 @@ mod tests {
         crate::state::state_append(StateKind::Agents, "a-w", &serde_json::json!({"turn": "ended"})).unwrap();
         assert!(alert_stuck(t0 + 99_999, |_| Some("other\n".into())).is_empty());
         assert!(alert_stuck(t0 + 199_999, |_| Some("other\n".into())).is_empty());
+        teardown();
+    }
+
+    #[test]
+    fn verdict_follows_the_alert_and_ends_when_the_worker_moves_or_leaves_working() {
+        let _g = env_lock();
+        let dir = tempfile::tempdir().unwrap();
+        setup(dir.path(), "0", "10");
+        let same = |_: &str| Some("building\n".to_string());
+        alert_stuck(1_000, same);
+        assert!(verdicts().is_empty(), "not stuck yet");
+        alert_stuck(1_600, same);
+        assert_eq!(verdicts().get("a-w"), Some(&1_000));
+        alert_stuck(1_700, same);
+        assert_eq!(verdicts().get("a-w"), Some(&1_000), "stays after the one alert");
+        alert_stuck(1_800, |_| Some("test result: ok\n".to_string()));
+        assert!(verdicts().is_empty(), "it moved");
+        alert_stuck(2_500, |_| Some("test result: ok\n".to_string()));
+        assert!(!verdicts().is_empty());
+        crate::state::state_append(StateKind::Agents, "a-w", &serde_json::json!({"status": "done"})).unwrap();
+        assert!(verdicts().is_empty(), "left `working`, before any tick");
         teardown();
     }
 

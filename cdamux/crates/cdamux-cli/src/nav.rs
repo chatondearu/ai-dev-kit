@@ -2,23 +2,27 @@
 //!
 //! Opening the navigator never splits or join-panes into agent sessions; Enter and
 //! `q` use `switch-client` only. Alt-N (example bind) toggles via `toggle_nav_client`.
+//! From [`WIDE_FROM`] columns the graph of the selected row sits right of the tree (#1013).
 
 use crate::dismiss::{dismiss_child, DismissOutcome};
 use crate::fleet_draw::{draw_help_overlay, draw_tree_column, row_index_from_mouse, tree_list_inner};
 use crate::fleet_tree::{
-    child_at_row, default_expanded, flatten_tree, focus_session_in_tree, move_selection,
-    reanchor_selection, session_at_row, set_row_fold, toggle_row_fold, dormant_at_row, TreeRow,
+    child_at_row, default_expanded, flatten_tree, focus_session_in_tree, graph_target_at_row,
+    move_selection, orch_repo_at_row, reanchor_selection, session_at_row, set_row_fold,
+    toggle_row_fold, dormant_at_row, TreeRow,
 };
+use crate::graph_view::{card_at, draw_graph_panel, GraphPane, GraphScene};
 use crate::keymap::{fit_footer, map_key_event, DashboardAction};
 use crate::refresh::{Interval, StatusCache};
-use crate::tui::TerminalGuard;
+use crate::tui::{agent_at_row, TerminalGuard};
 use cdamux_core::{
     build_project_session_tree_ex, default_client, ensure_nav_session, kill_permanent,
-    leave_nav_to_session, load_config, nav_return_or_home, toggle_nav_client, NAV_SESSION_NAME,
+    leave_nav_to_session, list_tmux_sessions_strict, load_config, nav_return_or_home, toggle_nav_client,
+    ProjectSessionTree, NAV_SESSION_NAME,
 };
 use crossterm::event::{self, Event, KeyCode, KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::{
-    layout::{Constraint, Direction, Layout, Rect},
+    layout::{Constraint, Layout, Rect},
     text::Line,
     widgets::Paragraph,
     Frame,
@@ -29,6 +33,10 @@ use std::time::{Duration, Instant};
 
 /// Primary binds per PRD-334.
 const FOOTER: &str = "j/k · ⏎ · d · x · ? · q";
+const WIDE_FOOTER: &str = "j/k · ⏎ · d · x · v view · p pin · ? · q";
+/// Columns from which the graph is shown, and the width the tree then keeps.
+const WIDE_FROM: u16 = 160;
+const WIDE_TREE_COLS: u16 = 38;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ActivateKind {
@@ -47,12 +55,20 @@ fn activate_kind(rows: &[TreeRow], idx: usize) -> ActivateKind {
     }
 }
 
-fn nav_layout(area: Rect) -> (Rect, Rect) {
-    let parts = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Min(3), Constraint::Length(2)])
-        .split(area);
-    (parts[0], parts[1])
+struct NavAreas {
+    tree: Rect,
+    /// Only from [`WIDE_FROM`] columns.
+    graph: Option<Rect>,
+    footer: Rect,
+}
+
+fn nav_layout(area: Rect) -> NavAreas {
+    let [body, footer] = Layout::vertical([Constraint::Min(3), Constraint::Length(2)]).areas(area);
+    if area.width < WIDE_FROM {
+        return NavAreas { tree: body, graph: None, footer };
+    }
+    let [tree, graph] = Layout::horizontal([Constraint::Length(WIDE_TREE_COLS), Constraint::Min(1)]).areas(body);
+    NavAreas { tree, graph: Some(graph), footer }
 }
 
 fn tree_row_at(
@@ -62,30 +78,69 @@ fn tree_row_at(
     row_count: usize,
     selected_row: usize,
 ) -> Option<usize> {
-    let (tree_area, _) = nav_layout(term);
-    let inner = tree_list_inner(tree_area, false);
+    let inner = tree_list_inner(nav_layout(term).tree, false);
     row_index_from_mouse(inner, column, row, row_count, selected_row)
 }
 
-fn draw_nav(
-    f: &mut Frame,
+/// Position in the scene of the card under the mouse.
+fn graph_card_at(term: Rect, column: u16, row: u16, scene: Option<&GraphScene>, card: Option<&str>) -> Option<usize> {
+    let (area, scene) = (nav_layout(term).graph?, scene?);
+    card_at(scene, card_position(scene, card), area, column, row)
+}
+
+/// The clicked card, while the scene still holds it.
+fn card_position(scene: &GraphScene, card: Option<&str>) -> Option<usize> {
+    scene.nodes.iter().position(|n| Some(n.id.as_str()) == card)
+}
+
+/// Load or refresh the graph of the selected row; reads nothing below [`WIDE_FROM`].
+#[allow(clippy::too_many_arguments)]
+fn sync_graph(
+    graph: &mut GraphPane,
+    term: Rect,
+    due: bool,
     rows: &[TreeRow],
     selected_row: usize,
+    tree: &ProjectSessionTree,
+    status: &StatusCache,
+) -> bool {
+    if nav_layout(term).graph.is_none() {
+        return false;
+    }
+    let target = graph_target_at_row(rows, selected_row, tree, status);
+    graph.row_repo = orch_repo_at_row(rows, selected_row).unwrap_or_default();
+    graph.marks.clone_from(&status.marks);
+    graph.update(true, due, &target, agent_at_row(rows, selected_row).as_deref())
+}
+
+struct NavView<'a> {
+    rows: &'a [TreeRow],
+    selected_row: usize,
     hovered_row: Option<usize>,
-    status_line: &str,
+    status_line: &'a str,
     show_help: bool,
-) {
-    let (tree_area, footer_area) = nav_layout(f.area());
-    // No badges in the navigator: they are Fleet's.
-    draw_tree_column(f, tree_area, rows, selected_row, hovered_row, false, &Default::default());
+    scene: Option<&'a GraphScene>,
+    /// Id of the clicked card.
+    card: Option<&'a str>,
+}
+
+fn draw_nav(f: &mut Frame, view: NavView) {
+    let areas = nav_layout(f.area());
+    // No badges in the navigator's tree: they are Fleet's.
+    draw_tree_column(f, areas.tree, view.rows, view.selected_row, view.hovered_row, false, &Default::default());
+    if let Some(area) = areas.graph {
+        let cursor = view.scene.and_then(|s| card_position(s, view.card));
+        draw_graph_panel(f, area, view.scene, cursor);
+    }
+    let keys = if areas.graph.is_some() { WIDE_FOOTER } else { FOOTER };
     f.render_widget(
         Paragraph::new(vec![
-            Line::raw(fit_footer(FOOTER, footer_area.width as usize)),
-            Line::raw(status_line.to_string()),
+            Line::raw(fit_footer(keys, areas.footer.width as usize)),
+            Line::raw(view.status_line.to_string()),
         ]),
-        footer_area,
+        areas.footer,
     );
-    if show_help {
+    if view.show_help {
         draw_help_overlay(f, f.area());
     }
 }
@@ -182,6 +237,11 @@ fn run_nav() -> ExitCode {
     let mut tree_iv = Interval::new(Duration::from_millis(2000));
     let mut tree_dirty = true;
     let mut needs_draw = true;
+    let mut graph = GraphPane::new(cdamux_core::log::log_dir().ok(), cdamux_core::orch_agents_dir());
+    graph.list_hosts = || list_tmux_sessions_strict().map(|s| s.into_iter().map(|s| s.name).collect());
+    graph.done_hours = cfg.graph.done_hours;
+    let mut graph_iv = Interval::new(Duration::from_millis(800));
+    let mut card: Option<String> = None;
 
     loop {
         let now = Instant::now();
@@ -215,10 +275,30 @@ fn run_nav() -> ExitCode {
             hovered_row = None;
         }
 
+        let size = terminal.size().unwrap_or_default();
+        let term = Rect::new(0, 0, size.width, size.height);
+        if nav_layout(term).graph.is_some() {
+            needs_draw |= status.refresh_marks(now);
+            let due = graph_iv.due(now);
+            if due {
+                graph_iv.mark(now);
+            }
+            needs_draw |= sync_graph(&mut graph, term, due, &rows, selected_row, &tree, &status);
+        }
+
         if needs_draw {
             needs_draw = false;
             crate::link_ui::draw(&mut terminal, |f| {
-                draw_nav(f, &rows, selected_row, hovered_row, &status_line, show_help)
+                let view = NavView {
+                    rows: &rows,
+                    selected_row,
+                    hovered_row,
+                    status_line: &status_line,
+                    show_help,
+                    scene: graph.scene.as_ref(),
+                    card: card.as_deref(),
+                };
+                draw_nav(f, view)
             })
             .ok();
         }
@@ -243,13 +323,19 @@ fn run_nav() -> ExitCode {
                             hovered_row = next;
                         }
                     }
-                    MouseEventKind::Down(MouseButton::Left) => {
-                        let Some(idx) = tree_row_at(term, m.column, m.row, rows.len(), selected_row)
-                        else {
+                    MouseEventKind::Down(MouseButton::Left) if !show_help => {
+                        if let Some(idx) = tree_row_at(term, m.column, m.row, rows.len(), selected_row) {
+                            selected_row = idx;
+                            card = None;
+                            run_activate(&rows, selected_row, &mut expanded, &mut status_line);
                             continue;
-                        };
-                        selected_row = idx;
-                        run_activate(&rows, selected_row, &mut expanded, &mut status_line);
+                        }
+                        let scene = graph.scene.as_ref();
+                        let hit = graph_card_at(term, m.column, m.row, scene, card.as_deref());
+                        if let Some(node) = hit.and_then(|i| scene?.nodes.get(i)) {
+                            status_line = format!("card {} · {}", node.id, node.status);
+                            card = Some(node.id.clone());
+                        }
                     }
                     _ => {}
                 }
@@ -276,6 +362,17 @@ fn run_nav() -> ExitCode {
                     action @ (DashboardAction::SelectNext | DashboardAction::SelectPrev) => {
                         let delta = if action == DashboardAction::SelectNext { 1 } else { -1 };
                         selected_row = move_selection(&rows, selected_row, delta);
+                        card = None;
+                    }
+                    action @ (DashboardAction::GraphMode | DashboardAction::PinFocus) => {
+                        let wide = terminal.size().is_ok_and(|s| s.width >= WIDE_FROM);
+                        status_line = if !wide {
+                            format!("graph: needs {WIDE_FROM} columns")
+                        } else if action == DashboardAction::GraphMode {
+                            graph.toggle_mode().into()
+                        } else {
+                            graph.toggle_pin().into()
+                        };
                     }
                     DashboardAction::Collapse => set_row_fold(&rows, selected_row, &mut expanded, false),
                     DashboardAction::Expand => set_row_fold(&rows, selected_row, &mut expanded, true),
@@ -328,6 +425,82 @@ fn run_nav() -> ExitCode {
 mod tests {
     use super::*;
     use crate::test_render::{assert_snapshot, fixture_rows, render};
+    use cdamux_core::focus_graph::FocusGraph;
+    use serde_json::json;
+
+    fn view<'a>(rows: &'a [TreeRow], scene: Option<&'a GraphScene>) -> NavView<'a> {
+        NavView { rows, selected_row: 2, hovered_row: None, status_line: "ok", show_help: false, scene, card: None }
+    }
+
+    /// `b` waits for `a`.
+    fn scene() -> GraphScene {
+        let log = [
+            json!({"type": "task.create", "data": {"id": "a", "title": "lexer", "status": "done"}}),
+            json!({"type": "task.create", "data": {"id": "b", "title": "printer"}}),
+            json!({"type": "task.edge", "data": {"from": "b", "to": "a"}}),
+        ];
+        let graph = FocusGraph::build(&cdamux_core::task::Tasks::fold(&log), &[], &[]);
+        GraphScene::new(&graph, 0)
+    }
+
+    /// First cell of `needle` under the header line (it names the focused task).
+    fn cell_of(lines: &[String], needle: &str) -> (u16, u16) {
+        let mut below = lines.iter().enumerate().skip(1);
+        let found = below.find_map(|(y, l)| Some((l[..l.find(needle)?].chars().count(), y)));
+        let (x, y) = found.unwrap_or_else(|| panic!("no {needle}: {lines:#?}"));
+        (x as u16, y as u16)
+    }
+
+    #[test]
+    fn the_graph_joins_the_tree_from_160_columns() {
+        let (rows, scene) = (fixture_rows(), scene());
+        for (w, name) in [(159, "nav-159x16"), (160, "nav-160x16")] {
+            assert_snapshot(name, &render(w, 16, |f| draw_nav(f, view(&rows, Some(&scene)))));
+        }
+    }
+
+    #[test]
+    fn a_click_on_a_row_and_on_a_card_select_the_right_item() {
+        let (rows, scene) = (fixture_rows(), scene());
+        let term = Rect::new(0, 0, 160, 16);
+        let lines = render(160, 16, |f| draw_nav(f, view(&rows, Some(&scene))));
+        let (x, y) = cell_of(&lines, "alpha-42");
+        assert_eq!(tree_row_at(term, x, y, rows.len(), 2), Some(2));
+        assert_eq!(graph_card_at(term, x, y, Some(&scene), None), None);
+        for (title, id) in [("lexer", "a"), ("printer", "b")] {
+            let (x, y) = cell_of(&lines, title);
+            let hit = graph_card_at(term, x, y, Some(&scene), None).expect("card");
+            assert_eq!(scene.nodes[hit].id, id);
+            assert_eq!(tree_row_at(term, x, y, rows.len(), 2), None);
+        }
+        let narrow = Rect::new(0, 0, 159, 16);
+        let (x, y) = cell_of(&lines, "lexer");
+        assert_eq!(graph_card_at(narrow, x, y, Some(&scene), None), None);
+    }
+
+    #[test]
+    fn below_160_columns_the_graph_is_neither_loaded_nor_refreshed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let log = tmp.path().join("log");
+        let put = |id: &str| {
+            let event = cdamux_core::log::NewEvent::new("task.create", json!({"id": id, "title": id}));
+            cdamux_core::log::append_at(&log, event, cdamux_core::log::now_millis(), 8 << 20).unwrap();
+        };
+        put("a");
+        let mut graph = GraphPane::new(Some(log.clone()), None);
+        let rows = fixture_rows();
+        let tree = ProjectSessionTree { global: Vec::new(), nodes: Vec::new(), unassigned: Vec::new() };
+        let status = StatusCache::new(Duration::from_millis(500));
+        let mut sync = |w: u16, due| {
+            let changed = sync_graph(&mut graph, Rect::new(0, 0, w, 16), due, &rows, 6, &tree, &status);
+            (changed, graph.feed.tasks.tasks.len(), graph.scene.is_some())
+        };
+        assert_eq!(sync(159, true), (false, 0, false), "not loaded");
+        assert_eq!(sync(160, true), (true, 1, true));
+        put("b");
+        assert_eq!(sync(159, true), (false, 1, true), "not refreshed");
+        assert_eq!(sync(160, true), (true, 2, true));
+    }
 
     #[test]
     fn nav_footer_lists_prd_binds() {
@@ -338,7 +511,8 @@ mod tests {
 
     #[test]
     fn narrow_layout_keeps_tree_and_footer() {
-        let lines = render(40, 16, |f| draw_nav(f, &fixture_rows(), 2, None, "ok", false));
+        let rows = fixture_rows();
+        let lines = render(40, 16, |f| draw_nav(f, view(&rows, None)));
         assert_snapshot("nav-40x16", &lines);
     }
 

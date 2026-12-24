@@ -1191,7 +1191,7 @@ fn load_events(name: &str, agent: Option<&str>, task: Option<&str>) -> EventsVie
 }
 
 /// Agent id of the row: what the focus graph is rooted on.
-fn agent_at_row(rows: &[TreeRow], idx: usize) -> Option<String> {
+pub(crate) fn agent_at_row(rows: &[TreeRow], idx: usize) -> Option<String> {
     match rows.get(idx)? {
         TreeRow::Session { session, .. } => session.cdamux_id.clone(),
         TreeRow::Child { row, .. } => row.agent_id.clone(),

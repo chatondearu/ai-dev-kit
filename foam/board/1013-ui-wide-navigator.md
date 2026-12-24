@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): wide navigator, tree and graph side by side (UI redesign slice 8)"
-status: backlog
+status: in-review
 priority: P2
-updated: 2026-12-23
+updated: 2026-12-24
 github_issue: 1013
 blocked_by: [1011]
 ---
@@ -15,8 +15,8 @@ Plan: [[../plans/PLAN-1005-cdamux-tui-redesign]] § Slice 8 · brief: issue body
 
 ## Acceptance
 
-- [ ] Snapshots at 159 and 160 columns; the existing 40x16 one unchanged.
-- [ ] A click on a row and a click on a card each select the right item (tests).
-- [ ] Below 160 columns the graph is neither loaded nor refreshed (test).
-- [ ] No pane of an agent session is split or joined (ADR-014).
-- [ ] Docs describe the wide layout; `bash scripts/verify.sh` green.
+- [x] Snapshots at 159 and 160 columns; the existing 40x16 one unchanged.
+- [x] A click on a row and a click on a card each select the right item (tests).
+- [x] Below 160 columns the graph is neither loaded nor refreshed (test).
+- [x] No pane of an agent session is split or joined (ADR-014).
+- [x] Docs describe the wide layout; `bash scripts/verify.sh` green.

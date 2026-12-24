@@ -88,7 +88,7 @@ Recommended order: 1, then 2 and 3, then 4, 5, 6, 7, 8.
 - [x] Slice 5 (#1010)
 - [x] Slice 6 (#1011)
 - [x] Slice 7 (#1012)
-- [ ] Slice 8 (#1013)
+- [x] Slice 8 (#1013)
 
 ## Risks & mitigations
 

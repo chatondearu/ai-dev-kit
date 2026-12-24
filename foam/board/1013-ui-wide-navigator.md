@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): wide navigator, tree and graph side by side (UI redesign slice 8)"
-status: in-review
+status: done
 priority: P2
 updated: 2026-12-24
 github_issue: 1013

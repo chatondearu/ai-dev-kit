@@ -11,7 +11,7 @@ blocked_by: [724, 725, 677]
 
 `kind=verify` and `kind=integrate` tasks; a verifier failure is the `quality` class of #725. Slice 2 of epic #681 (rows 14, 15, risk L).
 
-Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 2]] · brief: first comment of the issue
+Plan: [[../archive/plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 2]] · brief: first comment of the issue
 
 ## Acceptance
 

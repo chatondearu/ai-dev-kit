@@ -1,7 +1,7 @@
 # PLAN-906 — `cdamux run` flag parity with `orch.sh`
 
 - **Status**: in-review
-- **PRD**: [[../../prd/PRD-681-orch-parity-shim|PRD-681]]
+- **PRD**: [[../prd/PRD-681-orch-parity-shim|PRD-681]]
 - **GitHub**: [#906](https://github.com/chatondearu/ai-dev-kit/issues/906) (blocks #760)
 - **Date**: 2026-12-21
 

@@ -11,7 +11,7 @@ blocked_by: [767]
 
 The audit §8 docs sweep in one PR, plus the cosmetic renames. Slice 6 of epic #682.
 
-Plan: [[../plans/PLAN-682-orch-removal-docs-sweep|PLAN-682 § Slice 6]] · brief: first comment of the issue
+Plan: [[../archive/plans/PLAN-682-orch-removal-docs-sweep|PLAN-682 § Slice 6]] · brief: first comment of the issue
 
 ## Acceptance
 

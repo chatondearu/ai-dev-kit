@@ -10,7 +10,7 @@ github_issue: 961
 
 Audit findings I4-I11 and the Nits (part of #681). The full checklist is in the issue body.
 
-Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681]] · brief: issue body
+Plan: [[../archive/plans/PLAN-681-orch-parity-shim|PLAN-681]] · brief: issue body
 
 ## Acceptance
 

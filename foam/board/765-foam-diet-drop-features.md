@@ -11,7 +11,7 @@ blocked_by: [732]
 
 Move `foam/features/` to `foam/archive/features/`, remove its consumers, keep the path refused by the merge allowlist. Slice 3 of epic #682.
 
-Plan: [[../plans/PLAN-682-orch-removal-docs-sweep|PLAN-682 § Slice 3]] · brief: first comment of the issue
+Plan: [[../archive/plans/PLAN-682-orch-removal-docs-sweep|PLAN-682 § Slice 3]] · brief: first comment of the issue
 
 ## Acceptance
 

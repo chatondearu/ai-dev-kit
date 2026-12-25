@@ -11,7 +11,7 @@ blocked_by: [724, 673]
 
 CI watch (grace 60 s, poll 5 s, bound 1 800 s), mergeable polling and the shared head poll of #744, as `pr` events. Slice 5 of epic #681 (row 18, risk L).
 
-Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 5]] · brief: first comment of the issue
+Plan: [[../archive/plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 5]] · brief: first comment of the issue
 
 ## Acceptance
 

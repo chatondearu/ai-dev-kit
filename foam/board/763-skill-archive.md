@@ -10,7 +10,7 @@ github_issue: 763
 
 Archive the skills nothing references, with the evidence table in the PR. Slice 1 of epic #682.
 
-Plan: [[../plans/PLAN-682-orch-removal-docs-sweep|PLAN-682 § Slice 1]] · brief: first comment of the issue
+Plan: [[../archive/plans/PLAN-682-orch-removal-docs-sweep|PLAN-682 § Slice 1]] · brief: first comment of the issue
 
 ## Acceptance
 

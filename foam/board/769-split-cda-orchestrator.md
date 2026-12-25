@@ -11,7 +11,7 @@ blocked_by: [761, 763, 788]
 
 `cda-orchestrator` body at most 8 KB, the rest in `references/` read on demand. Slice 7 of epic #682.
 
-Plan: [[../plans/PLAN-682-orch-removal-docs-sweep|PLAN-682 § Slice 7]] · brief: first comment of the issue
+Plan: [[../archive/plans/PLAN-682-orch-removal-docs-sweep|PLAN-682 § Slice 7]] · brief: first comment of the issue
 
 ## Acceptance
 

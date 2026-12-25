@@ -11,7 +11,7 @@ blocked_by: [724, 725, 677]
 
 Review runs as a child task of the PR; its verdict is an event; the diff class (50 lines or risk paths) decides whether it runs. Slice 1 of epic #681 (row 13, risk M).
 
-Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 1]] · brief: first comment of the issue
+Plan: [[../archive/plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 1]] · brief: first comment of the issue
 
 ## Acceptance
 

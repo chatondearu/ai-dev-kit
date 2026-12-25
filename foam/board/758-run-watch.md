@@ -11,7 +11,7 @@ blocked_by: [752, 753, 757, 730]
 
 A watch tick lists Ready work on the frontier with a resolvable spec, starts up to the cap, drains the queue; no daemon. Slice 9 of epic #681 (row 24, risk L).
 
-Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 9]] · brief: first comment of the issue
+Plan: [[../archive/plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 9]] · brief: first comment of the issue
 
 ## Acceptance
 

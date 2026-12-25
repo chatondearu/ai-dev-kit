@@ -11,7 +11,7 @@ blocked_by: [724, 720, 722]
 
 Merge several PR heads into one integration branch, run one gate, bisect by prefix on red. Slice 7 of epic #681 (row 23, risk L).
 
-Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 7]] · brief: first comment of the issue
+Plan: [[../archive/plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 7]] · brief: first comment of the issue
 
 ## Acceptance
 

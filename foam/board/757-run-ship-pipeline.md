@@ -12,7 +12,7 @@ blocked_by: [750, 751, 754, 730, 731]
 
 `cdamux run --repo R --issue N` goes on from the opened PR through verifier, review, CI and, for a meta PR, `cdamux merge`; `cdamux merge` refuses a PR without an approved verdict (Rust side of #668). Slice 8 of epic #681 (risk H).
 
-Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 8]] · brief: first comment of the issue
+Plan: [[../archive/plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 8]] · brief: first comment of the issue
 
 ## Acceptance
 

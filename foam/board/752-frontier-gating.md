@@ -11,7 +11,7 @@ blocked_by: [677, 724, 719]
 
 `Blocked by:` becomes `task.edge depends`; a task is ready only when its blockers are done. Slice 3 of epic #681 (row 16, risk M).
 
-Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 3]] · brief: first comment of the issue
+Plan: [[../archive/plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 3]] · brief: first comment of the issue
 
 ## Acceptance
 

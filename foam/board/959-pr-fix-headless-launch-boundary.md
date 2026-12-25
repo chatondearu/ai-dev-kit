@@ -10,7 +10,7 @@ github_issue: 959
 
 Audit finding C3 (part of #681): these two agents run without the worker boundary.
 
-Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681]] · brief: issue body
+Plan: [[../archive/plans/PLAN-681-orch-parity-shim|PLAN-681]] · brief: issue body
 
 ## Acceptance
 

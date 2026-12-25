@@ -11,7 +11,7 @@ blocked_by: [764, 765, 766, 767, 768, 769]
 
 Close epic #682: ADR-001 note, ADR-025 amended, one final check script in verify. Slice 8.
 
-Plan: [[../plans/PLAN-682-orch-removal-docs-sweep|PLAN-682 § Slice 8]] · brief: first comment of the issue
+Plan: [[../archive/plans/PLAN-682-orch-removal-docs-sweep|PLAN-682 § Slice 8]] · brief: first comment of the issue
 
 ## Acceptance
 

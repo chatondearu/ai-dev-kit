@@ -11,7 +11,7 @@ blocked_by: [755, 756, 757, 758, 759, 726, 730, 905, 906, 907, 918]
 
 Phase C: the four entry scripts become shims (flag table, `ORCH_*` read by cdamux, exit codes kept, fail closed without `cdamux`), kept for one release. Slice 11 of epic #681.
 
-Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 11]] · brief: first comment of the issue
+Plan: [[../archive/plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 11]] · brief: first comment of the issue
 
 ## Acceptance
 

@@ -1,8 +1,8 @@
 ---
 title: "docs(kit): ADR-001 and ADR-025 notes, final repo check for the removal and the foam diet"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-24
+updated: 2026-12-25
 github_issue: 770
 blocked_by: [764, 765, 766, 767, 768, 769]
 ---
@@ -15,6 +15,6 @@ Plan: [[../archive/plans/PLAN-682-orch-removal-docs-sweep|PLAN-682 § Slice 8]] 
 
 ## Acceptance
 
-- [ ] ADR-001 note and ADR-025 amendment merged; both indexes list them.
-- [ ] The final check script passes on a fresh checkout and runs in `scripts/verify.sh`.
-- [ ] Epics #681 and #682 are `done` on the board; `bash scripts/verify.sh` green.
+- [x] ADR-001 note and ADR-025 amendment merged; both indexes list them.
+- [x] The final check script passes on a fresh checkout and runs in `scripts/verify.sh`.
+- [x] Epics #681 and #682 are `done` on the board; `bash scripts/verify.sh` green.

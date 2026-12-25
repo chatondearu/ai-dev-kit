@@ -106,6 +106,20 @@ mod record_tests {
     use super::*;
 
     #[test]
+    fn both_branch_layouts_are_the_workers_own_and_no_other() {
+        for ok in ["worker/r1+w/w", "worker/r1/w"] {
+            assert!(is_branch_of(ok, "r1", "w"), "{ok}");
+        }
+        for no in ["worker/r1+x/w", "worker/r1+w/x", "worker/r2+w/w", "main"] {
+            assert!(!is_branch_of(no, "r1", "w"), "{no}");
+        }
+        assert_eq!(crate::worker::own_ref_dir("worker/r1+w/w"), Some("worker/r1+w"));
+        for shared in ["worker/r1/w", "worker/r1+x/w", "worker/+w/w", "main"] {
+            assert_eq!(crate::worker::own_ref_dir(shared), None, "{shared}");
+        }
+    }
+
+    #[test]
     fn the_vscode_branch_note_is_accepted_and_program_keys_are_not() {
         assert!(local_key_ok("branch.main.vscode-merge-base"));
         for bad in ["branch.main.pushremote", "branch.main.mergeoptions", "core.sshcommand", "filter.x.clean"] {
@@ -175,9 +189,14 @@ fn remote_url_ok(url: &str, allow_local: bool) -> bool {
     url.starts_with("https://") || url.starts_with("ssh://") || scp || (allow_local && url.starts_with('/'))
 }
 
+/// Whether `branch` is the one spawned for worker `name` of `run` (either layout).
+fn is_branch_of(branch: &str, run: &str, name: &str) -> bool {
+    branch == crate::worker_branch(run, name) || branch == format!("worker/{run}/{name}")
+}
+
 /// The worker repo of cdamux agent `agent_id`: a worker record, its session's worktree
 /// (canonical) and the git record written at its spawn, whose branch must be
-/// `worker/<run>/<name>` of the record.
+/// [`crate::worker_branch`] of the record, or the `worker/<run>/<name>` of an earlier spawn.
 pub fn resolve_worker_repo(agent_id: &str) -> Result<WorkerRepo, String> {
     let doc = state_get(StateKind::Agents, agent_id)
         .ok()
@@ -193,8 +212,8 @@ pub fn resolve_worker_repo(agent_id: &str) -> Result<WorkerRepo, String> {
     let rec = crate::session_registry::load(&host).ok_or_else(|| format!("no session record for {host}"))?;
     let worktree = rec.cwd.canonicalize().map_err(|e| format!("worktree {}: {e}", rec.cwd.display()))?;
     let git = load_worker_git_record(&host).ok_or_else(|| format!("{host}: no git record from spawn (helpers refused)"))?;
-    if git.branch != format!("worker/{run}/{name}") {
-        return Err(format!("{host}: recorded branch {} is not worker/{run}/{name}", git.branch));
+    if !is_branch_of(&git.branch, &run, &name) {
+        return Err(format!("{host}: recorded branch {} is not {}", git.branch, crate::worker_branch(&run, &name)));
     }
     let repo = WorkerRepo { worktree, git, default: String::new() };
     // Read before any other git: the default branch comes from refs, after the repo check.
@@ -330,7 +349,12 @@ fn refuse_links(path: &Path) -> Result<(), String> {
 fn check_git_dirs(repo: &WorkerRepo) -> Result<(), String> {
     let (c, b) = (&repo.git.common, repo.branch());
     refuse_links(&repo.git.gitdir)?;
-    let own = [c.join("refs/heads").join(b), c.join(format!("refs/heads/{b}.lock")), c.join("logs/refs/heads").join(b)];
+    // The own ref dirs whole: a bubblewrap sandbox can write them
+    // ([`crate::worker::bwrap_git_sets`]).
+    let own = match crate::worker::own_ref_dir(b) {
+        Some(dir) => vec![c.join("refs/heads").join(dir), c.join("logs/refs/heads").join(dir)],
+        None => vec![c.join("refs/heads").join(b), c.join(format!("refs/heads/{b}.lock")), c.join("logs/refs/heads").join(b)],
+    };
     let files = ["packed-refs", "FETCH_HEAD", "ORIG_HEAD", "shallow", "gc.log", "config"].map(|f| c.join(f));
     std::iter::once(c.join("objects")).chain(own).chain(files).try_for_each(|p| refuse_links(&p))
 }
@@ -914,7 +938,17 @@ mod tests {
             assert!(err.contains("link"), "{rel}: {err}");
             fs::remove_file(&p).unwrap();
         }
-        assert!(check_repo(&repo).is_ok());
+        // #1091: anything in a worker's own ref dirs, which its sandbox can write.
+        let mut own = repo.clone();
+        own.git.branch = crate::worker_branch("r1", "w");
+        for dir in ["refs/heads", "logs/refs/heads"] {
+            let p = own.git.common.join(dir).join("worker/r1+w/planted");
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink(&target, &p).unwrap();
+            assert!(check_repo(&own).unwrap_err().contains("link"), "{dir}");
+            fs::remove_file(&p).unwrap();
+        }
+        assert!(check_repo(&own).is_ok());
         // A config git cannot read fails closed.
         let cfg = gitdir.join("config");
         let saved = fs::read_to_string(&cfg).unwrap();

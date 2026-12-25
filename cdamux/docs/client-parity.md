@@ -116,7 +116,7 @@ sandbox replaced and are deleted from the code.
 | ------- | ------ | ------ | -------- | ----- | ----------- |
 | Worker spawn (default `--guard=sandbox`, `worker.rs`) | sandboxed | sandboxed | sandboxed | sandboxed | sandboxed |
 | Allowlist rendered per worker | yes `--permission-mode dontAsk --settings <host>.json` (`worker.rs` `with_worker_permissions`) | no | no | yes: own `CODEX_HOME` (`with_codex_boundary`): `-a never`, `PreToolUse` `cda-hook codex-guard` (Claude allow/deny rules, literal lines, `onFailure: "block"`) + sandbox profile `cdamux_worker` | no |
-| Push guard (own branch only) | yes `PreToolUse` guard in the rendered settings | opt-in only, **best effort, not a boundary**: `cda-hook status` judges shell commands with the push guard in-process (arguments in `settings/<host>.guard.json`), `deny` + exit 2; also denies MCP, secret-dir reads; the worker can disarm it | no | yes: git / gh never leave the sandbox; `cdamux worker push|fetch|pr-create` (`worker_git.rs`) run a hardened git on `worker/<run>/<name>` only | no |
+| Push guard (own branch only) | yes `PreToolUse` guard in the rendered settings | opt-in only, **best effort, not a boundary**: `cda-hook status` judges shell commands with the push guard in-process (arguments in `settings/<host>.guard.json`), `deny` + exit 2; also denies MCP, secret-dir reads; the worker can disarm it | no | yes: git / gh never leave the sandbox; `cdamux worker push|fetch|pr-create` (`worker_git.rs`) run a hardened git on `worker/<run>+<name>/<name>` (or an earlier spawn's `worker/<run>/<name>`) only | no |
 | Writes confined to the worktree | `Edit` rule only (Bash can write anywhere) | no | no (no OS sandbox in opencode; tool-level `edit` / `external_directory` only) | yes: OS sandbox (`:workspace`, own temp dir, own gitdir / objects / branch ref) + apply_patch paths checked by the guard | no |
 | Secret reads denied | `Read` denies (Bash not filtered) | best effort | no | yes: profile `filesystem` `deny` (Seatbelt) + guard word check | no |
 | `--web` | yes adds `WebSearch` / `WebFetch` to `allow` | per process: `GROK_WEB_FETCH=1` and `--allow WebFetch(*)` / `--allow WebSearch` (not written to `~/.grok` or `cli-config.json`), and the sandbox proxy opens to any host. Without it: `--disable-web-search`, `GROK_WEB_FETCH=0` | **refused** | yes: `web_search = "live"` + sandbox network on (default: disabled, off) | **refused** |
@@ -314,6 +314,11 @@ The same settings file carries the status hooks (`<cdamux> worker broker-hook
 status|session-start`, through the broker; no guard hook). Without them a sandboxed Claude worker
 never wrote `turn`, so `msg send` stayed `scheduled` and no wake line was typed (#1091). A nested
 `claude -p` gets no `--settings`, hence no hooks. Workers spawned before this need a respawn.
+
+On Linux, a worker under the cdamux sandbox on a `worker/<run>+<name>/<name>` branch can write
+that ref and reflog dir, its own alone, so that `git commit` works (ADR-019 amendment
+2026-12-25). A `worker/<run>/<name>` worktree of an earlier spawn keeps its old mounts and
+still cannot commit there: spawn a new worker.
 
 `cdamux run --issue` agents get the same boundary as `worker spawn` (`--guard=sandbox`,
 ADR-028), so no client is refused for lack of a text guard; the Claude-only rule of ADR-019

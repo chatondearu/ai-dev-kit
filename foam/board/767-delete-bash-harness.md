@@ -12,7 +12,7 @@ Unblocked 2026-12-23: cdamux 0.1.0 shipped with the shims (maintainer confirmed 
 
 Phase D: delete the scripts and tests once one release has shipped with the shims (maintainer confirms on the issue). Slice 5 of epic #682.
 
-Plan: [[../plans/PLAN-682-orch-removal-docs-sweep|PLAN-682 § Slice 5]] · brief: first comment of the issue
+Plan: [[../archive/plans/PLAN-682-orch-removal-docs-sweep|PLAN-682 § Slice 5]] · brief: first comment of the issue
 
 ## Acceptance
 

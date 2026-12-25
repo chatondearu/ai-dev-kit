@@ -1,7 +1,7 @@
 # PLAN-907 — wire `.steer` reading and `Blocked by:` gating into `cdamux run`
 
 - **Status**: draft
-- **PRD**: [[../../prd/PRD-681-orch-parity-shim|PRD-681]]
+- **PRD**: [[../prd/PRD-681-orch-parity-shim|PRD-681]]
 - **GitHub**: [#907](https://github.com/chatondearu/ai-dev-kit/issues/907) (blocks #760)
 - **Date**: 2026-12-21
 

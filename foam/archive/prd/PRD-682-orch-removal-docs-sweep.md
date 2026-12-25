@@ -1,13 +1,13 @@
 # PRD-682 — remove orch.sh, docs sweep, skill triage and foam diet
 
-- **Status**: review
+- **Status**: shipped
 - **GitHub**: [#682](https://github.com/chatondearu/ai-dev-kit/issues/682)
 - **Date**: 2026-12-19
 - **Tags**: #product #kit #cdamux
 
 ## Problem
 
-Once `cdamux` does everything and the scripts are shims (epic #681), the bash harness (about 45 test suites and 14 libraries), 104 doc lines, 52 skills of which about 20 nobody references, a 31-line command-heavy `cda-orchestrator` skill and the foam ceremony (`features/`, a plan for every change) are cost without a job: more text injected into every session, more places that go stale. Source: [[../research/system-audit-2026-12-18|system audit]] §4, §8, §9 slice 10.
+Once `cdamux` does everything and the scripts are shims (epic #681), the bash harness (about 45 test suites and 14 libraries), 104 doc lines, 52 skills of which about 20 nobody references, a 31-line command-heavy `cda-orchestrator` skill and the foam ceremony (`features/`, a plan for every change) are cost without a job: more text injected into every session, more places that go stale. Source: [[../../research/system-audit-2026-12-18|system audit]] §4, §8, §9 slice 10.
 
 ## Goals
 
@@ -48,9 +48,9 @@ Once `cdamux` does everything and the scripts are shims (epic #681), the bash ha
 
 ## Related project memory
 
-- ADRs: [[../decisions/ADR-001-host-tools-vs-kit|ADR-001]], [[../decisions/ADR-016-foam-first-kanban|ADR-016]], [[../decisions/ADR-021-cdamux-live-board|ADR-021]], [[../decisions/ADR-025-foam-holds-prd-and-plans|ADR-025]], [[../decisions/ADR-033-cdamux-run-parity-shim|ADR-033]]
+- ADRs: [[../../decisions/ADR-001-host-tools-vs-kit|ADR-001]], [[../../decisions/ADR-016-foam-first-kanban|ADR-016]], [[../../decisions/ADR-021-cdamux-live-board|ADR-021]], [[../../decisions/ADR-025-foam-holds-prd-and-plans|ADR-025]], [[../../decisions/ADR-033-cdamux-run-parity-shim|ADR-033]]
 - PRDs: [[PRD-681-orch-parity-shim|PRD-681]]
-- Research: [[../research/system-audit-2026-12-18|system-audit-2026-12-18]]
+- Research: [[../../research/system-audit-2026-12-18|system-audit-2026-12-18]]
 
 ## Open questions
 

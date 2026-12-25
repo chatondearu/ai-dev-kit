@@ -11,7 +11,7 @@ blocked_by: [724, 725, 720]
 
 pr-fix as a mode of `cdamux run`: refusals, trusted feedback as data, untrusted verify, summary file inside the worktree, never merges. Slice 6 of epic #681 (row 22, risk M).
 
-Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 6]] · brief: first comment of the issue
+Plan: [[../archive/plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 6]] · brief: first comment of the issue
 
 ## Acceptance
 

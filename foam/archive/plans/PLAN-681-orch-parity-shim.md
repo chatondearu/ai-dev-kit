@@ -1,6 +1,6 @@
 # PLAN-681 — orch.sh parity (review, frontier, pr-fix, watch) and shim
 
-- **Status**: draft (slices done; the epic stays open until #959, #960 and #961 are done)
+- **Status**: done
 - **PRD**: [[../prd/PRD-681-orch-parity-shim|PRD-681]]
 - **GitHub**: [#681](https://github.com/chatondearu/ai-dev-kit/issues/681) — slices #750–#762
 - **Date**: 2026-12-19
@@ -13,16 +13,16 @@ Port the remaining bash behaviour into `cdamux run`, `cdamux merge` and `cdamux 
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] | Proposed with this plan; accepted in slice #762; amends ADR-006, supersedes the ADR-002 poller in part, builds on ADR-015 decision 1 |
-| [[../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]] | Review gate fail-closed, one fix hop, verifier rules; review becomes a task kind tiered by diff class (amended in #762) |
-| [[../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]] | Decision 1 (scope): `--watch` runs under the global orchestrator; not amended |
-| [[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | Fast lane kept; poller superseded in part by `--watch`; run lock already amended by ADR-032 |
-| [[../decisions/ADR-024-failure-class-and-tiers|ADR-024]] | `quality` = verify product failure or grounding verifier failure (§2); a review `changes_requested` is not a class: one fix hop, then `blocked` (ADR-006); the loop never raises the tier |
-| [[../decisions/ADR-032-cdamux-merge-locks-queue|ADR-032]] | Decision 7: the verdict check enters `cdamux merge` in slice #757 |
-| [[../decisions/ADR-029-task-graph|ADR-029]] / [[../decisions/ADR-027-event-log-source-of-truth|ADR-027]] | `task.edge depends`, `task.create kind=review|verify|integrate`, `review.verdict`, `pr` events; single append path |
-| [[../decisions/ADR-028-effect-based-worker-boundary|ADR-028]] | Push and PR only through the worker helpers; pr-fix never merges |
-| [[../decisions/ADR-016-foam-first-kanban|ADR-016]] | Allowlist and "workers never merge" unchanged; `foam/features/**` stays refused |
-| [[../decisions/ADR-013-mise-alongside-nix-devshell|ADR-013]] | No `nix develop` wrapping in code or tests |
+| [[../../decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] | Proposed with this plan; accepted in slice #762; amends ADR-006, supersedes the ADR-002 poller in part, builds on ADR-015 decision 1 |
+| [[../../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]] | Review gate fail-closed, one fix hop, verifier rules; review becomes a task kind tiered by diff class (amended in #762) |
+| [[../../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]] | Decision 1 (scope): `--watch` runs under the global orchestrator; not amended |
+| [[../../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]] | Fast lane kept; poller superseded in part by `--watch`; run lock already amended by ADR-032 |
+| [[../../decisions/ADR-024-failure-class-and-tiers|ADR-024]] | `quality` = verify product failure or grounding verifier failure (§2); a review `changes_requested` is not a class: one fix hop, then `blocked` (ADR-006); the loop never raises the tier |
+| [[../../decisions/ADR-032-cdamux-merge-locks-queue|ADR-032]] | Decision 7: the verdict check enters `cdamux merge` in slice #757 |
+| [[../../decisions/ADR-029-task-graph|ADR-029]] / [[../../decisions/ADR-027-event-log-source-of-truth|ADR-027]] | `task.edge depends`, `task.create kind=review|verify|integrate`, `review.verdict`, `pr` events; single append path |
+| [[../../decisions/ADR-028-effect-based-worker-boundary|ADR-028]] | Push and PR only through the worker helpers; pr-fix never merges |
+| [[../../decisions/ADR-016-foam-first-kanban|ADR-016]] | Allowlist and "workers never merge" unchanged; `foam/features/**` stays refused |
+| [[../../decisions/ADR-013-mise-alongside-nix-devshell|ADR-013]] | No `nix develop` wrapping in code or tests |
 
 Do not violate accepted ADRs without superseding them.
 

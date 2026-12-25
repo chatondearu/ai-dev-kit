@@ -10,7 +10,7 @@ github_issue: 761
 
 Phase C text of audit §8: skills, prompts, `kiss.rs` routing, rules and cdamux docs name `cdamux`. Slice 12 of epic #681.
 
-Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 12]] · brief: first comment of the issue
+Plan: [[../archive/plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 12]] · brief: first comment of the issue
 
 ## Acceptance
 

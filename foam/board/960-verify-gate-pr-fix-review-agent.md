@@ -11,7 +11,7 @@ blocked_by: [959]
 
 Audit findings I1, I2, I3 (part of #681).
 
-Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681]] · brief: issue body
+Plan: [[../archive/plans/PLAN-681-orch-parity-shim|PLAN-681]] · brief: issue body
 
 ## Acceptance
 

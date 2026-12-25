@@ -10,7 +10,7 @@ github_issue: 764
 
 Card = contract; PRD and plan for multi-PR work; card lint; ADR-016 and ADR-021 final wording. Slice 2 of epic #682.
 
-Plan: [[../plans/PLAN-682-orch-removal-docs-sweep|PLAN-682 § Slice 2]] · brief: first comment of the issue
+Plan: [[../archive/plans/PLAN-682-orch-removal-docs-sweep|PLAN-682 § Slice 2]] · brief: first comment of the issue
 
 ## Acceptance
 

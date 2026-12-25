@@ -1,13 +1,13 @@
 # PRD-681 — orch.sh parity (review, frontier, pr-fix, watch) and shim
 
-- **Status**: review
+- **Status**: shipped
 - **GitHub**: [#681](https://github.com/chatondearu/ai-dev-kit/issues/681)
 - **Date**: 2026-12-19
 - **Tags**: #product #cdamux #autonomy
 
 ## Problem
 
-After epics #679 and #680, `cdamux run` implements, verifies and opens a PR, and `cdamux merge` is the only writer of the default branch. What only bash still does: the review gate, the grounding verifier and integrator, frontier gating on `Blocked by:`, spec lookup (fast-lane brief, card, plan), CI watch, pr-fix, gate-batch, the Ready poller (`orch-auto`), board reconcile, and the entry points everyone calls (`orch.sh`, `orch-lock-retry.sh`, `merge-lock.sh`). Two engines keep drifting. Source: [[../research/system-audit-2026-12-18|system audit]] §7 rows 13–18 and 22–25, §8 Phase C, §9 slice 9. Owner decision 7: an independent reviewer above 50 changed lines or on risk paths.
+After epics #679 and #680, `cdamux run` implements, verifies and opens a PR, and `cdamux merge` is the only writer of the default branch. What only bash still does: the review gate, the grounding verifier and integrator, frontier gating on `Blocked by:`, spec lookup (fast-lane brief, card, plan), CI watch, pr-fix, gate-batch, the Ready poller (`orch-auto`), board reconcile, and the entry points everyone calls (`orch.sh`, `orch-lock-retry.sh`, `merge-lock.sh`). Two engines keep drifting. Source: [[../../research/system-audit-2026-12-18|system audit]] §7 rows 13–18 and 22–25, §8 Phase C, §9 slice 9. Owner decision 7: an independent reviewer above 50 changed lines or on risk paths.
 
 ## Goals
 
@@ -37,7 +37,7 @@ After epics #679 and #680, `cdamux run` implements, verifies and opens a PR, and
 
 ### Functional
 
-- [ ] Decisions of [[../decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] hold as written.
+- [ ] Decisions of [[../../decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] hold as written.
 - [ ] Contract kept through the shim release: `ORCH_*` env names, `.orch/run/<wid>.steer`, `.orch/merge.lock`, exit codes 0/4/5/6/7/75, `orch: allow-no-checks`, `tiers.tsv`.
 - [ ] Verify product failures and grounding verifier failures use the class `quality` of ADR-024 (never a tier raise). A review `changes_requested` is not a class: one fix hop, then `blocked: review: changes_requested` (ADR-006). A `review.verdict` is bound to the PR head sha; a verdict for an older sha is stale.
 - [ ] A shim is fail-closed when `cdamux` is missing; it never falls back to old logic.
@@ -50,9 +50,9 @@ After epics #679 and #680, `cdamux run` implements, verifies and opens a PR, and
 
 ## Related project memory
 
-- ADRs: [[../decisions/ADR-033-cdamux-run-parity-shim|ADR-033]], [[../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]], [[../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]], [[../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]], [[../decisions/ADR-024-failure-class-and-tiers|ADR-024]], [[../decisions/ADR-029-task-graph|ADR-029]], [[../decisions/ADR-031-cdamux-run|ADR-031]], [[../decisions/ADR-032-cdamux-merge-locks-queue|ADR-032]]
+- ADRs: [[../../decisions/ADR-033-cdamux-run-parity-shim|ADR-033]], [[../../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]], [[../../decisions/ADR-015-global-and-nested-orchestrators|ADR-015]], [[../../decisions/ADR-002-orch-auto-and-fast-lane|ADR-002]], [[../../decisions/ADR-024-failure-class-and-tiers|ADR-024]], [[../../decisions/ADR-029-task-graph|ADR-029]], [[../../decisions/ADR-031-cdamux-run|ADR-031]], [[../../decisions/ADR-032-cdamux-merge-locks-queue|ADR-032]]
 - PRDs: [[PRD-679-cdamux-run-core|PRD-679]], [[PRD-680-cdamux-merge-locks-queue|PRD-680]], [[PRD-682-orch-removal-docs-sweep|PRD-682]]
-- Research: [[../research/system-audit-2026-12-18|system-audit-2026-12-18]]
+- Research: [[../../research/system-audit-2026-12-18|system-audit-2026-12-18]]
 - Open issues folded in (Rust side only, bash fixes stay separate): #664 (fast-lane shapes), #668 (verdict gate in merge), #600 (reopened issue), #381 (verify block with comments), #282 (stacked PRs, undecided)
 
 ## Open questions

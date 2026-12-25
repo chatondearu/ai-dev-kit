@@ -11,7 +11,7 @@ blocked_by: [757, 731, 677]
 
 `cdamux board reconcile` from the `board` projection with one commit; progress from `proj tasks`; disk guard kept. Slice 10 of epic #681 (row 25, risk L).
 
-Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 10]] · brief: first comment of the issue
+Plan: [[../archive/plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 10]] · brief: first comment of the issue
 
 ## Acceptance
 

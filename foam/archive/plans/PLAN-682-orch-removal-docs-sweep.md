@@ -1,6 +1,6 @@
 # PLAN-682 — remove orch.sh, docs sweep, skill triage and foam diet
 
-- **Status**: draft
+- **Status**: done
 - **PRD**: [[../prd/PRD-682-orch-removal-docs-sweep|PRD-682]]
 - **GitHub**: [#682](https://github.com/chatondearu/ai-dev-kit/issues/682) — slices #763–#770
 - **Date**: 2026-12-19
@@ -13,11 +13,11 @@ Phase D of the audit: delete the bash harness, rewrite the docs, triage skills, 
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] | Shims kept one release; deletion starts only after it (#767) |
-| [[../decisions/ADR-001-host-tools-vs-kit|ADR-001]] | Note added in #770: orchestration is cdamux |
-| [[../decisions/ADR-025-foam-holds-prd-and-plans|ADR-025]] | Amended in #770: card = contract, finished plans and PRDs under `foam/archive/` |
-| [[../decisions/ADR-016-foam-first-kanban|ADR-016]] / [[../decisions/ADR-021-cdamux-live-board|ADR-021]] | Final wording in #764; allowlist unchanged, `foam/features/**` stays refused |
-| [[../decisions/ADR-013-mise-alongside-nix-devshell|ADR-013]] | No `nix develop` wrapping in code or tests |
+| [[../../decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] | Shims kept one release; deletion starts only after it (#767) |
+| [[../../decisions/ADR-001-host-tools-vs-kit|ADR-001]] | Note added in #770: orchestration is cdamux |
+| [[../../decisions/ADR-025-foam-holds-prd-and-plans|ADR-025]] | Amended in #770: card = contract, finished plans and PRDs under `foam/archive/` |
+| [[../../decisions/ADR-016-foam-first-kanban|ADR-016]] / [[../../decisions/ADR-021-cdamux-live-board|ADR-021]] | Final wording in #764; allowlist unchanged, `foam/features/**` stays refused |
+| [[../../decisions/ADR-013-mise-alongside-nix-devshell|ADR-013]] | No `nix develop` wrapping in code or tests |
 
 Do not violate accepted ADRs without superseding them.
 
@@ -56,12 +56,12 @@ Order when unblocked: 1 ∥ 2 ∥ 3 (disjoint areas: skills, foam rules/skills t
 
 - [x] Slice 1 (#763)
 - [x] Slice 2 (#764)
-- [ ] Slice 3 (#765)
+- [x] Slice 3 (#765)
 - [x] Slice 4 (#766)
 - [x] Slice 5 (#767)
 - [x] Slice 6 (#768)
-- [ ] Slice 7 (#769)
-- [ ] Slice 8 (#770)
+- [x] Slice 7 (#769)
+- [x] Slice 8 (#770)
 
 ## Risks & mitigations
 

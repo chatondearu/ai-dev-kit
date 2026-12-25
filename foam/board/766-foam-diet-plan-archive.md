@@ -11,7 +11,7 @@ blocked_by: [759, 764]
 
 A plan whose cards are all `done` moves, with its PRD, to `foam/archive/` in the reconcile commit. Slice 4 of epic #682.
 
-Plan: [[../plans/PLAN-682-orch-removal-docs-sweep|PLAN-682 § Slice 4]] · brief: first comment of the issue
+Plan: [[../archive/plans/PLAN-682-orch-removal-docs-sweep|PLAN-682 § Slice 4]] · brief: first comment of the issue
 
 ## Acceptance
 

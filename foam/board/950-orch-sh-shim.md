@@ -11,7 +11,7 @@ blocked_by: [760]
 
 Remaining part of #760 (Slice 11 of epic #681): `orch.sh` (1174 lines) becomes a flag-mapping shim over `cdamux run`. #948 covers the other scripts.
 
-Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 11]] · [[../decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] decision 8 · brief: issue body
+Plan: [[../archive/plans/PLAN-681-orch-parity-shim|PLAN-681 § Slice 11]] · [[../decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] decision 8 · brief: issue body
 
 **Warning:** `orch.sh` closes the issue when a partial "Part of #N" PR merges (bit #724). Earlier PRs say `Refs #950`; only the PR that completes the whole shim uses `Closes #950`.
 

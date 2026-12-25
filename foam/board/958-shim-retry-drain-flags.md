@@ -10,7 +10,7 @@ github_issue: 958
 
 Audit findings C1 and C2 (part of #681). Urgent: blocks any cdamux rebuild.
 
-Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681]] · brief: issue body
+Plan: [[../archive/plans/PLAN-681-orch-parity-shim|PLAN-681]] · brief: issue body
 
 ## Acceptance
 

@@ -17,7 +17,7 @@ PR #970 closes #969). Restore that line once they pass.
 
 Note: blocker #972 was merging when this card moved to `ready`; check it is merged before starting.
 
-Plan: [[../plans/PLAN-681-orch-parity-shim|PLAN-681]] · brief: issue body
+Plan: [[../archive/plans/PLAN-681-orch-parity-shim|PLAN-681]] · brief: issue body
 
 ## Acceptance
 

@@ -561,7 +561,7 @@ pub fn codex_version_refusal(command: &str) -> Option<String> {
 /// ref lock and reflog only; read-only on what would redirect git's config or objects
 /// (`commondir`, `gitdir`, `config.worktree`, `objects/info`). Creates the own branch's ref
 /// and log dirs. Built from the spawn record ([`crate::worker_git::worker_git_record`]), not
-/// from the current `.git` pointer or `HEAD`. Empty when the branch is no `worker/<run>/<name>`.
+/// from the current `.git` pointer or `HEAD`. Empty when the branch is no `worker/<x>/<name>`.
 pub fn codex_git_entries(rec: &crate::worker_git::WorkerGitRecord) -> Vec<(String, &'static str)> {
     let (gitdir, common, branch) = (&rec.gitdir, &rec.common, rec.branch.as_str());
     let Some((parent, _)) = branch.rsplit_once('/') else {
@@ -589,6 +589,34 @@ pub fn codex_git_entries(rec: &crate::worker_git::WorkerGitRecord) -> Vec<(Strin
         (s(common.join("objects/info")), "read"),
     ]);
     out
+}
+
+/// The branch of a worker spawned in its own worktree. The middle segment names this worker
+/// alone (`+` is in no run id nor name), so its ref dir holds no other worker's ref.
+pub fn worker_branch(run: &str, name: &str) -> String {
+    format!("worker/{run}+{name}/{name}")
+}
+
+/// The ref dir of a [`worker_branch`] (`worker/<run>+<name>`, under `refs/heads`); `None` for
+/// any other branch, the `worker/<run>/<name>` of earlier spawns included (shared by a run).
+pub(crate) fn own_ref_dir(branch: &str) -> Option<&str> {
+    let (dir, name) = branch.rsplit_once('/')?;
+    let (run, owner) = dir.strip_prefix("worker/")?.split_once('+')?;
+    (!run.is_empty() && !name.is_empty() && owner == name).then_some(dir)
+}
+
+/// The git write set of a bubblewrap sandbox, from [`codex_git_entries`]'s: git creates
+/// `<ref>.lock` and renames it over the ref, which no file bind allows (the lock does not
+/// exist yet; a mounted ref cannot be renamed over), so the worker's own ref and reflog dirs
+/// are writable instead (#1091, ADR-019). A branch without its own dir keeps the file binds.
+/// The `.keep` files (ignored by git) stop a host `git gc` from removing a mounted dir.
+pub fn bwrap_git_sets(common: &Path, branch: &str, write: &mut Vec<PathBuf>) {
+    let Some(own) = own_ref_dir(branch) else { return };
+    for dir in ["refs/heads", "logs/refs/heads"].map(|d| common.join(d).join(own)) {
+        let _ = fs::write(dir.join(".keep"), "");
+        write.retain(|p| !p.starts_with(&dir));
+        write.push(dir);
+    }
 }
 
 /// Agent sockets a Codex worker's sandbox never gets (also with `--web`): unset on the
@@ -868,6 +896,11 @@ fn sandbox_base(host: &str, worktree: &Path, web: bool) -> Option<SandboxBase> {
     }
     let entries = record.as_ref().map(codex_git_entries).unwrap_or_default();
     let pick = |mode: &str| entries.iter().filter(|(_, m)| *m == mode).map(|(p, _)| PathBuf::from(p)).collect::<Vec<_>>();
+    let mut git_write = pick("write");
+    // Seatbelt takes literal paths, not yet existing ones included: only bubblewrap needs dirs.
+    if let Some(r) = record.as_ref().filter(|_| cfg!(target_os = "linux") && !entries.is_empty()) {
+        bwrap_git_sets(&r.common, &r.branch, &mut git_write);
+    }
     // `$HOME` and `$CDAMUX_HOME` are unreadable in the sandbox: name what it reads there.
     let mut extra: Vec<PathBuf> = record.iter().flat_map(|r| [r.gitdir.clone(), r.common.clone()]).collect();
     // The status hooks run in the sandbox: the cda-hook binary must be readable there.
@@ -893,7 +926,7 @@ fn sandbox_base(host: &str, worktree: &Path, web: bool) -> Option<SandboxBase> {
         key_file: None,
         key_env: None,
         read_only: Vec::new(),
-        git_write: pick("write"),
+        git_write,
         git_read_only: pick("read"),
         cda_hook,
         cdamux: PathBuf::from(&cdamux),
@@ -1871,7 +1904,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
     } else {
         let root = worktree_root.ok_or(WorkerError::NoWorktreeRoot)?;
         let repo = target_repo.clone().ok_or(WorkerError::NotGit)?;
-        let branch = format!("worker/{run}/{name}");
+        let branch = worker_branch(&run, &name);
         let dest = resolve_worktree_dest(&root.join(&run), &name);
         if dest.exists() {
             return Err(WorkerError::Exists(dest.display().to_string()));

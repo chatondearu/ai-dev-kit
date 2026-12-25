@@ -313,7 +313,7 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
 - `cdamux worker spawn <name> [--agent X] [--prompt-file f] [--here] [--repo <path|project>] [--web] [--planner] [--guard sandbox|text] [--from-wip] [--tier T | --model ID]`
   — tmux host with `role=worker`, `parent` = caller id, `run` = caller's long-lived run
   (minted if missing). Default: new git worktree `<root>/<run>/<name>` + branch
-  `worker/<run>/<name>`, with `<root>` = `[worktrees].root` or `$CDAMUX_HOME/worktrees`
+  `worker/<run>+<name>/<name>`, with `<root>` = `[worktrees].root` or `$CDAMUX_HOME/worktrees`
   (per-run, so two orchestrators can each spawn `api`). The branch starts from a fresh
   `origin/<default>` (`git fetch origin <default>`; default = remote HEAD, else `gh`,
   else cached `origin/HEAD`) with `--no-track`; the spawn line prints

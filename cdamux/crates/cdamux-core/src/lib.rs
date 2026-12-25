@@ -269,6 +269,8 @@ pub use worker::{
     WorkerError, WorkerRow,
     WorkerSpawnRequest, WorkerSpawnResult,
 };
+// The Linux git mounts of a sandboxed worker (tests/bwrap_commit.rs).
+pub use worker::{bwrap_git_sets, codex_git_entries, worker_branch};
 pub use worktree::{
     current_branch, git_toplevel, list_local_branches, list_worktrees, resolve_worktree_dest,
     worktree_add_new_branch, SpawnBase, WorktreeEntry, WorktreeError,

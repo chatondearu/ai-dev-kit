@@ -737,7 +737,7 @@ enum WorkerCommands {
         #[arg(long, default_value_t = 40)]
         lines: i32,
     },
-    /// From a worker ($CDAMUX_AGENT_ID): send its own branch `worker/<run>/<name>` to origin
+    /// From a worker ($CDAMUX_AGENT_ID): send its own branch `worker/<run>+<name>/<name>` to origin
     /// with a hardened git (no repo hooks / filters, local config allowlist, no nested repo;
     /// ADR-019 amendment 2026-12-08). For workers whose git stays in a sandbox (Codex).
     Push {

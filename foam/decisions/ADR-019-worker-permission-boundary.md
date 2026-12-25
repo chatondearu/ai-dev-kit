@@ -1496,6 +1496,21 @@ agent holds it). Owner decision 2026-12-16 (option A): keep git over SSH.
   branch protection (Q6) is the real guard for the default branch; keep user-level
   allows narrow (no `Bash(git:*)`).
 
+## Amendment 2026-12-25 — one ref dir per worker (#1091)
+
+Under bubblewrap a sandboxed worker could not commit: `<ref>.lock` does not exist at launch,
+so nothing is bound for it, and a bound ref file cannot be renamed over. The worker needs its
+ref's directory. Spawn now names the branch `worker/<run>+<name>/<name>` (`+` is in no run id
+nor name), and Linux binds `refs/heads/worker/<run>+<name>/` and its reflog dir writable;
+the helpers refuse links anywhere in both. A `.keep` file (ignored by git) stops a host
+`git gc` from removing a mounted dir. Seatbelt keeps its literal paths.
+
+Rejected: binding the run's shared dir with the sibling refs read-only. Packed sibling refs
+have no file to bind, and a host rename over a sibling ref drops its mount.
+
+Earlier `worker/<run>/<name>` worktrees are still accepted by the helpers and keep their file
+binds: no widening, and no commit under bubblewrap.
+
 ## References
 
 - Audit `orchestration-audit-fable.md` C3, H4, L4; owner decisions Q2, Q3, Q7, Q24, Q25

@@ -199,7 +199,7 @@ fn spawn_ls_peek_and_msg_by_name() {
         .unwrap();
     assert_eq!(
         String::from_utf8_lossy(&branch.stdout).trim(),
-        format!("worker/{}/api", out.run)
+        cdamux_core::worker_branch(&out.run, "api")
     );
 
     let orch = state_get(StateKind::Agents, "a-orch1").unwrap().unwrap();
@@ -212,7 +212,7 @@ fn spawn_ls_peek_and_msg_by_name() {
     assert_eq!(worker["run"], out.run);
     assert_eq!(worker["host"], out.host);
     // Pinned at spawn: restore accepts no other branch.
-    assert_eq!(worker["branch"], format!("worker/{}/api", out.run));
+    assert_eq!(worker["branch"], cdamux_core::worker_branch(&out.run, "api"));
     assert_eq!(
         worker["repo"].as_str().map(std::path::Path::new),
         Some(repo.canonicalize().unwrap()).as_deref() // macOS: /tmp -> /private/tmp
@@ -475,7 +475,7 @@ fn spawn_repo_from_non_git_caller_cwd() {
         .unwrap();
     assert_eq!(
         String::from_utf8_lossy(&branch.stdout).trim(),
-        format!("worker/{}/cross", out.run)
+        cdamux_core::worker_branch(&out.run, "cross")
     );
 
     let worker = state_get(StateKind::Agents, &out.agent_id).unwrap().unwrap();

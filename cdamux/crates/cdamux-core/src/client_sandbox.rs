@@ -79,10 +79,12 @@ pub fn shell_rules() -> (Vec<String>, Vec<String>) {
     (vec!["Bash(*)".into()], DENY_PATTERNS.iter().map(|s| s.to_string()).collect())
 }
 
-/// Claude worker settings under `--guard=sandbox`: no hook and no allowlist, the shell rules of
-/// [`shell_rules`], reads, edits in `worktree` and the scratch `write` rules; the secret dirs stay
-/// denied as a second layer (the sandbox denies reading them too).
-pub fn sandbox_settings(worktree: &str, write: &[String], web: bool) -> Option<String> {
+/// Claude worker settings under `--guard=sandbox`: no guard hook and no allowlist, the shell
+/// rules of [`shell_rules`], reads, edits in `worktree` and the scratch `write` rules; the secret
+/// dirs stay denied as a second layer (the sandbox denies reading them too). The status hooks go
+/// through the broker: without them no `turn` is written and `cdamux msg` never types its wake
+/// line (#1091). `|| true`: a broker failure never blocks a tool call or a turn end.
+pub fn sandbox_settings(cdamux: &str, worktree: &str, write: &[String], web: bool) -> Option<String> {
     // A path with a rule metacharacter would widen or break the `Edit` rule.
     if !worktree.starts_with('/') || worktree.contains(['\'', '"', '(', ')', '*']) {
         return None;
@@ -95,7 +97,8 @@ pub fn sandbox_settings(worktree: &str, write: &[String], web: bool) -> Option<S
     allow.extend(write.iter().cloned());
     deny.extend(["~/.ssh", "~/.gnupg", "~/.aws", "~/.config/gh"].map(|d| format!("Read({d}/**)")));
     // `theme`: no theme question in the fresh config dir of an unattended worker.
-    serde_json::to_string_pretty(&json!({ "theme": "dark", "permissions": { "allow": allow, "deny": deny } })).ok()
+    let hooks = crate::worker_sandbox::broker_hooks(cdamux, " || true");
+    serde_json::to_string_pretty(&json!({ "theme": "dark", "permissions": { "allow": allow, "deny": deny }, "hooks": hooks })).ok()
 }
 
 #[cfg(test)]
@@ -164,14 +167,24 @@ mod tests {
     }
 
     #[test]
-    fn sandbox_settings_allow_every_shell_command_and_no_hook() {
+    fn sandbox_settings_allow_every_shell_command_and_only_status_hooks() {
         let write = vec!["Write(//s/tmp/report.md)".to_string()];
-        assert!(sandbox_settings("/w/a)b", &write, false).is_none() && sandbox_settings("/w/x*", &write, false).is_none());
-        let web: Value = serde_json::from_str(&sandbox_settings("/w/t", &write, true).unwrap()).unwrap();
+        let render = |wt: &str, web: bool| sandbox_settings("/opt/cdamux", wt, &write, web);
+        assert!(render("/w/a)b", false).is_none() && render("/w/x*", false).is_none());
+        let web: Value = serde_json::from_str(&render("/w/t", true).unwrap()).unwrap();
         assert!(web["permissions"]["allow"].as_array().unwrap().contains(&json!("WebFetch")));
-        let v: Value = serde_json::from_str(&sandbox_settings("/w/t", &write, false).unwrap()).unwrap();
+        let v: Value = serde_json::from_str(&render("/w/t", false).unwrap()).unwrap();
         assert!(!v["permissions"]["allow"].as_array().unwrap().contains(&json!("WebFetch")), "no web without --web");
-        assert!(v.get("hooks").is_none(), "{v}");
+        // #1091: without these no `turn` is written and an idle pane is never woken.
+        for event in ["SessionStart", "UserPromptSubmit", "PreToolUse", "Stop", "SessionEnd", "Notification"] {
+            let script = if event == "SessionStart" { "session-start" } else { "status" };
+            assert_eq!(
+                v["hooks"][event][0]["hooks"][0]["command"],
+                format!("'/opt/cdamux' worker broker-hook {script} || true"),
+                "{event}"
+            );
+        }
+        assert!(!v.to_string().contains("guard"), "no guard hook: {v}");
         let allow = v["permissions"]["allow"].as_array().unwrap();
         for rule in ["Bash(*)", "Read(//**)", "Edit(//w/t/**)", "Write(//s/tmp/report.md)"] {
             assert!(allow.contains(&json!(rule)), "{rule} in {allow:?}");

@@ -310,6 +310,10 @@ Wired for Claude under `--guard=sandbox` (`with_sandbox_guard`): 15 extra `deny`
 `gh auth`, `gh repo delete`) and `Write` allows for the report and the commit message in the
 sandbox's own temp dir (`<sandbox>/tmp/report.md`, `commit-msg.txt`, inside the write set;
 the 13 `Write` denials of the audit were these files outside the worktree).
+The same settings file carries the status hooks (`<cdamux> worker broker-hook
+status|session-start`, through the broker; no guard hook). Without them a sandboxed Claude worker
+never wrote `turn`, so `msg send` stayed `scheduled` and no wake line was typed (#1091). A nested
+`claude -p` gets no `--settings`, hence no hooks. Workers spawned before this need a respawn.
 
 `cdamux run --issue` agents get the same boundary as `worker spawn` (`--guard=sandbox`,
 ADR-028), so no client is refused for lack of a text guard; the Claude-only rule of ADR-019

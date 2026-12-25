@@ -555,19 +555,24 @@ pub fn grok_config(allow: &[String], deny: &[String], web: bool) -> Option<Strin
 /// Grok's `hooks/cdamux.json`: the cdamux status hooks through the broker
 /// (`<cdamux> worker broker-hook <status|session-start>`); no guard, the sandbox is the boundary.
 pub fn grok_hooks(cdamux: &str) -> String {
+    serde_json::to_string_pretty(&serde_json::json!({ "hooks": broker_hooks(cdamux, "") })).unwrap_or_default()
+}
+
+/// The `hooks` object of a sandboxed client with Claude's hook events (Grok, Claude): each runs
+/// `<cdamux> worker broker-hook <status|session-start><suffix>`.
+pub fn broker_hooks(cdamux: &str, suffix: &str) -> serde_json::Value {
     let q = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
     let hook = |name: &str, timeout: u32| {
-        serde_json::json!({ "hooks": [{ "type": "command", "command": format!("{} worker broker-hook {name}", q(cdamux)), "timeout": timeout }] })
+        serde_json::json!([{ "hooks": [{ "type": "command", "command": format!("{} worker broker-hook {name}{suffix}", q(cdamux)), "timeout": timeout }] }])
     };
-    serde_json::to_string_pretty(&serde_json::json!({ "hooks": {
-        "PreToolUse": [hook("status", 5)],
-        "SessionStart": [hook("session-start", 5)],
-        "UserPromptSubmit": [hook("status", 5)],
-        "Stop": [hook("status", 5)],
-        "SessionEnd": [hook("status", 2)],
-        "Notification": [hook("status", 5)],
-    }}))
-    .unwrap_or_default()
+    serde_json::json!({
+        "PreToolUse": hook("status", 5),
+        "SessionStart": hook("session-start", 5),
+        "UserPromptSubmit": hook("status", 5),
+        "Stop": hook("status", 5),
+        "SessionEnd": hook("status", 2),
+        "Notification": hook("status", 5),
+    })
 }
 
 /// Environment of a Grok worker: home, its sandbox off, no update / telemetry, no Claude /

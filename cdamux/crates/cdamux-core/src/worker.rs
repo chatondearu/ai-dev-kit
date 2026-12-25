@@ -1129,7 +1129,7 @@ pub(crate) fn claude_sandbox(req: &crate::adapter::BoundaryReq<'_>) -> Option<St
         // Shell rules, deny patterns and the scratch `Write` rules (report, commit message).
         let write_set = [run.worktree.clone(), dir.join("home"), dir.join("tmp")].into_iter().chain(run.writable.iter().cloned());
         let write = crate::client_sandbox::write_rules(dir, write_set.collect::<Vec<_>>().iter().map(PathBuf::as_path));
-        let rendered = crate::client_sandbox::sandbox_settings(&run.worktree.to_string_lossy(), &write, req.web)?;
+        let rendered = crate::client_sandbox::sandbox_settings(&run.cdamux.to_string_lossy(), &run.worktree.to_string_lossy(), &write, req.web)?;
         crate::state::write_atomic(file, rendered.as_bytes()).ok()?;
         Some((format!("{} --permission-mode dontAsk --settings {}", req.command, shell_single_quote(&file.to_string_lossy())), String::new()))
     })

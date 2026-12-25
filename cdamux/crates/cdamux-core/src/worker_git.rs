@@ -106,6 +106,14 @@ mod record_tests {
     use super::*;
 
     #[test]
+    fn the_vscode_branch_note_is_accepted_and_program_keys_are_not() {
+        assert!(local_key_ok("branch.main.vscode-merge-base"));
+        for bad in ["branch.main.pushremote", "branch.main.mergeoptions", "core.sshcommand", "filter.x.clean"] {
+            assert!(!local_key_ok(bad), "{bad}");
+        }
+    }
+
+    #[test]
     fn another_worktrees_record_grants_no_main_checkout() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().canonicalize().unwrap();
@@ -145,7 +153,10 @@ fn local_key_ok(key: &str) -> bool {
             !name.is_empty() && ends.contains(&last)
         })
     };
-    core.contains(&k.as_str()) || suffix("remote.", &["url", "fetch"]) || suffix("branch.", &["remote", "merge"])
+    // `vscode-merge-base` is VS Code's own note on a branch: git never reads it (#1091).
+    core.contains(&k.as_str())
+        || suffix("remote.", &["url", "fetch"])
+        || suffix("branch.", &["remote", "merge", "vscode-merge-base"])
 }
 
 /// A plain branch name (same rule as the push guard's `guard_refs`).

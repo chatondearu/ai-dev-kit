@@ -198,6 +198,12 @@ pub fn command_declared(dir: &Path, level: Level) -> bool {
 
 /// `_orch_verify_is_allowed`:the commands a pr-fix run on an untrusted tree may execute.
 pub fn is_allowed(cmd: &str) -> bool {
+    // A trailing shell comment of a one-line command (as written in AGENTS.md) runs nothing
+    // (#1091). Every allowed command is quote-free, so ` #` before a match always starts one.
+    let cmd = match cmd.find(" #").or_else(|| cmd.find("\t#")) {
+        Some(i) if !cmd.contains('\n') => cmd[..i].trim_end(),
+        _ => cmd,
+    };
     matches!(
         cmd,
         "true"
@@ -711,6 +717,11 @@ mod tests {
             assert!(is_allowed(ok), "{ok}");
         }
         for no in ["cargo test --all", "bash scripts/verify.sh; id", "heavy cargo test", ""] {
+            assert!(!is_allowed(no), "{no}");
+        }
+        // #1091: a trailing comment is fine; a second line or a glued `#` is not.
+        assert!(is_allowed("bash scripts/verify.sh   # full run") && is_allowed("cargo test\t# x"));
+        for no in ["cargo test # x\nid", "cargo test#x", "cargo test --all # x", "# cargo test"] {
             assert!(!is_allowed(no), "{no}");
         }
     }

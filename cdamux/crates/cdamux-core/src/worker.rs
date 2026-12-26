@@ -613,7 +613,8 @@ pub(crate) fn own_ref_dir(branch: &str) -> Option<&str> {
 pub fn bwrap_git_sets(common: &Path, branch: &str, write: &mut Vec<PathBuf>) {
     let Some(own) = own_ref_dir(branch) else { return };
     for dir in ["refs/heads", "logs/refs/heads"].map(|d| common.join(d).join(own)) {
-        let _ = fs::write(dir.join(".keep"), "");
+        // The worker writes in `dir`: O_EXCL never follows a planted link nor opens a FIFO.
+        let _ = fs::File::create_new(dir.join(".keep"));
         write.retain(|p| !p.starts_with(&dir));
         write.push(dir);
     }
@@ -3118,6 +3119,21 @@ console.log('plugin ok');
         let objects = format!("{common}/objects");
         assert_eq!(fs_rules.get(&objects).and_then(|v| v.as_str()), Some("write"), "own objects writable");
         assert_eq!(fs_rules.get(&format!("{common}/config")).and_then(|v| v.as_str()), None, "repo config: read via the common dir only");
+    }
+
+    #[test]
+    fn bwrap_keep_files_never_follow_a_planted_link() {
+        let t = tempfile::tempdir().unwrap();
+        let victim = t.path().join("victim");
+        std::fs::write(&victim, "mine").unwrap();
+        let branch = worker_branch("r-1", "w");
+        for d in ["refs/heads", "logs/refs/heads"] {
+            let dir = t.path().join(d).join(own_ref_dir(&branch).unwrap());
+            std::fs::create_dir_all(&dir).unwrap();
+            std::os::unix::fs::symlink(&victim, dir.join(".keep")).unwrap();
+        }
+        bwrap_git_sets(t.path(), &branch, &mut Vec::new());
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "mine");
     }
 
     #[test]

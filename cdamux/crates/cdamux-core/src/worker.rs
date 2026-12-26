@@ -837,8 +837,10 @@ fn with_codex_boundary(
     ))
 }
 
-/// A git config holding only the user's `user.name` / `user.email` (read now, outside the
-/// sandbox): what a sandboxed git needs from `~/.gitconfig`, which it cannot read.
+/// The global git config of a sandboxed worker: the user's `user.name` / `user.email` (read
+/// now, outside the sandbox; `~/.gitconfig` is unreadable there) and signing off. The sandbox
+/// never gets a key, and `/etc/gitconfig` may ask for signatures; global overrides system
+/// (a repo's own config still wins).
 fn git_identity_config() -> String {
     let get = |k: &str| {
         Command::new("git")
@@ -854,6 +856,7 @@ fn git_identity_config() -> String {
             out.push_str(&format!("\t{k} = \"{v}\"\n"));
         }
     }
+    out.push_str("[commit]\n\tgpgsign = false\n[tag]\n\tgpgsign = false\n\tforceSignAnnotated = false\n");
     out
 }
 
@@ -2495,6 +2498,32 @@ mod tests {
             std::fs::read_to_string(home.path().join("codex/c-w/config.toml")).unwrap().parse().unwrap();
         assert_eq!(web_cfg["web_search"].as_str(), Some("live"));
         assert_eq!(web_cfg["permissions"]["cdamux_worker"]["network"]["enabled"].as_bool(), Some(true));
+    }
+
+    #[test]
+    fn sandbox_git_config_turns_off_system_level_signing() {
+        let _g = crate::paths::env_lock();
+        let t = tempfile::tempdir().unwrap();
+        let (system, global) = (t.path().join("system"), t.path().join("global"));
+        // Signing asked for system-wide, with a signer that always fails (no key).
+        std::fs::write(&system, "[commit]\ngpgsign = true\n[tag]\ngpgsign = true\nforceSignAnnotated = true\n[gpg]\nprogram = /nonexistent/gpg\n").unwrap();
+        std::fs::write(&global, git_identity_config()).unwrap();
+        let git = |args: &[&str]| {
+            let out = Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+                .args(args)
+                .current_dir(t.path())
+                .env("GIT_CONFIG_SYSTEM", &system)
+                .env("GIT_CONFIG_GLOBAL", &global)
+                .env_remove("GIT_CONFIG_NOSYSTEM")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        };
+        git(&["init", "-q"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "a"]);
+        git(&["tag", "-m", "m", "v1"]);
+        git(&["tag", "-a", "-m", "m", "v2"]);
     }
 
     #[test]

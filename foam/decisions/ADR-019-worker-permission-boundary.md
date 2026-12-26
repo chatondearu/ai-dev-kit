@@ -790,8 +790,10 @@ bug 1415159 (nested Seatbelt fails); forum.cursor.com staff posts on the legacy 
      its git dirs, the node and cdamux installs, the kit, the worker's own dirs; denied again
      inside them: `~/.cargo/credentials{,.toml}` and the secret list. `~/.gitconfig` being
      unreadable, the sandboxed git gets `GIT_CONFIG_GLOBAL` = a file with the user's
-     `user.name` / `user.email` only. Codex: `$HOME` / `$CDAMUX_HOME` `deny`, toolchains
-     `read`, the worktree `write`, the same identity file.
+     `user.name` / `user.email` and commit / tag signing off (#1091: the sandbox gets no
+     key, and `/etc/gitconfig` may require signatures; a repo's own config still wins).
+     Codex: `$HOME` / `$CDAMUX_HOME` `deny`, toolchains `read`, the worktree `write`, the
+     same file.
   3. Broker: `msg send` only to the worker's own parent (agent record `parent`), only
      `--kind ask|done|error|report` (an `answer` / `relay` marked its target idle and fed it
      a fake reply), `--ref` only inside the worktree or the worker's temp dir; other

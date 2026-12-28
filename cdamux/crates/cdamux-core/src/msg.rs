@@ -1728,6 +1728,7 @@ mod tests {
             reply_to_ask_ref("a-rx", Some(&four), "no").unwrap();
             let last = feed().pop().unwrap();
             assert_eq!((&last["ref"], &last["answered_by"]), (&json!(four), &json!({"id": "human", "role": "human"})));
+            assert_eq!(last["from"], "human", "not the orchestrator it is sent for");
 
             // The event log gives the same lines, and the answer stays in the worker's inbox only.
             let view = crate::fold::V1View::new(0).unwrap().poll().unwrap();

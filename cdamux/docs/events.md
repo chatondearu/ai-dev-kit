@@ -68,12 +68,17 @@ it closes (additive since 2026-12-28, no bump):
 
 - `ref` is the closed ask's id: **match on it**, together with the presence of `answered_by`.
   `id` is the answer message, so one answer that closes several asks (no `--ref`) repeats it.
-- `to` is the orchestrator that was asked; `from` is the sender the worker sees.
+- `to` is the orchestrator that was asked; `from` is `answered_by.id`, so a human's answer
+  never shows as the orchestrator's (the worker's inbox line is still `from` that orchestrator).
 - `answered_by.role` is the agent's recorded role (`orchestrator`, `worker`, `agent`), or
   `human` for an answer from outside any agent: `id` is then the `--from` label of
   `msg answer`, or `human` for a reply typed in Fleet or sent through the tailnet API.
-- There is no `text`: the answer stays in the worker's inbox.
+- There is no `text`: the answer stays in the worker's inbox. A client that echoes messages
+  skips this line; the text of a `msg answer` is in its `relay` line (same `ref`), which holds
+  only the outcome for an `elevate`.
 - A `relay` that answers an ask (see [say.md](say.md)) closes it too; `kind` is still `answer`.
+  A `relay` or `answer` with no ask id in `--ref` closes **every** open `ask` of that worker to
+  its sender, one line each; never an `elevate`.
 - An ask nobody answers has no such line, even once its worker is `done` or gone. Asks
   answered before this change have none either.
 - Other lines may carry the same `ref` without `answered_by`: the `relay` copy of

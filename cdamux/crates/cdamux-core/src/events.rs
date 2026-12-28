@@ -157,11 +157,12 @@ pub(crate) fn needs_human(kind: &str) -> Option<bool> {
 }
 
 /// `msg` item that closes `ask` (#653): `to` is the asked orchestrator and `ref` the ask id,
-/// whatever inbox `answer` went to. `by`: id and role of who answered. The answer's text
-/// stays in the worker's inbox.
+/// whatever inbox `answer` went to. `by`: id and role of who answered; its id is also `from`,
+/// since `answer.from` is the orchestrator even when a human answered in its name. The
+/// answer's text stays in the worker's inbox.
 pub(crate) fn emit_answered(ask: &Message, answer: &Message, by: (&str, &str)) {
     emit(json!({
-        "type": "msg", "ts": answer.ts, "id": answer.id, "from": answer.from, "to": ask.to,
+        "type": "msg", "ts": answer.ts, "id": answer.id, "from": by.0, "to": ask.to,
         "kind": "answer", "ref": ask.id, "answered_by": { "id": by.0, "role": by.1 },
     }));
 }

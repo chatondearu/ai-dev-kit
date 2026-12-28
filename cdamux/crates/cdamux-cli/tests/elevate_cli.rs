@@ -92,6 +92,7 @@ fn elevate_request_answer_and_human_only() {
     let closed = feed.lines().map(json).find(|e| e.get("answered_by").is_some()).expect("closing line");
     assert_eq!((&closed["ref"], &closed["to"]), (&v["ask"], &"a-eo".into()));
     assert_eq!(closed["answered_by"], json(r#"{"id":"alice","role":"human"}"#));
+    assert_eq!(closed["from"], "alice", "the human, not the asked orchestrator");
     assert!(closed.get("text").is_none(), "{closed}");
     // Answered once.
     assert_eq!(run(None, &["msg", "answer", &id, "--from", "alice", "--outcome", "refused"]).status.code(), Some(2));
@@ -115,8 +116,13 @@ fn elevate_request_answer_and_human_only() {
     let ask_id = ask.split_whitespace().next().unwrap().to_string();
     // --outcome is for elevate asks only.
     assert_eq!(run(None, &["msg", "answer", &ask_id, "--from", "alice", "--outcome", "approved"]).status.code(), Some(2));
-    ok(None, &["msg", "answer", &ask_id, "--from", "alice", "use v2"]);
+    let label = "human via neomind/phone";
+    ok(None, &["msg", "answer", &ask_id, "--from", label, "use v2"]);
+    let feed = ok(None, &["events", "--since", "0", "--json"]);
+    let closed = feed.lines().map(json).filter(|e| e.get("answered_by").is_some()).last().unwrap();
+    assert_eq!((&closed["ref"], &closed["from"]), (&ask_id.as_str().into(), &label.into()));
+    assert_eq!((&closed["answered_by"]["id"], &closed["answered_by"]["role"]), (&label.into(), &"human".into()));
     let worker_inbox = ok(None, &["msg", "read", "--agent", "a-ew"]);
     assert!(worker_inbox.contains(r#"{\"v\":1,\"outcome\":\"manual\",\"output\":\"\"}"#), "{worker_inbox}");
-    assert!(worker_inbox.contains("[alice] use v2"));
+    assert!(worker_inbox.contains("[human via neomind/phone] use v2"));
 }

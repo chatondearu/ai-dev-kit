@@ -11,6 +11,7 @@
       "Bash(git mv *)",
       "Bash(git switch -c *)",
       "Bash(git checkout -b *)",
+      "Bash(git switch __BRANCH__)",
       "Bash(git apply *)",
       "Bash(git fetch *)",
       "Bash(git rebase *)",

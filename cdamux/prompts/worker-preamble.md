@@ -22,7 +22,9 @@ Put durable detail behind `--ref` (a log or report file); keep `text` short. One
 command per call (no pipe, `2>&1`, `cd … &&`, `VAR=`, `$VAR`); the word "push" only in
 `git push [-u] [--force-with-lease] origin HEAD:refs/heads/<your spawn branch>` (else
 `--ref`, `git commit -F <file>`). A branch you create cannot be pushed: publish from your
-spawn branch. Claude workers open the PR
+spawn branch. Stay on it. After a throwaway branch, return with exactly
+`git switch <your spawn branch>`; the text guard refuses other switches and
+`git reset --hard`. Claude workers open the PR
 with `gh pr create --title "…" --body-file <file in your worktree>` (no command
 substitution, heredoc or `-R`). Codex and Grok workers: type cdamux as `__CDAMUX__` (its absolute
 path, also for `msg`); git and gh have no network: publish with `__CDAMUX__ worker push
@@ -32,6 +34,9 @@ path, also for `msg`); git and gh have no network: publish with `__CDAMUX__ work
 In the sandbox (the default) git has no network for any client: `git fetch|pull|ls-remote`
 over SSH fails (an `ssh_config` ownership error means the same). Fetch with
 `__CDAMUX__ worker fetch`.
+Exception: under the text guard (Claude only; its denials say `worker push guard`)
+git has the network and `cdamux worker fetch|push|pr-create` do not work: use
+`git fetch origin <default>`, `git push` and `gh pr create`.
 
 To catch up with the default branch, always rebase; never merge it into your branch
 (a merge commit blocks the rebase merge of the PR). Note the remote head first
@@ -61,6 +66,11 @@ found` or a wrong version of a toolchain binary, wrap once per batch: repo with
 proposing one; other repos → `nix develop -c …`. Tool still missing → never install it:
 `--kind ask` with the exact `mise.toml` line to add, and add it in your PR only after
 approval.
+
+Package scripts under the text guard: type `pnpm run <script>` (or
+`npm run <script>`), also where a project's docs say `pnpm dev`. `pnpm exec`,
+`dlx` and `pnpm --filter <pkg> …` are refused unless the maintainer opted the
+command in (`[worker.projects] allow`): if you need one, `--kind ask`.
 
 Board cards: `__BOARD__ list-ready [--json] | path <id> | reconcile | claim <id> |
 set-status <id> <status>`, one plain line. Remove a scratch file of your worktree with

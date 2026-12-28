@@ -253,7 +253,7 @@ pub fn worker_settings_json_with(
             .into_iter()
             .flatten()
             .filter_map(Value::as_str)
-            .filter(|r| !branch.is_empty() || key == "deny" || !r.starts_with("Bash(git push"))
+            .filter(|r| !branch.is_empty() || key == "deny" || !(r.starts_with("Bash(git push") || r.contains("__BRANCH__")))
             .filter(|r| !default.is_empty() || !r.contains("__DEFAULT__"))
             .filter(|r| !kit.is_empty() || !r.contains("__KIT__"))
             .filter(|r| !skills.is_empty() || !r.contains("__SKILLS__"))
@@ -2338,6 +2338,20 @@ mod tests {
 
         let bad = SettingsExtra { cdamux_home: "/s/it's".into(), ..SettingsExtra::default() };
         assert!(worker_settings_json_with("b", "dev", "/w/t", "", "/h/cda-hook", false, &bad).is_none(), "unsafe home refused");
+    }
+
+    /// Back to the own branch only: an exact rule, dropped when the branch is unknown.
+    #[test]
+    fn worker_settings_switch_back_to_own_branch_only() {
+        let switches = |branch: &str| {
+            let s = worker_settings_json(branch, "dev", "/w/t", "", "/h/cda-hook", false).unwrap();
+            let v: Value = serde_json::from_str(&s).unwrap();
+            let allow = v["permissions"]["allow"].as_array().unwrap();
+            let is_switch = |r: &&str| r.starts_with("Bash(git switch ") && !r.starts_with("Bash(git switch -c ");
+            allow.iter().filter_map(Value::as_str).filter(is_switch).map(str::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(switches("feat/a"), ["Bash(git switch feat/a)"]);
+        assert!(switches("").is_empty() && switches("dev").is_empty(), "unknown or default branch");
     }
 
     #[test]

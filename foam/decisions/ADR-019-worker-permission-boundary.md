@@ -1513,6 +1513,15 @@ have no file to bind, and a host rename over a sibling ref drops its mount.
 Earlier `worker/<run>/<name>` worktrees are still accepted by the helpers and keep their file
 binds: no widening, and no commit under bubblewrap.
 
+## Amendment 2026-12-28 — return to the own branch (text guard)
+
+Proposed with the PR; the maintainer decides at merge. A text-guard Claude worker
+that made a throwaway branch could not get back. The template gains one exact
+allow rule, `git switch <spawn branch>` (no wildcard, dropped when the branch is
+unknown or is the default). It widens the allowlist by that line only: the push
+form stays `HEAD:refs/heads/<own>`, and `git switch -c` could already move `HEAD`.
+`git reset --hard`, `git checkout <branch>` and other switches stay refused.
+
 ## References
 
 - Audit `orchestration-audit-fable.md` C3, H4, L4; owner decisions Q2, Q3, Q7, Q24, Q25

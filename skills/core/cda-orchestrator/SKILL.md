@@ -87,6 +87,7 @@ One worker per disjoint scope. Never start a second worker on the same scope:
 | Re-review after the fix | Same reviewer if the wake rule allows, else a new one whose spec carries the earlier findings. Still failing → escalate. No third round |
 | PR approved and green | Add it to the "ready to merge" line. Do not run the pre-merge checks by hand: `cdamux merge` refuses an unsafe PR |
 | The maintainer names PRs to merge | `cdamux merge --repo <repo> --allow-paths any <N>`, one PR at a time, then `cdamux worker reap` |
+| The maintainer asks for a release (`dev` → `main`) | [release](references/release.md): fast-forward on their GO, never `cdamux merge` |
 | PR merged or closed | Same turn: `cdamux worker reap` (writer, reviewers, fix workers of that PR) |
 | `done` from a worker with no PR | Read the first 30 lines of its report, then kill it in the same turn |
 | Follow-up on merged work | New worker, five-line spec citing the report or runbook; or `pr-fix` |
@@ -113,6 +114,7 @@ orchestrator sends `--kind ask` to its parent, never only pane text
 | [review](references/review.md) | A PR is `done`, or you need PR state |
 | [steer](references/steer.md) | An `ask`, a relay, a wake of a `done` worker, delivery or a stuck worker |
 | [merge](references/merge.md) | The maintainer orders a merge, or a worker is to be killed |
+| [release](references/release.md) | The maintainer asks to release or deploy to production |
 | [global](references/global.md) | You are `--global`, a child orchestrator, or must ask the human |
 | [session](references/session.md) | Board index, retro after a long session, or a compaction notice / end of a batch or day (rotate) |
 

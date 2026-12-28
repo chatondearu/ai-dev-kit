@@ -29,7 +29,7 @@ One JSON object per line. Every item has:
 
 | `type` | Fields | Written when |
 | ------ | ------ | ------------ |
-| `msg` | `id, from, to, kind, text, ref?` (the inbox line) | `cdamux msg send` appends to an **orchestrator's** inbox (role `orchestrator`); worker inboxes are not mirrored. Not every kind: a `report` is never journaled, and a `done` only when its **sender is an orchestrator** (a project orchestrator's one `done` per batch). A worker's `done` is intermediate: its `status` item is in the feed, its text is folded into the orchestrator's `reply` (ADR-018 amendment 2026-12-07). `ask`, `error`, `answer`, `relay` are always journaled |
+| `msg` | `id, from, to, kind, text, ref?` (the inbox line), `needs_human` on every `ask` (`false`) and `elevate` (`true`); a line with `answered_by` has no `text`, see [Closed asks](#closed-asks-answered_by-653) | `cdamux msg send` appends to an **orchestrator's** inbox (role `orchestrator`); worker inboxes are not mirrored. Not every kind: a `report` is never journaled, and a `done` only when its **sender is an orchestrator** (a project orchestrator's one `done` per batch). A worker's `done` is intermediate: its `status` item is in the feed, its text is folded into the orchestrator's `reply` (ADR-018 amendment 2026-12-07). `ask`, `error`, `answer`, `relay` are always journaled |
 | `status` | `agent, status, prev, role?, parent?, turn_id?, tool_only?` | Any agent write changes the value — `state append`/`set` (hooks, `msg send` side effects), finalize, dismiss, kill, reap; `prev` is `null` for the first one. Emitted under the agent record lock, so journal order matches write order. Also an orchestrator turn that ended with **no assistant prose**: `tool_only: true`, its `turn_id`, and `status` = `prev` = the recorded status (no change) — see [Client coverage](#client-coverage-for-reply). |
 | `lifecycle` | `agent, event, role?, parent?, host?` | `event`: `spawn` (record created by a spawn), `finalize` (sweep, dismiss or kill turned the agent `error`; at most one per agent), `dismiss` (Fleet / nav `d`), `kill` (Fleet / nav `x`, `worker kill`), `archive` (record moved to `archive/` by gc, dismiss or `migrate-home`). The matching `status` item comes first. |
 | `reply` | `agent, text, turn_id, truncated?` | An orchestrator's turn ends (`Stop` hook) with assistant prose: the **text blocks** of the last turn joined by a blank line — no thinking, tool calls or tool results. Never written for a turn without prose. |
@@ -56,6 +56,28 @@ Example:
 {"v":1,"cursor":"44","type":"status","ts":1795000400,"agent":"a-w1","status":"done","prev":"working","role":"worker","parent":"a-or1"}
 {"v":1,"cursor":"45","type":"reply","ts":1795000700,"agent":"a-or1","text":"Worker w1 opened PR #12; checks are green.","turn_id":"5f1c…"}
 ```
+
+### Closed asks (`answered_by`, #653)
+
+When an `ask` or `elevate` sent to an orchestrator is answered, the feed gets one line per ask
+it closes (additive since 2026-12-28, no bump):
+
+```json
+{"v":1,"cursor":"46","type":"msg","ts":1795000800,"id":"m-cd34e","from":"a-or1","to":"a-or1","kind":"answer","ref":"m-ab12c","answered_by":{"id":"a-or1","role":"orchestrator"}}
+```
+
+- `ref` is the closed ask's id: **match on it**, together with the presence of `answered_by`.
+  `id` is the answer message, so one answer that closes several asks (no `--ref`) repeats it.
+- `to` is the orchestrator that was asked; `from` is the sender the worker sees.
+- `answered_by.role` is the agent's recorded role (`orchestrator`, `worker`, `agent`), or
+  `human` for an answer from outside any agent: `id` is then the `--from` label of
+  `msg answer`, or `human` for a reply typed in Fleet or sent through the tailnet API.
+- There is no `text`: the answer stays in the worker's inbox.
+- A `relay` that answers an ask (see [say.md](say.md)) closes it too; `kind` is still `answer`.
+- An ask nobody answers has no such line, even once its worker is `done` or gone. Asks
+  answered before this change have none either.
+- Other lines may carry the same `ref` without `answered_by`: the `relay` copy of
+  `msg answer`, and the inbox line of an answer sent to an orchestrator.
 
 ### Filters
 
@@ -165,7 +187,7 @@ One JSON object per line, at most 16 KiB:
 | `data` | Type-specific payload. |
 
 Types: `task.create|edge|update|claim|release|steer`, `agent.spawn|status|turn|exit|archive`,
-`msg`, `msg.ack`, `msg.refused`, `tool.call`, `usage`, `verify.start|end`, `review.verdict`,
+`msg`, `msg.ack`, `msg.answered`, `msg.refused`, `tool.call`, `usage`, `verify.start|end`, `review.verdict`,
 `pr`, `lock`, `queue`, `run.start|end`, `human`, `delivered`, `board.card`, `board.scope`,
 `tier.decide`.
 The payload of each is the audit §5.1 table; only the ones listed under "Written by" below
@@ -186,7 +208,10 @@ are produced today.
 | `run_steer.rs` (`cdamux run`) | `task.steer.ack` `{steer, consumed_by}`: one per `task.steer` (`idem: task.steer.ack:<id>`); `consumed_by` = the run id, or `dropped` for a steer that landed outside an implement/fix hop. A `.orch/run/<wid>.steer` file becomes a `task.steer` `{via: file}` and is removed |
 | `heavy.rs` (verify of a `heavy` command) | `lock` `{name: heavy, action: acquire\|wait\|release, path, holder}`: the slot files of ADR-026 plus these events; a `wait` pauses the silence clock |
 
-An `answer` `msg` also carries `reply_to` (the ask it closes, copied from `ref`).
+An `answer` `msg` also carries `reply_to` (the ask it closes, copied from `ref`); an `ask` or
+`elevate` carries `needs_human`. A closed ask is one `msg.answered`
+`{id, from, to, ref, answered_by: {id, role}}` (`idem: msg.answered:<ask id>`), with the fields
+of [Closed asks](#closed-asks-answered_by-653); `events --v1` prints it as that feed line.
 
 ### Task graph (ADR-029)
 

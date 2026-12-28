@@ -78,8 +78,9 @@ An `elevate` ask is answerable only on behalf of a human:
 
 This is a transport rule, not authentication: an agent that can unset its environment or
 write the inbox file can forge a line. The real authority is the consumer's helper, which
-runs nothing without a human approval; a forged answer only misleads the agent. Resolution
-fields for plain asks (`answered_by`, #653) are not part of this change.
+runs nothing without a human approval; a forged answer only misleads the agent. The feed
+closes an answered elevate ask like any other: see
+[Closed asks](events.md#closed-asks-answered_by-653).
 
 ## Follow-ups (out of scope here)
 

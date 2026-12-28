@@ -55,6 +55,12 @@ fn say_and_msg_answer_exit_codes_json_and_events() {
     let v = json(&ok(&["msg", "answer", &ask_id, "--from", "alice", "--json", "use", "v2"]));
     assert_eq!((v["ask"].as_str(), v["worker"].as_str(), v["outcome"].as_str()), (Some(ask_id.as_str()), Some("a-sw"), Some("answered")));
     assert_eq!(v["relayed"], true);
+    // Called from inside an agent: the feed names that agent, never a human (#653).
+    let events = ok(&["events", "--since", "0", "--json"]);
+    let closed: Vec<_> = events.lines().map(json).filter(|e| e.get("answered_by").is_some()).collect();
+    assert_eq!(closed.len(), 1, "{events}");
+    assert_eq!((&closed[0]["ref"], &closed[0]["to"]), (&v["ask"], &"a-so".into()));
+    assert_eq!(closed[0]["answered_by"], json(r#"{"id":"a-sw","role":"worker"}"#));
     let again = run(&["msg", "answer", &ask_id, "--from", "alice", "use v3"]);
     assert_eq!(again.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&again.stderr).contains("already answered"));

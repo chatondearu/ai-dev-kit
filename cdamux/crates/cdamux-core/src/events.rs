@@ -144,11 +144,26 @@ pub fn emit_msg(m: &Message) {
     if let Some(r) = &m.r#ref {
         item["ref"] = json!(r);
     }
-    // An elevate ask is answerable by a human only (#663): clients surface it as such.
-    if m.kind == "elevate" {
-        item["needs_human"] = json!(true);
+    if let Some(h) = needs_human(&m.kind) {
+        item["needs_human"] = json!(h);
     }
     emit(item);
+}
+
+/// `needs_human` of an ask line, `None` for any other kind: an `elevate` is answerable by a
+/// human only (#663); a plain `ask` is its orchestrator's to answer (#653).
+pub(crate) fn needs_human(kind: &str) -> Option<bool> {
+    crate::msg::is_ask_kind(kind).then_some(kind == "elevate")
+}
+
+/// `msg` item that closes `ask` (#653): `to` is the asked orchestrator and `ref` the ask id,
+/// whatever inbox `answer` went to. `by`: id and role of who answered. The answer's text
+/// stays in the worker's inbox.
+pub(crate) fn emit_answered(ask: &Message, answer: &Message, by: (&str, &str)) {
+    emit(json!({
+        "type": "msg", "ts": answer.ts, "id": answer.id, "from": answer.from, "to": ask.to,
+        "kind": "answer", "ref": ask.id, "answered_by": { "id": by.0, "role": by.1 },
+    }));
 }
 
 /// `status` item when an agent record's `status` changes (`record`: the merged record).

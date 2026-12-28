@@ -87,6 +87,12 @@ fn elevate_request_answer_and_human_only() {
     assert_eq!((reply["v"].as_u64(), reply["outcome"].as_str(), reply["exit_code"].as_i64()), (Some(1), Some("approved"), Some(3)));
     let out = reply["output"].as_str().unwrap();
     assert!(out.len() == 2048 && out.ends_with("tail\n"), "{}", out.len());
+    // The feed closes the ask in the human's name, without the output (#653).
+    let feed = ok(None, &["events", "--since", "0", "--json"]);
+    let closed = feed.lines().map(json).find(|e| e.get("answered_by").is_some()).expect("closing line");
+    assert_eq!((&closed["ref"], &closed["to"]), (&v["ask"], &"a-eo".into()));
+    assert_eq!(closed["answered_by"], json(r#"{"id":"alice","role":"human"}"#));
+    assert!(closed.get("text").is_none(), "{closed}");
     // Answered once.
     assert_eq!(run(None, &["msg", "answer", &id, "--from", "alice", "--outcome", "refused"]).status.code(), Some(2));
     assert!(!ok(None, &["state", "get", "agents", "a-ew"]).contains("blocked"));

@@ -3571,20 +3571,21 @@ fn cmd_msg_answer(
             Err(c) => return c,
         }
     };
+    let caller = std::env::var("CDAMUX_AGENT_ID").ok().filter(|s| !s.trim().is_empty());
+    let caller = caller.as_deref().map(str::trim);
     let res = match outcome {
         None if exit_code.is_some() => {
             eprintln!("msg answer: --exit-code needs --outcome");
             return ExitCode::from(2);
         }
-        None => cdamux_core::answer_ask(ask_id, from, &text),
+        None => cdamux_core::answer_ask(ask_id, from, caller, &text),
         Some(o) => {
             let Some(o) = cdamux_core::ElevateOutcome::parse(o) else {
                 eprintln!("msg answer: --outcome must be approved|refused|not_allowed|manual");
                 return ExitCode::from(2);
             };
-            let caller = std::env::var("CDAMUX_AGENT_ID").ok().filter(|s| !s.trim().is_empty());
             let reply = cdamux_core::ElevateReply::new(o, exit_code, &text);
-            cdamux_core::answer_elevate(ask_id, from, caller.as_deref().map(str::trim), &reply)
+            cdamux_core::answer_elevate(ask_id, from, caller, &reply)
         }
     };
     match res {

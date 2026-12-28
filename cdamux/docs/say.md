@@ -91,6 +91,10 @@ Answers a worker's pending `ask` on a human's behalf (the ask id appears in
   so it stops waiting on that ask. If only this copy fails, the answer still stands
   (exit 0), a warning goes to stderr and `--json` says `"relayed": false`: the caller
   should tell the orchestrator itself.
+- The events feed closes the ask with one line whose `answered_by` is
+  `{"id": "<label>", "role": "human"}`; called from inside an agent (`$CDAMUX_AGENT_ID`
+  set), it names that agent and its role instead
+  ([Closed asks](events.md#closed-asks-answered_by-653)).
 - Unknown id, a message that is not an `ask`, or an ask already answered → exit 2.
   The check and the answer run under one lock: of two concurrent answers, one wins.
 - Output: `<answer-msg-id> answered`; `--json` prints

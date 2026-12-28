@@ -383,9 +383,14 @@ fn to_v1(ev: &Value, roles: &BTreeMap<String, String>) -> Option<Value> {
             }
             item["type"] = json!("msg");
             copy(&mut item, &["id", "from", "to", "kind", "text", "ref"]);
-            if text(d, "kind") == Some("elevate") {
-                item["needs_human"] = json!(true);
+            if let Some(h) = text(d, "kind").and_then(crate::events::needs_human) {
+                item["needs_human"] = json!(h);
             }
+        }
+        "msg.answered" => {
+            item["type"] = json!("msg");
+            item["kind"] = json!("answer");
+            copy(&mut item, &["id", "from", "to", "ref", "answered_by"]);
         }
         "agent.status" => {
             item["type"] = json!("status");
@@ -561,7 +566,7 @@ mod tests {
             r#"{"cursor":"1","host":"claude","role":"orchestrator","ts":1,"type":"lifecycle","event":"spawn","agent":"a-orch","v":1}"#,
             r#"{"cursor":"3","agent":"a-w1","event":"spawn","parent":"a-orch","role":"worker","ts":3,"type":"lifecycle","v":1}"#,
             r#"{"cursor":"4","agent":"a-w1","prev":null,"role":"worker","status":"working","ts":4,"type":"status","v":1}"#,
-            r#"{"cursor":"5","from":"a-w1","id":"m-1","kind":"ask","text":"which db?","to":"a-orch","ts":5,"type":"msg","v":1}"#,
+            r#"{"cursor":"5","from":"a-w1","id":"m-1","kind":"ask","needs_human":false,"text":"which db?","to":"a-orch","ts":5,"type":"msg","v":1}"#,
             r#"{"cursor":"6","from":"a-w1","id":"m-2","kind":"done","ref":"m-1","text":"done","to":"a-orch","ts":6,"type":"msg","v":1}"#,
             r#"{"cursor":"10","agent":"a-w1","parent":"a-orch","prev":"working","role":"worker","status":"done","ts":10,"type":"status","v":1}"#,
             r#"{"cursor":"13","agent":"a-orch","text":"All merged.","ts":13,"turn_id":"g1","type":"reply","v":1}"#,

@@ -392,6 +392,11 @@ pub(crate) fn agent_role_and_host(id: &str) -> Result<(String, Option<String>), 
     Ok((role, host))
 }
 
+/// The recorded role of `id`; `agent` when it has none.
+pub(crate) fn agent_role(id: &str) -> String {
+    agent_role_and_host(id).map_or_else(|_| "agent".into(), |(role, _)| role)
+}
+
 /// `say` pastes a human prompt into an orchestrator only after a finished turn (`idle`, or
 /// sticky `done` / `error`; no status = no hooks, so the quiet pane alone decides) and the
 /// quiet window: the paste ends with Enter, so on a busy, a just-active or a
@@ -662,7 +667,26 @@ pub fn reply_to_ask_ref(worker_id: &str, ask_id: Option<&str>, text: &str) -> Re
             "agent '{worker_id}' has no parent; cannot answer ask"
         ))
     })?;
-    msg_send(&parent, worker_id, "answer", text, ask_id, None)
+    // Fleet and the tailnet API: a human types, in the parent's name.
+    let sender = Sender { id: &parent, human_max: None, answered_by: Some(("human", "human")) };
+    msg_send_inner(sender, worker_id, "answer", text, ask_id, None)
+}
+
+/// The open asks that `msg` closes, by the [`ask_answered`] rule. Read before `msg` is
+/// appended, so an ask that was already answered is not closed twice.
+fn asks_closed_by(msg: &Message) -> Vec<Message> {
+    if !matches!(msg.kind.as_str(), "answer" | "relay") {
+        return Vec::new();
+    }
+    let before = read_inbox_all(&msg.to).unwrap_or_default();
+    let asks = match msg.r#ref.as_deref().filter(|r| r.starts_with("m-")) {
+        Some(id) => find_message(id).ok().flatten().into_iter().collect(),
+        None => read_inbox_all(&msg.from).unwrap_or_default(),
+    };
+    asks.into_iter()
+        .filter(|a| is_ask_kind(&a.kind) && a.from == msg.to)
+        .filter(|a| !ask_answered(a, &before) && ask_answered(a, std::slice::from_ref(msg)))
+        .collect()
 }
 
 fn agent_status(id: &str) -> Result<Option<SessionState>, MsgError> {
@@ -849,21 +873,31 @@ pub fn msg_send(
     r#ref: Option<&str>,
     idle_override: Option<Option<u32>>,
 ) -> Result<SendOutcome, MsgError> {
-    msg_send_inner(from, to_raw, kind, text, r#ref, idle_override, None)
+    let sender = Sender { id: from, human_max: None, answered_by: None };
+    msg_send_inner(sender, to_raw, kind, text, r#ref, idle_override)
 }
 
-/// [`msg_send`] with the human side's privilege. `human_max` is `Some(line cap)` only for
-/// `msg answer` (a human, outside any agent): it may answer an `elevate` ask, which no
-/// agent can (#663), and its line may exceed [`MAX_MSG_BYTES`] up to that cap.
+/// Who sends a line: `id` is its `from`.
+pub(crate) struct Sender<'a> {
+    pub id: &'a str,
+    /// The human side's privilege: `Some(line cap)` only for `msg answer`. It may answer an
+    /// `elevate` ask, which no agent can (#663), and its line may exceed [`MAX_MSG_BYTES`]
+    /// up to that cap.
+    pub human_max: Option<usize>,
+    /// Id and role of who really answers, when the line is sent in `id`'s name (#653).
+    pub answered_by: Option<(&'a str, &'a str)>,
+}
+
+/// [`msg_send`] for a [`Sender`].
 pub(crate) fn msg_send_inner(
-    from: &str,
+    sender: Sender<'_>,
     to_raw: &str,
     kind: &str,
     text: &str,
     r#ref: Option<&str>,
     idle_override: Option<Option<u32>>,
-    human_max: Option<usize>,
 ) -> Result<SendOutcome, MsgError> {
+    let Sender { id: from, human_max, answered_by } = sender;
     if !valid_kind(kind) {
         return Err(MsgError::Invalid(format!(
             "kind must be one of {}",
@@ -922,7 +956,16 @@ pub(crate) fn msg_send_inner(
                 .and_then(|t| t.as_u64())
                 .map_or(0, |since| msg.ts.saturating_sub(since))
         });
+    let closed = asks_closed_by(&msg);
     append_message_max(&msg, max)?;
+    // The feed mirrors orchestrator inboxes only, so the answer to a worker shows there as
+    // one line per ask it closes. An asked agent with no record left may have been one.
+    for ask in &closed {
+        if agent_role_and_host(&ask.to).map_or(true, |(r, _)| r == "orchestrator") {
+            let role = agent_role(from);
+            crate::events::emit_answered(ask, &msg, answered_by.unwrap_or((from, &role)));
+        }
+    }
     apply_kind_status(kind, from, &to)?;
     let (role, _) = agent_role_and_host(&to)?;
     let from_orchestrator =
@@ -1634,6 +1677,66 @@ mod tests {
             }
             // The inbox still holds all five: only the journal copy is dropped.
             assert_eq!(read_messages("a-jg", false).unwrap().len(), 5);
+        });
+    }
+
+    /// #653: each answered ask is closed once, by one line naming who answered, and the same
+    /// lines come out of the feed file and of the event log.
+    #[test]
+    fn answered_asks_are_closed_in_the_feed_and_the_log() {
+        TempHome::with(|_| {
+            for (id, role, parent) in [("a-ro", "orchestrator", None), ("a-rw", "worker", Some("a-ro"))] {
+                state_set(StateKind::Agents, id, &json!({"id": id, "role": role, "parent": parent})).unwrap();
+            }
+            let send = |from: &str, to: &str, kind: &str, text: &str, r: Option<&str>| {
+                msg_send(from, to, kind, text, r, Some(None)).unwrap().message
+            };
+            let ask = |text: &str| send("a-rw", "a-ro", "ask", text, None).id;
+            // The closing lines, without `cursor` and `ts`: the file and the log set their own.
+            let closing = |items: Vec<serde_json::Value>| -> Vec<serde_json::Value> {
+                let mut lines: Vec<_> = items.into_iter().filter(|v| v.get("answered_by").is_some()).collect();
+                for v in &mut lines {
+                    v.as_object_mut().unwrap().retain(|k, _| k != "cursor" && k != "ts");
+                }
+                lines
+            };
+            let feed = || closing(crate::events::read_events(0).unwrap());
+
+            let one = ask("which schema?");
+            send("a-ro", "a-rw", "report", "looking", None);
+            assert!(feed().is_empty(), "a report answers nothing");
+            let ans = send("a-ro", "a-rw", "answer", "secret v2", Some(&one));
+            let want = json!({
+                "v": 1, "type": "msg", "id": ans.id, "from": "a-ro", "to": "a-ro",
+                "kind": "answer", "ref": one, "answered_by": {"id": "a-ro", "role": "orchestrator"},
+            });
+            assert_eq!(feed(), [want]);
+            // A second answer to a closed ask, and a ref that is no ask, close nothing.
+            send("a-ro", "a-rw", "answer", "really v2", Some(&one));
+            send("a-ro", "a-rw", "answer", "?", Some("m-zzzzz"));
+            assert_eq!(feed().len(), 1);
+
+            // No ref: every open ask, one line each. A human typing in Fleet is named so.
+            let (two, three) = (ask("branch?"), ask("remote?"));
+            send("a-ro", "a-rw", "relay", "main, origin", None);
+            let refs: Vec<String> = feed()[1..].iter().map(|v| v["ref"].as_str().unwrap().into()).collect();
+            assert_eq!(refs, [two, three]);
+
+            // Another worker: the loose relay above would close an ask of the same second.
+            state_set(StateKind::Agents, "a-rx", &json!({"id": "a-rx", "role": "worker", "parent": "a-ro"})).unwrap();
+            let four = send("a-rx", "a-ro", "ask", "deploy?", None).id;
+            reply_to_ask_ref("a-rx", Some(&four), "no").unwrap();
+            let last = feed().pop().unwrap();
+            assert_eq!((&last["ref"], &last["answered_by"]), (&json!(four), &json!({"id": "human", "role": "human"})));
+
+            // The event log gives the same lines, and the answer stays in the worker's inbox only.
+            let view = crate::fold::V1View::new(0).unwrap().poll().unwrap();
+            assert!(view.iter().filter(|v| v["kind"] == "ask").all(|v| v["needs_human"] == false), "{view:?}");
+            assert_eq!(closing(view), feed());
+            assert!(read_inbox_all("a-ro").unwrap().iter().all(|m| m.kind == "ask"));
+            let items = crate::events::read_events(0).unwrap();
+            let asks: Vec<_> = items.iter().filter(|v| v["kind"] == "ask").collect();
+            assert!(asks.len() == 4 && asks.iter().all(|v| v["needs_human"] == false), "{asks:?}");
         });
     }
 

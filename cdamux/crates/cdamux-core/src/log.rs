@@ -41,6 +41,7 @@ pub enum EventType {
     AgentArchive,
     Msg,
     MsgAck,
+    MsgAnswered,
     MsgRefused,
     ToolCall,
     Usage,
@@ -74,6 +75,7 @@ const KNOWN: &[(&str, EventType)] = &[
     ("agent.archive", EventType::AgentArchive),
     ("msg", EventType::Msg),
     ("msg.ack", EventType::MsgAck),
+    ("msg.answered", EventType::MsgAnswered),
     ("msg.refused", EventType::MsgRefused),
     ("tool.call", EventType::ToolCall),
     ("usage", EventType::Usage),
@@ -592,8 +594,13 @@ pub fn from_v1(item: &Value) -> Option<NewEvent> {
         Value::Object(m)
     };
     let mut ev = match s("type")? {
+        // Its own type: the answer itself is already a `msg` event, to the worker.
+        "msg" if item.get("answered_by").is_some() => {
+            NewEvent::new("msg.answered", copy(&["id", "from", "to", "ref", "answered_by"]))
+                .idem(format!("msg.answered:{}", s("ref")?))
+        }
         "msg" => {
-            let mut d = copy(&["id", "from", "to", "kind", "text", "ref"]);
+            let mut d = copy(&["id", "from", "to", "kind", "text", "ref", "needs_human"]);
             add_reply_to(&mut d);
             NewEvent::new("msg", d).idem(format!("msg:{}", s("id")?))
         }
@@ -662,6 +669,9 @@ pub fn journal_msg(m: &Value) {
     }
     let mut data = Value::Object(data);
     add_reply_to(&mut data);
+    if let Some(h) = data["kind"].as_str().and_then(crate::events::needs_human) {
+        data["needs_human"] = json!(h);
+    }
     let mut ev = NewEvent::new("msg", data).client("cdamux").idem(format!("msg:{id}"));
     if let Some(from) = m.get("from").and_then(Value::as_str) {
         ev.actor.insert("agent".into(), json!(from));

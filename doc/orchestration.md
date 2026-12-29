@@ -168,7 +168,14 @@ cdamux merge --repo /path/to/repo 58 --allow-paths any
 ```
 
 `cdamux merge` is the one command that writes the default branch: rebase merges only,
-under `.orch/merge.lock`, ADR-016 allowlist and review verdict by default.
+under `.orch/merge.lock`, ADR-016 allowlist by default, and always an `approved` or
+`skipped` review verdict for the PR head. `cdamux run` records one; for any other PR:
+
+```bash
+ORCH_GUARD=text cdamux run --mode review --repo /path/to/repo --pr 58
+```
+
+`--no-verdict "<reason>"` merges without one (logged, refused to workers).
 `--allow-paths any` is the maintainer's hand merge of a code PR. The maintainer runs
 it, or names the PR and the cdamux orchestrator runs it (ADR-016 amendment
 2026-12-07): never a worker, never a merge nobody ordered. Rules and exit codes:

@@ -267,6 +267,11 @@ as untrusted (allowlisted commands only); pushes through the worker helpers and 
 to `<worktree>/.orch/pr-fix-summary.md`; then the review gate, the CI watch and the mergeable check. It never \
 merges. Exit 0 done, 1 blocked, 2 usage, 4 steered twice. The agent is `--agent`, `$ORCH_AGENT_PR_FIX`, \
 `$ORCH_AGENT`, the parent session's CLI, else the first on PATH.\n\
+`--mode review --pr N` records the review verdict `cdamux merge` needs on a PR no run opened: a fresh reviewer on a \
+throwaway checkout of the head, or `skipped` for a small low-risk diff. It refuses a fork and a PR that is not open, \
+has no fix step, takes no run lock and never pushes or merges; it prints the verdict and the findings file. Exit 0 \
+approved or skipped, 1 otherwise, 2 refused before the review. The reviewer is `--agent`, `$ORCH_AGENT_REVIEWER`, \
+`$ORCH_AGENT`, the parent session's CLI, else the first on PATH.\n\
 A run takes the per-repo run lock: held by another run, it exits 75 with `orch: lock held by \
 run <id> (<path>)` on stderr and starts no worker. `--queue` queues the job for the holder instead and prints \
 `queued for run <id> (job <job>)` (a failed enqueue waits for the lock, `ORCH_QUEUE_WAIT_SECS`, never a third try). \
@@ -292,8 +297,9 @@ The holder drains queued jobs into its pool while its own run goes on (`--max-pa
         /// Issue number, or the slug of a foam card; repeat it to run several (`--max-parallel` at once).
         #[arg(long, required_unless_present_any = ["mode", "watch"])]
         issue: Vec<String>,
-        /// `pr-fix`: fix the PR given by `--pr`. `headless`: one agent + verify loop on `--repo`, no issue or PR.
-        #[arg(long, value_parser = ["pr-fix", "headless"], conflicts_with_all = ["issue", "watch"])]
+        /// `pr-fix`: fix the PR given by `--pr`. `review`: review it and record the verdict. `headless`:
+        /// one agent + verify loop on `--repo`, no issue or PR.
+        #[arg(long, value_parser = ["pr-fix", "review", "headless"], conflicts_with_all = ["issue", "watch"])]
         mode: Option<String>,
         /// `--mode headless`: the task prompt.
         #[arg(long, requires = "mode", conflicts_with = "prompt_file")]
@@ -324,8 +330,8 @@ The holder drains queued jobs into its pool while its own run goes on (`--max-pa
         /// `--watch`: one tick, then exit (the timer or the orchestrator pane calls it again).
         #[arg(long, requires = "watch")]
         once: bool,
-        /// Pull request number (`--mode pr-fix`).
-        #[arg(long, requires = "mode", required_if_eq("mode", "pr-fix"))]
+        /// Pull request number (`--mode pr-fix`, `--mode review`).
+        #[arg(long, requires = "mode", required_if_eq_any([("mode", "pr-fix"), ("mode", "review")]))]
         pr: Option<u64>,
         /// Agent command of the run (default `$ORCH_AGENT`).
         #[arg(long)]
@@ -340,8 +346,10 @@ The holder drains queued jobs into its pool while its own run goes on (`--max-pa
 mergeable gate, `gh pr merge --rebase --match-head-commit`; a PR behind origin/<base> is rebased, verified \
 (ORCH_MERGE_REBASE_VERIFY), pushed with a lease and merged once CI is green (ORCH_ALLOW_NO_CHECKS=1 or \
 `orch: allow-no-checks` accepts no checks). By default only ADR-016 foam paths merge (not foam/out-of-scope.md or foam/features/**), \
-and only with an `approved` or `skipped` review verdict for the PR head (ADR-033); \
---allow-paths any merges any PR and reads no verdict.\n\
+--allow-paths any lifts that path limit only.\n\
+Every merge needs an `approved` or `skipped` review verdict for the PR head (ADR-033). `cdamux run` records one; \
+for any other PR run `cdamux run --mode review --pr N`. The rebase above keeps the verdict. \
+--no-verdict \"<reason>\" merges without one: logged as a human decision, refused to workers.\n\
 After a successful merge the lock is released, then `cdamux board reconcile --pr` runs once (a failing \
 reconcile stays exit 0; ORCH_BOARD_RECONCILE=0 skips it).\n\
 Exit: 0 merged, 1 refused, 2 usage, 75 lock still held after ORCH_MERGE_LOCK_WAIT; with `-- CMD`, CMD's status."
@@ -359,6 +367,9 @@ Exit: 0 merged, 1 refused, 2 usage, 75 lock still held after ORCH_MERGE_LOCK_WAI
         /// Paths a PR may touch: ADR-016 `foam` allowlist (default) or `any`.
         #[arg(long, value_parser = ["foam", "any"], default_value = "foam")]
         allow_paths: String,
+        /// Merge without a review verdict, for this reason (logged; refused to workers).
+        #[arg(long, value_name = "REASON", conflicts_with = "cmd")]
+        no_verdict: Option<String>,
         /// Run CMD in the repo under the merge lock instead of merging.
         #[arg(last = true)]
         cmd: Vec<String>,
@@ -1868,7 +1879,10 @@ fn cmd_run(repo: Option<String>, issues: Vec<String>, mode: Option<String>, pr: 
         eprintln!("run: --sandbox is not supported by cdamux run (ADR-033 decision 8); use the client's own sandbox flags in --agent");
         return ExitCode::from(2);
     }
-    if let (Some(_), Some(pr)) = (mode, pr) {
+    if let (Some(mode), Some(pr)) = (mode, pr) {
+        if mode == "review" {
+            return cmd_run_review(repo, pr, agent, dry_run, lock.queue || lock.under_run.is_some() || opts.force_clean);
+        }
         if dry_run {
             println!("pr-fix pr={pr} dry=1");
             for l in cdamux_core::verify::print_lines(&repo_dir(repo), &cdamux_core::verify::VerifyEnv::from_env()) {
@@ -1918,6 +1932,26 @@ fn cmd_run(repo: Option<String>, issues: Vec<String>, mode: Option<String>, pr: 
         return ExitCode::from(rc);
     }
     run_issues_gated(root, issues, agent, lock, opts, plan_text, agents, client, max_iter)
+}
+
+/// `cdamux run --mode review --pr N`: no run lock, so no queue either.
+fn cmd_run_review(repo: Option<String>, pr: u64, agent: Option<String>, dry_run: bool, run_only_flag: bool) -> ExitCode {
+    if run_only_flag {
+        eprintln!("run: --mode review takes no run lock: --queue and --force-clean do not apply");
+        return ExitCode::from(2);
+    }
+    if dry_run {
+        println!("review pr={pr} dry=1");
+        return ExitCode::SUCCESS;
+    }
+    let flag = agent.as_deref().filter(|a| !a.trim().is_empty());
+    let out = cdamux_core::run_review_pr::run(&repo_dir(repo), pr, flag, &run_id());
+    if out.rc == 0 {
+        println!("{}", out.message);
+    } else {
+        eprintln!("{}", out.message);
+    }
+    ExitCode::from(out.rc)
 }
 
 /// `--dry-run` of one issue: the plan, spawning nothing.
@@ -2208,7 +2242,7 @@ fn cmd_verify(
     }
 }
 
-fn cmd_merge(mut target: Vec<String>, repo: Option<String>, no_rebase: bool, allow_paths: &str, cmd: &[String]) -> ExitCode {
+fn cmd_merge(mut target: Vec<String>, repo: Option<String>, no_rebase: bool, allow_paths: &str, no_verdict: Option<String>, cmd: &[String]) -> ExitCode {
     use cdamux_core::merge::{self, Opts, Paths};
     let usage = || {
         eprintln!("merge-lock: need '<pr>' (or '<repo> <pr>') or -- CMD");
@@ -2221,7 +2255,16 @@ fn cmd_merge(mut target: Vec<String>, repo: Option<String>, no_rebase: bool, all
     }
     let Some(pr) = pr.and_then(|p| p.trim_start_matches('#').parse::<u64>().ok()) else { return usage() };
     let paths = if allow_paths == "any" { Paths::Any } else { Paths::Foam };
-    ExitCode::from(merge::run_merge(&dir, pr, Opts { paths, no_rebase }))
+    let no_verdict = no_verdict.map(|r| r.trim().to_string());
+    if no_verdict.as_deref() == Some("") {
+        eprintln!("merge-lock: --no-verdict needs a reason");
+        return ExitCode::from(merge::EXIT_USAGE);
+    }
+    if no_verdict.is_some() && !cdamux_core::model_guard::caller_is_human_or_orchestrator() {
+        eprintln!("merge-lock: PR #{pr} not merged: --no-verdict is refused to workers: ask your orchestrator");
+        return ExitCode::from(merge::EXIT_REFUSED);
+    }
+    ExitCode::from(merge::run_merge(&dir, pr, Opts { paths, no_rebase, no_verdict }))
 }
 
 fn cmd_pr_watch(mut target: Vec<String>, repo: Option<String>, timeout: Option<f64>) -> ExitCode {
@@ -2526,8 +2569,8 @@ fn main() -> ExitCode {
         Some(Commands::Run { command: None, repo, issue, mode, pr, agent, dry_run, queue, max_parallel, under_run, sandbox, fail_fast, force_clean, graph_plan, .. }) => {
             cmd_run(repo, issue, mode, pr, agent, dry_run, RunLock { queue, max_parallel, under_run }, RunOpts { sandbox, fail_fast, force_clean, graph_plan })
         }
-        Some(Commands::Merge { target, repo, no_rebase, allow_paths, cmd }) => {
-            cmd_merge(target, repo, no_rebase, &allow_paths, &cmd)
+        Some(Commands::Merge { target, repo, no_rebase, allow_paths, no_verdict, cmd }) => {
+            cmd_merge(target, repo, no_rebase, &allow_paths, no_verdict, &cmd)
         }
         Some(Commands::Pr { command: PrCommands::Watch { target, repo, timeout } }) => {
             cmd_pr_watch(target, repo, timeout)
@@ -3776,6 +3819,11 @@ fn cmd_log_append(
     use cdamux_core::log::{self, NewEvent};
     if !log::valid_type(&kind) {
         eprintln!("log append: invalid --type '{kind}' (lowercase dotted words)");
+        return ExitCode::from(2);
+    }
+    // `cdamux merge` trusts these: only a review (or the merge's own rebase) writes them.
+    if kind == "review.verdict" {
+        eprintln!("log append: review.verdict is written by a review only: `cdamux run --mode review --pr N`");
         return ExitCode::from(2);
     }
     let raw = match data.as_deref() {

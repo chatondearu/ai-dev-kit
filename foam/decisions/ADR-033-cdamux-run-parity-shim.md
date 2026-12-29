@@ -46,6 +46,7 @@ Planned 2026-12-19 from audit §7 rows 13–18, 22–25 and Phase C:
 
 - Decision 6: the verdict check of `cdamux merge` applies to its default mode (ADR-016 allowlist).
   `--allow-paths any` is the maintainer's hand merge and reads no verdict (also `merge-lock.sh merge`).
+  **Superseded by the amendment of 2026-12-29 below.**
 - Acceptance: `cdamux/crates/cdamux-cli/tests/parity_acceptance.rs`, through `cdamux` and the shims.
   Run on Linux; the macOS run is waived for #762 and tracked on [[../board/macos-parity-run|its card]].
 - Decision 8, `--sandbox`: the shims pass it through and `cdamux` refuses it with exit 2; nothing
@@ -59,3 +60,24 @@ Planned 2026-12-19 from audit §7 rows 13–18, 22–25 and Phase C:
 - Epic #681 stays open until [#959](https://github.com/chatondearu/ai-dev-kit/issues/959),
   [#960](https://github.com/chatondearu/ai-dev-kit/issues/960) and
   [#961](https://github.com/chatondearu/ai-dev-kit/issues/961) are done.
+
+## Amendment 2026-12-29: every `cdamux merge` needs a verdict (#1038)
+
+Only `cdamux run` wrote a verdict, and a spawned reviewer's answer was message text, so code PRs
+of spawned writers merged with `--allow-paths any`, which checked nothing. Approved by the
+maintainer:
+
+1. **`cdamux run --mode review --pr N`** runs the reviewer of decision 1 on any open same-repo PR
+   and records the verdict: no fix step, no run lock. The orchestrator uses it instead of
+   spawning a reviewer worker. Rejected: recording a spawned reviewer's answer (two PRs of work,
+   and PR code the reviewer executes could answer as the reviewer).
+2. **The verdict check runs in every mode.** `--allow-paths any` lifts the path limit only (also
+   through `merge-lock.sh merge`).
+3. **`--no-verdict "<reason>"`** is the override: refused to workers, logged as a `human` event.
+4. **The merge's own clean rebase carries the verdict over** to the new head, before the CI watch.
+5. **`cdamux log append` refuses `review.verdict`.**
+6. **Accepted gap.** A text-guard or `--unguarded` writer, and PR code run outside the sandbox
+   (verify of a run or of a rebase), can write the log file. Only a GitHub-side rule would stop it.
+
+As built: the board reconcile merges its own PR with a `skipped` verdict it records for the head
+whose diff it checked.

@@ -234,10 +234,11 @@ impl Lab {
             .collect()
     }
 
+    /// Verdicts of the reviews; the board reconcile records its own `skipped`.
     fn verdicts(&self) -> Vec<(String, u64)> {
         self.events()
             .iter()
-            .filter(|e| e["type"] == "review.verdict")
+            .filter(|e| e["type"] == "review.verdict" && e["actor"]["client"] != "cdamux-board")
             .map(|e| (e["data"]["verdict"].as_str().unwrap().to_string(), e["data"]["pr"].as_u64().unwrap()))
             .collect()
     }

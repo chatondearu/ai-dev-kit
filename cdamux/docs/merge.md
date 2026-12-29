@@ -17,10 +17,28 @@ cdamux merge --repo R -- CMD [ARGS…]           # run CMD under the merge lock 
 | Flag | Meaning |
 | ---- | ------- |
 | `<repo> <pr>` | Repository (default: current directory) and PR number. `--repo R` may replace `<repo>`. |
-| `--allow-paths foam` | Default. Every path of the PR must be inside the ADR-016 allowlist, and the review verdict of the PR must be `approved` or `skipped` for the fetched head. |
-| `--allow-paths any` | Any path; no verdict is read. The maintainer's hand merge. |
+| `--allow-paths foam` | Default. Every path of the PR must be inside the ADR-016 allowlist. |
+| `--allow-paths any` | Any path. The maintainer's hand merge. It lifts the path limit only: the [review verdict](#review-verdict) is still needed. |
+| `--no-verdict "<reason>"` | Merge without a review verdict. Logged as a `human` event (`merge.no-verdict`); refused to workers; an empty reason is a usage error. |
 | `--no-rebase` | A PR behind `origin/<default>` is refused (the author rebases) instead of rebased. |
 | `-- CMD` | Run `CMD` in the repo root under the merge lock and exit with its status. |
+
+## Review verdict
+
+Every merge needs an `approved` or `skipped` `review.verdict` for the fetched head
+([ADR-033](../../foam/decisions/ADR-033-cdamux-run-parity-shim.md)). None, stale (another commit),
+`changes_requested` or `error` refuses, and the refusal says what to run.
+
+- `cdamux run` records one for its own PRs. For any other PR:
+  `cdamux run --mode review --pr N` ([run.md](run.md#review)).
+- A clean rebase by this command records the verdict again for the new head, before the CI watch.
+  Verify and CI still run.
+- The board reconcile records `skipped` for its own PR after checking that it holds statuses,
+  moves and link paths only.
+- `cdamux log append` refuses `review.verdict`.
+- Verdicts live in this machine's event log and are kept 30 days.
+- Limit: a writer under the text guard or `--unguarded` can write the log file. Only a
+  GitHub-side rule would stop that.
 
 ## Allowlist (ADR-016 decision 3)
 
@@ -33,8 +51,8 @@ shows its old path); either outside the list refuses the merge before anything i
 ## Steps
 
 1. Take `<repo>/.orch/merge.lock` (`flock(2)`, bounded wait). Held past the bound: exit 75.
-2. Gate: the repository allows rebase merges, the PR is open and same-repo, the allowlist and the
-   verdict (default mode), `mergeable` (asked again while `UNKNOWN`), CI state. Empty checks count
+2. Gate: the repository allows rebase merges, the PR is open and same-repo, the allowlist
+   (default mode), the verdict, `mergeable` (asked again while `UNKNOWN`), CI state. Empty checks count
    as green only with `ORCH_ALLOW_NO_CHECKS=1` or `orch: allow-no-checks` in `AGENTS.md`.
 3. A PR behind `origin/<default>` is rebased in a temporary worktree, verified (light, or docs-only
    skip; in the default meta mode a declared `verify-gate`, else `verify:`, runs, docs or not), pushed with `--force-with-lease`, and its new head is waited for on GitHub; a conflict, a

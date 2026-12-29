@@ -82,11 +82,14 @@ pub fn probe(command: &str, alias: &str, cwd: &Path, wait: Duration) -> Result<S
     }
 }
 
-/// Whether this caller may start the CLI from a dry run. Workers are allowed
-/// `cdamux run --dry-run *` because it runs nothing, and `--agent` names any executable: only
-/// a plain shell (no `CDAMUX_AGENT_ID`, no [`AGENT_MARKER`]) or an orchestrator may probe.
-/// Unknown id: no.
-fn may_probe() -> bool {
+/// Whether this caller is no worker: a plain shell (no `CDAMUX_AGENT_ID`, no [`AGENT_MARKER`],
+/// no sandbox broker) or an orchestrator. An unknown id is a worker. It gates what a worker
+/// must not do: starting the CLI from a dry run (workers are allowed `cdamux run --dry-run *`
+/// because it runs nothing, and `--agent` names any executable) and `merge --no-verdict`.
+pub fn caller_is_human_or_orchestrator() -> bool {
+    if std::env::var_os("CDAMUX_BROKER").is_some_and(|v| !v.is_empty()) {
+        return false;
+    }
     if std::env::var_os(AGENT_MARKER).is_some() {
         return false;
     }
@@ -101,7 +104,7 @@ fn may_probe() -> bool {
 /// no project settings or hooks of the dry-run repository run.
 pub fn dry_run_line(client: &str, command: &str, flags: &str) -> Option<String> {
     let (alias, _) = expected(flags).filter(|_| client == "claude")?;
-    if !may_probe() {
+    if !caller_is_human_or_orchestrator() {
         return Some(format!("model: `{alias}` not checked (a worker session starts no CLI)"));
     }
     Some(match probe(command, alias, Path::new("/"), PROBE_WAIT) {

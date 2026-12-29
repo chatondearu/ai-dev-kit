@@ -82,4 +82,5 @@ bash scripts/verify.sh   # or: mise run verify
   except `foam/features/**`). Workers never merge themselves. Otherwise the maintainer
   merges, or names the PR and the cdamux orchestrator runs
   `cdamux merge --repo R N --allow-paths any` (amendment 2026-12-07): no merge worker, no
-  unordered merge. Never force-push to main.
+  unordered merge. Never force-push to main. Every merge needs a review verdict for the
+  head (`cdamux run --mode review --pr N`), `--allow-paths any` included.

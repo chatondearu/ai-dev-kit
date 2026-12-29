@@ -47,6 +47,9 @@ case "$*" in
     if [ -n "${{GH_STUB_PR_FILES:-}}" ]; then printf '%s\n' "$GH_STUB_PR_FILES"
     else git --git-dir="{o}" diff --name-only --no-renames "$base...$(cat "{s}/pr-$3")"; fi ;;
   *"pr diff"*) ;;
+  *"pr view"*state,title*)
+    cross=false; [ -e "{s}/fork" ] && cross=true
+    echo "{{\"headRefName\":\"$(cat "{s}/pr-$3")\",\"baseRefName\":\"$base\",\"isCrossRepository\":$cross,\"state\":\"OPEN\",\"title\":\"t\"}}" ;;
   *"pr view"*baseRefName*) echo "$base" ;;
   *"pr view"*headRefName*) cat "{s}/pr-$3" ;;
   *"pr view"*headRefOid*)
@@ -195,8 +198,65 @@ impl Lab {
         c
     }
 
-    /// `cdamux merge <repo> <n> --allow-paths any <extra>` with extra env.
+    /// [`Lab::merge_raw`]; for `--allow-paths any` a PR with no recorded review is approved
+    /// first, so a test of something else does not stop at the verdict gate.
     fn merge_with(&self, n: u32, extra: &[&str], env: &[(&str, &str)]) -> Ran {
+        if extra.contains(&"any") && !self.events("review.verdict").iter().any(|e| e["data"]["pr"] == n) {
+            let branch = std::fs::read_to_string(self.stub().join(format!("pr-{n}"))).unwrap();
+            self.approve(n, branch.trim());
+        }
+        self.merge_raw(n, extra, env)
+    }
+
+    fn state_agent(&self, id: &str, role: &str) {
+        let json = format!(r#"{{"id":"{id}","role":"{role}"}}"#);
+        let out = Command::new(env!("CARGO_BIN_EXE_cdamux"))
+            .args(["state", "set", "agents", id, &json])
+            .env("CDAMUX_HOME", self.home().join("cdamux"))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    /// `cdamux run --mode review --pr n` with a stub reviewer that answers `verdict`.
+    fn review(&self, n: u32, verdict: &str) -> Ran {
+        let agent = self.stub().join("stub-reviewer");
+        let runs = self.stub().join("reviewer-runs");
+        let body = format!(
+            "#!/usr/bin/env bash\nprompt=\"$(cat)\"\nf=\"$(printf '%s\\n' \"$prompt\" | sed -n 's/^Verdict file: //p' | head -1)\"\n\
+echo run >>'{}'\necho 'findings of the stub'\nprintf '%s\\n' \"$STUB_VERDICT\" >\"$f\"\n",
+            runs.display()
+        );
+        cdamux_core::hermetic::write_exe(&agent, &body);
+        let template = self.stub().join("reviewer.md");
+        std::fs::write(&template, "Review #{{ISSUE}} in {{WORKTREE}}.\nVerdict file: {{VERDICT_FILE}}\n").unwrap();
+        let path = format!("{}:{}", self.stub().display(), std::env::var("PATH").unwrap_or_default());
+        let out = Command::new(env!("CARGO_BIN_EXE_cdamux"))
+            .args(["run", "--mode", "review", "--pr", &n.to_string(), "--repo"])
+            .arg(self.repo())
+            .args(["--agent", agent.to_str().unwrap()])
+            .current_dir(self.tmp.path().join("cwd"))
+            .envs(GIT_ENV)
+            .env("PATH", path)
+            .env("CDAMUX_HOME", self.home().join("cdamux"))
+            .env("HOME", self.home())
+            .env("ORCH_UNGUARDED", "1")
+            .env("ORCH_REVIEWER_PROMPT", &template)
+            .env("STUB_VERDICT", verdict)
+            .output()
+            .unwrap();
+        Ran {
+            rc: out.status.code().unwrap_or(-1),
+            out: format!("{}{}", String::from_utf8_lossy(&out.stderr), String::from_utf8_lossy(&out.stdout)),
+        }
+    }
+
+    fn reviewer_runs(&self) -> usize {
+        std::fs::read_to_string(self.stub().join("reviewer-runs")).map_or(0, |t| t.lines().count())
+    }
+
+    /// `cdamux merge <repo> <n> <extra>` with extra env.
+    fn merge_raw(&self, n: u32, extra: &[&str], env: &[(&str, &str)]) -> Ran {
         self.clear_gh_log();
         let repo = self.repo();
         let n = n.to_string();
@@ -497,6 +557,7 @@ fn a_head_moved_during_the_verify_loses_the_lease_and_is_not_merged() {
 fn sigterm_during_the_verify_removes_the_temp_worktree_and_exits_143() {
     let lab = Lab::new();
     lab.pr_branch(9, "feat/p", &[("p.txt", "p")]);
+    lab.approve(9, "feat/p");
     lab.sibling_push("q.txt", "q");
     let marker = lab.tmp.path().join("in-verify");
     let verify = format!("touch '{}'; sleep 5", marker.display());
@@ -679,18 +740,22 @@ fn the_verdict_table_decides_a_meta_merge() {
         (None, None, Some("no review verdict for PR #50")),
         (Some("approved"), Some(stale), Some("review verdict of PR #50 is stale (judged 0000000")),
     ] {
-        let lab = Lab::new();
-        lab.pr_branch(50, "feat/v", &[("foam/board/c.md", "card")]);
-        if let Some(v) = verdict {
-            lab.verdict(50, sha.unwrap_or(&lab.remote_head("feat/v")), v);
-        }
-        let r = lab.merge_with(50, &[], &[]);
-        match want {
-            None => assert_eq!(r.rc, 0, "{verdict:?}: {}", r.out),
-            Some(text) => {
-                assert_eq!(r.rc, 1, "{verdict:?}: {}", r.out);
-                assert!(r.out.contains(text), "{verdict:?}: {}", r.out);
-                assert!(!lab.merged_by_gh(), "{verdict:?}: a refused PR is never merged");
+        // `--allow-paths any` lifts the path limit only (#1038).
+        for mode in [&[][..], &["--allow-paths", "any"]] {
+            let lab = Lab::new();
+            lab.pr_branch(50, "feat/v", &[("foam/board/c.md", "card")]);
+            if let Some(v) = verdict {
+                lab.verdict(50, sha.unwrap_or(&lab.remote_head("feat/v")), v);
+            }
+            let r = lab.merge_raw(50, mode, &[]);
+            match want {
+                None => assert_eq!(r.rc, 0, "{verdict:?} {mode:?}: {}", r.out),
+                Some(text) => {
+                    assert_eq!(r.rc, 1, "{verdict:?} {mode:?}: {}", r.out);
+                    assert!(r.out.contains(text), "{verdict:?}: {}", r.out);
+                    assert!(r.out.contains("cdamux run --mode review") && r.out.contains("--no-verdict"), "says how: {}", r.out);
+                    assert!(!lab.merged_by_gh(), "{verdict:?}: a refused PR is never merged");
+                }
             }
         }
     }
@@ -723,13 +788,116 @@ fn a_behind_pr_is_rebased_and_merged_on_the_verdict_of_its_old_head() {
     assert!(lab.develop_has("foam/board/c.md"));
 }
 
-/// `--allow-paths any` is the maintainer's hand merge: no verdict is read.
+/// A rebase that CI then stops keeps the review: the new head already carries it.
 #[test]
-fn a_hand_merge_with_allow_paths_any_reads_no_verdict() {
+fn the_rebase_carries_the_verdict_over_to_the_new_head() {
     let lab = Lab::new();
-    lab.pr_branch(54, "feat/code", &[("src/main.rs", "fn main() {}")]);
-    let r = lab.merge_with(54, &["--allow-paths", "any"], &[]);
+    lab.pr_branch(55, "feat/v", &[("foam/board/c.md", "card")]);
+    lab.approve(55, "feat/v");
+    let old = lab.remote_head("feat/v");
+    lab.sibling_push("b.txt", "b");
+    lab.flag("ci-red");
+    let r = lab.merge_raw(55, &[], &[]);
+    assert_eq!(r.rc, 1, "{}", r.out);
+    let new = lab.remote_head("feat/v");
+    assert_ne!(new, old);
+    let last = lab.events("review.verdict").pop().unwrap();
+    assert_eq!((last["data"]["verdict"].as_str(), last["data"]["sha"].as_str()), (Some("approved"), Some(new.as_str())));
+    lab.unflag("ci-red");
+    let r = lab.merge_raw(55, &[], &[]);
+    assert_eq!(r.rc, 0, "not stale: {}", r.out);
+}
+
+/// The override merges over anything, is logged as a human decision and, after a rebase,
+/// records no verdict it did not have.
+#[test]
+fn no_verdict_overrides_and_is_logged_but_never_becomes_a_verdict() {
+    let lab = Lab::new();
+    lab.pr_branch(56, "feat/code", &[("src/main.rs", "fn main() {}")]);
+    let head = lab.remote_head("feat/code");
+    lab.verdict(56, &head, "changes_requested");
+    lab.sibling_push("b.txt", "b");
+    let r = lab.merge_raw(56, &["--allow-paths", "any", "--no-verdict", "  "], &[]);
+    assert_eq!(r.rc, 2, "an empty reason is no reason: {}", r.out);
+    let r = lab.merge_raw(56, &["--allow-paths", "any", "--no-verdict", "maintainer: hotfix"], &[]);
     assert_eq!(r.rc, 0, "{}", r.out);
+    let human = lab.events("human");
+    assert_eq!(human.len(), 1);
+    assert_eq!((human[0]["data"]["decision"].as_str(), human[0]["data"]["reason"].as_str()), (Some("merge.no-verdict"), Some("maintainer: hotfix")));
+    assert_eq!((human[0]["data"]["pr"].as_u64(), human[0]["data"]["head"].as_str()), (Some(56), Some(head.as_str())));
+    assert_eq!(lab.events("review.verdict").len(), 1, "nothing carried over");
+}
+
+#[test]
+fn no_verdict_is_refused_to_workers_and_allowed_to_an_orchestrator() {
+    let lab = Lab::new();
+    lab.pr_branch(57, "feat/code", &[("src/main.rs", "fn main() {}")]);
+    lab.state_agent("a-w1", "worker");
+    lab.state_agent("a-o1", "orchestrator");
+    let args = ["--allow-paths", "any", "--no-verdict", "x"];
+    for env in [("CDAMUX_AGENT_ID", "a-w1"), ("CDAMUX_AGENT_ID", "a-unknown"), ("CDAMUX_AGENT_RUN", "1")] {
+        let r = lab.merge_raw(57, &args, &[env]);
+        assert_eq!(r.rc, 1, "{env:?}: {}", r.out);
+        assert!(r.out.contains("--no-verdict is refused to workers"), "{env:?}: {}", r.out);
+        assert!(!lab.merged_by_gh(), "{env:?}");
+    }
+    assert!(lab.events("human").is_empty());
+    let r = lab.merge_raw(57, &args, &[("CDAMUX_AGENT_ID", "a-o1")]);
+    assert_eq!(r.rc, 0, "{}", r.out);
+    assert_eq!(lab.events("human")[0]["actor"]["agent"], "a-o1");
+}
+
+// --- `cdamux run --mode review` (#1038) ---------------------------------------------------
+
+/// A small foam-only PR opened by hand: `skipped` without an agent, then a default merge.
+#[test]
+fn a_small_hand_opened_foam_pr_is_skipped_without_a_reviewer_and_merges() {
+    let lab = Lab::new();
+    lab.pr_branch(70, "feat/card", &[("foam/board/c.md", "card")]);
+    let r = lab.review(70, "approved");
+    assert_eq!(r.rc, 0, "{}", r.out);
+    assert!(r.out.contains("review PR #70: skipped"), "{}", r.out);
+    assert_eq!(lab.reviewer_runs(), 0);
+    let r = lab.merge_raw(70, &[], &[]);
+    assert_eq!(r.rc, 0, "{}", r.out);
+}
+
+#[test]
+fn a_review_records_the_verdict_of_the_head_with_no_fix_step() {
+    let lab = Lab::new();
+    lab.pr_branch(71, "feat/code", &[("scripts/x.sh", "true")]);
+    let r = lab.review(71, "changes_requested");
+    assert_eq!(r.rc, 1, "{}", r.out);
+    assert!(r.out.contains("changes_requested"), "{}", r.out);
+    assert_eq!(lab.reviewer_runs(), 1, "no fix hop, no second round");
+    let findings = r.out.split("findings: ").nth(1).unwrap().trim();
+    assert!(read(Path::new(findings)).contains("findings of the stub"), "{findings}");
+    let r = lab.merge_raw(71, &["--allow-paths", "any"], &[]);
+    assert!(r.out.contains("is changes_requested"), "{}", r.out);
+
+    let r = lab.review(71, "approved");
+    assert_eq!(r.rc, 0, "{}", r.out);
+    let last = lab.events("review.verdict").pop().unwrap();
+    assert_eq!(last["data"]["sha"], lab.remote_head("feat/code"));
+    assert_no_review_worktree(&lab);
+    let r = lab.merge_raw(71, &["--allow-paths", "any"], &[]);
+    assert_eq!(r.rc, 0, "{}", r.out);
+}
+
+#[test]
+fn a_fork_pr_is_not_reviewed_and_records_nothing() {
+    let lab = Lab::new();
+    lab.pr_branch(72, "feat/code", &[("scripts/x.sh", "true")]);
+    lab.flag("fork");
+    let r = lab.review(72, "approved");
+    assert_eq!(r.rc, 2, "{}", r.out);
+    assert!(r.out.contains("comes from a fork"), "{}", r.out);
+    assert_eq!(lab.reviewer_runs(), 0);
+    assert!(lab.events("review.verdict").is_empty());
+}
+
+fn assert_no_review_worktree(lab: &Lab) {
+    assert_eq!(git(&lab.repo(), &["worktree", "list"]).lines().count(), 1);
 }
 
 // --- test_merge_lock_reconcile.sh ------------------------------------------------------
@@ -862,6 +1030,8 @@ fn parallel_sibling_merges_are_serialized_by_the_lock() {
     let lab = Lab::new();
     lab.pr_branch(61, "feat/e", &[("e.txt", "e")]);
     lab.pr_branch(62, "feat/f", &[("f.txt", "f")]);
+    lab.approve(61, "feat/e");
+    lab.approve(62, "feat/f");
     let repo = lab.repo();
     let spawn = |n: &str| {
         lab.command(&[repo.to_str().unwrap(), n, "--allow-paths", "any"])
@@ -980,6 +1150,7 @@ fn usage_errors_exit_2() {
 fn the_pr_may_come_with_repo_as_a_flag() {
     let lab = Lab::new();
     lab.pr_branch(5, "feat/h", &[("h.txt", "h")]);
+    lab.approve(5, "feat/h");
     let repo = lab.repo();
     let out = lab.command(&["--repo", repo.to_str().unwrap(), "5", "--allow-paths", "any"]).output().unwrap();
     assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
@@ -1026,6 +1197,7 @@ fn scenario(name: &str) -> (i32, String) {
         }
         other => panic!("unknown scenario {other}"),
     };
+    lab.approve(1, "feat/c");
     lab.clear_gh_log();
     let repo = lab.repo();
     let mut cmd = lab.command(&[repo.to_str().unwrap(), "1", "--allow-paths", "any"]);

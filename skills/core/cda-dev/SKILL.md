@@ -77,7 +77,8 @@ Epic table: [templates/epic-breakdown.md](templates/epic-breakdown.md).
    gate). Any other path → leave the PR open: the maintainer merges it, or
    names the PR and the cdamux orchestrator runs
    `cdamux merge --repo <repo> --allow-paths any <N>` (ADR-016 amendment
-   2026-12-07; it rebases a clean behind PR itself, refuses a conflict). Never a worker spawned to merge, never a merge nobody ordered.
+   2026-12-07; it rebases a clean behind PR itself, refuses a conflict, and needs a review
+   verdict for the head: `cdamux run --mode review --pr <N>`). Never a worker spawned to merge, never a merge nobody ordered.
    Never force-push to main/master.
 5. Harness uses `cdamux` / `git` / `gh` only — no proprietary IDE APIs.
 6. Do **not** invent product decisions to unblock; surface **BLOCKED**.

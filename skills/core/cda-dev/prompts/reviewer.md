@@ -20,6 +20,10 @@ skill `cda-review`; this prompt adds the cda-dev gate items and severity gate
 
 ## Checklist
 
+**Plan and brief both `N/A`** (a PR reviewed by number, or a pr-fix): the contract is what
+the commits say (`git log origin/{{DEFAULT_BRANCH}}..HEAD`). A missing plan or card is not a
+finding.
+
 Generic analysis (correctness, maintainability, leanness & reuse, security, edge
 cases, testability; read touched code **and its callers**) is defined once in
 [cda-review § In-Depth Analysis](../../../quality/cda-review/SKILL.md) — apply it,

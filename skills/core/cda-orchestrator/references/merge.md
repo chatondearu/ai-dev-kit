@@ -34,7 +34,10 @@ cdamux merge --repo <repo> --allow-paths any <N>
 ```
 
 `--allow-paths any` is the maintainer's order: without it only ADR-016 foam paths
-merge. Under the lock `cdamux run` holds for its own merges it fetches, rebases a PR that is
+merge. Every merge needs an `approved` or `skipped` review verdict for the PR head,
+this one too: none, stale or `changes_requested` → [review](review.md), not a
+workaround. `--no-verdict "<reason>"` merges without one, only when the maintainer
+says so for that PR; it is logged, and refused to workers. Under the lock `cdamux run` holds for its own merges it fetches, rebases a PR that is
 only behind `origin/<base>` (temp worktree, light verify, leased update, wait for
 `MERGEABLE` on the new head), refuses repos without rebase merges and
 non-`MERGEABLE` PRs, then runs
@@ -52,7 +55,7 @@ duty, done in the turn that learns the fact:
 
 | Worker | Kill when |
 | ------ | --------- |
-| Reviewer | At its `done` if Approved; after its re-review otherwise |
+| Release reviewer | At its `done` |
 | Planner, research, retro | At its `done`, once the head of its report is read |
 | Writer with a PR | The turn that learns the PR is merged or closed |
 | Live operation | When the operation is declared finished and its runbook is written |

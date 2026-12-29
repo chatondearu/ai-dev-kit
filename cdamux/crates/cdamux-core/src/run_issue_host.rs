@@ -91,6 +91,8 @@ pub struct RunHost {
     task_tier: RefCell<Option<String>>,
     /// Set for a pr-fix review: the reviewer logs go outside the PR tree.
     review_logs: Option<PathBuf>,
+    /// `--agent` of `run --mode review`: the reviewer's CLI.
+    reviewer_agent: Option<String>,
     /// The issue author is trusted and put `orch: allow-no-verify` in the body (ADR-006).
     allow_no_verify: std::cell::Cell<bool>,
     /// Why the last fix or reviewer launch was refused; `None` once one started.
@@ -106,6 +108,19 @@ impl RunHost {
         host.review_logs = Some(host.repo.join(".orch/run"));
         *host.contract.borrow_mut() =
             Contract { plan: "N/A".into(), brief: "N/A".into(), prd: "none".into(), constraints: String::new(), title: format!("pr-fix PR #{pr}") };
+        host
+    }
+
+    /// The reviewer of `run --mode review`: a [`RunHost::for_pr`] with its own `id` (worktree,
+    /// logs and session names, so two reviews never share one) and the PR's title.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn for_review(repo: PathBuf, pr: u64, id: &str, head_ref: String, default: String, run: &str, title: &str, agent: Option<String>) -> Self {
+        let unused = Resolved { client: String::new(), command: String::new(), source: launch::Source::Override };
+        let agents = crate::load_config().map(|c| c.agents).unwrap_or_default();
+        let mut host = Self::for_pr(repo, pr, head_ref, default, run, unused, agents);
+        host.issue = id.to_string();
+        host.reviewer_agent = agent;
+        host.contract.borrow_mut().title = title.to_string();
         host
     }
 
@@ -135,6 +150,7 @@ impl RunHost {
             steering: Steering::default(),
             task_tier: RefCell::default(),
             review_logs: None,
+            reviewer_agent: None,
             allow_no_verify: std::cell::Cell::new(false),
             refused: RefCell::default(),
         }
@@ -277,7 +293,8 @@ impl RunHost {
     /// Client of a pipeline role (`reviewer`, `verifier`): `ORCH_AGENT_<ROLE>`, `ORCH_AGENT`, the
     /// parent's, else `PATH`; the run's `--agent` is the worker's only.
     fn role_client(&self, role: &str) -> Result<Resolved, String> {
-        launch::resolve_client(role, None, &self.agents, &Probe::real())
+        let flag = self.reviewer_agent.as_deref().filter(|_| role == "reviewer");
+        launch::resolve_client(role, flag, &self.agents, &Probe::real())
     }
 
     /// First readable prompt template of `file` (`env` overrides), else the first candidate so
@@ -596,9 +613,10 @@ impl Ship for RunHost {
         };
         // Prompt and verdict live outside the worktree under review: the code it runs must
         // not find or guess the verdict file.
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
-        let dir = std::env::temp_dir().join(format!("orch-review.{}.{nanos}", std::process::id()));
-        if std::fs::create_dir_all(&dir).is_err() {
+        let Some(random) = crate::state::random_bytes::<16>() else { return fail };
+        let token: String = random.iter().map(|b| format!("{b:02x}")).collect();
+        let dir = std::env::temp_dir().join(format!("orch-review.{token}"));
+        if std::fs::create_dir(&dir).is_err() {
             return fail;
         }
         let verdict_file = dir.join("verdict");
@@ -663,7 +681,7 @@ impl Ship for RunHost {
     }
 
     fn merge(&self, pr: u64) -> u8 {
-        crate::merge::run_merge(&self.root, pr, crate::merge::Opts { paths: crate::merge::Paths::Foam, no_rebase: false })
+        crate::merge::run_merge(&self.root, pr, crate::merge::Opts { paths: crate::merge::Paths::Foam, no_rebase: false, no_verdict: None })
     }
 }
 

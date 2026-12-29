@@ -82,13 +82,13 @@ One worker per disjoint scope. Never start a second worker on the same scope:
 | `ask` inside the spec | One `answer`, no prose |
 | `report` | Nothing; no prose |
 | `done` with a PR, checks pending | `gh pr checks <url> --watch` in the background; end the turn |
-| `done` with a PR from a spawned writer, checks green | One reviewer worker ([review](references/review.md)) |
+| `done` with a PR from a spawned writer, checks green | `cdamux run --mode review` ([review](references/review.md)), never a reviewer worker |
 | Review says Request Changes | Relay to the writer once if the [wake rule](references/steer.md) allows, else `pr-fix` and kill the writer |
-| Re-review after the fix | Same reviewer if the wake rule allows, else a new one whose spec carries the earlier findings. Still failing → escalate. No third round |
+| Re-review after the fix | Run the review again. Still Request Changes → escalate. No third round |
 | PR approved and green | Add it to the "ready to merge" line. Do not run the pre-merge checks by hand: `cdamux merge` refuses an unsafe PR |
-| The maintainer names PRs to merge | `cdamux merge --repo <repo> --allow-paths any <N>`, one PR at a time, then `cdamux worker reap` |
+| The maintainer names PRs to merge | `cdamux merge --repo <repo> --allow-paths any <N>`, one PR at a time, then `cdamux worker reap`. No verdict → review; `--no-verdict` only on their order |
 | The maintainer asks for a release (`dev` → `main`) | [release](references/release.md): fast-forward on their GO, never `cdamux merge` |
-| PR merged or closed | Same turn: `cdamux worker reap` (writer, reviewers, fix workers of that PR) |
+| PR merged or closed | Same turn: `cdamux worker reap` (writer and fix workers of that PR) |
 | `done` from a worker with no PR | Read the first 30 lines of its report, then kill it in the same turn |
 | Follow-up on merged work | New worker, five-line spec citing the report or runbook; or `pr-fix` |
 | `error: agent process gone` | Kill and respawn fresh at the same tier; `cdamux restore <name>` only if it holds unpushed commits |

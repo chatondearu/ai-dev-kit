@@ -188,6 +188,15 @@ fn emit_verdict(ctx: &ReviewCtx, task: &str, verdict: Verdict, sha: &str, round:
     emit(ev);
 }
 
+/// A verdict recorded without a reviewer run: a rebase that keeps one, or a diff whose content
+/// the caller checked itself.
+pub(crate) fn record_verdict(repo: &Path, pr: u64, verdict: Verdict, sha: &str, reason: &str, client: &str) {
+    let data = json!({"verdict": verdict.as_str(), "sha": sha, "reason": reason, "pr": pr});
+    let mut ev = NewEvent::new("review.verdict", data).client(client);
+    ev.repo = Some(repo.display().to_string());
+    emit(ev);
+}
+
 fn set_status(task: &str, status: &str) {
     let mut f = Map::new();
     f.insert("status".into(), json!(status));

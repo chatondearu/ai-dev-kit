@@ -220,14 +220,36 @@ impl Lab {
 
     /// `cdamux run --mode review --pr n` with a stub reviewer that answers `verdict`.
     fn review(&self, n: u32, verdict: &str) -> Ran {
-        let agent = self.stub().join("stub-reviewer");
-        let runs = self.stub().join("reviewer-runs");
+        self.review_with(n, verdict, &[])
+    }
+
+    /// [`Lab::review`] with extra env. The stub is a `claude` that records its arguments, cwd,
+    /// settings, prompt and the diff it was handed.
+    fn review_with(&self, n: u32, verdict: &str, env: &[(&str, &str)]) -> Ran {
+        let agent = self.stub().join("bin/claude");
+        std::fs::create_dir_all(agent.parent().unwrap()).unwrap();
         let body = format!(
-            "#!/usr/bin/env bash\nprompt=\"$(cat)\"\nf=\"$(printf '%s\\n' \"$prompt\" | sed -n 's/^Verdict file: //p' | head -1)\"\n\
-echo run >>'{}'\necho 'findings of the stub'\nprintf '%s\\n' \"$STUB_VERDICT\" >\"$f\"\n",
-            runs.display()
+            r#"#!/usr/bin/env bash
+s='{s}'
+prompt="$(cat)"
+f="$(printf '%s\n' "$prompt" | sed -n 's/^Verdict file: //p' | head -1)"
+echo run >>"$s/reviewer-runs"
+printf '%s\n' "$@" >"$s/reviewer-args"
+printf '%s\n' "$prompt" >"$s/reviewer-prompt"
+pwd -P >"$s/reviewer-cwd"
+prev=; for a in "$@"; do [ "$prev" = --settings ] && cp "$a" "$s/reviewer-settings"; prev="$a"; done
+cp diff.patch "$s/reviewer-diff" 2>/dev/null
+echo '{{"type":"assistant","message":{{"content":[{{"type":"text","text":"findings of the stub"}}]}}}}'
+printf '%s\n' "$STUB_VERDICT" >"$f"
+"#,
+            s = self.stub().display()
         );
         cdamux_core::hermetic::write_exe(&agent, &body);
+        let config = self.home().join(".claude");
+        std::fs::create_dir_all(&config).unwrap();
+        let repo = std::fs::canonicalize(self.repo()).unwrap().display().to_string();
+        let trusted = serde_json::json!({"projects": {repo: {"hasTrustDialogAccepted": true}}});
+        std::fs::write(config.join(".claude.json"), trusted.to_string()).unwrap();
         let template = self.stub().join("reviewer.md");
         std::fs::write(&template, "Review #{{ISSUE}} in {{WORKTREE}}.\nVerdict file: {{VERDICT_FILE}}\n").unwrap();
         let path = format!("{}:{}", self.stub().display(), std::env::var("PATH").unwrap_or_default());
@@ -240,9 +262,11 @@ echo run >>'{}'\necho 'findings of the stub'\nprintf '%s\\n' \"$STUB_VERDICT\" >
             .env("PATH", path)
             .env("CDAMUX_HOME", self.home().join("cdamux"))
             .env("HOME", self.home())
+            .env("CLAUDE_CONFIG_DIR", &config)
             .env("ORCH_UNGUARDED", "1")
             .env("ORCH_REVIEWER_PROMPT", &template)
             .env("STUB_VERDICT", verdict)
+            .envs(env.iter().copied())
             .output()
             .unwrap();
         Ran {
@@ -295,7 +319,7 @@ echo run >>'{}'\necho 'findings of the stub'\nprintf '%s\\n' \"$STUB_VERDICT\" >
     /// The review of PR `n` as the pipeline records it: a `review.verdict` event of the repo
     /// (canonical, as `cdamux merge` names it) carrying the sha it judged.
     fn verdict(&self, n: u32, sha: &str, verdict: &str) {
-        let data = serde_json::json!({"verdict": verdict, "sha": sha, "round": 1, "reason": "test", "issue": n, "pr": n});
+        let data = serde_json::json!({"verdict": verdict, "sha": sha, "base": "develop", "round": 1, "reason": "test", "issue": n, "pr": n});
         let mut ev = cdamux_core::log::NewEvent::new("review.verdict", data).client("test");
         ev.repo = Some(std::fs::canonicalize(self.repo()).unwrap().display().to_string());
         cdamux_core::log::append_at(&self.home().join("cdamux/log"), ev, cdamux_core::log::now_millis(), u64::MAX).unwrap();
@@ -835,7 +859,7 @@ fn no_verdict_is_refused_to_workers_and_allowed_to_an_orchestrator() {
     lab.state_agent("a-w1", "worker");
     lab.state_agent("a-o1", "orchestrator");
     let args = ["--allow-paths", "any", "--no-verdict", "x"];
-    for env in [("CDAMUX_AGENT_ID", "a-w1"), ("CDAMUX_AGENT_ID", "a-unknown"), ("CDAMUX_AGENT_RUN", "1")] {
+    for env in [("CDAMUX_AGENT_ID", "a-w1"), ("CDAMUX_AGENT_ID", "a-unknown"), ("CDAMUX_AGENT_RUN", "1"), ("CDAMUX_BROKER", "/b.sock")] {
         let r = lab.merge_raw(57, &args, &[env]);
         assert_eq!(r.rc, 1, "{env:?}: {}", r.out);
         assert!(r.out.contains("--no-verdict is refused to workers"), "{env:?}: {}", r.out);
@@ -894,6 +918,100 @@ fn a_fork_pr_is_not_reviewed_and_records_nothing() {
     assert!(r.out.contains("comes from a fork"), "{}", r.out);
     assert_eq!(lab.reviewer_runs(), 0);
     assert!(lab.events("review.verdict").is_empty());
+}
+
+/// The review of a PR must not run a line of it: tool permissions leave the reviewer no
+/// command to run, it starts outside the PR tree, and the checkout runs no hook of the PR.
+#[test]
+fn review_mode_reads_the_pr_and_runs_none_of_it() {
+    let lab = Lab::new();
+    let marker = lab.tmp.path().join("pr-code-ran");
+    let hook = format!("#!/bin/sh\ntouch '{}'\n", marker.display());
+    lab.pr_branch(73, "feat/code", &[("scripts/x.sh", "echo from-the-pr"), (".githooks/post-checkout", &hook)]);
+    // A hooks dir tracked in the repo (husky style) resolves inside each worktree.
+    git(&lab.sib(), &["checkout", "-q", "feat/code"]);
+    git(&lab.sib(), &["update-index", "--chmod=+x", ".githooks/post-checkout"]);
+    git(&lab.sib(), &["commit", "-qm", "mode"]);
+    git(&lab.sib(), &["push", "-q", "origin", "feat/code"]);
+    git(&lab.repo(), &["config", "core.hooksPath", ".githooks"]);
+    // Neither guard setting of the caller widens the reviewer.
+    let r = lab.review_with(73, "approved", &[("ORCH_GUARD", "text")]);
+    assert_eq!(r.rc, 0, "{}", r.out);
+    assert!(!marker.exists(), "a hook of the PR ran at checkout");
+
+    let args = read(&lab.stub().join("reviewer-args"));
+    let args: Vec<&str> = args.lines().collect();
+    let after = |flag: &str| args.iter().position(|a| *a == flag).and_then(|i| args.get(i + 1)).copied();
+    assert!(args.contains(&"--restricted") && args.contains(&"--strict-mcp-config"), "{args:?}");
+    assert_eq!(after("--tools"), Some("Read,Grep,Glob,Write"), "no tool runs a command");
+    assert_eq!(after("--permission-mode"), Some("dontAsk"), "{args:?}");
+    let settings: Value = serde_json::from_str(&read(&lab.stub().join("reviewer-settings"))).unwrap();
+    let allow = settings["permissions"]["allow"].as_array().unwrap();
+    assert_eq!(allow.len(), 1, "{settings}");
+    assert!(allow[0].as_str().unwrap().starts_with("Edit(//") && allow[0].as_str().unwrap().ends_with("/verdict)"), "{settings}");
+    assert!(settings["permissions"]["deny"].as_array().unwrap().iter().any(|d| d == "Bash"), "{settings}");
+    assert!(settings.get("hooks").is_none(), "{settings}");
+
+    let cwd = read(&lab.stub().join("reviewer-cwd"));
+    let repo = std::fs::canonicalize(lab.repo()).unwrap();
+    assert!(!Path::new(cwd.trim()).starts_with(&repo), "the reviewer starts outside the PR tree: {cwd}");
+    assert!(read(&lab.stub().join("reviewer-diff")).contains("+echo from-the-pr"), "the diff is handed over");
+    assert!(read(&lab.stub().join("reviewer-prompt")).contains("Read-only review"));
+    assert_no_review_worktree(&lab);
+}
+
+#[test]
+fn review_mode_covers_claude_only() {
+    let lab = Lab::new();
+    lab.pr_branch(74, "feat/code", &[("scripts/x.sh", "true")]);
+    let repo = lab.repo();
+    let out = Command::new(env!("CARGO_BIN_EXE_cdamux"))
+        .args(["run", "--mode", "review", "--pr", "74", "--agent", "codex", "--repo"])
+        .arg(&repo)
+        .env("CDAMUX_HOME", lab.home().join("cdamux"))
+        .env("HOME", lab.home())
+        .env("PATH", format!("{}:{}", lab.stub().display(), std::env::var("PATH").unwrap_or_default()))
+        .env("ORCH_UNGUARDED", "1")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Claude only"), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(lab.events("review.verdict").is_empty());
+}
+
+#[test]
+fn review_mode_is_refused_to_workers_and_allowed_to_an_orchestrator() {
+    let lab = Lab::new();
+    lab.pr_branch(75, "feat/card", &[("foam/board/c.md", "card")]);
+    lab.state_agent("a-w1", "worker");
+    lab.state_agent("a-o1", "orchestrator");
+    for env in [("CDAMUX_AGENT_ID", "a-w1"), ("CDAMUX_AGENT_RUN", "1"), ("CDAMUX_BROKER", "/b.sock")] {
+        let r = lab.review_with(75, "approved", &[env]);
+        assert_eq!(r.rc, 2, "{env:?}: {}", r.out);
+        assert!(r.out.contains("refused to workers"), "{env:?}: {}", r.out);
+    }
+    assert!(lab.events("review.verdict").is_empty());
+    let r = lab.review_with(75, "approved", &[("CDAMUX_AGENT_ID", "a-o1")]);
+    assert_eq!(r.rc, 0, "{}", r.out);
+}
+
+/// A stacked PR retargeted after its review shows another diff: the verdict does not follow.
+#[test]
+fn a_retargeted_pr_needs_a_new_review() {
+    let lab = Lab::new();
+    lab.pr_branch(76, "feat/code", &[("scripts/x.sh", "true")]);
+    let r = lab.review(76, "approved");
+    assert_eq!(r.rc, 0, "{}", r.out);
+    assert_eq!(lab.events("review.verdict")[0]["data"]["base"], "develop");
+    git(&lab.repo(), &["push", "-q", "origin", "develop:refs/heads/stack"]);
+    lab.set("base", "stack");
+    let r = lab.merge_raw(76, &["--allow-paths", "any"], &[]);
+    assert_eq!(r.rc, 1, "{}", r.out);
+    assert!(r.out.contains("judged against develop, the base is now stack"), "{}", r.out);
+    assert!(!lab.merged_by_gh());
+    lab.set("base", "develop");
+    let r = lab.merge_raw(76, &["--allow-paths", "any"], &[]);
+    assert_eq!(r.rc, 0, "{}", r.out);
 }
 
 fn assert_no_review_worktree(lab: &Lab) {

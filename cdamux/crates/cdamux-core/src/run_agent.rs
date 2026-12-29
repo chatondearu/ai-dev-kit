@@ -55,6 +55,7 @@ pub(crate) fn run(hop: &Hop<'_>, interrupt: &dyn Fn() -> bool) -> Result<i32, St
         env: hop.env,
         guard,
         unguarded: std::env::var("ORCH_UNGUARDED").as_deref() == Ok("1"),
+        read_only: None,
         web: false,
         mode: Mode::Print,
         log: None,

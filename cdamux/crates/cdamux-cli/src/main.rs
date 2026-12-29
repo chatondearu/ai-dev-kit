@@ -268,10 +268,11 @@ to `<worktree>/.orch/pr-fix-summary.md`; then the review gate, the CI watch and 
 merges. Exit 0 done, 1 blocked, 2 usage, 4 steered twice. The agent is `--agent`, `$ORCH_AGENT_PR_FIX`, \
 `$ORCH_AGENT`, the parent session's CLI, else the first on PATH.\n\
 `--mode review --pr N` records the review verdict `cdamux merge` needs on a PR no run opened: a fresh reviewer on a \
-throwaway checkout of the head, or `skipped` for a small low-risk diff. It refuses a fork and a PR that is not open, \
-has no fix step, takes no run lock and never pushes or merges; it prints the verdict and the findings file. Exit 0 \
-approved or skipped, 1 otherwise, 2 refused before the review. The reviewer is `--agent`, `$ORCH_AGENT_REVIEWER`, \
-`$ORCH_AGENT`, the parent session's CLI, else the first on PATH.\n\
+throwaway checkout of the head, or `skipped` for a small low-risk diff. The reviewer only reads: nothing of the PR \
+runs (verify and CI are the merge's job), whatever ORCH_GUARD says. Claude only. It refuses workers, a fork and a PR \
+that is not open, has no fix step, takes no run lock and never pushes or merges; it prints the verdict and the \
+findings file. Exit 0 approved or skipped, 1 otherwise, 2 refused before the review. The reviewer is `--agent`, \
+`$ORCH_AGENT_REVIEWER`, `$ORCH_AGENT`, the parent session's CLI, else the first on PATH.\n\
 A run takes the per-repo run lock: held by another run, it exits 75 with `orch: lock held by \
 run <id> (<path>)` on stderr and starts no worker. `--queue` queues the job for the holder instead and prints \
 `queued for run <id> (job <job>)` (a failed enqueue waits for the lock, `ORCH_QUEUE_WAIT_SECS`, never a third try). \
@@ -1943,6 +1944,11 @@ fn cmd_run_review(repo: Option<String>, pr: u64, agent: Option<String>, dry_run:
     if dry_run {
         println!("review pr={pr} dry=1");
         return ExitCode::SUCCESS;
+    }
+    // The verdict opens the merge gate: a worker does not get one for itself.
+    if !cdamux_core::model_guard::caller_is_human_or_orchestrator() {
+        eprintln!("run: --mode review is refused to workers: ask your orchestrator");
+        return ExitCode::from(2);
     }
     let flag = agent.as_deref().filter(|a| !a.trim().is_empty());
     let out = cdamux_core::run_review_pr::run(&repo_dir(repo), pr, flag, &run_id());

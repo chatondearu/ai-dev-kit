@@ -346,7 +346,7 @@ pub fn run(host: &dyn Host, pr: u64, max_iter: u32) -> Outcome {
     let root = host.root();
     let run_id = target.as_ref().map(|t| t.run.clone()).filter(|r| !r.is_empty());
     let title = format!("pr-fix PR #{pr}");
-    let cx = ReviewCtx { repo: &root, run: run_id.as_deref(), parent: None, issue: 0, title: &title, pr: Some(pr) };
+    let cx = ReviewCtx { repo: &root, run: run_id.as_deref(), parent: None, issue: 0, title: &title, pr: Some(pr), base: &default };
     let review = run_review::gate(&cx, &class, || host.pr_head(pr), |round| host.review(pr, round), fix);
     if steering.stopped() {
         return Outcome { rc: RC_STEERED_TWICE, message: format!("blocked: PR {pr} {STEERED_TWICE_REASON}") };

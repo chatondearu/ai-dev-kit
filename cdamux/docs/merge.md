@@ -28,9 +28,11 @@ cdamux merge --repo R -- CMD [ARGS…]           # run CMD under the merge lock 
 Every merge needs an `approved` or `skipped` `review.verdict` for the fetched head
 ([ADR-033](../../foam/decisions/ADR-033-cdamux-run-parity-shim.md)). None, stale (another commit),
 `changes_requested` or `error` refuses, and the refusal says what to run.
+The verdict also names the base branch it was judged against: a PR retargeted since (a stacked PR
+moved to the default branch) is refused too, as is a verdict that names no base.
 
 - `cdamux run` records one for its own PRs. For any other PR:
-  `cdamux run --mode review --pr N` ([run.md](run.md#review)).
+  `cdamux run --mode review --repo R --pr N` ([run.md](run.md#review)).
 - A clean rebase by this command records the verdict again for the new head, before the CI watch.
   Verify and CI still run.
 - The board reconcile records `skipped` for its own PR after checking that it holds statuses,

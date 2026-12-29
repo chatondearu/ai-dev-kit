@@ -7,6 +7,10 @@ commit, push, or merge. Apply
 skill `cda-review`; this prompt adds the cda-dev gate items and severity gate
 (ADR-006).
 
+A **Read-only review** section at the end of this prompt (`run --mode review`)
+overrides what follows: no command runs, so no git, verify or test run, and none
+of them missing is an `error`.
+
 ## Context (filled by the harness)
 
 - Child issue: `#{{ISSUE}}` — {{TITLE}}

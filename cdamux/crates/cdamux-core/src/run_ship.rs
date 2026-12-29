@@ -15,6 +15,8 @@ pub trait Ship {
     /// Main checkout of the repo, canonical: the `repo` of the verdict events, which
     /// `cdamux merge` matches against its own.
     fn root(&self) -> &Path;
+    /// The branch [`Ship::diff_class`] and the reviewer take the diff against.
+    fn base(&self) -> &str;
     /// One grounding verifier pass on the worktree.
     fn grounding(&self, wt: &Path) -> Grounding;
     /// One fix hop (agent, verify, push), true when it succeeded. `kind` is `grounding` or
@@ -119,7 +121,7 @@ fn pipeline(host: &dyn Ship, cx: &Ctx) -> Shipped {
         Ok(c) => c,
         Err(e) => return blocked(1, format!("review: cannot read the diff: {e}")),
     };
-    let rcx = ReviewCtx { repo: host.root(), run: cx.run, parent: cx.parent, issue: cx.issue, title: cx.title, pr: Some(pr) };
+    let rcx = ReviewCtx { repo: host.root(), run: cx.run, parent: cx.parent, issue: cx.issue, title: cx.title, pr: Some(pr), base: host.base() };
     let out = run_review::gate(&rcx, &class, || host.head(pr), |round| host.review(pr, round), |round| host.fix(cx.wt, pr, "review", round));
     if out.rc != RC_REVIEWED {
         return blocked(1, out.reason);
@@ -202,6 +204,9 @@ mod tests {
     impl Ship for Fake {
         fn root(&self) -> &Path {
             Path::new("/r")
+        }
+        fn base(&self) -> &str {
+            "main"
         }
         fn refusal(&self) -> Option<String> {
             self.refusal.clone()

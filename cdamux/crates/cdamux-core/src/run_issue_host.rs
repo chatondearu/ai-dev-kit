@@ -93,6 +93,8 @@ pub struct RunHost {
     review_logs: Option<PathBuf>,
     /// `--agent` of `run --mode review`: the reviewer's CLI.
     reviewer_agent: Option<String>,
+    /// `run --mode review`: the reviewer reads the PR and runs none of it (#1038).
+    read_only: bool,
     /// The issue author is trusted and put `orch: allow-no-verify` in the body (ADR-006).
     allow_no_verify: std::cell::Cell<bool>,
     /// Why the last fix or reviewer launch was refused; `None` once one started.
@@ -120,6 +122,7 @@ impl RunHost {
         let mut host = Self::for_pr(repo, pr, head_ref, default, run, unused, agents);
         host.issue = id.to_string();
         host.reviewer_agent = agent;
+        host.read_only = true;
         host.contract.borrow_mut().title = title.to_string();
         host
     }
@@ -151,6 +154,7 @@ impl RunHost {
             task_tier: RefCell::default(),
             review_logs: None,
             reviewer_agent: None,
+            read_only: false,
             allow_no_verify: std::cell::Cell::new(false),
             refused: RefCell::default(),
         }
@@ -260,10 +264,11 @@ impl RunHost {
     }
 
     /// One agent of `role` to its end in `cwd` on `prompt`; its output goes to `log`. `Ok` is
-    /// its exit code, `Err` why it did not start.
+    /// its exit code, `Err` why it did not start. `read_only` is [`LaunchReq::read_only`]: `cwd`
+    /// is then no checkout, so there is none to run the trust preflight on.
     #[allow(clippy::too_many_arguments)]
-    fn launch_role(&self, role: &'static str, tier: Option<&str>, client: &Resolved, cwd: &Path, prompt: &Path, host: &str, log: &Path) -> Result<i32, String> {
-        let guard = guard()?;
+    fn launch_role(&self, role: &'static str, tier: Option<&str>, client: &Resolved, cwd: &Path, prompt: &Path, host: &str, log: &Path, read_only: Option<&str>) -> Result<i32, String> {
+        let guard = if read_only.is_some() { Guard::default() } else { guard()? };
         let req = LaunchReq {
             role,
             client,
@@ -273,13 +278,14 @@ impl RunHost {
             agents: &self.agents,
             prompt_file: prompt,
             cwd,
-            repo: Some(&self.repo),
+            repo: read_only.is_none().then_some(self.repo.as_path()),
             host,
             run: Some(&self.run),
             agent_id: None,
             env: &[],
             guard,
             unguarded: std::env::var("ORCH_UNGUARDED").as_deref() == Ok("1"),
+            read_only,
             web: false,
             mode: Mode::Print,
             log: None,
@@ -302,6 +308,36 @@ impl RunHost {
     fn template(&self, env: &str, file: &str) -> PathBuf {
         let tried = template_candidates(&self.repo, env, file);
         tried.iter().find(|p| p.is_file()).or_else(|| tried.first()).cloned().unwrap_or_default()
+    }
+}
+
+impl RunHost {
+    /// What a reader needs, written to `dir`: the diff and commits it cannot ask git for.
+    /// Returns its CLI flags and the end of its prompt.
+    fn reader(&self, dir: &Path, wt: &Path, verdict: &Path, sha: &str) -> Result<(String, String), String> {
+        let base = &self.default;
+        let (diff, commits) = (dir.join("diff.patch"), dir.join("commits.txt"));
+        // No external diff or textconv program: the PR's `.gitattributes` must pick none.
+        let text = git(&self.repo, &["diff", "--no-ext-diff", "--no-textconv", &format!("origin/{base}...{sha}")])?;
+        std::fs::write(&diff, text).map_err(|e| e.to_string())?;
+        let text = git(&self.repo, &["log", "--no-decorate", &format!("origin/{base}..{sha}")])?;
+        std::fs::write(&commits, text).map_err(|e| e.to_string())?;
+        // The skill the prompt names lives in the kit, which user settings no longer reach.
+        let skill = crate::worker::kit_root().map(|k| k.join("skills/quality/cda-review"));
+        let dirs: Vec<PathBuf> = std::iter::once(wt.to_path_buf()).chain(skill.clone()).collect();
+        let flags = crate::worker::read_only_flags(dir, verdict, &dirs).ok_or("review: cannot write the reviewer's permission settings")?;
+        let skill = skill.map_or_else(String::new, |s| format!("\nSkill `cda-review` is `{}`.", s.join("SKILL.md").display()));
+        let notes = format!(
+            "\n## Read-only review (overrides anything above)\n\n\
+This PR was reviewed by no one and you run none of it: you have the Read, Grep, Glob and Write tools only. \
+Do not run git, verify or tests, and do not answer `error` for that: verify and CI are the merge command's job.\n\
+The diff is `{}`, its commits `{}`; the checkout of the head is `{}`, read it with absolute paths.\n\
+Write the verdict word to the verdict file with the Write tool.{skill}\n",
+            diff.display(),
+            commits.display(),
+            wt.display()
+        );
+        Ok((flags, notes))
     }
 }
 
@@ -433,6 +469,7 @@ impl Host for RunHost {
             env: &[],
             guard,
             unguarded: std::env::var("ORCH_UNGUARDED").as_deref() == Ok("1"),
+            read_only: None,
             web: false,
             mode: Mode::Print,
             log: None,
@@ -517,6 +554,10 @@ impl Ship for RunHost {
         self.refused.borrow().clone()
     }
 
+    fn base(&self) -> &str {
+        &self.default
+    }
+
     fn grounding(&self, wt: &Path) -> Grounding {
         let c = self.contract.borrow();
         let plan = if c.plan != "N/A" { c.plan.as_str() } else { c.brief.as_str() };
@@ -528,7 +569,7 @@ impl Ship for RunHost {
             crate::tiers::tier_at_least(crate::tiers::resolve_tier("verifier", None, None), t)
         });
         grounding::run_verifier(&ctx, |prompt| match &client {
-            Ok(client) => self.launch_role("verifier", tier.as_deref(), client, wt, prompt, &self.host_id("v"), &wt.join(".orch/verifier.log")),
+            Ok(client) => self.launch_role("verifier", tier.as_deref(), client, wt, prompt, &self.host_id("v"), &wt.join(".orch/verifier.log"), None),
             Err(e) => Err(e.clone()),
         })
     }
@@ -619,6 +660,8 @@ impl Ship for RunHost {
         if std::fs::create_dir(&dir).is_err() {
             return fail;
         }
+        // Permission rules and the CLI's directory checks compare real paths.
+        let dir = dir.canonicalize().unwrap_or(dir);
         let verdict_file = dir.join("verdict");
         let c = self.contract.borrow();
         let vars = [
@@ -635,12 +678,23 @@ impl Ship for RunHost {
         let prompt = dir.join("prompt.md");
         let template = self.template("ORCH_REVIEWER_PROMPT", "reviewer.md");
         let rendered = run_review::render_reviewer_prompt(&template, &vars);
-        let end = match rendered.and_then(|p| std::fs::write(&prompt, p).map_err(|e| e.to_string())) {
-            Ok(()) => {
+        let prepared = rendered.and_then(|mut p| {
+            let (cwd, reader) = if self.read_only {
+                let (flags, notes) = self.reader(&dir, &wt, &verdict_file, &sha)?;
+                p.push_str(&notes);
+                (dir.clone(), Some(flags))
+            } else {
+                (wt.clone(), None)
+            };
+            std::fs::write(&prompt, p).map_err(|e| e.to_string())?;
+            Ok((cwd, reader))
+        });
+        let end = match prepared {
+            Ok((cwd, reader)) => {
                 // Kept for the fix hop, which quotes it.
                 let log = self.review_log(round);
                 let _ = log.parent().map(std::fs::create_dir_all);
-                let started = self.launch_role("reviewer", None, &client, &wt, &prompt, &self.host_id("r"), &log);
+                let started = self.launch_role("reviewer", None, &client, &cwd, &prompt, &self.host_id("r"), &log, reader.as_deref());
                 *self.refused.borrow_mut() = started.as_ref().err().cloned();
                 let rc = started.unwrap_or_else(|e| {
                     eprintln!("{e}");

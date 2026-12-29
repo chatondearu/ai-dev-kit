@@ -365,7 +365,7 @@ impl Merger {
         }
         match &self.opts.no_verdict {
             Some(reason) => self.override_verdict(&oid, reason)?,
-            None => self.gate_verdict(&oid)?,
+            None => self.gate_verdict(&oid, &base)?,
         }
         if !self.git(&["merge-base", "--is-ancestor", &format!("origin/{base}"), &oid]).ok {
             if self.opts.no_rebase {
@@ -415,9 +415,10 @@ impl Merger {
     }
 
     /// ADR-033 decision 6: the review of this PR must be `approved` or `skipped` for the
-    /// fetched head. Fails closed: an unreadable log is a missing verdict.
-    fn gate_verdict(&self, oid: &str) -> Result<(), Stop> {
-        let found = self.recorded_verdict(oid);
+    /// fetched head, judged against the PR's base branch. Fails closed: an unreadable log is a
+    /// missing verdict.
+    fn gate_verdict(&self, oid: &str, base: &str) -> Result<(), Stop> {
+        let found = self.recorded_verdict(oid, base);
         let allowed = merge_allowed(&found, self.pr, oid);
         self.pr_event("verdict", oid, json!({"ok": allowed.is_ok(), "state": format!("{found:?}")}));
         allowed.map_err(|why| {
@@ -429,9 +430,9 @@ impl Merger {
         })
     }
 
-    fn recorded_verdict(&self, oid: &str) -> PrVerdict {
+    fn recorded_verdict(&self, oid: &str, base: &str) -> PrVerdict {
         let events = crate::log::log_dir().map(|d| crate::log::read_since(&d, 0)).unwrap_or_default();
-        pr_verdict(&events, &self.repo.display().to_string(), self.pr, oid)
+        pr_verdict(&events, &self.repo.display().to_string(), self.pr, oid, base)
     }
 
     /// `--no-verdict`: a human decision, logged before the merge goes on. No log, no override.
@@ -557,8 +558,8 @@ impl Merger {
         }
         // A clean rebase of this command keeps the review. Recorded before the CI watch, so a
         // timeout there does not leave the new head unreviewed.
-        if let PrVerdict::Current(v @ (Verdict::Approved | Verdict::Skipped)) = self.recorded_verdict(old) {
-            record_verdict(&self.repo, self.pr, v, &new, &format!("carried over from {old} by the rebase of cdamux merge"), "cdamux-merge");
+        if let PrVerdict::Current(v @ (Verdict::Approved | Verdict::Skipped)) = self.recorded_verdict(old, base) {
+            record_verdict(&self.repo, self.pr, v, (&new, base),&format!("carried over from {old} by the rebase of cdamux merge"), "cdamux-merge");
         }
         // GitHub lags on headRefOid after a push: poll for the pushed sha. The bound starts
         // here, not before the rebase + verify (a long verify would eat all of it). A third

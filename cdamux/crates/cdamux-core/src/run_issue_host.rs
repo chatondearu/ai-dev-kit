@@ -554,7 +554,7 @@ impl Ship for RunHost {
         self.refused.borrow().clone()
     }
 
-    fn base(&self) -> &str {
+    fn base_branch(&self) -> &str {
         &self.default
     }
 

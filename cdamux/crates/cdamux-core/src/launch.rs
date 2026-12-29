@@ -232,6 +232,9 @@ pub struct LaunchReq<'a> {
     pub guard: Guard,
     /// Run without a boundary, said loudly (`ORCH_UNGUARDED=1`).
     pub unguarded: bool,
+    /// Claude only: the flags of a reader ([`crate::worker::read_only_flags`]). Set, they are
+    /// the whole boundary: `guard` and `unguarded` are not read.
+    pub read_only: Option<&'a str>,
     pub web: bool,
     pub mode: Mode,
     /// Worker log the pane output is appended to; `None`: a temp file.
@@ -344,7 +347,12 @@ fn compose(req: &LaunchReq<'_>, flags: &str) -> Result<(String, bool), String> {
     } else {
         (crate::with_launch_flags(base, Some(flags)), None)
     };
-    let (boundary, sandbox) = if req.unguarded {
+    let (boundary, sandbox) = if let Some(reader) = req.read_only {
+        if client != "claude" {
+            return Err(format!("orch: a read-only agent covers Claude only, not {client}"));
+        }
+        (format!("{wrapped} {reader}"), false)
+    } else if req.unguarded {
         eprintln!("orch: WARNING {client} runs WITHOUT the worker boundary (ORCH_UNGUARDED=1)");
         (wrapped, false)
     } else {
@@ -790,6 +798,7 @@ mod tests {
             env: &[],
             guard: Guard::Sandbox,
             unguarded: true,
+            read_only: None,
             web: false,
             mode,
             log: None,

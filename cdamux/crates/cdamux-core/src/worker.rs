@@ -504,6 +504,27 @@ pub(crate) fn with_worker_permissions_as(
     ))
 }
 
+/// Claude flags of a reviewer that only reads (`run --mode review`, #1038): no tool that runs
+/// code exists, no user or project settings (so no hooks) and no MCP server is loaded, and the
+/// one write allowed is `verdict`. The settings go to `dir`, the reviewer's cwd; `add_dirs`
+/// are what it may read besides. A CLI too old for a flag exits and the review is an error.
+/// `None` when a path cannot be written into a rule or the file cannot be written.
+pub(crate) fn read_only_flags(dir: &Path, verdict: &Path, add_dirs: &[PathBuf]) -> Option<String> {
+    let verdict = verdict.to_str().filter(|v| v.starts_with('/') && !v.contains(['(', ')', '*']))?;
+    let settings = serde_json::json!({"permissions": {
+        "allow": [format!("Edit(/{verdict})")],
+        "deny": ["Bash", "PowerShell", "WebFetch", "WebSearch", "NotebookEdit", "Task", "Agent"],
+    }});
+    let file = dir.join("settings.json");
+    std::fs::write(&file, settings.to_string()).ok()?;
+    let quoted = |p: &Path| shell_single_quote(&p.to_string_lossy());
+    let dirs: String = add_dirs.iter().map(|d| format!(" {}", quoted(d))).collect();
+    Some(format!(
+        "--restricted --strict-mcp-config --tools Read,Grep,Glob,Write --permission-mode dontAsk --settings {} --add-dir{dirs}",
+        quoted(&file)
+    ))
+}
+
 /// Exec-policy rules of a Codex worker (only git / gh / `cdamux msg` run outside the
 /// sandbox).
 pub const CODEX_WORKER_RULES: &str =

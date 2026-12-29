@@ -84,12 +84,20 @@ reviewer or a stale sha is `error`: blocked at once, no fix hop.
 `cdamux run --mode review --pr N` runs the [review gate](#review-gate) on a PR no run opened: the
 same diff classes, a fresh reviewer on a throwaway checkout of the head, the verdict only from its
 file. No fix step, no second round, no run lock, no push, comment or merge. The verdict names the
-commit read before the review; a new commit needs a new review. It prints the verdict and the
-findings file (`.orch/run/pr-N-<pid>-review-1.log`). The reviewer is `--agent`,
-`ORCH_AGENT_REVIEWER`, `ORCH_AGENT`, the parent session, else the first CLI on `PATH`, and is
-[guarded](#agents-of-a-run) like any run agent. A fork (its code would run outside a sandbox) and
-a PR that is not open are refused. Exit 0 `approved` or `skipped`, 1 otherwise, 2 refused before
-the review (nothing recorded).
+commit read before the review and the PR's base branch; a new commit or a retarget needs a new
+review. It prints the verdict and the findings file (`.orch/run/pr-N-<pid>-review-1.log`). The
+reviewer is `--agent`, `ORCH_AGENT_REVIEWER`, `ORCH_AGENT`, the parent session, else the first CLI
+on `PATH`.
+
+**The reviewer only reads**: nothing of the PR runs; verify and CI are the merge command's job.
+`ORCH_GUARD` and `ORCH_UNGUARDED` do not apply. Claude only (another client is refused), started
+with `--restricted --strict-mcp-config --tools Read,Grep,Glob,Write --permission-mode dontAsk` and
+settings that allow one write, the verdict file (a Claude Code without these flags ends in
+`error`). It starts in a private temp directory holding the diff and the commit list, the checkout
+being an extra directory made with git hooks off.
+
+Workers are refused (an orchestrator is not), as are forks and PRs that are not open. Exit 0
+`approved` or `skipped`, 1 otherwise, 2 refused before the review (nothing recorded).
 
 ## Frontier and watch
 

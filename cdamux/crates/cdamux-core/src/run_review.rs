@@ -177,10 +177,12 @@ pub struct ReviewCtx<'a> {
     pub title: &'a str,
     /// The PR under review: `cdamux merge` finds the verdict by it.
     pub pr: Option<u64>,
+    /// The branch the judged diff was taken against: a PR retargeted since shows another diff.
+    pub base: &'a str,
 }
 
 fn emit_verdict(ctx: &ReviewCtx, task: &str, verdict: Verdict, sha: &str, round: u32, reason: &str) {
-    let data = json!({"verdict": verdict.as_str(), "sha": sha, "round": round, "reason": reason, "issue": ctx.issue, "pr": ctx.pr});
+    let data = json!({"verdict": verdict.as_str(), "sha": sha, "base": ctx.base, "round": round, "reason": reason, "issue": ctx.issue, "pr": ctx.pr});
     let mut ev = NewEvent::new("review.verdict", data).client("cdamux-run");
     ev.task = Some(task.to_string());
     ev.run = ctx.run.map(str::to_string);
@@ -190,8 +192,8 @@ fn emit_verdict(ctx: &ReviewCtx, task: &str, verdict: Verdict, sha: &str, round:
 
 /// A verdict recorded without a reviewer run: a rebase that keeps one, or a diff whose content
 /// the caller checked itself.
-pub(crate) fn record_verdict(repo: &Path, pr: u64, verdict: Verdict, sha: &str, reason: &str, client: &str) {
-    let data = json!({"verdict": verdict.as_str(), "sha": sha, "reason": reason, "pr": pr});
+pub(crate) fn record_verdict(repo: &Path, pr: u64, verdict: Verdict, (sha, base): (&str, &str), reason: &str, client: &str) {
+    let data = json!({"verdict": verdict.as_str(), "sha": sha, "base": base, "reason": reason, "pr": pr});
     let mut ev = NewEvent::new("review.verdict", data).client(client);
     ev.repo = Some(repo.display().to_string());
     emit(ev);
@@ -276,15 +278,19 @@ pub enum PrVerdict {
     Current(Verdict),
     /// The latest verdict judged another sha (a push or a rebase since).
     Stale { judged: String },
+    /// It judged this head against another base branch (a retarget since), or names none.
+    Retargeted { judged: String, base: String },
     Missing,
 }
 
-/// The latest `review.verdict` of `pr` in `repo` against `head`.
-pub fn pr_verdict(events: &[Value], repo: &str, pr: u64, head: &str) -> PrVerdict {
+/// The latest `review.verdict` of `pr` in `repo` against `head` and the PR's `base` branch.
+pub fn pr_verdict(events: &[Value], repo: &str, pr: u64, head: &str, base: &str) -> PrVerdict {
     let last = events.iter().rev().find(|e| e["type"] == "review.verdict" && e["repo"] == repo && e["data"]["pr"] == pr);
     let Some(last) = last else { return PrVerdict::Missing };
+    let judged_base = last["data"]["base"].as_str().unwrap_or("");
     match last["data"]["sha"].as_str() {
         Some(sha) if sha != head => PrVerdict::Stale { judged: sha.to_string() },
+        Some(_) if judged_base != base => PrVerdict::Retargeted { judged: judged_base.to_string(), base: base.to_string() },
         Some(_) => last["data"]["verdict"].as_str().and_then(Verdict::parse).map_or(PrVerdict::Missing, PrVerdict::Current),
         None => PrVerdict::Missing,
     }
@@ -298,6 +304,10 @@ pub fn merge_allowed(v: &PrVerdict, pr: u64, head: &str) -> Result<(), String> {
         PrVerdict::Current(Verdict::Approved | Verdict::Skipped) => Ok(()),
         PrVerdict::Current(other) => Err(format!("review verdict of PR #{pr} is {}", other.as_str())),
         PrVerdict::Stale { judged } => Err(format!("review verdict of PR #{pr} is stale (judged {}, head is {})", short(judged), short(head))),
+        PrVerdict::Retargeted { judged, base } => {
+            let judged = if judged.is_empty() { "an unrecorded base" } else { judged };
+            Err(format!("review verdict of PR #{pr} is for another diff (judged against {judged}, the base is now {base})"))
+        }
         PrVerdict::Missing => Err(format!("no review verdict for PR #{pr}")),
     }
 }
@@ -317,7 +327,8 @@ pub fn reviewer_worktree(repo: &Path, id: &str, sha: &str) -> Result<PathBuf, St
     let _ = git(repo, &["worktree", "remove", "--force", &p]);
     let _ = std::fs::remove_dir_all(&path);
     git(repo, &["worktree", "prune"])?;
-    git(repo, &["worktree", "add", "--detach", &p, sha]).map(|_| path)
+    // No hook of a hooks dir tracked in the repo runs on the head being judged.
+    git(repo, &["-c", "core.hooksPath=/dev/null", "worktree", "add", "--detach", &p, sha]).map(|_| path)
 }
 
 #[cfg(test)]
@@ -399,7 +410,7 @@ mod tests {
     }
 
     fn ctx() -> ReviewCtx<'static> {
-        ReviewCtx { repo: Path::new("/r"), run: Some("r-1"), parent: None, issue: 750, title: "review kind", pr: Some(9) }
+        ReviewCtx { repo: Path::new("/r"), run: Some("r-1"), parent: None, issue: 750, title: "review kind", pr: Some(9), base: "main" }
     }
 
     /// The verdict table of `cdamux merge`: approved and skipped for the head pass; the
@@ -407,11 +418,11 @@ mod tests {
     #[test]
     fn merge_verdict_table() {
         let ev = |pr: u64, verdict: &str, sha: &str| {
-            json!({"type": "review.verdict", "repo": "/r", "data": {"verdict": verdict, "sha": sha, "pr": pr}})
+            json!({"type": "review.verdict", "repo": "/r", "data": {"verdict": verdict, "sha": sha, "base": "main", "pr": pr}})
         };
         let head = "aaaaaaa1111";
         let at = |log: &[Value]| {
-            let v = pr_verdict(log, "/r", 9, head);
+            let v = pr_verdict(log, "/r", 9, head, "main");
             merge_allowed(&v, 9, head)
         };
         assert_eq!(at(&[ev(9, "approved", head)]), Ok(()));
@@ -421,8 +432,14 @@ mod tests {
         assert_eq!(at(&[]), Err("no review verdict for PR #9".into()));
         // Another PR, or another repo, is not this PR's verdict.
         assert_eq!(at(&[ev(8, "approved", head)]), Err("no review verdict for PR #9".into()));
-        let other_repo = json!({"type": "review.verdict", "repo": "/x", "data": {"verdict": "approved", "sha": head, "pr": 9}});
+        let other_repo = json!({"type": "review.verdict", "repo": "/x", "data": {"verdict": "approved", "sha": head, "base": "main", "pr": 9}});
         assert_eq!(at(&[other_repo]), Err("no review verdict for PR #9".into()));
+        // A verdict that names no base cannot show which diff it judged.
+        let no_base = json!({"type": "review.verdict", "repo": "/r", "data": {"verdict": "approved", "sha": head, "pr": 9}});
+        assert_eq!(
+            at(&[no_base]),
+            Err("review verdict of PR #9 is for another diff (judged against an unrecorded base, the base is now main)".into())
+        );
         // A push or a rebase moved the head: the approval is stale.
         assert_eq!(
             at(&[ev(9, "approved", "bbbbbbb2222")]),

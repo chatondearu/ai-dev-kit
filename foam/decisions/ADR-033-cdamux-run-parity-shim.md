@@ -70,7 +70,10 @@ maintainer:
 1. **`cdamux run --mode review --pr N`** runs the reviewer of decision 1 on any open same-repo PR
    and records the verdict: no fix step, no run lock. The orchestrator uses it instead of
    spawning a reviewer worker. Rejected: recording a spawned reviewer's answer (two PRs of work,
-   and PR code the reviewer executes could answer as the reviewer).
+   and PR code the reviewer executes could answer as the reviewer). For the same reason this
+   reviewer **executes no PR code**: it reads, enforced by Claude's tool permissions (Claude only,
+   no `ORCH_GUARD` or `ORCH_UNGUARDED` widens it). Verify and CI stay the merge's job. Workers may
+   not run it. The verdict names the base branch as well as the head; a retargeted PR is refused.
 2. **The verdict check runs in every mode.** `--allow-paths any` lifts the path limit only (also
    through `merge-lock.sh merge`).
 3. **`--no-verdict "<reason>"`** is the override: refused to workers, logged as a `human` event.

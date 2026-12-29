@@ -101,6 +101,7 @@ fn request<'a>(
         env: &[],
         guard: Guard::Sandbox,
         unguarded: true,
+        read_only: None,
         web: false,
         mode: Mode::Interactive,
         log: Some(log),

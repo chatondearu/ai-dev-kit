@@ -172,10 +172,11 @@ under `.orch/merge.lock`, ADR-016 allowlist by default, and always an `approved`
 `skipped` review verdict for the PR head. `cdamux run` records one; for any other PR:
 
 ```bash
-ORCH_GUARD=text cdamux run --mode review --repo /path/to/repo --pr 58
+cdamux run --mode review --repo /path/to/repo --pr 58
 ```
 
-`--no-verdict "<reason>"` merges without one (logged, refused to workers).
+Its reviewer (Claude only) reads the PR and runs none of it; the command is refused to
+workers. `--no-verdict "<reason>"` merges without a verdict (logged, refused to workers).
 `--allow-paths any` is the maintainer's hand merge of a code PR. The maintainer runs
 it, or names the PR and the cdamux orchestrator runs it (ADR-016 amendment
 2026-12-07): never a worker, never a merge nobody ordered. Rules and exit codes:

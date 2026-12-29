@@ -26,16 +26,19 @@ failure is an `error`, never `done`. Otherwise list it ready to merge.
 2. Review gate, in the background:
 
    ```bash
-   ORCH_GUARD=text cdamux run --mode review --repo <repo> --pr <N>
+   cdamux run --mode review --repo <repo> --pr <N>
    ```
 
-   It runs the reviewer of `cdamux run` (fresh agent, throwaway checkout of the
-   head; a small low-risk diff is `skipped`) and records the verdict
-   `cdamux merge` needs. It prints the verdict and the findings file: read the
+   It runs a fresh reviewer on a throwaway checkout of the head (a small
+   low-risk diff is `skipped`) and records the verdict `cdamux merge` needs.
+   The reviewer only reads, so nothing of the PR runs: verify and CI stay the
+   merge command's job. Claude only (another CLI: add `--agent claude`). It prints the verdict and the findings file: read the
    findings there. `changes_requested` → Request Changes; `error` → read the
    file, then run it again once. No fix step, no chat with the reviewer, and
    never a reviewer worker: its answer records nothing. A fork is refused
-   (the maintainer reviews it). **Two review rounds at most**: the first review,
+   (the maintainer reviews it), and so is a worker: only the orchestrator or the
+   maintainer runs it. A PR retargeted to another base needs a new review.
+   **Two review rounds at most**: the first review,
    then one re-review after the fix. Still Request Changes → escalate to the
    maintainer with the open findings. Never Cursor/Claude `Task` /
    `generalPurpose` / host sub-agents.

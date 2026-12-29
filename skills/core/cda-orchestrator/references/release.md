@@ -10,8 +10,9 @@ make the branches diverge. A release is a **fast-forward** of `main`.
    `git merge-base --is-ancestor origin/main <sha>` must succeed. If it fails,
    `main` has commits `dev` lacks: stop and ask the maintainer (how to
    back-merge, and who resolves conflicts). Never force.
-3. Independent review of `origin/main..<sha>` by a reviewer worker
-   ([review](review.md)) that wrote none of it.
+3. Independent review of `origin/main..<sha>` (a range, so not
+   `--mode review`): a `cdamux worker spawn <name>-review --tier large` worker
+   that wrote none of it, read-only, following `cda-review`.
 4. Ask the maintainer, naming `<sha>`, the commit count, the review verdict and
    that this **deploys production**. Silence or "PRs approved" is not a GO.
 5. On GO the maintainer runs, or orders you to run for that `<sha>`:

@@ -112,6 +112,7 @@ pub mod run_steer;
 pub mod run_watch;
 pub mod task_pick;
 pub mod run_review;
+pub mod run_review_pr;
 pub mod run_ship;
 pub mod verify;
 pub mod watchdog;

@@ -18,7 +18,8 @@
    Every other board view is a projection of it ([[ADR-021-cdamux-live-board|ADR-021]]).
 3. **`cdamux merge` is the merger** ([[ADR-032-cdamux-merge-locks-queue|ADR-032]]). Workers
    never merge. By default it checks the allowlist on the PR files and on the worktree
-   diff; `--allow-paths any` is the maintainer's merge of any other PR.
+   diff; `--allow-paths any` is the maintainer's merge of any other PR. Every merge needs a
+   review verdict ([[ADR-033-cdamux-run-parity-shim|ADR-033]], amendment 2026-12-29).
 4. **Allowlist** (unchanged; one path outside it refuses the merge):
 
    | Allow | Path |

@@ -23,24 +23,22 @@ failure is an `error`, never `done`. Otherwise list it ready to merge.
 1. `gh pr checks <url>`: pending → wait (`gh pr checks <url> --watch`, in the
    background); red → relay the failure to the worker once; no checks
    configured → say so.
-2. Review gate: `cdamux worker spawn <name>-review --tier large --repo <same repo> --prompt-file`
-   whose spec says follow `cda-review` on `gh pr diff` or the **existing** writer
-   worktree (never `gh pr checkout`). Reviewer `done` carries Approved / Request
-   Changes + findings. **Two review rounds at most**: the first review, then one
-   re-review after the fix. Still Request Changes → escalate to the maintainer
-   with the open findings. Never a third or fourth review worker. For a tiny PR
-   you may read `gh pr diff` yourself (lookup) — never Cursor/Claude `Task` /
-   `generalPurpose` / host sub-agents.
+2. Review gate, in the background:
 
-   ```markdown
-   Goal: independent PR review (ADR-006). Follow skill cda-review on gh pr diff <url>
-   or the existing writer worktree <path> (never gh pr checkout).
-   Scope: read-only; no edits, commits, push, or merge
-   Out of scope: implementing fixes; host Task / Claude Agent / generalPurpose
-   Acceptance: done carries Approved or Request Changes plus findings
-   Messages: no report; ask, error, one done
-   Report: verdict + Critical/Important (ref if long)
+   ```bash
+   ORCH_GUARD=text cdamux run --mode review --repo <repo> --pr <N>
    ```
+
+   It runs the reviewer of `cdamux run` (fresh agent, throwaway checkout of the
+   head; a small low-risk diff is `skipped`) and records the verdict
+   `cdamux merge` needs. It prints the verdict and the findings file: read the
+   findings there. `changes_requested` → Request Changes; `error` → read the
+   file, then run it again once. No fix step, no chat with the reviewer, and
+   never a reviewer worker: its answer records nothing. A fork is refused
+   (the maintainer reviews it). **Two review rounds at most**: the first review,
+   then one re-review after the fix. Still Request Changes → escalate to the
+   maintainer with the open findings. Never Cursor/Claude `Task` /
+   `generalPurpose` / host sub-agents.
 
 3. Approved and green: one line per repo to the maintainer, every ready PR in
    it (`R: PRs 41, 42, 43 ready to merge`). Then wait for their order.

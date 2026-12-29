@@ -18,6 +18,7 @@
 use crate::board_archive::{self, link_neutral, Moves};
 use crate::board_index::{board_drift, foam_board_cards, gh_default_and_merged, is_card_filename, rfc3339_now, BoardCard, BoardDrift, MergedPr};
 use crate::merge::{agents_allow_no_checks, classify_checks, repo_root, run_in, take_lock, Checks, Merger, Opts, Paths, Stop};
+use crate::run_review::{record_verdict, Verdict};
 use crate::task_pick::{fm_get, has_section};
 use serde_json::Value;
 use std::fs;
@@ -266,7 +267,8 @@ fn land_locked(repo: &Path, default: &str, merged: &[MergedPr], archive: bool) -
             let due = temp_wt(repo, &origin_head)
                 .map(|wt| unblocked(&wt.path, &foam_board_cards(&wt.path), &[]))
                 .unwrap_or_default();
-            let mut lines = vec![land_pr(repo, num, &issues_of(&body))];
+            let checked = git_ok(repo, &["rev-parse", &origin_head])?;
+            let mut lines = vec![land_pr(repo, num, &checked, &issues_of(&body))];
             lines.extend(due);
             return Ok(lines);
         }
@@ -328,7 +330,8 @@ fn open_and_land(repo: &Path, default: &str, merged: &[MergedPr], base: &str, ar
     let created = run_in(repo, "gh", &["pr", "create", "--base", default, "--head", &branch, "--title", COMMIT_MSG, "--body", &body]);
     let num = created.ok.then(|| pr_number(created.line())).flatten().ok_or("cannot open the reconcile PR")?;
     let mut lines = report(&drift, &moves);
-    lines.push(land_pr(repo, num, &issues));
+    let checked = git_ok(&wt.path, &["rev-parse", "HEAD"])?;
+    lines.push(land_pr(repo, num, &checked, &issues));
     lines.extend(due);
     Ok(lines)
 }
@@ -362,9 +365,10 @@ fn issues_of(body: &str) -> Vec<u64> {
 }
 
 /// One attempt, no CI wait (the caller holds the merge lock): green checks, then the merge under
-/// the lock. A PR left open is retried by the next reconcile. The diff is already known to be
-/// `publishable` (no content change), so the verdict gate has nothing to read.
-fn land_pr(repo: &Path, num: u64, issues: &[u64]) -> String {
+/// the lock. A PR left open is retried by the next reconcile. The diff of `head` is already
+/// known to be `publishable` (no content change), so it is recorded as `skipped` for the merge
+/// gate: a PR head that moved since is stale there.
+fn land_pr(repo: &Path, num: u64, head: &str, issues: &[u64]) -> String {
     let n = num.to_string();
     let checks = run_in(repo, "gh", &["pr", "checks", &n, "--json", "name,state,bucket"]);
     let allow_none = std::env::var("ORCH_ALLOW_NO_CHECKS").is_ok_and(|v| v == "1") || agents_allow_no_checks(repo);
@@ -372,7 +376,9 @@ fn land_pr(repo: &Path, num: u64, issues: &[u64]) -> String {
     if state != Checks::Green {
         return format!("board: reconcile PR #{num} checks {state:?}; left open for the next reconcile");
     }
-    match Merger::new(repo, num, Opts { paths: Paths::Any, no_rebase: false }).merge() {
+    let reason = "board reconcile: statuses, moves and link paths only";
+    record_verdict(&repo_root(repo), num, Verdict::Skipped, head, reason, "cdamux-board");
+    match Merger::new(repo, num, Opts { paths: Paths::Any, no_rebase: false, no_verdict: None }).merge() {
         Ok(_) => {
             let msg = format!("Done: card moved to done by board reconcile PR #{num}.");
             let failed: Vec<String> = issues

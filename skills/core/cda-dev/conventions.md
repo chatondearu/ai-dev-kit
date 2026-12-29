@@ -135,7 +135,10 @@ rebase merges or any failed step is an `error`, not `done`. Merges by hand go
 through `cdamux merge --repo <repo> --allow-paths any <N>` (same lock, fetch, a
 clean behind PR rebased + light-verified + pushed by the command, a conflict
 refused, `--rebase --match-head-commit`; after a successful merge the
-lock is released and `cdamux board reconcile --pr` runs once). Otherwise leave the PR open for the maintainer. Never force-push to the default branch.
+lock is released and `cdamux board reconcile --pr` runs once). Every merge needs an
+`approved` or `skipped` review verdict for the PR head (`cdamux run --mode review --pr <N>`
+records one; `--no-verdict "<reason>"` is the maintainer's logged override, refused to
+workers). Otherwise leave the PR open for the maintainer. Never force-push to the default branch.
 
 PR status reports: list PRs with `state` in the output
 (`--json number,state,title`), a header line between chained listings; before

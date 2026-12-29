@@ -2,9 +2,9 @@
 //! branch. Port of the former bash merge command, same exit codes and refusal text (rebase
 //! merges only, mergeable gate, `--match-head-commit`, auto-rebase of a PR head that lacks
 //! `origin/<base>`), plus the ADR-016 meta allowlist on the PR files and on
-//! the fetched head's diff. In that default (meta) mode the review verdict of the PR must be
-//! `approved` or `skipped` for the fetched head (ADR-033 decision 6, #757); `--allow-paths any`
-//! is a maintainer's hand merge and checks no verdict.
+//! the fetched head's diff. In every mode the review verdict of the PR must be `approved` or
+//! `skipped` for the fetched head (ADR-033 decision 6, amended for #1038): `--allow-paths any`
+//! lifts the path limit only, and `--no-verdict <reason>` is the logged human override.
 //!
 //! Exit codes: 0 merged, 1 refused, 2 usage, 75 merge lock held. Every gh/git call runs in
 //! the repo root with `GH_REPO` cleared, so gh never resolves another repo.
@@ -12,7 +12,7 @@
 use crate::lock::{self, LockError, EXIT_LOCK_HELD};
 use crate::log::{emit, NewEvent};
 use crate::pr_watch::{read_head, wait_head, HeadWait};
-use crate::run_review::{merge_allowed, pr_verdict};
+use crate::run_review::{merge_allowed, pr_verdict, record_verdict, PrVerdict, Verdict};
 use crate::verify::{self, Level, VerifyEnv};
 use serde_json::{json, Value};
 use std::fs;
@@ -37,6 +37,9 @@ pub struct Opts {
     pub paths: Paths,
     /// Refuse a PR that is behind `origin/<base>` instead of rebasing it.
     pub no_rebase: bool,
+    /// Merge without reading the review verdict, for this reason (`--no-verdict`). The caller
+    /// has checked that no worker asks.
+    pub no_verdict: Option<String>,
 }
 
 /// Merge and CI knobs from the environment (names kept from the former bash), read once.
@@ -359,7 +362,10 @@ impl Merger {
         let mut oid = rev.line().to_string();
         if self.opts.paths == Paths::Foam {
             self.gate_allowlist(&base, &oid)?;
-            self.gate_verdict(&oid)?;
+        }
+        match &self.opts.no_verdict {
+            Some(reason) => self.override_verdict(&oid, reason)?,
+            None => self.gate_verdict(&oid)?,
         }
         if !self.git(&["merge-base", "--is-ancestor", &format!("origin/{base}"), &oid]).ok {
             if self.opts.no_rebase {
@@ -409,15 +415,35 @@ impl Merger {
     }
 
     /// ADR-033 decision 6: the review of this PR must be `approved` or `skipped` for the
-    /// fetched head. The rebase below is this command's own mechanical update, verified and
-    /// CI-watched under the lock, so it does not need a new verdict. Fails closed: an
-    /// unreadable log is a missing verdict.
+    /// fetched head. Fails closed: an unreadable log is a missing verdict.
     fn gate_verdict(&self, oid: &str) -> Result<(), Stop> {
-        let events = crate::log::log_dir().map(|d| crate::log::read_since(&d, 0)).unwrap_or_default();
-        let found = pr_verdict(&events, &self.repo.display().to_string(), self.pr, oid);
+        let found = self.recorded_verdict(oid);
         let allowed = merge_allowed(&found, self.pr, oid);
         self.pr_event("verdict", oid, json!({"ok": allowed.is_ok(), "state": format!("{found:?}")}));
-        allowed.map_err(Stop::Refuse)
+        allowed.map_err(|why| {
+            Stop::Refuse(format!(
+                "{why}; review it with `cdamux run --mode review --repo {} --pr {}`, or, on the maintainer's order, merge with --no-verdict \"<reason>\"",
+                self.repo.display(),
+                self.pr
+            ))
+        })
+    }
+
+    fn recorded_verdict(&self, oid: &str) -> PrVerdict {
+        let events = crate::log::log_dir().map(|d| crate::log::read_since(&d, 0)).unwrap_or_default();
+        pr_verdict(&events, &self.repo.display().to_string(), self.pr, oid)
+    }
+
+    /// `--no-verdict`: a human decision, logged before the merge goes on. No log, no override.
+    fn override_verdict(&self, oid: &str, reason: &str) -> Result<(), Stop> {
+        let data = json!({"decision": "merge.no-verdict", "from": "human", "pr": self.pr, "head": oid, "reason": reason,
+            "text": format!("merge PR #{} without a review verdict: {reason}", self.pr)});
+        let mut ev = NewEvent::new("human", data).client("cdamux-merge");
+        ev.repo = Some(self.repo.display().to_string());
+        if let Some(agent) = std::env::var("CDAMUX_AGENT_ID").ok().filter(|v| !v.is_empty()) {
+            ev = ev.actor_agent(&agent);
+        }
+        crate::log::append(ev).map(drop).map_err(|e| Stop::Refuse(format!("cannot log the --no-verdict override: {e}")))
     }
 
     /// `orch_pr_mergeable`: GitHub computes it lazily, so UNKNOWN is re-asked until
@@ -528,6 +554,11 @@ impl Merger {
         let pushed = run_in(wt, "git", &["push", "-q", &lease, "origin", &format!("HEAD:refs/heads/{head}")]);
         if !pushed.ok {
             return refuse(format!("the leased update of {head} failed (head moved, or no write access)"));
+        }
+        // A clean rebase of this command keeps the review. Recorded before the CI watch, so a
+        // timeout there does not leave the new head unreviewed.
+        if let PrVerdict::Current(v @ (Verdict::Approved | Verdict::Skipped)) = self.recorded_verdict(old) {
+            record_verdict(&self.repo, self.pr, v, &new, &format!("carried over from {old} by the rebase of cdamux merge"), "cdamux-merge");
         }
         // GitHub lags on headRefOid after a push: poll for the pushed sha. The bound starts
         // here, not before the rebase + verify (a long verify would eat all of it). A third

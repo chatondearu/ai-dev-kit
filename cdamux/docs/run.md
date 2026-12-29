@@ -10,6 +10,7 @@ ships the PR ([Ship](#ship)). The bash entry points are removed (#767): use `cda
 cdamux run --repo R --issue N            # one issue: worktree → implement → verify → fix → open PR → ship
 cdamux run --repo R --issue N --dry-run  # print the resolved plan, spawn nothing
 cdamux run --repo R --mode pr-fix --pr N # fix an open same-repo PR (epic #681)
+cdamux run --repo R --mode review --pr N # review a PR and record the verdict `cdamux merge` needs
 cdamux run drain [--repo R]              # run the jobs queued behind the run lock (ADR-032)
 cdamux run --repo R --mode headless --prompt TEXT   # one agent + verify loop on R, no issue, PR or worktree
 cdamux run cleanup [--repo R] [--apply] [NAME...]   # list (default) or remove leftover .orch/worktrees
@@ -31,6 +32,7 @@ Every command that launches an agent needs `ORCH_GUARD=text` today: see
 | `--agent CMD` | Client of the run and its flags ([agents of a run](#agents-of-a-run)); default `$ORCH_AGENT`, then the client resolution of [`client-parity.md`](client-parity.md). |
 | `--dry-run` | Print repo, branch, worktree, PRD, epic, constraints, `max_iter`, client, tier (worker, then `tier[reviewer]` and `tier[verifier]`), the `verify` lines and `spec_ref`/`lane`; write nothing. Exit 1 when the issue has no spec. |
 | `--mode pr-fix --pr N` | Fix open PR `N` instead of an issue. `--mode` conflicts with `--issue`, `--pr` needs `--mode`. |
+| `--mode review --pr N` | Review open PR `N` and record its verdict ([review](#review)). `--queue` and `--force-clean` are refused (exit 2). |
 | `--mode headless` | One agent and a verify loop: needs `--prompt TEXT` or `--prompt-file FILE`, a non-empty prompt, an agent (same resolution as `run --issue`: `--agent`, `ORCH_AGENT_WORKER`, `ORCH_AGENT`, parent session, first CLI on `PATH`), and `--repo` (default cwd); `--pr` is refused (exit 2); `--max-iter N` (default `$ORCH_MAX_ITER`, 10); `--dry-run` prints agent, repo, verify, prompt path and stops. Its agent is [guarded](#agents-of-a-run). The prompt goes to `<repo>/.orch/headless/prompt.md`; the loop is the one below (verify at `slice`, then the grounding verifier unless `ORCH_GRAPH_VERIFY=0`). No run lock, no PR. Exit 0 done, 1 cap, 2 usage, 4 stopped, 5 blocked. `--sandbox` (the old bwrap switch) is refused with exit 2: put the client's own sandbox flags in `--agent`. |
 | `cleanup [--apply \| --dry-run] [NAME...]` | Lists what `git worktree remove --force` would remove under `<repo>/.orch/worktrees` (dry-run by default); `--apply` removes. An entry without `.git` is skipped, names with a path separator are ignored. Exit 0. |
 | `--queue` | Run lock held: queue the job for the holder instead of exiting 75 (`--mode pr-fix`, ADR-032). |
@@ -76,6 +78,18 @@ risk path (`ORCH_REVIEW_RISK_PATHS`, default `cdamux/crates`, `scripts`, `.githu
 verdict is `skipped` with the diff class as reason. `changes_requested` gets one fix hop and one
 re-review, then `blocked: review: changes_requested`. No verdict, an unreadable one, a crashed
 reviewer or a stale sha is `error`: blocked at once, no fix hop.
+
+## review
+
+`cdamux run --mode review --pr N` runs the [review gate](#review-gate) on a PR no run opened: the
+same diff classes, a fresh reviewer on a throwaway checkout of the head, the verdict only from its
+file. No fix step, no second round, no run lock, no push, comment or merge. The verdict names the
+commit read before the review; a new commit needs a new review. It prints the verdict and the
+findings file (`.orch/run/pr-N-<pid>-review-1.log`). The reviewer is `--agent`,
+`ORCH_AGENT_REVIEWER`, `ORCH_AGENT`, the parent session, else the first CLI on `PATH`, and is
+[guarded](#agents-of-a-run) like any run agent. A fork (its code would run outside a sandbox) and
+a PR that is not open are refused. Exit 0 `approved` or `skipped`, 1 otherwise, 2 refused before
+the review (nothing recorded).
 
 ## Frontier and watch
 

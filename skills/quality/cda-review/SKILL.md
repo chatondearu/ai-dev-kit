@@ -57,7 +57,7 @@ Analyze the code changes based on the following pillars:
 ### 4. Refute
 Before the conclusion, re-check Critical and Important findings (not your reasoning). Who re-checks:
 
-* **Orchestrator** (`role=orchestrator`): skip host Task / Claude `Agent` / `generalPurpose`. Re-check yourself, or the cdamux review worker *is* the refute.
+* **Orchestrator** (`role=orchestrator`): skip host Task / Claude `Agent` / `generalPurpose`. Re-check yourself, or `cdamux run --mode review` *is* the refute.
 * **cda-dev writer worker**: refute in this same worker (re-open files). Host Task is not the gate.
 * **Otherwise**: hand findings to a fresh sub-agent when the host can start one; else re-check yourself, each file re-opened.
 

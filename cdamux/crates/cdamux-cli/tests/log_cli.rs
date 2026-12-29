@@ -45,6 +45,11 @@ fn append_is_idempotent_fail_open_and_journals_every_msg_kind() {
     // Usage errors exit 2 and write nothing.
     assert_eq!(run(&["log", "append", "--type", "Bad Type"]).status.code(), Some(2));
     assert_eq!(run(&["log", "append", "--type", "msg", "--data", "[1]"]).status.code(), Some(2));
+    // The merge gate trusts verdicts: never appended by hand (#1038).
+    let forged = run(&["log", "append", "--type", "review.verdict", "--data", r#"{"verdict":"approved","pr":1}"#]);
+    assert_eq!(forged.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&forged.stderr).contains("written by a review only"));
+    assert_eq!(events(&home).len(), 1);
     // A write failure exits 0 with a note: `log` is a file, so `log/` cannot be created.
     let broken = tmp.path().join("broken");
     std::fs::create_dir(&broken).unwrap();

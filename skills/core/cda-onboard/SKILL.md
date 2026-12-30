@@ -2,7 +2,7 @@
 name: cda-onboard
 description: >-
   Audit and enable a project for the kit: report what is missing or stale (agents / foam,
-  toolchain, cdamux roots and worker opt-in, modules) with the exact fix, and record it in
+  toolchain, cdamux roots, worker opt-in and grants, modules) with the exact fix, and record it in
   `.cda/onboard.json`. Use when the user says "cda-onboard", "onboard this project", "audit
   the project setup", asks why a worker was denied `pnpm build` or a similar project
   command, or after a kit / cdamux update.
@@ -36,6 +36,31 @@ Two modes:
 5. `.cda/onboard.json` is committed with the project (shared by clones and worktrees).
 
 `--read-only` writes nothing at all (auditing a repository you must not touch).
+
+## Optional worker grants
+
+Sandboxed workers get neither of these unless the owner grants it, per project, in the
+cdamux user config (works with or without NixOS). The audit reports each one as granted or
+not and prints the exact lines:
+
+```toml
+[worker.projects."<main checkout>"]
+github_read = true
+fluffmind = { vault = "<vault id>", folder = "<folder>" }
+```
+
+| Key | Exposes to the project's sandboxed workers | Host prerequisite |
+| --- | ------------------------------------------ | ----------------- |
+| `github_read` | Read only: this repo's issues, PRs, comments, reviews and CI logs, with your gh login (no token enters the sandbox). Origin on github.com only | `gh auth login` |
+| `fluffmind` | Read **and write** the notes under `folder` (`""`: whole vault) with your credentials; `move` rewrites links anywhere in the vault; optional `server` | `fluffmind` on PATH and logged in (`cda-fluffmind`) |
+
+Both bring text written by others, which can try to steer the worker. Not for `--here`
+workers. After a cdamux update run `cdamux restart --all`; only workers spawned after a
+grant are told its commands. Details: `doc/configuration.md`.
+
+Show the printed section **as is**. Never add a grant line yourself, `--apply` included:
+the owner does it. A managed config (symlink into the Nix store or out of `$HOME`): the
+change goes in their config system.
 
 ## cdamux config write rules
 

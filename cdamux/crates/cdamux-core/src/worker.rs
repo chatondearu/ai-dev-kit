@@ -1256,6 +1256,24 @@ pub fn compose_worker_first_prompt(parent: &str, user: Option<&str>) -> String {
     }
 }
 
+/// `user` preceded by the GitHub read commands, when the user config grants them to the
+/// project of `repo` and its origin is on GitHub ([`crate::worker_gh`]).
+fn with_github_read(repo: &Path, user: Option<String>) -> Option<String> {
+    let cfg = crate::load_config().map(|c| c.worker).unwrap_or_default();
+    let on_github = || {
+        crate::worktree::git_stdout(repo, &["config", "--get", "remote.origin.url"])
+            .is_some_and(|url| crate::worker_git::github_slug(url.trim()).is_some())
+    };
+    if !on_github() || !crate::worker_optin::main_checkout(repo).is_some_and(|m| crate::worker_gh::granted(&cfg, &m)) {
+        return user;
+    }
+    let section = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../prompts/worker-github-read.md")).trim();
+    Some(match user {
+        Some(u) => format!("{section}\n\n{u}"),
+        None => section.to_string(),
+    })
+}
+
 /// Prefer session registry; fall back to agent state docs by `host` (CreatedUnrecorded).
 pub(crate) fn resolve_spawned_agent_id(host: &str) -> String {
     crate::session_registry::load(host)
@@ -1920,6 +1938,11 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
     };
     let user_prompt = match &wip {
         Some(w) => Some(format!("{}\n\n{}", w.instruction(), user_prompt.unwrap_or_default())),
+        None => user_prompt,
+    };
+    // Named only to a worker that has it: sandboxed, on its own branch, granted.
+    let user_prompt = match target_repo.as_deref().filter(|_| sandbox && !req.here) {
+        Some(repo) => with_github_read(repo, user_prompt),
         None => user_prompt,
     };
     let prompt = compose_worker_first_prompt(req.caller_id, user_prompt.as_deref());
@@ -3657,6 +3680,28 @@ console.log('plugin ok');
         let f = Path::new("/st/it's dir/w1.md");
         let (cmd, _) = with_first_prompt("opencode", "opencode", Some("go"), Some(f));
         assert_eq!(cmd, "opencode --prompt \"$(cat '/st/it'\\''s dir/w1.md')\"");
+    }
+
+    #[test]
+    fn github_reads_are_named_only_to_a_granted_project() {
+        let _g = crate::paths::env_lock();
+        let t = tempfile::tempdir().unwrap();
+        let repo = t.path().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        assert!(crate::hermetic::Command::new("git").arg("-C").arg(&repo).args(["init", "-q"]).status().unwrap().success());
+        let config = t.path().join("config.toml");
+        std::env::set_var("CDAMUX_CONFIG", &config);
+        let user = Some("task".to_string());
+        assert_eq!(with_github_read(&repo, user.clone()), user, "no config: off");
+        std::fs::write(&config, format!("schema_version = 1\n[worker.projects.\"{}\"]\ngithub_read = true\n", repo.display())).unwrap();
+        assert_eq!(with_github_read(&repo, user.clone()), user, "no GitHub origin: nothing to name");
+        let origin = ["remote", "add", "origin", "https://github.com/me/own.git"];
+        assert!(crate::hermetic::Command::new("git").arg("-C").arg(&repo).args(origin).status().unwrap().success());
+        let granted = with_github_read(&repo, user);
+        std::env::remove_var("CDAMUX_CONFIG");
+        let granted = granted.unwrap();
+        assert!(granted.contains("cdamux worker gh-read pr checks") && granted.ends_with("task"), "{granted}");
+        assert!(!worker_preamble("a-p").contains("worker gh-read"), "the preamble itself names no grant");
     }
 
     #[test]

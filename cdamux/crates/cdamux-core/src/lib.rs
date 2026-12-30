@@ -78,6 +78,7 @@ mod worker_archive;
 pub use worker_archive::{agent_record_any, archived_agents, remove_worktree, RemovedWorktree};
 pub mod worker_git;
 mod worker_optin;
+pub mod worker_gh;
 pub mod nix_cache;
 mod dev_shell;
 pub use worker_optin::{check_config, ConfigCheck};
@@ -380,6 +381,9 @@ pub struct WorkerProject {
     /// Sandboxed workers get the flake's dev shell `PATH`, computed on the host ([`dev_shell`]).
     #[serde(default)]
     pub dev_shell: bool,
+    /// Sandboxed workers read their own GitHub repo through the broker ([`worker_gh`]).
+    #[serde(default)]
+    pub github_read: bool,
 }
 
 impl Default for Config {

@@ -5,6 +5,9 @@ One section per release, newest first. How to cut one:
 
 ## Unreleased
 
+- `[worker.projects."<main checkout>"] github_read = true` (host config, off by default) lets
+  sandboxed workers read their own repo's issues, PRs, checks and failing CI logs with
+  `cdamux worker gh-read`. No token enters the sandbox.
 - The bash harness is removed (#767): use `cdamux run` and `cdamux merge`.
 - `foam-board.sh reconcile` now needs `cdamux` and also archives finished plans.
 - `cda-graph`'s `graph-node.sh` and `graph-plan-validate.sh` are removed. The validator's

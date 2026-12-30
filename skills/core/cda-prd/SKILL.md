@@ -34,6 +34,8 @@ architecture decision.
    gh issue list --state all --search "keywords" --limit 20
    gh pr list --state all --search "keywords" --limit 20
    ```
+   A sandboxed cdamux worker has no `gh` login: list issues with the command its preamble
+   names, if any (no search, no PR list), and say what you could not check.
 5. If an accepted ADR contradicts the feature — cite it and ask to supersede.
 
 ## PRD in Fluffmind (`.fluffmind.toml`)

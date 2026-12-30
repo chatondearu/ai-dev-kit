@@ -121,6 +121,25 @@ fn digest_lists_recorded_workers_and_acks_nothing() {
     assert_eq!(no_id.status.code(), Some(2));
 }
 
+/// `worker gh-read` hands its flags to the allowlist (clap keeps none of them) and acts for
+/// a recorded worker only.
+#[test]
+fn worker_gh_read_takes_its_flags_and_needs_a_worker_record() {
+    let tmp = tempfile::tempdir().unwrap();
+    for args in [&["run", "view", "1", "--log-failed"][..], &["issue", "list", "--state=all", "--limit", "5"]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_cdamux"))
+            .args(["worker", "gh-read"])
+            .args(args)
+            .env("CDAMUX_HOME", tmp.path())
+            .env("CDAMUX_AGENT_ID", "a-none")
+            .output()
+            .expect("spawn cdamux");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {err}");
+        assert!(err.contains("no agent record"), "{args:?}: {err}");
+    }
+}
+
 #[test]
 fn worker_peek_not_found() {
     let tmp = tempfile::tempdir().unwrap();

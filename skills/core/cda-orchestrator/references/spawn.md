@@ -53,7 +53,9 @@ creation (ADR-019 amendment 2026-12-11 (b)). Restore keeps it.
 
 Every client runs inside the cdamux sandbox by default (`--guard=sandbox`, ADR-028): the
 worktree is writable, network git goes through `cdamux worker push|fetch|pr-create`, and
-no client is refused for lack of a guard. The default agent is still `claude`. `--unguarded`
+no client is refused for lack of a guard. A sandboxed worker reads GitHub only when the user
+config grants its project `github_read` (its preamble then names the command); otherwise put
+the issue or PR text it needs in the spec, and never tell it to use `gh`. The default agent is still `claude`. `--unguarded`
 is gone. `--guard=text` (the old text guard, Claude only, one release) is the maintainer's
 call, like `--model`: never add it on your own.
 

@@ -71,6 +71,10 @@ default = "claude"
 # JAVA_HOME-like variables.
 # [worker.projects."~/dev/my-app"]
 # dev_shell = true
+# `github_read = true` (off by default): sandboxed workers read their own repo's issues, PRs,
+# checks and failing CI logs through the broker, with your gh login (never given to them).
+# [worker.projects."~/dev/my-app"]
+# github_read = true
 
 [agents.cursor]
 command = "cursor-agent"

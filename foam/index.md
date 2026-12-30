@@ -30,6 +30,7 @@ Map of Content (MOC). Start here before product or architecture decisions.
 - [[architecture/live-board|Live Board projection]]
 - [[research/tier-usage-baseline|Tier usage baseline]] (#974; measured table pending)
 - [[research/orchestration-v2|Orchestration v2 study]] (board vs messages, pull vs push, context budget; decision card [[board/orch-v2-decision|orch-v2-decision]])
+- [Factory review 2026-12-30](research/factory-review-2026-12-30.html) (HTML, French: flows, figures, ranked recommendations; study only, nothing decided)
 
 ## Decisions (ADRs)
 

@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan de la fabrique — à valider</title>
+<style>
+  :root {
+    color-scheme: light;
+    --plane: #f9f9f9; --surface: #ffffff; --surface-2: #f3f3f3;
+    --ink: #191919; --ink-2: #5f5f5f; --grid: #e7e7e7;
+    --border: rgba(11,11,11,0.10); --border-strong: rgba(11,11,11,0.28);
+    --blue: #257de0; --good: #0a8f1e; --warning: #b87800; --critical: #c9302f; --link: #1b64be;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --plane: #0b0b0b; --surface: #191919; --surface-2: #232323;
+      --ink: #efefef; --ink-2: #a6a6a6; --grid: #303030;
+      --border: rgba(255,255,255,0.10); --border-strong: rgba(255,255,255,0.30);
+      --blue: #5aa5f5; --good: #53c556; --warning: #e0a83a; --critical: #ef7a7a; --link: #84b9f3;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --plane: #0b0b0b; --surface: #191919; --surface-2: #232323;
+    --ink: #efefef; --ink-2: #a6a6a6; --grid: #303030;
+    --border: rgba(255,255,255,0.10); --border-strong: rgba(255,255,255,0.30);
+    --blue: #5aa5f5; --good: #53c556; --warning: #e0a83a; --critical: #ef7a7a; --link: #84b9f3;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--plane); color: var(--ink); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 96px; }
+  h1 { font-size: 1.9rem; line-height: 1.2; margin: 0 0 6px; }
+  h2 { font-size: 1.35rem; margin: 56px 0 10px; padding-top: 12px; border-top: 1px solid var(--grid); }
+  h3 { font-size: 1.08rem; margin: 30px 0 8px; }
+  p { margin: 8px 0; max-width: 80ch; }
+  li { margin: 5px 0; max-width: 80ch; }
+  a { color: var(--link); }
+  code { font: .88em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+  .lead, .small { color: var(--ink-2); } .small { font-size: .86rem; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; margin: 14px 0; }
+  .card > h2:first-child { margin-top: 0; border: 0; padding-top: 0; }
+  .topbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  button { font: inherit; font-size: .84rem; color: var(--ink); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; padding: 5px 10px; cursor: pointer; }
+  button[aria-pressed="true"] { background: var(--surface-2); font-weight: 700; }
+  nav.toc { columns: 2; column-gap: 28px; font-size: .93rem; }
+  nav.toc a { display: block; padding: 2px 0; }
+  @media (max-width: 640px) { nav.toc { columns: 1; } }
+  .tw { overflow-x: auto; margin: 12px 0; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  th { color: var(--ink-2); font-weight: 600; font-size: .8rem; }
+  tr:target { background: var(--surface-2); outline: 2px solid var(--blue); outline-offset: -2px; }
+  .lots { min-width: 1080px; }
+  .lots td:first-child { font-weight: 700; white-space: nowrap; }
+  .lots td:nth-child(2) { min-width: 270px; } .lots td:nth-child(5) { min-width: 210px; }
+  .core::after { content: " ★"; color: var(--blue); }
+  .nw { white-space: nowrap; }
+  .v { white-space: nowrap; font-weight: 600; }
+  .v.p::before { content: "→ "; color: var(--blue); } .v.f::before { content: "✔ "; color: var(--good); } .v.x::before { content: "✖ "; color: var(--critical); }
+  .dec { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin: 12px 0; }
+  .dec h4 { margin: 0 0 4px; font-size: 1rem; }
+  .dec p { margin: 6px 0; } .dec ul { margin: 6px 0; padding-left: 22px; }
+  .rec { border-left: 4px solid var(--good); padding-left: 10px; }
+  .callout { border-left: 4px solid var(--blue); background: var(--surface); padding: 10px 14px; border-radius: 0 10px 10px 0; margin: 12px 0; }
+  figure { margin: 16px 0; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px 10px; overflow-x: auto; }
+  figcaption { font-size: .86rem; color: var(--ink-2); margin-top: 8px; }
+  figure svg { display: block; width: 100%; min-width: 1040px; height: auto; }
+  svg text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--ink); }
+  .bx { fill: var(--surface); stroke: var(--border-strong); } .bc { fill: var(--surface); stroke: var(--blue); stroke-width: 2; }
+  .stop { fill: var(--surface-2); stroke: var(--warning); stroke-width: 2; stroke-dasharray: 5 3; }
+  .n { font-size: 13px; font-weight: 700; } .d { font-size: 11.5px; } svg text.r { font-size: 12px; font-weight: 600; fill: var(--ink-2); }
+  .ar { stroke: var(--ink-2); stroke-width: 1.5; fill: none; } .ah { fill: var(--ink-2); }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+  @media print { button, nav.toc { display: none; } }
+</style>
+</head>
+<body>
+<main>
+<div class="topbar">
+  <div>
+    <h1>Plan de la fabrique, à valider</h1>
+    <p class="lead">Tout ce que demande la <a href="../research/factory-review-2026-12-30.html">revue du 30 décembre 2026</a>, mis en ordre. Rien ne démarre avant votre accord. État : 31 décembre 2026.</p>
+  </div>
+  <button id="theme" type="button" aria-label="Basculer clair / sombre">◐ Thème</button>
+</div>
+
+<section class="card" id="resume">
+<h2>1. L'essentiel</h2>
+<p><strong>Je recommande de lancer les phases 0 et 1 maintenant, et de décider de la suite sur des mesures.</strong> Pour cela, il faut répondre aux six décisions du <a href="#tour1">tour 1</a>. Répondre « oui » accepte mes six recommandations.</p>
+<p>Le plan compte 61 lots en sept phases. Un lot est une PR, sauf quatre plus gros qui seront redécoupés. Les 33 lots marqués ★ forment le noyau : ils visent les trois douleurs principales (merges, disque, allers-retours) et ne dépendent que les uns des autres. Les 28 autres peuvent attendre ou être abandonnés sans bloquer le noyau.</p>
+<div class="tw"><table>
+<thead><tr><th>Phase</th><th>Ce que vous y gagnez</th><th>Lots (★)</th><th>Ce qu'il faut de vous</th></tr></thead>
+<tbody>
+<tr><td><a href="#p0">0. Décider et mesurer</a></td><td>Plus de merge sur CI rouge, un point de départ chiffré, et deux essais qui évitent de construire sur une hypothèse fausse</td><td>7 (6)</td><td>Tour 1 ; deux manipulations sur l'hôte</td></tr>
+<tr><td><a href="#p1">1. Réparer</a></td><td>Le verify du merge dit la vérité, les secrets sont arrêtés avant publication, le disque se libère, les messages arrivent</td><td>14 (12)</td><td>Rien de plus</td></tr>
+<tr><td><a href="#p2">2. Un worker autonome</a></td><td>Il installe ses dépendances, suit sa CI, corrige sa PR ; un worker neuf reprend une PR existante</td><td>14 (8)</td><td>Tour 2</td></tr>
+<tr><td><a href="#p3">3. N'importe quel agent</a></td><td><code>cdamux run</code> fonctionne dans le bac à sable, avec deux clients vérifiés en réel</td><td>8 (4)</td><td>Tour 3 ; essais en réel</td></tr>
+<tr><td><a href="#p4">4. Débit</a></td><td>Un ordre par lot de PR au lieu d'un par PR ; moins de tours d'orchestrateur</td><td>9 (2)</td><td>Tour 4</td></tr>
+<tr><td><a href="#p5">5. QA et board</a></td><td>Une séance de contrôle par lot ; plus de PR de statut</td><td>4 (0)</td><td>Tour 4</td></tr>
+<tr><td><a href="#p6">6. Alléger</a></td><td>Le vieux garde-fou texte et les migrations inachevées disparaissent</td><td>5 (1)</td><td>Rien de plus</td></tr>
+</tbody></table></div>
+<div class="callout"><strong>Un défaut à corriger tout de suite, absent de l'audit.</strong> <code>cdamux merge</code> accepte une PR à jour sans lire sa CI, même rouge. C'est le lot <a href="#l0-7">0.7</a>, le premier à lancer. D'ici là, regarder la CI avant chaque ordre de merge.</div>
+<p><strong>Trois points où ce plan s'écarte de l'audit :</strong></p>
+<ul>
+<li><strong>Le train de merge ne peut pas fonctionner tel qu'il est dessiné.</strong> GitHub réécrit les commits à chaque « rebase and merge », même si la branche est à jour. Après le premier merge, les PR suivantes ne reposent donc plus sur la branche principale. Un essai (<a href="#l0-5">0.5</a>) doit choisir la bonne méthode avant tout code.</li>
+<li><strong>Lire la CI depuis un worker existe déjà dans le code</strong>, mais pas dans le binaire installé sur cet hôte. Une partie de la douleur vient de là : ce qui est mergé n'est pas forcément installé.</li>
+<li><strong>Un secret doit être arrêté avant sa publication</strong>, pas pendant la vérification. Une fois poussé sur un dépôt public, il est perdu.</li>
+</ul>
+</section>
+
+<nav class="toc card" aria-label="Sommaire">
+  <a href="#resume">1. L'essentiel</a>
+  <a href="#lire">2. Lire le plan</a>
+  <a href="#schema">3. L'ordre, en un schéma</a>
+  <a href="#phases">4. Les phases, lot par lot</a>
+  <a href="#parallele">5. Ce qui peut avancer en parallèle</a>
+  <a href="#mesure">6. Mesurer les gains</a>
+  <a href="#decisions">7. Décisions à prendre</a>
+  <a href="#critique">8. Où l'audit est fragile</a>
+  <a href="#adr">9. Conflits avec les ADR acceptés</a>
+  <a href="#securite">10. Conséquences de sécurité</a>
+  <a href="#clients">11. Ce qui dépend d'un client</a>
+  <a href="#trace">12. Traçabilité complète</a>
+  <a href="#limites">13. Ce que je n'ai pas pu vérifier</a>
+</nav>
+
+<h2 id="lire">2. Lire le plan</h2>
+<ul>
+<li><strong>Taille.</strong> S : une petite PR. M : une PR normale. L : à redécouper en deux à quatre PR, avec son propre plan court.</li>
+<li><strong>Tier.</strong> Le niveau de modèle du worker : <code>medium</code> pour l'ordinaire, <code>large</code> pour ce qui touche aux permissions, à la concurrence, au journal d'événements ou à la branche principale (règle de l'ADR-024). Le relecteur est toujours <code>large</code>. Aucun lot ne demande <code>xxl</code>.</li>
+<li><strong>Couloir.</strong> Les lots d'un même couloir touchent les mêmes fichiers : ils passent l'un après l'autre. Deux couloirs différents peuvent avancer ensemble.</li>
+<li><strong>Dépend de.</strong> Seulement les vraies dépendances. L'ordre dans un couloir s'y ajoute.</li>
+<li><strong>Hôte.</strong> Une action que seul le mainteneur peut faire, sur sa machine.</li>
+</ul>
+<div class="tw"><table>
+<thead><tr><th>Couloir</th><th>Sujet</th><th>Fichiers en commun</th></tr></thead>
+<tbody>
+<tr><td>V</td><td>Vérifier et merger</td><td><code>merge.rs</code>, <code>verify.rs</code>, <code>gate_batch.rs</code>, <code>pr_watch.rs</code></td></tr>
+<tr><td>B</td><td>Courtier : ce qu'un worker publie</td><td><code>worker_git.rs</code>, <code>worker_gh.rs</code>, réglages par projet</td></tr>
+<tr><td>S</td><td>Lancement et bac à sable</td><td><code>worker.rs</code>, <code>worker_sandbox.rs</code>, <code>boundary.rs</code></td></tr>
+<tr><td>R</td><td><code>cdamux run</code> et revue</td><td><code>run_*.rs</code>, <code>launch.rs</code>, prompts de <code>cda-dev</code></td></tr>
+<tr><td>M</td><td>Messages, digest, mesures</td><td><code>msg.rs</code>, <code>digest.rs</code>, projections du journal</td></tr>
+<tr><td>D</td><td>Disque et worktrees</td><td><code>worktree.rs</code>, <code>worktree_clean.rs</code>, <code>worker_archive.rs</code></td></tr>
+<tr><td>T</td><td>Textes et règles</td><td><code>skills/</code>, <code>foam/</code>, <code>doc/</code>, <code>scripts/</code></td></tr>
+</tbody></table></div>
+
+<h2 id="schema">3. L'ordre, en un schéma</h2>
+<figure>
+<svg viewBox="0 0 1300 548" role="img" aria-label="Chaînes de dépendances principales. Merge : 1.1, 1.2, 2.11, 4.1, 4.2, avec l'essai 0.5 avant 4.1. Frontière : 1.3, 1.4, 2.2, 2.3, 3.1, 3.2, puis 3.4 et 3.5, puis 6.1. Lancement : 1.10, 1.11, 2.1, 2.4. Messages : 1.6, 2.9, 4.4. Disque : 0.6, 1.8, 1.9, 3.3, 4.9. Preuve : 1.12, 1.13, 2.10, 2.12. Mesure : 0.2, 0.3, point d'arrêt.">
+  <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="ah" d="M0 0L10 5L0 10z"/></marker></defs>
+  <g class="ar" marker-end="url(#ah)">
+    <!-- merge -->
+    <path d="M352,58 H372" marker-end="url(#ah)"/><path d="M482,58 H632" marker-end="url(#ah)"/><path d="M742,58 H1022" marker-end="url(#ah)"/><path d="M1132,58 H1152" marker-end="url(#ah)"/>
+    <path d="M167,38 V18 H1077 V36" marker-end="url(#ah)"/>
+    <!-- frontière -->
+    <path d="M352,128 H372" marker-end="url(#ah)"/><path d="M482,128 H502" marker-end="url(#ah)"/><path d="M612,128 H632" marker-end="url(#ah)"/><path d="M742,128 H762" marker-end="url(#ah)"/><path d="M872,128 H892" marker-end="url(#ah)"/><path d="M1002,128 H1022" marker-end="url(#ah)"/><path d="M1132,128 H1152" marker-end="url(#ah)"/>
+    <!-- lancement -->
+    <path d="M352,198 H372" marker-end="url(#ah)"/><path d="M482,198 H502" marker-end="url(#ah)"/><path d="M612,198 H762" marker-end="url(#ah)"/><path d="M687,148 V190 H760" marker-end="url(#ah)"/>
+    <path d="M297,218 V268 H502" marker-end="url(#ah)"/><path d="M612,268 H762" marker-end="url(#ah)"/>
+    <!-- messages -->
+    <path d="M352,338 H502" marker-end="url(#ah)"/><path d="M612,338 H762" marker-end="url(#ah)"/>
+    <!-- disque -->
+    <path d="M352,408 H372" marker-end="url(#ah)"/><path d="M297,428 V442" marker-end="none"/><path d="M167,428 V442 H1192 V430" marker-end="url(#ah)"/><path d="M947,148 V408 H1020" marker-end="url(#ah)"/><path d="M1132,408 H1152" marker-end="url(#ah)"/>
+    <!-- preuve -->
+    <path d="M352,478 H372" marker-end="url(#ah)"/><path d="M482,478 H502" marker-end="url(#ah)"/><path d="M612,478 H632" marker-end="url(#ah)"/>
+    <!-- mesure -->
+    <path d="M222,528 H242" marker-end="url(#ah)"/><path d="M352,528 H372" marker-end="url(#ah)"/>
+  </g>
+  <text class="r" x="6" y="62">Merge</text><text class="r" x="6" y="132">Frontière</text><text class="r" x="6" y="202">Lancement</text><text class="r" x="6" y="272">Exécuter, voir</text><text class="r" x="6" y="342">Messages</text><text class="r" x="6" y="412">Disque</text><text class="r" x="6" y="482">Preuves</text><text class="r" x="6" y="532">Mesures</text>
+
+  <a href="#l0-5"><rect class="bc" x="112" y="38" width="110" height="40" rx="6"/><text class="n" x="120" y="54">0.5</text><text class="d" x="120" y="70">Essai de pose</text></a>
+  <a href="#l1-1"><rect class="bc" x="242" y="38" width="110" height="40" rx="6"/><text class="n" x="250" y="54">1.1</text><text class="d" x="250" y="70">Verify honnête</text></a>
+  <a href="#l1-2"><rect class="bc" x="372" y="38" width="110" height="40" rx="6"/><text class="n" x="380" y="54">1.2</text><text class="d" x="380" y="70">Merge en fond</text></a>
+  <a href="#l2-11"><rect class="bc" x="632" y="38" width="110" height="40" rx="6"/><text class="n" x="640" y="54">2.11</text><text class="d" x="640" y="70">Gate exigé</text></a>
+  <a href="#l4-1"><rect class="bc" x="1022" y="38" width="110" height="40" rx="6"/><text class="n" x="1030" y="54">4.1</text><text class="d" x="1030" y="70">Train</text></a>
+  <a href="#l4-2"><rect class="bx" x="1152" y="38" width="130" height="40" rx="6"/><text class="n" x="1160" y="54">4.2</text><text class="d" x="1160" y="70">Règle permanente</text></a>
+
+  <a href="#l1-3"><rect class="bc" x="242" y="108" width="110" height="40" rx="6"/><text class="n" x="250" y="124">1.3</text><text class="d" x="250" y="140">Secrets</text></a>
+  <a href="#l1-4"><rect class="bc" x="372" y="108" width="110" height="40" rx="6"/><text class="n" x="380" y="124">1.4</text><text class="d" x="380" y="140">Réglages git</text></a>
+  <a href="#l2-2"><rect class="bc" x="502" y="108" width="110" height="40" rx="6"/><text class="n" x="510" y="124">2.2</text><text class="d" x="510" y="140">Texte de PR</text></a>
+  <a href="#l2-3"><rect class="bc" x="632" y="108" width="110" height="40" rx="6"/><text class="n" x="640" y="124">2.3</text><text class="d" x="640" y="140">Droit de publier</text></a>
+  <a href="#l3-1"><rect class="bc" x="762" y="108" width="110" height="40" rx="6"/><text class="n" x="770" y="124">3.1</text><text class="d" x="770" y="140">Sous-plan</text></a>
+  <a href="#l3-2"><rect class="bc" x="892" y="108" width="110" height="40" rx="6"/><text class="n" x="900" y="124">3.2</text><text class="d" x="900" y="140">run dans le bac</text></a>
+  <a href="#l3-4"><rect class="bc" x="1022" y="108" width="110" height="40" rx="6"/><text class="n" x="1030" y="124">3.4 · 3.5</text><text class="d" x="1030" y="140">Revue, clients</text></a>
+  <a href="#l6-1"><rect class="bc" x="1152" y="108" width="130" height="40" rx="6"/><text class="n" x="1160" y="124">6.1</text><text class="d" x="1160" y="140">Fin du garde-fou</text></a>
+
+  <a href="#l1-10"><rect class="bc" x="242" y="178" width="110" height="40" rx="6"/><text class="n" x="250" y="194">1.10</text><text class="d" x="250" y="210">Préambule</text></a>
+  <a href="#l1-11"><rect class="bc" x="372" y="178" width="110" height="40" rx="6"/><text class="n" x="380" y="194">1.11</text><text class="d" x="380" y="210">Irritants</text></a>
+  <a href="#l2-1"><rect class="bc" x="502" y="178" width="110" height="40" rx="6"/><text class="n" x="510" y="194">2.1</text><text class="d" x="510" y="210">Branche de base</text></a>
+  <a href="#l2-4"><rect class="bc" x="762" y="178" width="110" height="40" rx="6"/><text class="n" x="770" y="194">2.4</text><text class="d" x="770" y="210">Reprise de PR</text></a>
+
+  <a href="#l2-6"><rect class="bc" x="502" y="248" width="110" height="40" rx="6"/><text class="n" x="510" y="264">2.6</text><text class="d" x="510" y="280">Dépendances</text></a>
+  <a href="#l3-7"><rect class="bx" x="762" y="248" width="110" height="40" rx="6"/><text class="n" x="770" y="264">3.7</text><text class="d" x="770" y="280">Interface vue</text></a>
+
+  <a href="#l1-6"><rect class="bc" x="242" y="318" width="110" height="40" rx="6"/><text class="n" x="250" y="334">1.6</text><text class="d" x="250" y="350">Livraison sûre</text></a>
+  <a href="#l2-9"><rect class="bc" x="502" y="318" width="110" height="40" rx="6"/><text class="n" x="510" y="334">2.9</text><text class="d" x="510" y="350">Attente de CI</text></a>
+  <a href="#l4-4"><rect class="bc" x="762" y="318" width="110" height="40" rx="6"/><text class="n" x="770" y="334">4.4</text><text class="d" x="770" y="350">Règles codées</text></a>
+
+  <a href="#l0-6"><rect class="bc" x="112" y="388" width="110" height="40" rx="6"/><text class="n" x="120" y="404">0.6</text><text class="d" x="120" y="420">Relevé disque</text></a>
+  <a href="#l1-8"><rect class="bc" x="242" y="388" width="110" height="40" rx="6"/><text class="n" x="250" y="404">1.8</text><text class="d" x="250" y="420">Ramassage</text></a>
+  <a href="#l1-9"><rect class="bx" x="372" y="388" width="110" height="40" rx="6"/><text class="n" x="380" y="404">1.9</text><text class="d" x="380" y="420">Refus utile</text></a>
+  <a href="#l3-3"><rect class="bx" x="1022" y="388" width="110" height="40" rx="6"/><text class="n" x="1030" y="404">3.3</text><text class="d" x="1030" y="420">Un seul schéma</text></a>
+  <a href="#l4-9"><rect class="bx" x="1152" y="388" width="130" height="40" rx="6"/><text class="n" x="1160" y="404">4.9</text><text class="d" x="1160" y="420">Emplacements</text></a>
+
+  <a href="#l1-12"><rect class="bc" x="242" y="458" width="110" height="40" rx="6"/><text class="n" x="250" y="474">1.12</text><text class="d" x="250" y="490">Textes</text></a>
+  <a href="#l1-13"><rect class="bc" x="372" y="458" width="110" height="40" rx="6"/><text class="n" x="380" y="474">1.13</text><text class="d" x="380" y="490">Règles de revue</text></a>
+  <a href="#l2-10"><rect class="bc" x="502" y="458" width="110" height="40" rx="6"/><text class="n" x="510" y="474">2.10</text><text class="d" x="510" y="490">Critères typés</text></a>
+  <a href="#l2-12"><rect class="bx" x="632" y="458" width="110" height="40" rx="6"/><text class="n" x="640" y="474">2.12</text><text class="d" x="640" y="490">Dossier relecteur</text></a>
+
+  <a href="#l0-2"><rect class="bc" x="112" y="508" width="110" height="38" rx="6"/><text class="n" x="120" y="524">0.2</text><text class="d" x="120" y="539">Usage complet</text></a>
+  <a href="#l0-3"><rect class="bc" x="242" y="508" width="110" height="38" rx="6"/><text class="n" x="250" y="524">0.3</text><text class="d" x="250" y="539">Quatre mesures</text></a>
+  <a href="#d1"><rect class="stop" x="372" y="508" width="370" height="38" rx="6"/><text class="n" x="384" y="524">Point d'arrêt à la fin de chaque phase</text><text class="d" x="384" y="539">Relire les mesures, puis continuer, réduire ou arrêter</text></a>
+</svg>
+<figcaption>Cadre bleu : lot du noyau. Chaque ligne est une chaîne ; plusieurs lignes avancent en même temps. Le schéma montre les chaînes principales ; la colonne « Dépend de » des tableaux fait foi. Chaque case mène au lot.</figcaption>
+</figure>
+<p>Le chemin le plus long est celui de la frontière : 1.3 → 1.4 → 2.2 → 2.3 → 3.1 → 3.2 → 3.4 → 6.1. C'est lui qui fixe la durée totale. Le train de merge n'en dépend pas.</p>
+
+<h2 id="phases">4. Les phases, lot par lot</h2>
+<p>Pour chaque phase : on ne l'ouvre que si la précédente a passé son point d'arrêt, mais un lot sans dépendance peut être avancé si un couloir est libre.</p>
+
+<h3 id="p0">Phase 0. Décider et mesurer</h3>
+<p><strong>Sortie :</strong> aucun merge ne passe sans lire la CI, les réponses du tour 1 sont écrites dans les ADR, le point de départ est figé, les deux essais ont une conclusion.</p>
+<div class="tw"><table class="lots">
+<thead><tr><th>Lot</th><th>Contenu</th><th>Couloir, taille, tier</th><th>Dépend de</th><th>Accepté quand</th><th>Gain, et comment le voir</th><th>Migration, retour arrière</th></tr></thead>
+<tbody>
+<tr id="l0-1"><td class="core">0.1</td><td><strong>Écrire les décisions dans les ADR.</strong> Une PR de docs reprend vos réponses du tour 1 et amende les ADR concernés. Les tours suivants feront de même.</td><td>T · S · large</td><td>Tour 1</td><td>Chaque décision prise a sa ligne dans un ADR, avec la date. Aucun ADR accepté n'est contredit en silence.</td><td>Aucun lot ne s'arrête sur une décision manquante. Compter les <code>ask</code> de ce type.</td><td>Docs seulement ; annuler la PR.</td></tr>
+<tr id="l0-2"><td class="core">0.2</td><td><strong>Enregistrer l'usage partout.</strong> Il manque les workers en bac à sable, <code>run --pr</code> et le mode sans interface. Reprend la carte 974.</td><td>M · M · large</td><td>—</td><td>Un worker en bac à sable, un <code>pr-fix</code> et un run sans interface laissent chacun un usage non nul avec rôle et tier.</td><td>Part des sessions sans usage : viser moins de 5 %.</td><td>Champs ajoutés, jamais modifiés. Retirer l'écriture suffit.</td></tr>
+<tr id="l0-3"><td class="core">0.3</td><td><strong>Quatre mesures par semaine, et un point de départ figé</strong> (voir <a href="#mesure">§ 6</a>). Ajoute les tours de revue par PR, la taille des diffs et les remarques acceptées ou rejetées.</td><td>M · M · large</td><td>0.2 pour le coût seulement</td><td>Une commande rend les mesures depuis une date. Le tableau de départ est commité, trous compris, sans nom de projet. Un relevé par semaine est gardé : le journal n'en conserve que 30 jours.</td><td>Rend tous les autres gains vérifiables.</td><td>Lecture seule du journal ; supprimer la commande.</td></tr>
+<tr id="l0-4"><td>0.4</td><td><strong>Voir si le binaire installé est en retard.</strong> La version affiche toujours « 0.1.0 ». Y ajouter le commit, et un avertissement dans <code>doctor</code>.</td><td>T · S · medium</td><td>—</td><td><code>cdamux --version</code> donne le commit ; <code>doctor</code> prévient si le kit local est plus récent.</td><td>Fin des corrections « faites » mais absentes. Âge du binaire au point d'arrêt.</td><td>Aucun ; retirer l'avertissement.</td></tr>
+<tr id="l0-5"><td class="core">0.5</td><td><strong>Essai : comment poser un train sur la branche principale.</strong> Dépôt jetable, trois PR en chaîne, deux méthodes comparées (<a href="#d15">D15</a>). Répond aussi aux questions ouvertes de la carte 1032. <span class="small">Hôte : il faut un accès GitHub.</span></td><td>V · S · large</td><td>—</td><td>Une note dit, pour chaque méthode : sha, signature, état des PR, fermeture des issues, protection de branche, CI relancée, branche de base autre que la branche par défaut.</td><td>Évite de construire 4.1 deux fois.</td><td>Dépôt jetable, à supprimer.</td></tr>
+<tr id="l0-6"><td class="core">0.6</td><td><strong>Relever le disque réel.</strong> Sur l'hôte : dossiers présents ou fantômes, taille par type, temps d'un build à froid et à chaud. <span class="small">Hôte : un worker ne voit pas ces dossiers.</span></td><td>D · S · medium</td><td>—</td><td>Un tableau par type (build, sources, temporaire) sans nom de projet, et deux temps de build.</td><td>Dit si 4.9 vaut son prix.</td><td>Lecture seule.</td></tr>
+<tr id="l0-7"><td class="core">0.7</td><td><strong>Le merge lit toujours la CI. À faire en premier.</strong> Aujourd'hui, <code>cdamux merge</code> ne lit les contrôles qu'après un rebase : une PR à jour passe même si sa CI est rouge (<code>merge.rs:376-389</code>). L'ADR-032 demande pourtant ce contrôle. De plus, tout fichier <code>.md</code> compte comme documentation : un skill ou <code>AGENTS.md</code> échappe au verify.</td><td>V · S · large</td><td>—</td><td>PR à jour avec CI rouge ou en cours : refusée. Sans contrôle : refusée, sauf <code>allow-no-checks</code>. Skills, prompts et <code>AGENTS.md</code> ne sont plus « docs ».</td><td>Merges sur CI non verte : zéro.</td><td>Des merges acceptés aujourd'hui seront refusés : l'annoncer. Annuler la PR.</td></tr>
+</tbody></table></div>
+
+<h3 id="p1">Phase 1. Réparer</h3>
+<p><strong>Sortie :</strong> aucun merge refusé sans vraie raison, aucun lancement refusé quand des dossiers périmés occupent la place, et un binaire réinstallé.</p>
+<div class="tw"><table class="lots">
+<thead><tr><th>Lot</th><th>Contenu</th><th>Couloir, taille, tier</th><th>Dépend de</th><th>Accepté quand</th><th>Gain, et comment le voir</th><th>Migration, retour arrière</th></tr></thead>
+<tbody>
+<tr id="l1-1"><td class="core">1.1</td><td><strong>Le verify après rebase dit la vérité.</strong> Aujourd'hui, toute erreur devient « verify failed », avec un journal qui peut ne pas exister (<code>merge.rs:618</code>). La commande doit être déclarée, et non devinée dans un texte. Elle est lue sur la branche de base, pas dans la PR, et affichée. Trois issues distinctes : échec, délai dépassé, commande absente.</td><td>V · M · large</td><td>—</td><td>Un test par issue. Une PR qui change la commande est vérifiée avec l'ancienne. Un dépôt sans commande déclarée reçoit la ligne exacte à ajouter. Un journal cité existe toujours.</td><td>Refus de merge sans test en échec : viser zéro.</td><td>Les dépôts sans déclaration sont prévenus pendant une version, puis refusés. Retour : remettre la détection.</td></tr>
+<tr id="l1-2"><td class="core">1.2</td><td><strong>Un merge long tourne en fond.</strong> <code>cdamux merge</code> rend la main et envoie un seul résultat. Rien ne dépend plus du délai d'une commande de client.</td><td>V · M · large</td><td>1.1</td><td>Un verify de 20 min aboutit ; le résultat arrive une fois ; une interruption laisse le verrou libre et la PR intacte.</td><td>Merges relancés pour délai : viser zéro.</td><td>L'appel bloquant reste disponible.</td></tr>
+<tr id="l1-3"><td class="core">1.3</td><td><strong>Arrêter les secrets avant publication.</strong> Le courtier refuse de pousser une clé privée ou un jeton de forme connue ; le merge refait le contrôle pour les autres chemins.</td><td>B · M · large</td><td>D6</td><td>Clé factice refusée dans un commit intermédiaire comme dans le dernier. Le refus donne fichier et ligne, jamais la valeur.</td><td>Secrets publiés : zéro. Faux positifs comptés.</td><td>Exception par empreinte dans la config de l'hôte. Désactivable.</td></tr>
+<tr id="l1-4"><td class="core">1.4</td><td><strong>Ne plus refuser des réglages git déjà neutralisés.</strong> Le courtier coupe déjà les hooks et <code>fsmonitor</code> à chaque appel, mais refuse le dépôt qui les déclare.</td><td>B · S · large</td><td>1.3</td><td>Un dépôt avec <code>core.hooksPath</code> publie ; le hook piégé du test ne s'exécute pas. Filtres, includes et réécritures d'URL restent refusés.</td><td>Publications refusées pour un réglage : viser zéro.</td><td>Retirer deux clés de la liste.</td></tr>
+<tr id="l1-5"><td class="core">1.5</td><td><strong><code>pr-fix</code> dit ce qui l'a arrêté.</strong> Commande refusée, prompt vide, commit absent ou rebase interrompu : chacun a sa raison. Reprend la carte <code>orch-prfix-and-guard-gaps</code>.</td><td>R · M · medium</td><td>—</td><td>Un test par cause. « N'a rien changé » n'apparaît plus sans raison.</td><td><code>pr-fix</code> sans effet et sans cause : viser zéro.</td><td>Messages seulement.</td></tr>
+<tr id="l1-6"><td class="core">1.6</td><td><strong>Un message perdu se voit.</strong> Non lu après un délai : un seul renvoi du réveil, puis une erreur au parent. Un worker inactif sans <code>done</code>, ou dont la tâche de fond est morte, est signalé. Les réponses de l'orchestrateur ne lui reviennent plus.</td><td>M · M · large</td><td>—</td><td>Tests avec un pane sourd, une tâche tuée et un écho. Jamais deux renvois. Le contenu n'est pas dupliqué.</td><td>Messages non lus après 15 min : viser zéro sans alerte.</td><td>Délai à zéro : comportement actuel.</td></tr>
+<tr id="l1-7"><td class="core">1.7</td><td><strong><code>digest</code> et <code>reap</code> disent vrai.</strong> Les workers actifs passent avant les anciens, avec l'âge de leur plus vieux message non lu. <code>reap</code> traite les dormants, les bloqués et ceux dont tout est mergé.</td><td>M · S · medium</td><td>1.6</td><td>Avec 30 vieux enregistrements, tous les workers actifs restent visibles sous 1 Ko.</td><td>Respawns de workers déjà actifs : zéro.</td><td>Affichage seulement.</td></tr>
+<tr id="l1-8"><td class="core">1.8</td><td><strong>Ramasser ce qui n'est plus utile.</strong> Dossiers temporaires des sessions finies ; dossiers de build d'un worker fini dont la PR attend ; worktree entier si tout est poussé et propre.</td><td>D · M · large</td><td>0.1 (D2)</td><td>Un worktree sale, non poussé, vivant ou fait à la main n'est jamais touché. Un essai à blanc liste tout avant.</td><td>Place rendue par passage ; lancements refusés par semaine.</td><td>D'abord en essai à blanc une semaine. Un réglage coupe tout. Une branche poussée se recrée.</td></tr>
+<tr id="l1-9"><td>1.9</td><td><strong>Un refus de disque utile.</strong> Il liste les plus gros dossiers et la raison de chacun. <code>.orch/</code> est exclu dès sa création. <code>git worktree prune</code> ne tourne que sur l'hôte.</td><td>D · S · medium</td><td>1.8</td><td>Le refus donne cinq lignes et une commande. <code>prune</code> refuse de tourner dans un bac à sable (<a href="#securite">§ 10</a>).</td><td>Nettoyages à la main : viser zéro.</td><td>Un worktree fantôme se recrée depuis sa branche.</td></tr>
+<tr id="l1-10"><td class="core">1.10</td><td><strong>Un préambule juste pour ce worker-ci.</strong> Généré selon la frontière et le client réels : une seule route de publication, et ce qu'il peut exécuter (dépendances, réseau, serveur local, navigateur).</td><td>S · M · medium</td><td>—</td><td>Un texte figé par couple client et frontière ; aucun ne contient la route de l'autre. Plus court qu'aujourd'hui.</td><td><code>ask</code> pour commande refusée, par worker.</td><td>Revenir au texte commun.</td></tr>
+<tr id="l1-11"><td class="core">1.11</td><td><strong>Les irritants du lancement.</strong> Délai git borné et réessayé une fois (carte <code>git-fail-fast</code>), <code>--here</code> sur un arbre sale, lancement sans spec, défaut de <code>--guard</code> lu dans la config.</td><td>S · M · medium</td><td>1.10</td><td>Un test par cas ; chaque refus donne la commande à taper.</td><td>Lancements ratés puis réussis à l'identique : zéro.</td><td>Réglages par défaut inchangés.</td></tr>
+<tr id="l1-12"><td class="core">1.12</td><td><strong>Une règle, un endroit.</strong> Verdict manquant, <code>git merge origin/…</code>, texte multiligne de <code>cda-commit</code>, chemins <code>~/.cursor/skills</code>, <code>cargo test</code> en dur, consignes de rétro qu'un worker ne peut pas suivre. Puis un contrôle dans <code>verify.sh</code>.</td><td>T · S · medium</td><td>—</td><td>Le contrôle échoue si l'une de ces contradictions revient.</td><td>Refus dus à une consigne du kit : zéro.</td><td>Docs et gabarits ; annuler.</td></tr>
+<tr id="l1-13"><td class="core">1.13</td><td><strong>Règles de revue.</strong> Un point bloquant porte un scénario d'échec ou un correctif. Une seule auto-revue. Après deux tours, un point sans perte de données ni faille devient une carte. Le relecteur peut répondre « simplifier ? ».</td><td>T · S · large</td><td>1.12</td><td>Les prompts et les trois textes qui en parlent disent la même chose. Un essai sur trois PR passées.</td><td>Tours par PR ; part de remarques rejetées.</td><td>Prompts seulement.</td></tr>
+<tr id="l1-14"><td>1.14</td><td><strong>Moins de refus à tort sous l'ancien garde-fou.</strong> Lectures et messages seulement : ordre des options, guillemets, mot gardé dans un argument. Le refus affiche la forme acceptée.</td><td>S · S · large</td><td>D3</td><td>Les lectures citées dans la carte <code>worker-readonly-allowlist</code> passent ; aucune écriture nouvelle ne passe.</td><td><code>ask</code> pour une lecture refusée : viser zéro.</td><td>Disparaît avec 6.1.</td></tr>
+</tbody></table></div>
+
+<h3 id="p2">Phase 2. Un worker qui exécute, voit et reprend</h3>
+<p><strong>Sortie :</strong> sur un projet à dépendances et à CI distante, une PR va jusqu'au vert sans relais de l'orchestrateur ni installation à la main.</p>
+<div class="tw"><table class="lots">
+<thead><tr><th>Lot</th><th>Contenu</th><th>Couloir, taille, tier</th><th>Dépend de</th><th>Accepté quand</th><th>Gain, et comment le voir</th><th>Migration, retour arrière</th></tr></thead>
+<tbody>
+<tr id="l2-1"><td class="core">2.1</td><td><strong>Une branche de base par dépôt.</strong> Lancement, récupération, run et création de PR lisent le même réglage.</td><td>S · M · medium</td><td>1.11, D9</td><td>Avec une base <code>dev</code>, les quatre chemins visent <code>dev</code>. Sans réglage, rien ne change.</td><td>PR reciblées à la main : zéro.</td><td>Effacer le réglage.</td></tr>
+<tr id="l2-2"><td class="core">2.2</td><td><strong>Le worker corrige le texte de sa PR.</strong> Titre et corps, depuis un fichier, sur sa PR seulement.</td><td>B · S · large</td><td>1.4, D10</td><td>La PR d'un autre, un fork ou une étiquette sont refusés. Le texte passe le contrôle de secrets.</td><td>Textes de PR réécrits par l'orchestrateur : zéro.</td><td>Droit éteint par défaut, par projet.</td></tr>
+<tr id="l2-3"><td class="core">2.3</td><td><strong>Un droit de publier lié à une branche enregistrée.</strong> Aujourd'hui il est déduit du nom <code>worker/…</code>. Base commune de 2.4 et 3.2.</td><td>B · M · large</td><td>2.2</td><td>Un seul worker vivant par branche ; branche par défaut et branche de base toujours refusées ; l'enregistrement n'est pas modifiable depuis le bac.</td><td>Rend possibles 2.4 et 3.2.</td><td>Les anciens workers gardent la règle du nom.</td></tr>
+<tr id="l2-4"><td class="core">2.4</td><td><strong>Reprendre une PR avec un worker neuf</strong> (<code>worker spawn --pr N</code>). Contexte court : la spec, les remarques, le diff.</td><td>S · M · large</td><td>2.1, 2.3</td><td>Trois lignes corrigées et publiées sur la PR existante. Refus si un worker vivant tient la branche, ou pour un fork.</td><td>Réveils de workers finis ; tokens d'entrée par reprise.</td><td>L'ancien chemin reste.</td></tr>
+<tr id="l2-5"><td>2.5</td><td><strong><code>pr-fix --findings</code>.</strong> Les remarques de la revue entrent dans la spec de correction. Un worktree propre et publié est libéré.</td><td>R · S · medium</td><td>1.5</td><td>Chaque remarque a une réponse : corrigée, ou refusée avec raison.</td><td>Part des reprises réglées sans réveil.</td><td>Option ajoutée.</td></tr>
+<tr id="l2-6"><td class="core">2.6</td><td><strong>Installer les dépendances avant l'agent.</strong> Commande déclarée dans la config de l'hôte, fichier de verrouillage de la branche de base, sans scripts d'installation, dans un bac séparé (<a href="#d8">D8</a>).</td><td>S · M · large</td><td>1.10, D8</td><td>Un projet Node et un projet Rust lancent leurs tests dès le premier tour. Un paquet piégé ne lit aucun secret et n'écrit que dans le worktree.</td><td>Échecs de CI au premier passage ; installations à la main.</td><td>Par projet, éteint par défaut.</td></tr>
+<tr id="l2-7"><td>2.7</td><td><strong><code>spawn --hold</code> et <code>--input</code>.</strong> Préparer un worktree sans démarrer l'agent ; donner des fichiers en lecture à un endroit connu.</td><td>S · S · medium</td><td>1.10</td><td>Le fichier donné est lisible, non modifiable, et nommé dans le préambule.</td><td>Allers-retours « où lire ce fichier » : zéro.</td><td>Options ajoutées.</td></tr>
+<tr id="l2-8"><td>2.8</td><td><strong>Contrôler la spec avant le lancement.</strong> Les commandes citées sont comparées à ce que ce worker pourra faire. Un avertissement, pas un refus.</td><td>S · M · medium</td><td>1.10</td><td>Une spec qui demande un outil absent, le réseau ou un navigateur est signalée en moins de deux secondes.</td><td>Workers arrêtés par un critère impossible.</td><td>Avertissement seulement.</td></tr>
+<tr id="l2-9"><td class="core">2.9</td><td><strong>cdamux attend la CI.</strong> Un seul message : verte, ou rouge avec les lignes utiles, au worker concerné.</td><td>M · M · large</td><td>1.6</td><td>Survit à la fin de la session qui l'a demandé. Un nouveau commit annule l'ancienne attente. L'extrait est marqué « donnée non fiable ».</td><td>Tours d'orchestrateur par PR.</td><td>Réglage par projet.</td></tr>
+<tr id="l2-10"><td class="core">2.10</td><td><strong>Critères typés et preuves jointes.</strong> Chaque critère est <code>cmd:</code> ou <code>manual:</code>. Le worker joint commande, code de sortie et dernières lignes.</td><td>R · M · medium</td><td>1.13</td><td>Une carte sans type est signalée, pas refusée. Un critère sans preuve est visible dans la PR.</td><td>Défauts trouvés par vous après merge.</td><td>Les anciennes cartes restent valides.</td></tr>
+<tr id="l2-11"><td class="core">2.11</td><td><strong>Le résultat du gate est enregistré et exigé.</strong> <code>cdamux gate</code> note réussi ou échoué pour un commit, sa base et sa commande ; il contrôle d'abord la place libre. Il tourne dans un bac sans identifiant, car il exécute du code non mergé. <code>cdamux merge</code> l'exige.</td><td>V · M · large</td><td>1.2, D7</td><td>Un gate en échec, périmé ou absent bloque. Un worker ne peut pas écrire l'enregistrement depuis le bac.</td><td>Merges sur gate en échec : zéro.</td><td>D'abord en avertissement, puis exigé. Dérogation par PR, journalisée.</td></tr>
+<tr id="l2-12"><td>2.12</td><td><strong>Un dossier pour le relecteur.</strong> Texte de PR, commit, état de la CI, preuves, références. Second tour limité au correctif et à la liste des points.</td><td>R · M · large</td><td>2.10</td><td>Le relecteur ne répond plus « contrôles inconnus ». Le second tour relit tout si le correctif sort de son périmètre.</td><td>Coût et défauts trouvés au second tour.</td><td>Revenir à la relecture complète.</td></tr>
+<tr id="l2-13"><td>2.13</td><td><strong>Déclarer les niveaux de vérification</strong> de ce dépôt : rapide, PR, gate, et docs seules. Repérer les tests vides ; permettre une dérogation écrite. Reprend les cartes <code>orch-verify-doc-only</code> et <code>verifier-waivers</code>.</td><td>T · S · medium</td><td>1.1</td><td>Au plus deux passages complets par PR. Un défaut placé dans chaque crate est vu avant le merge.</td><td>Passages complets par PR ; attente du verrou lourd.</td><td>Retirer le fichier de niveaux.</td></tr>
+<tr id="l2-14"><td>2.14</td><td><strong>Attendre une réponse sans rien dépenser</strong> (<code>cdamux msg wait</code>). Attentes courtes, à répéter.</td><td>M · S · medium</td><td>1.6</td><td>Rend la main à la réponse ou au délai ; un message n'est jamais lu deux fois.</td><td>Réveils tapés dans un pane.</td><td>Commande ajoutée.</td></tr>
+</tbody></table></div>
+
+<h3 id="p3">Phase 3. Une seule voie, n'importe quel agent</h3>
+<p><strong>Sortie :</strong> deux clients différents mènent chacun une carte jusqu'à la PR par <code>cdamux run</code>, dans le bac à sable, sans dérogation.</p>
+<div class="tw"><table class="lots">
+<thead><tr><th>Lot</th><th>Contenu</th><th>Couloir, taille, tier</th><th>Dépend de</th><th>Accepté quand</th><th>Gain, et comment le voir</th><th>Migration, retour arrière</th></tr></thead>
+<tbody>
+<tr id="l3-1"><td class="core">3.1</td><td><strong>Sous-plan : les agents de run dans le bac.</strong> La carte <code>run-agents-sandbox-support</code> le demande. Peut commencer dès que 2.3 est mergé.</td><td>R · S · large</td><td>2.3</td><td>Identité, connexion, publication et tests sont découpés en PR.</td><td>—</td><td>Docs.</td></tr>
+<tr id="l3-2"><td class="core">3.2</td><td><strong>Les agents de run prennent le bac à sable.</strong> Chacun a son identité et son droit sur une branche. Une connexion manquante est refusée avant le départ.</td><td>R et S · L · large</td><td>3.1</td><td>Un run complet jusqu'à la PR sans <code>ORCH_GUARD=text</code>. Un test couvre ce chemin.</td><td>Part des runs dans le bac : viser 100 %.</td><td>Le garde-fou texte reste jusqu'à 6.1.</td></tr>
+<tr id="l3-3"><td>3.3</td><td><strong>Un seul schéma de worktree et de branche</strong> pour les deux voies.</td><td>D et R · M · large</td><td>3.2</td><td>Nettoyage, restauration et reprise marchent sur les deux ; l'ancien schéma reste lu.</td><td>Un seul chemin à entretenir.</td><td>Les worktrees existants finissent sur l'ancien.</td></tr>
+<tr id="l3-4"><td class="core">3.4</td><td><strong>La revue sans dépendre d'un client.</strong> Checkout en lecture seule, un seul fichier inscriptible : le verdict.</td><td>R et S · M · large</td><td>3.2</td><td>Un relecteur piégé ne peut ni modifier le checkout ni publier. Même verdict au même format avec deux clients.</td><td>Clients capables de relire : 1 → 2.</td><td>Le mode actuel reste pour Claude.</td></tr>
+<tr id="l3-5"><td class="core">3.5</td><td><strong>Deux clients de référence, vérifiés en réel.</strong> Les autres sont annoncés « sans garantie ». Reprend la carte 741. <span class="small">Hôte.</span></td><td>S · M · large</td><td>3.2, D12</td><td>Pour chacun : lancer, demander, reprendre, publier, être relu. Essai daté dans la doc.</td><td>Clients vérifiés : 1 → 2.</td><td>Docs et corrections.</td></tr>
+<tr id="l3-6"><td>3.6</td><td><strong>Des prompts sans nom d'outil.</strong> « Écris le fichier », pas le nom d'un outil. Les skills se lisent par leur chemin quand un client n'en lie aucun.</td><td>T · S · medium</td><td>1.12</td><td>Un contrôle signale un nom d'outil hors des pages propres à un client.</td><td>Refus d'outil par client.</td><td>Textes.</td></tr>
+<tr id="l3-7"><td>3.7</td><td><strong>L'interface est regardée avant le merge.</strong> Serveur local et navigateur sans écran dans le bac, captures à deux largeurs. Reprend la carte 1039.</td><td>S · L · large</td><td>2.6, D13</td><td>Deux captures jointes sans aucune demande. La page ne peut joindre ni l'hôte ni Internet.</td><td>PR d'interface avec capture : viser 100 %.</td><td>Droit par projet, éteint par défaut.</td></tr>
+<tr id="l3-8"><td>3.8</td><td><strong>Un profil pour les machines réelles</strong> (SSH, déploiement), avec une demande par étape irréversible.</td><td>S · M · large</td><td>2.8, D14</td><td>Une seule machine joignable par worker ; la clé reste hors du bac.</td><td>Opérations faites dans le pane de l'orchestrateur : zéro.</td><td>Droit par projet, éteint par défaut.</td></tr>
+</tbody></table></div>
+
+<h3 id="p4">Phase 4. Débit</h3>
+<p><strong>Sortie :</strong> un lot de PR approuvées est mergé avec un seul ordre et un seul gate.</p>
+<div class="tw"><table class="lots">
+<thead><tr><th>Lot</th><th>Contenu</th><th>Couloir, taille, tier</th><th>Dépend de</th><th>Accepté quand</th><th>Gain, et comment le voir</th><th>Migration, retour arrière</th></tr></thead>
+<tbody>
+<tr id="l4-1"><td class="core">4.1</td><td><strong>Le train de merge.</strong> Un ordre qui nomme plusieurs PR, un rebase en chaîne, un gate, puis la pose choisie en 0.5. Rouge : une relance, puis recherche de la PR fautive, qui part en correction. Avec une CI distante, chaque PR est republiée sur son maillon : la CI de la dernière couvre toute la chaîne (à prouver en 0.5).</td><td>V · L · large</td><td>0.5, 2.11, D15</td><td>Trois PR passent ; une PR fautive sort seule ; une coupure à chaque étape se reprend. L'arbre posé est celui qui a été vérifié.</td><td>Ordres et gates par PR mergée ; délai jusqu'au merge.</td><td>Merger une par une reste possible.</td></tr>
+<tr id="l4-2"><td>4.2</td><td><strong>Une règle permanente avec veto,</strong> dans la config de l'hôte.</td><td>V · M · large</td><td>4.1, D16</td><td>Une zone à risque ne monte jamais seule. Le veto arrête le train. Un dépôt ne peut pas activer la règle. Elle est refusée tant qu'un worker tourne sous le garde-fou texte, qui pourrait la modifier.</td><td>Interventions humaines par PR.</td><td>Effacer la règle.</td></tr>
+<tr id="l4-3"><td>4.3</td><td><strong>Le gate visible sur GitHub.</strong> L'hôte poste un statut sur le commit. L'exception <code>allow-no-checks</code> peut alors disparaître.</td><td>V · S · medium</td><td>2.11, D7</td><td>Statut posté par l'hôte seulement, pour le commit exact.</td><td>PR « sans contrôle » : zéro.</td><td>L'exception reste une version de plus.</td></tr>
+<tr id="l4-4"><td class="core">4.4</td><td><strong>Les événements simples sont traités par du code.</strong> Lancer la revue, mettre en file de merge, ranger un worker fini, réessayer après un plafond.</td><td>M · M · large</td><td>2.9, 1.7</td><td>Une règle s'exécute une seule fois par événement et laisse une trace. Au moindre doute, elle rend la main à l'orchestrateur.</td><td>Tours d'orchestrateur par PR ; part sans décision.</td><td>Chaque règle se coupe seule.</td></tr>
+<tr id="l4-5"><td>4.5</td><td><strong>Un fichier pour les ordres permanents</strong> (<code>cdamux order</code>), affiché en tête de <code>digest</code> et repris au redémarrage. Trois ordres deviennent des refus codés : gel des merges, plafond, dépôt en attente.</td><td>M · M · large</td><td>1.7</td><td>Un ordre survit à une compaction et à un redémarrage, avec un client sans hook. Un ordre expiré disparaît.</td><td>Ordres à répéter.</td><td>Supprimer le fichier.</td></tr>
+<tr id="l4-6"><td>4.6</td><td><strong>Pause et reprise</strong> du travail lourd.</td><td>M · S · medium</td><td>4.5</td><td>Aucun nouveau lancement ni gate en pause ; rien n'est tué.</td><td>Workers tués pour libérer la machine.</td><td>Commande ajoutée.</td></tr>
+<tr id="l4-7"><td>4.7</td><td><strong>Repartir à neuf avant la compaction.</strong> <code>digest</code> montre la taille de la conversation ; au seuil, le résumé de passage est généré.</td><td>M · S · medium</td><td>4.5, 0.2</td><td>Ordres, workers et demandes ouvertes se retrouvent après le redémarrage.</td><td>Coût moyen d'un tour d'orchestrateur.</td><td>Seuil à zéro.</td></tr>
+<tr id="l4-8"><td>4.8</td><td><strong>Lire sans worktree.</strong> Étude, plan, revue : un checkout jetable en lecture seule.</td><td>S et D · M · large</td><td>3.4</td><td>Aucune branche ni enregistrement après la fin. Le rapport est conservé ailleurs.</td><td>Worktrees créés par semaine.</td><td>Le worktree reste le choix par défaut une version.</td></tr>
+<tr id="l4-9"><td>4.9</td><td><strong>Des emplacements réutilisés pour écrire</strong> : 3 à 6 par dépôt, avec un build gardé chaud.</td><td>D · L · large</td><td>0.6, 1.8, 3.3, D18</td><td>Remise à zéro prouvée entre deux tâches. Le gate du merge ne lit jamais ce build.</td><td>Disque maximal ; temps du premier build.</td><td>Revenir à un worktree par tâche.</td></tr>
+</tbody></table></div>
+
+<h3 id="p5">Phase 5. QA et board</h3>
+<p><strong>Sortie :</strong> une liste unique de contrôles à faire, et plus de PR qui ne change qu'un statut.</p>
+<div class="tw"><table class="lots">
+<thead><tr><th>Lot</th><th>Contenu</th><th>Couloir, taille, tier</th><th>Dépend de</th><th>Accepté quand</th><th>Gain, et comment le voir</th><th>Migration, retour arrière</th></tr></thead>
+<tbody>
+<tr id="l5-1"><td>5.1</td><td><strong>Une séance de QA par lot</strong> (<code>cdamux qa list</code>). Les critères <code>manual:</code> s'accumulent, avec les commandes à copier.</td><td>M · S · medium</td><td>2.10</td><td>Un contrôle coché reste coché ; un échec devient une carte ou une annulation. Un critère <code>manual:</code> marqué bloquant retient le merge, car la séance a lieu après.</td><td>Séances de QA par semaine ; âge du plus vieux contrôle.</td><td>Lecture des cartes ; rien à migrer.</td></tr>
+<tr id="l5-2"><td>5.2</td><td><strong>« done » voyage avec le code.</strong> La PR de code passe sa propre carte à <code>done</code>.</td><td>R · M · medium</td><td>D19</td><td>Une PR qui touche une autre carte est refusée. Une PR fermée ne change rien.</td><td>PR par feature : 3 → 2.</td><td>La réconciliation actuelle reste en filet.</td></tr>
+<tr id="l5-3"><td>5.3</td><td><strong>Les états vivants sortent de git.</strong> En cours et en revue viennent du journal. La réconciliation devient un contrôle ; l'archivage se fait par lot.</td><td>M · M · large</td><td>5.2</td><td>Les cartes déjà « in-review » sont converties. Un clone sans journal affiche un état honnête.</td><td>Commits de statut par mois.</td><td>Réécrire les états depuis le journal.</td></tr>
+<tr id="l5-4"><td>5.4</td><td><strong>Le brief entre dans la PR de code,</strong> avec l'empreinte du texte que vous avez approuvé.</td><td>R · M · large</td><td>5.2, D20</td><td>Un brief modifié après votre accord bloque la revue et vous le montre.</td><td>PR par feature : 2 → 1.</td><td>La PR de cadrage reste possible.</td></tr>
+</tbody></table></div>
+
+<h3 id="p6">Phase 6. Alléger</h3>
+<p><strong>Sortie :</strong> moins de règles, de textes et de chemins qu'au départ.</p>
+<div class="tw"><table class="lots">
+<thead><tr><th>Lot</th><th>Contenu</th><th>Couloir, taille, tier</th><th>Dépend de</th><th>Accepté quand</th><th>Gain, et comment le voir</th><th>Migration, retour arrière</th></tr></thead>
+<tbody>
+<tr id="l6-1"><td class="core">6.1</td><td><strong>Retirer le garde-fou texte.</strong> Ses règles, ses gabarits et ses paragraphes de prompt.</td><td>S · M · large</td><td>3.2, 3.4, 3.5</td><td>Deux semaines sans aucun lancement sous ce garde-fou avant le retrait.</td><td>Lignes de règles et de prompt supprimées.</td><td>Version précédente du binaire.</td></tr>
+<tr id="l6-2"><td>6.2</td><td><strong>Les limites d'usage visibles.</strong> Part consommée dans <code>digest</code> quand le client la donne ; travail non urgent mis en file.</td><td>M · M · medium</td><td>0.2, D21</td><td>« Inconnu » s'affiche quand le client ne dit rien ; jamais un chiffre inventé.</td><td>Lots interrompus par une limite.</td><td>Affichage et file, désactivables.</td></tr>
+<tr id="l6-3"><td>6.3</td><td><strong>Un audit à chaque nouveau modèle.</strong> Tenter de supprimer chaque rôle et chaque étape, un à la fois.</td><td>T · M · large</td><td>0.3</td><td>Premier audit fait : chaque étape est gardée avec une mesure, ou retirée.</td><td>Étapes et textes en moins.</td><td>Remettre l'étape retirée.</td></tr>
+<tr id="l6-4"><td>6.4</td><td><strong>Finir les migrations.</strong> Arrêter l'ancien journal d'événements, archiver les plans d'écrans supprimés.</td><td>M et T · M · large</td><td>0.1 (D4)</td><td>Les lecteurs extérieurs du journal v1 sont passés au v2. Plus de plan ouvert sur un écran retiré.</td><td>Un seul format à écrire.</td><td>Relancer la double écriture.</td></tr>
+<tr id="l6-5"><td>6.5</td><td><strong>Quelques contrôles que le rédacteur ne voit pas,</strong> dans la config de l'hôte, pour les zones à risque.</td><td>V · S · large</td><td>2.11</td><td>L'échec dit quel comportement manque, sans montrer le contrôle.</td><td>Défauts trouvés par ce seul moyen.</td><td>Vider la liste.</td></tr>
+</tbody></table></div>
+
+<h2 id="parallele">5. Ce qui peut avancer en parallèle</h2>
+<p>Un lot à la fois par couloir. Je conseille <strong>trois workers de fabrique au plus</strong> en même temps : la machine n'a qu'un créneau pour les grosses vérifications, et chaque merge met les autres PR en retard.</p>
+<div class="tw"><table>
+<thead><tr><th>Couloir</th><th>Phase 0</th><th>Phase 1</th><th>Phase 2</th><th>Phase 3</th><th>Phase 4</th><th>Phases 5 et 6</th></tr></thead>
+<tbody>
+<tr><td>V</td><td>0.7 → 0.5</td><td>1.1 → 1.2</td><td>2.11</td><td></td><td>4.1 → 4.2 ; 4.3</td><td>6.5</td></tr>
+<tr><td>B</td><td></td><td>1.3 → 1.4</td><td>2.2 → 2.3</td><td></td><td></td><td></td></tr>
+<tr><td>S</td><td></td><td>1.10 → 1.11 → 1.14</td><td>2.1 → 2.6 → 2.4 → 2.7 → 2.8</td><td>3.2 → 3.5 → 3.7 → 3.8</td><td>4.8</td><td>6.1</td></tr>
+<tr><td>R</td><td></td><td>1.5</td><td>2.10 → 2.5 → 2.12</td><td>3.1 → 3.2 → 3.4</td><td></td><td>5.2 → 5.4</td></tr>
+<tr><td>M</td><td>0.2 → 0.3</td><td>1.6 → 1.7</td><td>2.9 → 2.14</td><td></td><td>4.4 → 4.5 → 4.6 → 4.7</td><td>5.1 → 5.3 ; 6.2 ; 6.4</td></tr>
+<tr><td>D</td><td>0.6</td><td>1.8 → 1.9</td><td></td><td>3.3</td><td>4.9</td><td></td></tr>
+<tr><td>T</td><td>0.1, 0.4</td><td>1.12 → 1.13</td><td>2.13</td><td>3.6</td><td></td><td>6.3</td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>Conflits entre couloirs.</strong> Presque chaque nouvelle commande touche <code>main.rs</code> (5 935 lignes). Règle : le code va dans son propre fichier, <code>main.rs</code> ne reçoit que la déclaration. Le conflit se limite alors à quelques lignes.</li>
+<li><strong>Lots à cheval.</strong> 3.2, 3.3, 3.4, 4.8 et 6.4 occupent deux couloirs. Ne rien lancer d'autre dans ces couloirs pendant ce temps.</li>
+<li><strong>Couloir S saturé.</strong> Cinq lots se suivent en phase 2. Si un seul worker est libre, commencer par 2.1, 2.6 et 2.4.</li>
+<li><strong>Bons trios.</strong> Phase 0 : 0.7, 0.2 et 0.1. Phase 1 : 1.1, 1.3 et 1.8, puis 1.2, 1.6 et 1.10. Phase 2 : 2.2, 2.1 et 2.9, puis 2.3, 2.6 et 2.10.</li>
+<li><strong>Les lots se servent entre eux.</strong> Réinstaller <code>cdamux</code> à la fin de chaque phase, sinon la phase suivante tourne avec les anciens défauts (<a href="#d5">D5</a>).</li>
+</ul>
+
+<h2 id="mesure">6. Mesurer les gains</h2>
+<p>Les gains de l'audit sont des estimations. Ce plan n'en promet aucun en chiffres tant que 0.3 n'a pas donné de point de départ.</p>
+<div class="tw"><table>
+<thead><tr><th>Mesure</th><th>Source</th><th>Lots qui doivent la faire bouger</th></tr></thead>
+<tbody>
+<tr><td>PR mergées par semaine</td><td>Journal, git</td><td>1.1, 2.11, 4.1</td></tr>
+<tr><td>Interventions humaines par PR (accord, réponse, ordre, QA)</td><td>Messages du mainteneur dans le journal</td><td>2.6, 2.9, 4.1, 4.2, 5.1</td></tr>
+<tr><td>Coût par PR mergée, en unité brute puis convertie</td><td>Usage (0.2) et table de prix</td><td>2.4, 2.12, 4.4, 4.7</td></tr>
+<tr><td>Délai de « ready » à « mergé », médiane et 9e décile</td><td>Journal</td><td>1.2, 2.4, 4.1</td></tr>
+</tbody></table></div>
+<p>S'y ajoutent des compteurs simples : lancements refusés faute de place, <code>ask</code> pour commande refusée, tours de revue par PR, tours d'orchestrateur sans décision.</p>
+<div class="callout"><strong>Règle d'arrêt.</strong> À la fin d'une phase, si aucune mesure visée n'a bougé, on s'arrête et on cherche pourquoi avant d'ouvrir la suivante. Comparer deux périodes avec un volume de PR semblable : peu de PR, peu de conclusions.</div>
+
+<h2 id="decisions">7. Décisions à prendre</h2>
+<p>21 décisions, en quatre tours. <strong>Seul le tour 1 est nécessaire pour démarrer.</strong> Les autres viennent quand leurs preuves existent. Pour chaque tour, « oui » accepte toutes les recommandations ; sinon, donner le numéro et la lettre.</p>
+
+<h3 id="tour1">Tour 1. Avant de commencer</h3>
+<div class="dec" id="d1"><h4>D1. Jusqu'où donner votre accord, et avec quelle capacité ?</h4>
+<p>L'audit demande de plafonner le travail sur la fabrique, et propose en même temps quatorze chantiers. Il faut choisir avant de lancer.</p>
+<ul><li><strong>A.</strong> Phases 0 et 1, trois workers au plus. Nouvelle décision sur mesures.</li><li><strong>B.</strong> Tout le noyau ★, avec un point d'arrêt à chaque phase.</li><li><strong>C.</strong> Les 61 lots.</li></ul>
+<p class="rec"><strong>Je recommande A.</strong> Ces lots corrigent des défauts constatés et restent utiles même si la suite est abandonnée. B gagne du temps mais engage la phase 3, la plus longue, sans mesure.</p></div>
+<div class="dec" id="d2"><h4>D2. Que peut-on supprimer sans vous demander ? <span class="small">Lot 1.8, ADR-017</span></h4>
+<p>L'ADR-017 garde tout worktree entier, et tout build d'une PR ouverte.</p>
+<ul><li><strong>A.</strong> Les dossiers temporaires des sessions finies seulement.</li><li><strong>B.</strong> A, plus les builds d'un worker fini dont la PR attend.</li><li><strong>C.</strong> B, plus le worktree entier s'il est propre et poussé. En cas d'échec, il est gardé sept jours.</li></ul>
+<p class="rec"><strong>Je recommande C</strong>, après une semaine d'essai à blanc. Rien n'est perdu : tout est dans la branche poussée. Avec A, les refus de lancement continueront probablement. Le prix de C : un worktree à recréer si vous vouliez l'inspecter.</p></div>
+<div class="dec" id="d3"><h4>D3. Que faire du garde-fou texte d'ici son retrait ? <span class="small">Carte <code>worker-readonly-allowlist</code></span></h4>
+<p>L'audit demande de l'élargir. L'ADR-028 dit de le retirer. On ne peut pas faire les deux.</p>
+<ul><li><strong>A.</strong> Ne plus y toucher.</li><li><strong>B.</strong> Corriger seulement les refus à tort sur des lectures et des messages, et afficher la forme acceptée.</li><li><strong>C.</strong> B, plus quelques formes d'écriture.</li></ul>
+<p class="rec"><strong>Je recommande B</strong>, en une seule petite PR (lot 1.14). Des workers tournent encore sous ce garde-fou. Refuser C : chaque forme d'écriture ajoutée sera à prouver, puis à jeter.</p></div>
+<div class="dec" id="d4"><h4>D4. Accepter l'ADR-027 (le journal d'événements fait foi) ? <span class="small">Lots 0.1, 6.4</span></h4>
+<p>Il est en place dans le code mais toujours « proposé ».</p>
+<ul><li><strong>A.</strong> L'accepter, avec une date d'arrêt du format v1 après passage des lecteurs extérieurs.</li><li><strong>B.</strong> L'accepter et garder les deux formats.</li></ul>
+<p class="rec"><strong>Je recommande A.</strong> Les mesures et les règles d'événements reposent dessus.</p></div>
+<div class="dec" id="d5"><h4>D5. Qui réinstalle cdamux, et quand ?</h4>
+<p>Constat de ce jour : la lecture de GitHub par un worker est mergée, mais le binaire installé ne la connaît pas.</p>
+<ul><li><strong>A.</strong> Vous, à la fin de chaque phase, avec la carte <code>worker-grants-host-live-test</code> la première fois.</li><li><strong>B.</strong> Vous, après chaque lot du noyau.</li><li><strong>C.</strong> Une mise à jour automatique.</li></ul>
+<p class="rec"><strong>Je recommande A</strong>, avec une première réinstallation tout de suite. C donnerait à un worker un chemin vers votre machine.</p></div>
+<div class="dec" id="d6"><h4>D6. Un secret détecté bloque-t-il la publication ? <span class="small">Lot 1.3</span></h4>
+<ul><li><strong>A.</strong> Bloque ; vous seul pouvez lever le blocage, par empreinte, dans la config de l'hôte.</li><li><strong>B.</strong> Avertit seulement.</li></ul>
+<p class="rec"><strong>Je recommande A</strong>, sur une liste courte de formes sûres (clés privées, jetons à préfixe connu). Une clé privée a déjà passé une revue. Le risque de A est un faux positif sur un fichier de test.</p></div>
+
+<h3 id="tour2">Tour 2. Avant la phase 2</h3>
+<div class="dec" id="d7"><h4>D7. Quand le gate est-il exigé, et que vaut son statut ? <span class="small">Lots 2.11, 4.3</span></h4>
+<ul><li><strong>A.</strong> Exigé pour toute PR de code. Le statut sur GitHub est affiché, sans valeur de contrôle requis.</li><li><strong>B.</strong> A, et le statut devient un contrôle requis par GitHub.</li><li><strong>C.</strong> Exigé seulement pour les zones à risque.</li></ul>
+<p class="rec"><strong>Je recommande A.</strong> GitHub accepte un statut de toute personne ayant le droit d'écrire : il témoigne, il ne prouve pas. Sur les projets avec CI distante, une CI verte sur le même commit doit compter comme gate, sinon on paie deux fois.</p></div>
+<div class="dec" id="d8"><h4>D8. Où installer les dépendances ? <span class="small">Lot 2.6</span></h4>
+<ul><li><strong>A.</strong> Sur l'hôte, avant l'agent.</li><li><strong>B.</strong> Un magasin de paquets en lecture seule dans le bac.</li><li><strong>C.</strong> Une étape séparée, dans un bac à elle : le registre de paquets pour seul réseau, sans aucun identifiant. L'agent démarre ensuite sans cet accès.</li></ul>
+<p class="rec"><strong>Je recommande C</strong>, absente de l'audit. A exécute du code avec vos droits, même sans scripts : pnpm, par exemple, lit aussi le <code>.pnpmfile</code> du projet. B demande que quelqu'un remplisse le magasin. C coûte une installation par worktree.</p></div>
+<div class="dec" id="d9"><h4>D9. Où écrire la branche de base d'un dépôt ? <span class="small">Lot 2.1</span></h4>
+<ul><li><strong>A.</strong> Config de l'hôte.</li><li><strong>B.</strong> Un fichier du dépôt.</li></ul>
+<p class="rec"><strong>Je recommande A.</strong> Un worker peut modifier un fichier du dépôt, et donc choisir où sa PR sera mergée. Le prix : un réglage à répéter sur chaque machine.</p></div>
+<div class="dec" id="d10"><h4>D10. Quelles écritures de plus pour un worker ? <span class="small">Lots 2.2, 2.3</span></h4>
+<ul><li><strong>A.</strong> Titre et corps de sa propre PR, et publication sur une branche que l'orchestrateur lui a confiée.</li><li><strong>B.</strong> A, plus répondre aux commentaires.</li><li><strong>C.</strong> Rien de plus.</li></ul>
+<p class="rec"><strong>Je recommande A</strong>, par projet, éteint par défaut. B ouvre un canal public où un texte piégé pourrait faire parler le worker.</p></div>
+<div class="dec" id="d11"><h4>D11. Fondre le vérificateur dans le relecteur ? <span class="small">Lot 2.12, ADR-006</span></h4>
+<ul><li><strong>A.</strong> Garder les deux, mesurer ce que chacun trouve, décider ensuite.</li><li><strong>B.</strong> Un seul agent dès maintenant.</li></ul>
+<p class="rec"><strong>Je recommande A.</strong> L'audit propose B pour gagner 11 % du coût d'une tranche. Mais la revue est l'acquis cité par huit rétros sur neuf : ne pas y toucher sans mesure.</p></div>
+
+<h3 id="tour3">Tour 3. Avant la phase 3</h3>
+<div class="dec" id="d12"><h4>D12. Quels sont les deux clients de référence ? <span class="small">Lot 3.5</span></h4>
+<ul><li><strong>A.</strong> Claude Code et Codex.</li><li><strong>B.</strong> Claude Code et Cursor / Grok Build.</li><li><strong>C.</strong> Claude Code et un client générique (ACP).</li></ul>
+<p class="rec"><strong>Je recommande A.</strong> Codex a déjà sa lecture de sortie et d'usage dans cdamux ; il lui manque les skills et un essai réel. B vient de changer de nom et ne remonte pas l'usage. Prenez B si c'est celui que vous utilisez vraiment : un client de référence non utilisé se dégrade.</p></div>
+<div class="dec" id="d13"><h4>D13. D'où vient le navigateur des captures ? <span class="small">Lot 3.7, carte 1039</span></h4>
+<ul><li><strong>A.</strong> Du projet, qui le fixe dans son environnement.</li><li><strong>B.</strong> De l'hôte, un seul pour tous.</li><li><strong>C.</strong> D'un outil hors du bac qui rend une image.</li><li><strong>E.</strong> Pas de navigateur : la spec le dit, et l'interface passe dans la liste de QA.</li></ul>
+<p class="rec"><strong>Je recommande A</strong>, avec E en repli affiché. C fait ouvrir par l'hôte une page contrôlée par le worker.</p></div>
+<div class="dec" id="d14"><h4>D14. Un profil pour les machines réelles ? <span class="small">Lot 3.8</span></h4>
+<ul><li><strong>A.</strong> Plus tard : une seule rétro en parle.</li><li><strong>B.</strong> Maintenant, une machine par worker, une demande par étape irréversible.</li></ul>
+<p class="rec"><strong>Je recommande A.</strong> En attendant, ces opérations restent sous vos yeux. Choisir B si elles deviennent hebdomadaires.</p></div>
+
+<h3 id="tour4">Tour 4. Après les essais et les premières mesures</h3>
+<div class="dec" id="d15"><h4>D15. Comment le train écrit-il la branche principale ? <span class="small">Lot 4.1, ADR-016 et 032</span></h4>
+<ul><li><strong>A.</strong> cdamux avance la branche principale jusqu'à la tête vérifiée, sans jamais forcer. Les commits vérifiés sont exactement ceux qui arrivent ; statuts et signatures survivent.</li><li><strong>B.</strong> GitHub merge chaque PR. Les commits changent à chaque fois : il faut rebaser et republier la suivante, puis comparer les contenus.</li></ul>
+<p class="rec"><strong>Je penche pour A, à confirmer par l'essai 0.5.</strong> A écrit directement la branche principale : cdamux devient le seul à contrôler, car GitHub marque alors les PR comme mergées même si leurs règles ne sont pas remplies. Si la branche est protégée contre cela, B s'impose.</p></div>
+<div class="dec" id="d16"><h4>D16. Une règle permanente de merge ? <span class="small">Lot 4.2, ADR-016</span></h4>
+<ul><li><strong>A.</strong> Non : un ordre par lot suffit.</li><li><strong>B.</strong> Oui pour les docs et les petites PR hors zone à risque, avec quatre heures de veto.</li><li><strong>C.</strong> Oui pour toute PR approuvée et verte.</li></ul>
+<p class="rec"><strong>Je recommande A, puis B après dix trains sans incident.</strong> Le lot retire déjà l'essentiel des ordres. Pas C : deux défauts ont été approuvés puis mergés.</p></div>
+<div class="dec" id="d17"><h4>D17. Signer les commits au merge ? <span class="small">Carte 1032, dépend de D15</span></h4>
+<ul><li><strong>A.</strong> Garder votre report du 23 décembre ici ; proposer la signature en option, par dépôt.</li><li><strong>B.</strong> Signer partout, une demande par train.</li></ul>
+<p class="rec"><strong>Je recommande A.</strong> Possible seulement avec D15-A. La clé reste sur l'hôte ; un dépôt qui exige la signature refuse le train si elle manque.</p></div>
+<div class="dec" id="d18"><h4>D18. Réutiliser des emplacements avec leur build ? <span class="small">Lot 4.9, ADR-017</span></h4>
+<ul><li><strong>A.</strong> Non, si 1.8 a suffi à rendre la place.</li><li><strong>B.</strong> Oui, dans un même dépôt, avec un gate qui reconstruit toujours à neuf.</li></ul>
+<p class="rec"><strong>Je recommande de trancher avec 0.6 et le nombre de refus après 1.8.</strong> Un build gardé permet à une tâche de laisser un fichier exécuté par la suivante. B n'est justifié que si le gain de temps est net.</p></div>
+<div class="dec" id="d19"><h4>D19. « done » dans la PR de code, états vivants hors de git ? <span class="small">Lots 5.2, 5.3, ADR-016 et 021</span></h4>
+<ul><li><strong>A.</strong> Les deux.</li><li><strong>B.</strong> « done » seulement.</li><li><strong>C.</strong> Rien : une seule rétro sur neuf en souffre.</li></ul>
+<p class="rec"><strong>Je recommande B d'abord.</strong> C'est le gros du gain pour peu de changement. A ensuite, si les commits de statut restent nombreux.</p></div>
+<div class="dec" id="d20"><h4>D20. Le brief dans la PR de code, avec empreinte ? <span class="small">Lot 5.4</span></h4>
+<ul><li><strong>A.</strong> Oui, pour les cartes d'une seule PR.</li><li><strong>B.</strong> Non, garder la PR de cadrage.</li></ul>
+<p class="rec"><strong>Je recommande A, une fois 3.2 en place.</strong> Sous l'ancien garde-fou, un worker peut écrire le journal : l'empreinte n'y prouverait rien.</p></div>
+<div class="dec" id="d21"><h4>D21. Que faire quand une limite d'usage approche ? <span class="small">Lot 6.2</span></h4>
+<ul><li><strong>A.</strong> Afficher et mettre en file.</li><li><strong>B.</strong> A, plus un passage automatique à une clé d'API payante.</li></ul>
+<p class="rec"><strong>Je recommande A.</strong> La clé d'API reste documentée comme secours à activer vous-même : B dépense de l'argent sans accord.</p></div>
+
+<h2 id="critique">8. Où l'audit est fragile</h2>
+<div class="tw"><table>
+<thead><tr><th>Ce que dit l'audit</th><th>Le problème</th><th>Ce que fait le plan</th></tr></thead>
+<tbody>
+<tr><td>La commande de merge est un acquis sûr</td><td>Elle ne lit pas la CI d'une PR à jour. Et la commande de verify vient de la PR elle-même, puis tourne sur l'hôte avec vos identifiants.</td><td>0.7, 1.1, 2.11</td></tr>
+<tr><td>Le rebase en chaîne donne « exactement l'historique » de trois rebase-merges</td><td>Le contenu, oui ; les commits, non. GitHub : « Always updates the committer information and creates new commit SHAs » (<a href="https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/about-pull-request-merges">documentation</a>, lue le 31/12). La carte 1032 l'avait déjà constaté.</td><td>Essai 0.5 avant 4.1 ; D15</td></tr>
+<tr><td>Lire la CI depuis un worker est à construire</td><td>Déjà mergé (<code>e2a1960a</code>). Il manque l'installation et le droit par projet.</td><td>D5 ; seul l'écrit reste à faire (2.2)</td></tr>
+<tr><td>Le verdict du relecteur est à réparer</td><td>Corrigé (<code>4f0a6b46</code>), mais pas encore essayé en réel.</td><td>Contrôle dans la carte de l'hôte</td></tr>
+<tr><td>Élargir les formes acceptées par le garde-fou</td><td>L'ADR-028 le condamne. Chaque règle ajoutée est à prouver, puis à jeter.</td><td>D3 : lectures seulement</td></tr>
+<tr><td>Le bac à sable pour <code>cdamux run</code> vient en dernier</td><td>Tout le reste promet « n'importe quel agent », et en dépend.</td><td>Chaîne ouverte dès la phase 1 (1.3 à 3.2)</td></tr>
+<tr><td>Mesurer arrive au rang 11</td><td>Sans point de départ, aucun gain ne sera démontrable.</td><td>Phase 0</td></tr>
+<tr><td>Chercher les secrets dans verify</td><td>Trop tard : la branche est déjà publiée.</td><td>1.3, au moment de publier</td></tr>
+<tr><td>249 worktrees enregistrés</td><td>Ce sont des enregistrements, pas des dossiers. L'audit le note, puis en tire un gain de disque.</td><td>0.6 compte sur l'hôte</td></tr>
+<tr><td>56 % des PR relues deux fois</td><td>Déduit de noms de dossiers, et en partie causé par le verdict manquant.</td><td>0.3 compte les vrais tours</td></tr>
+<tr><td>Le statut de commit remplace l'exception « sans contrôle »</td><td>Toute personne ayant le droit d'écrire peut poser un statut (<a href="https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets">documentation</a>, lue le 31/12).</td><td>D7 : affiché, pas requis</td></tr>
+<tr><td>Un plafond pour la fabrique, et quatorze chantiers</td><td>Le plan complet est lui-même la dérive dénoncée.</td><td>D1, noyau, règle d'arrêt</td></tr>
+<tr><td>Classement par nombre de rétros</td><td>Dix récits d'une seule journée, écrits par les agents. Ils disent ce qui gêne, pas ce que cela coûte.</td><td>Le classement sera revu avec les mesures</td></tr>
+</tbody></table></div>
+
+<h2 id="adr">9. Conflits avec les ADR acceptés</h2>
+<p>Aucun lot en conflit ne démarre avant que son ADR soit amendé (lot 0.1, puis une PR de docs par tour).</p>
+<div class="tw"><table>
+<thead><tr><th>ADR</th><th>Ce qu'il dit</th><th>Lots</th><th>Ce qui change</th><th>Décision</th></tr></thead>
+<tbody>
+<tr><td>006</td><td>Relecteur et vérificateur, deux passes au plus</td><td>1.13, 2.12</td><td>Rien avec D11-A. Fusionner les deux demanderait un amendement.</td><td>D11</td></tr>
+<tr><td>013</td><td>Un worker n'installe jamais d'outil</td><td>2.6</td><td>Précision : cdamux installe les dépendances du projet, pas des outils.</td><td>D8</td></tr>
+<tr><td>016</td><td>Jamais un merge que personne n'a ordonné ; une PR à la fois ; statuts dans git</td><td>4.1, 4.2, 5.2, 5.3, 5.4</td><td>4.1 : un ordre peut nommer plusieurs PR. 4.2 : une règle écrite vaut ordre. 5.x : qui écrit le statut, et où.</td><td>D15, D16, D19, D20</td></tr>
+<tr><td>017</td><td>Un worktree entier n'est supprimé que par un humain ; une PR ouverte garde son build ; pas de build partagé</td><td>1.8, 4.9</td><td>Les deux premières règles changent. La troisième tient : un build par emplacement, jamais partagé en même temps.</td><td>D2, D18</td></tr>
+<tr><td>018, 023</td><td>Un message livré n'est pas renvoyé ; pas de refonte du transport</td><td>1.6, 2.14, 4.4</td><td>On renvoie une fois le réveil, pas le message. La boîte et ses formats ne changent pas.</td><td>Amendement court, dans 1.6</td></tr>
+<tr><td>021</td><td>Les vues n'écrivent jamais <code>foam</code></td><td>5.3</td><td>Compatible : les vues lisent le journal.</td><td>D19</td></tr>
+<tr><td>026</td><td>Un seul gros verify à la fois</td><td>2.13, 4.1</td><td>Compatible : moins de passages.</td><td>—</td></tr>
+<tr><td>027</td><td>Encore « proposé »</td><td>0.2, 0.3, 4.4, 6.4</td><td>À accepter.</td><td>D4</td></tr>
+<tr><td>028</td><td><code>gh</code> et les identifiants restent dehors ; garde-fou texte pour une version</td><td>1.14, 2.2, 2.3, 2.6, 3.7, 3.8, 6.1</td><td>Nouveaux droits, par projet, passés par le courtier. 6.1 termine cet ADR.</td><td>D3, D8, D10, D13, D14</td></tr>
+<tr><td>031, 033</td><td>Forme des runs ; revue réservée à Claude ; verdict pour tout merge</td><td>3.2, 3.3, 3.4</td><td>Identité et branche des runs ; mode revue ouvert. Le verdict reste exigé.</td><td>D12</td></tr>
+<tr><td>032</td><td>Merge par GitHub ; CI lue avant le merge</td><td>0.7, 2.11, 4.1, 4.2</td><td>0.7 remet le code en accord avec l'ADR. Ensuite : gate exigé ; pose par avance rapide ; règle permanente.</td><td>D7, D15, D16</td></tr>
+</tbody></table></div>
+
+<h2 id="securite">10. Conséquences de sécurité</h2>
+<p>Chaque protection se prouve en rejouant l'attaque qu'elle doit arrêter. Une rétro cite cette méthode comme efficace ; elle devient un critère des lots ci-dessous.</p>
+<div class="tw"><table>
+<thead><tr><th>Lot</th><th>Ce qui pourrait mal tourner</th><th>Garde</th></tr></thead>
+<tbody>
+<tr><td>0.7, 1.1, 2.11</td><td>Existe déjà : une PR à CI rouge est mergée ; le verify d'une PR exécute du code non mergé sur l'hôte</td><td>CI toujours lue ; commande lue sur la branche de base ; gate dans un bac sans identifiant. Avant 2.11, le risque demeure.</td></tr>
+<tr><td>1.3</td><td>Se croire protégé : une forme inconnue de secret passe</td><td>Annoncé comme un filet. La règle « aucun secret dans un worktree » reste.</td></tr>
+<tr><td>1.4</td><td>Un réglage accepté exécute un programme hors du bac</td><td>Seuls deux réglages déjà coupés à chaque appel ; test avec un hook piégé.</td></tr>
+<tr><td>1.8, 1.9</td><td>Du travail perdu. Depuis le bac de cette étude, git juge 246 worktrees sur 252 « à purger », car il ne voit pas leurs dossiers : un <code>prune</code> lancé là effacerait des enregistrements vivants</td><td>Hôte seulement ; propre, poussé et inactif ; essai à blanc. Vérifier aussi que le bac ne peut pas écrire ces enregistrements.</td></tr>
+<tr><td>2.2, 2.3, 2.4</td><td>Un worker publie sur la PR d'un autre</td><td>Droit écrit par l'hôte, hors du bac ; une branche, un worker ; forks refusés.</td></tr>
+<tr><td>2.6</td><td>Un paquet piégé</td><td>Verrou de la branche de base, sans scripts, sans identifiant, réseau limité au registre.</td></tr>
+<tr><td>2.9, 2.12</td><td>Un journal de CI ou un texte de PR contient des consignes</td><td>Extrait court, marqué « donnée », sans caractère de contrôle ; ne déclenche jamais une règle.</td></tr>
+<tr><td>2.11, 4.3, 5.4</td><td>Le résultat est forgé par celui qui a écrit le code</td><td>Écrit hors du bac. Sous l'ancien garde-fou, il reste falsifiable : c'est un témoin, jusqu'à 6.1.</td></tr>
+<tr><td>3.4, 4.8</td><td>Un relecteur modifie ce qu'il relit</td><td>Lecture seule par le système, un seul fichier inscriptible.</td></tr>
+<tr><td>3.7</td><td>Une page locale joint d'autres services de la machine</td><td>Réseau propre au worker : ni l'hôte, ni Internet.</td></tr>
+<tr><td>3.8</td><td>Un worker sur une machine de production</td><td>Une cible, clé hors du bac, une demande par étape irréversible.</td></tr>
+<tr><td>4.1, 4.2</td><td>cdamux écrit la branche principale sans GitHub comme second contrôle ; une règle s'active depuis un dépôt</td><td>Jamais de forçage ; verdict et gate exigés pour chaque PR ; règle lue dans la config de l'hôte seulement.</td></tr>
+<tr><td>4.9</td><td>Une tâche laisse un build piégé à la suivante</td><td>Même dépôt seulement ; le gate reconstruit à neuf ; D18.</td></tr>
+</tbody></table></div>
+
+<h2 id="clients">11. Ce qui dépend d'un client</h2>
+<p>Règle pour tous les lots : le contrat passe par une commande <code>cdamux</code>, un fichier ou git. Un lot qui ne marche qu'avec un client n'est pas accepté. Voici les seules exceptions.</p>
+<div class="tw"><table>
+<thead><tr><th>Lot</th><th>Part propre au client</th><th>Pour les autres</th></tr></thead>
+<tbody>
+<tr><td>0.2, 6.2</td><td>Unité d'usage, quotas, fenêtres</td><td>Unité brute, ou « inconnu »</td></tr>
+<tr><td>1.6, 4.5, 4.7</td><td>Un hook peut remettre messages et ordres plus vite ; la taille de conversation n'est pas toujours connue</td><td><code>digest</code> et <code>msg read</code> font foi ; rotation à la demande</td></tr>
+<tr><td>1.10</td><td>Texte généré par client</td><td>Un texte générique testé</td></tr>
+<tr><td>1.14, 6.1</td><td>Le garde-fou texte n'existe que pour Claude</td><td>Le bac à sable, déjà commun</td></tr>
+<tr><td>2.14</td><td>Durée maximale d'une commande</td><td>Attentes courtes, répétées</td></tr>
+<tr><td>3.2, 3.5</td><td>Connexion, lancement, reprise</td><td>Adaptateur générique, sans garantie</td></tr>
+<tr><td>3.4</td><td>La revue actuelle utilise des options de Claude</td><td>Lecture seule par le bac</td></tr>
+<tr><td>3.6</td><td>Certains clients n'ont aucun skill lié</td><td>Le chemin du skill est donné dans la spec</td></tr>
+</tbody></table></div>
+<p>À garder éteintes : les fonctions de worktree propres aux clients, pour qu'il n'y ait qu'un seul propriétaire.</p>
+
+<h2 id="trace">12. Traçabilité complète</h2>
+<p>238 lignes : 193 dans le plan, 36 déjà faites, 9 rejetées. Deux lignes « hors audit » viennent de ma lecture du code. Un même sujet peut revenir sous plusieurs angles de l'audit. Le sort de chaque ligne : <span class="v p">Plan</span> un lot la traite ; <span class="v f">Fait</span> déjà en place, avec sa preuve ; <span class="v x">Rejeté</span> avec la raison. Les preuves citent un commit, un ADR ou un document du dépôt.</p>
+<div class="filters" role="group" aria-label="Filtrer la traçabilité">
+<button type="button" data-f="all" aria-pressed="true">Tout</button><button type="button" data-f="p" aria-pressed="false">Plan</button><button type="button" data-f="f" aria-pressed="false">Fait</button><button type="button" data-f="x" aria-pressed="false">Rejeté</button>
+</div>
+
+<h3>12.1 Recommandations R1 à R14</h3>
+<div class="tw"><table class="trace">
+<thead><tr><th>Réf.</th><th>Point de l'audit</th><th>Sort</th><th>Lot, preuve ou raison</th></tr></thead>
+<tbody>
+<tr><td>R1</td><td>Train : un ordre, un rebase en chaîne, un gate, bissection</td><td class="v p">Plan</td><td>0.5, 4.1</td></tr>
+<tr><td>R1</td><td>Commande de verify explicite et affichée ; message clair si elle manque ; délai distinct d'un échec</td><td class="v p">Plan</td><td>1.1</td></tr>
+<tr><td>R1</td><td>Verify long en tâche de fond</td><td class="v p">Plan</td><td>1.2</td></tr>
+<tr><td>R1</td><td>Règle permanente avec veto, dans la config de l'hôte</td><td class="v p">Plan</td><td>4.2, D16</td></tr>
+<tr><td>R1</td><td>Test instable : une relance ; train interrompu : reprise</td><td class="v p">Plan</td><td>4.1</td></tr>
+<tr><td>R1</td><td>Signatures et contrôles distants perdus au rebase</td><td class="v p">Plan</td><td>0.5, D15, D17</td></tr>
+<tr><td>R2</td><td>« done » dans la PR de code</td><td class="v p">Plan</td><td>5.2</td></tr>
+<tr><td>R2</td><td>États vivants hors de git ; réconciliation en contrôle ; archivage par lot</td><td class="v p">Plan</td><td>5.3</td></tr>
+<tr><td>R2</td><td>Brief dans la PR, avec empreinte de l'accord</td><td class="v p">Plan</td><td>5.4</td></tr>
+<tr><td>R2</td><td>Limite : <code>run --watch</code> a besoin de cartes mergées</td><td class="v p">Plan</td><td>5.4 garde la PR de cadrage pour cette voie</td></tr>
+<tr><td>R3</td><td>Lire sans worktree</td><td class="v p">Plan</td><td>4.8 ; déjà vrai pour <code>--mode review</code></td></tr>
+<tr><td>R3</td><td>Emplacements recyclés, build chaud</td><td class="v p">Plan</td><td>0.6, 4.9, D18</td></tr>
+<tr><td>R3</td><td>Suppression à « done », branches mergées, <code>prune</code></td><td class="v p">Plan</td><td>1.8, 1.9</td></tr>
+<tr><td>R3</td><td>Dossiers de build des worktrees inactifs, dossiers temporaires</td><td class="v p">Plan</td><td>1.8</td></tr>
+<tr><td>R3</td><td>Message de refus utile ; <code>.orch/</code> exclu</td><td class="v p">Plan</td><td>1.9</td></tr>
+<tr><td>R3</td><td>Worktrees natifs des clients éteints</td><td class="v p">Plan</td><td>1.10 (préambule), 3.5 (vérifié par client)</td></tr>
+<tr><td>R4</td><td>Règles codées pour les événements simples</td><td class="v p">Plan</td><td>4.4</td></tr>
+<tr><td>R4</td><td><code>order add | list | done</code>, ordres devenus contraintes</td><td class="v p">Plan</td><td>4.5</td></tr>
+<tr><td>R4</td><td><code>msg wait</code></td><td class="v p">Plan</td><td>2.14</td></tr>
+<tr><td>R4</td><td>Rotation avant compaction</td><td class="v p">Plan</td><td>4.7</td></tr>
+<tr><td>R4</td><td>CI attendue par cdamux</td><td class="v p">Plan</td><td>2.9</td></tr>
+<tr><td>R4</td><td>Livraison sûre, pas d'écho, worker inactif signalé</td><td class="v p">Plan</td><td>1.6</td></tr>
+<tr><td>R4</td><td>Pause et reprise</td><td class="v p">Plan</td><td>4.6</td></tr>
+<tr><td>R4</td><td>Garder les demandes à options lettrées</td><td class="v f">Fait</td><td>En usage ; ce plan suit la même forme</td></tr>
+<tr><td>R5</td><td>Critères typés, fichier de preuves</td><td class="v p">Plan</td><td>2.10</td></tr>
+<tr><td>R5</td><td>Séance de QA par lot</td><td class="v p">Plan</td><td>5.1</td></tr>
+<tr><td>R5</td><td>Statut de commit, fin de <code>allow-no-checks</code></td><td class="v p">Plan</td><td>4.3</td></tr>
+<tr><td>R5</td><td>Gate enregistré et exigé ; place libre contrôlée d'abord</td><td class="v p">Plan</td><td>2.11</td></tr>
+<tr><td>R5</td><td>Interface affichée, deux largeurs</td><td class="v p">Plan</td><td>3.7</td></tr>
+<tr><td>R5</td><td>Dire au lancement ce qui est exécutable</td><td class="v p">Plan</td><td>1.10, 2.8</td></tr>
+<tr><td>R5</td><td>Contrôles cachés pour les zones à risque</td><td class="v p">Plan</td><td>6.5</td></tr>
+<tr><td>R6</td><td>Niveaux déclarés, docs seules, deux passages complets au plus</td><td class="v p">Plan</td><td>2.13</td></tr>
+<tr><td>R6</td><td>Le relecteur ne relance pas la vérification</td><td class="v p">Plan</td><td>2.12 ; déjà vrai pour <code>--mode review</code></td></tr>
+<tr><td>R6</td><td>Recherche de secrets</td><td class="v p">Plan</td><td>1.3, déplacée avant la publication</td></tr>
+<tr><td>R6</td><td>Tests sans assertion</td><td class="v p">Plan</td><td>2.13</td></tr>
+<tr><td>R6</td><td>Fausses alertes sur les tests sautés</td><td class="v f">Fait</td><td><code>5c46a89f</code>, <code>7a55a446</code></td></tr>
+<tr><td>R7</td><td>Refus prouvable, une seule auto-revue, deux tours puis une carte, « simplifier ? »</td><td class="v p">Plan</td><td>1.13</td></tr>
+<tr><td>R7</td><td>Second tour sur le correctif ; dossier du relecteur</td><td class="v p">Plan</td><td>2.12</td></tr>
+<tr><td>R7</td><td>Deux agents frais → un</td><td class="v x">Rejeté</td><td>Pas sans mesure : la revue est l'acquis le plus cité après le merge (D11)</td></tr>
+<tr><td>R7</td><td>Budget de taille ; deux chiffres à suivre</td><td class="v p">Plan</td><td>0.3 mesure d'abord ; plafond décidé ensuite</td></tr>
+<tr><td>R7</td><td>Le verdict s'écrit toujours</td><td class="v f">Fait</td><td><code>4f0a6b46</code>, <code>92f92935</code> ; essai réel dans la carte <code>worker-grants-host-live-test</code></td></tr>
+<tr><td>R7</td><td>Mode revue indépendant du client</td><td class="v p">Plan</td><td>3.4</td></tr>
+<tr><td>R8</td><td>Identité des agents de run, bac à sable</td><td class="v p">Plan</td><td>3.1, 3.2</td></tr>
+<tr><td>R8</td><td>Un seul schéma de worktree et de branche</td><td class="v p">Plan</td><td>3.3</td></tr>
+<tr><td>R8</td><td>Contrôle de spec au lancement</td><td class="v p">Plan</td><td>2.8</td></tr>
+<tr><td>R8</td><td>Préambule par régime, vraie route de publication</td><td class="v p">Plan</td><td>1.10</td></tr>
+<tr><td>R8</td><td>Deux clients de référence</td><td class="v p">Plan</td><td>3.5</td></tr>
+<tr><td>R8</td><td>Git dans le bac : références, signature, clé de l'éditeur</td><td class="v f">Fait</td><td><code>2cf39e3f</code>, <code>aa0b339e</code>, <code>193ff56b</code> (#1091)</td></tr>
+<tr><td>R8</td><td>Git dans le bac : <code>core.hooksPath</code></td><td class="v p">Plan</td><td>1.4</td></tr>
+<tr><td>R8</td><td>Lectures équivalentes, forme acceptée affichée</td><td class="v p">Plan</td><td>1.14, limité par D3</td></tr>
+<tr><td>R8</td><td><code>spawn --input</code></td><td class="v p">Plan</td><td>2.7</td></tr>
+<tr><td>R8</td><td>Profil pour les machines réelles</td><td class="v p">Plan</td><td>3.8, D14</td></tr>
+<tr><td>R9</td><td>Quatre mesures ; trous d'usage</td><td class="v p">Plan</td><td>0.2, 0.3</td></tr>
+<tr><td>R10</td><td>Limites dans <code>digest</code>, travail mis en file</td><td class="v p">Plan</td><td>6.2</td></tr>
+<tr><td>R10</td><td>Ne pas attendre plus longtemps que le cache</td><td class="v p">Plan</td><td>2.4, 2.14</td></tr>
+<tr><td>R10</td><td>Garder un chemin par clé d'API</td><td class="v p">Plan</td><td>6.2, documenté ; bascule automatique refusée (D21)</td></tr>
+<tr><td>R10</td><td>Garder les tiers par rôle</td><td class="v f">Fait</td><td>ADR-024</td></tr>
+<tr><td>R11</td><td>Plafond de capacité</td><td class="v p">Plan</td><td>D1, règle d'arrêt</td></tr>
+<tr><td>R11</td><td>Audit à chaque modèle ; une règle ajoutée retire du texte</td><td class="v p">Plan</td><td>6.3 ; critère de 1.10 et 6.1</td></tr>
+<tr><td>R12</td><td>Cinq contradictions, puis un contrôle dans verify</td><td class="v p">Plan</td><td>1.12</td></tr>
+<tr><td>R13</td><td>Installation au lancement</td><td class="v p">Plan</td><td>2.6, D8</td></tr>
+<tr><td>R13</td><td><code>spawn --hold</code></td><td class="v p">Plan</td><td>2.7</td></tr>
+<tr><td>R13</td><td>Lire la CI depuis le worker</td><td class="v f">Fait</td><td><code>e2a1960a</code> ; reste à installer et à autoriser (D5, 0.4)</td></tr>
+<tr><td>R13</td><td>Modifier le texte de sa PR</td><td class="v p">Plan</td><td>2.2</td></tr>
+<tr><td>R13</td><td>Branche de base par dépôt</td><td class="v p">Plan</td><td>2.1</td></tr>
+<tr><td>R13</td><td>Capacités dites dans le préambule</td><td class="v p">Plan</td><td>1.10</td></tr>
+<tr><td>R14</td><td><code>spawn --pr</code></td><td class="v p">Plan</td><td>2.3, 2.4</td></tr>
+<tr><td>R14</td><td><code>pr-fix --findings</code>, worktree libéré</td><td class="v p">Plan</td><td>2.5</td></tr>
+<tr><td>R14</td><td><code>pr-fix</code> échoue fort</td><td class="v p">Plan</td><td>1.5</td></tr>
+<tr><td>R14</td><td><code>reap</code> d'un worker dont tout est mergé</td><td class="v p">Plan</td><td>1.7</td></tr>
+</tbody></table></div>
+
+<h3>12.2 Constats et douleurs (§ 3 à 5 de l'audit)</h3>
+<div class="tw"><table class="trace">
+<thead><tr><th>Réf.</th><th>Constat</th><th>Sort</th><th>Lot, preuve ou raison</th></tr></thead>
+<tbody>
+<tr><td>§ 5</td><td>Contrat de travail léger</td><td class="v f">Fait</td><td>ADR-016, ADR-025 ; 2.10 n'ajoute qu'un préfixe</td></tr>
+<tr><td>§ 5</td><td>Un rédacteur par changement</td><td class="v f">Fait</td><td>Règle du skill d'orchestrateur ; 2.3 la code</td></tr>
+<tr><td>§ 5</td><td>Commande de merge unique</td><td class="v f">Fait</td><td>ADR-032 ; 0.7 corrige la lecture de la CI, 4.1 la prolonge</td></tr>
+<tr><td>§ 5</td><td>Relecteur en contexte neuf</td><td class="v f">Fait</td><td>ADR-006, ADR-033, <code>29687a46</code></td></tr>
+<tr><td>§ 5</td><td>Bac à sable par effet</td><td class="v f">Fait</td><td>ADR-028</td></tr>
+<tr><td>§ 5</td><td>Échecs classés, pas d'escalade automatique</td><td class="v f">Fait</td><td>ADR-024 ; 4.4 ne change pas de tier</td></tr>
+<tr><td>§ 5</td><td>Réveils sur événement</td><td class="v f">Fait</td><td>ADR-018, ADR-023</td></tr>
+<tr><td>§ 5</td><td>Budget des textes injectés</td><td class="v f">Fait</td><td><code>scripts/verify.sh</code></td></tr>
+<tr><td>§ 5</td><td>Vérification locale</td><td class="v f">Fait</td><td>ADR-026</td></tr>
+<tr><td>§ 5</td><td>Culture de la preuve</td><td class="v f">Fait</td><td><code>foam/research/</code></td></tr>
+<tr><td>§ 5</td><td>Merge, revue, spec en fichier : les trois acquis des rétros</td><td class="v f">Fait</td><td>À préserver ; aucun lot ne les remplace</td></tr>
+<tr><td>§ 3.1, 5</td><td>Trois portes humaines en série</td><td class="v p">Plan</td><td>4.1, 4.2, 5.4 ; l'accord initial reste</td></tr>
+<tr><td>§ 3.1, 5</td><td>Trois PR par feature cadrée</td><td class="v p">Plan</td><td>5.2, 5.4</td></tr>
+<tr><td>§ 3.1</td><td>Quatre contextes d'agent au minimum</td><td class="v p">Plan</td><td>0.3 mesure, 6.3 tente d'en retirer</td></tr>
+<tr><td>§ 3.2, 5</td><td>Vérification répétée, jusqu'à six fois</td><td class="v p">Plan</td><td>2.13, 4.1</td></tr>
+<tr><td>§ 3.3, 5</td><td>Revue en trois couches, réservée à Claude</td><td class="v p">Plan</td><td>1.13, 2.12, 3.4</td></tr>
+<tr><td>§ 3.3</td><td>Revue en erreur sans verdict, ou commit périmé</td><td class="v f">Fait</td><td><code>4f0a6b46</code> ; verdict lié au commit et à la base <code>29687a46</code></td></tr>
+<tr><td>§ 3.4, 5</td><td>QA sans propriétaire ; cartes « in-review » qui attendent un contrôle</td><td class="v p">Plan</td><td>2.10, 3.7, 5.1</td></tr>
+<tr><td>§ 3.5, 5</td><td>Ordres permanents perdus</td><td class="v p">Plan</td><td>4.5, 4.7</td></tr>
+<tr><td>§ 3.6</td><td>Conversation résumée, perdue si la session est tuée</td><td class="v p">Plan</td><td>4.5, 4.7</td></tr>
+<tr><td>§ 3.7, 5</td><td>Worktrees : un par worker, jamais retiré, build complet</td><td class="v p">Plan</td><td>1.8, 4.8, 4.9</td></tr>
+<tr><td>§ 5</td><td>Voie principale réservée à Claude ; un adaptateur vérifié sur dix</td><td class="v p">Plan</td><td>3.2, 3.5</td></tr>
+<tr><td>§ 5</td><td>Worker aveugle et manchot</td><td class="v p">Plan</td><td>2.1, 2.2, 2.6, 2.9</td></tr>
+<tr><td>§ 5</td><td>Disque : lancements refusés</td><td class="v p">Plan</td><td>0.6, 1.8, 1.9</td></tr>
+<tr><td>§ 5</td><td>Reprise d'une PR trop chère</td><td class="v p">Plan</td><td>2.4, 2.5</td></tr>
+<tr><td>§ 5</td><td>Verify après rebase fragile</td><td class="v p">Plan</td><td>1.1, 1.2</td></tr>
+<tr><td>§ 4.4, 5</td><td>Coût invisible ; tours d'orchestrateur coûteux</td><td class="v p">Plan</td><td>0.2, 0.3, 4.4</td></tr>
+<tr><td>§ 4.1, 5</td><td>La fabrique se fabrique</td><td class="v p">Plan</td><td>D1, 6.3</td></tr>
+<tr><td>§ 5</td><td>Textes contradictoires</td><td class="v p">Plan</td><td>1.12</td></tr>
+<tr><td>§ 5</td><td>Migrations à moitié faites</td><td class="v p">Plan</td><td>3.3, 6.1, 6.4, D4</td></tr>
+<tr><td>§ 5</td><td>Pas de témoin indépendant</td><td class="v p">Plan</td><td>2.11 et 4.3 : limite dite ; projets avec CI distante : la CI compte (D7)</td></tr>
+<tr><td>§ 4.2</td><td>249 worktrees, 62 % sans code</td><td class="v p">Plan</td><td>0.6, 4.8</td></tr>
+<tr><td>§ 4.3</td><td>56 % des PR avec deux relecteurs</td><td class="v p">Plan</td><td>0.3 mesure ; cause en partie corrigée</td></tr>
+<tr><td>§ 4.5</td><td>Beaucoup de cartes et de commits de statut</td><td class="v p">Plan</td><td>5.2, 5.3</td></tr>
+</tbody></table></div>
+
+<h3>12.3 Rétros : ce que les orchestrateurs ont rapporté</h3>
+<div class="tw"><table class="trace">
+<thead><tr><th>Rétros</th><th>Point</th><th>Sort</th><th>Lot, preuve ou raison</th></tr></thead>
+<tbody>
+<tr><td>8 sur 9</td><td>Disque ; disque temporaire en mémoire rempli</td><td class="v p">Plan</td><td>1.8, 1.9</td></tr>
+<tr><td>6 sur 9</td><td>CI illisible, texte de PR hors de portée</td><td class="v p">Plan</td><td>D5, 2.2, 2.9</td></tr>
+<tr><td>5 sur 9</td><td>PR liée à son premier worker</td><td class="v p">Plan</td><td>2.3, 2.4, 2.5</td></tr>
+<tr><td>4 sur 9</td><td>Dépendances absentes</td><td class="v p">Plan</td><td>2.6, 2.7</td></tr>
+<tr><td>4 sur 9</td><td>Merge d'une PR en retard</td><td class="v p">Plan</td><td>1.1, 1.2, 4.1</td></tr>
+<tr><td>4 sur 9</td><td>Interface jamais affichée</td><td class="v p">Plan</td><td>3.7</td></tr>
+<tr><td>4 sur 9</td><td>Bac inutilisable, git en lecture seule</td><td class="v p">Plan</td><td>Corrigé en partie (#1091) ; 1.4, 3.2</td></tr>
+<tr><td>4 sur 9</td><td>Tours sans décision</td><td class="v p">Plan</td><td>1.6, 2.9, 4.4</td></tr>
+<tr><td>3 sur 9</td><td>Message ou réveil non livré</td><td class="v p">Plan</td><td>1.6 ; cause des workers Claude en bac corrigée (<code>35448cb7</code>)</td></tr>
+<tr><td>3 sur 9</td><td>Branche d'intégration</td><td class="v p">Plan</td><td>2.1</td></tr>
+<tr><td>3 sur 9</td><td>Refus sur des formes inoffensives</td><td class="v p">Plan</td><td>D3, 1.14, puis 6.1</td></tr>
+<tr><td>3 sur 9</td><td>Tâches de fond tuées, mémoire insuffisante</td><td class="v p">Plan</td><td>1.6 les signale, 1.2 et 2.9 n'en dépendent plus, 4.6 réduit la charge</td></tr>
+<tr><td>2 sur 9</td><td><code>pr-fix</code> sans effet</td><td class="v p">Plan</td><td>1.5</td></tr>
+<tr><td>2 sur 9</td><td>Défaut approuvé puis mergé (test vide, fichier interdit)</td><td class="v p">Plan</td><td>1.3, 2.13</td></tr>
+<tr><td>2 sur 9</td><td>Signature impossible</td><td class="v p">Plan</td><td>0.5, D17</td></tr>
+<tr><td>1 sur 9</td><td>Une PR de board par merge</td><td class="v p">Plan</td><td>5.2</td></tr>
+<tr><td>1</td><td>Merge parti sur un gate en échec ; code de sortie masqué par une commande enchaînée</td><td class="v p">Plan</td><td>2.11</td></tr>
+<tr><td>1</td><td>Boucle de plus de quatre revues</td><td class="v p">Plan</td><td>1.13</td></tr>
+<tr><td>1</td><td>Machines réelles pilotées depuis l'orchestrateur</td><td class="v p">Plan</td><td>3.8</td></tr>
+<tr><td>1</td><td>Aucune pause possible</td><td class="v p">Plan</td><td>4.6</td></tr>
+<tr><td>1</td><td>Build de fond perdu sans erreur</td><td class="v p">Plan</td><td>1.6</td></tr>
+<tr><td>Session</td><td>Quatre respawns après une compaction</td><td class="v p">Plan</td><td>4.5, 1.7</td></tr>
+<tr><td>Session</td><td>Chaque merge ordonné à la main</td><td class="v p">Plan</td><td>4.1</td></tr>
+<tr><td>Session</td><td>PR de réconciliation bloquées</td><td class="v f">Fait</td><td><code>a26651a4</code> (#1108)</td></tr>
+<tr><td>Session</td><td>Pas de CI dans ce dépôt</td><td class="v p">Plan</td><td>2.11, 4.3</td></tr>
+<tr><td>Session</td><td>Deux revues puis escalade</td><td class="v p">Plan</td><td>1.13</td></tr>
+<tr><td>Session</td><td>Specs avec des commandes interdites</td><td class="v p">Plan</td><td>2.8</td></tr>
+<tr><td>Session</td><td>Réponses jamais tapées à un worker en bac</td><td class="v f">Fait</td><td><code>35448cb7</code> ; 2.14 supprime le besoin</td></tr>
+<tr><td>Session</td><td>Workers bloqués relancés avec <code>--force</code></td><td class="v p">Plan</td><td>1.7</td></tr>
+<tr><td>Détail</td><td><code>digest</code> cache les workers actifs ; âge du non-lu absent ; <code>reap</code> ignore dormants et bloqués</td><td class="v p">Plan</td><td>1.7</td></tr>
+<tr><td>Détail</td><td><code>--here</code> sur arbre sale, défaut de <code>--guard</code>, délai de création, premier lancement raté, demandes en double sans spec</td><td class="v p">Plan</td><td>1.11</td></tr>
+<tr><td>Détail</td><td>Le skill de rétro demande l'impossible ; suppressions de fichiers refusées</td><td class="v p">Plan</td><td>1.12 ; le bac n'a pas cette limite</td></tr>
+<tr><td>Détail</td><td>Relecteurs sans skill de revue ni accès au worktree</td><td class="v p">Plan</td><td>2.12, 3.6</td></tr>
+<tr><td>Détail</td><td>PR de docs sans CI : exception à répéter</td><td class="v p">Plan</td><td>2.13, 4.3</td></tr>
+<tr><td>Détail</td><td>Dossier <code>.cursor/</code> non inscriptible par un worker</td><td class="v x">Rejeté</td><td>Voulu : ces fichiers peuvent changer la frontière d'une autre session. Le préambule le dira (1.10)</td></tr>
+<tr><td>Détail</td><td>Outils absents de l'hôte</td><td class="v f">Fait</td><td>ADR-013 et <code>af5ecb62</code> ; 1.10 les annonce, 2.8 les contrôle</td></tr>
+<tr><td>Détail</td><td>Dossier temporaire lent, faux délais dépassés</td><td class="v p">Plan</td><td>1.1, 2.11</td></tr>
+<tr><td>Détail</td><td>Clé privée commitée et approuvée</td><td class="v p">Plan</td><td>1.3</td></tr>
+<tr><td>Détail</td><td>Petites PR empilées, chacune payée au prix fort</td><td class="v p">Plan</td><td>4.1</td></tr>
+<tr><td>Détail</td><td>Décision produit changée en cours de PR</td><td class="v p">Plan</td><td>5.4 le rend visible ; changer d'avis reste votre droit</td></tr>
+<tr><td>Détail</td><td>Prouver chaque protection par une attaque</td><td class="v p">Plan</td><td>Règle du <a href="#securite">§ 10</a></td></tr>
+<tr><td>Détail</td><td>Issues non fermées hors branche par défaut</td><td class="v p">Plan</td><td>0.5 puis 2.1</td></tr>
+<tr><td>Détail</td><td>Message d'aide de <code>gh</code> dans les sorties</td><td class="v x">Rejeté</td><td>Bruit d'un outil tiers, sans effet constaté</td></tr>
+<tr><td>Détail</td><td>Image d'émulateur instable en CI</td><td class="v x">Rejeté</td><td>Infrastructure d'un projet, pas la fabrique</td></tr>
+<tr><td>Détail</td><td>Erreurs propres à l'orchestrateur</td><td class="v x">Rejeté</td><td>Pas de correctif général ; 4.4 réduit les occasions</td></tr>
+<tr><td>Hors audit</td><td>Une PR à jour est mergée sans lecture de sa CI ; tout <code>.md</code> échappe au verify</td><td class="v p">Plan</td><td>0.7</td></tr>
+<tr><td>Hors audit</td><td>La commande de verify vient de la PR et tourne sur l'hôte</td><td class="v p">Plan</td><td>1.1, 2.11</td></tr>
+</tbody></table></div>
+
+<h3>12.4 Leçons des autres acteurs</h3>
+<div class="tw"><table class="trace">
+<thead><tr><th>Réf.</th><th>Leçon</th><th>Sort</th><th>Lot, preuve ou raison</th></tr></thead>
+<tbody>
+<tr><td>O1</td><td>Verrous partagés et agent intégrateur : échec</td><td class="v p">Plan</td><td>4.1 est du code, sans agent</td></tr>
+<tr><td>O2</td><td>Les contraintes battent les consignes ; un seul compte rendu</td><td class="v p">Plan</td><td>4.4, 4.5 ; un seul <code>done</code> déjà en place</td></tr>
+<tr><td>O3</td><td>Le parallèle ne paie que sur des unités indépendantes et vérifiables</td><td class="v p">Plan</td><td>Couloirs du § 5 ; 2.10</td></tr>
+<tr><td>O4</td><td>Le multi-agents coûte très cher ; passer des références</td><td class="v p">Plan</td><td>0.3, 2.4 ; <code>--ref</code> existe déjà</td></tr>
+<tr><td>O5</td><td>Écriture en un seul fil</td><td class="v f">Fait</td><td>Un rédacteur par changement</td></tr>
+<tr><td>O6</td><td>Retirer l'échafaudage quand le modèle progresse</td><td class="v p">Plan</td><td>6.3</td></tr>
+<tr><td>O7</td><td>Un seul agent par défaut sur une tâche en séquence</td><td class="v f">Fait</td><td>Voie rapide, ADR-002</td></tr>
+<tr><td>O8</td><td>Liste des modes d'échec multi-agents</td><td class="v f">Fait</td><td><code>orchestration-v2.md</code>, ADR-023</td></tr>
+<tr><td>I1</td><td>Plafond et suppression automatique des worktrees</td><td class="v p">Plan</td><td>1.8, 4.9</td></tr>
+<tr><td>I2</td><td>Un nettoyage qui ignore l'état git perd du travail</td><td class="v p">Plan</td><td>Critère de 1.8</td></tr>
+<tr><td>I3</td><td>Remettre à zéro un worktree nommé</td><td class="v p">Plan</td><td>4.9</td></tr>
+<tr><td>I4</td><td>Bac à sable, identifiants dehors</td><td class="v f">Fait</td><td>ADR-028</td></tr>
+<tr><td>I5</td><td>Une instance de l'application par worktree</td><td class="v p">Plan</td><td>3.7, sans la pile d'observabilité</td></tr>
+<tr><td>I6</td><td>Magasin de paquets partagé : disque contre confiance</td><td class="v p">Plan</td><td>D8 : jamais partagé en écriture</td></tr>
+<tr><td>I7</td><td>Copies « copy-on-write », jj</td><td class="v x">Rejeté</td><td>Un seul banc d'essai, non confirmé ; 1.8 et 4.9 couvrent le besoin</td></tr>
+<tr><td>M1</td><td>La compaction résume les consignes orales</td><td class="v p">Plan</td><td>4.5</td></tr>
+<tr><td>M2</td><td>L'état va dans des fichiers à champs fixes</td><td class="v p">Plan</td><td>4.5, 4.7</td></tr>
+<tr><td>M3</td><td>La bonne pratique de contexte change avec le modèle</td><td class="v p">Plan</td><td>4.7 reste petit et désactivable ; 6.3</td></tr>
+<tr><td>M4</td><td>Un gros AGENTS.md échoue</td><td class="v f">Fait</td><td>Plafond de 2 048 octets, <code>scripts/verify.sh</code></td></tr>
+<tr><td>C1</td><td>Portes minimales, agents qui mergent leurs PR</td><td class="v x">Rejeté</td><td>L'éditeur lui-même le juge irresponsable à faible débit</td></tr>
+<tr><td>C2</td><td>Contrôle rapide, puis deux tours complets au plus</td><td class="v p">Plan</td><td>2.13</td></tr>
+<tr><td>C3</td><td>CI locale avec statut de commit</td><td class="v p">Plan</td><td>4.3</td></tr>
+<tr><td>C4</td><td>Un statut local vaut ce que vaut la machine</td><td class="v p">Plan</td><td>D7 ; le train revérifie</td></tr>
+<tr><td>C5</td><td>Une file hébergée a corrompu des merges</td><td class="v p">Plan</td><td>4.1 compare l'arbre posé à l'arbre vérifié</td></tr>
+<tr><td>C6</td><td>Un quart des PR d'agents en conflit</td><td class="v p">Plan</td><td>Couloirs du § 5 ; 4.1 sort la PR en conflit</td></tr>
+<tr><td>C7</td><td>Lots et bissection</td><td class="v p">Plan</td><td>4.1, sur <code>gate-batch</code></td></tr>
+<tr><td>C8</td><td>Prix instable des runners auto-hébergés</td><td class="v x">Rejeté</td><td>Aucun runner prévu ; rien à faire</td></tr>
+<tr><td>C9</td><td>PR abandonnées faute de revue, doublons</td><td class="v p">Plan</td><td>D1 limite le parallèle ; 1.7 et 2.3 évitent les doublons</td></tr>
+<tr><td>V1</td><td>Une revue profonde coûte cher</td><td class="v f">Fait</td><td>Revue selon la taille et le risque, ADR-033</td></tr>
+<tr><td>V2</td><td>La moitié des remarques sont rejetées</td><td class="v p">Plan</td><td>1.13, 2.5</td></tr>
+<tr><td>V3</td><td>Une remarque avec correctif est mieux suivie</td><td class="v p">Plan</td><td>1.13</td></tr>
+<tr><td>V4</td><td>Un modèle voit mal ses propres erreurs</td><td class="v p">Plan</td><td>1.13</td></tr>
+<tr><td>Q1</td><td>L'agent pilote l'application et filme</td><td class="v p">Plan</td><td>3.7, en captures ; la vidéo n'est pas prévue</td></tr>
+<tr><td>Q2</td><td>Une pièce jointe est un indice, pas une preuve</td><td class="v p">Plan</td><td>2.10, 5.1</td></tr>
+<tr><td>Q3</td><td>Scénarios cachés</td><td class="v p">Plan</td><td>6.5 ; la suppression de la revue humaine est refusée</td></tr>
+<tr><td>Q4</td><td>Une démarche de spec trop lourde</td><td class="v f">Fait</td><td>ADR-025 : la carte est le contrat</td></tr>
+<tr><td>Q5</td><td>« verify passe » ne veut pas dire « mergeable »</td><td class="v p">Plan</td><td>Verdict et gate exigés ensemble (2.11)</td></tr>
+<tr><td>L1</td><td>Ordre de grandeur du coût par jour</td><td class="v p">Plan</td><td>0.3 donnera le nôtre</td></tr>
+<tr><td>L2</td><td>Les limites hebdomadaires bougent</td><td class="v p">Plan</td><td>6.2 n'inscrit aucun quota en dur</td></tr>
+<tr><td>L3</td><td>Les règles d'abonnement changent</td><td class="v p">Plan</td><td>6.2, D21</td></tr>
+<tr><td>L4</td><td>Attendre plus que le cache fait tout repayer</td><td class="v p">Plan</td><td>2.4, 2.14</td></tr>
+<tr><td>L5</td><td>Tous les éditeurs changent leurs limites</td><td class="v p">Plan</td><td>6.2</td></tr>
+<tr><td>L6</td><td>Aucun banc public du coût par PR</td><td class="v p">Plan</td><td>0.3</td></tr>
+<tr><td>F1</td><td>Un harnais épais casse à une sortie de modèle</td><td class="v p">Plan</td><td>D1, 6.1, 6.3</td></tr>
+<tr><td>F2</td><td>Les frameworks d'essaim ne durent pas</td><td class="v f">Fait</td><td>Aucune dépendance de ce type</td></tr>
+<tr><td>F3</td><td>Un board tiers peut fermer</td><td class="v f">Fait</td><td>Board dans git, ADR-016</td></tr>
+<tr><td>F4</td><td>Les clients changent de nom et de règles</td><td class="v p">Plan</td><td>3.5, 3.6 ; adaptateurs minces, ADR-030</td></tr>
+<tr><td>F5</td><td>Le nettoyage à la main ne tient pas</td><td class="v p">Plan</td><td>1.8, 1.12 ; contrôles de docs déjà en place</td></tr>
+<tr><td>F6</td><td>« Confirme d'abord » ne protège pas</td><td class="v p">Plan</td><td>3.2, 6.1 : la protection vient du bac</td></tr>
+<tr><td>F7</td><td>Un agent qui ne demande jamais s'acharne</td><td class="v f">Fait</td><td><code>ask</code>, ADR-023 ; détecteur de worker bloqué</td></tr>
+<tr><td>F8</td><td>Le gain de l'IA n'est pas acquis</td><td class="v p">Plan</td><td>0.3, règle d'arrêt</td></tr>
+<tr><td>—</td><td>Trois faits « non vérifiés » de la fin du § 6</td><td class="v x">Rejeté</td><td>Sans source ; aucun lot ne s'appuie dessus</td></tr>
+</tbody></table></div>
+
+<h3>12.5 Événements, principes, interdits et décisions de l'audit</h3>
+<div class="tw"><table class="trace">
+<thead><tr><th>Réf.</th><th>Point</th><th>Sort</th><th>Lot, preuve ou raison</th></tr></thead>
+<tbody>
+<tr><td>§ 8.4</td><td><code>done</code>, contrôles en attente</td><td class="v p">Plan</td><td>2.9</td></tr>
+<tr><td>§ 8.4</td><td><code>done</code>, contrôles verts : lancer la revue</td><td class="v p">Plan</td><td>4.4</td></tr>
+<tr><td>§ 8.4</td><td>Approuvée et verte : file du train</td><td class="v p">Plan</td><td>4.4, 4.1</td></tr>
+<tr><td>§ 8.4</td><td>PR mergée ou fermée : ranger</td><td class="v p">Plan</td><td>4.4, 1.7</td></tr>
+<tr><td>§ 8.4</td><td><code>done</code> sans PR</td><td class="v p">Plan</td><td>4.4, après avoir conservé le rapport</td></tr>
+<tr><td>§ 8.4</td><td>Erreur de plafond : ranger et réessayer</td><td class="v p">Plan</td><td>4.4</td></tr>
+<tr><td>§ 8.4</td><td>CI distante terminée</td><td class="v p">Plan</td><td>2.9</td></tr>
+<tr><td>§ 8.4</td><td>Message non lu ; worker inactif</td><td class="v p">Plan</td><td>1.6</td></tr>
+<tr><td>§ 8.4</td><td><code>report</code> : rien</td><td class="v f">Fait</td><td>ADR-018</td></tr>
+<tr><td>§ 8.4</td><td><code>ask</code> couvert par la spec</td><td class="v p">Plan</td><td>2.14 ; la réponse reste à l'orchestrateur</td></tr>
+<tr><td>§ 8.4</td><td><code>ask</code> hors spec, permission</td><td class="v f">Fait</td><td>Escalade au mainteneur, inchangée</td></tr>
+<tr><td>§ 8.4</td><td>Deux refus, arrêt « quality »</td><td class="v f">Fait</td><td>ADR-024 ; reste un jugement</td></tr>
+<tr><td>§ 9</td><td>Contrat par le shell et les fichiers</td><td class="v p">Plan</td><td>Règle du § 11, contrôlée par 3.6</td></tr>
+<tr><td>§ 9</td><td>La frontière est le bac</td><td class="v p">Plan</td><td>3.2, 6.1</td></tr>
+<tr><td>§ 9</td><td>Ce qui doit survivre est dans un fichier réaffiché</td><td class="v p">Plan</td><td>4.5</td></tr>
+<tr><td>§ 9</td><td>Aucun agent dans un rôle mécanique</td><td class="v p">Plan</td><td>4.1, 4.4</td></tr>
+<tr><td>§ 9</td><td>Prompts sans nom d'outil</td><td class="v p">Plan</td><td>3.6</td></tr>
+<tr><td>§ 9</td><td>Un adaptateur mince par client</td><td class="v f">Fait</td><td>ADR-030</td></tr>
+<tr><td>§ 9</td><td>Écarts par client : skills, usage, messages</td><td class="v p">Plan</td><td>3.5, 3.6 pour les deux clients choisis ; les autres « sans garantie »</td></tr>
+<tr><td>Interdit</td><td>Agent intégrateur ou merger</td><td class="v p">Plan</td><td>Respecté : 4.1</td></tr>
+<tr><td>Interdit</td><td>Markdown partagé comme verrou ou bus</td><td class="v f">Fait</td><td>Déjà écarté, <code>orchestration-v2.md</code></td></tr>
+<tr><td>Interdit</td><td>Sondage payé en tours de modèle</td><td class="v p">Plan</td><td>Respecté : 2.9, 2.14</td></tr>
+<tr><td>Interdit</td><td>Cache partagé en écriture entre projets</td><td class="v p">Plan</td><td>Respecté : D8, D18</td></tr>
+<tr><td>Interdit</td><td>Nouveaux adaptateurs avant essai réel</td><td class="v p">Plan</td><td>Respecté : aucun lot n'en ajoute</td></tr>
+<tr><td>Interdit</td><td>Cahier des charges lourd par carte</td><td class="v p">Plan</td><td>Respecté : 2.10</td></tr>
+<tr><td>Interdit</td><td>Retirer la revue humaine</td><td class="v p">Plan</td><td>Respecté : D16</td></tr>
+<tr><td>§ 10.1</td><td>Règle permanente de merge</td><td class="v p">Plan</td><td>D16</td></tr>
+<tr><td>§ 10.2</td><td>« done » et états vivants</td><td class="v p">Plan</td><td>D19</td></tr>
+<tr><td>§ 10.3</td><td>Emplacements recyclés</td><td class="v p">Plan</td><td>D18</td></tr>
+<tr><td>§ 10.4</td><td>Deux clients de référence</td><td class="v p">Plan</td><td>D12</td></tr>
+<tr><td>§ 10.5</td><td>Part de capacité</td><td class="v p">Plan</td><td>D1</td></tr>
+<tr><td>§ 10.6</td><td>Valeur du statut local</td><td class="v p">Plan</td><td>D7</td></tr>
+<tr><td>§ 10.7</td><td>Installation, branche de base</td><td class="v p">Plan</td><td>D8, D9</td></tr>
+<tr><td>§ 10.8</td><td>Signature par lot</td><td class="v p">Plan</td><td>D17</td></tr>
+<tr><td>§ 10</td><td>Ordre en quatre vagues</td><td class="v p">Plan</td><td>Revu : mesure en premier, frontière avancée</td></tr>
+</tbody></table></div>
+
+<h3>12.6 Cartes ouvertes déjà concernées</h3>
+<p>Aucune carte n'est créée ni modifiée par ce plan. Après validation, ces cartes portent les lots correspondants, au lieu d'en ouvrir de nouvelles.</p>
+<div class="tw"><table>
+<thead><tr><th>Carte</th><th>Lot</th></tr></thead>
+<tbody>
+<tr><td><code>974-tier-usage-recording</code></td><td>0.2</td></tr>
+<tr><td><code>worker-grants-host-live-test</code></td><td>D5, fin de phase 0</td></tr>
+<tr><td><code>1032-signed-commits-on-main</code></td><td>0.5, D17</td></tr>
+<tr><td><code>orch-prfix-and-guard-gaps</code>, <code>381-pr-fix-verify-comments</code></td><td>1.5, 2.5</td></tr>
+<tr><td><code>git-fail-fast</code></td><td>1.11</td></tr>
+<tr><td><code>worker-readonly-allowlist</code></td><td>D3, 1.14</td></tr>
+<tr><td><code>orch-verify-doc-only</code>, <code>verifier-waivers</code></td><td>2.13</td></tr>
+<tr><td><code>1036-sandbox-project-toolchain</code>, <code>1036-sandbox-nix-verify</code></td><td>2.6 ; l'essai réel de 1036 reste à faire</td></tr>
+<tr><td><code>run-agents-sandbox-support</code></td><td>3.1, 3.2</td></tr>
+<tr><td><code>741-boundary-native-flags-live-checks</code>, <code>kit-codex-first-class</code>, <code>inbox-handover-non-claude</code>, <code>cursor-grok-worker-parity</code>, <code>674-effect-based-boundary</code></td><td>3.5, 3.6, selon D12</td></tr>
+<tr><td><code>1039-worker-browser-route</code></td><td>3.7</td></tr>
+<tr><td><code>orch-token-leftover</code></td><td>4.4</td></tr>
+<tr><td><code>orch-blocked-run-alert</code></td><td>1.6</td></tr>
+<tr><td><code>392-verify-macos</code>, <code>macos-parity-run</code>, <code>worker-boundary-non-claude</code></td><td>3.5, pour la partie des deux clients choisis</td></tr>
+<tr><td>Carte « K4 » : déplacer une carte depuis un outil externe</td><td>À revoir avec 5.3 : les deux changent l'ADR-016</td></tr>
+<tr><td><code>969-cdamux-hermetic-tests</code></td><td><strong>À finir avant le premier lot de code.</strong> Vu le 31/12 : deux tests de <code>paths.rs</code> effacent le dossier d'état provisoire, puis <code>the_gate_runs_only_a_declared_verify_gate</code> échoue, car le vrai dossier n'est pas inscriptible dans le bac. Un worker en bac peut donc avoir un verify rouge sans être en cause.</td></tr>
+<tr><td>Autres cartes ouvertes (autres tests, onboarding, plugins de client, réglages Nix)</td><td>Sans rapport avec l'audit ; elles gardent leur ordre propre</td></tr>
+</tbody></table></div>
+
+<h2 id="limites">13. Ce que je n'ai pas pu vérifier</h2>
+<ul>
+<li><strong>Les issues et PR ouvertes sur GitHub.</strong> Aucun accès depuis ce worker. J'ai cherché les doublons dans les cartes, plans et ADR du dépôt. À refaire avant de créer les cartes.</li>
+<li><strong>La pose du train.</strong> La documentation dit qu'une PR est marquée mergée quand ses commits arrivent dans la branche par défaut par un autre chemin. Je ne l'ai pas essayé, ni pour une autre branche de base : c'est l'objet de 0.5.</li>
+<li><strong>Les causes dans les autres projets.</strong> Les rétros décrivent des symptômes. J'ai lu le code de cdamux, pas ces projets.</li>
+<li><strong>Les tailles.</strong> S, M et L sont des avis tirés de la lecture du code, pas des mesures.</li>
+<li><strong>Le code n'a pas été exécuté.</strong> « Fait » veut dire : le commit est sur la branche principale.</li>
+</ul>
+<p class="small">Fichier autonome : aucune ressource chargée depuis le réseau. Version courte pour les agents : <a href="PLAN-factory-throughput.md">PLAN-factory-throughput.md</a> (anglais).</p>
+</main>
+<script>
+(function () {
+  var b = document.getElementById('theme');
+  b.addEventListener('click', function () {
+    var r = document.documentElement;
+    var dark = r.getAttribute('data-theme') === 'dark' ||
+      (!r.getAttribute('data-theme') && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    r.setAttribute('data-theme', dark ? 'light' : 'dark');
+  });
+  var btns = document.querySelectorAll('[data-f]');
+  btns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var f = btn.getAttribute('data-f');
+      btns.forEach(function (o) { o.setAttribute('aria-pressed', String(o === btn)); });
+      document.querySelectorAll('.trace tbody tr').forEach(function (tr) {
+        tr.hidden = f !== 'all' && !tr.querySelector('.v.' + f);
+      });
+    });
+  });
+})();
+</script>
+</body>
+</html>

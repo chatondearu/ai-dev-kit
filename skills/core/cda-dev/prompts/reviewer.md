@@ -66,11 +66,9 @@ shared with the code under review:
 
 Verdict file: {{VERDICT_FILE}}
 
-```bash
-printf 'approved\n' >'{{VERDICT_FILE}}'           # or
-printf 'changes_requested\n' >'{{VERDICT_FILE}}'  # or
-printf 'error\n' >'{{VERDICT_FILE}}'
-```
+Use the Write tool, never a shell command (no `echo`, `printf` or redirect: the
+command guard denies them). The word is one of `approved`, `changes_requested`
+or `error`.
 
 `error` is for a review you could not finish: a verify or test command was denied
 or cannot run. Name that command in your findings. It is not a code verdict.

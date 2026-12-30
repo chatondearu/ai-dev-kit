@@ -235,6 +235,8 @@ pub struct LaunchReq<'a> {
     /// Claude only: the flags of a reader ([`crate::worker::read_only_flags`]). Set, they are
     /// the whole boundary: `guard` and `unguarded` are not read.
     pub read_only: Option<&'a str>,
+    /// One file outside `cwd` a text-guarded agent may write (the reviewer's verdict).
+    pub may_write: Option<&'a Path>,
     pub web: bool,
     pub mode: Mode,
     /// Worker log the pane output is appended to; `None`: a temp file.
@@ -371,6 +373,10 @@ fn compose(req: &LaunchReq<'_>, flags: &str) -> Result<(String, bool), String> {
             Guard::Text => {
                 let cmd = crate::worker::with_worker_permissions_as(&wrapped, client, req.host, req.cwd, (req.web, false))
                     .ok_or_else(|| format!("orch: {}; not running {client}", crate::worker::permission_settings_error()))?;
+                if let Some(file) = req.may_write {
+                    crate::worker::allow_write(req.host, file)
+                        .ok_or_else(|| format!("orch: cannot allow the {} to write its verdict; not running {client}", req.role))?;
+                }
                 (cmd, false)
             }
         }
@@ -799,6 +805,7 @@ mod tests {
             guard: Guard::Sandbox,
             unguarded: true,
             read_only: None,
+            may_write: None,
             web: false,
             mode,
             log: None,

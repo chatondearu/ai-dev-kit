@@ -102,6 +102,7 @@ fn request<'a>(
         guard: Guard::Sandbox,
         unguarded: true,
         read_only: None,
+        may_write: None,
         web: false,
         mode: Mode::Interactive,
         log: Some(log),

@@ -267,7 +267,7 @@ impl RunHost {
     /// its exit code, `Err` why it did not start. `read_only` is [`LaunchReq::read_only`]: `cwd`
     /// is then no checkout, so there is none to run the trust preflight on.
     #[allow(clippy::too_many_arguments)]
-    fn launch_role(&self, role: &'static str, tier: Option<&str>, client: &Resolved, cwd: &Path, prompt: &Path, host: &str, log: &Path, read_only: Option<&str>) -> Result<i32, String> {
+    fn launch_role(&self, role: &'static str, tier: Option<&str>, client: &Resolved, cwd: &Path, prompt: &Path, host: &str, log: &Path, read_only: Option<&str>, may_write: Option<&Path>) -> Result<i32, String> {
         let guard = if read_only.is_some() { Guard::default() } else { guard()? };
         let req = LaunchReq {
             role,
@@ -286,6 +286,7 @@ impl RunHost {
             guard,
             unguarded: std::env::var("ORCH_UNGUARDED").as_deref() == Ok("1"),
             read_only,
+            may_write,
             web: false,
             mode: Mode::Print,
             log: None,
@@ -470,6 +471,7 @@ impl Host for RunHost {
             guard,
             unguarded: std::env::var("ORCH_UNGUARDED").as_deref() == Ok("1"),
             read_only: None,
+            may_write: None,
             web: false,
             mode: Mode::Print,
             log: None,
@@ -569,7 +571,7 @@ impl Ship for RunHost {
             crate::tiers::tier_at_least(crate::tiers::resolve_tier("verifier", None, None), t)
         });
         grounding::run_verifier(&ctx, |prompt| match &client {
-            Ok(client) => self.launch_role("verifier", tier.as_deref(), client, wt, prompt, &self.host_id("v"), &wt.join(".orch/verifier.log"), None),
+            Ok(client) => self.launch_role("verifier", tier.as_deref(), client, wt, prompt, &self.host_id("v"), &wt.join(".orch/verifier.log"), None, None),
             Err(e) => Err(e.clone()),
         })
     }
@@ -694,7 +696,7 @@ impl Ship for RunHost {
                 // Kept for the fix hop, which quotes it.
                 let log = self.review_log(round);
                 let _ = log.parent().map(std::fs::create_dir_all);
-                let started = self.launch_role("reviewer", None, &client, &cwd, &prompt, &self.host_id("r"), &log, reader.as_deref());
+                let started = self.launch_role("reviewer", None, &client, &cwd, &prompt, &self.host_id("r"), &log, reader.as_deref(), Some(&verdict_file));
                 *self.refused.borrow_mut() = started.as_ref().err().cloned();
                 let rc = started.unwrap_or_else(|e| {
                     eprintln!("{e}");
@@ -743,6 +745,69 @@ impl Ship for RunHost {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// A reviewer under the text guard, as `dontAsk` lets it act: it writes its verdict only
+    /// when its settings allow that file.
+    const GUARDED_REVIEWER: &str = r#"#!/usr/bin/env bash
+settings= prev=
+for a in "$@"; do [ "$prev" = --settings ] && settings="$a"; prev="$a"; done
+verdict="$(sed -n 's/^Verdict file: //p' | head -1)"
+grep -qF "\"Edit(/$verdict)\"" "$settings" && echo approved >"$verdict"
+exit 0
+"#;
+
+    #[test]
+    fn a_text_guarded_reviewer_can_write_its_verdict() {
+        use crate::hermetic;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let bin = root.join("bin");
+        let path = std::env::join_paths(
+            std::iter::once(bin.clone()).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+        )
+        .unwrap();
+        // `gh` is found through `PATH`, so the body runs in a child that has the stub first.
+        if hermetic::ran_in_child_with_path(concat!(module_path!(), "::a_text_guarded_reviewer_can_write_its_verdict"), &path) {
+            return;
+        }
+        // The child uses the parent's dir, whose `bin` heads its `PATH`.
+        let bin = std::env::split_paths(&std::env::var_os("PATH").unwrap()).next().unwrap();
+        let root = bin.parent().unwrap().to_path_buf();
+        let repo = root.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        for args in [&["init", "-q", "-b", "main"][..], &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"]] {
+            assert!(hermetic::Command::new("git").arg("-C").arg(&repo).args(args).status().unwrap().success());
+        }
+        let sha = git(&repo, &["rev-parse", "HEAD"]).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        hermetic::write_exe(&bin.join("gh"), &format!("#!/bin/sh\necho {sha}\n"));
+        hermetic::write_exe(&bin.join("claude"), GUARDED_REVIEWER);
+        // Refuses the `rm -rf` probe, as the real guard does.
+        hermetic::write_exe(&bin.join("cda-hook"), "#!/bin/sh\nexit 2\n");
+        let trusted = serde_json::json!({"projects": {repo.to_str().unwrap(): {"hasTrustDialogAccepted": true}}});
+        std::fs::write(root.join(".claude.json"), trusted.to_string()).unwrap();
+        let template = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../skills/core/cda-dev/prompts/reviewer.md");
+        crate::paths::TempHome::with(|_| {
+            let vars = [
+                ("ORCH_GUARD", "text".to_string()),
+                ("ORCH_AGENT_REVIEWER", bin.join("claude").display().to_string()),
+                ("ORCH_REVIEWER_PROMPT", template.display().to_string()),
+                ("CDA_HOOK", bin.join("cda-hook").display().to_string()),
+                ("CLAUDE_CONFIG_DIR", root.display().to_string()),
+            ];
+            for (k, v) in &vars {
+                std::env::set_var(k, v);
+            }
+            let client = Resolved { client: "claude".into(), command: "claude".into(), source: launch::Source::Override };
+            let host = RunHost::new(repo.clone(), "7", "r", ("main".into(), "main".into()), client, AgentsConfig::default());
+            let end = host.review(1, 1);
+            for (k, _) in &vars {
+                std::env::remove_var(k);
+            }
+            assert_eq!(*host.refused.borrow(), None);
+            assert_eq!((end.rc, end.verdict.as_deref()), (0, Some("approved\n")));
+        });
+    }
 
     #[test]
     fn only_repo_insiders_may_waive_verify() {

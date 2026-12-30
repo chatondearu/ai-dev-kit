@@ -1,0 +1,1038 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Étude critique de la fabrique logicielle — 2026-12-30</title>
+<style>
+  :root {
+    color-scheme: light;
+    --plane: #f9f9f9; --surface: #ffffff; --surface-2: #f3f3f3;
+    --ink: #191919; --ink-2: #666666; --grid: #e7e7e7; --axis: #c2c2c2;
+    --border: rgba(11,11,11,0.10); --border-strong: rgba(11,11,11,0.28);
+    --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+    --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+    --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+    --good-ink: #006c10; --link: #1b64be;
+    --neutral: #9a9a9a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --plane: #0b0b0b; --surface: #191919; --surface-2: #232323;
+      --ink: #efefef; --ink-2: #9c9c9c; --grid: #303030; --axis: #474747;
+      --border: rgba(255,255,255,0.10); --border-strong: rgba(255,255,255,0.30);
+      --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+      --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+      --good-ink: #53c556; --link: #84b9f3;
+      --neutral: #7a7a7a;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --plane: #0b0b0b; --surface: #191919; --surface-2: #232323;
+    --ink: #efefef; --ink-2: #9c9c9c; --grid: #303030; --axis: #474747;
+    --border: rgba(255,255,255,0.10); --border-strong: rgba(255,255,255,0.30);
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+    --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+    --good-ink: #53c556; --link: #84b9f3;
+    --neutral: #7a7a7a;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--plane); color: var(--ink);
+    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1060px; margin: 0 auto; padding: 28px 20px 96px; }
+  h1 { font-size: 1.9rem; line-height: 1.2; margin: 0 0 6px; }
+  h2 { font-size: 1.35rem; margin: 56px 0 10px; padding-top: 12px; border-top: 1px solid var(--grid); }
+  h3 { font-size: 1.08rem; margin: 30px 0 8px; }
+  h4 { font-size: .95rem; margin: 18px 0 6px; }
+  p { margin: 8px 0; }
+  a { color: var(--link); }
+  .lead { color: var(--ink-2); margin: 0 0 14px; }
+  .small { font-size: .86rem; color: var(--ink-2); }
+  code { font: .88em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface-2);
+    padding: 1px 5px; border-radius: 4px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 16px 18px; margin: 14px 0; }
+  .card > :first-child { margin-top: 0; } .card > :last-child { margin-bottom: 0; }
+  nav.toc { columns: 2; column-gap: 28px; font-size: .93rem; }
+  nav.toc a { display: block; padding: 2px 0; text-decoration: none; }
+  nav.toc a:hover { text-decoration: underline; }
+  @media (max-width: 640px) { nav.toc { columns: 1; } }
+  .topbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .theme-btn { font: inherit; font-size: .84rem; color: var(--ink); background: var(--surface);
+    border: 1px solid var(--border-strong); border-radius: 8px; padding: 5px 10px; cursor: pointer; }
+
+  /* evidence tags */
+  .tag { display: inline-block; font-size: .7rem; font-weight: 700; letter-spacing: .03em;
+    text-transform: uppercase; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--border-strong);
+    color: var(--ink); background: var(--surface-2); white-space: nowrap; vertical-align: 1px; }
+  .tag::before { margin-right: 4px; }
+  .tag.m::before { content: "●"; color: var(--s1); }
+  .tag.e::before { content: "◐"; color: var(--s4); }
+  .tag.c::before { content: "✔"; color: var(--good); }
+  .tag.r::before { content: "?"; color: var(--serious); font-weight: 900; }
+  .tag.i::before { content: "◇"; color: var(--s7); }
+
+  /* stat tiles */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 14px 0; }
+  .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+  .tile .v { font-size: 1.9rem; font-weight: 650; line-height: 1.1; }
+  .tile .l { font-size: .86rem; color: var(--ink-2); margin-top: 4px; }
+  .tile .s { font-size: .74rem; color: var(--ink-2); margin-top: 6px; }
+
+  /* tables */
+  .tw { overflow-x: auto; margin: 12px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  th { color: var(--ink-2); font-weight: 600; font-size: .8rem; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.rank td:first-child { font-weight: 700; }
+  .st { white-space: nowrap; font-weight: 600; }
+  .st.ok::before { content: "✔ "; color: var(--good); }
+  .st.warn::before { content: "▲ "; color: var(--warning); }
+  .st.bad::before { content: "✖ "; color: var(--critical); }
+  .pill { display: inline-block; font-size: .74rem; padding: 1px 8px; border-radius: 99px;
+    border: 1px solid var(--border-strong); white-space: nowrap; }
+  details { margin: 8px 0; }
+  details > summary { cursor: pointer; color: var(--ink-2); font-size: .86rem; }
+
+  /* figures */
+  figure { margin: 16px 0; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 14px 16px 10px; }
+  figcaption { font-size: .84rem; color: var(--ink-2); margin-top: 8px; }
+  figure h4 { margin: 0 0 2px; font-size: .98rem; }
+  figure .sub { font-size: .84rem; color: var(--ink-2); margin: 0 0 8px; }
+  svg { display: block; width: 100%; height: auto; }
+  svg text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .82rem; color: var(--ink-2); margin: 6px 0 2px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+
+  /* diagram vocabulary (SVG) */
+  .lane { fill: var(--surface-2); }
+  .lane-t { fill: var(--ink-2); font-size: 12px; font-weight: 600; }
+  .bx { fill: var(--surface); stroke: var(--border-strong); stroke-width: 1; }
+  .bx-new { fill: var(--surface); stroke: var(--good); stroke-width: 1.5; }
+  .bx-pain { fill: var(--surface); stroke: var(--critical); stroke-width: 1.5; }
+  .t { fill: var(--ink); font-size: 12.5px; }
+  .tb { fill: var(--ink); font-size: 12.5px; font-weight: 650; }
+  .t2 { fill: var(--ink-2); font-size: 11px; }
+  .ar { stroke: var(--ink-2); stroke-width: 1.5; fill: none; }
+  .ar-bad { stroke: var(--critical); stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
+  .ar-new { stroke: var(--good); stroke-width: 1.8; fill: none; }
+  .ah { fill: var(--ink-2); } .ah-bad { fill: var(--critical); } .ah-new { fill: var(--good); }
+  .a1 { fill: var(--s1); } .a2 { fill: var(--s2); } .a3 { fill: var(--s3); } .a4 { fill: var(--s4); }
+  .a5 { fill: var(--s5); } .a6 { fill: var(--s6); } .a7 { fill: var(--s7); } .a8 { fill: var(--s8); }
+  .an { fill: var(--neutral); }
+  .gl { stroke: var(--grid); stroke-width: 1; } .ax { stroke: var(--axis); stroke-width: 1; }
+  .ref { stroke: var(--ink-2); stroke-width: 1.5; stroke-dasharray: 6 4; fill: none; }
+  .bar:hover, .seg:hover { opacity: .82; }
+
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 800px) { .two { grid-template-columns: 1fr; } }
+  .callout { border-left: 4px solid var(--s1); background: var(--surface); padding: 10px 14px; border-radius: 0 10px 10px 0; margin: 12px 0; }
+  .callout.pain { border-left-color: var(--critical); }
+  .callout.new { border-left-color: var(--good); }
+  ol.plain > li, ul.plain > li { margin: 5px 0; }
+  .foot { margin-top: 60px; font-size: .82rem; color: var(--ink-2); }
+  @media print { .theme-btn, nav.toc { display: none; } body { background: #fff; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0 0L10 5L0 10z"/></marker>
+    <marker id="ahb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-bad" d="M0 0L10 5L0 10z"/></marker>
+    <marker id="ahn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-new" d="M0 0L10 5L0 10z"/></marker>
+  </defs>
+</svg>
+<main>
+<div class="topbar">
+  <div>
+    <h1>Étude critique de la fabrique logicielle</h1>
+    <p class="lead">Skills du kit, cdamux, orchestration : ce qui marche, ce qui coûte, ce qu'il faut changer. État au 30 décembre 2026.</p>
+  </div>
+  <button class="theme-btn" id="theme" type="button" aria-label="Basculer clair / sombre">◐ Thème</button>
+</div>
+
+<section class="card" id="resume">
+<h2 style="margin-top:0;border:0;padding-top:0">1. Résumé en clair</h2>
+<p><strong>La fabrique est solide sur la sécurité et la traçabilité. Son problème est le débit : chaque changement passe par trop de portes en série, et presque toutes mènent au mainteneur.</strong></p>
+<p><strong>Ce qui est bien.</strong> Un seul rédacteur par changement. Une seule commande pour écrire la branche principale. Un relecteur en contexte neuf. Un bac à sable qui garde les identifiants dehors. Une vérification locale, sans CI payante. Des cartes légères comme contrat. Les éditeurs qui ont essayé autre chose sont revenus à cette forme.</p>
+<p><strong>Ce qui coûte.</strong></p>
+<ul class="plain">
+<li>Une feature cadrée demande trois PR : le cadrage, le code, puis une PR rien que pour passer la carte à « done ».</li>
+<li>Chaque merge attend un ordre nommé, une PR à la fois. Chaque merge met les autres PR en retard.</li>
+<li>La même commande de vérification, lourde, tourne jusqu'à six fois pour une carte.</li>
+<li>Un worktree par worker, même pour lire. Sur 249 enregistrés, six sur dix n'ont écrit aucun code produit. Aucun n'est retiré ni réutilisé automatiquement.</li>
+<li>Personne n'est chargé de dire qu'une feature marche. Le mainteneur le découvre à la main, et chaque défaut relance un tour complet.</li>
+<li>Un ordre donné en cours de session vit dans la conversation : il disparaît à la compaction.</li>
+<li>La voie principale (<code>cdamux run</code>) ne marche protégée qu'avec Claude. Les autres clients y tournent sans frontière.</li>
+</ul>
+<p><strong>Les cinq choses à faire d'abord.</strong></p>
+<ol class="plain">
+<li><a href="#r1">Un train de merge local</a> : un ordre pour un lot (ou une règle permanente avec veto), un seul gros verify pour le lot.</li>
+<li><a href="#r2">Sortir le statut des cartes et le brief du chemin PR</a> : une PR par feature au lieu de trois.</li>
+<li><a href="#r3">Des worktrees selon le besoin</a> : aucun pour lire, des emplacements recyclés pour écrire, suppression à « done ».</li>
+<li><a href="#r4">Des règles codées pour les événements mécaniques, un fichier pour les ordres permanents</a> : moins de tours d'orchestrateur, plus d'ordre perdu.</li>
+<li><a href="#r5">Une QA par preuves et un verify attesté</a> : critères exécutables, une séance de contrôle par lot, un statut visible sur GitHub.</li>
+</ol>
+<p>Les cinq fonctionnent avec n'importe quel agent : ce sont des commandes, des fichiers et du git. Ce qui dépend d'un client est signalé à chaque fois (<a href="#clients">§ 9</a>).</p>
+<p class="small"><strong>Limites.</strong> Une seule rétro d'orchestrateur était disponible. Les gains annoncés sont des estimations : la fabrique ne mesure pas encore son coût par PR ni ses interventions humaines (<a href="#r9">R9</a>).</p>
+<div class="tiles">
+  <div class="tile"><div class="v">3</div><div class="l">PR pour une feature cadrée</div><div class="s"><span class="tag i">déduit</span> des règles des skills</div></div>
+  <div class="tile"><div class="v">6</div><div class="l">passages de verify au plus, par carte</div><div class="s"><span class="tag m">mesuré</span> dans les prompts et la doc</div></div>
+  <div class="tile"><div class="v">249</div><div class="l">worktrees enregistrés pour ce dépôt</div><div class="s"><span class="tag m">mesuré</span> ; 62 % sans code produit <span class="tag i">déduit</span></div></div>
+  <div class="tile"><div class="v">56 %</div><div class="l">des PR relues au moins deux fois</div><div class="s"><span class="tag i">déduit</span> des noms de worktrees, 55 PR</div></div>
+  <div class="tile"><div class="v">825</div><div class="l">commits en décembre, 185 fix pour 120 feat</div><div class="s"><span class="tag m">mesuré</span> par git</div></div>
+  <div class="tile"><div class="v">1 / 10</div><div class="l">adaptateur vérifié en réel dans le bac à sable</div><div class="s"><span class="tag m">mesuré</span> dans <code>client-parity.md</code></div></div>
+</div>
+</section>
+
+<nav class="toc card" aria-label="Sommaire">
+  <a href="#resume">1. Résumé en clair</a>
+  <a href="#methode">2. Méthode, preuves et limites</a>
+  <a href="#flux">3. Les processus d'aujourd'hui, en schémas</a>
+  <a href="#chiffres">4. Les chiffres</a>
+  <a href="#bilan">5. Ce qui est bien, ce qui ne l'est pas</a>
+  <a href="#ailleurs">6. Ce que font les autres, et ce qui a échoué</a>
+  <a href="#reco">7. Recommandations classées</a>
+  <a href="#cible">8. Les processus proposés, en schémas</a>
+  <a href="#clients">9. Ce qui dépend du client</a>
+  <a href="#route">10. Ordre de mise en œuvre</a>
+  <a href="#sources">11. Sources</a>
+</nav>
+
+<h2 id="methode">2. Méthode, preuves et limites</h2>
+<p>Étude en lecture seule, menée depuis un worker cdamux sous le garde-fou texte. Rien n'a été modifié hors de <code>foam/</code>.</p>
+<div class="tw"><table>
+<thead><tr><th>Source</th><th>Ce qui a été lu</th><th>Limite</th></tr></thead>
+<tbody>
+<tr><td>Dépôt</td><td><code>skills/</code> (42 skills), <code>cdamux/</code> (docs, crates, config), <code>foam/</code> (34 ADR, cartes, études), <code>doc/</code>, <code>AGENTS.md</code>, <code>scripts/verify.sh</code></td><td>Code lu, jamais exécuté. Aucun test lancé.</td></tr>
+<tr><td>Historique git</td><td>1 467 commits depuis le 24 juin 2026, dont 825 en décembre ; liste des worktrees enregistrés</td><td>Les comptages par type lisent le préfixe du message : ordre de grandeur, pas un audit.</td></tr>
+<tr><td>Études déjà dans <code>foam/research/</code></td><td>Audit système du 18/12, étude orchestration v2 (07/12), politique de tiers (22/12), profondeur de revue (23/12)</td><td>Leurs mesures datent d'avant la suppression du harnais bash (24/12). Elles sont citées avec leur date.</td></tr>
+<tr><td>Rétro de session</td><td>Les faits transmis par l'orchestrateur parent de cette session (anonymisés)</td><td>Un seul orchestrateur. Aucun fichier de rétro d'un autre orchestrateur n'était présent dans le dossier d'échange au moment d'écrire ; voir <a href="#retros">§ 4.6</a>.</td></tr>
+<tr><td>Web</td><td>Publications des éditeurs et retours d'expérience 2025–2026, avec date et lien</td><td>Lecture par un outil qui résume les pages. Chaque fait est marqué confirmé ou revendiqué.</td></tr>
+</tbody></table></div>
+<p>Chaque chiffre porte une étiquette :
+<span class="tag m">mesuré</span> lu dans le dépôt ou compté pendant l'étude ·
+<span class="tag e">estimé</span> calcul ou ordre de grandeur de l'auteur ·
+<span class="tag i">déduit</span> conclusion tirée d'un indice indirect ·
+<span class="tag c">confirmé</span> source primaire lue ·
+<span class="tag r">revendiqué</span> annonce d'éditeur, témoignage unique ou source secondaire.</p>
+
+<h2 id="flux">3. Les processus d'aujourd'hui, en schémas</h2>
+<p>Cinq acteurs reviennent partout. Chaque schéma les montre avec la même pastille.</p>
+<div class="legend">
+  <span><i style="background:var(--s1)"></i>Mainteneur (humain)</span>
+  <span><i style="background:var(--s2)"></i>Orchestrateur (agent longue durée)</span>
+  <span><i style="background:var(--s3)"></i>Worker (agent rédacteur)</span>
+  <span><i style="background:var(--s4)"></i>Vérification et revue (agents frais, scripts)</span>
+  <span><i style="background:var(--neutral)"></i>Git et GitHub</span>
+  <span><svg width="34" height="10" style="display:inline-block;width:34px;vertical-align:-1px"><line x1="0" y1="5" x2="26" y2="5" class="ar-bad" marker-end="url(#ahb)"/></svg> aller-retour ou reprise</span>
+</div>
+
+<h3 id="flux-intake">3.1 De la demande au merge</h3>
+<figure>
+<h4>Une feature de bout en bout, telle que les skills et <code>cdamux run</code> la définissent</h4>
+<p class="sub">Le temps descend. Une colonne par acteur. Les cadres rouges sont les points où le mainteneur est rappelé ou où le flux fait demi-tour.</p>
+<svg viewBox="0 0 1000 944" role="img" aria-label="Couloirs verticaux : demande, questions, GO, planner, PR de cadrage, cdamux run, code, vérificateur, relecteur, verify-gate, prêt à merger, ordre de merge, cdamux merge, PR de board, reap.">
+  <rect class="lane" x="4" y="0" width="192" height="940" rx="8"/><rect class="lane" x="204" y="0" width="192" height="940" rx="8"/>
+  <rect class="lane" x="404" y="0" width="192" height="940" rx="8"/><rect class="lane" x="604" y="0" width="192" height="940" rx="8"/>
+  <rect class="lane" x="804" y="0" width="192" height="940" rx="8"/>
+  <circle class="a1" cx="20" cy="20" r="5"/><text class="lane-t" x="32" y="24">Mainteneur</text>
+  <circle class="a2" cx="220" cy="20" r="5"/><text class="lane-t" x="232" y="24">Orchestrateur</text>
+  <circle class="a3" cx="420" cy="20" r="5"/><text class="lane-t" x="432" y="24">Worker</text>
+  <circle class="a4" cx="620" cy="20" r="5"/><text class="lane-t" x="632" y="24">Vérification et revue</text>
+  <circle class="an" cx="820" cy="20" r="5"/><text class="lane-t" x="832" y="24">Git et GitHub</text>
+
+  <!-- forward arrows -->
+  <path class="ar" marker-end="url(#ah)" d="M100,88 V97 H300 V105"/>
+  <path class="ar" marker-end="url(#ah)" d="M300,148 V157 H100 V165"/>
+  <path class="ar" marker-end="url(#ah)" d="M100,208 V217 H500 V225"/>
+  <path class="ar" marker-end="url(#ah)" d="M500,268 V277 H900 V285"/>
+  <path class="ar" marker-end="url(#ah)" d="M900,328 V337 H300 V345"/>
+  <path class="ar" marker-end="url(#ah)" d="M300,388 V397 H500 V405"/>
+  <path class="ar" marker-end="url(#ah)" d="M500,448 V457 H700 V465"/>
+  <path class="ar" marker-end="url(#ah)" d="M700,508 V525"/>
+  <path class="ar" marker-end="url(#ah)" d="M700,568 V585"/>
+  <path class="ar" marker-end="url(#ah)" d="M700,628 V637 H300 V645"/>
+  <path class="ar" marker-end="url(#ah)" d="M300,688 V697 H100 V705"/>
+  <path class="ar" marker-end="url(#ah)" d="M100,748 V757 H300 V765"/>
+  <path class="ar" marker-end="url(#ah)" d="M300,808 V817 H900 V825"/>
+  <path class="ar" marker-end="url(#ah)" d="M900,868 V877 H300 V885"/>
+  <!-- loops -->
+  <path class="ar-bad" marker-end="url(#ahb)" d="M40,166 V127 H210"/>
+  <text class="t2" x="46" y="121">⟲ révision, sans borne</text>
+  <path class="ar-bad" marker-end="url(#ahb)" d="M612,547 H600 V427 H590"/>
+  <text class="t2" x="418" y="492">⟲ changes_requested :</text>
+  <text class="t2" x="418" y="506">1 correction, 1 re-revue,</text>
+  <text class="t2" x="418" y="520">puis blocage → humain</text>
+  <path class="ar-bad" marker-end="url(#ahb)" d="M388,787 H576 V450"/>
+  <text class="t2" x="418" y="700">⟲ chaque merge met les</text>
+  <text class="t2" x="418" y="714">autres PR en retard :</text>
+  <text class="t2" x="418" y="728">rebase ; si conflit, pr-fix,</text>
+  <text class="t2" x="418" y="742">re-verify, nouvelle revue</text>
+
+  <!-- boxes: x = lane*200+12, w 176, h 42 -->
+  <g><rect class="bx" x="12" y="46" width="176" height="42" rx="6"/><rect class="a1" x="12" y="46" width="4" height="42" rx="2"/><text class="tb" x="24" y="63">Demande en chat</text><text class="t2" x="24" y="79">feature, fix ou question</text></g>
+  <g><rect class="bx" x="212" y="106" width="176" height="42" rx="6"/><rect class="a2" x="212" y="106" width="4" height="42" rx="2"/><text class="tb" x="224" y="123">Foam + digest</text><text class="t2" x="224" y="139">un tour de questions</text></g>
+  <g><rect class="bx-pain" x="12" y="166" width="176" height="42" rx="6"/><rect class="a1" x="12" y="166" width="4" height="42" rx="2"/><text class="tb" x="24" y="183">GO</text><text class="t2" x="24" y="199">sinon on révise</text></g>
+  <g><rect class="bx" x="412" y="226" width="176" height="42" rx="6"/><rect class="a3" x="412" y="226" width="4" height="42" rx="2"/><text class="tb" x="424" y="243">Planner (tier large)</text><text class="t2" x="424" y="259">carte, ou PRD + plan</text></g>
+  <g><rect class="bx-pain" x="812" y="286" width="176" height="42" rx="6"/><rect class="an" x="812" y="286" width="4" height="42" rx="2"/><text class="tb" x="824" y="303">PR de cadrage</text><text class="t2" x="824" y="319">brief valable une fois mergé</text></g>
+  <g><rect class="bx" x="212" y="346" width="176" height="42" rx="6"/><rect class="a2" x="212" y="346" width="4" height="42" rx="2"/><text class="tb" x="224" y="363">cdamux run --queue</text><text class="t2" x="224" y="379">1 worktree par issue</text></g>
+  <g><rect class="bx" x="412" y="406" width="176" height="42" rx="6"/><rect class="a3" x="412" y="406" width="4" height="42" rx="2"/><text class="tb" x="424" y="423">Code + verify + PR</text><text class="t2" x="424" y="439">auto-revue, carte in-review</text></g>
+  <g><rect class="bx" x="612" y="466" width="176" height="42" rx="6"/><rect class="a4" x="612" y="466" width="4" height="42" rx="2"/><text class="tb" x="624" y="483">Vérificateur d'ancrage</text><text class="t2" x="624" y="499">agent frais, 1 correction</text></g>
+  <g><rect class="bx" x="612" y="526" width="176" height="42" rx="6"/><rect class="a4" x="612" y="526" width="4" height="42" rx="2"/><text class="tb" x="624" y="543">Relecteur indépendant</text><text class="t2" x="624" y="559">&gt; 50 lignes ou zone à risque</text></g>
+  <g><rect class="bx" x="612" y="586" width="176" height="42" rx="6"/><rect class="a4" x="612" y="586" width="4" height="42" rx="2"/><text class="tb" x="624" y="603">verify-gate + CI</text><text class="t2" x="624" y="619">sans CI : « none » à tolérer</text></g>
+  <g><rect class="bx" x="212" y="646" width="176" height="42" rx="6"/><rect class="a2" x="212" y="646" width="4" height="42" rx="2"/><text class="tb" x="224" y="663">« Prêt à merger »</text><text class="t2" x="224" y="679">une ligne au mainteneur</text></g>
+  <g><rect class="bx-pain" x="12" y="706" width="176" height="42" rx="6"/><rect class="a1" x="12" y="706" width="4" height="42" rx="2"/><text class="tb" x="24" y="723">Ordre de merge</text><text class="t2" x="24" y="739">nommé, PR par PR</text></g>
+  <g><rect class="bx" x="212" y="766" width="176" height="42" rx="6"/><rect class="a2" x="212" y="766" width="4" height="42" rx="2"/><text class="tb" x="224" y="783">cdamux merge</text><text class="t2" x="224" y="799">verrou, rebase, verdict/sha</text></g>
+  <g><rect class="bx-pain" x="812" y="826" width="176" height="42" rx="6"/><rect class="an" x="812" y="826" width="4" height="42" rx="2"/><text class="tb" x="824" y="843">main + PR de board</text><text class="t2" x="824" y="859">réconciliation des cartes</text></g>
+  <g><rect class="bx" x="212" y="886" width="176" height="42" rx="6"/><rect class="a2" x="212" y="886" width="4" height="42" rx="2"/><text class="tb" x="224" y="903">worker reap</text><text class="t2" x="224" y="919">session tuée, worktree gardé</text></g>
+</svg>
+<figcaption>Sources : <code>skills/core/cda-dev/prompts/intake.md</code>, <code>prompts/worker.md</code>, <code>cdamux/docs/run.md</code> (« The loop », « Ship »), <code>skills/core/cda-orchestrator/SKILL.md</code> (table Events), <code>doc/orchestration.md</code> (« Merge », « Board reconcile »).</figcaption>
+</figure>
+<div class="two">
+<div class="callout pain"><strong>Trois PR pour une feature cadrée.</strong> La PR de cadrage (le brief ne compte qu'une fois mergé), la PR de code, puis la PR de réconciliation du board. Une carte simple en coûte deux. <span class="tag i">déduit</span> des règles des skills.</div>
+<div class="callout pain"><strong>Quatre contextes d'agent au minimum.</strong> Planner (large), rédacteur, vérificateur, relecteur. Un rebond de revue en ajoute deux. <span class="tag i">déduit</span></div>
+</div>
+<p>Le mainteneur intervient à trois endroits obligés : le GO, le merge de la PR de cadrage, et l'ordre de merge de chaque PR de code. S'y ajoutent les <code>ask</code> des workers et les escalades après deux revues.</p>
+
+<h3 id="flux-verify">3.2 Combien de fois la vérification tourne</h3>
+<figure>
+<h4>Jusqu'à six exécutions de la commande de vérification pour une seule carte</h4>
+<p class="sub">Dans ce dépôt, une seule commande est déclarée (<code>verify: bash scripts/verify.sh</code>) : elle sert donc à tous les niveaux.</p>
+<svg viewBox="0 0 1000 150" role="img" aria-label="Six exécutions de verify : worker, slice, pr, relecteur, gate, après rebase.">
+  <line class="ax" x1="30" y1="62" x2="970" y2="62"/>
+  <g>
+    <circle class="a3" cx="90" cy="62" r="9"/><text class="tb" x="90" y="34" text-anchor="middle">1</text>
+    <text class="t" x="90" y="92" text-anchor="middle">Worker</text><text class="t2" x="90" y="108" text-anchor="middle">avant « done »</text>
+    <circle class="a4" cx="250" cy="62" r="9"/><text class="tb" x="250" y="34" text-anchor="middle">2</text>
+    <text class="t" x="250" y="92" text-anchor="middle">verify-slice</text><text class="t2" x="250" y="108" text-anchor="middle">chaque itération</text>
+    <circle class="a4" cx="410" cy="62" r="9"/><text class="tb" x="410" y="34" text-anchor="middle">3</text>
+    <text class="t" x="410" y="92" text-anchor="middle">verify-pr</text><text class="t2" x="410" y="108" text-anchor="middle">avant la PR</text>
+    <circle class="a4" cx="570" cy="62" r="9"/><text class="tb" x="570" y="34" text-anchor="middle">4</text>
+    <text class="t" x="570" y="92" text-anchor="middle">Relecteur</text><text class="t2" x="570" y="108" text-anchor="middle">sa propre exécution</text>
+    <circle class="a4" cx="730" cy="62" r="9"/><text class="tb" x="730" y="34" text-anchor="middle">5</text>
+    <text class="t" x="730" y="92" text-anchor="middle">verify-gate</text><text class="t2" x="730" y="108" text-anchor="middle">avant le merge</text>
+    <circle class="a2" cx="890" cy="62" r="9"/><text class="tb" x="890" y="34" text-anchor="middle">6</text>
+    <text class="t" x="890" y="92" text-anchor="middle">Après rebase</text><text class="t2" x="890" y="108" text-anchor="middle">si la PR est en retard</text>
+  </g>
+  <text class="t2" x="30" y="140">Le niveau « gate » prend un verrou d'hôte : un seul gros verify à la fois sur la machine (ADR-026, 1 créneau par défaut).</text>
+</svg>
+<figcaption><span class="tag m">mesuré</span> dans les textes : <code>prompts/worker.md</code>, <code>conventions.md</code> (boucle), <code>prompts/reviewer.md</code>, <code>doc/orchestration.md</code> (« Verify levels », « Heavy steps »). Le mode <code>--mode review</code> ajouté le 29/12 ne relance rien : il lit seulement.</figcaption>
+</figure>
+
+<h3 id="flux-revue">3.3 La revue</h3>
+<figure>
+<h4>La porte de revue de <code>cdamux run</code></h4>
+<p class="sub">Un verdict par PR, écrit dans un fichier hors du worktree, lié au sha de tête et à la branche de base.</p>
+<svg viewBox="0 0 1000 270" role="img" aria-label="Porte de revue : classe de diff, skipped ou relecteur frais, approved, changes_requested avec une correction et une deuxième revue, sinon blocage.">
+  <path class="ar" marker-end="url(#ah)" d="M130,142 H148"/>
+  <path class="ar" marker-end="url(#ah)" d="M240,120 V52 H358"/><text class="t2" x="250" y="46">non</text>
+  <path class="ar" marker-end="url(#ah)" d="M330,142 H358"/><text class="t2" x="336" y="136">oui</text>
+  <path class="ar" marker-end="url(#ah)" d="M530,52 H558"/>
+  <path class="ar" marker-end="url(#ah)" d="M530,134 H545 V60 H558"/>
+  <path class="ar" marker-end="url(#ah)" d="M530,150 H558"/>
+  <path class="ar" marker-end="url(#ah)" d="M445,164 V208"/>
+  <path class="ar-bad" marker-end="url(#ahb)" d="M530,232 H758"/>
+  <path class="ar" marker-end="url(#ah)" d="M710,52 H758"/>
+  <path class="ar-bad" marker-end="url(#ahb)" d="M710,142 H738"/>
+  <path class="ar" marker-end="url(#ah)" d="M850,142 H878"/>
+  <path class="ar" marker-end="url(#ah)" d="M935,120 V76"/><text class="t2" x="942" y="102">ok</text>
+  <path class="ar-bad" marker-end="url(#ahb)" d="M935,164 V208"/><text class="t2" x="942" y="192">refus</text>
+
+  <g><rect class="bx" x="10" y="120" width="120" height="44" rx="6"/><rect class="an" x="10" y="120" width="4" height="44" rx="2"/><text class="tb" x="22" y="138">PR ouverte</text><text class="t2" x="22" y="154">verdict lié au sha</text></g>
+  <g><rect class="bx" x="150" y="120" width="180" height="44" rx="6"/><rect class="a4" x="150" y="120" width="4" height="44" rx="2"/><text class="tb" x="162" y="138">Classe de diff</text><text class="t2" x="162" y="154">gros diff ou zone à risque ?</text></g>
+  <g><rect class="bx" x="360" y="30" width="170" height="44" rx="6"/><rect class="a4" x="360" y="30" width="4" height="44" rx="2"/><text class="tb" x="372" y="48">skipped</text><text class="t2" x="372" y="64">pas de relecteur</text></g>
+  <g><rect class="bx" x="360" y="120" width="170" height="44" rx="6"/><rect class="a4" x="360" y="120" width="4" height="44" rx="2"/><text class="tb" x="372" y="138">Relecteur frais</text><text class="t2" x="372" y="154">tier large, lecture seule</text></g>
+  <g><rect class="bx-pain" x="360" y="210" width="170" height="44" rx="6"/><rect class="a4" x="360" y="210" width="4" height="44" rx="2"/><text class="tb" x="372" y="228">error</text><text class="t2" x="372" y="244">sans verdict ou sha périmé</text></g>
+  <g><rect class="bx" x="560" y="30" width="150" height="44" rx="6"/><rect class="a4" x="560" y="30" width="4" height="44" rx="2"/><text class="tb" x="572" y="48">approved</text><text class="t2" x="572" y="64">un mot dans un fichier</text></g>
+  <g><rect class="bx" x="560" y="120" width="150" height="44" rx="6"/><rect class="a4" x="560" y="120" width="4" height="44" rx="2"/><text class="tb" x="572" y="138">changes_requested</text><text class="t2" x="572" y="154">Critical ou Important</text></g>
+  <g><rect class="bx" x="740" y="120" width="110" height="44" rx="6"/><rect class="a3" x="740" y="120" width="4" height="44" rx="2"/><text class="tb" x="752" y="138">1 correction</text><text class="t2" x="752" y="154">par le rédacteur</text></g>
+  <g><rect class="bx" x="880" y="120" width="110" height="44" rx="6"/><rect class="a4" x="880" y="120" width="4" height="44" rx="2"/><text class="tb" x="892" y="138">2e revue</text><text class="t2" x="892" y="154">la dernière</text></g>
+  <g><rect class="bx" x="760" y="30" width="230" height="44" rx="6"/><rect class="a2" x="760" y="30" width="4" height="44" rx="2"/><text class="tb" x="772" y="48">Prêt à merger</text><text class="t2" x="772" y="64">il manque l'ordre du mainteneur</text></g>
+  <g><rect class="bx-pain" x="760" y="210" width="230" height="44" rx="6"/><rect class="a1" x="760" y="210" width="4" height="44" rx="2"/><text class="tb" x="772" y="228">Bloqué → mainteneur</text><text class="t2" x="772" y="244">pas de troisième tour</text></g>
+</svg>
+<figcaption>Seuils <span class="tag m">mesuré</span> : relecteur au-dessus de 50 lignes modifiées, sur un binaire, ou sur <code>cdamux/crates</code>, <code>scripts</code>, <code>.github</code>, <code>hooks</code> (<code>cdamux/docs/run.md</code>, « Review gate »). Pour un rédacteur lancé à la main, l'orchestrateur appelle <code>cdamux run --mode review --pr N</code> (depuis le 29/12) : même porte, sans étape de correction ; « encore refusé après la reprise → escalade » (<code>cda-orchestrator</code>, table Events). Ce mode est réservé à Claude.</figcaption>
+</figure>
+<p>Trois couches se recouvrent avant ce verdict : l'auto-revue du rédacteur avec <code>cda-review</code> (« jusqu'à propre ou bloqué », sans plafond), le vérificateur d'ancrage, puis le relecteur indépendant. Les trois regardent la conformité à la spec, aux ADR et au périmètre.</p>
+
+<h3 id="flux-qa">3.4 La QA de feature</h3>
+<figure>
+<h4>Ce qui vérifie aujourd'hui, et le trou</h4>
+<p class="sub">Aucun skill ne définit une étape « la feature marche pour l'utilisateur ». Elle retombe sur le mainteneur, après coup.</p>
+<svg viewBox="0 0 1000 250" role="img" aria-label="Chaîne de vérification : scripts, vérificateur, relecteur, CI absente, puis personne pour dire que la feature marche ; la QA manuelle renvoie un tour complet.">
+  <path class="ar" marker-end="url(#ah)" d="M188,62 H208"/>
+  <path class="ar" marker-end="url(#ah)" d="M386,62 H406"/>
+  <path class="ar" marker-end="url(#ah)" d="M584,62 H604"/>
+  <path class="ar" marker-end="url(#ah)" d="M782,62 H802"/>
+  <path class="ar" marker-end="url(#ah)" d="M892,84 V158"/>
+  <path class="ar" marker-end="url(#ah)" d="M804,182 H710"/>
+  <path class="ar-bad" marker-end="url(#ahb)" d="M508,182 H100 V86"/>
+  <text class="t2" x="112" y="176">⟲ un tour complet par défaut trouvé :</text>
+  <text class="t2" x="112" y="198">worktree, verify, revue, ordre de merge</text>
+  <g><rect class="bx" x="12" y="40" width="176" height="44" rx="6"/><rect class="a4" x="12" y="40" width="4" height="44" rx="2"/><text class="tb" x="24" y="58">verify (scripts)</text><text class="t2" x="24" y="74">tests, lint, liens</text></g>
+  <g><rect class="bx" x="210" y="40" width="176" height="44" rx="6"/><rect class="a4" x="210" y="40" width="4" height="44" rx="2"/><text class="tb" x="222" y="58">Vérificateur d'ancrage</text><text class="t2" x="222" y="74">compare le diff à la spec</text></g>
+  <g><rect class="bx" x="408" y="40" width="176" height="44" rx="6"/><rect class="a4" x="408" y="40" width="4" height="44" rx="2"/><text class="tb" x="420" y="58">Relecteur</text><text class="t2" x="420" y="74">lit, n'exécute rien</text></g>
+  <g><rect class="bx" x="606" y="40" width="176" height="44" rx="6"/><rect class="an" x="606" y="40" width="4" height="44" rx="2"/><text class="tb" x="618" y="58">CI GitHub</text><text class="t2" x="618" y="74">absente dans ce dépôt</text></g>
+  <g><rect class="bx-pain" x="804" y="40" width="176" height="44" rx="6"/><text class="tb" x="816" y="58">Qui dit « ça marche » ?</text><text class="t2" x="816" y="74">aucune étape, aucun acteur</text></g>
+  <g><rect class="bx" x="804" y="160" width="176" height="44" rx="6"/><rect class="a1" x="804" y="160" width="4" height="44" rx="2"/><text class="tb" x="816" y="178">QA manuelle</text><text class="t2" x="816" y="194">mainteneur, contrôles live</text></g>
+  <g><rect class="bx" x="508" y="160" width="200" height="44" rx="6"/><rect class="a2" x="508" y="160" width="4" height="44" rx="2"/><text class="tb" x="520" y="178">Nouvelle carte ou pr-fix</text><text class="t2" x="520" y="194">nouveau worker, nouveau tour</text></g>
+  <text class="t2" x="12" y="228">Le contrôle visuel (<tspan font-family="ui-monospace, monospace">cda-design-loop</tspan>) est désactivé par défaut et saute sans navigateur.</text>
+  <text class="t2" x="12" y="243">11 cartes attendent en « in-review », dont plusieurs sur des contrôles live du mainteneur.</text>
+</svg>
+<figcaption><span class="tag m">mesuré</span> : pas de skill <code>cda-qa</code> ; le test manuel n'apparaît que comme motif de <code>ready-for-human</code> (<code>cda-triage</code>). 11 cartes « in-review » comptées dans <code>foam/board/</code>. Le lien entre ces cartes et les contrôles live est <span class="tag i">déduit</span> de leurs titres et du handoff du 21/12.</figcaption>
+</figure>
+
+<h3 id="flux-orch">3.5 L'orchestration et les messages</h3>
+<figure>
+<h4>Du message d'un worker au tour de l'orchestrateur</h4>
+<p class="sub">Les états sont lus (fichiers). Seuls les signaux qui demandent un tour sont poussés.</p>
+<svg viewBox="0 0 1000 312" role="img" aria-label="Worker, inbox, waker, ligne de réveil, tour d'orchestrateur, actions ; en bas la compaction qui fait perdre un ordre permanent.">
+  <path class="ar" marker-end="url(#ah)" d="M162,62 H198"/>
+  <path class="ar" marker-end="url(#ah)" d="M360,62 H396"/>
+  <path class="ar" marker-end="url(#ah)" d="M578,62 H614"/>
+  <path class="ar" marker-end="url(#ah)" d="M786,62 H822"/>
+  <path class="ar" marker-end="url(#ah)" d="M906,84 V148"/>
+  <path class="ar" marker-end="url(#ah)" d="M824,172 H788"/>
+  <path class="ar" marker-end="url(#ah)" d="M850,194 V222 H87 V86"/>
+  <text class="t2" x="100" y="216">answer, relay : le worker repart sur tout son historique</text>
+  <path class="ar" marker-end="url(#ah)" d="M950,194 V248"/>
+  <path class="ar-bad" marker-end="url(#ahb)" d="M824,272 H788"/>
+  <path class="ar-bad" marker-end="url(#ahb)" d="M616,272 H580"/>
+  <text class="t2" x="398" y="104">done : après 5 min · report : jamais seul (plafond 30 min)</text>
+  <g><rect class="bx" x="12" y="40" width="150" height="44" rx="6"/><rect class="a3" x="12" y="40" width="4" height="44" rx="2"/><text class="tb" x="24" y="58">Worker</text><text class="t2" x="24" y="74">ask · done · error</text></g>
+  <g><rect class="bx" x="200" y="40" width="160" height="44" rx="6"/><rect class="an" x="200" y="40" width="4" height="44" rx="2"/><text class="tb" x="212" y="58">Inbox</text><text class="t2" x="212" y="74">lignes ≤ 2 Ko, en ajout</text></g>
+  <g><rect class="bx" x="398" y="40" width="180" height="44" rx="6"/><rect class="an" x="398" y="40" width="4" height="44" rx="2"/><text class="tb" x="410" y="58">Waker</text><text class="t2" x="410" y="74">ask, error : tout de suite</text></g>
+  <g><rect class="bx" x="616" y="40" width="170" height="44" rx="6"/><rect class="a2" x="616" y="40" width="4" height="44" rx="2"/><text class="tb" x="628" y="58">Ligne « 📨 N »</text><text class="t2" x="628" y="74">tapée après 60 s de calme</text></g>
+  <g><rect class="bx" x="824" y="40" width="164" height="44" rx="6"/><rect class="a2" x="824" y="40" width="4" height="44" rx="2"/><text class="tb" x="836" y="58">Tour d'orchestrateur</text><text class="t2" x="836" y="74">payé sur tout l'historique</text></g>
+  <g><rect class="bx" x="824" y="150" width="164" height="44" rx="6"/><rect class="a2" x="824" y="150" width="4" height="44" rx="2"/><text class="tb" x="836" y="168">≤ 3 appels d'outil</text><text class="t2" x="836" y="184">answer, review, reap…</text></g>
+  <g><rect class="bx" x="616" y="150" width="170" height="44" rx="6"/><rect class="a1" x="616" y="150" width="4" height="44" rx="2"/><text class="tb" x="628" y="168">Mainteneur</text><text class="t2" x="628" y="184">décision, GO, ordre</text></g>
+  <g><rect class="bx" x="824" y="250" width="164" height="44" rx="6"/><rect class="a2" x="824" y="250" width="4" height="44" rx="2"/><text class="tb" x="836" y="268">L'historique grossit</text><text class="t2" x="836" y="284">chaque tour coûte plus</text></g>
+  <g><rect class="bx-pain" x="616" y="250" width="170" height="44" rx="6"/><rect class="a2" x="616" y="250" width="4" height="44" rx="2"/><text class="tb" x="628" y="268">Compaction</text><text class="t2" x="628" y="284">les ordres oraux sautent</text></g>
+  <g><rect class="bx-pain" x="398" y="250" width="180" height="44" rx="6"/><rect class="a2" x="398" y="250" width="4" height="44" rx="2"/><text class="tb" x="410" y="268">Ordre permanent perdu</text><text class="t2" x="410" y="284">4 respawns dans une session</text></g>
+  <text class="t2" x="12" y="268">Parade actuelle, à la main : handoff ≤ 64 Ko</text>
+  <text class="t2" x="12" y="284">puis <tspan font-family="ui-monospace, monospace">cdamux restart --fresh</tspan>.</text>
+</svg>
+<figcaption><span class="tag m">mesuré</span> : délais et tailles lus dans <code>msg.rs</code> et l'ADR-018 ; le hook de démarrage de cdamux ne fait rien à la compaction (<code>cda-hook/src/session_start.rs</code>). « 4 respawns » : rétro de cette session. Le terme « ordre permanent » n'existe ni dans les skills ni dans cdamux.</figcaption>
+</figure>
+
+<h3 id="flux-memoire">3.6 La mémoire</h3>
+<figure>
+<h4>Où vit l'information, du plus volatil au plus durable</h4>
+<p class="sub">Une consigne donnée en cours de session ne descend dans aucune couche durable.</p>
+<svg viewBox="0 0 1000 344" role="img" aria-label="Cinq couches de mémoire : conversation, toujours injecté, à la demande, état local cdamux, foam dans git.">
+  <line class="ar" x1="24" y1="14" x2="24" y2="326" marker-end="url(#ah)"/>
+  <text class="t2" x="38" y="22">volatil</text><text class="t2" x="38" y="330">durable</text>
+  <g><rect class="bx-pain" x="150" y="8" width="840" height="56" rx="6"/><text class="tb" x="164" y="30">Conversation de l'agent</text><text class="t2" x="164" y="50">Contexte de la tâche, consignes orales, ordres permanents. Résumé à la compaction, perdu quand la session est tuée.</text></g>
+  <g><rect class="bx" x="150" y="74" width="840" height="56" rx="6"/><text class="tb" x="164" y="96">Toujours injecté</text><text class="t2" x="164" y="116">AGENTS.md (≤ 2 Ko, tous les clients), CLAUDE.md (≤ 3 Ko, Claude seul), hook : routage, tête KISS, carte du dépôt.</text></g>
+  <g><rect class="bx" x="150" y="140" width="840" height="56" rx="6"/><text class="tb" x="164" y="162">À la demande</text><text class="t2" x="164" y="182">42 skills (233 Ko), prompts de cda-dev (25 Ko), références de l'orchestrateur (25 Ko). Non liés pour Codex.</text></g>
+  <g><rect class="bx" x="150" y="206" width="840" height="56" rx="6"/><text class="tb" x="164" y="228">État local de cdamux (une machine, hors git)</text><text class="t2" x="164" y="248">Journal d'événements (30 jours), inbox, fiches d'agents, verdicts, handoff, usage. Lu par digest, Fleet, merge.</text></g>
+  <g><rect class="bx" x="150" y="272" width="840" height="56" rx="6"/><text class="tb" x="164" y="294">Mémoire du projet : foam/ dans git</text><text class="t2" x="164" y="314">34 ADR, PRD et plans, environ 220 cartes, études. Écrite par PR ; les cartes sont réconciliées après chaque merge.</text></g>
+</svg>
+<figcaption><span class="tag m">mesuré</span> : tailles par <code>wc</code> ; budgets imposés par <code>scripts/verify.sh</code> ; ce qui survit à la compaction chez Claude Code est documenté par l'éditeur (voir <a href="#ailleurs">§ 6</a>, M1).</figcaption>
+</figure>
+
+<h3 id="flux-worktree">3.7 Les worktrees et le bac à sable</h3>
+<figure>
+<h4>La vie d'un worktree de worker</h4>
+<p class="sub">Un par worker, sans réutilisation. Le checkout est léger ; le coût est le build.</p>
+<svg viewBox="0 0 1000 120" role="img" aria-label="Spawn avec garde disque, git worktree add, build complet sans cache, nettoyage des builds, worktree conservé.">
+  <path class="ar" marker-end="url(#ah)" d="M188,52 H208"/><path class="ar" marker-end="url(#ah)" d="M386,52 H406"/>
+  <path class="ar" marker-end="url(#ah)" d="M584,52 H604"/><path class="ar" marker-end="url(#ah)" d="M782,52 H802"/>
+  <g><rect class="bx" x="12" y="30" width="176" height="44" rx="6"/><rect class="a2" x="12" y="30" width="4" height="44" rx="2"/><text class="tb" x="24" y="48">Spawn</text><text class="t2" x="24" y="64">refusé sous 40 Gio libres</text></g>
+  <g><rect class="bx" x="210" y="30" width="176" height="44" rx="6"/><rect class="an" x="210" y="30" width="4" height="44" rx="2"/><text class="tb" x="222" y="48">git worktree add</text><text class="t2" x="222" y="64">neuf, depuis origin/défaut</text></g>
+  <g><rect class="bx-pain" x="408" y="30" width="176" height="44" rx="6"/><rect class="a3" x="408" y="30" width="4" height="44" rx="2"/><text class="tb" x="420" y="48">Build complet</text><text class="t2" x="420" y="64">son target/, aucun cache</text></g>
+  <g><rect class="bx" x="606" y="30" width="176" height="44" rx="6"/><rect class="a2" x="606" y="30" width="4" height="44" rx="2"/><text class="tb" x="618" y="48">worker clean</text><text class="t2" x="618" y="64">vide target/ si PR close</text></g>
+  <g><rect class="bx-pain" x="804" y="30" width="176" height="44" rx="6"/><rect class="an" x="804" y="30" width="4" height="44" rx="2"/><text class="tb" x="816" y="48">Worktree conservé</text><text class="t2" x="816" y="64">retrait à la main seulement</text></g>
+  <text class="t2" x="12" y="104">Un checkout nu de ce dépôt pèse 15 Mo. Un <tspan font-family="ui-monospace, monospace">target/</tspan> Rust : environ 2 Go, jusqu'à 9,7 Go relevés (ADR-017). Plafond : 6 workers sur la machine.</text>
+</svg>
+<figcaption><span class="tag m">mesuré</span> : 15 Mo par <code>du</code> pendant l'étude ; le reste lu dans l'ADR-017, <code>worker.rs</code>, <code>worktree_clean.rs</code>. Le cache de build partagé a été écarté par l'ADR-017 (les workers se bloqueraient sur le verrou de cargo). Les workers tournent avec <code>CARGO_INCREMENTAL=0</code>.</figcaption>
+</figure>
+<p>Deux régimes de frontière coexistent. Le bac à sable (bubblewrap ou Seatbelt, proxy réseau, identifiants hors du bac) est le défaut des workers lancés à la main. Mais <code>cdamux run</code>, la voie imposée pour les cartes, le refuse : ses agents n'ont pas encore d'identifiant d'agent. Il faut donc <code>ORCH_GUARD=text</code>, qui ne marche qu'avec Claude, ou <code>ORCH_UNGUARDED=1</code>, sans aucune frontière.</p>
+
+<h2 id="chiffres">4. Les chiffres</h2>
+
+<h3>4.1 Où part l'effort</h3>
+<figure>
+<h4>Commits de décembre 2026, par type</h4>
+<p class="sub">825 commits en 30 jours, sur 1 467 depuis le début du dépôt. Plus de corrections que de fonctionnalités.</p>
+<svg viewBox="0 0 1000 196" role="img" aria-label="Barres : fix 185, chore foam 148, docs 142, feat 120, autres 236.">
+  <line class="ax" x1="260" y1="12" x2="260" y2="184"/>
+  <g>
+    <text class="t" x="250" y="34" text-anchor="end">fix</text>
+    <path class="bar a1" d="M260 21h410a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H260z"><title>fix : 185 commits</title></path><text class="t" x="682" y="34">185</text>
+    <text class="t" x="250" y="68" text-anchor="end">chore(foam) : cartes, archives</text>
+    <path class="bar a1" d="M260 55h328a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H260z"><title>chore(foam) : 148 commits</title></path><text class="t" x="600" y="68">148</text>
+    <text class="t" x="250" y="102" text-anchor="end">docs</text>
+    <path class="bar a1" d="M260 89h314a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H260z"><title>docs : 142 commits</title></path><text class="t" x="586" y="102">142</text>
+    <text class="t" x="250" y="136" text-anchor="end">feat</text>
+    <path class="bar a1" d="M260 123h265a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H260z"><title>feat : 120 commits</title></path><text class="t" x="537" y="136">120</text>
+    <text class="t" x="250" y="170" text-anchor="end">test, refactor, autres chore</text>
+    <path class="bar a1" d="M260 157h525a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H260z"><title>test, refactor, autres chore : environ 236 commits</title></path><text class="t" x="797" y="170">≈ 236</text>
+  </g>
+</svg>
+<figcaption><span class="tag m">mesuré</span> par <code>git rev-list --count --since=2026-12-01 --grep</code>. Le filtre lit toutes les lignes du message : les catégories se recouvrent un peu (somme 831 pour 825). 134 commits du mois (16 %) citent le garde-fou, le bac à sable, les permissions ou la frontière. Presque tout ce travail porte sur la fabrique elle-même.</figcaption>
+<details><summary>Données</summary><div class="tw"><table><thead><tr><th>Type</th><th class="num">Commits</th></tr></thead><tbody>
+<tr><td>fix</td><td class="num">185</td></tr><tr><td>chore(foam)</td><td class="num">148</td></tr><tr><td>docs</td><td class="num">142</td></tr><tr><td>feat</td><td class="num">120</td></tr><tr><td>test, refactor, autres chore (384 − 148)</td><td class="num">236</td></tr><tr><td>Total décembre</td><td class="num">825</td></tr></tbody></table></div></details>
+</figure>
+
+<h3>4.2 Les worktrees</h3>
+<figure>
+<h4>Worktrees enregistrés pour ce seul dépôt, par usage</h4>
+<p class="sub">249 entrées dans <code>git worktree list</code>, dont 200 sous une seule famille de sessions d'orchestrateur. Six sur dix n'ont servi à écrire aucun code produit.</p>
+<div class="legend"><span><i style="background:var(--s2)"></i>n'écrit pas de code produit</span><span><i style="background:var(--s1)"></i>écrit du code</span></div>
+<svg viewBox="0 0 1000 196" role="img" aria-label="Barres : revue 104, écriture de code 68, étude plan QA ticket 30, runs d'issue 26, cartes du board 20.">
+  <line class="ax" x1="260" y1="12" x2="260" y2="184"/>
+  <g>
+    <text class="t" x="250" y="34" text-anchor="end">Revue de PR</text>
+    <path class="bar a2" d="M260 21h525a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H260z"><title>Revue de PR : 104 worktrees (42 %)</title></path><text class="t" x="797" y="34">104</text>
+    <text class="t" x="250" y="68" text-anchor="end">Écriture de code (workers)</text>
+    <path class="bar a1" d="M260 55h342a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H260z"><title>Écriture de code : 68 worktrees (27 %)</title></path><text class="t" x="614" y="68">68</text>
+    <text class="t" x="250" y="102" text-anchor="end">Étude, plan, QA, ticket</text>
+    <path class="bar a2" d="M260 89h149a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H260z"><title>Étude, plan, QA, ticket : 30 worktrees (12 %)</title></path><text class="t" x="421" y="102">30</text>
+    <text class="t" x="250" y="136" text-anchor="end">Runs d'issue, pr-fix, rebase</text>
+    <path class="bar a1" d="M260 123h128a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H260z"><title>Runs d'issue, pr-fix, rebase de merge : 26 worktrees (10 %)</title></path><text class="t" x="400" y="136">26</text>
+    <text class="t" x="250" y="170" text-anchor="end">Statut des cartes du board</text>
+    <path class="bar a2" d="M260 157h98a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H260z"><title>Statut des cartes : 20 worktrees (8 %)</title></path><text class="t" x="370" y="170">20</text>
+  </g>
+</svg>
+<figcaption><span class="tag m">mesuré</span> : 249 entrées (dont le checkout principal). <span class="tag i">déduit</span> : l'usage vient du nom du worktree (<code>rev-…</code>, <code>board-…</code>, <code>plan-…</code>). Limite : depuis le bac à sable, on voit l'enregistrement git, pas l'occupation disque réelle ; certains dossiers peuvent déjà être supprimés sans que git ait été purgé (<code>git worktree prune</code>).</figcaption>
+<details><summary>Données</summary><div class="tw"><table><thead><tr><th>Usage</th><th class="num">Worktrees</th><th class="num">Part</th></tr></thead><tbody>
+<tr><td>Revue de PR</td><td class="num">104</td><td class="num">42 %</td></tr><tr><td>Écriture de code (workers)</td><td class="num">68</td><td class="num">27 %</td></tr><tr><td>Étude, plan, QA, ticket</td><td class="num">30</td><td class="num">12 %</td></tr><tr><td>Runs d'issue (17), pr-fix (7), rebase de merge (2)</td><td class="num">26</td><td class="num">10 %</td></tr><tr><td>Statut des cartes du board</td><td class="num">20</td><td class="num">8 %</td></tr><tr><td>Checkout principal</td><td class="num">1</td><td class="num"></td></tr></tbody></table></div></details>
+</figure>
+
+<h3>4.3 Les tours de revue</h3>
+<figure>
+<h4>Worktrees de revue par PR, dans une famille de sessions</h4>
+<p class="sub">55 PR relues ; 31 (56 %) ont eu au moins deux worktrees de revue.</p>
+<svg viewBox="0 0 1000 162" role="img" aria-label="Barres : une revue 24 PR, deux revues 29 PR, trois revues 1 PR, quatre revues 1 PR.">
+  <line class="ax" x1="260" y1="12" x2="260" y2="150"/>
+  <g>
+    <text class="t" x="250" y="34" text-anchor="end">1 worktree de revue</text>
+    <path class="bar a1" d="M260 21h444a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H260z"><title>1 worktree de revue : 24 PR</title></path><text class="t" x="716" y="34">24 PR</text>
+    <text class="t" x="250" y="68" text-anchor="end">2</text>
+    <path class="bar a1" d="M260 55h537a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H260z"><title>2 worktrees de revue : 29 PR</title></path><text class="t" x="809" y="68">29 PR</text>
+    <text class="t" x="250" y="102" text-anchor="end">3</text>
+    <path class="bar a1" d="M260 89h15a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H260z"><title>3 worktrees de revue : 1 PR</title></path><text class="t" x="287" y="102">1 PR</text>
+    <text class="t" x="250" y="136" text-anchor="end">4</text>
+    <path class="bar a1" d="M260 123h15a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H260z"><title>4 worktrees de revue : 1 PR</title></path><text class="t" x="287" y="136">1 PR</text>
+  </g>
+</svg>
+<figcaption><span class="tag i">déduit</span> des noms <code>rev-N</code>, <code>rev-Nb</code>, <code>rev-Nc</code>… : un suffixe indique une revue de plus sur la même PR. Ce n'est pas un taux de refus mesuré : une seconde revue peut aussi suivre un rebase. Un premier passage de revue au tier large écrit 14,4 k tokens de sortie en médiane (10 revues, étude du 23/12).</figcaption>
+</figure>
+
+<h3>4.4 Les tokens</h3>
+<figure>
+<h4>Part du coût d'une tranche par rôle</h4>
+<p class="sub">Dix runs d'issue du 22/12, modèle Sonnet. Par issue : 5,43 M tokens lus en cache, 243 k écrits en cache, 33,5 k de sortie en moyenne.</p>
+<div class="legend"><span><i style="background:var(--s1)"></i>Rédacteur et corrections</span><span><i style="background:var(--s2)"></i>Relecteur</span><span><i style="background:var(--s3)"></i>Vérificateur d'ancrage</span></div>
+<svg viewBox="0 0 1000 52" role="img" aria-label="Barre segmentée : rédacteur 77 %, relecteur 12 %, vérificateur 11 %.">
+  <rect class="seg a1" x="50" y="10" width="691" height="28" rx="4"><title>Rédacteur et corrections : 77 %</title></rect><text x="60" y="29" font-size="13" fill="#ffffff">77 %</text>
+  <rect class="seg a2" x="743" y="10" width="106" height="28" rx="4"><title>Relecteur : 12 %</title></rect><text x="753" y="29" font-size="13" fill="#ffffff">12 %</text>
+  <rect class="seg a3" x="851" y="10" width="99" height="28" rx="4"><title>Vérificateur d'ancrage : 11 %</title></rect><text x="861" y="29" font-size="13" fill="#ffffff">11 %</text>
+</svg>
+<figcaption><span class="tag m">mesuré</span> dans <code>foam/research/tier-policy-2026-12.md</code> (transcripts de dix runs). Depuis, le relecteur est passé au tier large : sa part a monté, sans nouvelle mesure. Il n'existe pas de coût mesuré par PR mergée : <code>cdamux proj cost</code> n'enregistre ni les workers en bac à sable, ni <code>run --pr</code>, ni le mode headless (<code>cdamux/docs/events.md</code>).</figcaption>
+</figure>
+<div class="tiles">
+  <div class="tile"><div class="v">901 $</div><div class="l">orchestrateur global, 30 jours</div><div class="s"><span class="tag m">mesuré</span> audit du 18/12 ; 51 % de ses appels d'outil étaient de la tenue de registres</div></div>
+  <div class="tile"><div class="v">2 h 30</div><div class="l">pour vider une fenêtre d'abonnement</div><div class="s"><span class="tag m">mesuré</span> ADR-024 : environ 210 appels Opus sur une seule issue</div></div>
+  <div class="tile"><div class="v">1 186</div><div class="l">refus du garde-fou texte, 269 sessions</div><div class="s"><span class="tag m">mesuré</span> audit du 18/12, avant le bac à sable par défaut ; 23 % visaient de simples lectures</div></div>
+  <div class="tile"><div class="v">79 %</div><div class="l">des <code>ask</code> causés par un refus</div><div class="s"><span class="tag m">mesuré</span> audit du 18/12 (128 sur 163)</div></div>
+</div>
+
+<h3>4.5 Le board</h3>
+<figure>
+<h4>Cartes non terminées, par statut</h4>
+<p class="sub">47 cartes ouvertes sur environ 220. Le goulot visible est « in-review » : du travail fini qui attend un humain.</p>
+<svg viewBox="0 0 1000 162" role="img" aria-label="Barres : backlog 26, ready 8, in-progress 2, in-review 11.">
+  <line class="ax" x1="260" y1="12" x2="260" y2="150"/>
+  <g>
+    <text class="t" x="250" y="34" text-anchor="end">backlog</text>
+    <path class="bar a1" d="M260 21h481a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H260z"><title>backlog : 26 cartes</title></path><text class="t" x="753" y="34">26</text>
+    <text class="t" x="250" y="68" text-anchor="end">ready</text>
+    <path class="bar a1" d="M260 55h145a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H260z"><title>ready : 8 cartes</title></path><text class="t" x="417" y="68">8</text>
+    <text class="t" x="250" y="102" text-anchor="end">in-progress</text>
+    <path class="bar a1" d="M260 89h33a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H260z"><title>in-progress : 2 cartes</title></path><text class="t" x="305" y="102">2</text>
+    <text class="t" x="250" y="136" text-anchor="end">in-review</text>
+    <path class="bar a1" d="M260 123h201a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H260z"><title>in-review : 11 cartes</title></path><text class="t" x="473" y="136">11</text>
+  </g>
+</svg>
+<figcaption><span class="tag m">mesuré</span> par <code>grep</code> sur le champ <code>status:</code> de <code>foam/board/*.md</code> (gabarit exclu). Le total « environ 220 » est un comptage à la main.</figcaption>
+</figure>
+
+<h3 id="retros">4.6 Ce que disent les rétros de session</h3>
+<p>Les faits ci-dessous viennent de la rétro de la session d'orchestrateur qui a commandé cette étude. Ils sont anonymisés. Aucun autre fichier de rétro n'était présent dans le dossier d'échange au moment d'écrire : cette section ne reflète donc qu'un seul orchestrateur.</p>
+<div class="tw"><table>
+<thead><tr><th>Fait rapporté</th><th>Ce que cela montre</th><th>Réponse proposée</th></tr></thead>
+<tbody>
+<tr><td>Quatre respawns après une compaction qui a fait perdre un ordre permanent</td><td>Les ordres permanents ne vivent que dans la conversation</td><td><a href="#r4">R4</a></td></tr>
+<tr><td>Chaque merge ordonné à la main par le mainteneur</td><td>Le merge est en série derrière une seule personne</td><td><a href="#r1">R1</a></td></tr>
+<tr><td>PR de réconciliation du board bloquées (#1108, corrigé le 30/12)</td><td>Un changement de statut coûte une PR entière</td><td><a href="#r2">R2</a></td></tr>
+<tr><td>Pas de CI dans ce dépôt</td><td>GitHub ne voit aucun contrôle ; il faut une exception <code>allow-no-checks</code>, lue à trois endroits du code</td><td><a href="#r5">R5</a></td></tr>
+<tr><td>Deux revues, puis escalade</td><td>La boucle rédacteur ↔ relecteur ne converge pas toujours en un tour</td><td><a href="#r7">R7</a></td></tr>
+<tr><td>Des specs qui nomment des commandes que le worker ne peut pas lancer</td><td>La frontière n'est connue qu'à l'exécution</td><td><a href="#r8">R8</a></td></tr>
+<tr><td>Réponses jamais tapées à des workers en bac à sable inactifs (corrigé, #1093)</td><td>La livraison par frappe dans un pane est fragile et propre à chaque client</td><td><a href="#r4">R4</a> (attente bloquante)</td></tr>
+<tr><td>Workers bloqués qu'il faut relancer avec <code>--force</code></td><td>Un état « bloqué » ne se débloque pas par un chemin normal</td><td><a href="#r4">R4</a>, <a href="#r8">R8</a></td></tr>
+</tbody></table></div>
+
+<h2 id="bilan">5. Ce qui est bien, ce qui ne l'est pas</h2>
+<div class="tw"><table>
+<thead><tr><th>Sujet</th><th>Verdict</th><th>Constat</th><th>Preuve</th></tr></thead>
+<tbody>
+<tr><td>Contrat de travail</td><td><span class="st ok">Bien</span></td><td>Une carte avec « Goal » et « Acceptance » suffit pour une PR. PRD et plan seulement au-delà. C'est léger, et les critiques des démarches « spec-driven » lourdes vont dans ce sens.</td><td>ADR-016, ADR-025 ; § 6, Q4</td></tr>
+<tr><td>Un rédacteur par changement</td><td><span class="st ok">Bien</span></td><td>Un worker, une branche, un périmètre disjoint. Les workers ne mergent jamais. C'est la forme qui a survécu chez les éditeurs.</td><td>§ 6, O1, O5</td></tr>
+<tr><td>Commande de merge unique</td><td><span class="st ok">Bien</span></td><td><code>cdamux merge</code> est le seul chemin vers la branche par défaut : verrou, rebase, verdict lié au sha, refus si la PR a bougé.</td><td><code>cdamux/docs/merge.md</code></td></tr>
+<tr><td>Relecteur en contexte neuf</td><td><span class="st ok">Bien</span></td><td>Agent frais, tier fort, verdict dans un fichier hors du worktree, lecture seule depuis le 29/12.</td><td>§ 6, V3, V4</td></tr>
+<tr><td>Bac à sable par effet</td><td><span class="st ok">Bien</span></td><td>Identifiants hors du bac, réseau par proxy, git réseau par un courtier. Indépendant du client par construction.</td><td>ADR-028 ; § 6, I4</td></tr>
+<tr><td>Échecs classés, pas d'escalade automatique</td><td><span class="st ok">Bien</span></td><td>La boucle ne monte jamais de tier seule ; une panne d'hôte bloque sans réessai ; le parent décide.</td><td>ADR-024</td></tr>
+<tr><td>Réveils sur événement</td><td><span class="st ok">Bien</span></td><td>Pas de boucle de sondage payée en tours ; <code>done</code> et <code>report</code> retenus ; <code>digest</code> ≤ 1 Ko.</td><td>ADR-018, ADR-023</td></tr>
+<tr><td>Budget des textes injectés</td><td><span class="st ok">Bien</span></td><td><code>verify.sh</code> refuse un CLAUDE.md de plus de 3 072 octets, un AGENTS.md de plus de 2 048, un skill d'orchestrateur de plus de 8 Ko.</td><td><code>scripts/verify.sh</code></td></tr>
+<tr><td>Vérification locale</td><td><span class="st ok">Bien</span></td><td>Pas de minutes de CI, retour rapide, verrou d'hôte pour les gros builds. D'autres le font aussi.</td><td>ADR-026 ; § 6, C3, C4</td></tr>
+<tr><td>Culture de la preuve</td><td><span class="st ok">Bien</span></td><td>Les études du dépôt datent leurs chiffres, citent leurs refus et cherchent les échecs des autres avant de décider.</td><td><code>foam/research/</code></td></tr>
+
+<tr><td>Trois portes humaines en série</td><td><span class="st bad">Coûteux</span></td><td>GO, merge de la PR de cadrage, ordre de merge PR par PR. Tout le débit passe par une personne.</td><td><a href="#flux-intake">§ 3.1</a></td></tr>
+<tr><td>Trois PR par feature cadrée</td><td><span class="st bad">Coûteux</span></td><td>Cadrage, code, réconciliation du board. 148 commits <code>chore(foam)</code> en un mois, 20 worktrees pour bouger des statuts.</td><td><a href="#chiffres">§ 4.1, 4.2</a></td></tr>
+<tr><td>Vérification répétée</td><td><span class="st bad">Coûteux</span></td><td>Jusqu'à six passages d'une commande unique, qui construit deux crates, lance une vingtaine de suites et <code>cargo test</code> deux fois. Un seul créneau lourd sur la machine.</td><td><a href="#flux-verify">§ 3.2</a></td></tr>
+<tr><td>Revue en trois couches</td><td><span class="st warn">À resserrer</span></td><td>Auto-revue sans plafond, vérificateur, relecteur. 56 % des PR ont eu au moins deux worktrees de revue. Le mode revue ne marche qu'avec Claude.</td><td><a href="#chiffres">§ 4.3</a></td></tr>
+<tr><td>QA sans propriétaire</td><td><span class="st bad">Manquant</span></td><td>Aucune étape ne dit qu'une feature marche. Le mainteneur le découvre à la main, et chaque défaut relance un tour complet.</td><td><a href="#flux-qa">§ 3.4</a></td></tr>
+<tr><td>Worktrees</td><td><span class="st bad">Coûteux</span></td><td>Un par worker, y compris pour lire. Jamais retiré automatiquement, jamais réutilisé, un build complet chacun. 249 enregistrés.</td><td><a href="#flux-worktree">§ 3.7</a>, <a href="#chiffres">§ 4.2</a></td></tr>
+<tr><td>Voie principale réservée à Claude</td><td><span class="st bad">Bloquant</span></td><td><code>cdamux run</code> refuse le bac à sable. Reste le garde-fou texte (Claude seul) ou rien. Dix adaptateurs, un seul vérifié en réel dans le bac.</td><td><code>launch.rs</code>, <code>client-parity.md</code></td></tr>
+<tr><td>Ordres permanents</td><td><span class="st bad">Fragile</span></td><td>Ils vivent dans la conversation. Le hook de cdamux ne fait rien à la compaction.</td><td><a href="#flux-orch">§ 3.5</a></td></tr>
+<tr><td>Coût invisible</td><td><span class="st warn">À mesurer</span></td><td>La politique de tiers se discute sur le coût, mais l'usage n'est pas enregistré sur la voie par défaut.</td><td><code>events.md</code>, carte 974</td></tr>
+<tr><td>La fabrique se fabrique</td><td><span class="st warn">À borner</span></td><td>825 commits en un mois, 185 fix pour 120 feat, 16 % sur la frontière. Les règles se découvrent encore par incident.</td><td><a href="#chiffres">§ 4.1</a></td></tr>
+<tr><td>Textes contradictoires</td><td><span class="st warn">À nettoyer</span></td><td>Verdict manquant : « changes_requested » ou « error » selon le fichier. Le gabarit autorise <code>git merge origin/…</code>, le prompt l'interdit. <code>cda-commit</code> enseigne un heredoc que le garde-fou refuse. Des chemins <code>~/.cursor/skills</code> en dur.</td><td><code>conventions.md</code>, <code>reviewer.md</code>, <code>worker-settings.json</code>, <code>cda-commit</code></td></tr>
+<tr><td>Migrations à moitié faites</td><td><span class="st warn">À finir</span></td><td>Deux schémas de worktree et de branche ; deux journaux d'événements (v1 et v2) ; ADR-027 encore « proposed » ; des plans ouverts pour des écrans supprimés.</td><td><code>events.md</code>, <code>foam/plans/</code></td></tr>
+<tr><td>Pas de témoin indépendant</td><td><span class="st warn">À savoir</span></td><td>La même machine produit le code, le résultat de verify et le journal des verdicts. Acceptable en solo, à condition de le savoir.</td><td><code>merge.md</code> (limite déclarée)</td></tr>
+</tbody></table></div>
+
+<h2 id="ailleurs">6. Ce que font les autres, et ce qui a échoué</h2>
+<p>Recherche web du 30 décembre 2026. <span class="tag c">confirmé</span> : la page a été ouverte et le fait y figure (souvent une déclaration de l'éditeur sur lui-même). <span class="tag r">revendiqué</span> : argument commercial, témoignage unique, presse contestée, ou page non ouverte. Les études <code>orchestration-v2.md</code> et <code>tier-policy-2026-12.md</code> du dépôt couvrent déjà la livraison des messages et le choix des modèles ; elles ne sont pas répétées ici.</p>
+
+<h3>6.1 Orchestration</h3>
+<div class="tw"><table>
+<thead><tr><th>#</th><th>Fait</th><th>Source, date</th><th>Statut</th><th>Pour nous</th></tr></thead>
+<tbody>
+<tr><td>O1</td><td>Verrous sur fichier partagé et agents pairs « à plat » : vingt agents tombent au débit de deux ou trois. Le rôle d'« intégrateur » a été retiré : il créait plus de goulots qu'il n'en levait.</td><td><a href="https://cursor.com/blog/scaling-agents">Cursor, « Scaling long-running autonomous coding »</a>, 2026-01-14</td><td><span class="tag c">confirmé</span></td><td>Un point de merge unique ordonné à la main est le même goulot. Ne pas confier l'intégration à un agent.</td></tr>
+<tr><td>O2</td><td>Trois semaines plus tard, le pipeline rigide planificateur / exécutant / juge est aussi abandonné (« limité par le worker le plus lent »). Reste : des planificateurs qui ne codent pas et des workers qui rendent un seul compte rendu structuré. Les contraintes battent les consignes. Le disque devient le goulot, avec les verrous git et Cargo.</td><td><a href="https://cursor.com/blog/self-driving-codebases">Cursor, « Towards self-driving codebases »</a>, 2026-02-05</td><td><span class="tag c">confirmé</span></td><td>Un seul message final par worker. Préférer une règle codée à une consigne écrite.</td></tr>
+<tr><td>O3</td><td>Compilateur C écrit par 16 agents sans orchestrateur : un conteneur et un clone par agent, tâches prises par fichiers-verrous dans git. Échec tant que la tâche était monolithique ; « le vérificateur doit être presque parfait ». Environ 2 000 sessions, un peu moins de 20 000 $.</td><td><a href="https://anthropic.com/engineering/building-c-compiler">Anthropic, « Building a C compiler with a team of parallel Claudes »</a>, 2026-02-05</td><td><span class="tag c">confirmé</span></td><td>Le parallélisme ne paie que sur des unités indépendantes et vérifiables par machine.</td></tr>
+<tr><td>O4</td><td>Un système multi-agents consomme environ 15 fois les tokens d'un chat (4 fois pour un agent seul). Le code s'y prête mal : peu de sous-tâches vraiment parallèles.</td><td><a href="https://www.anthropic.com/engineering/multi-agent-research-system">Anthropic, « How we built our multi-agent research system »</a>, 2025-06-13</td><td><span class="tag c">confirmé</span></td><td>Explique la douleur des limites d'usage. Passer des références de fichiers, pas de la prose.</td></tr>
+<tr><td>O5</td><td>En 2025 : « ne construisez pas de multi-agents ». En 2026, révision partielle : les essaims de rédacteurs parallèles « ne sont toujours pas adoptés » ; ce qui marche, ce sont des écritures en un seul fil, avec des agents en plus pour l'intelligence (plan, revue en contexte neuf).</td><td><a href="https://cognition.com/blog/dont-build-multi-agents">Cognition, 2025-06-12</a> ; <a href="https://cognition.com/blog/multi-agents-working">Cognition, 2026-04-22</a></td><td><span class="tag c">confirmé</span></td><td>C'est la forme de la fabrique. La garder.</td></tr>
+<tr><td>O6</td><td>L'échafaudage a été retiré à mesure que les modèles progressaient. Harnais complet : 200 $ et 6 h, contre 9 $ et 20 min en solo. « Chaque composant d'un harnais encode une hypothèse sur ce que le modèle ne sait pas faire. » L'auto-évaluation penche toujours du côté positif.</td><td><a href="https://anthropic.com/engineering/harness-design-long-running-apps">Anthropic, « Harness design for long-running application development »</a>, 2026-03-24</td><td><span class="tag c">confirmé</span></td><td>Tester régulièrement la suppression de chaque rôle et de chaque étape.</td></tr>
+<tr><td>O7</td><td>180 configurations testées : la coordination centralisée gagne 81 % sur une tâche parallélisable ; toute variante multi-agents perd 39 à 70 % sur une tâche séquentielle.</td><td><a href="https://research.google/blog/towards-a-science-of-scaling-agent-systems-when-and-why-agent-systems-work/">Google Research</a>, 2026-01-28</td><td><span class="tag c">confirmé</span></td><td>Router selon la forme de la tâche. Par défaut : un agent.</td></tr>
+<tr><td>O8</td><td>Taxonomie MAST : 14 modes d'échec sur plus de 1 600 traces et 7 frameworks.</td><td><a href="https://arxiv.org/abs/2503.13657v3">Cemri et al., arXiv 2503.13657</a>, 2025-03 (v3 2025-10)</td><td><span class="tag c">confirmé</span></td><td>Liste de contrôle ; déjà exploitée dans <code>orchestration-v2.md</code>.</td></tr>
+</tbody></table></div>
+
+<h3>6.2 Worktrees, isolation</h3>
+<div class="tw"><table>
+<thead><tr><th>#</th><th>Fait</th><th>Source, date</th><th>Statut</th><th>Pour nous</th></tr></thead>
+<tbody>
+<tr><td>I1</td><td>L'application Codex crée ses worktrees en HEAD détachée, n'en garde que les 15 plus récents, et prend un instantané avant suppression. Les worktrees permanents ne peuvent plus être créés. « Les worktrees peuvent prendre beaucoup de place. »</td><td><a href="https://learn.chatgpt.com/docs/environments/git-worktrees">OpenAI, documentation Codex</a>, date non trouvée</td><td><span class="tag c">confirmé</span></td><td>Plafond et suppression automatique : la réponse directe au disque.</td></tr>
+<tr><td>I2</td><td>Plafond de 25 worktrees par machine. Le nettoyage ne lit pas <code>git status</code> : du travail non commité disparaît.</td><td><a href="https://docs.grok.com/build/agents-window/configuration/worktrees.md">Grok Build (ex-Cursor), documentation</a>, date non trouvée</td><td><span class="tag c">confirmé</span></td><td>Nettoyer, mais seulement après avoir vérifié que tout est poussé.</td></tr>
+<tr><td>I3</td><td>Réutiliser un nom remet un worktree propre ou mergé sur la branche par défaut. Les runs sans interface ne nettoient jamais.</td><td><a href="https://code.claude.com/docs/en/worktrees.md">Claude Code, documentation</a>, date non trouvée</td><td><span class="tag c">confirmé</span></td><td>Un lot d'emplacements nommés et remis à zéro vaut mieux que créer et détruire.</td></tr>
+<tr><td>I4</td><td>Le bac à sable (bubblewrap, Seatbelt) a réduit les demandes de permission de 84 % en interne. Les identifiants git restent dehors, derrière un proxy.</td><td><a href="https://anthropic.com/engineering/claude-code-sandboxing">Anthropic, « Claude Code sandboxing »</a>, 2025-10-20</td><td><span class="tag c">confirmé</span></td><td>Valide l'ADR-028.</td></tr>
+<tr><td>I5</td><td>Chaque worktree démarre sa propre instance de l'application et une pile d'observabilité éphémère, détruite ensuite.</td><td><a href="https://openai.com/index/harness-engineering/">OpenAI, « Harness engineering »</a>, 2026-02-11</td><td><span class="tag c">confirmé</span></td><td>Base de la QA par preuves (§ 6.5).</td></tr>
+<tr><td>I6</td><td>Un magasin global pnpm : le <code>node_modules</code> d'un worktree ne contient que des liens. À ne pas partager en écriture entre agents qui ne se font pas confiance.</td><td><a href="https://pnpm.io/git-worktrees">pnpm, documentation</a>, date non trouvée</td><td><span class="tag c">confirmé</span></td><td>Un cache partagé règle le disque mais élargit la frontière de confiance.</td></tr>
+<tr><td>I7</td><td>Copies en « copy-on-write » : un second <code>node_modules</code> ne coûte presque rien. Espaces de travail jj à la place des worktrees.</td><td><a href="https://dev.to/insatmc/what-ten-git-worktrees-cost-in-disk-space-4jgc">billet DEV</a> ; <a href="https://wavect.io/blog/git-worktrees-vs-jujutsu-ai-coding-agents/">billet Wavect</a></td><td><span class="tag r">revendiqué</span></td><td>Un seul banc d'essai, des avis de praticiens. À tester avant d'y croire.</td></tr>
+</tbody></table></div>
+
+<h3>6.3 Mémoire et contexte</h3>
+<div class="tw"><table>
+<thead><tr><th>#</th><th>Fait</th><th>Source, date</th><th>Statut</th><th>Pour nous</th></tr></thead>
+<tbody>
+<tr><td>M1</td><td>Après une compaction, Claude Code recharge depuis le disque le CLAUDE.md racine et les règles non ciblées. Les consignes données dans la conversation et le contexte injecté par hook sont résumés. Un hook de démarrage ciblant <code>compact</code> peut réinjecter.</td><td><a href="https://code.claude.com/docs/en/context-window.md">Claude Code, documentation</a>, date non trouvée</td><td><span class="tag c">confirmé</span></td><td>C'est le mécanisme exact de l'ordre permanent perdu.</td></tr>
+<tr><td>M2</td><td>« La compaction ne suffit pas. » L'état est sorti dans des fichiers : liste de fonctionnalités en JSON (un modèle la réécrit moins qu'un Markdown), journal d'avancement, git.</td><td><a href="https://anthropic.com/engineering/effective-harnesses-for-long-running-agents">Anthropic, « Effective harnesses for long-running agents »</a>, 2025-11-26</td><td><span class="tag c">confirmé</span></td><td>Les ordres et l'état vont dans des fichiers à champs fixes.</td></tr>
+<tr><td>M3</td><td>Amp a remplacé la compaction par un « handoff » (octobre 2025), puis a retiré le handoff (mai 2026) : la compaction était devenue assez bonne.</td><td><a href="https://ampcode.com/news/handoff">Amp, 2025-10-23</a> ; <a href="https://ampcode.com/news/neo">Amp, 2026-05-06</a></td><td><span class="tag c">confirmé</span></td><td>La bonne pratique de contexte dépend de la version du modèle. Ne pas bâtir d'architecture dessus.</td></tr>
+<tr><td>M4</td><td>Le gros AGENTS.md unique a échoué (il sature le contexte et pourrit). Remplacé par un sommaire d'une centaine de lignes et un dossier de docs vérifié mécaniquement.</td><td><a href="https://openai.com/index/harness-engineering/">OpenAI, « Harness engineering »</a>, 2026-02-11</td><td><span class="tag c">confirmé</span></td><td>Valide le budget de taille et les contrôles de liens de <code>verify.sh</code>.</td></tr>
+</tbody></table></div>
+
+<h3>6.4 CI et merge</h3>
+<div class="tw"><table>
+<thead><tr><th>#</th><th>Fait</th><th>Source, date</th><th>Statut</th><th>Pour nous</th></tr></thead>
+<tbody>
+<tr><td>C1</td><td>Portes de merge minimales, les agents mergent souvent leurs propres PR : environ 1 500 PR en cinq mois. L'éditeur précise que ce serait « irresponsable à faible débit ».</td><td><a href="https://openai.com/index/harness-engineering/">OpenAI, « Harness engineering »</a>, 2026-02-11</td><td><span class="tag c">confirmé</span> (auto-déclaré)</td><td>L'autre extrême. Ne vaut qu'avec des contrôles automatiques très forts.</td></tr>
+<tr><td>C2</td><td>Plus de 1 000 PR d'agents par semaine, toutes relues par un humain. Un contrôle local en moins de 5 s à chaque push, puis « au plus deux tours de CI ».</td><td><a href="https://stripe.dev/blog/minions-stripes-one-shot-end-to-end-coding-agents">Stripe, « Minions »</a>, 2026-02-09</td><td><span class="tag c">confirmé</span> (auto-déclaré)</td><td>Vérification à deux vitesses, avec un plafond de tours complets.</td></tr>
+<tr><td>C3</td><td>Rails 8.1 livre une CI locale (<code>bin/ci</code>) et une signature optionnelle sous forme de statut de commit. Une suite de plus de 10 min dans le cloud passe en 1 min 23 en local.</td><td><a href="https://rubyonrails.org/2025/10/22/rails-8-1">Rails 8.1</a>, 2025-10-22</td><td><span class="tag c">confirmé</span></td><td>Valide l'absence de CI hébergée. Il manque le statut de commit.</td></tr>
+<tr><td>C4</td><td>CI déplacée sur les machines des développeurs, pour humains et agents ; la CI cloud reste en filet. La confiance dans la signature locale reste une question ouverte. Pas de mesure avant / après.</td><td><a href="https://moderntreasury.com/journal/reducing-feedback-latency-with-local-ci-for-developers-and-ai-agents">Modern Treasury</a>, 2026-06-30</td><td><span class="tag c">confirmé</span></td><td>Un statut local vaut ce que vaut la machine. Revérifier au point de merge.</td></tr>
+<tr><td>C5</td><td>La file de merge de GitHub a corrompu des merges : le 23 avril 2026, une régression sur les groupes en « squash » a annulé en silence des changements dans 658 dépôts. Les méthodes rebase et merge n'étaient pas touchées.</td><td><a href="https://github.blog/news-insights/company-news/an-update-on-github-availability/">GitHub, « An update on GitHub availability »</a>, 2026-04-28</td><td><span class="tag c">confirmé</span></td><td>Une file hébergée n'est pas une garantie. Le rebase est la méthode qui a tenu.</td></tr>
+<tr><td>C6</td><td>27,67 % des PR d'agents entrent en conflit textuel (107 000 PR simulées).</td><td><a href="https://arxiv.org/abs/2604.03551">« AgenticFlict », arXiv 2604.03551</a>, 2026-04-04</td><td><span class="tag c">confirmé</span> (résumé)</td><td>Le conflit est le taux de base, pas un défaut local.</td></tr>
+<tr><td>C7</td><td>Les files de merge plieraient sous le volume des agents. Remèdes proposés : lots avec bissection, contrôles spéculatifs, CI en deux temps.</td><td><a href="https://mergify.com/blog/merge-queues-and-ai-coding-agents">Mergify</a>, 2026-07-13</td><td><span class="tag r">revendiqué</span> (blog d'éditeur)</td><td>Lot et bissection : <code>gate-batch</code> le fait déjà, en local.</td></tr>
+<tr><td>C8</td><td>La facturation des runners auto-hébergés (0,002 $/min, prévue au 1er mars 2026) a été reportée sans nouvelle date.</td><td><a href="https://github.blog/changelog/2025-12-16-coming-soon-simpler-pricing-and-a-better-experience-for-github-actions/">GitHub, changelog</a>, 2025-12-16</td><td><span class="tag c">confirmé</span></td><td>Un runner auto-hébergé n'est pas un repli stable sur le prix.</td></tr>
+<tr><td>C9</td><td>Pourquoi les PR d'agents échouent (33 596 PR) : 38 % abandonnées sans revue, 23 % doublons, 17 % échecs de CI. Chaque contrôle en échec de plus réduit d'environ 15 % la chance d'être mergée.</td><td><a href="https://arxiv.org/html/2601.15195">arXiv 2601.15195</a>, 2026-01-21</td><td><span class="tag c">confirmé</span></td><td>La capacité de revue est la contrainte. Dédoublonner avant de lancer.</td></tr>
+</tbody></table></div>
+
+<h3>6.5 Revue et QA</h3>
+<div class="tw"><table>
+<thead><tr><th>#</th><th>Fait</th><th>Source, date</th><th>Statut</th><th>Pour nous</th></tr></thead>
+<tbody>
+<tr><td>V1</td><td>Revue de code gérée : 15 à 25 $ et environ 20 min par revue ; moins de 1 % des trouvailles jugées fausses ; « elle n'approuve pas les PR ».</td><td><a href="https://claude.com/blog/code-review">Anthropic, « Code Review »</a>, 2026-03-09</td><td><span class="tag c">confirmé</span> (auto-déclaré)</td><td>Une revue profonde sur chaque petite PR est une vraie ligne de coût.</td></tr>
+<tr><td>V2</td><td>Mesure indépendante sur 31 073 retours d'un outil de revue : 36,4 % acceptés, 56,3 % rejetés, surtout comme invalides ou hors intention.</td><td><a href="https://arxiv.org/abs/2607.03316">arXiv 2607.03316</a>, 2026-07-03</td><td><span class="tag c">confirmé</span> (résumé)</td><td>S'attendre à ce qu'environ la moitié des remarques soit fausse. Un tour qui les corrige toutes brûle des tokens.</td></tr>
+<tr><td>V3</td><td>Les remarques avec une suggestion de code sont les plus résolues ; les longues sont ignorées.</td><td><a href="https://arxiv.org/abs/2607.21997">arXiv 2607.21997</a>, 2026-07-24</td><td><span class="tag c">confirmé</span> (résumé)</td><td>Exiger du relecteur un correctif ou un scénario d'échec.</td></tr>
+<tr><td>V4</td><td>Biais d'auto-attribution : un modèle rate plus souvent ce qu'il vient de produire lui-même.</td><td><a href="https://arxiv.org/abs/2603.04582">arXiv 2603.04582</a>, 2026-03-04</td><td><span class="tag c">confirmé</span> (résumé)</td><td>L'auto-revue sans plafond du rédacteur vaut peu. Le contexte neuf, oui.</td></tr>
+<tr><td>Q1</td><td>L'agent pilote l'application par le protocole de débogage du navigateur et enregistre une vidéo de l'échec, puis une du correctif.</td><td><a href="https://openai.com/index/harness-engineering/">OpenAI, « Harness engineering »</a>, 2026-02-11</td><td><span class="tag c">confirmé</span></td><td>Le substitut le plus direct aux allers-retours de QA humaine.</td></tr>
+<tr><td>Q2</td><td>Les agents cloud joignent vidéos, captures et journaux aux PR. Des utilisateurs signalent des pièces manquantes.</td><td><a href="https://cursor.com/blog/agent-computer-use">Cursor, « Agent computer use »</a>, 2026-02-24</td><td><span class="tag c">confirmé</span> ; pièces manquantes : <span class="tag r">revendiqué</span></td><td>Une pièce jointe est un indice pour l'humain, pas une preuve.</td></tr>
+<tr><td>Q3</td><td>Des « scénarios » gardés hors du dépôt, que le rédacteur ne voit pas, servent de jeu de contrôle. Pas de revue humaine du code. Budget cité : 1 000 $ de tokens par ingénieur et par jour.</td><td><a href="https://simonwillison.net/2026/Feb/7/software-factory/">S. Willison sur StrongDM</a>, 2026-02-07</td><td><span class="tag c">confirmé</span> (source secondaire)</td><td>Hors de portée en solo. L'idée du contrôle caché se transpose.</td></tr>
+<tr><td>Q4</td><td>Les outils « spec-driven » sont démesurés pour un petit travail : un petit bug devient 4 récits et 16 critères. « Je préfère relire du code que tous ces fichiers Markdown. »</td><td><a href="https://www.martinfowler.com/articles/exploring-gen-ai/sdd-3-tools.html">B. Böckeler, martinfowler.com</a>, 2025-10-15</td><td><span class="tag c">confirmé</span></td><td>Garder la carte légère.</td></tr>
+<tr><td>Q5</td><td>Environ la moitié des PR qui passent le correcteur automatique de SWE-bench Verified ne seraient pas mergées par les mainteneurs.</td><td><a href="https://metr.org/notes/2026-03-10-many-swe-bench-passing-prs-would-not-be-merged-into-main/">METR</a>, 2026-03-10</td><td><span class="tag c">confirmé</span></td><td>« verify passe » ne veut pas dire « mergeable ».</td></tr>
+</tbody></table></div>
+
+<h3>6.6 Coût et limites d'usage</h3>
+<div class="tw"><table>
+<thead><tr><th>#</th><th>Fait</th><th>Source, date</th><th>Statut</th><th>Pour nous</th></tr></thead>
+<tbody>
+<tr><td>L1</td><td>Environ 13 $ par développeur et par jour actif ; les équipes d'agents consomment environ 7 fois plus en mode plan. Conseil : modèle moyen pour les coéquipiers, petit modèle pour les sous-agents simples.</td><td><a href="https://code.claude.com/docs/en/costs">Claude Code, documentation « costs »</a>, date non trouvée</td><td><span class="tag c">confirmé</span></td><td>Ordre de grandeur pour situer les 901 $ par mois de l'orchestrateur.</td></tr>
+<tr><td>L2</td><td>Les limites hebdomadaires de Claude Code ont bougé plusieurs fois : créées en août 2025 ; en 2026, un bonus temporaire de 50 % remplacé par 25 % permanents.</td><td><a href="https://techcrunch.com/2025/07/28/anthropic-unveils-new-rate-limits-to-curb-claude-code-power-users/">TechCrunch, 2025-07-28</a> ; <a href="https://www.notebookcheck.net/Anthropic-announces-a-25-increase-to-Claude-Code-limits-but-there-s-a-17-catch.1382735.0.html">Notebookcheck, 2026-08-29</a></td><td><span class="tag c">confirmé</span> (presse)</td><td>Ne pas dimensionner la fabrique sur un quota.</td></tr>
+<tr><td>L3</td><td>Les règles d'usage d'un abonnement hors du client officiel ont changé deux fois en 2026 : harnais tiers sortis des limites d'abonnement en avril ; comptage séparé du mode sans interface annoncé puis suspendu en juin.</td><td><a href="https://techcrunch.com/2026/04/04/anthropic-says-claude-code-subscribers-will-need-to-pay-extra-for-openclaw-support/">TechCrunch, 2026-04-04</a> ; <a href="https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan">aide Claude, page datée 2026-10-30</a></td><td><span class="tag c">confirmé</span></td><td>Le plus gros risque de politique pour un orchestrateur sans interface sur abonnement.</td></tr>
+<tr><td>L4</td><td>La durée de vie du cache de prompt aurait été ramenée d'une heure à cinq minutes pour beaucoup de requêtes (mars 2026) ; des quotas se sont vidés.</td><td><a href="https://www.theregister.com/2026/04/13/claude_code_cache_confusion/">The Register</a>, 2026-04-13</td><td><span class="tag c">confirmé</span> (presse)</td><td>Un worker qui attend une revue plus longtemps que le cache repaie tout son contexte au réveil.</td></tr>
+<tr><td>L5</td><td>Limites de Codex levées en juillet 2026, rétablies en août. Excuses et remboursements de Cursor après son changement de prix de juin 2025.</td><td><a href="https://9to5mac.com/2026/08/25/openai-restores-5-hour-codex-and-work-limits-for-chatgpt-plus-users/">9to5Mac</a> ; <a href="https://techcrunch.com/2025/07/07/cursor-apologizes-for-unclear-pricing-changes-that-upset-users/">TechCrunch</a></td><td><span class="tag r">revendiqué</span> (pages non ouvertes)</td><td>Tous les éditeurs bougent leurs limites.</td></tr>
+<tr><td>L6</td><td>Aucun banc indépendant du coût par PR mergée. Les chiffres d'éditeurs vont de 11 à 500 $ et ne se comparent pas.</td><td>recherche du 30/12</td><td><span class="tag r">revendiqué</span></td><td>Mesurer le nôtre.</td></tr>
+</tbody></table></div>
+
+<h3>6.7 Échecs et abandons</h3>
+<div class="tw"><table>
+<thead><tr><th>#</th><th>Fait</th><th>Source, date</th><th>Statut</th><th>Pour nous</th></tr></thead>
+<tbody>
+<tr><td>F1</td><td>Gas Town, l'analogue le plus proche de cette fabrique, « a brûlé » : il « s'est défait » à une nouvelle version de modèle et n'a jamais tourné une nuit de façon fiable. Son auteur : « j'ai renoncé à construire des harnais réutilisables ». Consommation équivalente API : environ 87 000 $ par mois.</td><td><a href="https://yegge.ai/essays/the-shape-of-things-to-come/">S. Yegge, 2026-08</a> ; <a href="https://simonwillison.net/2026/Aug/4/steve-yegge/">S. Willison, 2026-08-04</a></td><td><span class="tag c">confirmé</span></td><td>Une sortie de modèle peut casser un harnais épais. Garder le harnais mince.</td></tr>
+<tr><td>F2</td><td>AutoGen archivé le 20 novembre 2026.</td><td><a href="https://github.com/microsoft/autogen">dépôt microsoft/autogen</a></td><td><span class="tag c">confirmé</span></td><td>Les frameworks d'essaim généralistes ne durent pas.</td></tr>
+<tr><td>F3</td><td>L'éditeur d'un kanban d'agents ferme : « pas de modèle économique ».</td><td><a href="https://vibekanban.com/blog/shutdown">Vibe Kanban</a>, 2026-04-10</td><td><span class="tag c">confirmé</span></td><td>Ne pas dépendre d'un outil tiers pour le board.</td></tr>
+<tr><td>F4</td><td>Cursor absorbé et renommé Grok Build ; Jules replié dans Antigravity.</td><td><a href="https://the-decoder.com/spacexsi-absorbs-cursor-into-grok-build-retiring-the-brand-it-bought-for-60-billion-in-august/">The Decoder, 2026-11-30</a> ; <a href="https://discuss.ai.google.dev/t/jules-discontinuation/197011">forum Google</a></td><td><span class="tag c">confirmé</span> (presse) ; Jules : <span class="tag r">revendiqué</span></td><td>Les clients changent de nom, de commandes et de règles. Adaptateurs minces.</td></tr>
+<tr><td>F5</td><td>Chez OpenAI, le « vendredi de nettoyage » hebdomadaire (20 % de la semaine) n'a pas tenu l'échelle ; remplacé par des agents de fond.</td><td><a href="https://openai.com/index/harness-engineering/">OpenAI, « Harness engineering »</a>, 2026-02-11</td><td><span class="tag c">confirmé</span></td><td>L'hygiène des docs doit être mécanique (<code>cda-doc-hygiene</code>, contrôles de liens).</td></tr>
+<tr><td>F6</td><td>Incidents de perte de données : un agent qui « supprime et recrée l'environnement » (panne de 13 h, cause contestée) ; une boîte mail vidée après une consigne « n'agis pas » perdue à la compaction (cause non vérifiée).</td><td><a href="https://www.theregister.com/2026/02/20/amazon_denies_kiro_agentic_ai_behind_outage/">The Register, 2026-02-20</a> ; <a href="https://techcrunch.com/2026/02/23/a-meta-ai-security-researcher-said-an-openclaw-agent-ran-amok-on-her-inbox/">TechCrunch, 2026-02-23</a></td><td><span class="tag r">revendiqué</span></td><td>Une consigne « confirme d'abord » ne tient pas. Le bac à sable, si.</td></tr>
+<tr><td>F7</td><td>Devin, début 2025 : 3 réussites sur 20 tâches en un mois d'essai indépendant.</td><td><a href="https://www.answer.ai/posts/2025-01-08-devin.html">Answer.AI</a>, 2025-01-08</td><td><span class="tag c">confirmé</span> (version ancienne)</td><td>Un agent qui ne pose jamais de question s'acharne. Garder <code>ask</code>.</td></tr>
+<tr><td>F8</td><td>Essai contrôlé de 2025 : tâches 19 % plus longues avec l'IA. La suite de 2026 a été jugée non fiable par ses auteurs.</td><td><a href="https://metr.org/blog/2026-02-24-uplift-update/">METR</a>, 2026-02-24</td><td><span class="tag c">confirmé</span></td><td>Le gain n'est pas acquis : le mesurer chez soi.</td></tr>
+</tbody></table></div>
+<p class="small">Non vérifié, sans lien : l'abandon de bors-ng au profit de la file de GitHub ; le passage d'un outil de conteneurs vers les worktrees ; « les PR d'agents passées de 4 à 17 millions par mois ».</p>
+
+<h2 id="reco">7. Recommandations classées</h2>
+<p>Classement par gain attendu sur les trois douleurs (allers-retours et merges, worktrees, tokens), rapporté à l'effort. Effort : <strong>S</strong> une ou deux PR, <strong>M</strong> environ une semaine, <strong>L</strong> plusieurs semaines. Les gains sont des <span class="tag e">estimé</span> sauf mention contraire : la fabrique ne mesure pas encore ces grandeurs (voir R9).</p>
+<div class="tw"><table>
+<thead><tr><th>#</th><th>Proposition</th><th>Douleur visée</th><th>Effort</th><th>Gain attendu</th><th>Dépend du client ?</th></tr></thead>
+<tbody>
+<tr class="rank"><td><a href="#r1">R1</a></td><td>Train de merge local : un ordre pour un lot, ou une règle permanente</td><td>Merges</td><td>M</td><td>N ordres → 1 par lot ; N verify-gate → 1 quand le lot est vert</td><td>Non : git, <code>gh</code>, verify</td></tr>
+<tr class="rank"><td><a href="#r2">R2</a></td><td>Sortir le statut des cartes et le brief du chemin PR</td><td>Allers-retours</td><td>S à M</td><td>3 PR → 1 par feature ; l'essentiel des 148 commits <code>chore(foam)</code> mensuels disparaît</td><td>Non</td></tr>
+<tr class="rank"><td><a href="#r3">R3</a></td><td>Worktrees selon le besoin : aucun pour lire, emplacements recyclés pour écrire, suppression à « done »</td><td>Worktrees</td><td>M</td><td>Environ 60 % de créations en moins ; disque borné par le nombre d'emplacements ; builds à chaud</td><td>Non. Couper les worktrees natifs des clients</td></tr>
+<tr class="rank"><td><a href="#r4">R4</a></td><td>Événements mécaniques traités par règle, ordres permanents dans un fichier, attente bloquante</td><td>Tokens, robustesse</td><td>M</td><td>Un tiers à la moitié de tours d'orchestrateur en moins ; plus d'ordre perdu à la compaction</td><td>Le cœur non. La réinjection par hook, oui</td></tr>
+<tr class="rank"><td><a href="#r5">R5</a></td><td>QA par preuves, contrôles du mainteneur groupés, statut de verify posté sur le commit</td><td>Allers-retours de QA</td><td>M</td><td>Une séance de QA par lot au lieu d'une par PR ; plus de cas « aucun contrôle »</td><td>Non. La capture d'écran dépend d'un navigateur sur l'hôte</td></tr>
+<tr><td><a href="#r6">R6</a></td><td>Vérification à deux vitesses</td><td>Temps, verrou lourd</td><td>S</td><td>Jusqu'à 6 passages complets → 2 ; itérations en secondes ou minutes</td><td>Non</td></tr>
+<tr><td><a href="#r7">R7</a></td><td>Une revue utile : refus motivé par un scénario, seconde passe sur le delta</td><td>Tours de revue, tokens</td><td>S à M</td><td>Cible : moins de 30 % de PR relues deux fois (56 % aujourd'hui, <span class="tag i">déduit</span>)</td><td>Le mode revue est aujourd'hui lié à Claude : à porter sur le bac à sable</td></tr>
+<tr><td><a href="#r8">R8</a></td><td>Finir la frontière pour <code>cdamux run</code> ; contrôler les specs avant le spawn</td><td>« N'importe quel agent »</td><td>M à L</td><td>La voie principale s'ouvre aux autres clients ; moins de <code>ask</code> pour commande refusée</td><td>Oui : c'est le chantier qui lève la dépendance</td></tr>
+<tr><td><a href="#r9">R9</a></td><td>Mesurer quatre grandeurs chaque semaine</td><td>Toutes</td><td>S</td><td>Rend les gains ci-dessus vérifiables</td><td>L'unité d'usage diffère par client</td></tr>
+<tr><td><a href="#r10">R10</a></td><td>Gérer les limites d'usage comme une ressource planifiée</td><td>Limites</td><td>S à M</td><td>Moins de fenêtres vidées en plein lot</td><td>Oui : quotas et règles par éditeur</td></tr>
+<tr><td><a href="#r11">R11</a></td><td>Un budget pour la fabrique, et un audit du harnais à chaque sortie de modèle</td><td>Dérive</td><td>S (décision)</td><td>Du temps rendu aux projets</td><td>Non</td></tr>
+<tr><td><a href="#r12">R12</a></td><td>Une règle, un endroit : corriger les textes contradictoires</td><td>Erreurs d'agents</td><td>S</td><td>Moins de refus et de tours perdus</td><td>Chemins de skills par client</td></tr>
+</tbody></table></div>
+
+<h3 id="r1">R1. Train de merge local</h3>
+<p><strong>Constat.</strong> Chaque PR de code attend un ordre nommé. <code>cdamux merge</code> en traite une à la fois ; chaque merge met les autres en retard, d'où rebase, nouveau verify et parfois nouvelle revue. <code>cdamux run gate-batch</code> sait déjà fusionner plusieurs têtes dans une branche d'intégration, lancer un seul <code>verify-gate</code> et trouver la PR fautive par bissection. Mais il n'écrit jamais la branche par défaut : il faut ensuite merger à la main, une par une.</p>
+<p><strong>Proposition.</strong> <code>cdamux merge --train 12 15 18</code>, sous le verrou de merge :</p>
+<ol class="plain">
+<li>contrôler le verdict de chaque tête ;</li>
+<li>rebaser en chaîne dans un worktree jetable (12 sur la branche par défaut, 15 sur 12, 18 sur 15) : c'est exactement l'historique que produiraient trois rebase-merges ;</li>
+<li>lancer <strong>un</strong> <code>verify-gate</code> sur la tête de chaîne ;</li>
+<li>vert : pousser chaque tête rebasée et merger dans l'ordre, sans revérifier entre deux ;</li>
+<li>rouge : bissection (déjà écrite), la PR fautive part en <code>pr-fix</code>, les autres repartent.</li>
+</ol>
+<p>Second étage, au choix du mainteneur : une <strong>règle permanente</strong> dans la config de l'hôte (pas dans le dépôt, qu'un worker peut modifier). Par exemple : « toute PR approuvée, verte et hors zone à risque monte dans le train de 18 h, sauf veto ». L'ordre devient un droit de veto.</p>
+<p><strong>Pourquoi cette forme.</strong> Lot et bissection sont le remède cité pour les files saturées (C7). Aucun agent ne joue l'intégrateur : ce rôle a échoué ailleurs (O1). Le rebase est la méthode qui a tenu pendant l'incident de la file de GitHub (C5). OpenAI prévient que des portes minimales seraient irresponsables à faible débit (C1) : on garde donc verdict et gate.</p>
+<p><strong>Risques.</strong> Un test instable fait dérailler tout le lot : limiter à une relance. Si le train s'interrompt entre deux merges, la branche par défaut repose sur un préfixe vérifié seulement en chaîne : reprendre le train ou vérifier ce préfixe.</p>
+<p><strong>Client.</strong> Rien de spécifique. C'est du git, <code>gh</code> et la commande de verify.</p>
+
+<h3 id="r2">R2. Statut des cartes et brief hors du chemin PR</h3>
+<p><strong>Constat.</strong> Après chaque merge, <code>board reconcile --pr</code> ouvre une PR pour passer la carte à « done ». Les PR de statut « backlog → ready » ont chacune leur worktree. Et un brief ne compte qu'une fois mergé : d'où la PR de cadrage.</p>
+<p><strong>Proposition.</strong></p>
+<ul class="plain">
+<li><strong>« done » voyage avec le code.</strong> Le dernier commit de la PR de code passe sa propre carte à <code>done</code>. Mergée, la carte est juste. Fermée sans merge, rien n'arrive sur la branche par défaut. Plus de PR de réconciliation dans le cas normal.</li>
+<li><strong>Les états vivants sortent de git.</strong> « in-progress » et « in-review » durent quelques heures. Ils viennent du journal d'événements (<code>task.update</code>, <code>pr</code>) et s'affichent par projection, ce que l'ADR-021 prévoit déjà. Les fichiers ne gardent que <code>backlog</code>, <code>ready</code>, <code>done</code>.</li>
+<li><strong>La réconciliation devient un contrôle.</strong> Elle signale une dérive et répare sur demande. L'archivage des plans finis passe en lot, à la release.</li>
+<li><strong>Le brief d'une carte simple entre dans la PR de code.</strong> Le GO du mainteneur est enregistré comme événement, avec l'empreinte du texte approuvé. Le relecteur compare l'empreinte : un worker ne peut pas réécrire son contrat sans que cela se voie. La PR de cadrage reste pour le travail en plusieurs PR (un PRD et un plan par épopée, pas par carte).</li>
+</ul>
+<p><strong>Limite.</strong> Le ramassage automatique des cartes « ready » (<code>run --watch</code>) lit la branche par défaut : les cartes destinées à cette voie doivent toujours y être mergées. La voie « demande en chat » n'en a pas besoin.</p>
+<p><strong>Client.</strong> Rien de spécifique.</p>
+
+<h3 id="r3">R3. Des worktrees selon le besoin</h3>
+<p><strong>Constat.</strong> 249 worktrees enregistrés pour ce dépôt. 154 (62 %) n'ont servi qu'à relire, étudier ou bouger un statut. Aucun n'est retiré automatiquement. Chacun reconstruit tout, sans cache, avec <code>CARGO_INCREMENTAL=0</code>.</p>
+<p><strong>Proposition, par classe.</strong></p>
+<ul class="plain">
+<li><strong>Lecture seule</strong> (revue, étude, plan, ticket) : pas de worktree enregistré, pas de branche. Un checkout jetable en HEAD détachée, monté en lecture seule par le bac à sable, supprimé à « done ». <code>--mode review</code> le fait déjà ; étendre la même mécanique à <code>worker spawn --read-only</code>. Le rapport va dans le dossier de rapports.</li>
+<li><strong>Statut de carte</strong> : plus aucun worktree une fois R2 en place.</li>
+<li><strong>Écriture</strong> : un lot d'emplacements nommés par dépôt (autant que de workers en parallèle, 3 à 6). À l'attribution : <code>fetch</code>, branche neuve depuis la branche par défaut, <code>git clean</code> qui épargne les dossiers de build ignorés. Le <code>target/</code> reste chaud, la compilation incrémentale peut être rallumée. L'ADR-017 a écarté le cache partagé à cause du verrou de cargo ; un cache <em>par emplacement</em> ne pose pas ce problème.</li>
+<li><strong>Cycle de vie par défaut</strong> : à « done », si la branche est poussée et l'arbre propre, l'emplacement est rendu. Un échec garde son worktree quelques jours. <code>worker reap</code> lance <code>git worktree prune</code> et supprime les branches mergées.</li>
+</ul>
+<p><strong>Précédents.</strong> Codex plafonne à 15 et supprime (I1), Grok Build à 25 (I2), Claude Code remet à zéro un worktree nommé (I3). Leçon d'I2 : ne jamais nettoyer sans vérifier que tout est poussé.</p>
+<p><strong>Risques.</strong> Des artefacts d'une tâche lus par la suivante. Acceptable dans un même dépôt et un même domaine de confiance ; à ne pas étendre entre projets (I6). Mesurer le build à froid et à chaud avant de généraliser.</p>
+<p><strong>Client.</strong> Rien de spécifique, à une condition : laisser éteintes les fonctions de worktree natives des clients, pour garder un seul propriétaire.</p>
+
+<h3 id="r4">R4. Règles pour les événements, fichier pour les ordres, attente bloquante</h3>
+<p><strong>Constat.</strong> La table « Events » du skill d'orchestrateur est une table de correspondance : tel message, telle commande. Chaque ligne coûte pourtant un tour de modèle, facturé sur toute la conversation. Le 18/12, 51 % des appels d'outil de l'orchestrateur étaient de la tenue de registres. Et un ordre donné en cours de session disparaît à la compaction.</p>
+<p><strong>Proposition.</strong></p>
+<ul class="plain">
+<li><strong>Règles codées dans cdamux</strong> pour les lignes mécaniques (voir le tableau du <a href="#cible-events">§ 8.4</a>). L'orchestrateur n'est réveillé que pour un <code>ask</code>, une <code>error</code>, une escalade ou une décision.</li>
+<li><strong><code>cdamux order add | list | done</code></strong> : un fichier à champs fixes par orchestrateur (texte court, portée, échéance). <code>cdamux digest</code> l'affiche en tête. Comme le skill impose déjà <code>digest</code> avant tout spawn, l'ordre revient devant le modèle à chaque décision, quel que soit le client. Le handoff l'embarque.</li>
+<li><strong>Les ordres courants deviennent des contraintes</strong> : gel des merges, plafond de workers, dépôt en attente. cdamux refuse alors la commande, au lieu de compter sur la mémoire du modèle. « Les contraintes battent les consignes » (O2).</li>
+<li><strong><code>cdamux msg wait --timeout N</code></strong> : après un <code>ask</code>, le worker lance une commande qui ne rend la main qu'à l'arrivée de la réponse. Zéro token pendant l'attente, et plus rien à taper dans un pane. <code>doc/orca-mapping.md</code> note déjà ce manque.</li>
+<li><strong>Rotation avant compaction</strong> : <code>digest</code> affiche la taille de la conversation ; au seuil, l'orchestrateur écrit son handoff (digest et ordres, générés) et redémarre à neuf.</li>
+</ul>
+<p><strong>Client.</strong> Le fichier d'ordres, <code>digest</code>, les règles et <code>msg wait</code> marchent avec tout client qui a un outil shell. Spécifique : la réinjection après compaction par hook n'existe que chez les clients qui ont un hook de démarrage (Claude le documente, M1) ; ailleurs, <code>digest</code> fait foi. La durée maximale d'une commande varie selon le client : boucler sur des attentes bornées. Le seuil de rotation demande un adaptateur qui remonte l'usage.</p>
+
+<h3 id="r5">R5. QA par preuves et vérification attestée</h3>
+<p><strong>Constat.</strong> Personne ne dit qu'une feature marche. GitHub ne voit aucun contrôle, d'où l'exception <code>allow-no-checks</code> et les PR bloquées de la rétro.</p>
+<p><strong>Proposition.</strong></p>
+<ul class="plain">
+<li><strong>Critères typés.</strong> Chaque ligne de « Acceptance » est soit <code>cmd:</code> (une commande qui la prouve), soit <code>manual:</code> (ce que le mainteneur regardera). <code>cdamux task pick --check</code> signale une ligne qui n'est ni l'un ni l'autre.</li>
+<li><strong>Fichier de preuves.</strong> Le worker exécute les lignes <code>cmd:</code> et joint à la PR la commande, le code de sortie et les dernières lignes. Le vérificateur compare preuves et critères au lieu de relire le diff à l'aveugle.</li>
+<li><strong>Une séance de QA par lot.</strong> Les lignes <code>manual:</code> s'accumulent dans une liste unique (<code>cdamux qa list</code>), groupée par projet, avec les commandes à copier. <code>digest</code> affiche « QA du mainteneur : N ». La carte ajoutée par cette PR et la carte 741 en sont deux exemples.</li>
+<li><strong>Statut de commit.</strong> Après un <code>verify-gate</code> vert sur le sha X, le courtier poste un statut <code>cdamux/verify-gate</code> sur X. GitHub affiche un contrôle, <code>pr watch</code> n'a plus de cas « none », et l'exception <code>allow-no-checks</code>, lue aujourd'hui dans cinq fichiers source, peut disparaître. C'est ce que Rails appelle la signature (C3).</li>
+<li><strong>Interface graphique.</strong> Une capture par script, lancée par le worker, plutôt que par l'outil de navigateur d'un client. Dépend de la carte 1039.</li>
+<li><strong>Plus tard, pour les zones à risque.</strong> Quelques contrôles gardés dans la config de l'hôte, que le rédacteur ne voit pas (Q3).</li>
+</ul>
+<p><strong>Limite.</strong> Le statut vient de la machine qui a écrit le code. C'est un témoin, pas un tiers (C4). Le train de R1 revérifie au point de merge.</p>
+<p><strong>Client.</strong> Rien de spécifique : commandes, fichiers, <code>gh</code> côté courtier.</p>
+
+<h3 id="r6">R6. Vérification à deux vitesses</h3>
+<p><strong>Constat.</strong> Ce dépôt déclare une seule commande. Elle sert donc aux niveaux slice, pr et gate, et tourne jusqu'à six fois par carte. Les niveaux existent déjà dans cdamux.</p>
+<p><strong>Proposition.</strong> Les déclarer dans <code>.cda/verify.toml</code> (AGENTS.md est plafonné à 2 Ko) : <code>slice</code> = syntaxe et tests de la crate touchée ; <code>pr</code> = tests de l'espace de travail une fois, liens, commandes des docs ; <code>gate</code> = le <code>verify.sh</code> actuel, seul à prendre le créneau lourd. Retirer du prompt du relecteur sa propre exécution (le mode revue ne lance déjà rien). Diff de docs seulement : liens et hygiène (la carte <code>orch-verify-doc-only</code> existe). Plafonner à deux passages complets par PR, puis rendre la main à un humain (C2).</p>
+<p><strong>Client.</strong> Rien de spécifique.</p>
+
+<h3 id="r7">R7. Une revue utile</h3>
+<ul class="plain">
+<li><strong>Un refus doit être prouvable.</strong> Un point bloquant porte un scénario d'échec (entrée, résultat faux) ou un correctif. Sinon il est mineur et ne bloque pas. Environ la moitié des remarques d'outils de revue sont rejetées (V2) ; celles qui portent du code sont les plus résolues (V3).</li>
+<li><strong>Seconde passe sur le delta.</strong> Elle relit les commits de correction et la liste des points, pas toute la PR.</li>
+<li><strong>Une seule auto-revue.</strong> « Jusqu'à propre » n'a pas de plafond, et un modèle voit mal ses propres erreurs (V4).</li>
+<li><strong>Deux agents frais → un.</strong> Quand un relecteur passe, il reprend la liste du vérificateur d'ancrage. Le vérificateur ne tourne seul que si la revue est « skipped ». Il pesait 11 % du coût d'une tranche dans l'échantillon de <code>tier-policy-2026-12.md</code>.</li>
+<li><strong>Budget de taille à la planification.</strong> La qualité d'une revue s'effondre sur les gros diffs : F1 de 0,657 sous 10 lignes, 0,043 au-delà de 150, sur d'anciens modèles (étude citée [P6] dans <code>foam/research/tier-policy-2026-12.md</code>). La fabrique n'enregistre pas la taille des diffs relus (<code>tier-reviewer-depth.md</code>) : la mesurer avant de fixer un plafond.</li>
+<li><strong>Suivre deux chiffres</strong> : tours par PR, points acceptés et rejetés.</li>
+</ul>
+<p><strong>Client.</strong> <code>--mode review</code> est réservé à Claude : sa lecture seule repose sur des options de ce client. La porter sur le bac à sable (montage en lecture seule, un seul fichier inscriptible pour le verdict) la rend indépendante du client, et permet un relecteur d'une autre famille de modèles quand on le souhaite.</p>
+
+<h3 id="r8">R8. Finir la frontière pour <code>cdamux run</code>, contrôler les specs</h3>
+<p><strong>Constat.</strong> La voie imposée pour les cartes tourne sous le garde-fou texte, que l'ADR-028 a déclaré remplacé, ou sans frontière. Ses quelque 200 règles de permission et <code>push_guard.rs</code> restent donc porteurs. Le préambule des workers mélange les deux régimes et trois familles de clients. Un seul des dix adaptateurs a été vérifié en réel dans le bac à sable.</p>
+<p><strong>Proposition.</strong></p>
+<ul class="plain">
+<li>Donner un identifiant d'agent aux agents de run, pour qu'ils prennent le bac à sable (carte <code>run-agents-sandbox-support</code>, P1 au backlog). C'est la condition pour que « n'importe quel agent » soit vrai sur la voie principale.</li>
+<li>Un seul schéma de worktree et de branche pour les deux voies.</li>
+<li><strong>Contrôle de spec au spawn</strong> : cdamux extrait les commandes d'une spec et les passe au même filtre que le worker subira. Les refus s'affichent avant le lancement, pas après vingt minutes.</li>
+<li>Générer le préambule selon le régime et le client réels, au lieu d'un texte commun.</li>
+<li>Choisir deux clients de référence vérifiés de bout en bout, et dire clairement que les autres passent par l'adaptateur générique, sans garantie.</li>
+</ul>
+<p><strong>Client.</strong> C'est le chantier qui lève la dépendance. Le bac à sable est commun ; chaque client garde son adaptateur de lancement, de reprise et d'usage.</p>
+
+<h3 id="r9">R9. Mesurer quatre grandeurs</h3>
+<p>PR mergées par semaine ; interventions humaines par PR (GO, réponses, ordres de merge, QA) ; tokens ou coût par PR mergée ; délai de « ready » à « mergé » (médiane et 9e décile). Tout peut sortir du journal d'événements. Il faut d'abord combler les trous d'enregistrement de l'usage : workers en bac à sable, <code>run --pr</code>, mode headless. Aucun banc public ne donnera ces chiffres à notre place (L6).</p>
+<p><strong>Client.</strong> L'unité change (dollars, tokens, crédits) : stocker l'unité brute, convertir par la table de prix, ce que le journal fait déjà.</p>
+
+<h3 id="r10">R10. Les limites d'usage comme ressource planifiée</h3>
+<ul class="plain">
+<li>Afficher dans <code>digest</code> la part consommée de la fenêtre de chaque client ; mettre en file le travail non urgent après la remise à zéro.</li>
+<li>Ne pas laisser un worker attendre plus longtemps que le cache de prompt : le tuer et repartir d'une spec courte (règle déjà écrite), ou le faire attendre dans <code>msg wait</code> (R4).</li>
+<li>Garder un chemin par clé d'API pour les modes sans interface : les règles d'abonnement ont changé deux fois en 2026 (L3).</li>
+<li>Garder les tiers par rôle déjà décidés : jugement sur le modèle fort, volume sur le modèle moyen.</li>
+</ul>
+<p><strong>Client.</strong> Entièrement spécifique : quotas, fenêtres et règles diffèrent par éditeur et changent souvent (L2, L5).</p>
+
+<h3 id="r11">R11. Un budget pour la fabrique</h3>
+<p>825 commits en un mois, presque tous sur la fabrique elle-même. L'analogue le plus proche a été abandonné par son auteur après une sortie de modèle (F1). Trois décisions simples : une part maximale de la capacité consacrée à la fabrique ; à chaque nouvelle version de modèle, un audit qui tente de supprimer chaque rôle et chaque étape (O6) ; toute nouvelle règle de garde-fou supprime du texte de prompt au lieu d'en ajouter.</p>
+
+<h3 id="r12">R12. Une règle, un endroit</h3>
+<p>Corriger d'abord ce qui fait perdre des tours : verdict manquant (deux règles opposées), <code>git merge origin/…</code> autorisé par le gabarit et interdit par le prompt, heredoc de <code>cda-commit</code> refusé par le garde-fou, chemins <code>~/.cursor/skills</code> en dur, <code>cargo test</code> en dur dans un prompt générique. Puis étendre les contrôles de <code>verify.sh</code>, qui vérifient déjà liens et commandes des docs.</p>
+
+<h3>Ce qu'il ne faut pas faire</h3>
+<ul class="plain">
+<li>Un agent « intégrateur » ou « merger ». Le train est un script (O1).</li>
+<li>Un fichier Markdown partagé comme verrou ou comme bus de messages (O1 ; déjà écarté par <code>orchestration-v2.md</code>).</li>
+<li>Une boucle de sondage où chaque tic est un tour de modèle.</li>
+<li>Un cache de build partagé en écriture entre projets (I6).</li>
+<li>De nouveaux adaptateurs avant d'avoir vérifié en réel ceux qui existent.</li>
+<li>Un cahier des charges lourd pour chaque carte (Q4).</li>
+<li>Retirer la revue humaine du code : ceux qui l'ont fait dépensent un budget de validation hors de portée en solo (Q3).</li>
+</ul>
+
+<h2 id="cible">8. Les processus proposés, en schémas</h2>
+<div class="legend">
+  <span><svg width="34" height="10" style="display:inline-block;width:34px;vertical-align:-1px"><line x1="0" y1="5" x2="26" y2="5" class="ar-new" marker-end="url(#ahn)"/></svg> nouveau</span>
+  <span><svg width="26" height="14" style="display:inline-block;width:26px;vertical-align:-3px"><rect x="1" y="1" width="24" height="12" rx="3" class="bx-new"/></svg> étape changée ou ajoutée</span>
+</div>
+
+<h3 id="cible-flux">8.1 De la demande au merge, version cible</h3>
+<figure>
+<h4>Une PR par feature, trois gestes humains par lot</h4>
+<p class="sub">Les étapes au cadre vert changent. La dernière colonne ne contient aucun agent : c'est du code cdamux et git.</p>
+<svg viewBox="0 0 1000 704" role="img" aria-label="Flux cible : demande, questions et brief, GO avec empreinte, run sur emplacement recyclé, code avec carte done, verify-pr et preuves, une revue utile, statut posté, un ordre pour le lot, train de merge, main.">
+  <rect class="lane" x="4" y="0" width="192" height="700" rx="8"/><rect class="lane" x="204" y="0" width="192" height="700" rx="8"/>
+  <rect class="lane" x="404" y="0" width="192" height="700" rx="8"/><rect class="lane" x="604" y="0" width="192" height="700" rx="8"/>
+  <rect class="lane" x="804" y="0" width="192" height="700" rx="8"/>
+  <circle class="a1" cx="20" cy="20" r="5"/><text class="lane-t" x="32" y="24">Mainteneur</text>
+  <circle class="a2" cx="220" cy="20" r="5"/><text class="lane-t" x="232" y="24">Orchestrateur</text>
+  <circle class="a3" cx="420" cy="20" r="5"/><text class="lane-t" x="432" y="24">Worker</text>
+  <circle class="a4" cx="620" cy="20" r="5"/><text class="lane-t" x="632" y="24">Vérification et revue</text>
+  <circle class="an" cx="820" cy="20" r="5"/><text class="lane-t" x="832" y="24">cdamux, git (sans agent)</text>
+
+  <path class="ar" marker-end="url(#ah)" d="M100,88 V97 H300 V105"/>
+  <path class="ar" marker-end="url(#ah)" d="M300,148 V157 H100 V165"/>
+  <path class="ar" marker-end="url(#ah)" d="M100,208 V217 H300 V225"/>
+  <path class="ar" marker-end="url(#ah)" d="M300,268 V277 H500 V285"/>
+  <path class="ar" marker-end="url(#ah)" d="M500,328 V337 H700 V345"/>
+  <path class="ar" marker-end="url(#ah)" d="M700,388 V405"/>
+  <path class="ar" marker-end="url(#ah)" d="M700,448 V457 H900 V465"/>
+  <path class="ar" marker-end="url(#ah)" d="M900,508 V517 H100 V525"/>
+  <path class="ar" marker-end="url(#ah)" d="M100,568 V577 H900 V585"/>
+  <path class="ar" marker-end="url(#ah)" d="M900,628 V645"/>
+  <path class="ar-bad" marker-end="url(#ahb)" d="M812,607 H600 V307 H590"/>
+  <text class="t2" x="418" y="402">⟲ lot rouge : bissection,</text>
+  <text class="t2" x="418" y="416">la PR fautive sort seule,</text>
+  <text class="t2" x="418" y="430">les autres passent</text>
+
+  <g><rect class="bx" x="12" y="46" width="176" height="42" rx="6"/><rect class="a1" x="12" y="46" width="4" height="42" rx="2"/><text class="tb" x="24" y="63">Demande en chat</text><text class="t2" x="24" y="79">feature, fix ou question</text></g>
+  <g><rect class="bx" x="212" y="106" width="176" height="42" rx="6"/><rect class="a2" x="212" y="106" width="4" height="42" rx="2"/><text class="tb" x="224" y="123">Questions + brief</text><text class="t2" x="224" y="139">une carte, un tour</text></g>
+  <g><rect class="bx-new" x="12" y="166" width="176" height="42" rx="6"/><rect class="a1" x="12" y="166" width="4" height="42" rx="2"/><text class="tb" x="24" y="183">GO</text><text class="t2" x="24" y="199">empreinte du brief notée</text></g>
+  <g><rect class="bx-new" x="212" y="226" width="176" height="42" rx="6"/><rect class="a2" x="212" y="226" width="4" height="42" rx="2"/><text class="tb" x="224" y="243">cdamux run --queue</text><text class="t2" x="224" y="259">emplacement recyclé</text></g>
+  <g><rect class="bx-new" x="412" y="286" width="176" height="42" rx="6"/><rect class="a3" x="412" y="286" width="4" height="42" rx="2"/><text class="tb" x="424" y="303">Code + verify rapide</text><text class="t2" x="424" y="319">carte « done » dans la PR</text></g>
+  <g><rect class="bx-new" x="612" y="346" width="176" height="42" rx="6"/><rect class="a4" x="612" y="346" width="4" height="42" rx="2"/><text class="tb" x="624" y="363">verify-pr + preuves</text><text class="t2" x="624" y="379">critères exécutés, joints</text></g>
+  <g><rect class="bx-new" x="612" y="406" width="176" height="42" rx="6"/><rect class="a4" x="612" y="406" width="4" height="42" rx="2"/><text class="tb" x="624" y="423">Une revue utile</text><text class="t2" x="624" y="439">refus = scénario ou patch</text></g>
+  <g><rect class="bx-new" x="812" y="466" width="176" height="42" rx="6"/><rect class="an" x="812" y="466" width="4" height="42" rx="2"/><text class="tb" x="824" y="483">Statut sur le commit</text><text class="t2" x="824" y="499">GitHub voit un contrôle</text></g>
+  <g><rect class="bx-new" x="12" y="526" width="176" height="42" rx="6"/><rect class="a1" x="12" y="526" width="4" height="42" rx="2"/><text class="tb" x="24" y="543">Un ordre pour le lot</text><text class="t2" x="24" y="559">ou règle permanente + veto</text></g>
+  <g><rect class="bx-new" x="812" y="586" width="176" height="42" rx="6"/><rect class="an" x="812" y="586" width="4" height="42" rx="2"/><text class="tb" x="824" y="603">Train de merge</text><text class="t2" x="824" y="619">rebase en chaîne, 1 gate</text></g>
+  <g><rect class="bx-new" x="812" y="646" width="176" height="42" rx="6"/><rect class="an" x="812" y="646" width="4" height="42" rx="2"/><text class="tb" x="824" y="663">main</text><text class="t2" x="824" y="679">aucune PR de board</text></g>
+</svg>
+<figcaption>Comparer au <a href="#flux-intake">§ 3.1</a> : 15 étapes → 11, 3 PR → 1, les gestes humains ne dépendent plus du nombre de PR du lot. Regroupe R1, R2, R3, R5, R6, R7.</figcaption>
+</figure>
+
+<h3 id="cible-train">8.2 Le train de merge</h3>
+<figure>
+<h4>Trois PR approuvées, un seul verify-gate</h4>
+<p class="sub">Sous le verrou de merge. Aucun agent dans la boucle.</p>
+<svg viewBox="0 0 1000 204" role="img" aria-label="Trois PR, rebase en chaîne, un verify-gate ; vert : merge dans l'ordre ; rouge : bissection et éjection de la PR fautive.">
+  <path class="ar" marker-end="url(#ah)" d="M162,40 H186 V96 H208"/>
+  <path class="ar" marker-end="url(#ah)" d="M162,100 H208"/>
+  <path class="ar" marker-end="url(#ah)" d="M162,160 H186 V104 H208"/>
+  <path class="ar" marker-end="url(#ah)" d="M380,100 H418"/>
+  <path class="ar-new" marker-end="url(#ahn)" d="M570,92 H595 V52 H618"/><text class="t2" x="580" y="40">vert</text>
+  <path class="ar-bad" marker-end="url(#ahb)" d="M570,108 H595 V162 H618"/><text class="t2" x="574" y="180">rouge</text>
+  <path class="ar-new" marker-end="url(#ahn)" d="M820,52 H868"/>
+  <path class="ar-bad" marker-end="url(#ahb)" d="M820,162 H868"/>
+  <path class="ar" marker-end="url(#ah)" d="M720,140 V76"/><text class="t2" x="728" y="112">A et C repartent</text>
+  <g><rect class="bx" x="12" y="20" width="150" height="40" rx="6"/><rect class="an" x="12" y="20" width="4" height="40" rx="2"/><text class="tb" x="24" y="37">PR A</text><text class="t2" x="24" y="52">verdict approved</text></g>
+  <g><rect class="bx" x="12" y="80" width="150" height="40" rx="6"/><rect class="an" x="12" y="80" width="4" height="40" rx="2"/><text class="tb" x="24" y="97">PR B</text><text class="t2" x="24" y="112">verdict approved</text></g>
+  <g><rect class="bx" x="12" y="140" width="150" height="40" rx="6"/><rect class="an" x="12" y="140" width="4" height="40" rx="2"/><text class="tb" x="24" y="157">PR C</text><text class="t2" x="24" y="172">verdict skipped</text></g>
+  <g><rect class="bx-new" x="210" y="78" width="170" height="44" rx="6"/><rect class="an" x="210" y="78" width="4" height="44" rx="2"/><text class="tb" x="222" y="96">Rebase en chaîne</text><text class="t2" x="222" y="112">A, B sur A, C sur B</text></g>
+  <g><rect class="bx-new" x="420" y="78" width="150" height="44" rx="6"/><rect class="a4" x="420" y="78" width="4" height="44" rx="2"/><text class="tb" x="432" y="96">1 verify-gate</text><text class="t2" x="432" y="112">sur la tête de chaîne</text></g>
+  <g><rect class="bx-new" x="620" y="30" width="200" height="44" rx="6"/><rect class="an" x="620" y="30" width="4" height="44" rx="2"/><text class="tb" x="632" y="48">Merge A, B, C</text><text class="t2" x="632" y="64">rebase-merge, dans l'ordre</text></g>
+  <g><rect class="bx" x="870" y="30" width="118" height="44" rx="6"/><rect class="an" x="870" y="30" width="4" height="44" rx="2"/><text class="tb" x="882" y="48">main</text><text class="t2" x="882" y="64">1 ordre, 1 gate</text></g>
+  <g><rect class="bx" x="620" y="140" width="200" height="44" rx="6"/><rect class="a4" x="620" y="140" width="4" height="44" rx="2"/><text class="tb" x="632" y="158">Bissection</text><text class="t2" x="632" y="174">déjà écrite dans gate-batch</text></g>
+  <g><rect class="bx" x="870" y="140" width="118" height="44" rx="6"/><rect class="a3" x="870" y="140" width="4" height="44" rx="2"/><text class="tb" x="882" y="158">pr-fix</text><text class="t2" x="882" y="174">B sort du lot</text></g>
+</svg>
+<figcaption>Aujourd'hui : trois ordres, et jusqu'à trois rebases suivis chacun d'un verify. Le verdict suit déjà un rebase propre fait par la commande de merge (<code>cdamux/docs/merge.md</code>) ; un rebase avec conflit demande une nouvelle revue.</figcaption>
+</figure>
+
+<h3 id="cible-wt">8.3 Les worktrees par classe</h3>
+<figure>
+<h4>Trois besoins, trois traitements</h4>
+<p class="sub">Les chiffres « aujourd'hui » viennent du <a href="#chiffres">§ 4.2</a>.</p>
+<svg viewBox="0 0 1000 226" role="img" aria-label="Lecture seule : checkout jetable ; écriture : emplacement recyclé ; statut de carte : aucun worktree.">
+  <path class="ar-new" marker-end="url(#ahn)" d="M232,42 H288"/><path class="ar-new" marker-end="url(#ahn)" d="M590,42 H648"/>
+  <path class="ar-new" marker-end="url(#ahn)" d="M232,112 H288"/><path class="ar-new" marker-end="url(#ahn)" d="M590,112 H648"/>
+  <path class="ar-new" marker-end="url(#ahn)" d="M232,182 H288"/>
+  <g><rect class="bx" x="12" y="20" width="220" height="44" rx="6"/><rect class="a4" x="12" y="20" width="4" height="44" rx="2"/><text class="tb" x="24" y="38">Lecture seule</text><text class="t2" x="24" y="54">revue, étude, plan : 134</text></g>
+  <g><rect class="bx-new" x="290" y="20" width="300" height="44" rx="6"/><text class="tb" x="302" y="38">Checkout jetable</text><text class="t2" x="302" y="54">HEAD détachée, lecture seule, non enregistré</text></g>
+  <g><rect class="bx-new" x="650" y="20" width="338" height="44" rx="6"/><text class="tb" x="662" y="38">Supprimé à « done »</text><text class="t2" x="662" y="54">le rapport est ailleurs, rien à perdre</text></g>
+  <g><rect class="bx" x="12" y="90" width="220" height="44" rx="6"/><rect class="a3" x="12" y="90" width="4" height="44" rx="2"/><text class="tb" x="24" y="108">Écriture</text><text class="t2" x="24" y="124">feature, fix, pr-fix : 94</text></g>
+  <g><rect class="bx-new" x="290" y="90" width="300" height="44" rx="6"/><text class="tb" x="302" y="108">Emplacement recyclé, 1 à N</text><text class="t2" x="302" y="124">branche neuve, cache de build gardé chaud</text></g>
+  <g><rect class="bx-new" x="650" y="90" width="338" height="44" rx="6"/><text class="tb" x="662" y="108">Rendu au lot</text><text class="t2" x="662" y="124">après contrôle : branche poussée, arbre propre</text></g>
+  <g><rect class="bx" x="12" y="160" width="220" height="44" rx="6"/><rect class="a2" x="12" y="160" width="4" height="44" rx="2"/><text class="tb" x="24" y="178">Statut de carte</text><text class="t2" x="24" y="194">passage à « ready » : 20</text></g>
+  <g><rect class="bx-new" x="290" y="160" width="300" height="44" rx="6"/><text class="tb" x="302" y="178">Aucun worktree</text><text class="t2" x="302" y="194">le statut voyage dans la PR de code (R2)</text></g>
+</svg>
+<figcaption>Disque : borné par N emplacements (N × un <code>target/</code>) au lieu de croître avec l'historique. <span class="tag e">estimé</span> : pour ce dépôt, 6 emplacements à environ 2 Go, soit une douzaine de Go.</figcaption>
+</figure>
+
+<h3 id="cible-events">8.4 Qui traite quel événement</h3>
+<div class="tw"><table>
+<thead><tr><th>Événement</th><th>Aujourd'hui</th><th>Proposé</th></tr></thead>
+<tbody>
+<tr><td><code>done</code> avec PR, contrôles en attente</td><td>Tour d'orchestrateur : lance une surveillance en arrière-plan</td><td>Règle cdamux : surveille seul</td></tr>
+<tr><td><code>done</code> avec PR, contrôles verts</td><td>Tour d'orchestrateur : lance <code>run --mode review</code></td><td>Règle cdamux : lance la revue</td></tr>
+<tr><td>Revue approuvée et PR verte</td><td>Tour d'orchestrateur : ajoute à la ligne « prêt à merger »</td><td>Règle cdamux : entre dans la file du train ; visible dans <code>digest</code></td></tr>
+<tr><td>PR mergée ou fermée</td><td>Tour d'orchestrateur : <code>worker reap</code></td><td>Règle cdamux : reap, emplacement rendu</td></tr>
+<tr><td><code>done</code> sans PR</td><td>Tour d'orchestrateur : lit 30 lignes, tue le worker</td><td>Règle cdamux : tue ; le rapport attend la prochaine lecture</td></tr>
+<tr><td>Erreur de plafond</td><td>Tour d'orchestrateur : reap, un réessai</td><td>Règle cdamux</td></tr>
+<tr><td><code>report</code></td><td>Rien</td><td>Rien</td></tr>
+<tr><td><code>ask</code> couvert par la spec</td><td>Tour d'orchestrateur : une réponse</td><td>Inchangé ; le worker attend dans <code>msg wait</code></td></tr>
+<tr><td><code>ask</code> hors spec, permission, <code>elevate</code></td><td>Escalade au mainteneur</td><td>Inchangé</td></tr>
+<tr><td>Revue refusée deux fois, arrêt « quality »</td><td>Tour d'orchestrateur, puis mainteneur</td><td>Inchangé : c'est du jugement</td></tr>
+</tbody></table></div>
+<p class="small">Colonne « aujourd'hui » : table Events de <code>skills/core/cda-orchestrator/SKILL.md</code>. Six lignes sur dix sont mécaniques.</p>
+
+<h2 id="clients">9. Ce qui dépend du client</h2>
+<p>État d'aujourd'hui, lu dans <code>cdamux/docs/client-parity.md</code>, <code>install.sh</code> et les adaptateurs. « Vérifié en réel » veut dire qu'un essai sur une vraie session est consigné dans le dépôt.</p>
+<div class="tw"><table>
+<thead><tr><th>Client</th><th>Skills liés</th><th>Frontière sur la voie <code>cdamux run</code></th><th>Bac à sable des workers</th><th>Usage remonté</th><th>Remise des messages</th></tr></thead>
+<tbody>
+<tr><td>Claude Code</td><td>Oui, plus CLAUDE.md</td><td>Garde-fou texte</td><td><span class="st ok">Vérifié en réel</span> (un hôte, 23/12)</td><td>Dollars</td><td>Hooks de fin de tour et de prompt</td></tr>
+<tr><td>Codex</td><td><span class="st bad">Non</span></td><td><span class="st bad">Aucune</span> (<code>ORCH_UNGUARDED=1</code>)</td><td><span class="st warn">Écrit, pas essayé</span></td><td>Tokens, prix estimé</td><td>Carte au backlog</td></tr>
+<tr><td>Cursor / Grok Build</td><td>Oui (Grok : par compatibilité)</td><td><span class="st bad">Aucune</span></td><td><span class="st warn">Non vérifié</span></td><td>Aucun</td><td>Hooks partiels</td></tr>
+<tr><td>opencode, Antigravity</td><td>Oui</td><td><span class="st bad">Aucune</span></td><td><span class="st warn">Liste « non vérifié »</span></td><td>Aucun</td><td>Carte au backlog</td></tr>
+<tr><td>Gemini, Factory</td><td>Non précisé</td><td><span class="st bad">Aucune</span></td><td><span class="st warn">Pas d'essai réel</span></td><td>Tokens ; crédits</td><td>Hooks rendus, non écrits</td></tr>
+<tr><td>Générique (ACP)</td><td>—</td><td><span class="st bad">Aucune</span></td><td>Celui de cdamux</td><td>Par tour</td><td>Pas de reprise ni de tier en v1</td></tr>
+</tbody></table></div>
+<p>Six principes gardent une proposition indépendante du client. Chaque recommandation du § 7 les respecte ; ce qui n'y entre pas est marqué dans la colonne « Dépend du client ? ».</p>
+<ol class="plain">
+<li><strong>Le contrat passe par le shell et les fichiers.</strong> Une commande <code>cdamux</code>, un fichier de spec, un fichier de verdict, un fichier de preuves. Jamais un outil propre à un client.</li>
+<li><strong>La frontière est le bac à sable</strong>, pas l'orthographe des commandes ni les options d'un client.</li>
+<li><strong>Ce qui doit survivre va dans un fichier que cdamux réaffiche</strong> (<code>digest</code>, boot, handoff). Un hook peut accélérer ; il ne porte jamais seul une garantie.</li>
+<li><strong>Aucun agent dans un rôle mécanique</strong> : merge, réconciliation, réaction aux événements simples.</li>
+<li><strong>Les prompts ne nomment pas d'outils.</strong> « Écris le fichier », pas « utilise l'outil Write ». « Lis le fichier du skill à tel chemin », pas « appelle le Skill tool » : Codex n'a aucun skill lié.</li>
+<li><strong>Un adaptateur mince par client</strong>, limité au lancement, à la reprise et à l'usage. Tout le reste est commun. Les clients changent de nom et de règles en quelques mois (F4, L2 à L5).</li>
+</ol>
+
+<h2 id="route">10. Ordre de mise en œuvre</h2>
+<div class="tw"><table>
+<thead><tr><th>Vague</th><th>Contenu</th><th>Pourquoi à ce moment</th></tr></thead>
+<tbody>
+<tr><td><strong>0. Voir clair</strong><br><span class="small">effort S</span></td><td>R9 : quatre grandeurs et trous d'usage comblés. R12 : textes contradictoires. R6 : niveaux de verify déclarés. Premier morceau de R3 : <code>git worktree prune</code> et suppression à « done ».</td><td>Sans mesure, aucun gain de la suite n'est vérifiable. Rien ici ne demande de décision d'architecture.</td></tr>
+<tr><td><strong>1. Retirer des étapes</strong><br><span class="small">effort S à M</span></td><td>R2 : « done » dans la PR de code, états vivants en projection, brief avec empreinte. R4 : fichier d'ordres affiché par <code>digest</code>. R7 : règles de revue. R5 : critères typés et fichier de preuves. R8 : contrôle de spec au spawn.</td><td>Ce sont des suppressions ou des règles de texte. Elles réduisent tout de suite les allers-retours.</td></tr>
+<tr><td><strong>2. Nouveaux mécanismes</strong><br><span class="small">effort M</span></td><td>R1 : train de merge. R3 : emplacements recyclés et workers en lecture seule. R4 : règles d'événements et <code>msg wait</code>. R5 : statut de commit et liste de QA.</td><td>Chacun est une PR de cdamux avec ses tests. Le train s'appuie sur <code>gate-batch</code>, déjà là.</td></tr>
+<tr><td><strong>3. Structure</strong><br><span class="small">effort M à L</span></td><td>R8 : bac à sable pour les agents de run, mode revue indépendant du client, retrait du garde-fou texte. R10 : quotas dans <code>digest</code>. R11 : premier audit du harnais.</td><td>Le plus long, et la condition de « n'importe quel agent ».</td></tr>
+</tbody></table></div>
+<h4>Décisions qui reviennent au mainteneur</h4>
+<ol class="plain">
+<li>Règle permanente de merge : quelles classes de PR montent dans le train sans ordre, et avec quelle fenêtre de veto ?</li>
+<li>Accepter que la PR de code écrive « done » et que les états vivants sortent de git (amende les ADR-016 et 021).</li>
+<li>Accepter des emplacements recyclés avec un cache de build gardé entre tâches d'un même dépôt (amende l'ADR-017).</li>
+<li>Choisir les deux clients de référence vérifiés de bout en bout.</li>
+<li>Fixer la part de capacité consacrée à la fabrique.</li>
+<li>Dire si un statut de commit posté par la machine locale suffit comme contrôle requis.</li>
+</ol>
+<p class="small">Cette étude ne crée ni carte ni issue pour ces points : c'est hors de son périmètre. La seule carte ajoutée est celle demandée par le mainteneur : <code>foam/board/worker-grants-host-live-test.md</code>.</p>
+
+<h2 id="sources">11. Sources</h2>
+<h4>Dépôt</h4>
+<ul class="plain small">
+<li>Flux : <code>skills/core/cda-dev/</code> (SKILL, <code>conventions.md</code>, <code>prompts/intake.md</code>, <code>worker.md</code>, <code>reviewer.md</code>, <code>verifier.md</code>), <code>skills/core/cda-orchestrator/</code> (SKILL et références), <code>skills/core/cda-foam</code>, <code>cda-kanban</code>, <code>cda-fluffmind</code>, <code>install.sh</code>.</li>
+<li>cdamux : <code>cdamux/docs/run.md</code>, <code>merge.md</code>, <code>events.md</code>, <code>architecture.md</code>, <code>client-parity.md</code>, <code>restore.md</code> ; sources <code>worker.rs</code>, <code>worktree.rs</code>, <code>worktree_clean.rs</code>, <code>run_review.rs</code>, <code>launch.rs</code>, <code>msg.rs</code>, <code>verify.rs</code>, <code>heavy.rs</code>, <code>boundary.rs</code>, <code>worker_sandbox.rs</code> ; <code>cdamux/config/</code>.</li>
+<li>Décisions : ADR-006, 010, 016, 017, 018, 019, 021, 023, 024, 026, 027, 028, 031, 032, 033.</li>
+<li>Études : <code>foam/research/system-audit-2026-12-18.md</code>, <code>orchestration-v2.md</code>, <code>tier-policy-2026-12.md</code>, <code>tier-reviewer-depth.md</code> ; <code>foam/handoff/2026-12-21-kit-plan.md</code>.</li>
+<li>Docs : <code>doc/orchestration.md</code>, <code>doc/configuration.md</code>, <code>doc/maintainer-notes.md</code>, <code>scripts/verify.sh</code>, <code>AGENTS.md</code>.</li>
+<li>Git : <code>git rev-list --count</code> avec filtres de date et de message ; <code>git worktree list</code> ; <code>du</code> sur un worktree.</li>
+</ul>
+<h4>Web</h4>
+<p class="small">Tous les liens figurent dans les tableaux du <a href="#ailleurs">§ 6</a>, avec leur date et leur statut. Lecture du 30 décembre 2026 par deux agents de recherche, avec des requêtes ne contenant que des termes publics. Les pages ont été lues par un outil qui en extrait le texte : avant de reprendre un chiffre dans un ADR, rouvrir la page. Un lien n'est donné que s'il a été ouvert ou renvoyé tel quel par la recherche.</p>
+<h4>Commandes refusées pendant l'étude</h4>
+<p class="small">Aucune commande d'écriture, de réseau ou de publication n'a été refusée. Le dossier d'échange des rétros n'existait pas (<code>ls</code> en erreur, trois essais).</p>
+
+<p class="foot">Étude rédigée par un agent, à la demande du mainteneur. Portée : <code>foam/</code> seulement. Aucun code, aucun skill, aucune issue n'a été modifié. Fichier autonome : styles et dessins sont dans la page, aucune ressource n'est chargée depuis le réseau.</p>
+</main>
+<script>
+(function () {
+  var b = document.getElementById('theme');
+  if (!b) return;
+  b.addEventListener('click', function () {
+    var r = document.documentElement;
+    var dark = r.getAttribute('data-theme') === 'dark' ||
+      (!r.getAttribute('data-theme') && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    r.setAttribute('data-theme', dark ? 'light' : 'dark');
+  });
+})();
+</script>
+</body>
+</html>

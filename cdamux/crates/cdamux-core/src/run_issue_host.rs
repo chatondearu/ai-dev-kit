@@ -801,11 +801,17 @@ exit 0
             let client = Resolved { client: "claude".into(), command: "claude".into(), source: launch::Source::Override };
             let host = RunHost::new(repo.clone(), "7", "r", ("main".into(), "main".into()), client, AgentsConfig::default());
             let end = host.review(1, 1);
+            assert_eq!(*host.refused.borrow(), None);
+            assert_eq!((end.rc, end.verdict.as_deref()), (0, Some("approved\n")));
+            // Under the default guard (sandbox) no reviewer starts, so none has a verdict to write.
+            std::env::remove_var("ORCH_GUARD");
+            let end = host.review(1, 1);
             for (k, _) in &vars {
                 std::env::remove_var(k);
             }
-            assert_eq!(*host.refused.borrow(), None);
-            assert_eq!((end.rc, end.verdict.as_deref()), (0, Some("approved\n")));
+            assert_eq!((end.rc, end.verdict.as_deref()), (127, None));
+            let why = host.refused.borrow().clone().unwrap_or_default();
+            assert!(why.contains("cannot use --guard=sandbox yet"), "{why}");
         });
     }
 

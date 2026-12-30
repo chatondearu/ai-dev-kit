@@ -506,7 +506,7 @@ pub(crate) fn with_worker_permissions_as(
 
 /// `file` as a permission rule can name it: absolute, without rule syntax.
 fn rule_path(file: &Path) -> Option<&str> {
-    file.to_str().filter(|f| f.starts_with('/') && !f.contains(['(', ')', '*']))
+    file.to_str().filter(|f| f.starts_with('/') && !f.contains(['(', ')', '*', '?', '[', ']', '{', '}']))
 }
 
 /// Let the text-guarded Claude `host` write `file`, outside its worktree: one `Edit` rule in
@@ -2149,6 +2149,14 @@ pub(crate) fn use_test_cda_hook() -> PathBuf {
 mod tests {
     use super::*;
     use crate::hermetic::Command;
+
+    #[test]
+    fn a_rule_path_is_absolute_and_holds_no_glob_or_rule_syntax() {
+        assert_eq!(rule_path(Path::new("/tmp/orch-review.0a/verdict")), Some("/tmp/orch-review.0a/verdict"));
+        for bad in ["rel/verdict", "/a(/v", "/a)/v", "/a*/v", "/a?/v", "/a[/v", "/a]/v", "/a{/v", "/a}/v"] {
+            assert_eq!(rule_path(Path::new(bad)), None, "{bad}");
+        }
+    }
 
     #[test]
     fn sandbox_refuses_any_resolved_account_not_only_the_flag() {

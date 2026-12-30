@@ -5,6 +5,10 @@ One section per release, newest first. How to cut one:
 
 ## Unreleased
 
+- Fix: under `ORCH_GUARD=text` the reviewer of `run --issue` and `--mode pr-fix` could not write
+  its verdict file, so each review ended in `error`.
+- Fix: the grounding verifier no longer fails a diff for an iterator's `.skip(`, and it and the
+  integrator are told to write their markers with the Write tool.
 - `[worker.projects."<main checkout>"] github_read = true` (host config, off by default) lets
   sandboxed workers read their own repo's issues, PRs, checks and failing CI logs with
   `cdamux worker gh-read`. No token enters the sandbox.

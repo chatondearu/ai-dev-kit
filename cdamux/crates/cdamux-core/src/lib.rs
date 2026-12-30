@@ -79,6 +79,7 @@ pub use worker_archive::{agent_record_any, archived_agents, remove_worktree, Rem
 pub mod worker_git;
 mod worker_optin;
 pub mod worker_gh;
+pub mod worker_note;
 pub mod nix_cache;
 mod dev_shell;
 pub use worker_optin::{check_config, ConfigCheck};
@@ -384,6 +385,31 @@ pub struct WorkerProject {
     /// Sandboxed workers read their own GitHub repo through the broker ([`worker_gh`]).
     #[serde(default)]
     pub github_read: bool,
+    /// Sandboxed workers read and edit this project's notes through the broker
+    /// ([`worker_note`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fluffmind: Option<FluffmindGrant>,
+}
+
+/// `fluffmind = { vault = "…", folder = "…" }` of a [`WorkerProject`]: what its workers reach.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FluffmindGrant {
+    /// Vault id.
+    pub vault: String,
+    /// Folder of the vault (`""`: all of it).
+    pub folder: String,
+    /// Server origin; else the one the stored token of the vault names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+}
+
+/// The `[worker]` config for a request of a worker: a parse error would quote the offending
+/// line of the user config, so only its kind is given back.
+pub(crate) fn worker_config() -> Result<WorkerConfig, String> {
+    load_config().map(|c| c.worker).map_err(|e| match e {
+        ConfigError::Parse(_) => "the user config does not parse: ask your parent".into(),
+        _ => "the user config cannot be read: ask your parent".into(),
+    })
 }
 
 impl Default for Config {

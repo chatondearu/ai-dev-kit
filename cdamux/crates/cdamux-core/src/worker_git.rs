@@ -233,7 +233,7 @@ pub fn resolve_worker_repo(agent_id: &str) -> Result<WorkerRepo, String> {
 
 /// The caller's `PATH` without relative entries or dirs under `wt` or `$TMPDIR` (the
 /// worker's sandbox can write those, and git / gh resolve through it).
-fn trusted_path(wt: &Path) -> std::ffi::OsString {
+pub(crate) fn trusted_path(wt: &Path) -> std::ffi::OsString {
     let tmp = std::env::var_os("TMPDIR").map(PathBuf::from);
     let dirs = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect::<Vec<_>>()).unwrap_or_default();
     let ok = |d: &PathBuf| {

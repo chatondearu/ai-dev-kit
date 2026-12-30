@@ -1256,22 +1256,30 @@ pub fn compose_worker_first_prompt(parent: &str, user: Option<&str>) -> String {
     }
 }
 
-/// `user` preceded by the GitHub read commands, when the user config grants them to the
-/// project of `repo` and its origin is on GitHub ([`crate::worker_gh`]).
-fn with_github_read(repo: &Path, user: Option<String>) -> Option<String> {
+/// `user` preceded by the broker commands the user config grants to the project of `repo`:
+/// GitHub reads ([`crate::worker_gh`], an origin on GitHub only) and project notes
+/// ([`crate::worker_note`]).
+fn with_grants(repo: &Path, user: Option<String>) -> Option<String> {
     let cfg = crate::load_config().map(|c| c.worker).unwrap_or_default();
     let on_github = || {
         crate::worktree::git_stdout(repo, &["config", "--get", "remote.origin.url"])
             .is_some_and(|url| crate::worker_git::github_slug(url.trim()).is_some())
     };
-    if !on_github() || !crate::worker_optin::main_checkout(repo).is_some_and(|m| crate::worker_gh::granted(&cfg, &m)) {
+    let Some(main) = crate::worker_optin::main_checkout(repo) else { return user };
+    let mut sections = Vec::new();
+    if crate::worker_gh::granted(&cfg, &main) && on_github() {
+        sections.push(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../prompts/worker-github-read.md")).trim().to_string());
+    }
+    if let Some(grant) = crate::worker_note::granted(&cfg, &main) {
+        let folder = if grant.folder.is_empty() { "the whole vault".to_string() } else { format!("`{}/`", grant.folder) };
+        let section = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../prompts/worker-fluffmind.md"));
+        sections.push(section.trim().replace("__FOLDER__", &folder));
+    }
+    if sections.is_empty() {
         return user;
     }
-    let section = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../prompts/worker-github-read.md")).trim();
-    Some(match user {
-        Some(u) => format!("{section}\n\n{u}"),
-        None => section.to_string(),
-    })
+    sections.extend(user);
+    Some(sections.join("\n\n"))
 }
 
 /// Prefer session registry; fall back to agent state docs by `host` (CreatedUnrecorded).
@@ -1942,7 +1950,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
     };
     // Named only to a worker that has it: sandboxed, on its own branch, granted.
     let user_prompt = match target_repo.as_deref().filter(|_| sandbox && !req.here) {
-        Some(repo) => with_github_read(repo, user_prompt),
+        Some(repo) => with_grants(repo, user_prompt),
         None => user_prompt,
     };
     let prompt = compose_worker_first_prompt(req.caller_id, user_prompt.as_deref());
@@ -3692,12 +3700,23 @@ console.log('plugin ok');
         let config = t.path().join("config.toml");
         std::env::set_var("CDAMUX_CONFIG", &config);
         let user = Some("task".to_string());
-        assert_eq!(with_github_read(&repo, user.clone()), user, "no config: off");
+        assert_eq!(with_grants(&repo, user.clone()), user, "no config: off");
         std::fs::write(&config, format!("schema_version = 1\n[worker.projects.\"{}\"]\ngithub_read = true\n", repo.display())).unwrap();
-        assert_eq!(with_github_read(&repo, user.clone()), user, "no GitHub origin: nothing to name");
+        assert_eq!(with_grants(&repo, user.clone()), user, "no GitHub origin: nothing to name");
         let origin = ["remote", "add", "origin", "https://github.com/me/own.git"];
         assert!(crate::hermetic::Command::new("git").arg("-C").arg(&repo).args(origin).status().unwrap().success());
-        let granted = with_github_read(&repo, user);
+        let granted = with_grants(&repo, user.clone());
+        std::fs::write(
+            &config,
+            format!("schema_version = 1\n[worker.projects.\"{}\"]\nfluffmind = {{ vault = \"v1\", folder = \"foam\" }}\n", repo.display()),
+        )
+        .unwrap();
+        let notes = with_grants(&repo, user.clone()).unwrap();
+        assert!(notes.contains("cdamux worker note read") && notes.contains("`foam/`") && notes.ends_with("task"), "{notes}");
+        assert!(!notes.contains("worker gh-read"), "{notes}");
+        // A parse error never quotes the config to a worker.
+        std::fs::write(&config, "schema_version = 1\nsecret_token = \"abc\" oops\n").unwrap();
+        assert_eq!(crate::worker_config().unwrap_err(), "the user config does not parse: ask your parent");
         std::env::remove_var("CDAMUX_CONFIG");
         let granted = granted.unwrap();
         assert!(granted.contains("cdamux worker gh-read pr checks") && granted.ends_with("task"), "{granted}");

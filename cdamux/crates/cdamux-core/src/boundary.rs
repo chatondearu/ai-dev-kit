@@ -269,11 +269,8 @@ mod tests {
         for client in CLIENTS {
             for web in [false, true] {
                 let (mut plan, _) = plan(client, web);
-                // Drop what `sandbox_spec` adds from the host's `$HOME` (fluffmind, secrets).
-                plan.spec.readable.truncate(5);
-                plan.spec.writable.truncate(4);
+                // Drop what `sandbox_spec` adds from the host's `$HOME` (secrets, fluffmind).
                 plan.spec.denied.clear();
-                plan.spec.loopback_ports.clear();
                 let got = plan.bwrap(Path::new("/bin/cdamux"), OsStr::new(""), &argv);
                 assert_eq!(got, golden(client, &["claude", "--flag"]), "{client} web={web}");
                 assert!(!got.iter().any(|a| a == "--share-net" || a.contains("github") || a == "/home"), "{client}: {got:?}");

@@ -121,14 +121,18 @@ fn digest_lists_recorded_workers_and_acks_nothing() {
     assert_eq!(no_id.status.code(), Some(2));
 }
 
-/// `worker gh-read` hands its flags to the allowlist (clap keeps none of them) and acts for
-/// a recorded worker only.
+/// `worker gh-read` and `worker note` hand their flags to the allowlist (clap keeps none of
+/// them) and act for a recorded worker only.
 #[test]
-fn worker_gh_read_takes_its_flags_and_needs_a_worker_record() {
+fn worker_reads_take_their_flags_and_need_a_worker_record() {
     let tmp = tempfile::tempdir().unwrap();
-    for args in [&["run", "view", "1", "--log-failed"][..], &["issue", "list", "--state=all", "--limit", "5"]] {
+    for args in [
+        &["gh-read", "run", "view", "1", "--log-failed"][..],
+        &["gh-read", "issue", "list", "--state=all", "--limit", "5"],
+        &["note", "query", "--folder", "foam", "--limit=5"],
+    ] {
         let out = Command::new(env!("CARGO_BIN_EXE_cdamux"))
-            .args(["worker", "gh-read"])
+            .arg("worker")
             .args(args)
             .env("CDAMUX_HOME", tmp.path())
             .env("CDAMUX_AGENT_ID", "a-none")

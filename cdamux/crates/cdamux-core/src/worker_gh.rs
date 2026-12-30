@@ -92,7 +92,8 @@ fn prepare(cfg: &WorkerConfig, repo: &WorkerRepo, args: &[String]) -> Result<GhR
                     [worker.projects.\"<main checkout>\"] of the user config): ask your parent"
             .into());
     }
-    read.args.push(format!("--repo={}", crate::worker_git::github_repo(repo)?));
+    // With the host: `owner/name` alone follows gh's default host.
+    read.args.push(format!("--repo=github.com/{}", crate::worker_git::github_repo(repo)?));
     Ok(read)
 }
 
@@ -162,7 +163,7 @@ fn run_capped(cmd: &mut Command, keep_tail: bool, timeout: Duration) -> Result<G
 /// environment, trusted PATH, no repo as cwd).
 pub fn worker_gh_read(repo: &WorkerRepo, args: &[String]) -> Result<GhOutput, String> {
     // A config that cannot be read grants nothing.
-    let cfg = crate::load_config().map_err(|e| e.to_string())?.worker;
+    let cfg = crate::worker_config()?;
     let read = prepare(&cfg, repo, args)?;
     run_capped(crate::worker_git::gh_command(repo)?.args(&read.args), read.keep_tail, TIMEOUT)
 }
@@ -274,7 +275,7 @@ mod tests {
         }
         let granted = cfg(&main, true);
         let read = prepare(&granted, &repo, &view).unwrap();
-        assert_eq!(read.args, ["pr", "view", "7", "--json", PR_FIELDS, "--repo=me/own"]);
+        assert_eq!(read.args, ["pr", "view", "7", "--json", PR_FIELDS, "--repo=github.com/me/own"]);
         assert!(prepare(&granted, &repo, &words("pr view 7 --repo o/other")).is_err());
         git(&["remote", "set-url", "origin", "https://gitlab.com/me/own.git"]);
         assert!(prepare(&granted, &repo, &view).unwrap_err().contains("not a GitHub repo"));

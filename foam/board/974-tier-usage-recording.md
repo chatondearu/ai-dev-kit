@@ -2,7 +2,7 @@
 title: "feat(cdamux): record usage per role and tier (tier policy slice 1)"
 status: ready
 priority: P1
-updated: 2026-12-22
+updated: 2026-12-31
 github_issue: 974
 ---
 
@@ -12,7 +12,12 @@ Usage events carry role, tier and resolved model, and `cdamux proj cost` groups 
 
 Study: [[../research/tier-policy-2026-12|tier policy]] § e · brief: issue body
 
+Also slice 0.2 of the [[../plans/PLAN-factory-throughput|factory plan]] (tier `large`): the first
+line below comes from it.
+
 ## Acceptance
 
+- [ ] A sandboxed worker, a `pr-fix` run and a headless run each leave a non-zero usage with
+      role and tier; a client that reports nothing shows as `unknown`, never as zero.
 - [ ] After 10 real slices, `cdamux proj cost` shows non-zero input, cached and output per role.
 - [ ] A short baseline note in `foam/research/`.

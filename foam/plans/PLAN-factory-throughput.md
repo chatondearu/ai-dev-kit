@@ -1,6 +1,6 @@
 # PLAN-factory-throughput — Act on the 2026-12-30 factory review
 
-- **Status**: draft — nothing starts before the maintainer validates it
+- **Status**: in-progress — phases 0 and 1 approved on 2026-12-31; phases 2 to 6 are not
 - **PRD**: none; the [factory review](../research/factory-review-2026-12-30.html) stands in
 - **GitHub**: none yet; `cdamux board reconcile` will not archive this plan by itself
 - **Date**: 2026-12-31
@@ -10,9 +10,10 @@
 
 61 slices in 7 phases act on every finding of the review. 33 of them are the core (★):
 they target merges, disk and round trips, and depend only on each other.
-**Recommendation: approve phases 0 and 1 now, then decide the rest on measured results.**
+**The maintainer approved phases 0 and 1, with at most three factory workers. The rest is decided
+on measured results at the end of phase 1: do not start a slice of phases 2 to 6.**
 
-Start with slice 0.7: `cdamux merge` reads no CI when the PR is already up to date, so a red
+Slice 0.7 goes first: `cdamux merge` reads no CI when the PR is already up to date, so a red
 PR can land. The review did not see it; ADR-032 requires the check.
 
 The HTML page is the source for scope, acceptance, measure and rollback of each slice, the
@@ -57,7 +58,10 @@ only takes the declaration. Reinstall `cdamux` at the end of each phase.
 ## Slices
 
 One PR each; **L** is split again first. Tier follows ADR-024, reviewer always `large`.
-`Dn` = maintainer decision below. Cards are created after validation, reusing open ones.
+`Dn` = maintainer decision below. Phases 0 and 1 have cards: `foam/board/factory-<slice>-*.md`,
+except 0.2 ([[../board/974-tier-usage-recording|974]]) and 1.14
+([[../board/worker-readonly-allowlist|worker-readonly-allowlist]]). 0.5 and 0.6 are host tasks and
+stay in the backlog. Later phases get cards once approved.
 
 | Slice | Lane, size, tier | Issue | Blocked by | Tasks |
 | ----- | ---------------- | ----- | ---------- | ----- |
@@ -125,7 +129,8 @@ One PR each; **L** is split again first. Tier follows ADR-024, reviewer always `
 
 ## Decisions for the maintainer
 
-"Yes" to a round accepts its recommendations. Only round 1 is needed to start.
+**Round 1 (D1 to D6): accepted as recommended by the maintainer on 2026-12-31.** Slice 0.1 writes
+them in the ADRs. Rounds 2 to 4 are open; "yes" to a round accepts its recommendations.
 
 | Round | Decision | Recommendation |
 | ----- | -------- | -------------- |
@@ -153,12 +158,14 @@ One PR each; **L** is split again first. Tier follows ADR-024, reviewer always `
 
 ## Tasks
 
-- [ ] Maintainer answers round 1
+- [x] Maintainer answers round 1 (2026-12-31)
+- [x] Cards of phases 0 and 1
+- [ ] Maintainer reinstalls `cdamux` now, then at the end of each phase (D5)
 - [ ] Repeat the GitHub issue and PR overlap search (not possible from this worker)
-- [ ] Finish card 969 before the first code slice: two `paths.rs` tests drop the temp state
+- [ ] Finish card 969 before the code slices that follow 0.7: two `paths.rs` tests drop the temp state
       home, so `the_gate_runs_only_a_declared_verify_gate` fails in the sandbox and verify is
       red for a worker that broke nothing
-- [ ] Create or reuse the cards of phases 0 and 1
+- [ ] End of phase 1: read the measures, then decide on phases 2 to 6
 
 ## Risks & mitigations
 

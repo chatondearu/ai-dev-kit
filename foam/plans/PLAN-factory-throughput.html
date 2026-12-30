@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Plan de la fabrique — à valider</title>
+<title>Plan de la fabrique</title>
 <style>
   :root {
     color-scheme: light;
@@ -81,20 +81,20 @@
 <main>
 <div class="topbar">
   <div>
-    <h1>Plan de la fabrique, à valider</h1>
-    <p class="lead">Tout ce que demande la <a href="../research/factory-review-2026-12-30.html">revue du 30 décembre 2026</a>, mis en ordre. Rien ne démarre avant votre accord. État : 31 décembre 2026.</p>
+    <h1>Plan de la fabrique</h1>
+    <p class="lead">Tout ce que demande la <a href="../research/factory-review-2026-12-30.html">revue du 30 décembre 2026</a>, mis en ordre. <strong>Phases 0 et 1 validées le 31 décembre 2026.</strong> Les phases 2 à 6 attendent votre décision.</p>
   </div>
   <button id="theme" type="button" aria-label="Basculer clair / sombre">◐ Thème</button>
 </div>
 
 <section class="card" id="resume">
 <h2>1. L'essentiel</h2>
-<p><strong>Je recommande de lancer les phases 0 et 1 maintenant, et de décider de la suite sur des mesures.</strong> Pour cela, il faut répondre aux six décisions du <a href="#tour1">tour 1</a>. Répondre « oui » accepte mes six recommandations.</p>
+<p><strong>Vous avez accepté les six décisions du <a href="#tour1">tour 1</a> comme recommandées : les phases 0 et 1 sont lancées, avec trois workers de fabrique au plus.</strong> Chaque lot de ces deux phases a sa <a href="#cartes">carte</a>. La suite se décidera sur des mesures, à la fin de la phase 1.</p>
 <p>Le plan compte 61 lots en sept phases. Un lot est une PR, sauf quatre plus gros qui seront redécoupés. Les 33 lots marqués ★ forment le noyau : ils visent les trois douleurs principales (merges, disque, allers-retours) et ne dépendent que les uns des autres. Les 28 autres peuvent attendre ou être abandonnés sans bloquer le noyau.</p>
 <div class="tw"><table>
 <thead><tr><th>Phase</th><th>Ce que vous y gagnez</th><th>Lots (★)</th><th>Ce qu'il faut de vous</th></tr></thead>
 <tbody>
-<tr><td><a href="#p0">0. Décider et mesurer</a></td><td>Plus de merge sur CI rouge, un point de départ chiffré, et deux essais qui évitent de construire sur une hypothèse fausse</td><td>7 (6)</td><td>Tour 1 ; deux manipulations sur l'hôte</td></tr>
+<tr><td><a href="#p0">0. Décider et mesurer</a></td><td>Plus de merge sur CI rouge, un point de départ chiffré, et deux essais qui évitent de construire sur une hypothèse fausse</td><td>7 (6)</td><td>Tour 1 : fait. Réinstaller cdamux ; deux essais sur l'hôte (0.5, 0.6)</td></tr>
 <tr><td><a href="#p1">1. Réparer</a></td><td>Le verify du merge dit la vérité, les secrets sont arrêtés avant publication, le disque se libère, les messages arrivent</td><td>14 (12)</td><td>Rien de plus</td></tr>
 <tr><td><a href="#p2">2. Un worker autonome</a></td><td>Il installe ses dépendances, suit sa CI, corrige sa PR ; un worker neuf reprend une PR existante</td><td>14 (8)</td><td>Tour 2</td></tr>
 <tr><td><a href="#p3">3. N'importe quel agent</a></td><td><code>cdamux run</code> fonctionne dans le bac à sable, avec deux clients vérifiés en réel</td><td>8 (4)</td><td>Tour 3 ; essais en réel</td></tr>
@@ -102,7 +102,7 @@
 <tr><td><a href="#p5">5. QA et board</a></td><td>Une séance de contrôle par lot ; plus de PR de statut</td><td>4 (0)</td><td>Tour 4</td></tr>
 <tr><td><a href="#p6">6. Alléger</a></td><td>Le vieux garde-fou texte et les migrations inachevées disparaissent</td><td>5 (1)</td><td>Rien de plus</td></tr>
 </tbody></table></div>
-<div class="callout"><strong>Un défaut à corriger tout de suite, absent de l'audit.</strong> <code>cdamux merge</code> accepte une PR à jour sans lire sa CI, même rouge. C'est le lot <a href="#l0-7">0.7</a>, le premier à lancer. D'ici là, regarder la CI avant chaque ordre de merge.</div>
+<div class="callout"><strong>Un défaut à corriger tout de suite, absent de l'audit.</strong> <code>cdamux merge</code> accepte une PR à jour sans lire sa CI, même rouge. C'est le lot <a href="#l0-7">0.7</a>, lancé en premier. Tant qu'il n'est pas installé, regarder la CI avant chaque ordre de merge.</div>
 <p><strong>Trois points où ce plan s'écarte de l'audit :</strong></p>
 <ul>
 <li><strong>Le train de merge ne peut pas fonctionner tel qu'il est dessiné.</strong> GitHub réécrit les commits à chaque « rebase and merge », même si la branche est à jour. Après le premier merge, les PR suivantes ne reposent donc plus sur la branche principale. Un essai (<a href="#l0-5">0.5</a>) doit choisir la bonne méthode avant tout code.</li>
@@ -366,9 +366,10 @@
 <div class="callout"><strong>Règle d'arrêt.</strong> À la fin d'une phase, si aucune mesure visée n'a bougé, on s'arrête et on cherche pourquoi avant d'ouvrir la suivante. Comparer deux périodes avec un volume de PR semblable : peu de PR, peu de conclusions.</div>
 
 <h2 id="decisions">7. Décisions à prendre</h2>
-<p>21 décisions, en quatre tours. <strong>Seul le tour 1 est nécessaire pour démarrer.</strong> Les autres viennent quand leurs preuves existent. Pour chaque tour, « oui » accepte toutes les recommandations ; sinon, donner le numéro et la lettre.</p>
+<p>21 décisions, en quatre tours. <strong>Le tour 1 est tranché ; 15 décisions restent ouvertes.</strong> Elles viennent quand leurs preuves existent. Pour chaque tour, « oui » accepte toutes les recommandations ; sinon, donner le numéro et la lettre.</p>
 
-<h3 id="tour1">Tour 1. Avant de commencer</h3>
+<h3 id="tour1">Tour 1. Avant de commencer : accepté le 31 décembre 2026</h3>
+<div class="callout"><strong>Décidé par le mainteneur, comme recommandé :</strong> D1-A (phases 0 et 1, trois workers au plus), D2-C (suppression après une semaine d'essai à blanc), D3-B (lectures et messages seulement), D4-A (ADR-027 accepté, fin du format v1), D5-A (réinstallation par vous, à chaque fin de phase), D6-A (un secret bloque). Le lot 0.1 les inscrit dans les ADR. Le texte ci-dessous garde les options écartées.</div>
 <div class="dec" id="d1"><h4>D1. Jusqu'où donner votre accord, et avec quelle capacité ?</h4>
 <p>L'audit demande de plafonner le travail sur la fabrique, et propose en même temps quatorze chantiers. Il faut choisir avant de lancer.</p>
 <ul><li><strong>A.</strong> Phases 0 et 1, trois workers au plus. Nouvelle décision sur mesures.</li><li><strong>B.</strong> Tout le noyau ★, avec un point d'arrêt à chaque phase.</li><li><strong>C.</strong> Les 61 lots.</li></ul>
@@ -791,15 +792,16 @@
 <tr><td>§ 10</td><td>Ordre en quatre vagues</td><td class="v p">Plan</td><td>Revu : mesure en premier, frontière avancée</td></tr>
 </tbody></table></div>
 
-<h3>12.6 Cartes ouvertes déjà concernées</h3>
-<p>Aucune carte n'est créée ni modifiée par ce plan. Après validation, ces cartes portent les lots correspondants, au lieu d'en ouvrir de nouvelles.</p>
+<h3 id="cartes">12.6 Cartes</h3>
+<p>Les 21 lots des phases 0 et 1 ont leur carte dans <code>foam/board/</code>. Dix-neuf sont nouvelles et portent le numéro du lot : <code>factory-0-1-…</code> à <code>factory-1-13-…</code>. Deux existaient déjà : <code>974-tier-usage-recording</code> (0.2) et <code>worker-readonly-allowlist</code> (1.14). Les lots 0.5 et 0.6 restent au backlog, car ils se font sur l'hôte. Les phases 2 à 6 n'ont pas encore de carte.</p>
+<p>Autres cartes ouvertes en rapport avec le plan :</p>
 <div class="tw"><table>
 <thead><tr><th>Carte</th><th>Lot</th></tr></thead>
 <tbody>
 <tr><td><code>974-tier-usage-recording</code></td><td>0.2</td></tr>
 <tr><td><code>worker-grants-host-live-test</code></td><td>D5, fin de phase 0</td></tr>
 <tr><td><code>1032-signed-commits-on-main</code></td><td>0.5, D17</td></tr>
-<tr><td><code>orch-prfix-and-guard-gaps</code>, <code>381-pr-fix-verify-comments</code></td><td>1.5, 2.5</td></tr>
+<tr><td><code>orch-prfix-and-guard-gaps</code></td><td>Répartie entre 1.5, 1.7, 1.11 et 1.14 ; deux points y restent</td></tr>
 <tr><td><code>git-fail-fast</code></td><td>1.11</td></tr>
 <tr><td><code>worker-readonly-allowlist</code></td><td>D3, 1.14</td></tr>
 <tr><td><code>orch-verify-doc-only</code>, <code>verifier-waivers</code></td><td>2.13</td></tr>
@@ -808,10 +810,9 @@
 <tr><td><code>741-boundary-native-flags-live-checks</code>, <code>kit-codex-first-class</code>, <code>inbox-handover-non-claude</code>, <code>cursor-grok-worker-parity</code>, <code>674-effect-based-boundary</code></td><td>3.5, 3.6, selon D12</td></tr>
 <tr><td><code>1039-worker-browser-route</code></td><td>3.7</td></tr>
 <tr><td><code>orch-token-leftover</code></td><td>4.4</td></tr>
-<tr><td><code>orch-blocked-run-alert</code></td><td>1.6</td></tr>
 <tr><td><code>392-verify-macos</code>, <code>macos-parity-run</code>, <code>worker-boundary-non-claude</code></td><td>3.5, pour la partie des deux clients choisis</td></tr>
 <tr><td>Carte « K4 » : déplacer une carte depuis un outil externe</td><td>À revoir avec 5.3 : les deux changent l'ADR-016</td></tr>
-<tr><td><code>969-cdamux-hermetic-tests</code></td><td><strong>À finir avant le premier lot de code.</strong> Vu le 31/12 : deux tests de <code>paths.rs</code> effacent le dossier d'état provisoire, puis <code>the_gate_runs_only_a_declared_verify_gate</code> échoue, car le vrai dossier n'est pas inscriptible dans le bac. Un worker en bac peut donc avoir un verify rouge sans être en cause.</td></tr>
+<tr><td><code>969-cdamux-hermetic-tests</code></td><td><strong>Lancée avec 0.7, à finir avant les autres lots de code.</strong> Vu le 31/12 : deux tests de <code>paths.rs</code> effacent le dossier d'état provisoire, puis <code>the_gate_runs_only_a_declared_verify_gate</code> échoue, car le vrai dossier n'est pas inscriptible dans le bac. Un worker en bac peut donc avoir un verify rouge sans être en cause.</td></tr>
 <tr><td>Autres cartes ouvertes (autres tests, onboarding, plugins de client, réglages Nix)</td><td>Sans rapport avec l'audit ; elles gardent leur ordre propre</td></tr>
 </tbody></table></div>
 

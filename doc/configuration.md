@@ -487,6 +487,35 @@ evaluated and built by your nix daemon (10 minutes at most); the shellHook is no
 in. A failing flake refuses the spawn. `flake.nix` only, not `shell.nix`; submodules are not
 fetched.
 
+#### GitHub reads for sandboxed workers
+
+A sandboxed worker has no `gh` login. Grant a project read access to its own repo, in the
+**user** config only (off by default):
+
+```toml
+[worker.projects."~/dev/my-app"]   # main checkout path
+github_read = true
+```
+
+A worker spawned after that is told the commands in its first prompt. The grant is read at
+each request: removing it takes effect at once, and a worker already running when you add it
+may use the commands, but its prompt does not name them.
+
+```
+cdamux worker gh-read issue list [--state open|closed|all] [--limit <1-100>]
+cdamux worker gh-read issue view <number>
+cdamux worker gh-read pr view <number>              # body, comments, reviews
+cdamux worker gh-read pr checks <number>
+cdamux worker gh-read run view <run id> [--log-failed]
+```
+
+The broker runs `gh` outside the sandbox with your login, on the worker's own GitHub origin;
+`gh` arguments are built by cdamux. Anything else is refused (other repo, `gh api`, any
+write). Output is capped at 128 KiB (a long answer keeps both ends, a failing log its end)
+and terminal control characters are removed. Not for `--here` workers (no own branch). **Risk:** everything your login can read in that repo
+reaches the worker, and issue, PR, comment and log text is written by others: it can try to
+steer the worker.
+
 ### Per-project command opt-in
 
 A project can add command prefixes to its Claude workers' allowlist, in the **user** config

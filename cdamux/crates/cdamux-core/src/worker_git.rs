@@ -520,7 +520,7 @@ pub(crate) fn fetch_impl(repo: &WorkerRepo, allow_local: bool) -> Result<String,
 }
 
 /// `owner/repo` of a GitHub remote URL (https, ssh or scp form).
-fn github_slug(url: &str) -> Option<String> {
+pub(crate) fn github_slug(url: &str) -> Option<String> {
     let rest = url
         .strip_prefix("https://github.com/")
         .or_else(|| url.strip_prefix("ssh://git@github.com/"))
@@ -530,6 +530,29 @@ fn github_slug(url: &str) -> Option<String> {
         && slug.split('/').all(|s| !s.is_empty() && !s.starts_with(['.', '-']))
         && slug.chars().all(|c| c.is_ascii_alphanumeric() || "._-/".contains(c));
     ok.then(|| slug.to_string())
+}
+
+/// `owner/repo` of the worker's one GitHub origin ([`origin_url`]).
+pub(crate) fn github_repo(repo: &WorkerRepo) -> Result<String, String> {
+    let url = origin_url(repo, false)?;
+    github_slug(&url).ok_or_else(|| format!("origin {url:?} is not a GitHub repo"))
+}
+
+/// `gh` for a worker: cleared environment (trusted PATH, the user's gh login), no git config,
+/// run from a directory that is no repo (gh then runs no git there).
+pub(crate) fn gh_command(repo: &WorkerRepo) -> Result<Command, String> {
+    let neutral = cdamux_state_dir("settings").ok_or("no CDAMUX_HOME")?;
+    crate::paths::create_private_dir(&neutral).map_err(|e| e.to_string())?;
+    let mut gh = Command::new("gh");
+    gh.env_clear().env("PATH", trusted_path(&repo.worktree));
+    for k in ["HOME", "USER", "LOGNAME", "GH_TOKEN", "GITHUB_TOKEN", "GH_CONFIG_DIR", "XDG_CONFIG_HOME", "LANG"] {
+        if let Some(v) = std::env::var_os(k) {
+            gh.env(k, v);
+        }
+    }
+    gh.env("GH_PROMPT_DISABLED", "1").env("GH_NO_UPDATE_NOTIFIER", "1").env("GIT_CONFIG_NOSYSTEM", "1");
+    gh.env("GIT_CONFIG_GLOBAL", "/dev/null").current_dir(&neutral);
+    Ok(gh)
 }
 
 /// Largest PR body cdamux reads for a worker.
@@ -652,8 +675,7 @@ pub fn pr_create_args(slug: &str, head: &str, base: &str, title: &str, draft: bo
 }
 
 /// `cdamux worker pr-create`: `gh pr create` of the own branch on origin's GitHub repo, the
-/// body read by cdamux ([`read_body`]) and passed on stdin, run from a directory that is no
-/// repo (gh then runs no git there).
+/// body read by cdamux ([`read_body`]) and passed on stdin ([`gh_command`]).
 pub fn worker_pr_create(
     repo: &WorkerRepo,
     title: &str,
@@ -663,21 +685,10 @@ pub fn worker_pr_create(
 ) -> Result<String, String> {
     check_repo(repo)?;
     let body = read_body(&repo.worktree, body_file)?;
-    let url = origin_url(repo, false)?;
-    let slug = github_slug(&url).ok_or_else(|| format!("origin {url:?} is not a GitHub repo"))?;
+    let slug = github_repo(repo)?;
     let args = pr_create_args(&slug, repo.branch(), base.unwrap_or(&repo.default), title, draft)?;
-    let neutral = cdamux_state_dir("settings").ok_or("no CDAMUX_HOME")?;
-    crate::paths::create_private_dir(&neutral).map_err(|e| e.to_string())?;
-    let mut gh = Command::new("gh");
-    gh.env_clear().env("PATH", trusted_path(&repo.worktree));
-    for k in ["HOME", "USER", "LOGNAME", "GH_TOKEN", "GITHUB_TOKEN", "GH_CONFIG_DIR", "XDG_CONFIG_HOME", "LANG"] {
-        if let Some(v) = std::env::var_os(k) {
-            gh.env(k, v);
-        }
-    }
-    gh.env("GH_PROMPT_DISABLED", "1").env("GH_NO_UPDATE_NOTIFIER", "1").env("GIT_CONFIG_NOSYSTEM", "1");
-    gh.env("GIT_CONFIG_GLOBAL", "/dev/null").current_dir(&neutral).args(&args);
-    let mut child = gh
+    let mut child = gh_command(repo)?
+        .args(&args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

@@ -24,6 +24,7 @@ When `CDA_GRAPHIFY=1` and `graphify-out/graph.json` exists, read `graphify-out/G
 
 #### For Remote PRs:
 1.  **Read the diff** with `gh pr diff <PR_NUMBER>`. An orchestrator session, and any session that must keep its current branch, stops there.
+    A sandboxed cdamux worker has no `gh` login: read the PR with the command its preamble names, if any (it gives no diff: review a branch you have locally, else ask your parent).
     A worker whose worktree was created for this PR may `gh pr checkout <PR_NUMBER>` in that worktree. If the branch is already checked out elsewhere, review from the diff or that worktree.
 2.  **Preflight**: Execute the project's standard verification suite to catch automated failures early. **Detect the command** rather than assuming one — look for the conventional entrypoint in this order and run the first that applies:
     *   A `Makefile` target such as `make check` / `make test` / `make lint`.

@@ -30,7 +30,7 @@ architecture decision.
 
 1. Confirm PRD exists and status is `approved`.
 2. Read the PRD and linked ADRs in `foam/decisions/`.
-3. Search open PRs for the same issue: `gh pr list --search "#NNN"`.
+3. Search open PRs for the same issue: `gh pr list --search "#NNN"` (a sandboxed cdamux worker cannot list PRs: say so).
 4. Do not start coding until the plan checklist reflects real scope.
 5. When `CDA_GRAPHIFY=1` and `graphify-out/graph.json` exists, read `graphify-out/GRAPH_REPORT.md` (or query the graph) before grepping or reading files.
 

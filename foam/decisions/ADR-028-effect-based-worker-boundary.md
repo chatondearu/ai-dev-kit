@@ -42,6 +42,10 @@ Exception, decided the same day: `[worker.projects."<main checkout>"] default_ni
 
 Dev shell, decided the same day: only for projects with `dev_shell = true` in the host config, `nix print-dev-env --json` runs on the host at spawn, before the worker exists, and never at restore. It evaluates a copy of `origin/<default>` fetched from the remote into a repository no worker can write (the shared git objects are worker-writable, so the worktree is not trusted). The shellHook is not run; only `PATH` and a fixed list of `*_HOME` entries under `/nix/store` are kept. **Accepted risk:** the flake of the default branch is evaluated and built outside the sandbox. `mise env` never runs on the host; the worktree's mise config is trusted inside the sandbox only.
 
+## Amendment 2026-12-30: GitHub reads through the broker
+
+Maintainer decision (option A): decision 3 gains a read path. `[worker.projects."<main checkout>"] github_read = true` in the host config (never a repo file; off by default) lets that project's sandboxed workers run `cdamux worker gh-read`: issue list / view, PR view (with comments and reviews), PR checks, run view (with failing logs). The broker runs `gh` outside the sandbox; cdamux builds every argument and pins `--repo` to the GitHub origin of the worker's recorded repo. No `gh api`, no other repo, no write; output is capped. `gh` and the token still stay outside. The preamble names the command only to a granted worker. **Accepted risk:** text written by others (issues, comments, CI logs) reaches the worker as untrusted data, and so does whatever the maintainer's login can read in that one repo.
+
 ## Alternatives considered
 
 | Alternative | Why rejected |

@@ -781,6 +781,13 @@ enum WorkerCommands {
     /// which runs the cdamux status hook `script` as the worker.
     #[command(hide = true)]
     BrokerHook { script: String },
+    /// From a worker whose project is granted `github_read`: read issues, a PR, its checks
+    /// or a failed CI log of its own GitHub repo (`issue list|view`, `pr view|checks`,
+    /// `run view [--log-failed]`).
+    GhRead {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// From a worker: open the PR of its own branch (`gh pr create --head <own>`), the body
     /// read by cdamux from a regular file of the worktree.
     PrCreate {
@@ -2370,14 +2377,14 @@ impl From<GroupByArg> for GroupBy {
 }
 
 /// Inside a cdamux worker sandbox (`CDAMUX_BROKER` set; `$CDAMUX_HOME` is read-only there):
-/// `cdamux msg …` and `cdamux worker push|fetch|pr-create …` run through the supervisor's
+/// `cdamux msg …` and `cdamux worker push|fetch|pr-create|gh-read …` run through the supervisor's
 /// broker, as the worker (ADR-019 amendment 2026-12-08 (c)). `None`: run here.
 fn forward_to_broker() -> Option<ExitCode> {
     let sock = std::env::var_os("CDAMUX_BROKER").filter(|s| !s.is_empty())?;
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (op, rest) = match args.first().map(String::as_str) {
         Some("msg") => ("msg", args[1..].to_vec()),
-        Some("worker") if matches!(args.get(1).map(String::as_str), Some("push" | "fetch" | "pr-create")) => {
+        Some("worker") if matches!(args.get(1).map(String::as_str), Some("push" | "fetch" | "pr-create" | "gh-read")) => {
             ("worker", args[1..].to_vec())
         }
         _ => return None,
@@ -2769,6 +2776,7 @@ fn main() -> ExitCode {
                 cmd_worker_git(|r| cdamux_core::worker_git::worker_push(r, force_with_lease))
             }
             WorkerCommands::Fetch => cmd_worker_git(cdamux_core::worker_git::worker_fetch),
+            WorkerCommands::GhRead { args } => cmd_worker_gh_read(&args),
             WorkerCommands::SandboxRun { host, argv } => {
                 let id = std::env::var("CDAMUX_AGENT_ID").unwrap_or_default();
                 match cdamux_core::worker_sandbox::sandbox_run(&host, id.trim(), &argv) {
@@ -3447,6 +3455,27 @@ fn cmd_worker_git(
         Ok(out) => {
             print!("{out}");
             ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("worker: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// `worker gh-read`: exit with `gh`'s code (`pr checks`: 8 pending), 1 on a refusal.
+fn cmd_worker_gh_read(args: &[String]) -> ExitCode {
+    let id = match resolve_caller_agent_id("worker") {
+        Ok(id) => id,
+        Err(c) => return c,
+    };
+    match cdamux_core::worker_git::resolve_worker_repo(&id)
+        .and_then(|r| cdamux_core::worker_gh::worker_gh_read(&r, args))
+    {
+        Ok(out) => {
+            print!("{}", out.stdout);
+            eprint!("{}", out.stderr);
+            ExitCode::from(u8::try_from(out.code).unwrap_or(1))
         }
         Err(e) => {
             eprintln!("worker: {e}");

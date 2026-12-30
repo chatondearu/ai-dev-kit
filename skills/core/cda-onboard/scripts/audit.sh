@@ -233,6 +233,49 @@ candidates() {
 CONFIG="${CDAMUX_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/cdamux/config.toml}"
 CDAMUX_VERSION=''
 BLOCK=''
+# Opt-in grants of the project (never part of BLOCK: --apply does not write them).
+ASK_GITHUB=0
+ASK_NOTES=0
+# The grant keys set for checkout $1, from its [worker.projects] table headers.
+granted_keys() {
+  [ -f "$CONFIG" ] || return 0
+  awk '
+    /^[[:space:]]*\[/ {
+      key = ""
+      line = $0
+      if (!sub(/^[[:space:]]*\[[[:space:]]*worker\.projects\./, "", line)) next
+      q = substr(line, 1, 1)
+      if (q != "\"" && q != "\047") next
+      line = substr(line, 2)
+      end = index(line, q)
+      if (!end) next
+      key = substr(line, 1, end - 1)
+      rest = substr(line, end + 1)
+      if (rest ~ /^\.fluffmind[[:space:]]*\]/) print key "\tfluffmind"
+      if (rest !~ /^[[:space:]]*\]/) key = ""
+      next
+    }
+    key == "" { next }
+    /^[[:space:]]*github_read[[:space:]]*=[[:space:]]*true/ { print key "\tgithub_read" }
+    /^[[:space:]]*fluffmind[[:space:]]*[=.]/ { print key "\tfluffmind" }
+  ' "$CONFIG" | while IFS="$(printf '\t')" read -r key name; do
+    # Same as worker_optin.rs: `~` expanded, then canonical.
+    case "$key" in "~") key="$HOME" ;; "~/"*) key="$HOME/${key#??}" ;; esac
+    if [ "$(cd -P "$key" 2>/dev/null && pwd -P)" = "$1" ]; then printf '%s\n' "$name"; fi
+  done
+}
+# grant <key> <cdamux worker subcommand>: report it; true when it is worth proposing.
+grant() {
+  if ! "$CDAMUX" worker help "$2" >/dev/null 2>&1; then
+    item cdamux stale "cdamux $CDAMUX_VERSION has no \`worker $2\`: $1 would do nothing" 'update the kit / cdamux, then rerun'
+  elif printf '%s\n' "$GRANTED" | grep -qx "$1"; then
+    item cdamux ok "$1 granted to sandboxed workers"
+  else
+    item cdamux missing "$1 (optional, not granted)" 'optional worker grants (below)'
+    return 0
+  fi
+  return 1
+}
 if ! have "$CDAMUX"; then
   item cdamux missing 'cdamux not on PATH: no root or allow entry proposed' 'nix build .#cdamux, or cda.aitools.cdamux.enable'
 else
@@ -281,6 +324,12 @@ path = \"$(esc "$ADD_ROOT")\""
 
 }[worker.projects.\"$(esc "$MAIN")\"]
 allow = [$ADD]"
+          GRANTED="$(granted_keys "$MAIN")"
+          case "$(git -C "$MAIN" remote get-url origin 2>/dev/null || true)" in
+            *github.com[:/]*) if grant github_read gh-read; then ASK_GITHUB=1; fi ;;
+            *) item cdamux unsupported 'github_read: origin is not on github.com' ;;
+          esac
+          if grant fluffmind note; then ASK_NOTES=1; fi
           ;;
       esac
     fi
@@ -378,6 +427,53 @@ $BLOCK
       fi
     fi
   fi
+fi
+
+# --- optional worker grants: printed only, the owner adds them ----------------
+# A value of the repo's .fluffmind.toml, only if made of the characters $2 allows.
+mapping() {
+  [ -f "$ROOT/.fluffmind.toml" ] || return 0
+  # `|` delimits: the folder class holds a `/`.
+  sed -nE "s|^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"($2)\"[[:space:]]*(#.*)?\$|\1|p" "$ROOT/.fluffmind.toml" | head -n 1
+}
+if [ "$ASK_GITHUB$ASK_NOTES" != 00 ]; then
+  printf '\n## optional worker grants (%s)\n\n' "$CONFIG"
+  echo 'Off by default. Not written by this script, --apply included: the owner adds the lines they want.'
+  if nix_managed "$CONFIG"; then
+    echo 'The config is managed (a link into the Nix store or out of $HOME): add them in the config system that deploys it, then rebuild.'
+  fi
+  printf '\n[worker.projects."%s"]\n' "$(esc "$MAIN")"
+  [ "$ASK_GITHUB" = 0 ] || echo 'github_read = true'
+  _vault=''
+  _folder=''
+  if [ "$ASK_NOTES" = 1 ]; then
+    _vault="$(mapping vault '[A-Za-z0-9:_.-]+')"
+    _folder="$(mapping folder '[A-Za-z0-9_./ -]*')"
+    printf 'fluffmind = { vault = "%s", folder = "%s" }\n' "${_vault:-<vault id>}" "${_folder:-<folder>}"
+  fi
+  printf '\nIf the file or a block above already has this table, add the keys inside it (a second header does not parse).\n'
+  if [ "$ASK_GITHUB" = 1 ]; then
+    printf '\ngithub_read exposes: every issue, PR, comment, review and CI log of this repo that your gh login reads.\n'
+    echo 'That text is written by others and can try to steer the worker. Read only; no token enters the sandbox.'
+    if ! have gh; then
+      echo 'Prerequisite: gh is not on PATH; install it, then `gh auth login`.'
+    elif gh auth token --hostname github.com >/dev/null 2>&1; then
+      echo 'Prerequisite: gh is logged in to github.com.'
+    else
+      echo 'Prerequisite: gh is not logged in; run `gh auth login`.'
+    fi
+  fi
+  if [ "$ASK_NOTES" = 1 ]; then
+    printf '\nfluffmind exposes: reading AND changing the notes under that folder with your credentials (folder = "":\n'
+    echo 'the whole vault); `move` rewrites links anywhere in the vault; note text can try to steer the worker.'
+    [ -z "$_vault$_folder" ] || echo 'vault / folder come from .fluffmind.toml, which anyone editing the repo can change: check them.'
+    if have fluffmind; then
+      echo 'Prerequisite: fluffmind is on PATH; it must also be logged in for that vault (skill cda-fluffmind).'
+    else
+      echo 'Prerequisite: fluffmind is not on PATH; install it and log in (skill cda-fluffmind).'
+    fi
+  fi
+  printf '\nAfter a cdamux update: `cdamux restart --all`. Only workers spawned after the grant are told the commands.\n'
 fi
 
 # --- state file ---------------------------------------------------------------

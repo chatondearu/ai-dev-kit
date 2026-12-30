@@ -113,6 +113,27 @@ has 'old layout: prd/ and plans/ belong under foam/'
 has "fix: bash $ROOT/skills/core/cda-foam/scripts/migrate-layout.sh $P"
 hasnt 'missing: foam/plans'
 
+# Grants: proposed with the mapping's values, never written; reported once set.
+git -C "$P" remote add origin git@github.com:o/r.git
+printf 'vault = "v1"   # id\nfolder = "docs/foam"\n' >"$P/.fluffmind.toml"
+rm -f "$CFG"
+audit --apply
+has 'optional worker grants'
+has 'missing: github_read (optional, not granted)'
+has 'fluffmind = { vault = "v1", folder = "docs/foam" }'
+if grep -Eq 'github_read|fluffmind' "$CFG"; then fail '--apply wrote a grant'; fi
+# A `~` key and a sub-table both count.
+printf '[worker.projects."~/dev/app".fluffmind]\nvault = "v1"\nfolder = "foam"\n' >>"$CFG"
+audit --read-only
+has 'ok: fluffmind granted'
+has 'missing: github_read'
+hasnt 'fluffmind = {'
+printf 'schema_version = 1\n[worker.projects."%s"]\ngithub_read = true\nfluffmind = { vault = "v1", folder = "" }\n' "$P" >"$CFG"
+audit --read-only
+has 'ok: github_read granted'
+has 'ok: fluffmind granted'
+hasnt 'optional worker grants'
+
 # The validator itself.
 for bad in pnpm 'pnpm exec' npx bash env; do
   if "$CDAMUX_BIN" config check --allow "$bad" >/dev/null 2>&1; then fail "config check accepts $bad"; fi

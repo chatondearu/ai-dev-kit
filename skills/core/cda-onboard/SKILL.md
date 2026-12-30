@@ -55,8 +55,10 @@ fluffmind = { vault = "<vault id>", folder = "<folder>" }
 | `fluffmind` | Read **and write** the notes under `folder` (`""`: whole vault) with your credentials; `move` rewrites links anywhere in the vault; optional `server` | `fluffmind` on PATH and logged in (`cda-fluffmind`) |
 
 Both bring text written by others, which can try to steer the worker. Not for `--here`
-workers. After a cdamux update run `cdamux restart --all`; only workers spawned after a
-grant are told its commands. Details: `doc/configuration.md`.
+workers. After a cdamux update run `cdamux restart --all`. A grant is read at each request,
+so a worker already running can use a new one, but only workers spawned after it are told its
+commands. An invalid `vault`, `folder` or `server` grants nothing: the audit reports it.
+Details: `doc/configuration.md`.
 
 Show the printed section **as is**. Never add a grant line yourself, `--apply` included:
 the owner does it. A managed config (symlink into the Nix store or out of `$HOME`): the

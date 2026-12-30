@@ -236,40 +236,114 @@ BLOCK=''
 # Opt-in grants of the project (never part of BLOCK: --apply does not write them).
 ASK_GITHUB=0
 ASK_NOTES=0
-# The grant keys set for checkout $1, from its [worker.projects] table headers.
+# The grant settings of checkout $1 as `name<TAB>value` lines, from the `[worker.projects…]`
+# tables: keys under a project's header, dotted keys and inline tables.
 granted_keys() {
   [ -f "$CONFIG" ] || return 0
   awk '
-    /^[[:space:]]*\[/ {
+    function field(name, text, re,   rest, q, end) {
+      if (!match(text, re)) return
+      rest = substr(text, RSTART + RLENGTH)
+      q = substr(rest, 1, 1)
+      rest = substr(rest, 2)
+      end = index(rest, q)
+      if ((q == "\"" || q == "\047") && end) print key "\t" name "\t" substr(rest, 1, end - 1)
+    }
+    function statement(text,   i, n, names) {
+      sub(/^[[:space:]]+/, "", text)
+      if (text ~ /^github_read[[:space:]]*=[[:space:]]*true/) print key "\tgithub_read\t"
+      if (text !~ /^fluffmind[[:space:]]*[=.]/) return
+      print key "\tfluffmind\t"
+      n = split("vault folder server", names, " ")
+      for (i = 1; i <= n; i++)
+        field(names[i], text, "(^fluffmind[[:space:]]*[.][[:space:]]*|[{,][[:space:]]*)" names[i] "[[:space:]]*=[[:space:]]*")
+    }
+    # Sets `key` to the quoted string that starts `text`; returns what follows it.
+    function quoted(text,   q, end) {
       key = ""
+      q = substr(text, 1, 1)
+      if (q != "\"" && q != "\047") return ""
+      text = substr(text, 2)
+      end = index(text, q)
+      if (!end) return ""
+      key = substr(text, 1, end - 1)
+      return substr(text, end + 1)
+    }
+    /^[[:space:]]*\[/ {
+      key = ""; table = ""
       line = $0
+      if (line ~ /^[[:space:]]*\[[[:space:]]*worker\.projects[[:space:]]*\]/) { table = "all"; next }
       if (!sub(/^[[:space:]]*\[[[:space:]]*worker\.projects\./, "", line)) next
-      q = substr(line, 1, 1)
-      if (q != "\"" && q != "\047") next
-      line = substr(line, 2)
-      end = index(line, q)
-      if (!end) next
-      key = substr(line, 1, end - 1)
-      rest = substr(line, end + 1)
-      if (rest ~ /^\.fluffmind[[:space:]]*\]/) print key "\tfluffmind"
-      if (rest !~ /^[[:space:]]*\]/) key = ""
+      rest = quoted(line)
+      if (rest ~ /^[[:space:]]*\]/) table = "project"
+      else if (rest ~ /^\.fluffmind[[:space:]]*\]/) { table = "notes"; print key "\tfluffmind\t" }
       next
     }
-    key == "" { next }
-    /^[[:space:]]*github_read[[:space:]]*=[[:space:]]*true/ { print key "\tgithub_read" }
-    /^[[:space:]]*fluffmind[[:space:]]*[=.]/ { print key "\tfluffmind" }
-  ' "$CONFIG" | while IFS="$(printf '\t')" read -r key name; do
+    table == "project" { statement($0) }
+    table == "notes" { line = $0; sub(/^[[:space:]]+/, "", line); statement("fluffmind." line) }
+    table == "all" {
+      line = $0; sub(/^[[:space:]]+/, "", line)
+      rest = quoted(line)
+      if (key == "") next
+      if (sub(/^[[:space:]]*[.]/, "", rest)) statement(rest)
+      else if (sub(/^[[:space:]]*=[[:space:]]*[{]/, "{", rest)) {
+        if (rest ~ /[{,][[:space:]]*github_read[[:space:]]*=[[:space:]]*true/) print key "\tgithub_read\t"
+        if (match(rest, /[{,][[:space:]]*fluffmind[[:space:]]*[=.]/)) statement(substr(rest, RSTART + 1))
+      }
+    }
+  ' "$CONFIG" | while IFS="$(printf '\t')" read -r key name value; do
     # Same as worker_optin.rs: `~` expanded, then canonical.
     case "$key" in "~") key="$HOME" ;; "~/"*) key="$HOME/${key#??}" ;; esac
-    if [ "$(cd -P "$key" 2>/dev/null && pwd -P)" = "$1" ]; then printf '%s\n' "$name"; fi
+    if [ "$(cd -P "$key" 2>/dev/null && pwd -P)" = "$1" ]; then printf '%s\t%s\n' "$name" "$value"; fi
   done
+}
+has_grant() { printf '%s\n' "$GRANTED" | awk -F '\t' -v n="$1" '$1 == n { f = 1 } END { exit !f }'; }
+grant_value() { printf '%s\n' "$GRANTED" | awk -F '\t' -v n="$1" '$1 == n { print $2; exit }'; }
+# The rules of worker_note.rs `granted()`: a grant that breaks one grants nothing.
+valid_vault() { [ "${#1}" -le 128 ] && printf '%s' "$1" | LC_ALL=C grep -qxE '[A-Za-z0-9:_.][A-Za-z0-9:_.-]*'; }
+valid_folder() {
+  local f="$1"
+  while [ "${f%/}" != "$f" ]; do f="${f%/}"; done
+  [ -n "$f" ] || return 0
+  case "$f" in -* | *[\\%?#]*) return 1 ;; esac
+  case "/$f/" in *//* | */./* | */../*) return 1 ;; esac
+}
+# The names of the refused fluffmind settings; nothing when the grant works.
+refused_notes() {
+  valid_vault "$(grant_value vault)" || printf ' vault'
+  valid_folder "$(grant_value folder)" || printf ' folder'
+  if has_grant server; then
+    case "$(grant_value server)" in http://* | https://*) ;; *) printf ' server' ;; esac
+  fi
+}
+# The origin rules of worker_git.rs (`origin_url`, `github_slug`).
+github_origin() {
+  local url slug
+  url="$(git -C "$1" config --get-all remote.origin.url 2>/dev/null || true)"
+  [ -z "$(git -C "$1" config --get-all remote.origin.pushurl 2>/dev/null || true)" ] || return 1
+  case "$url" in
+    *$'\n'*) return 1 ;;
+    https://github.com/*) slug="${url#https://github.com/}" ;;
+    ssh://git@github.com/*) slug="${url#ssh://git@github.com/}" ;;
+    git@github.com:*) slug="${url#git@github.com:}" ;;
+    *) return 1 ;;
+  esac
+  while [ "${slug%/}" != "$slug" ]; do slug="${slug%/}"; done
+  while [ "${slug%.git}" != "$slug" ]; do slug="${slug%.git}"; done
+  printf '%s' "$slug" | LC_ALL=C grep -qxE '[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*'
 }
 # grant <key> <cdamux worker subcommand>: report it; true when it is worth proposing.
 grant() {
+  local bad=''
   if ! "$CDAMUX" worker help "$2" >/dev/null 2>&1; then
     item cdamux stale "cdamux $CDAMUX_VERSION has no \`worker $2\`: $1 would do nothing" 'update the kit / cdamux, then rerun'
-  elif printf '%s\n' "$GRANTED" | grep -qx "$1"; then
-    item cdamux ok "$1 granted to sandboxed workers"
+  elif has_grant "$1"; then
+    [ "$1" != fluffmind ] || bad="$(refused_notes)"
+    if [ -n "$bad" ]; then
+      item cdamux stale "$1 grant is invalid, cdamux grants nothing: refused$bad" "correct it in $CONFIG"
+    else
+      item cdamux ok "$1 granted to sandboxed workers"
+    fi
   else
     item cdamux missing "$1 (optional, not granted)" 'optional worker grants (below)'
     return 0
@@ -325,10 +399,11 @@ path = \"$(esc "$ADD_ROOT")\""
 }[worker.projects.\"$(esc "$MAIN")\"]
 allow = [$ADD]"
           GRANTED="$(granted_keys "$MAIN")"
-          case "$(git -C "$MAIN" remote get-url origin 2>/dev/null || true)" in
-            *github.com[:/]*) if grant github_read gh-read; then ASK_GITHUB=1; fi ;;
-            *) item cdamux unsupported 'github_read: origin is not on github.com' ;;
-          esac
+          if ! github_origin "$MAIN"; then
+            item cdamux unsupported 'github_read: cdamux needs one github.com https / ssh origin and no pushurl'
+          elif grant github_read gh-read; then
+            ASK_GITHUB=1
+          fi
           if grant fluffmind note; then ASK_NOTES=1; fi
           ;;
       esac
@@ -449,6 +524,8 @@ if [ "$ASK_GITHUB$ASK_NOTES" != 00 ]; then
   if [ "$ASK_NOTES" = 1 ]; then
     _vault="$(mapping vault '[A-Za-z0-9:_.-]+')"
     _folder="$(mapping folder '[A-Za-z0-9_./ -]*')"
+    valid_vault "$_vault" || _vault=''
+    valid_folder "$_folder" || _folder=''
     printf 'fluffmind = { vault = "%s", folder = "%s" }\n' "${_vault:-<vault id>}" "${_folder:-<folder>}"
   fi
   printf '\nIf the file or a block above already has this table, add the keys inside it (a second header does not parse).\n'
@@ -473,7 +550,8 @@ if [ "$ASK_GITHUB$ASK_NOTES" != 00 ]; then
       echo 'Prerequisite: fluffmind is not on PATH; install it and log in (skill cda-fluffmind).'
     fi
   fi
-  printf '\nAfter a cdamux update: `cdamux restart --all`. Only workers spawned after the grant are told the commands.\n'
+  printf '\nAfter a cdamux update: `cdamux restart --all`. A worker already running can use a new grant too,\n'
+  echo 'but only workers spawned after it are told the commands.'
 fi
 
 # --- state file ---------------------------------------------------------------

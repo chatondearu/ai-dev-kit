@@ -134,6 +134,45 @@ has 'ok: github_read granted'
 has 'ok: fluffmind granted'
 hasnt 'optional worker grants'
 
+# A grant cdamux refuses is not reported as granted.
+grants() { printf 'schema_version = 1\n%s\n' "$1" >"$CFG"; audit --read-only; }
+table="[worker.projects.\"$P\"]"
+for bad in 'vault = "<vault id>", folder = "foam"' 'vault = "-x", folder = "foam"' \
+  'vault = "v1", folder = "../x"' 'vault = "v1", folder = "/foam"' 'vault = "v1", folder = "a//b"' \
+  'vault = "v1", folder = "<folder>%"' 'vault = "v1", folder = "f", server = "file:///x"'; do
+  grants "$table
+fluffmind = { $bad }"
+  has 'fluffmind grant is invalid'
+  hasnt 'ok: fluffmind granted'
+done
+# Dotted and inline forms are read too.
+grants "[worker.projects]
+\"$P\".github_read = true
+\"$P\".fluffmind.vault = \"v1\"
+\"$P\".fluffmind.folder = \"foam/\""
+has 'ok: github_read granted'
+has 'ok: fluffmind granted'
+grants "[worker.projects]
+\"$P\" = { github_read = true, fluffmind = { vault = \"v1\", folder = \"..\" } }"
+has 'ok: github_read granted'
+has 'refused folder'
+
+# Hostile or invalid mapping values are never proposed.
+rm "$CFG"
+for bad in '..' '../x' '/etc' '-x' 'a//b' 'x" }\ngithub_read = true' '$(id)' 'a%2e' 'a\\b'; do
+  printf 'vault = "-%s"\nfolder = "%s"\n' "$bad" "$bad" >"$P/.fluffmind.toml"
+  audit --read-only
+  has 'fluffmind = { vault = "<vault id>", folder = "<folder>" }'
+done
+
+# Origins cdamux refuses get no github_read proposal.
+for url in https://evilgithub.com/o/r https://github.com/o/r/extra https://github.com/-o/r https://user@github.com/o/r; do
+  git -C "$P" remote set-url origin "$url"
+  audit --read-only
+  hasnt 'github_read = true'
+  has 'github_read: cdamux needs'
+done
+
 # The validator itself.
 for bad in pnpm 'pnpm exec' npx bash env; do
   if "$CDAMUX_BIN" config check --allow "$bad" >/dev/null 2>&1; then fail "config check accepts $bad"; fi

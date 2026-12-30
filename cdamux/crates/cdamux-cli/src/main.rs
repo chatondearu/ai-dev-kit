@@ -410,9 +410,10 @@ Exit: 0 merged, 1 refused, 2 usage, 75 lock still held after ORCH_MERGE_LOCK_WAI
         #[command(subcommand)]
         command: MsgCommands,
     },
-    /// Deliver a labelled human prompt to an orchestrator: pasted when idle, else queued
-    /// until its next turn end. Prints `<msg-id> delivered|queued`. See `docs/say.md`.
-    #[command(after_help = "Examples:\n  cdamux say a-xxxxx --from alice \"status of the PR?\"\n  cdamux say c-orch --from alice --json -- \"-v please\"\n  printf %s \"$TEXT\" | cdamux say a-xxxxx --from alice -\n\nExit 2: target is a worker (use `msg send`), unknown or ambiguous.")]
+    /// Deliver a labelled human prompt to an orchestrator, worker or agent: pasted when
+    /// idle, else queued until its next turn end. A worker or agent target is refused
+    /// inside an agent. Prints `<msg-id> delivered|queued`. See `docs/say.md`.
+    #[command(after_help = "Examples:\n  cdamux say a-xxxxx --from alice \"status of the PR?\"\n  cdamux say c-orch --from alice --json -- \"-v please\"\n  printf %s \"$TEXT\" | cdamux say a-xxxxx --from alice -\n\nExit 2: worker / agent target from inside an agent (use `msg send`), other role, unknown or ambiguous.")]
     Say {
         /// Orchestrator agent id (`a-xxxxx`) or its tmux session name.
         target: String,
@@ -3645,7 +3646,13 @@ fn cmd_say(target: &str, from: &str, json: bool, text: &[String]) -> ExitCode {
         Ok(t) => t,
         Err(c) => return c,
     };
-    match cdamux_core::say(target, from, &text, DEFAULT_NUDGE_QUIET_SECS, None) {
+    let set = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+    // A sandboxed worker, any agent, then a print run (marker only, no id).
+    let caller = set("CDAMUX_BROKER")
+        .map(|_| "a sandboxed worker".to_string())
+        .or_else(|| set("CDAMUX_AGENT_ID"))
+        .or_else(|| set(cdamux_core::model_guard::AGENT_MARKER).map(|_| "an agent run".to_string()));
+    match cdamux_core::say(target, from, &text, caller.as_deref(), DEFAULT_NUDGE_QUIET_SECS, None) {
         Ok(r) if json => {
             let out = serde_json::json!({
                 "v": 1, "id": r.id, "target": r.target, "outcome": r.outcome.as_str(),

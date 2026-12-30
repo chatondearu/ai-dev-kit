@@ -636,8 +636,14 @@ pub fn from_v1(item: &Value) -> Option<NewEvent> {
             d["phase"] = json!("end");
             NewEvent::new("agent.turn", d).actor_agent(s("agent")?)
         }
-        "human" => NewEvent::new("human", copy(&["id", "agent", "from", "text"])),
-        "delivered" => NewEvent::new("delivered", copy(&["id", "agent"])),
+        "agent_reply" => {
+            let mut d = copy(&["turn_id", "text", "truncated", "parent"]);
+            d["phase"] = json!("end");
+            d["feed"] = json!("agent_reply");
+            NewEvent::new("agent.turn", d).actor_agent(s("agent")?)
+        }
+        "human" => NewEvent::new("human", copy(&["id", "agent", "from", "text", "role", "parent"])),
+        "delivered" => NewEvent::new("delivered", copy(&["id", "agent", "role", "parent"])),
         "board.card" => NewEvent::new("board.card", copy(&["card", "column", "foam_status", "live", "pr"])),
         "board.scope" => NewEvent::new("board.scope", copy(&["scope"])),
         _ => return None,

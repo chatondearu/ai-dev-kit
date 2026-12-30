@@ -606,14 +606,17 @@ printf '{"id":"a-hook1","status":"idle","turn":"ended"}\n' > "$AF"; : > "$CDAMUX
 printf '%s' "$(wc -c < "$INBOX/a-hook1.jsonl" | tr -d ' ')" > "$INBOX/a-hook1.cursor"
 out="$(run_status '{"hook_event_name":"Stop"}')"
 [ -z "$out" ] || fail "acked inbox must yield empty Stop output, got: $out"
-# Events feed: an orchestrator's turn end hands the payload to `cdamux events reply`;
-# a worker's does not (no extra process per worker turn).
-grep -q 'events reply' "$CDAMUX_LOG" && fail "worker Stop must not record a reply"
+# Events feed: the turn end of an orchestrator, worker or agent hands the payload to
+# `cdamux events reply`; another role's does not.
+grep -q 'events reply a-hook1' "$CDAMUX_LOG" || fail "worker Stop did not record a reply"
+printf '{"id":"a-hook1","status":"idle","role":"shell"}\n' > "$AF"; : > "$CDAMUX_LOG"
+run_status '{"hook_event_name":"Stop"}' >/dev/null
+grep -q 'events reply' "$CDAMUX_LOG" && fail "shell Stop must not record a reply"
 printf '{"id":"a-hook1","status":"idle","role":"orchestrator"}\n' > "$AF"
 run_status '{"hook_event_name":"Stop","transcript_path":"/t.jsonl"}' >/dev/null
 grep -q 'events reply a-hook1' "$CDAMUX_LOG" || fail "orchestrator Stop did not record a reply"
-# `cdamux say` queue: an orchestrator's turn end drains it only when a prompt is queued;
-# a worker's, an empty queue and a turn that continues (Cursor followup) do not spawn it.
+# `cdamux say` queue: a turn end drains it only when a prompt is queued (orchestrator,
+# worker, agent); an empty queue and a turn that continues (Cursor followup) do not spawn it.
 SAYQ="$tmp/state/cdamux/say/a-hook1.jsonl"
 : > "$CDAMUX_LOG"
 run_status '{"hook_event_name":"Stop"}' >/dev/null
@@ -624,9 +627,11 @@ grep -q 'msg drain a-hook1' "$CDAMUX_LOG" || fail "orchestrator Stop did not dra
 : > "$CDAMUX_LOG"
 run_status '{"hook_event_name":"UserPromptSubmit"}' >/dev/null
 grep -q 'msg drain' "$CDAMUX_LOG" && fail "a running turn must not drain"
-printf '{"id":"a-hook1","status":"idle","role":"worker"}\n' > "$AF"; : > "$CDAMUX_LOG"
-run_status '{"hook_event_name":"Stop"}' >/dev/null
-grep -q 'msg drain' "$CDAMUX_LOG" && fail "worker Stop must not drain"
+for role in worker agent; do
+  printf '{"id":"a-hook1","status":"idle","role":"%s"}\n' "$role" > "$AF"; : > "$CDAMUX_LOG"
+  run_status '{"hook_event_name":"Stop"}' >/dev/null
+  grep -q 'msg drain a-hook1' "$CDAMUX_LOG" || fail "$role Stop did not drain the say queue"
+done
 rm -f "$SAYQ"
 
 # opencode status: `session.status` busy on the main session writes working; a child's busy does not.

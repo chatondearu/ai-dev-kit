@@ -35,15 +35,31 @@ fn say_and_msg_answer_exit_codes_json_and_events() {
     assert_eq!((v["v"].as_u64(), v["target"].as_str(), v["outcome"].as_str()), (Some(1), Some("a-so"), Some("queued")));
     assert!(v["id"].as_str().is_some_and(|id| id.starts_with("m-")));
 
-    // Worker and unknown targets: exit 2, the worker one points to `msg send`.
+    // A worker target from inside an agent: exit 2, pointing to `msg send`. Unknown: exit 2.
     let worker = run(&["say", "a-sw", "--from", "alice", "hi"]);
     assert_eq!(worker.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&worker.stderr).contains("msg send"));
     assert_eq!(run(&["say", "a-nope", "--from", "alice", "hi"]).status.code(), Some(2));
+    // Every mark of an agent refuses it; a human outside any agent is accepted.
+    let say_worker = |env: Option<(&str, &str)>| {
+        let mut c = Command::new(bin);
+        c.args(["say", "a-sw", "--from", "alice", "hi"]).env("CDAMUX_HOME", &home);
+        c.env_remove("CDAMUX_AGENT_ID").env_remove("CDAMUX_AGENT_RUN").env_remove("CDAMUX_BROKER");
+        if let Some((k, v)) = env {
+            c.env(k, v);
+        }
+        c.output().expect("spawn cdamux")
+    };
+    for env in [("CDAMUX_AGENT_ID", "a-so"), ("CDAMUX_AGENT_RUN", "1"), ("CDAMUX_BROKER", "/b.sock")] {
+        // With a broker set the CLI may refuse before `say` runs: any failure will do.
+        assert!(!say_worker(Some(env)).status.success(), "{env:?}");
+    }
+    let human = say_worker(None);
+    assert!(human.status.success(), "{}", String::from_utf8_lossy(&human.stderr));
 
     // One `human` event per accepted say.
     let events = ok(&["events", "--since", "0", "--json"]);
-    let human: Vec<_> = events.lines().map(json).filter(|e| e["type"] == "human").collect();
+    let human: Vec<_> = events.lines().map(json).filter(|e| e["type"] == "human" && e["agent"] == "a-so").collect();
     assert_eq!(human.len(), 2);
     assert_eq!((human[0]["agent"].as_str(), human[0]["from"].as_str()), (Some("a-so"), Some("alice")));
     assert_eq!(human[0]["text"], "status please?");

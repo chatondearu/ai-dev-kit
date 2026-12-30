@@ -2,8 +2,13 @@
 //! runs `cat`, so whatever is pasted shows up in `capture-pane`.
 
 use cdamux_core::hermetic::Command;
-use cdamux_core::{env_lock, say, say_drain, state_append, state_set, SayOutcome, StateKind};
+use cdamux_core::{env_lock, say_drain, state_append, state_set, SayOutcome, SayResult, StateKind};
 use std::time::{Duration, Instant};
+
+/// A human outside any agent.
+fn say(to: &str, from: &str, text: &str, quiet: u32, idle: Option<Option<u32>>) -> Result<SayResult, cdamux_core::MsgError> {
+    cdamux_core::say(to, from, text, None, quiet, idle)
+}
 
 #[path = "common/tmux_lab.rs"]
 mod tmux_lab;
@@ -166,6 +171,49 @@ fn say_pastes_when_idle_queues_when_busy_and_drains_in_order() {
     std::thread::sleep(Duration::from_secs(PRESENCE + 1));
     assert_eq!(say_drain("a-osay1").unwrap().as_deref(), Some(r.id.as_str()));
     assert!(wait_for_pane("c-say", "[fay] while-typing").contains("[fay] while-typing"));
+
+    // Workers and plain agents: queued mid-turn, drained at their turn end.
+    for (id, role, host) in [("a-wsay1", "worker", "c-wsay"), ("a-asay1", "agent", "c-asay")] {
+        assert!(Command::new("tmux").args(["new-session", "-d", "-s", host, "cat"]).status().unwrap().success());
+        let rec = serde_json::json!({
+            "id": id, "client": "claude", "host": host, "role": role,
+            "status": "working", "turn": "running"
+        });
+        state_set(StateKind::Agents, id, &rec).unwrap();
+        let q = say(id, "gus", "to-them", 10, Some(Some(15))).unwrap();
+        assert_eq!(q.outcome, SayOutcome::Queued, "{role}");
+        assert_eq!(say_drain(id).unwrap(), None);
+        // `done` reported mid-turn: the turn still runs, nothing is typed.
+        set_status(id, "done");
+        let late = say(id, "gus", "second", 10, Some(Some(15))).unwrap();
+        assert_eq!(late.outcome, SayOutcome::Queued, "{role}: pasted mid-turn");
+        assert_eq!(say_drain(id).unwrap(), None);
+        // Turn end: the sticky `done` stays, and the drain still delivers.
+        state_append(StateKind::Agents, id, &serde_json::json!({ "turn": "ended" })).unwrap();
+        assert_eq!(say_drain(id).unwrap(), Some(q.id), "{role}");
+        assert!(wait_for_pane(host, "[gus] to-them").contains("[gus] to-them"));
+        assert_eq!(cdamux_core::load_reported_status(id), Some(cdamux_core::SessionState::Working));
+        // The CLI left: its pane is never typed into.
+        state_append(StateKind::Agents, id, &serde_json::json!({ "status": "idle", "turn": "exited" })).unwrap();
+        assert_eq!(say_drain(id).unwrap(), None, "{role}: typed into an exited pane");
+    }
+
+    // A Claude worker before its first prompt (startup dialog) takes no paste.
+    state_append(StateKind::Agents, "a-wsay1", &serde_json::json!({ "status": "idle", "turn": null })).unwrap();
+    let r = say("a-wsay1", "gus", "too-early", 10, Some(Some(15))).unwrap();
+    assert_eq!(r.outcome, SayOutcome::Queued);
+
+    // A worker pane back at a shell takes no paste, whatever its record says.
+    assert!(Command::new("tmux").args(["new-session", "-d", "-s", "c-shell", "sh"]).status().unwrap().success());
+    state_set(
+        StateKind::Agents,
+        "a-wsay2",
+        &serde_json::json!({ "id": "a-wsay2", "host": "c-shell", "role": "worker", "status": "error" }),
+    )
+    .unwrap();
+    let r = say("a-wsay2", "gus", "never-run", 10, Some(Some(15))).unwrap();
+    assert_eq!(r.outcome, SayOutcome::Queued);
+    assert!(!pane("c-shell").contains("never-run"));
 
     let sock = Command::new("tmux")
         .args(["display-message", "-p", "#{socket_path}"])

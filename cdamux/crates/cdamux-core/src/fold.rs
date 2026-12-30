@@ -408,6 +408,12 @@ fn to_v1(ev: &Value, roles: &BTreeMap<String, String>) -> Option<Value> {
             copy(&mut item, &["turn_id", "tool_only", "parent"]);
             set_text(&mut item, "role", role());
         }
+        "agent.turn" if d["feed"] == "agent_reply" => {
+            item["type"] = json!("agent_reply");
+            item["agent"] = json!(agent?);
+            copy(&mut item, &["text", "turn_id", "truncated", "parent"]);
+            set_text(&mut item, "role", role());
+        }
         "agent.turn" => {
             item["type"] = json!("reply");
             item["agent"] = json!(agent?);
@@ -428,11 +434,11 @@ fn to_v1(ev: &Value, roles: &BTreeMap<String, String>) -> Option<Value> {
         }
         "human" => {
             item["type"] = json!("human");
-            copy(&mut item, &["id", "agent", "from", "text"]);
+            copy(&mut item, &["id", "agent", "from", "text", "role", "parent"]);
         }
         "delivered" => {
             item["type"] = json!("delivered");
-            copy(&mut item, &["id", "agent"]);
+            copy(&mut item, &["id", "agent", "role", "parent"]);
         }
         "board.card" => {
             item["type"] = json!("board.card");

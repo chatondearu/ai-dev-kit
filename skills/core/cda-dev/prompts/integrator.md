@@ -19,7 +19,10 @@ You do **not** edit product source unless resolving a documented cross-worker co
    - Merged narrative (what shipped across workers)
    - Conflict table (file → workers → recommended action)
    - Open risks vs plan/ADR
-5. If no conflicts and all workers `status: done`, touch `.orch/integrator-ok` in the repo root.
+5. If no conflicts and all workers `status: done`, create `.orch/integrator-ok` in the repo root.
+
+Write both files with the Write tool, never with a shell command (`touch`, `echo` or a
+redirect): the command guard denies them.
 
 ## Forbidden
 

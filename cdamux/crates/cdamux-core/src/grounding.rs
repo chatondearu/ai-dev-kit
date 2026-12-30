@@ -290,6 +290,36 @@ mod tests {
         let _ = std::fs::remove_dir_all(&wt);
     }
 
+    /// The mechanical rule of `verifier.md`, run as the verifier runs it.
+    #[test]
+    fn the_skip_rule_flags_test_skips_not_iterator_skips() {
+        let prompt = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../skills/core/cda-dev/prompts/verifier.md"));
+        let pattern = prompt.split("grep -nE '").nth(1).and_then(|r| r.split('\'').next()).expect("the grep of verifier.md");
+        let d = tmp("skip-rule");
+        let flagged = |line: &str| {
+            let file = d.join("diff");
+            std::fs::write(&file, format!("{line}\n")).unwrap();
+            Command::new("grep").args(["-qE", pattern]).arg(&file).status().unwrap().success()
+        };
+        // Built at runtime so the grounding grep does not trip on these fixtures.
+        let call = [".sk", "ip("].concat();
+        for receiver in ["+test", "+  it", "+describe", "+test.describe", "+it.concurrent", "+    this", "+  t", "+ctx", "+pytest", "+\tsuite", "+context"] {
+            assert!(flagged(&format!("{receiver}{call}'why')")), "{receiver}");
+        }
+        for line in [
+            "+    let args = std::env::args()@1).collect();",
+            "+    for row in rows.iter().enumerate()@offset) {",
+            "+        @1)",
+            "+    let rest = lines@1);",
+            "+    self.submit@1);",
+            "+    edit@n)",
+        ] {
+            let line = line.replace('@', &call);
+            assert!(!flagged(&line), "{line}");
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn missing_templates_block_fail_closed() {
         let d = tmp("missing");

@@ -9,6 +9,7 @@
 //! signal-aware sleep in place of the inline copy of the rebase path.
 
 use crate::log::{emit, NewEvent};
+use crate::merge::no_checks_reported;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
@@ -305,8 +306,7 @@ impl<'a> Watcher<'a> {
             }
             let v = gh(self.repo, &["pr", "checks", &n, "--json", "name,state,bucket"]);
             let elapsed = start.elapsed();
-            // Real gh on a PR without checks: empty stdout, exit 1, "no checks reported".
-            let json = if !v.ok && v.stdout.trim().is_empty() && v.stderr.contains("no checks reported")
+            let json = if no_checks_reported(v.ok, &v.stdout, &v.stderr)
                 && (elapsed >= self.env.grace || elapsed >= self.env.timeout)
             {
                 "[]".to_string()

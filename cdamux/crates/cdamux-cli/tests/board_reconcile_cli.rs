@@ -39,7 +39,13 @@ case "$*" in
     done
     echo "https://github.com/o/r/pull/9" ;;
   *"pr checks"*)
-    if [ "$(cat "{s}/checks")" = green ]; then echo '[{{"name":"ci","state":"SUCCESS","bucket":"pass"}}]'
+    # Real gh on a PR without checks: empty stdout, exit 1. `late`: only the first answer.
+    state="$(cat "{s}/checks")"
+    if [ "$state" = none ] || [ "$state" = late ]; then
+      [ "$state" = none ] || echo pending >"{s}/checks"
+      echo "no checks reported on the 'x' branch" >&2; exit 1
+    fi
+    if [ "$state" = green ]; then echo '[{{"name":"ci","state":"SUCCESS","bucket":"pass"}}]'
     else echo '[{{"name":"ci","state":"PENDING","bucket":"pending"}}]'; fi ;;
   *"pr view"*baseRefName*) echo main ;;
   *"pr view"*headRefName*) cat "{s}/pr-$3" ;;
@@ -106,6 +112,11 @@ impl Lab {
     }
 
     fn reconcile(&self, flags: &[&str]) -> Output {
+        self.reconcile_with_grace(flags, "0")
+    }
+
+    /// `grace`: `ORCH_CI_NO_CHECKS_GRACE`, in seconds.
+    fn reconcile_with_grace(&self, flags: &[&str], grace: &str) -> Output {
         let path = format!("{}:{}", self.stub().display(), std::env::var("PATH").unwrap_or_default());
         Command::new(env!("CARGO_BIN_EXE_cdamux"))
             .args(["board", "reconcile", "--repo", self.repo().to_str().unwrap()])
@@ -117,6 +128,8 @@ impl Lab {
             .env("HOME", self.tmp.path().join("home"))
             .env("ORCH_MERGE_LOCK_WAIT", "3")
             .env("ORCH_MERGEABLE_WAIT", "0")
+            .env("ORCH_CI_NO_CHECKS_GRACE", grace)
+            .env("ORCH_CI_POLL", "0.05")
             .env_remove("ORCH_RUN_ID")
             .env_remove("GH_REPO")
             .output()
@@ -327,6 +340,37 @@ fn a_stale_reconcile_pr_is_closed_and_regenerated() {
     assert!(lab.gh_log().contains("pr close 41 --delete-branch"), "{}", lab.gh_log());
     assert!(lab.gh_log().contains("pr create --base main"), "{}", lab.gh_log());
     assert!(text(&out).contains("merged reconcile PR #9"), "{}", text(&out));
+}
+
+#[test]
+fn a_repo_with_no_checks_lands_with_the_agents_marker() {
+    let lab = Lab::new("none");
+    std::fs::write(lab.repo().join("AGENTS.md"), "orch: allow-no-checks\n").unwrap();
+    let out = lab.reconcile(&["--pr"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("merged reconcile PR #9"), "{}", text(&out));
+    assert_eq!(lab.commits(), 2);
+}
+
+#[test]
+fn a_repo_with_no_checks_and_no_marker_is_left_open_as_none() {
+    let lab = Lab::new("none");
+    let out = lab.reconcile_with_grace(&["--pr"], "30");
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("checks None; left open"), "{}", text(&out));
+    assert_eq!(lab.gh_log().matches("pr checks").count(), 1, "nothing to wait for without the marker");
+    assert_eq!(lab.commits(), 1);
+}
+
+#[test]
+fn checks_registered_after_pr_creation_are_not_counted_as_none() {
+    let lab = Lab::new("late");
+    std::fs::write(lab.repo().join("AGENTS.md"), "orch: allow-no-checks\n").unwrap();
+    let out = lab.reconcile_with_grace(&["--pr"], "30");
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("checks Pending; left open"), "{}", text(&out));
+    assert_eq!(lab.gh_log().matches("pr checks").count(), 2, "{}", lab.gh_log());
+    assert_eq!(lab.commits(), 1);
 }
 
 #[test]

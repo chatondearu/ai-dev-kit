@@ -253,6 +253,12 @@ impl Checks {
     }
 }
 
+/// Real `gh pr checks` on a PR without checks: exit 1, empty stdout, "no checks reported".
+/// Also the answer right after a push, so callers wait a grace period before they read it as `[]`.
+pub(crate) fn no_checks_reported(ok: bool, stdout: &str, stderr: &str) -> bool {
+    !ok && stdout.trim().is_empty() && stderr.contains("no checks reported")
+}
+
 /// `_orch_pr_checks_classify` on the JSON of `gh pr checks --json name,state,bucket`.
 pub(crate) fn classify_checks(json: &str, allow_none: bool) -> Checks {
     let Ok(Value::Array(items)) = serde_json::from_str::<Value>(json) else { return Checks::Pending };
@@ -468,6 +474,27 @@ impl Merger {
         }
     }
 
+    fn grace_over(&self, elapsed: Duration) -> bool {
+        elapsed >= self.env.ci_no_checks_grace || elapsed >= self.env.ci_timeout
+    }
+
+    /// One reading of the checks, without a CI wait. Only where no checks would count as green
+    /// is "no checks reported" asked again, for the whole grace period.
+    pub(crate) fn checks_now(&self) -> Result<Checks, Stop> {
+        let n = self.pr.to_string();
+        let start = Instant::now();
+        loop {
+            let v = self.gh(&["pr", "checks", &n, "--json", "name,state,bucket"]);
+            let none = no_checks_reported(v.ok, &v.stdout, &v.stderr);
+            if none && self.env.allow_no_checks && start.elapsed() < self.env.ci_no_checks_grace {
+                nap(self.env.ci_poll)?;
+                continue;
+            }
+            let json = if none { "[]" } else { v.stdout.trim() };
+            return Ok(classify_checks(json, self.env.allow_no_checks));
+        }
+    }
+
     /// `orch_pr_checks_watch`: green | red | none | timeout (a timeout is not a red CI).
     fn checks_watch(&self) -> Result<Checks, Stop> {
         let n = self.pr.to_string();
@@ -475,9 +502,7 @@ impl Merger {
         loop {
             let v = self.gh(&["pr", "checks", &n, "--json", "name,state,bucket"]);
             let elapsed = start.elapsed();
-            let json = if !v.ok && v.stdout.trim().is_empty() && v.stderr.contains("no checks reported")
-                && (elapsed >= self.env.ci_no_checks_grace || elapsed >= self.env.ci_timeout)
-            {
+            let json = if no_checks_reported(v.ok, &v.stdout, &v.stderr) && self.grace_over(elapsed) {
                 "[]".to_string()
             } else {
                 v.stdout.trim().to_string()

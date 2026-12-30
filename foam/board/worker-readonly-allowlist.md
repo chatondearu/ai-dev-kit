@@ -2,15 +2,20 @@
 title: "fix(cdamux): workers run read-only commands unattended (allowlist audit)"
 status: ready
 priority: P1
-updated: 2026-12-23
+updated: 2026-12-31
 blocked_by: [534, worker-flow-parity]
 ---
 
-**Triage 2026-12-23 — unsure, kept ready; maintainer decision needed.** Its blockers are
-done. ADR-028 makes the sandbox the default and keeps `--guard=text` for one release only,
-so most of this card widens a guard due for removal. But text-guard workers are still in
-use and still denied (also in this triage run). Decide: drop it, or cut it to the denied
-read shapes.
+**Decision (maintainer, 2026-12-31): option B** (options at the end of this card). Only false
+refusals of reads and messages are fixed; no new write form. This is slice 1.14 of the
+[[../plans/PLAN-factory-throughput|factory plan]] (D3), tier `large`, one small PR.
+
+- **In scope:** the read-only lines of Acceptance below; a push is judged by the command, not
+  by a word in an argument of `grep`, `cat`, `git log` or `cdamux msg`; `=` in a quoted
+  pattern; and a refusal shows the accepted form.
+- **Dropped, do not implement:** the Acceptance lines on `docker cp`, `gh pr edit`,
+  `gh pr create --head` prompts and `gh release download`, plus `git rebase --continue`,
+  `git reset --soft` and `env VAR=…`. The sandbox replaces them.
 
 ## Goal
 
@@ -234,7 +239,7 @@ Field report from a consumer project plus this repo's workers, text guard of cda
 | `gh pr edit <N>` | Already in this card | reported |
 | `gh label list`, `cdamux log --help`, `git check-ignore` | No allow rule | yes |
 
-Options for the maintainer (none chosen):
+Options for the maintainer (**B chosen on 2026-12-31**, see the top of this card):
 
 - **A. Drop this card.** The sandbox replaces the text guard, which stays for one release. First [[run-agents-sandbox-support]] and [[1036-sandbox-project-toolchain]] must land: until then some work can only run under the text guard.
 - **B. Cut it to false positives on reads and messages.** Judge a push by the command, not by a word in an argument of `grep`, `cat`, `git log` or `cdamux msg`. Nothing new can write.

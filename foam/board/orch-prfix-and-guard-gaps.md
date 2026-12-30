@@ -2,8 +2,13 @@
 title: "fix(orch): pr-fix commits before verify, and close the guard gaps from 2026-12-13"
 status: backlog
 priority: P2
-updated: 2026-12-14
+updated: 2026-12-31
 ---
+
+**Split 2026-12-31** by the [[../plans/PLAN-factory-throughput|factory plan]]. Items 1 and 2 ship with
+[[factory-1-5-pr-fix-says-why]], item 7 with [[factory-1-11-spawn-irritants]], item 8 with
+[[factory-1-7-digest-reap-truth]]. Item 5: only its reads, with [[worker-readonly-allowlist]]
+(decision D3); its write forms are dropped. Items 4 and 6 stay here.
 
 ## Goal
 

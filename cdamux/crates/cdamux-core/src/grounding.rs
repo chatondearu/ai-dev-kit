@@ -290,33 +290,43 @@ mod tests {
         let _ = std::fs::remove_dir_all(&wt);
     }
 
-    /// The mechanical rule of `verifier.md`, run as the verifier runs it.
+    /// The mechanical greps of `verifier.md`, run as the verifier runs them, on a real diff.
     #[test]
     fn the_skip_rule_flags_test_skips_not_iterator_skips() {
         let prompt = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../skills/core/cda-dev/prompts/verifier.md"));
-        let pattern = prompt.split("grep -nE '").nth(1).and_then(|r| r.split('\'').next()).expect("the grep of verifier.md");
+        let greps: Vec<&str> = prompt.split('`').filter(|s| s.starts_with("git diff ") && s.contains("| grep ")).collect();
         let d = tmp("skip-rule");
-        let flagged = |line: &str| {
-            let file = d.join("diff");
-            std::fs::write(&file, format!("{line}\n")).unwrap();
-            Command::new("grep").args(["-qE", pattern]).arg(&file).status().unwrap().success()
-        };
-        // Built at runtime so the grounding grep does not trip on these fixtures.
+        init_repo(&d);
+        git(&d, &["update-ref", "refs/remotes/origin/main", "HEAD"]).unwrap();
+        // `@` stands for the skip call: built at runtime so the grounding grep does not trip.
         let call = [".sk", "ip("].concat();
-        for receiver in ["+test", "+  it", "+describe", "+test.describe", "+it.concurrent", "+    this", "+  t", "+ctx", "+pytest", "+\tsuite", "+context"] {
-            assert!(flagged(&format!("{receiver}{call}'why')")), "{receiver}");
+        let skips = [
+            "test@'a')", "  it@'b')", "describe@'c')", "QUnit@'d')", "specify@'e')", "bench@'f')",
+            "authTest@'g')", "  @'h')", "it.each([1, 2])@'i')", "this@)",
+        ];
+        let rust = ["std::env::args()@1);", "rows.iter().enumerate()@offset);", "        @1)", "it@n);"];
+        let marker = ["// TO", "DO later"].concat();
+        let write = |name: &str, lines: &[&str]| {
+            std::fs::write(d.join(name), lines.join("\n").replace('@', &call) + "\n").unwrap();
+        };
+        write("a.test.ts", &skips);
+        write("a.rs", &[&rust[..], &[marker.as_str()]].concat());
+        git(&d, &["add", "."]).unwrap();
+        git(&d, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "work"]).unwrap();
+        let mut flagged = String::new();
+        for line in &greps {
+            let line = line.replace("{{DEFAULT_BRANCH}}", "main");
+            let out = Command::new("bash").args(["-c", &line]).current_dir(&d).output().unwrap();
+            flagged += &String::from_utf8_lossy(&out.stdout);
         }
-        for line in [
-            "+    let args = std::env::args()@1).collect();",
-            "+    for row in rows.iter().enumerate()@offset) {",
-            "+        @1)",
-            "+    let rest = lines@1);",
-            "+    self.submit@1);",
-            "+    edit@n)",
-        ] {
-            let line = line.replace('@', &call);
-            assert!(!flagged(&line), "{line}");
+        let has = |line: &str| flagged.lines().any(|f| f.split_once(":+").is_some_and(|(_, text)| text == line.replace('@', &call)));
+        for line in skips {
+            assert!(has(line), "missed {line}: {flagged}");
         }
+        for line in rust {
+            assert!(!has(line), "flagged {line}: {flagged}");
+        }
+        assert!(has(&marker), "Rust files keep the other rules: {flagged}");
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -24,10 +24,10 @@ against plan, brief, and foam ADRs — not prose quality alone.
    - Acceptance criteria clearly unmet
    - Change contradicts an **accepted** ADR without documenting supersede intent
    - Scope clearly beyond plan/brief
-   - The diff **adds** a `TODO`, a `FIXME`, an `xit(` or a skipped test (`test.skip(`,
-     `it.skip(`, `describe.skip(`, `t.skip(`, `pytest.skip(`, …). An iterator's `skip`
-     (Rust `.iter().skip(1)`, Java streams) is not a skipped test. Run exactly
-     (`git diff origin/{{DEFAULT_BRANCH}}...HEAD | grep -nE '^\+(.*(TODO|FIXME|xit\()|(.*[^[:alnum:]_.])?(test|it|describe|context|suite|t|ctx|this|pytest|unittest)(\.[[:alnum:]_]+)*\.skip\()'`)
+   - The diff **adds** a line matching `TODO|FIXME|xit\(`, or `\.skip\(` outside Rust
+     files (`*.rs`: there it is `Iterator::skip`, not a skipped test). Run both:
+     (`git diff origin/{{DEFAULT_BRANCH}}...HEAD | grep -nE '^\+.*(TODO|FIXME|xit\()'`)
+     (`git diff origin/{{DEFAULT_BRANCH}}...HEAD -- . ':(exclude)*.rs' | grep -nE '^\+.*\.skip\('`)
    - The diff **deletes or renames** a test file (`^D` / `^R` in `--name-status`
      under `test`, `tests`, `spec`, `__tests__`, or `*.test.*` / `*_test.*` /
      `test_*`) that the plan's **Test plan** section does not name

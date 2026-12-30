@@ -162,30 +162,35 @@
 <p><strong>Ce qui est bien.</strong> Un seul rédacteur par changement. Une seule commande pour écrire la branche principale. Un relecteur en contexte neuf. Un bac à sable qui garde les identifiants dehors. Une vérification locale, sans CI payante. Des cartes légères comme contrat. Les éditeurs qui ont essayé autre chose sont revenus à cette forme.</p>
 <p><strong>Ce qui coûte.</strong></p>
 <ul class="plain">
-<li>Une feature cadrée demande trois PR : le cadrage, le code, puis une PR rien que pour passer la carte à « done ».</li>
-<li>Chaque merge attend un ordre nommé, une PR à la fois. Chaque merge met les autres PR en retard.</li>
+<li>Dans les projets à dépendances et à CI distante, le worker ne peut ni lancer les tests, ni lire la CI, ni corriger le texte de sa PR. L'orchestrateur fait le facteur, et le mainteneur installe à la main (6 rétros sur 9).</li>
+<li>Chaque merge attend un ordre nommé, une PR à la fois. Chaque merge met les autres PR en retard, et le verify relancé après le rebase échoue souvent (4 sur 9).</li>
+<li>Le disque : 8 orchestrateurs sur 9 ont eu un lancement refusé faute de place, et le nettoyage n'a presque rien rendu.</li>
+<li>Dans ce dépôt, une feature cadrée demande trois PR : le cadrage, le code, puis une PR rien que pour passer la carte à « done ».</li>
 <li>La même commande de vérification, lourde, tourne jusqu'à six fois pour une carte.</li>
 <li>Un worktree par worker, même pour lire. Sur 249 enregistrés, six sur dix n'ont écrit aucun code produit. Aucun n'est retiré ni réutilisé automatiquement.</li>
-<li>Personne n'est chargé de dire qu'une feature marche. Le mainteneur le découvre à la main, et chaque défaut relance un tour complet.</li>
-<li>Un ordre donné en cours de session vit dans la conversation : il disparaît à la compaction.</li>
-<li>La voie principale (<code>cdamux run</code>) ne marche protégée qu'avec Claude. Les autres clients y tournent sans frontière.</li>
+<li>Personne n'est chargé de dire qu'une feature marche. L'interface part sans que personne l'ait affichée (4 sur 9) ; un merge est parti sur un gate en échec.</li>
+<li>Pour une reprise de trois lignes, on réveille le rédacteur d'origine, qui recharge tout son historique (5 sur 9).</li>
+<li>La voie principale (<code>cdamux run</code>) ne marche protégée qu'avec Claude, et deux orchestrateurs sur neuf ne peuvent pas utiliser le bac à sable du tout.</li>
 </ul>
-<p><strong>Les cinq choses à faire d'abord.</strong></p>
+<p><strong>Les cinq choses à faire d'abord</strong> (classement révisé après lecture des neuf rétros).</p>
 <ol class="plain">
-<li><a href="#r1">Un train de merge local</a> : un ordre pour un lot (ou une règle permanente avec veto), un seul gros verify pour le lot.</li>
-<li><a href="#r2">Sortir le statut des cartes et le brief du chemin PR</a> : une PR par feature au lieu de trois.</li>
-<li><a href="#r3">Des worktrees selon le besoin</a> : aucun pour lire, des emplacements recyclés pour écrire, suppression à « done ».</li>
-<li><a href="#r4">Des règles codées pour les événements mécaniques, un fichier pour les ordres permanents</a> : moins de tours d'orchestrateur, plus d'ordre perdu.</li>
-<li><a href="#r5">Une QA par preuves et un verify attesté</a> : critères exécutables, une séance de contrôle par lot, un statut visible sur GitHub.</li>
+<li><a href="#r13">Un worker qui peut exécuter et voir</a> : dépendances installées au lancement, CI lisible, texte de PR modifiable, branche de base réglable.</li>
+<li><a href="#r1">Un train de merge local</a> : un ordre pour un lot (ou une règle permanente avec veto), un seul gros verify pour le lot. D'abord, réparer le verify après rebase.</li>
+<li><a href="#r3">Des worktrees et un disque selon le besoin</a> : aucun worktree pour lire, des emplacements recyclés pour écrire, suppression à « done », dossiers de build et temporaires ramassés.</li>
+<li><a href="#r5">Une QA par preuves et un gate lié au merge</a> : critères exécutables, interface affichée avant merge, résultat du gate enregistré et exigé, une séance de contrôle par lot.</li>
+<li><a href="#r4">Des règles codées pour les événements mécaniques</a>, à commencer par la CI ; une livraison sûre des messages ; un fichier pour les ordres permanents.</li>
 </ol>
 <p>Les cinq fonctionnent avec n'importe quel agent : ce sont des commandes, des fichiers et du git. Ce qui dépend d'un client est signalé à chaque fois (<a href="#clients">§ 9</a>).</p>
-<p class="small"><strong>Limites.</strong> Une seule rétro d'orchestrateur était disponible. Les gains annoncés sont des estimations : la fabrique ne mesure pas encore son coût par PR ni ses interventions humaines (<a href="#r9">R9</a>).</p>
+<p><strong>Ce que les rétros ont changé.</strong> La première version de ce rapport ne s'appuyait que sur ce dépôt et sur une rétro. Les neuf autres ont fait entrer deux propositions (<a href="#r13">R13</a>, <a href="#r14">R14</a>), ont fait descendre trois constats propres à ce dépôt (PR de board, verify répété, ordre perdu à la compaction) et ont confirmé le reste. Elles disent aussi ce qu'il faut garder : la commande de merge (citée par les neuf), la revue indépendante (huit), la spec en fichier avec un seul message de fin (sept). Détail au <a href="#retros">§ 4.6</a>.</p>
+<p class="small"><strong>Limites.</strong> Dix rétros, une seule journée, écrites par les agents eux-mêmes. Les gains annoncés sont des estimations : la fabrique ne mesure pas encore son coût par PR ni ses interventions humaines (<a href="#r9">R9</a>). La page n'a pas pu être affichée dans un navigateur pendant l'étude.</p>
 <div class="tiles">
   <div class="tile"><div class="v">3</div><div class="l">PR pour une feature cadrée</div><div class="s"><span class="tag i">déduit</span> des règles des skills</div></div>
   <div class="tile"><div class="v">6</div><div class="l">passages de verify au plus, par carte</div><div class="s"><span class="tag m">mesuré</span> dans les prompts et la doc</div></div>
   <div class="tile"><div class="v">249</div><div class="l">worktrees enregistrés pour ce dépôt</div><div class="s"><span class="tag m">mesuré</span> ; 62 % sans code produit <span class="tag i">déduit</span></div></div>
-  <div class="tile"><div class="v">56 %</div><div class="l">des PR relues au moins deux fois</div><div class="s"><span class="tag i">déduit</span> des noms de worktrees, 55 PR</div></div>
+  <div class="tile"><div class="v">56 %</div><div class="l">des PR avec au moins deux relecteurs lancés</div><div class="s"><span class="tag i">déduit</span> des noms de worktrees, 55 PR ; second tour ou verdict manquant</div></div>
   <div class="tile"><div class="v">825</div><div class="l">commits en décembre, 185 fix pour 120 feat</div><div class="s"><span class="tag m">mesuré</span> par git</div></div>
+  <div class="tile"><div class="v">8 / 9</div><div class="l">rétros avec un lancement refusé faute de disque</div><div class="s"><span class="tag m">mesuré</span> par lecture des rétros</div></div>
+  <div class="tile"><div class="v">6 / 9</div><div class="l">rétros où le worker ne voit ni la CI ni sa PR</div><div class="s"><span class="tag m">mesuré</span> par lecture des rétros</div></div>
   <div class="tile"><div class="v">1 / 10</div><div class="l">adaptateur vérifié en réel dans le bac à sable</div><div class="s"><span class="tag m">mesuré</span> dans <code>client-parity.md</code></div></div>
 </div>
 </section>
@@ -205,14 +210,14 @@
 </nav>
 
 <h2 id="methode">2. Méthode, preuves et limites</h2>
-<p>Étude en lecture seule, menée depuis un worker cdamux sous le garde-fou texte. Rien n'a été modifié hors de <code>foam/</code>.</p>
+<p>Étude en lecture seule, menée depuis un worker cdamux en bac à sable. Rien n'a été modifié hors de <code>foam/</code>.</p>
 <div class="tw"><table>
 <thead><tr><th>Source</th><th>Ce qui a été lu</th><th>Limite</th></tr></thead>
 <tbody>
 <tr><td>Dépôt</td><td><code>skills/</code> (42 skills), <code>cdamux/</code> (docs, crates, config), <code>foam/</code> (34 ADR, cartes, études), <code>doc/</code>, <code>AGENTS.md</code>, <code>scripts/verify.sh</code></td><td>Code lu, jamais exécuté. Aucun test lancé.</td></tr>
 <tr><td>Historique git</td><td>1 467 commits depuis le 24 juin 2026, dont 825 en décembre ; liste des worktrees enregistrés</td><td>Les comptages par type lisent le préfixe du message : ordre de grandeur, pas un audit.</td></tr>
 <tr><td>Études déjà dans <code>foam/research/</code></td><td>Audit système du 18/12, étude orchestration v2 (07/12), politique de tiers (22/12), profondeur de revue (23/12)</td><td>Leurs mesures datent d'avant la suppression du harnais bash (24/12). Elles sont citées avec leur date.</td></tr>
-<tr><td>Rétro de session</td><td>Les faits transmis par l'orchestrateur parent de cette session (anonymisés)</td><td>Un seul orchestrateur. Aucun fichier de rétro d'un autre orchestrateur n'était présent dans le dossier d'échange au moment d'écrire ; voir <a href="#retros">§ 4.6</a>.</td></tr>
+<tr><td>Rétros de session</td><td>Les faits transmis par l'orchestrateur parent, puis neuf fichiers de rétro d'autres orchestrateurs, un par projet (anonymisés, non copiés dans le dépôt)</td><td>Une journée, dix sessions, récits écrits par les agents eux-mêmes. Les neuf fichiers sont arrivés après la première version : le classement a été révisé ensuite ; voir <a href="#retros">§ 4.6</a>.</td></tr>
 <tr><td>Web</td><td>Publications des éditeurs et retours d'expérience 2025–2026, avec date et lien</td><td>Lecture par un outil qui résume les pages. Chaque fait est marqué confirmé ou revendiqué.</td></tr>
 </tbody></table></div>
 <p>Chaque chiffre porte une étiquette :
@@ -565,14 +570,119 @@
 </figure>
 
 <h3 id="retros">4.6 Ce que disent les rétros de session</h3>
-<p>Les faits ci-dessous viennent de la rétro de la session d'orchestrateur qui a commandé cette étude. Ils sont anonymisés. Aucun autre fichier de rétro n'était présent dans le dossier d'échange au moment d'écrire : cette section ne reflète donc qu'un seul orchestrateur.</p>
+<p>Dix orchestrateurs ont rendu une rétro le 30 décembre : celui qui a commandé cette étude, et neuf autres, chacun sur un projet différent (applications web, dépôt Rust sans CI, configuration système, plateforme). Les neuf fichiers sont arrivés après la première version de ce rapport ; ils sont résumés ici sans nom de projet, de machine ni d'agent, et ne sont pas copiés dans le dépôt. Les comptes ci-dessous disent combien de ces neuf rétros citent un point. Une rétro qui ne cite pas un point ne prouve pas qu'il n'existe pas.</p>
+
+<figure>
+<h4>Ce qui coûte du temps ou des tokens, d'après les neuf rétros</h4>
+<p class="sub">Nombre de rétros, sur neuf, qui citent le point.</p>
+<svg viewBox="0 0 1000 462" role="img" aria-label="Barres : disque 8, CI et PR illisibles 6, PR liée à son premier worker 5, puis dépendances, merge en retard, interface, bac à sable, tours sans décision à 4, et huit points entre 3 et 1.">
+  <line class="ax" x1="440" y1="4" x2="440" y2="456"/>
+  <text class="t" x="430" y="23" text-anchor="end">Disque : spawn refusé sous le seuil, nettoyage à la main</text>
+  <path class="bar a1" d="M440 10h423a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>Disque : 8 rétros sur 9</title></path><text class="t" x="875" y="23">8</text>
+  <text class="t" x="430" y="51" text-anchor="end">Worker sans accès à la CI ni au texte de sa PR</text>
+  <path class="bar a1" d="M440 38h316a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>CI et texte de PR hors de portée du worker : 6 sur 9</title></path><text class="t" x="768" y="51">6</text>
+  <text class="t" x="430" y="79" text-anchor="end">PR liée à son premier worker : le réveiller recharge tout</text>
+  <path class="bar a1" d="M440 66h263a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>Réveil d'un worker fini pour une petite reprise : 5 sur 9</title></path><text class="t" x="715" y="79">5</text>
+  <text class="t" x="430" y="107" text-anchor="end">Dépendances absentes du worktree : rien ne s'exécute</text>
+  <path class="bar a1" d="M440 94h209a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>Dépendances absentes : 4 sur 9</title></path><text class="t" x="661" y="107">4</text>
+  <text class="t" x="430" y="135" text-anchor="end">Merge d'une PR en retard : le verify après rebase échoue</text>
+  <path class="bar a1" d="M440 122h209a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>Verify après rebase en échec, planté ou trop long : 4 sur 9</title></path><text class="t" x="661" y="135">4</text>
+  <text class="t" x="430" y="163" text-anchor="end">Interface jamais affichée (serveur local, navigateur refusés)</text>
+  <path class="bar a1" d="M440 150h209a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>Interface jamais affichée avant merge : 4 sur 9</title></path><text class="t" x="661" y="163">4</text>
+  <text class="t" x="430" y="191" text-anchor="end">Bac à sable inutilisable, ou git en lecture seule dedans</text>
+  <path class="bar a1" d="M440 178h209a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>Bac à sable inutilisable ou git en lecture seule : 4 sur 9</title></path><text class="t" x="661" y="191">4</text>
+  <text class="t" x="430" y="219" text-anchor="end">Tours d'orchestrateur sans décision (relais de CI, échos)</text>
+  <path class="bar a1" d="M440 206h209a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>Tours d'orchestrateur sans décision : 4 sur 9</title></path><text class="t" x="661" y="219">4</text>
+  <text class="t" x="430" y="247" text-anchor="end">Message ou réveil jamais livré</text>
+  <path class="bar a1" d="M440 234h156a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>Message ou réveil non livré : 3 sur 9</title></path><text class="t" x="608" y="247">3</text>
+  <text class="t" x="430" y="275" text-anchor="end">Branche d'intégration autre que la branche par défaut</text>
+  <path class="bar a1" d="M440 262h156a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>Branche d'intégration non gérée : 3 sur 9</title></path><text class="t" x="608" y="275">3</text>
+  <text class="t" x="430" y="303" text-anchor="end">Refus du garde-fou sur des formes inoffensives</text>
+  <path class="bar a1" d="M440 290h156a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>Refus sur des formes inoffensives : 3 sur 9</title></path><text class="t" x="608" y="303">3</text>
+  <text class="t" x="430" y="331" text-anchor="end">Tâches de fond tuées par manque de mémoire</text>
+  <path class="bar a1" d="M440 318h156a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>Tâches de fond tuées : 3 sur 9</title></path><text class="t" x="608" y="331">3</text>
+  <text class="t" x="430" y="359" text-anchor="end">pr-fix qui « n'a rien changé » sans dire pourquoi</text>
+  <path class="bar a1" d="M440 346h103a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>pr-fix sans effet : 2 sur 9</title></path><text class="t" x="555" y="359">2</text>
+  <text class="t" x="430" y="387" text-anchor="end">Défaut approuvé en revue, puis mergé</text>
+  <path class="bar a1" d="M440 374h103a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>Défaut approuvé puis mergé : 2 sur 9</title></path><text class="t" x="555" y="387">2</text>
+  <text class="t" x="430" y="415" text-anchor="end">Signature des commits impossible pour un worker</text>
+  <path class="bar a1" d="M440 402h103a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>Signature impossible : 2 sur 9</title></path><text class="t" x="555" y="415">2</text>
+  <text class="t" x="430" y="443" text-anchor="end">Une PR de board en plus à chaque merge</text>
+  <path class="bar a1" d="M440 430h49a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>PR de board en plus : 1 sur 9</title></path><text class="t" x="501" y="443">1</text>
+</svg>
+<figcaption><span class="tag m">mesuré</span> par lecture des neuf fichiers ; le regroupement par thème est le mien. Les trois premiers points n'étaient pas dans la première version de ce rapport, ou y étaient sous-estimés.</figcaption>
+<details><summary>Données et détail</summary><div class="tw"><table><thead><tr><th>Point</th><th class="num">Rétros</th><th>Ce qui est rapporté</th></tr></thead><tbody>
+<tr><td>Disque</td><td class="num">8</td><td>Spawn refusé sous le seuil de 40 Gio libres. <code>worker clean</code> a rendu 0, 0, 1,2 et 9,8 Gio selon les cas : il garde tout worktree qui a une PR ouverte. Ce qui tenait la place : les dossiers de build de worktrees en cours, et les dossiers temporaires de relecteurs finis. Un disque temporaire en mémoire rempli à 16 Go.</td></tr>
+<tr><td>CI et texte de PR</td><td class="num">6</td><td>Pas de <code>gh</code> authentifié dans le bac : le worker dit « contrôles en attente », le relecteur « contrôles inconnus ». L'orchestrateur surveille la CI, lit les journaux, relaie, et réécrit titres et corps de PR à la main. Une PR de sécurité : six publications après revue, 8 à 11 min de CI chacune.</td></tr>
+<tr><td>PR liée à son premier worker</td><td class="num">5</td><td>Un worker neuf part de la branche par défaut et ne peut pas publier sur la branche d'une PR existante ; <code>pr-fix</code> ne reçoit pas les remarques de revue. On réveille donc le rédacteur fini, sur tout son historique, pour une petite reprise.</td></tr>
+<tr><td>Dépendances</td><td class="num">4</td><td>Registre de paquets refusé, magasin non inscriptible : le code part sans lint ni test, la CI est la première exécution. Ou bien le mainteneur installe à la main dans chaque worktree. Les relecteurs jugent par lecture seule.</td></tr>
+<tr><td>Merge d'une PR en retard</td><td class="num">4</td><td>Le verify lancé après le rebase a planté, a exécuté une commande lue dans un texte, a nommé un journal absent, ou a dépassé dix minutes. Chaque fois : réveil du rédacteur, rebase, nouvelle CI. Le rebase fait aussi perdre signatures et contrôles.</td></tr>
+<tr><td>Interface jamais affichée</td><td class="num">4</td><td>Serveur local, <code>curl</code> vers la machine et navigateur sans écran refusés. Les PR d'interface partent sans aucun regard.</td></tr>
+<tr><td>Bac à sable</td><td class="num">4</td><td>Deux orchestrateurs font tourner tous leurs workers sous le garde-fou texte, sur accord permanent du mainteneur. Ailleurs : références git en lecture seule, commits faits à la main par le mainteneur.</td></tr>
+<tr><td>Tours sans décision</td><td class="num">4</td><td>Relais de CI, lignes « N messages » sans rien à décider, réponses de l'orchestrateur renvoyées dans sa propre boîte, demandes dont la réponse est « oui, utilise la forme permise ».</td></tr>
+<tr><td>Message non livré</td><td class="num">3</td><td>Un worker est resté environ 40 min avec des relais non lus.</td></tr>
+<tr><td>Branche d'intégration</td><td class="num">3</td><td>Spawn, fetch et création de PR visent la branche par défaut. PR ouvertes contre la mauvaise base, reciblées à la main ; un doublon.</td></tr>
+<tr><td>Refus inoffensifs</td><td class="num">3</td><td>Ordre des options, guillemets, commandes de simple lecture. Chaque refus arrête le worker et coûte une ou deux demandes.</td></tr>
+<tr><td>Mémoire</td><td class="num">3</td><td>Le client tue des tâches de fond ou un serveur de développement quand la mémoire manque.</td></tr>
+<tr><td><code>pr-fix</code> sans effet</td><td class="num">2</td><td>Le worker a buté sur un refus et a abandonné sans le dire.</td></tr>
+<tr><td>Défaut approuvé</td><td class="num">2</td><td>Un test rendu vide par une faute de frappe ; un fichier qui n'aurait jamais dû être versionné.</td></tr>
+<tr><td>Signature</td><td class="num">2</td><td>Le worker ne peut pas signer : un aller-retour mainteneur, worker, CI par PR signée.</td></tr>
+<tr><td>PR de board</td><td class="num">1</td><td>Deux appels de merge par feature. S'ajoute à la rétro du commanditaire.</td></tr>
+<tr><td>Cités une fois</td><td class="num">1</td><td>Un merge parti sur un gate en échec (résultat et merge enchaînés dans une commande). Relecteur intégré de <code>cdamux run</code> qui n'écrit jamais son verdict. Boucle de plus de quatre revues, close par le retrait de la feature. Travail sur des machines réelles fait dans le pane de l'orchestrateur. Aucun moyen de mettre les workers en pause. Build de fond perdu sans erreur ni réveil.</td></tr>
+</tbody></table></div></details>
+</figure>
+
+<figure>
+<h4>Ce qui marche, d'après les neuf rétros</h4>
+<p class="sub">Nombre de rétros, sur neuf, qui citent le point comme un acquis.</p>
+<svg viewBox="0 0 1000 238" role="img" aria-label="Barres : cdamux merge 9, revue indépendante 8, spec en fichier 7, worker reap 6, digest 4, trois points à 2.">
+  <line class="ax" x1="440" y1="4" x2="440" y2="232"/>
+  <text class="t" x="430" y="23" text-anchor="end">cdamux merge refuse ou rebase proprement</text>
+  <path class="bar a1" d="M440 10h476a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>cdamux merge : 9 sur 9</title></path><text class="t" x="928" y="23">9</text>
+  <text class="t" x="430" y="51" text-anchor="end">La revue indépendante trouve de vrais défauts</text>
+  <path class="bar a1" d="M440 38h423a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>Revue indépendante : 8 sur 9</title></path><text class="t" x="875" y="51">8</text>
+  <text class="t" x="430" y="79" text-anchor="end">Spec en fichier, un seul message « done »</text>
+  <path class="bar a1" d="M440 66h369a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>Spec en fichier et un seul done : 7 sur 9</title></path><text class="t" x="821" y="79">7</text>
+  <text class="t" x="430" y="107" text-anchor="end">worker reap en une commande</text>
+  <path class="bar a1" d="M440 94h316a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>worker reap : 6 sur 9</title></path><text class="t" x="768" y="107">6</text>
+  <text class="t" x="430" y="135" text-anchor="end">digest comme seul appel d'état</text>
+  <path class="bar a1" d="M440 122h209a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>digest : 4 sur 9</title></path><text class="t" x="661" y="135">4</text>
+  <text class="t" x="430" y="163" text-anchor="end">Demande à options, avec une recommandation</text>
+  <path class="bar a1" d="M440 150h103a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>Demandes à options : 2 sur 9</title></path><text class="t" x="555" y="163">2</text>
+  <text class="t" x="430" y="191" text-anchor="end">Deux revues au plus, le reste devient une carte</text>
+  <path class="bar a1" d="M440 178h103a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>Plafond de deux revues : 2 sur 9</title></path><text class="t" x="555" y="191">2</text>
+  <text class="t" x="430" y="219" text-anchor="end">Réveil par événement, sans sondage</text>
+  <path class="bar a1" d="M440 206h103a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H440z"><title>Réveil par événement : 2 sur 9</title></path><text class="t" x="555" y="219">2</text>
+</svg>
+<figcaption><span class="tag m">mesuré</span> par lecture des neuf fichiers. La commande de merge fait l'unanimité : ce qui gêne, c'est ce qu'il y a autour (l'ordre à donner, le verify après rebase), pas la commande.</figcaption>
+<details><summary>Données</summary><div class="tw"><table><thead><tr><th>Acquis</th><th class="num">Rétros</th></tr></thead><tbody>
+<tr><td><code>cdamux merge</code> refuse ou rebase proprement</td><td class="num">9</td></tr><tr><td>La revue indépendante trouve de vrais défauts (perte de données, fuite de secret, régression)</td><td class="num">8</td></tr><tr><td>Spec en fichier et un seul <code>done</code></td><td class="num">7</td></tr><tr><td><code>worker reap</code></td><td class="num">6</td></tr><tr><td><code>digest</code></td><td class="num">4</td></tr><tr><td>Demande à options lettrées, avec une recommandation (réponse en deux caractères, depuis un téléphone)</td><td class="num">2</td></tr><tr><td>Deux revues au plus ; ensuite, un point sans perte de données ni faille devient une carte</td><td class="num">2</td></tr><tr><td>Réveil par événement</td><td class="num">2</td></tr></tbody></table></div></details>
+</figure>
+
+<h4>Les rétros face aux constats de la première version</h4>
+<div class="tw"><table>
+<thead><tr><th>Constat de la première version</th><th>Ce que disent les neuf rétros</th><th>Effet sur le classement</th></tr></thead>
+<tbody>
+<tr><td>Le merge est en série derrière une personne</td><td><span class="st ok">Confirmé</span> Chaque merge met les PR sœurs en retard ; un gate long, une PR à la fois ; « force » à redire pour chaque PR sans contrôle. Un orchestrateur note qu'un ordre permanent « merge quand c'est validé » supprime un aller-retour. Nuance : la commande elle-même est citée comme un acquis par les neuf. Le point faible est le verify après rebase (4 sur 9).</td><td><a href="#r1">R1</a> reste en tête, avec un préalable : réparer ce verify.</td></tr>
+<tr><td>Trop de worktrees, jamais retirés</td><td><span class="st ok">Confirmé, et plus fort</span> Huit sur neuf ont buté sur le seuil de disque. Nuance : la place est tenue par des worktrees <em>en cours</em> (PR ouverte) et par des dossiers temporaires, pas seulement par des worktrees finis.</td><td><a href="#r3">R3</a> monte, et s'étend aux dossiers de build et temporaires.</td></tr>
+<tr><td>La QA n'a pas de propriétaire</td><td><span class="st ok">Confirmé</span> Quatre sur neuf livrent de l'interface que personne n'a affichée. Un merge est parti sur un gate en échec : rien ne lie le résultat du gate au merge.</td><td><a href="#r5">R5</a> monte ; l'attestation devient une condition du merge.</td></tr>
+<tr><td>La frontière n'est connue qu'à l'exécution ; voie principale liée à un client</td><td><span class="st ok">Confirmé</span> Critères d'acceptation que le worker n'a pas le droit de lancer ; refus sur des formes inoffensives ; bac à sable inutilisable pour deux orchestrateurs ; un worker qui ne sait pas par où publier. Le worker de cette étude a reçu la même consigne erronée.</td><td><a href="#r8">R8</a> s'élargit : rendre le bac utilisable, pas seulement l'ouvrir à <code>cdamux run</code>.</td></tr>
+<tr><td>Les ordres permanents se perdent à la compaction</td><td><span class="st warn">Non retrouvé ailleurs</span> Aucune des neuf ne le rapporte. Une rétro dit que les notes de mémoire du client gardent les ordres du mainteneur après compaction ; une autre qu'un ordre permanent a tenu.</td><td>Cette partie de <a href="#r4">R4</a> reste (elle est peu coûteuse et ne dépend pas d'un client), mais elle ne justifie plus seule le rang. Le relais de CI prend sa place comme premier événement mécanique.</td></tr>
+<tr><td>Trois PR par feature, à cause du board</td><td><span class="st warn">Local</span> Une rétro sur neuf, plus celle du commanditaire. Les autres projets n'ont pas de réconciliation du board dans leur chemin.</td><td><a href="#r2">R2</a> descend : gain réel, mais pour les dépôts qui tiennent leur board dans git.</td></tr>
+<tr><td>La vérification tourne jusqu'à six fois</td><td><span class="st warn">Inversé ailleurs</span> Personne ne s'en plaint. Dans les projets à dépendances, le problème est contraire : le worker ne peut <em>rien</em> exécuter, et la CI distante est sa première exécution.</td><td><a href="#r6">R6</a> descend. Une nouvelle proposition, <a href="#r13">R13</a>, entre en tête.</td></tr>
+<tr><td>56 % des PR relues au moins deux fois : la revue boucle</td><td><span class="st warn">À nuancer</span> La revue indépendante est citée comme un acquis par huit sur neuf. Une seule boucle longue. Et dans une rétro, le relecteur intégré n'écrivait jamais son verdict : chaque PR demandait un second relecteur. Une partie des « deux worktrees de revue » du § 4.3 vient donc d'un défaut d'outil, pas d'un second tour.</td><td><a href="#r7">R7</a> descend ; la réparation du verdict passe avant les règles de revue.</td></tr>
+<tr><td>Les tokens partent dans les tours d'orchestrateur</td><td><span class="st ok">Confirmé</span> et complété : le plus gros poste cité est le réveil d'un rédacteur fini, sur tout son historique, pour une reprise de quelques lignes (5 sur 9).</td><td>Nouvelle proposition <a href="#r14">R14</a>.</td></tr>
+</tbody></table></div>
+
+<h4>La session qui a commandé l'étude</h4>
+<p>Faits de la rétro du commanditaire, anonymisés.</p>
 <div class="tw"><table>
 <thead><tr><th>Fait rapporté</th><th>Ce que cela montre</th><th>Réponse proposée</th></tr></thead>
 <tbody>
 <tr><td>Quatre respawns après une compaction qui a fait perdre un ordre permanent</td><td>Les ordres permanents ne vivent que dans la conversation</td><td><a href="#r4">R4</a></td></tr>
 <tr><td>Chaque merge ordonné à la main par le mainteneur</td><td>Le merge est en série derrière une seule personne</td><td><a href="#r1">R1</a></td></tr>
 <tr><td>PR de réconciliation du board bloquées (#1108, corrigé le 30/12)</td><td>Un changement de statut coûte une PR entière</td><td><a href="#r2">R2</a></td></tr>
-<tr><td>Pas de CI dans ce dépôt</td><td>GitHub ne voit aucun contrôle ; il faut une exception <code>allow-no-checks</code>, lue à trois endroits du code</td><td><a href="#r5">R5</a></td></tr>
+<tr><td>Pas de CI dans ce dépôt</td><td>GitHub ne voit aucun contrôle ; il faut une exception <code>allow-no-checks</code>, lue dans cinq fichiers source</td><td><a href="#r5">R5</a></td></tr>
 <tr><td>Deux revues, puis escalade</td><td>La boucle rédacteur ↔ relecteur ne converge pas toujours en un tour</td><td><a href="#r7">R7</a></td></tr>
 <tr><td>Des specs qui nomment des commandes que le worker ne peut pas lancer</td><td>La frontière n'est connue qu'à l'exécution</td><td><a href="#r8">R8</a></td></tr>
 <tr><td>Réponses jamais tapées à des workers en bac à sable inactifs (corrigé, #1093)</td><td>La livraison par frappe dans un pane est fragile et propre à chaque client</td><td><a href="#r4">R4</a> (attente bloquante)</td></tr>
@@ -601,7 +711,12 @@
 <tr><td>QA sans propriétaire</td><td><span class="st bad">Manquant</span></td><td>Aucune étape ne dit qu'une feature marche. Le mainteneur le découvre à la main, et chaque défaut relance un tour complet.</td><td><a href="#flux-qa">§ 3.4</a></td></tr>
 <tr><td>Worktrees</td><td><span class="st bad">Coûteux</span></td><td>Un par worker, y compris pour lire. Jamais retiré automatiquement, jamais réutilisé, un build complet chacun. 249 enregistrés.</td><td><a href="#flux-worktree">§ 3.7</a>, <a href="#chiffres">§ 4.2</a></td></tr>
 <tr><td>Voie principale réservée à Claude</td><td><span class="st bad">Bloquant</span></td><td><code>cdamux run</code> refuse le bac à sable. Reste le garde-fou texte (Claude seul) ou rien. Dix adaptateurs, un seul vérifié en réel dans le bac.</td><td><code>launch.rs</code>, <code>client-parity.md</code></td></tr>
-<tr><td>Ordres permanents</td><td><span class="st bad">Fragile</span></td><td>Ils vivent dans la conversation. Le hook de cdamux ne fait rien à la compaction.</td><td><a href="#flux-orch">§ 3.5</a></td></tr>
+<tr><td>Ordres permanents</td><td><span class="st warn">Fragile</span></td><td>Ils vivent dans la conversation. Le hook de cdamux ne fait rien à la compaction. Rapporté par une seule rétro sur dix ; ailleurs, les notes de mémoire du client ont suffi.</td><td><a href="#flux-orch">§ 3.5</a>, <a href="#retros">§ 4.6</a></td></tr>
+<tr><td>Worker aveugle et manchot</td><td><span class="st bad">Coûteux</span></td><td>Dans les projets à dépendances et à CI distante : pas de dépendances, pas de lecture de la CI, pas d'écriture sur le texte de sa PR, mauvaise branche de base. L'orchestrateur et le mainteneur compensent à la main.</td><td><a href="#retros">§ 4.6</a> (6 rétros sur 9)</td></tr>
+<tr><td>Disque</td><td><span class="st bad">Bloquant</span></td><td>Le seuil de 40 Gio libres refuse des lancements, et <code>worker clean</code> ne rend presque rien : il garde tout worktree à PR ouverte. Dossiers temporaires jamais ramassés.</td><td><a href="#retros">§ 4.6</a> (8 sur 9)</td></tr>
+<tr><td>Reprise d'une PR</td><td><span class="st bad">Coûteux</span></td><td>Aucun chemin pour une petite correction avec un contexte neuf : on réveille le rédacteur sur tout son historique.</td><td><a href="#retros">§ 4.6</a> (5 sur 9)</td></tr>
+<tr><td>Verify après rebase dans le merge</td><td><span class="st bad">Fragile</span></td><td>Commande lue dans un texte, erreur avalée, délai dépassé. Chaque échec coûte un réveil, un rebase et une CI.</td><td><a href="#retros">§ 4.6</a> (4 sur 9)</td></tr>
+<tr><td>Commande de merge, revue indépendante, spec en fichier</td><td><span class="st ok">Bien</span></td><td>Les trois acquis les plus cités par les orchestrateurs : neuf, huit et sept rétros sur neuf.</td><td><a href="#retros">§ 4.6</a></td></tr>
 <tr><td>Coût invisible</td><td><span class="st warn">À mesurer</span></td><td>La politique de tiers se discute sur le coût, mais l'usage n'est pas enregistré sur la voie par défaut.</td><td><code>events.md</code>, carte 974</td></tr>
 <tr><td>La fabrique se fabrique</td><td><span class="st warn">À borner</span></td><td>825 commits en un mois, 185 fix pour 120 feat, 16 % sur la frontière. Les règles se découvrent encore par incident.</td><td><a href="#chiffres">§ 4.1</a></td></tr>
 <tr><td>Textes contradictoires</td><td><span class="st warn">À nettoyer</span></td><td>Verdict manquant : « changes_requested » ou « error » selon le fichier. Le gabarit autorise <code>git merge origin/…</code>, le prompt l'interdit. <code>cda-commit</code> enseigne un heredoc que le garde-fou refuse. Des chemins <code>~/.cursor/skills</code> en dur.</td><td><code>conventions.md</code>, <code>reviewer.md</code>, <code>worker-settings.json</code>, <code>cda-commit</code></td></tr>
@@ -708,21 +823,24 @@
 
 <h2 id="reco">7. Recommandations classées</h2>
 <p>Classement par gain attendu sur les trois douleurs (allers-retours et merges, worktrees, tokens), rapporté à l'effort. Effort : <strong>S</strong> une ou deux PR, <strong>M</strong> environ une semaine, <strong>L</strong> plusieurs semaines. Les gains sont des <span class="tag e">estimé</span> sauf mention contraire : la fabrique ne mesure pas encore ces grandeurs (voir R9).</p>
+<p><strong>Classement révisé après lecture des neuf rétros</strong> (<a href="#retros">§ 4.6</a>). Les identifiants R1 à R12 sont ceux de la première version ; R13 et R14 sont nouveaux. La colonne « Rétros » dit combien des neuf rétros citent la douleur visée ; un tiret veut dire que la proposition repose sur le dépôt et les sources externes, pas sur les rétros.</p>
 <div class="tw"><table>
-<thead><tr><th>#</th><th>Proposition</th><th>Douleur visée</th><th>Effort</th><th>Gain attendu</th><th>Dépend du client ?</th></tr></thead>
+<thead><tr><th>Rang</th><th>#</th><th>Proposition</th><th>Douleur visée</th><th>Rétros</th><th>Effort</th><th>Gain attendu</th><th>Dépend du client ?</th></tr></thead>
 <tbody>
-<tr class="rank"><td><a href="#r1">R1</a></td><td>Train de merge local : un ordre pour un lot, ou une règle permanente</td><td>Merges</td><td>M</td><td>N ordres → 1 par lot ; N verify-gate → 1 quand le lot est vert</td><td>Non : git, <code>gh</code>, verify</td></tr>
-<tr class="rank"><td><a href="#r2">R2</a></td><td>Sortir le statut des cartes et le brief du chemin PR</td><td>Allers-retours</td><td>S à M</td><td>3 PR → 1 par feature ; l'essentiel des 148 commits <code>chore(foam)</code> mensuels disparaît</td><td>Non</td></tr>
-<tr class="rank"><td><a href="#r3">R3</a></td><td>Worktrees selon le besoin : aucun pour lire, emplacements recyclés pour écrire, suppression à « done »</td><td>Worktrees</td><td>M</td><td>Environ 60 % de créations en moins ; disque borné par le nombre d'emplacements ; builds à chaud</td><td>Non. Couper les worktrees natifs des clients</td></tr>
-<tr class="rank"><td><a href="#r4">R4</a></td><td>Événements mécaniques traités par règle, ordres permanents dans un fichier, attente bloquante</td><td>Tokens, robustesse</td><td>M</td><td>Un tiers à la moitié de tours d'orchestrateur en moins ; plus d'ordre perdu à la compaction</td><td>Le cœur non. La réinjection par hook, oui</td></tr>
-<tr class="rank"><td><a href="#r5">R5</a></td><td>QA par preuves, contrôles du mainteneur groupés, statut de verify posté sur le commit</td><td>Allers-retours de QA</td><td>M</td><td>Une séance de QA par lot au lieu d'une par PR ; plus de cas « aucun contrôle »</td><td>Non. La capture d'écran dépend d'un navigateur sur l'hôte</td></tr>
-<tr><td><a href="#r6">R6</a></td><td>Vérification à deux vitesses</td><td>Temps, verrou lourd</td><td>S</td><td>Jusqu'à 6 passages complets → 2 ; itérations en secondes ou minutes</td><td>Non</td></tr>
-<tr><td><a href="#r7">R7</a></td><td>Une revue utile : refus motivé par un scénario, seconde passe sur le delta</td><td>Tours de revue, tokens</td><td>S à M</td><td>Cible : moins de 30 % de PR relues deux fois (56 % aujourd'hui, <span class="tag i">déduit</span>)</td><td>Le mode revue est aujourd'hui lié à Claude : à porter sur le bac à sable</td></tr>
-<tr><td><a href="#r8">R8</a></td><td>Finir la frontière pour <code>cdamux run</code> ; contrôler les specs avant le spawn</td><td>« N'importe quel agent »</td><td>M à L</td><td>La voie principale s'ouvre aux autres clients ; moins de <code>ask</code> pour commande refusée</td><td>Oui : c'est le chantier qui lève la dépendance</td></tr>
-<tr><td><a href="#r9">R9</a></td><td>Mesurer quatre grandeurs chaque semaine</td><td>Toutes</td><td>S</td><td>Rend les gains ci-dessus vérifiables</td><td>L'unité d'usage diffère par client</td></tr>
-<tr><td><a href="#r10">R10</a></td><td>Gérer les limites d'usage comme une ressource planifiée</td><td>Limites</td><td>S à M</td><td>Moins de fenêtres vidées en plein lot</td><td>Oui : quotas et règles par éditeur</td></tr>
-<tr><td><a href="#r11">R11</a></td><td>Un budget pour la fabrique, et un audit du harnais à chaque sortie de modèle</td><td>Dérive</td><td>S (décision)</td><td>Du temps rendu aux projets</td><td>Non</td></tr>
-<tr><td><a href="#r12">R12</a></td><td>Une règle, un endroit : corriger les textes contradictoires</td><td>Erreurs d'agents</td><td>S</td><td>Moins de refus et de tours perdus</td><td>Chemins de skills par client</td></tr>
+<tr class="rank"><td>1 <span class="small">(nouveau)</span></td><td><a href="#r13">R13</a></td><td>Un worker qui peut exécuter et voir : dépendances installées au spawn, CI lisible, texte de PR modifiable, branche de base réglable</td><td>Allers-retours, tokens</td><td>6 sur 9</td><td>M</td><td>Supprime le relais de CI et les installations à la main ; le code arrive testé à la première CI</td><td>Non : courtier et bac à sable. L'installation dépend de la pile du projet, pas du client</td></tr>
+<tr class="rank"><td>2 <span class="small">(était 1)</span></td><td><a href="#r1">R1</a></td><td>Train de merge local : un ordre pour un lot, ou une règle permanente. Préalable : réparer le verify après rebase</td><td>Merges</td><td>4 sur 9</td><td>M</td><td>N ordres → 1 par lot ; N verify-gate → 1 quand le lot est vert</td><td>Non : git, <code>gh</code>, verify</td></tr>
+<tr class="rank"><td>3 <span class="small">(était 3)</span></td><td><a href="#r3">R3</a></td><td>Worktrees et disque selon le besoin : aucun worktree pour lire, emplacements recyclés pour écrire, suppression à « done », dossiers de build et temporaires ramassés</td><td>Worktrees, disque</td><td>8 sur 9</td><td>M</td><td>Environ 60 % de créations en moins ; disque borné ; plus de spawn refusé pour quelques Gio</td><td>Non. Couper les worktrees natifs des clients</td></tr>
+<tr class="rank"><td>4 <span class="small">(était 5)</span></td><td><a href="#r5">R5</a></td><td>QA par preuves, gate enregistré et exigé par le merge, interface affichée avant merge, contrôles du mainteneur groupés</td><td>Allers-retours de QA</td><td>5 sur 9</td><td>M</td><td>Une séance de QA par lot ; plus de merge sur un gate en échec ; plus de cas « aucun contrôle »</td><td>Non. La capture d'écran dépend d'un navigateur sur l'hôte</td></tr>
+<tr class="rank"><td>5 <span class="small">(était 4)</span></td><td><a href="#r4">R4</a></td><td>Événements mécaniques traités par règle (d'abord la CI), livraison sûre des messages, attente bloquante, ordres permanents dans un fichier</td><td>Tokens, robustesse</td><td>6 sur 9</td><td>M</td><td>Un tiers à la moitié de tours d'orchestrateur en moins</td><td>Le cœur non. La réinjection par hook, oui</td></tr>
+<tr><td>6 <span class="small">(nouveau)</span></td><td><a href="#r14">R14</a></td><td>Reprendre une PR avec un contexte neuf, au lieu de réveiller son rédacteur</td><td>Tokens</td><td>5 sur 9</td><td>S à M</td><td>Une reprise de quelques lignes ne recharge plus un historique entier</td><td>Non</td></tr>
+<tr><td>7 <span class="small">(était 8)</span></td><td><a href="#r8">R8</a></td><td>Un bac à sable utilisable partout : <code>cdamux run</code>, git, formes de lecture ; specs contrôlées avant le spawn</td><td>« N'importe quel agent », refus</td><td>6 sur 9</td><td>M à L</td><td>La voie principale s'ouvre aux autres clients ; moins de <code>ask</code> pour commande refusée</td><td>Oui : c'est le chantier qui lève la dépendance</td></tr>
+<tr><td>8 <span class="small">(était 2)</span></td><td><a href="#r2">R2</a></td><td>Sortir le statut des cartes et le brief du chemin PR</td><td>Allers-retours</td><td>1 sur 9</td><td>S à M</td><td>3 PR → 1 par feature, dans les dépôts qui tiennent leur board dans git ; l'essentiel des 148 commits <code>chore(foam)</code> mensuels de ce dépôt disparaît</td><td>Non</td></tr>
+<tr><td>9 <span class="small">(était 7)</span></td><td><a href="#r7">R7</a></td><td>Une revue utile : verdict toujours écrit, refus motivé par un scénario, deux tours puis une carte</td><td>Tours de revue, tokens</td><td>4 sur 9</td><td>S à M</td><td>Plus de second relecteur pour un verdict manquant ; plus de boucle au-delà de deux tours</td><td>Le mode revue est aujourd'hui lié à Claude : à porter sur le bac à sable</td></tr>
+<tr><td>10 <span class="small">(était 6)</span></td><td><a href="#r6">R6</a></td><td>Vérification à deux vitesses, avec les contrôles mécaniques oubliés (secrets, tests vides)</td><td>Temps, verrou lourd</td><td>2 sur 9</td><td>S</td><td>Dans ce dépôt : jusqu'à 6 passages complets → 2</td><td>Non</td></tr>
+<tr><td>11</td><td><a href="#r9">R9</a></td><td>Mesurer quatre grandeurs chaque semaine</td><td>Toutes</td><td>—</td><td>S</td><td>Rend les gains ci-dessus vérifiables</td><td>L'unité d'usage diffère par client</td></tr>
+<tr><td>12</td><td><a href="#r10">R10</a></td><td>Gérer les limites d'usage comme une ressource planifiée</td><td>Limites</td><td>—</td><td>S à M</td><td>Moins de fenêtres vidées en plein lot</td><td>Oui : quotas et règles par éditeur</td></tr>
+<tr><td>13</td><td><a href="#r11">R11</a></td><td>Un budget pour la fabrique, et un audit du harnais à chaque sortie de modèle</td><td>Dérive</td><td>—</td><td>S (décision)</td><td>Du temps rendu aux projets</td><td>Non</td></tr>
+<tr><td>14</td><td><a href="#r12">R12</a></td><td>Une règle, un endroit : corriger les textes contradictoires</td><td>Erreurs d'agents</td><td>—</td><td>S</td><td>Moins de refus et de tours perdus</td><td>Chemins de skills par client</td></tr>
 </tbody></table></div>
 
 <h3 id="r1">R1. Train de merge local</h3>
@@ -738,6 +856,14 @@
 <p>Second étage, au choix du mainteneur : une <strong>règle permanente</strong> dans la config de l'hôte (pas dans le dépôt, qu'un worker peut modifier). Par exemple : « toute PR approuvée, verte et hors zone à risque monte dans le train de 18 h, sauf veto ». L'ordre devient un droit de veto.</p>
 <p><strong>Pourquoi cette forme.</strong> Lot et bissection sont le remède cité pour les files saturées (C7). Aucun agent ne joue l'intégrateur : ce rôle a échoué ailleurs (O1). Le rebase est la méthode qui a tenu pendant l'incident de la file de GitHub (C5). OpenAI prévient que des portes minimales seraient irresponsables à faible débit (C1) : on garde donc verdict et gate.</p>
 <p><strong>Risques.</strong> Un test instable fait dérailler tout le lot : limiter à une relance. Si le train s'interrompt entre deux merges, la branche par défaut repose sur un préfixe vérifié seulement en chaîne : reprendre le train ou vérifier ce préfixe.</p>
+<p><strong>Ce que les rétros ajoutent.</strong> Le train repose sur le chemin « rebase puis verify » de <code>cdamux merge</code>, et c'est lui qui a échoué dans quatre rétros sur neuf. À faire avant le train :</p>
+<ul class="plain">
+<li>la commande de verify vient d'une configuration explicite, jamais d'un texte lu dans AGENTS.md ; elle est affichée dans le journal ;</li>
+<li>« aucune commande de verify déclarée » est un message clair, pas un « verify failed » qui nomme un journal absent ;</li>
+<li>un verify long tourne en tâche de fond et rend un résultat, au lieu de dépasser le délai d'une commande ;</li>
+<li>un délai dépassé est distingué d'un test en échec.</li>
+</ul>
+<p>Deux limites à écrire dans la doc du train. Un rebase fait perdre les signatures de commit : dans un dépôt qui les exige, la signature doit devenir une étape de l'outil, lancée une fois par le mainteneur pour tout le lot. Et un rebase fait perdre les contrôles distants : le train attend la CI de la tête de chaîne, pas celle de chaque PR.</p>
 <p><strong>Client.</strong> Rien de spécifique. C'est du git, <code>gh</code> et la commande de verify.</p>
 
 <h3 id="r2">R2. Statut des cartes et brief hors du chemin PR</h3>
@@ -763,6 +889,14 @@
 </ul>
 <p><strong>Précédents.</strong> Codex plafonne à 15 et supprime (I1), Grok Build à 25 (I2), Claude Code remet à zéro un worktree nommé (I3). Leçon d'I2 : ne jamais nettoyer sans vérifier que tout est poussé.</p>
 <p><strong>Risques.</strong> Des artefacts d'une tâche lus par la suivante. Acceptable dans un même dépôt et un même domaine de confiance ; à ne pas étendre entre projets (I6). Mesurer le build à froid et à chaud avant de généraliser.</p>
+<p><strong>Ce que les rétros ajoutent.</strong> Huit rétros sur neuf ont eu un spawn refusé sous le seuil de disque, et <code>worker clean</code> n'a presque rien rendu : il garde tout worktree qui a une PR ouverte ou une branche non mergée. La place n'est donc pas tenue seulement par des worktrees finis. À ajouter :</p>
+<ul class="plain">
+<li><strong>Dossiers de build des worktrees inactifs.</strong> Un worktree dont le worker est fini et dont la PR attend n'a pas besoin de son build : le supprimer, garder les sources.</li>
+<li><strong>Dossiers temporaires.</strong> Ramasser à « done » et au reap les dossiers temporaires et de build des sessions finies, relecteurs compris. Aucun mécanisme ne le fait aujourd'hui.</li>
+<li><strong>Message de refus utile.</strong> Quand le seuil bloque un spawn, lister les plus gros dossiers gardés et la raison de chacun.</li>
+<li><strong><code>.orch/</code> ignoré dès sa création</strong> (par le fichier d'exclusion local de git), pour qu'un dossier créé par l'outil ne bloque pas l'outil.</li>
+</ul>
+<p>Les emplacements recyclés règlent le fond : un nombre fixe de dossiers de build, quel que soit le nombre de PR ouvertes.</p>
 <p><strong>Client.</strong> Rien de spécifique, à une condition : laisser éteintes les fonctions de worktree natives des clients, pour garder un seul propriétaire.</p>
 
 <h3 id="r4">R4. Règles pour les événements, fichier pour les ordres, attente bloquante</h3>
@@ -775,6 +909,13 @@
 <li><strong><code>cdamux msg wait --timeout N</code></strong> : après un <code>ask</code>, le worker lance une commande qui ne rend la main qu'à l'arrivée de la réponse. Zéro token pendant l'attente, et plus rien à taper dans un pane. <code>doc/orca-mapping.md</code> note déjà ce manque.</li>
 <li><strong>Rotation avant compaction</strong> : <code>digest</code> affiche la taille de la conversation ; au seuil, l'orchestrateur écrit son handoff (digest et ordres, générés) et redémarre à neuf.</li>
 </ul>
+<p><strong>Ce que les rétros ajoutent.</strong> La perte d'un ordre à la compaction n'apparaît dans aucune des neuf autres rétros ; l'une dit même que les notes de mémoire de son client ont gardé les ordres du mainteneur. Le fichier d'ordres reste utile (il ne dépend d'aucun client), mais ce n'est plus l'argument principal. Les rétros en donnent trois autres :</p>
+<ul class="plain">
+<li><strong>La CI est le premier événement mécanique.</strong> Un orchestrateur décrit l'essentiel de ses tours comme du courrier de CI. cdamux attend la CI lui-même (sans surveillance de fond dans le client, que le manque de mémoire tue) et envoie un seul message : verte, ou rouge avec les lignes utiles du journal, directement au worker concerné.</li>
+<li><strong>Livraison sûre.</strong> Un message « scheduled » non lu après un délai est renvoyé une fois, puis signalé au parent. Les réponses de l'orchestrateur ne reviennent pas dans sa propre boîte. Un worker inactif sans <code>done</code>, ou dont la tâche de fond est morte, déclenche une <code>error</code> vers le parent.</li>
+<li><strong>Pause.</strong> <code>cdamux pause</code> et <code>resume</code> pour le travail lourd, quand le mainteneur a besoin de sa machine.</li>
+</ul>
+<p>À garder tel quel : la demande à options lettrées avec une recommandation, à laquelle le mainteneur répond en deux caractères.</p>
 <p><strong>Client.</strong> Le fichier d'ordres, <code>digest</code>, les règles et <code>msg wait</code> marchent avec tout client qui a un outil shell. Spécifique : la réinjection après compaction par hook n'existe que chez les clients qui ont un hook de démarrage (Claude le documente, M1) ; ailleurs, <code>digest</code> fait foi. La durée maximale d'une commande varie selon le client : boucler sur des attentes bornées. Le seuil de rotation demande un adaptateur qui remonte l'usage.</p>
 
 <h3 id="r5">R5. QA par preuves et vérification attestée</h3>
@@ -789,11 +930,18 @@
 <li><strong>Plus tard, pour les zones à risque.</strong> Quelques contrôles gardés dans la config de l'hôte, que le rédacteur ne voit pas (Q3).</li>
 </ul>
 <p><strong>Limite.</strong> Le statut vient de la machine qui a écrit le code. C'est un témoin, pas un tiers (C4). Le train de R1 revérifie au point de merge.</p>
+<p><strong>Ce que les rétros ajoutent.</strong></p>
+<ul class="plain">
+<li><strong>Le gate doit être lié au merge.</strong> Un merge est parti sur un gate en échec, parce que rien ne relie les deux. Une commande <code>cdamux gate</code> enregistre « réussi » ou « échoué » pour un sha ; <code>cdamux merge</code> refuse une PR de code sans réussite sur sa tête. Le statut de commit ci-dessus en est la face visible. Le gate vérifie d'abord la place libre et le dossier temporaire.</li>
+<li><strong>L'interface doit être affichée.</strong> Quatre rétros sur neuf livrent de l'interface que personne n'a vue : serveur local, <code>curl</code> vers la machine et navigateur sans écran sont refusés. Il faut un profil de bac à sable qui autorise un serveur en boucle locale et un navigateur sans écran dans le worktree, avec une capture à deux largeurs (téléphone et bureau) jointe aux preuves. C'est la carte 1039, à remonter en priorité.</li>
+<li><strong>Dire au spawn ce que le worker peut exécuter</strong>, pour que la spec ne demande pas une preuve impossible (voir R8).</li>
+</ul>
 <p><strong>Client.</strong> Rien de spécifique : commandes, fichiers, <code>gh</code> côté courtier.</p>
 
 <h3 id="r6">R6. Vérification à deux vitesses</h3>
 <p><strong>Constat.</strong> Ce dépôt déclare une seule commande. Elle sert donc aux niveaux slice, pr et gate, et tourne jusqu'à six fois par carte. Les niveaux existent déjà dans cdamux.</p>
 <p><strong>Proposition.</strong> Les déclarer dans <code>.cda/verify.toml</code> (AGENTS.md est plafonné à 2 Ko) : <code>slice</code> = syntaxe et tests de la crate touchée ; <code>pr</code> = tests de l'espace de travail une fois, liens, commandes des docs ; <code>gate</code> = le <code>verify.sh</code> actuel, seul à prendre le créneau lourd. Retirer du prompt du relecteur sa propre exécution (le mode revue ne lance déjà rien). Diff de docs seulement : liens et hygiène (la carte <code>orch-verify-doc-only</code> existe). Plafonner à deux passages complets par PR, puis rendre la main à un humain (C2).</p>
+<p><strong>Ce que les rétros ajoutent.</strong> Aucune des neuf ne se plaint de trop vérifier : cette proposition vaut surtout pour ce dépôt. Deux points en sortent quand même. Le verify par défaut livré par le kit devrait porter les contrôles que la revue rate : recherche de secrets, tests sans assertion. Et la règle qui repère les tests sautés doit cesser de confondre un test désactivé avec un appel ordinaire du même nom, ce qui a produit de faux échecs.</p>
 <p><strong>Client.</strong> Rien de spécifique.</p>
 
 <h3 id="r7">R7. Une revue utile</h3>
@@ -804,6 +952,13 @@
 <li><strong>Deux agents frais → un.</strong> Quand un relecteur passe, il reprend la liste du vérificateur d'ancrage. Le vérificateur ne tourne seul que si la revue est « skipped ». Il pesait 11 % du coût d'une tranche dans l'échantillon de <code>tier-policy-2026-12.md</code>.</li>
 <li><strong>Budget de taille à la planification.</strong> La qualité d'une revue s'effondre sur les gros diffs : F1 de 0,657 sous 10 lignes, 0,043 au-delà de 150, sur d'anciens modèles (étude citée [P6] dans <code>foam/research/tier-policy-2026-12.md</code>). La fabrique n'enregistre pas la taille des diffs relus (<code>tier-reviewer-depth.md</code>) : la mesurer avant de fixer un plafond.</li>
 <li><strong>Suivre deux chiffres</strong> : tours par PR, points acceptés et rejetés.</li>
+</ul>
+<p><strong>Ce que les rétros ajoutent.</strong> La revue indépendante est l'acquis le plus cité après la commande de merge : huit rétros sur neuf rapportent de vrais défauts trouvés. Il ne faut donc pas l'alléger, mais la fiabiliser :</p>
+<ul class="plain">
+<li><strong>Le verdict doit toujours s'écrire.</strong> Dans une rétro, le relecteur intégré de <code>cdamux run</code> n'a jamais écrit de verdict : chaque PR a demandé un second relecteur. À réparer avant toute autre règle de revue.</li>
+<li><strong>Deux tours, puis une carte.</strong> Règle citée comme efficace : après deux revues, un point sans perte de données ni faille de sécurité devient une carte, pas un troisième tour. Au second tour, le relecteur peut rendre un verdict « cette conception produit sans cesse de nouveaux cas : simplifier ? », qui monte au mainteneur.</li>
+<li><strong>Donner au relecteur de quoi juger</strong> : le texte de la PR, le sha, l'état de la CI et les fichiers de référence dans son dossier ; les dépendances, s'il doit lancer un test (R13).</li>
+<li><strong>La revue n'est pas un filet de sécurité.</strong> Deux défauts approuvés puis mergés : ce qui se contrôle à la machine doit l'être dans verify (R6).</li>
 </ul>
 <p><strong>Client.</strong> <code>--mode review</code> est réservé à Claude : sa lecture seule repose sur des options de ce client. La porter sur le bac à sable (montage en lecture seule, un seul fichier inscriptible pour le verdict) la rend indépendante du client, et permet un relecteur d'une autre famille de modèles quand on le souhaite.</p>
 
@@ -816,6 +971,14 @@
 <li><strong>Contrôle de spec au spawn</strong> : cdamux extrait les commandes d'une spec et les passe au même filtre que le worker subira. Les refus s'affichent avant le lancement, pas après vingt minutes.</li>
 <li>Générer le préambule selon le régime et le client réels, au lieu d'un texte commun.</li>
 <li>Choisir deux clients de référence vérifiés de bout en bout, et dire clairement que les autres passent par l'adaptateur générique, sans garantie.</li>
+</ul>
+<p><strong>Ce que les rétros ajoutent.</strong> Le bac à sable n'est pas seulement fermé à <code>cdamux run</code> : deux orchestrateurs sur neuf ne peuvent pas l'utiliser du tout et font tourner tous leurs workers sous le garde-fou texte, sur accord permanent. À traiter dans le même chantier :</p>
+<ul class="plain">
+<li><strong>Git dans le bac.</strong> Références en lecture seule au premier commit, clé de signature invisible, <code>core.hooksPath</code> ou clés de configuration d'un éditeur qui font refuser la publication : neutraliser ces réglages pour l'appel, au lieu de refuser.</li>
+<li><strong>Formes équivalentes.</strong> Le garde-fou accepte les variantes d'une même lecture (ordre des options, guillemets, <code>git -C</code> en lecture, <code>du</code>, <code>df</code>, <code>--version</code>) et affiche, dans le refus, la forme acceptée.</li>
+<li><strong>Un chemin pour les fichiers d'entrée</strong> (<code>worker spawn --input</code>) : les orchestrateurs ont cherché à tâtons quel dossier un worker peut lire.</li>
+<li><strong>Le préambule dit la vraie route de publication.</strong> Un worker n'a publié qu'après qu'on lui a dit d'utiliser les commandes du courtier. Le worker de cette étude a reçu la consigne inverse et a perdu un essai de la même façon.</li>
+<li><strong>Un profil pour le travail sur des machines réelles</strong> (SSH, déploiement), avec une demande par étape, pour que ce travail sorte du pane de l'orchestrateur.</li>
 </ul>
 <p><strong>Client.</strong> C'est le chantier qui lève la dépendance. Le bac à sable est commun ; chaque client garde son adaptateur de lancement, de reprise et d'usage.</p>
 
@@ -837,6 +1000,37 @@
 
 <h3 id="r12">R12. Une règle, un endroit</h3>
 <p>Corriger d'abord ce qui fait perdre des tours : verdict manquant (deux règles opposées), <code>git merge origin/…</code> autorisé par le gabarit et interdit par le prompt, heredoc de <code>cda-commit</code> refusé par le garde-fou, chemins <code>~/.cursor/skills</code> en dur, <code>cargo test</code> en dur dans un prompt générique. Puis étendre les contrôles de <code>verify.sh</code>, qui vérifient déjà liens et commandes des docs.</p>
+
+<h3 id="r13">R13. Un worker qui peut exécuter et voir <span class="pill">nouveau, rang 1</span></h3>
+<p><strong>Constat.</strong> Il vient des rétros, pas de ce dépôt : ici, les dépendances Rust sont en cache et il n'y a pas de CI. Dans les projets à dépendances et à CI distante, le worker en bac à sable est aveugle et manchot :</p>
+<ul class="plain">
+<li><strong>Il ne peut rien lancer</strong> (4 rétros sur 9). Le registre de paquets est refusé, le magasin n'est pas inscriptible. Le code part sans lint ni test, et la CI distante devient la première exécution : chaque échec coûte un aller-retour de 4 à 11 minutes. Ou bien le mainteneur installe à la main dans chaque worktree : c'est l'interruption humaine la plus citée.</li>
+<li><strong>Il ne voit pas la CI et ne peut pas corriger le texte de sa PR</strong> (6 sur 9). L'orchestrateur surveille, lit les journaux, relaie, réveille, et réécrit titres et corps à la main. Cela contredit sa règle « distribuer, ne pas faire ».</li>
+<li><strong>Il part de la mauvaise branche</strong> (3 sur 9) quand le projet intègre sur une autre branche que la branche par défaut : PR ouvertes contre la production, reciblées à la main.</li>
+</ul>
+<p><strong>Proposition.</strong></p>
+<ul class="plain">
+<li><strong>Une étape d'installation au spawn</strong>, lancée par cdamux sur l'hôte avant l'agent : à partir du fichier de verrouillage, sans scripts d'installation, avec la commande déclarée par le dépôt (une clé <code>setup:</code> à côté de <code>verify:</code>). Variante : un magasin de paquets monté en lecture seule dans le bac. Avec les emplacements recyclés de R3, l'installation ne se refait que si le fichier de verrouillage change.</li>
+<li><strong><code>spawn --hold</code></strong> : créer le worktree sans démarrer l'agent, pour les cas où une préparation manuelle reste nécessaire. Aujourd'hui un spawn sans spec démarre l'agent, qui demande sa spec.</li>
+<li><strong>Commandes de courtier en lecture</strong> : <code>cdamux worker ci &lt;PR&gt;</code> (état et extrait de journal, avec un filtre) et, en écriture limitée à sa propre PR, <code>cdamux worker pr-edit</code> (titre et corps depuis un fichier du worktree). Même modèle que <code>worker push</code> et <code>worker pr-create</code> : l'identifiant reste hors du bac.</li>
+<li><strong>Branche de base par dépôt</strong> : un réglage lu par <code>worker spawn</code>, <code>worker fetch</code>, <code>cdamux run</code> et <code>pr-create</code>, au lieu de la référence locale de la branche par défaut. L'aide de <code>worker pr-create</code> montre déjà une option <code>--base</code> ; il manque le réglage par dépôt et le fetch de cette branche.</li>
+<li><strong>Dire au worker, dans son préambule, ce qu'il peut exécuter</strong> : dépendances présentes ou non, réseau, serveur local, navigateur.</li>
+</ul>
+<p><strong>Gain attendu</strong> <span class="tag e">estimé</span>. Dans les projets à CI distante, c'est la proposition qui retire le plus de tours : le relais de CI disparaît, et le code arrive déjà testé. Elle ne change presque rien pour ce dépôt-ci.</p>
+<p><strong>Risques.</strong> Une installation exécute du code de tiers : la lancer sans scripts, hors du bac seulement si le fichier de verrouillage est celui de la branche de base, sinon dans le bac avec un magasin en lecture seule. Un magasin partagé en écriture entre projets est à éviter (I6).</p>
+<p><strong>Client.</strong> Rien de spécifique : ce sont des commandes de courtier et un montage du bac à sable. Ce qui varie, c'est la pile du projet (gestionnaire de paquets), pas le client.</p>
+
+<h3 id="r14">R14. Reprendre une PR avec un contexte neuf <span class="pill">nouveau, rang 6</span></h3>
+<p><strong>Constat.</strong> Cinq rétros sur neuf. Une PR est liée à son premier rédacteur : un worker neuf part de la branche par défaut et ne peut pas publier sur la branche d'une PR existante, et <code>pr-fix</code> ne reçoit pas les remarques de la revue. Pour une signature, un message de commit à reformater ou une correction de trois lignes, on réveille donc le rédacteur, qui recharge tout son historique sur un modèle fort. Le skill dit de ne réveiller qu'une fois et dans l'heure ; la règle est enfreinte faute d'autre chemin. Et <code>pr-fix</code> a répondu « l'agent n'a rien changé » dans deux rétros, après un refus qu'il n'a pas rapporté.</p>
+<p><strong>Proposition.</strong></p>
+<ul class="plain">
+<li><strong><code>worker spawn --pr &lt;N&gt;</code></strong> : un worker neuf, à contexte court, sur la branche d'une PR existante. Le courtier lui donne le droit de publier sur cette seule branche.</li>
+<li><strong><code>cdamux run --mode pr-fix --findings &lt;fichier&gt;</code></strong> : les remarques de la revue entrent dans la spec de correction.</li>
+<li><strong><code>pr-fix</code> échoue fort</strong> : il rapporte la commande refusée au lieu de « rien changé », et libère le worktree que tenait le run précédent s'il est propre et publié.</li>
+<li><strong>Reap</strong> : un worker dont tout le travail est mergé compte comme fini.</li>
+</ul>
+<p><strong>Gain attendu</strong> <span class="tag e">estimé</span>. Une reprise coûte quelques milliers de tokens d'entrée au lieu de l'historique d'un rédacteur. C'est aussi ce qui rend applicable la règle « tuer plutôt que réveiller » de R10.</p>
+<p><strong>Client.</strong> Rien de spécifique.</p>
 
 <h3>Ce qu'il ne faut pas faire</h3>
 <ul class="plain">
@@ -956,12 +1150,14 @@
 <tr><td>PR mergée ou fermée</td><td>Tour d'orchestrateur : <code>worker reap</code></td><td>Règle cdamux : reap, emplacement rendu</td></tr>
 <tr><td><code>done</code> sans PR</td><td>Tour d'orchestrateur : lit 30 lignes, tue le worker</td><td>Règle cdamux : tue ; le rapport attend la prochaine lecture</td></tr>
 <tr><td>Erreur de plafond</td><td>Tour d'orchestrateur : reap, un réessai</td><td>Règle cdamux</td></tr>
+<tr><td>CI distante terminée, verte ou rouge</td><td>Tour d'orchestrateur : surveille en tâche de fond, lit le journal, relaie au worker, le réveille</td><td>Règle cdamux : attend la CI, envoie un message au worker avec l'extrait utile ; le worker peut aussi la lire (<a href="#r13">R13</a>)</td></tr>
+<tr><td>Message non lu après un délai ; worker inactif sans <code>done</code></td><td>Rien : découvert par hasard</td><td>Règle cdamux : un renvoi, puis une <code>error</code> au parent</td></tr>
 <tr><td><code>report</code></td><td>Rien</td><td>Rien</td></tr>
 <tr><td><code>ask</code> couvert par la spec</td><td>Tour d'orchestrateur : une réponse</td><td>Inchangé ; le worker attend dans <code>msg wait</code></td></tr>
 <tr><td><code>ask</code> hors spec, permission, <code>elevate</code></td><td>Escalade au mainteneur</td><td>Inchangé</td></tr>
 <tr><td>Revue refusée deux fois, arrêt « quality »</td><td>Tour d'orchestrateur, puis mainteneur</td><td>Inchangé : c'est du jugement</td></tr>
 </tbody></table></div>
-<p class="small">Colonne « aujourd'hui » : table Events de <code>skills/core/cda-orchestrator/SKILL.md</code>. Six lignes sur dix sont mécaniques.</p>
+<p class="small">Colonne « aujourd'hui » : table Events de <code>skills/core/cda-orchestrator/SKILL.md</code>. Six de ses dix lignes sont mécaniques. Les deux lignes sur la CI et sur les messages non lus viennent des rétros, pas de cette table.</p>
 
 <h2 id="clients">9. Ce qui dépend du client</h2>
 <p>État d'aujourd'hui, lu dans <code>cdamux/docs/client-parity.md</code>, <code>install.sh</code> et les adaptateurs. « Vérifié en réel » veut dire qu'un essai sur une vraie session est consigné dans le dépôt.</p>
@@ -989,9 +1185,9 @@
 <div class="tw"><table>
 <thead><tr><th>Vague</th><th>Contenu</th><th>Pourquoi à ce moment</th></tr></thead>
 <tbody>
-<tr><td><strong>0. Voir clair</strong><br><span class="small">effort S</span></td><td>R9 : quatre grandeurs et trous d'usage comblés. R12 : textes contradictoires. R6 : niveaux de verify déclarés. Premier morceau de R3 : <code>git worktree prune</code> et suppression à « done ».</td><td>Sans mesure, aucun gain de la suite n'est vérifiable. Rien ici ne demande de décision d'architecture.</td></tr>
-<tr><td><strong>1. Retirer des étapes</strong><br><span class="small">effort S à M</span></td><td>R2 : « done » dans la PR de code, états vivants en projection, brief avec empreinte. R4 : fichier d'ordres affiché par <code>digest</code>. R7 : règles de revue. R5 : critères typés et fichier de preuves. R8 : contrôle de spec au spawn.</td><td>Ce sont des suppressions ou des règles de texte. Elles réduisent tout de suite les allers-retours.</td></tr>
-<tr><td><strong>2. Nouveaux mécanismes</strong><br><span class="small">effort M</span></td><td>R1 : train de merge. R3 : emplacements recyclés et workers en lecture seule. R4 : règles d'événements et <code>msg wait</code>. R5 : statut de commit et liste de QA.</td><td>Chacun est une PR de cdamux avec ses tests. Le train s'appuie sur <code>gate-batch</code>, déjà là.</td></tr>
+<tr><td><strong>0. Réparer et voir clair</strong><br><span class="small">effort S</span></td><td>Les défauts cités par les rétros : verify après rebase de <code>cdamux merge</code> (commande explicite, vraie erreur affichée), verdict du relecteur intégré, <code>pr-fix</code> muet, message renvoyé à son auteur, vraie route de publication dans le préambule. R9 : quatre grandeurs et trous d'usage comblés. R12 : textes contradictoires. Premier morceau de R3 : <code>git worktree prune</code>, suppression à « done », ramassage des dossiers temporaires, message de disque utile.</td><td>Ce sont des corrections, pas des décisions. Elles conditionnent la suite : le train repose sur le verify après rebase.</td></tr>
+<tr><td><strong>1. Donner des yeux et des mains au worker</strong><br><span class="small">effort S à M</span></td><td>R13 : <code>worker ci</code>, <code>worker pr-edit</code>, branche de base par dépôt, puis installation au spawn. R14 : <code>worker spawn --pr</code>, <code>pr-fix --findings</code>. R8 : contrôle de spec au spawn, formes de lecture équivalentes. R5 : critères typés, fichier de preuves, commande <code>gate</code> exigée par le merge. R7 : deux tours puis une carte.</td><td>Chacune retire un aller-retour cité par au moins la moitié des rétros, sans nouvelle architecture.</td></tr>
+<tr><td><strong>2. Nouveaux mécanismes</strong><br><span class="small">effort M</span></td><td>R1 : train de merge. R3 : emplacements recyclés et workers en lecture seule. R4 : attente de CI côté cdamux, règles d'événements, <code>msg wait</code>, fichier d'ordres. R5 : statut de commit, liste de QA, profil de bac pour afficher une interface. R2 : « done » dans la PR de code, brief avec empreinte. R6 : niveaux de verify déclarés.</td><td>Chacun est une PR de cdamux avec ses tests. Le train s'appuie sur <code>gate-batch</code>, déjà là.</td></tr>
 <tr><td><strong>3. Structure</strong><br><span class="small">effort M à L</span></td><td>R8 : bac à sable pour les agents de run, mode revue indépendant du client, retrait du garde-fou texte. R10 : quotas dans <code>digest</code>. R11 : premier audit du harnais.</td><td>Le plus long, et la condition de « n'importe quel agent ».</td></tr>
 </tbody></table></div>
 <h4>Décisions qui reviennent au mainteneur</h4>
@@ -1002,6 +1198,8 @@
 <li>Choisir les deux clients de référence vérifiés de bout en bout.</li>
 <li>Fixer la part de capacité consacrée à la fabrique.</li>
 <li>Dire si un statut de commit posté par la machine locale suffit comme contrôle requis.</li>
+<li>Installation des dépendances au spawn : sur l'hôte avant l'agent, ou magasin en lecture seule dans le bac ? Et quelle branche de base par dépôt ?</li>
+<li>Signature des commits : accepter une étape de signature tenue par l'outil, lancée une fois par lot ?</li>
 </ol>
 <p class="small">Cette étude ne crée ni carte ni issue pour ces points : c'est hors de son périmètre. La seule carte ajoutée est celle demandée par le mainteneur : <code>foam/board/worker-grants-host-live-test.md</code>.</p>
 
@@ -1018,7 +1216,9 @@
 <h4>Web</h4>
 <p class="small">Tous les liens figurent dans les tableaux du <a href="#ailleurs">§ 6</a>, avec leur date et leur statut. Lecture du 30 décembre 2026 par deux agents de recherche, avec des requêtes ne contenant que des termes publics. Les pages ont été lues par un outil qui en extrait le texte : avant de reprendre un chiffre dans un ADR, rouvrir la page. Un lien n'est donné que s'il a été ouvert ou renvoyé tel quel par la recherche.</p>
 <h4>Commandes refusées pendant l'étude</h4>
-<p class="small">Aucune commande d'écriture, de réseau ou de publication n'a été refusée. Le dossier d'échange des rétros n'existait pas (<code>ls</code> en erreur, trois essais).</p>
+<p class="small">Le dossier d'échange des rétros n'était pas visible du worker pendant la première version (quatre essais) ; les neuf fichiers ont été relayés ensuite dans son dossier temporaire. La consigne de publication reçue (git direct) ne marchait pas dans le bac à sable : la branche et la PR sont passées par les commandes du courtier. Firefox sans écran n'a pas pu démarrer dans le bac : la page n'a pas été affichée, seulement contrôlée par un script (balises, ancres, absence de ressource externe). Une écriture a été refusée : un fichier de rapport hors du worktree, non nécessaire.</p>
+<h4>Rétros</h4>
+<p class="small">Dix rétros du 30 décembre 2026 : les faits du commanditaire, donnés dans la demande, et neuf fichiers d'autres orchestrateurs, lus dans le dossier temporaire du worker. Ils ne sont pas dans le dépôt. Aucun nom de projet, de machine, de branche privée ou d'agent n'est repris.</p>
 
 <p class="foot">Étude rédigée par un agent, à la demande du mainteneur. Portée : <code>foam/</code> seulement. Aucun code, aucun skill, aucune issue n'a été modifié. Fichier autonome : styles et dessins sont dans la page, aucune ressource n'est chargée depuis le réseau.</p>
 </main>

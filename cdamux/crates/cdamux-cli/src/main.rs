@@ -788,6 +788,12 @@ enum WorkerCommands {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+    /// From a worker whose project is granted `fluffmind`: read and edit the notes of its
+    /// vault folder (`note read|search|query|history|write|create|patch|move`).
+    Note {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// From a worker: open the PR of its own branch (`gh pr create --head <own>`), the body
     /// read by cdamux from a regular file of the worktree.
     PrCreate {
@@ -2377,14 +2383,14 @@ impl From<GroupByArg> for GroupBy {
 }
 
 /// Inside a cdamux worker sandbox (`CDAMUX_BROKER` set; `$CDAMUX_HOME` is read-only there):
-/// `cdamux msg …` and `cdamux worker push|fetch|pr-create|gh-read …` run through the supervisor's
+/// `cdamux msg …` and `cdamux worker push|fetch|pr-create|gh-read|note …` run through the supervisor's
 /// broker, as the worker (ADR-019 amendment 2026-12-08 (c)). `None`: run here.
 fn forward_to_broker() -> Option<ExitCode> {
     let sock = std::env::var_os("CDAMUX_BROKER").filter(|s| !s.is_empty())?;
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (op, rest) = match args.first().map(String::as_str) {
         Some("msg") => ("msg", args[1..].to_vec()),
-        Some("worker") if matches!(args.get(1).map(String::as_str), Some("push" | "fetch" | "pr-create" | "gh-read")) => {
+        Some("worker") if matches!(args.get(1).map(String::as_str), Some("push" | "fetch" | "pr-create" | "gh-read" | "note")) => {
             ("worker", args[1..].to_vec())
         }
         _ => return None,
@@ -2777,6 +2783,7 @@ fn main() -> ExitCode {
             }
             WorkerCommands::Fetch => cmd_worker_git(cdamux_core::worker_git::worker_fetch),
             WorkerCommands::GhRead { args } => cmd_worker_gh_read(&args),
+            WorkerCommands::Note { args } => cmd_worker_note(&args),
             WorkerCommands::SandboxRun { host, argv } => {
                 let id = std::env::var("CDAMUX_AGENT_ID").unwrap_or_default();
                 match cdamux_core::worker_sandbox::sandbox_run(&host, id.trim(), &argv) {
@@ -3472,6 +3479,30 @@ fn cmd_worker_gh_read(args: &[String]) -> ExitCode {
     match cdamux_core::worker_git::resolve_worker_repo(&id)
         .and_then(|r| cdamux_core::worker_gh::worker_gh_read(&r, args))
     {
+        Ok(out) => {
+            print!("{}", out.stdout);
+            eprint!("{}", out.stderr);
+            ExitCode::from(u8::try_from(out.code).unwrap_or(1))
+        }
+        Err(e) => {
+            eprintln!("worker: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// `worker note`: exit with `fluffmind`'s code, 1 on a refusal.
+fn cmd_worker_note(args: &[String]) -> ExitCode {
+    let id = match resolve_caller_agent_id("worker") {
+        Ok(id) => id,
+        Err(c) => return c,
+    };
+    // The broker runs this from the caller's cwd when it lies in the worktree.
+    let cwd = std::env::current_dir().unwrap_or_default();
+    match cdamux_core::worker_git::resolve_worker_repo(&id).and_then(|r| {
+        let tmp = cdamux_core::worker_sandbox::worker_tmp_dir(&id);
+        cdamux_core::worker_note::worker_note(&r, tmp, &cwd, args)
+    }) {
         Ok(out) => {
             print!("{}", out.stdout);
             eprint!("{}", out.stderr);

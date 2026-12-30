@@ -111,11 +111,16 @@ message naming this skill. Reads stay allowed. The default sandbox (`--guard=san
 no such check, and other programs and people never had one. It is a convenience, not the
 boundary: the boundary is the repo's `mapped-folder` PR check.
 
-A cdamux worker may run `fluffmind note …`, `fluffmind outbox list`, `fluffmind outbox
-retry` and `fluffmind agent status`, each as one plain line (text through `--file`).
-`outbox apply`, `outbox drop`, `agent login` (`--desktop` too) and `--yes` are refused:
-ask the user with `cdamux msg send --to <parent> --kind ask`. `serve`, `mcp`, the bare
-`fluffmind`, `--data-dir` and launcher / service commands are refused outright. In a
-sandboxed worker the CLI reads `credentials.toml`, writes its outbox and reaches the
-local service's loopback port; the Fluffmind data dir is unreadable. A Codex worker
-without `--web` has no network: its changes queue in the outbox (exit 4).
+**Sandboxed cdamux worker (the default).** No sandbox reads Fluffmind's credentials, outbox
+or data dir, so `fluffmind` itself does not work there. When the user config grants the
+project its notes, the first prompt says so: run `cdamux worker note …` wherever this skill
+says `fluffmind note …` (`read`, `search`, `query`, `history`, `write`, `create`, `patch`,
+`move`; no `restore`, `--vault`, `--server`, `--stdin` or `outbox`). Vault and folder come
+from the grant, and `--file` names a file of the worktree or the worker's temp dir. Not
+granted: ask your parent; do not look for a token.
+
+**`--guard=text` worker.** It may run `fluffmind note …`, `fluffmind outbox list`,
+`fluffmind outbox retry` and `fluffmind agent status`, each as one plain line (text through
+`--file`). `outbox apply`, `outbox drop`, `agent login` (`--desktop` too) and `--yes` are
+refused: ask the user with `cdamux msg send --to <parent> --kind ask`. `serve`, `mcp`, the
+bare `fluffmind`, `--data-dir` and launcher / service commands are refused outright.

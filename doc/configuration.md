@@ -516,6 +516,38 @@ and terminal control characters are removed. Not for `--here` workers (no own br
 reaches the worker, and issue, PR, comment and log text is written by others: it can try to
 steer the worker.
 
+#### Project notes (Fluffmind) for sandboxed workers
+
+No sandbox reads your Fluffmind credentials, outbox or data dir, so `fluffmind` itself does
+not work inside one. Grant a project its notes in the **user** config only (off by default):
+
+```toml
+[worker.projects."~/dev/my-app"]   # main checkout path
+fluffmind = { vault = "my-vault", folder = "foam" }
+# optional: server = "https://notes.example.com" (else the one the vault's token names)
+```
+
+`vault` and `folder` come from here, never from the repo's `.fluffmind.toml`, which a worker
+can edit; `folder = ""` grants the whole vault. A worker spawned after that is told the
+commands in its first prompt:
+
+```
+cdamux worker note read|history <id>
+cdamux worker note search <word> [--limit <n>]
+cdamux worker note query [--folder <f>] [--where k=v] [--keys a,b] [--limit <n>]
+cdamux worker note write <id> --file <file> (--expect <hash> | --create)
+cdamux worker note create <id> (--template <name> | --file <file>)
+cdamux worker note patch <id> (--set k=v | --unset k) --expect <hash>
+cdamux worker note move <id> <new id>
+```
+
+The broker runs `fluffmind` outside the sandbox with your credentials; arguments are built by
+cdamux and note ids stay under `folder`. `--file` is read from the worktree or the worker's
+temp dir (256 KiB at most); an answer over 1 MiB is refused. A change queued while Fluffmind
+is away waits in **your** outbox. Not for `--here` workers. **Risk:** note text is written by
+others and can try to steer the worker; `move` rewrites links anywhere in the vault.
+`--guard=text` workers have no sandbox and still run `fluffmind` with your credentials.
+
 ### Per-project command opt-in
 
 A project can add command prefixes to its Claude workers' allowlist, in the **user** config

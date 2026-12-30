@@ -8,6 +8,8 @@
 //!   caller's cwd when it lies in the worktree;
 //! - `worker gh-read …`: allowlisted GitHub reads of the worker's own repo, when its project
 //!   is granted them (`worker_gh.rs`);
+//! - `worker note …`: allowlisted `fluffmind note` calls on the project's vault folder, when
+//!   granted (`worker_note.rs`);
 //! - `hook <status|session-start>`: `cda-hook status|session-start` with the client's payload
 //!   on stdin, minus its transcript paths (the `.js` names of workers rendered before PRD-533
 //!   are read as the same hooks).
@@ -194,7 +196,8 @@ fn plan(cfg: &BrokerConfig, req: &BrokerRequest) -> Result<(PathBuf, Vec<String>
                 Some("push" | "fetch" | "pr-create") => {}
                 // Refused here already; the grant and the repo are checked by the command.
                 Some("gh-read") => drop(crate::worker_gh::parse(&req.args[1..])?),
-                _ => return Err("only worker push|fetch|pr-create|gh-read".into()),
+                Some("note") => drop(crate::worker_note::parse(&req.args[1..])?),
+                _ => return Err("only worker push|fetch|pr-create|gh-read|note".into()),
             }
             Ok((
                 cfg.cdamux.clone(),
@@ -348,6 +351,8 @@ mod tests {
         assert!(r.stdout.contains(&format!("cwd={} ", wt.display())), "a cwd outside the worktree falls back to its root: {}", r.stdout);
         let r = call("worker", &["gh-read", "pr", "view", "1"], None, None);
         assert!(r.stdout.contains("args=worker gh-read pr view 1 ") && r.stdout.contains("id=a-w1"), "{}", r.stdout);
+        let r = call("worker", &["note", "read", "foam/index"], None, None);
+        assert!(r.stdout.contains("args=worker note read foam/index ") && r.stdout.contains("id=a-w1"), "{}", r.stdout);
         let r = call("hook", &["status"], None, Some(r#"{"hook_event_name":"Stop","transcript_path":"/Users/x/.ssh/id_rsa","sessionId":"s1"}"#));
         assert!(r.stdout.contains("args=status ") && r.stdout.contains("sessionId") && !r.stdout.contains("transcript"), "payload sanitized: {}", r.stdout);
         // A worker rendered before PRD-533 still names the script.
@@ -365,6 +370,9 @@ mod tests {
             ("worker", vec!["gh-read", "api", "user"]),
             ("worker", vec!["gh-read", "pr", "merge", "1"]),
             ("worker", vec!["gh-read", "pr", "view", "1", "--repo", "o/other"]),
+            ("worker", vec!["note"]),
+            ("worker", vec!["note", "restore", "foam/a", "1", "--expect", "h"]),
+            ("worker", vec!["note", "read", "foam/a", "--vault", "other"]),
             ("msg", vec!["send", "--to", "a-p", "--from", "a-orch", "x"]),
             ("msg", vec!["send", "--to", "a-p", "--from=a-orch", "x"]),
             ("msg", vec!["read", "--agent", "a-orch", "--ack"]),

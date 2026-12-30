@@ -75,6 +75,11 @@ default = "claude"
 # checks and failing CI logs through the broker, with your gh login (never given to them).
 # [worker.projects."~/dev/my-app"]
 # github_read = true
+# `fluffmind = { vault, folder }` (off by default): sandboxed workers read and edit the notes
+# of that vault folder through the broker (`folder = ""`: the whole vault; optional `server`).
+# Your Fluffmind credentials are never readable in a sandbox.
+# [worker.projects."~/dev/my-app"]
+# fluffmind = { vault = "my-vault", folder = "foam" }
 
 [agents.cursor]
 command = "cursor-agent"

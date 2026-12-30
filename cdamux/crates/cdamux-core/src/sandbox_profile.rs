@@ -33,7 +33,7 @@ pub struct SandboxSpec {
     /// tty it may open. Every other `/dev/ttys*` / `/dev/pty*` (other panes, the human's
     /// shell) stays closed: reading one steals what is typed there.
     pub tty: Option<PathBuf>,
-    /// Loopback ports reachable directly (the local Fluffmind agent service, K5).
+    /// Loopback ports of local services reachable directly (none today).
     pub loopback_ports: Vec<u16>,
 }
 

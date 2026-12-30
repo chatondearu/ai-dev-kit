@@ -101,47 +101,31 @@ pub fn fluffmind_paths(home: &Path) -> FluffmindPaths {
     }
 }
 
-/// The port of an `http://` loopback origin (`127.0.0.1`, `localhost`, `[::1]`).
-fn loopback_port(origin: &str) -> Option<u16> {
-    let (host, port) = origin.strip_prefix("http://")?.trim_end_matches('/').rsplit_once(':')?;
-    ["127.0.0.1", "localhost", "[::1]"].contains(&host).then(|| port.parse().ok()).flatten()
+/// The fluffmind dirs no sandbox reads or writes: the config dir (`credentials.toml` holds
+/// the token of every vault), the outbox (the user's CLI sends what is queued there with those
+/// tokens) and the data dir; also the default places when `$XDG_*` moves them.
+fn fluffmind_hidden(home: &Path) -> Vec<PathBuf> {
+    let fm = fluffmind_paths(home);
+    // The file too: when it is a link, its target is what gets denied.
+    let mut out = vec![fm.data, fm.credentials.clone()];
+    out.extend([fm.credentials, fm.outbox].iter().filter_map(|p| p.parent().map(Path::to_path_buf)));
+    if !cfg!(target_os = "macos") {
+        out.extend([home.join(".config/fluffmind"), home.join(".local/state/fluffmind")]);
+    }
+    out.sort();
+    out.dedup();
+    out
 }
 
-/// Loopback ports of the origins in `credentials.toml` (the local agent service, Settings →
-/// Agents); none when the file is missing or unreadable. Remote origins are not opened.
-pub fn fluffmind_loopback_ports(credentials: &Path) -> Vec<u16> {
-    let Ok(doc) = fs::read_to_string(credentials).unwrap_or_default().parse::<toml::Table>() else { return Vec::new() };
-    let mut ports: Vec<u16> = doc
-        .get("credential")
-        .and_then(toml::Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|c| loopback_port(c.get("origin")?.as_str()?))
-        .collect();
-    ports.sort_unstable();
-    ports.dedup();
-    ports
-}
-
-/// Open the fluffmind CLI's files in `spec` (K5): `credentials.toml` read-only, the outbox
-/// writable, the data dir denied, the local service's loopback ports reachable.
+/// Hide the fluffmind CLI's files from `spec`, granted or not (ADR-028 amendment 2026-12-30):
+/// a granted worker goes through the broker ([`crate::worker_note`]).
 pub fn add_fluffmind(spec: &mut SandboxSpec, home: &Path) {
-    let fm = fluffmind_paths(home);
-    spec.readable.extend([fm.credentials.clone(), fm.outbox.clone()]);
-    spec.writable.push(fm.outbox);
-    spec.denied.push(fm.data);
-    spec.loopback_ports.extend(fluffmind_loopback_ports(&fm.credentials));
+    spec.denied.extend(fluffmind_hidden(home));
 }
 
-/// The fluffmind entries of a Codex worker's filesystem profile (K5), same split as
-/// [`add_fluffmind`]. Codex's sandbox has no network without `--web`: the CLI then queues
-/// its writes in the outbox (exit 4) instead of reaching the local service.
+/// The fluffmind entries of a Codex worker's filesystem profile, as [`add_fluffmind`].
 pub fn fluffmind_codex_entries(home: &Path) -> Vec<(String, &'static str)> {
-    let fm = fluffmind_paths(home);
-    [(fm.credentials, "read"), (fm.outbox, "write"), (fm.data, "deny")]
-        .into_iter()
-        .map(|(p, mode)| (p.to_string_lossy().into_owned(), mode))
-        .collect()
+    fluffmind_hidden(home).into_iter().map(|p| (p.to_string_lossy().into_owned(), "deny")).collect()
 }
 
 /// The install root of each [`BUILD_TOOLS`] binary on `path` (the `PATH` value): the dir of
@@ -238,6 +222,12 @@ pub fn linux_client_refusal(command: &str, path: &std::ffi::OsStr, home: Option<
 /// `$CDAMUX_HOME/sandbox/<host>`.
 pub fn sandbox_dir(host: &str) -> Option<PathBuf> {
     Some(cdamux_state_dir("sandbox")?.join(host))
+}
+
+/// The temp dir of the sandboxed worker `agent_id`, if it has one.
+pub fn worker_tmp_dir(agent_id: &str) -> Option<PathBuf> {
+    let doc = crate::state::state_get(crate::state::StateKind::Agents, agent_id).ok().flatten()?;
+    Some(sandbox_dir(doc["host"].as_str()?)?.join("tmp")).filter(|p| p.is_dir())
 }
 
 /// Environment variables never passed into the sandbox: agent sockets (the helpers use the
@@ -905,62 +895,46 @@ mod tests {
         assert!(!ok, "$HOME listing stays closed");
     }
 
+    /// Credentials, outbox and data dir of fluffmind: hidden from every sandbox (no grant
+    /// changes a spec), in the spec and the Codex profile.
     #[test]
-    fn fluffmind_ports_and_codex_entries() {
+    fn fluffmind_files_are_hidden_from_every_sandbox() {
         let t = tempfile::tempdir().unwrap();
-        let creds = t.path().join("credentials.toml");
-        std::fs::write(
-            &creds,
-            "[[credential]]\norigin = \"http://127.0.0.1:8788\"\nvault = \"v\"\ntoken = \"t\"\nservice = true\n\
-             [[credential]]\norigin = \"https://notes.example.com\"\nvault = \"v\"\ntoken = \"t\"\n\
-             [[credential]]\norigin = \"http://localhost:9001/\"\nvault = \"w\"\ntoken = \"t\"\n",
-        )
-        .unwrap();
-        assert_eq!(fluffmind_loopback_ports(&creds), [8788, 9001], "remote origins are not opened");
-        assert!(fluffmind_loopback_ports(&t.path().join("missing.toml")).is_empty());
-        std::fs::write(&creds, "not toml [").unwrap();
-        assert!(fluffmind_loopback_ports(&creds).is_empty());
-        assert_eq!(loopback_port("http://10.0.0.1:80"), None);
-        let home = Path::new("/home/u");
-        let modes: Vec<&str> = fluffmind_codex_entries(home).iter().map(|e| e.1).collect();
-        assert_eq!(modes, ["read", "write", "deny"]);
-        let e = fluffmind_codex_entries(home);
-        assert!(e[0].0.ends_with("fluffmind/credentials.toml") && e[1].0.ends_with("fluffmind/outbox"), "{e:?}");
+        let home = t.path().canonicalize().unwrap();
+        let fm = fluffmind_paths(&home);
+        let config = fm.credentials.parent().unwrap().to_path_buf();
+        let outbox = fm.outbox.parent().unwrap().to_path_buf();
+        let mut spec = SandboxSpec { readable: vec![home.clone()], ..Default::default() };
+        add_fluffmind(&mut spec, &home);
+        for hidden in [&config, &outbox, &fm.data] {
+            assert!(spec.denied.contains(hidden), "{hidden:?}: {:?}", spec.denied);
+        }
+        assert_eq!((spec.readable.len(), spec.writable.len(), spec.loopback_ports.len()), (1, 0, 0), "nothing is opened");
+        let codex = fluffmind_codex_entries(&home);
+        assert!(codex.iter().all(|e| e.1 == "deny"), "{codex:?}");
+        assert!(codex.iter().any(|e| Path::new(&e.0) == config), "{codex:?}");
     }
 
-    /// K5 under the real Seatbelt profile: credentials read-only, outbox writable, the data
-    /// dir neither readable nor writable, the service's loopback port reachable (and not
-    /// another one).
+    /// The same under the real Seatbelt profile, even inside a readable and writable root.
     #[cfg(target_os = "macos")]
     #[test]
     fn fluffmind_files_under_the_worker_profile() {
         let t = tempfile::tempdir().unwrap();
         let home = t.path();
         let fm = fluffmind_paths(home);
-        let service = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = service.local_addr().unwrap().port();
         std::fs::create_dir_all(fm.credentials.parent().unwrap()).unwrap();
-        std::fs::write(&fm.credentials, format!("[[credential]]\norigin = \"http://127.0.0.1:{port}\"\nvault = \"v\"\ntoken = \"t\"\n")).unwrap();
-        std::fs::create_dir_all(&fm.data).unwrap();
-        std::fs::write(fm.data.join("fluffmind.db"), "DB").unwrap();
-        let mut spec = SandboxSpec::default();
+        std::fs::write(&fm.credentials, "token").unwrap();
+        std::fs::create_dir_all(&fm.outbox).unwrap();
+        let mut spec = SandboxSpec { readable: vec![home.into()], writable: vec![home.into()], ..Default::default() };
         add_fluffmind(&mut spec, home);
-        assert_eq!(spec.loopback_ports, [port]);
         let pf = home.join("p.sb");
         std::fs::write(&pf, seatbelt_profile(&spec).unwrap()).unwrap();
         let run = |script: &str| {
             Command::new("/usr/bin/sandbox-exec").arg("-f").arg(&pf).args(["/bin/bash", "-c", script]).status().unwrap().success()
         };
         let q = |p: &Path| format!("'{}'", p.display());
-        assert!(run(&format!("cat {} >/dev/null", q(&fm.credentials))), "credentials readable");
-        assert!(!run(&format!("echo x >> {}", q(&fm.credentials))), "credentials read-only");
-        assert!(run(&format!("mkdir -p {0} && echo e > {0}/e1.json && cat {0}/e1.json", q(&fm.outbox))), "outbox writable");
-        assert!(!run(&format!("cat {}", q(&fm.data.join("fluffmind.db")))), "data dir unreadable");
-        assert!(!run(&format!("echo x > {}", q(&fm.data.join("new")))), "data dir unwritable");
-        assert!(run(&format!("exec 3<>/dev/tcp/127.0.0.1/{port}")), "the service port");
-        let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let other_port = other.local_addr().unwrap().port();
-        assert!(!run(&format!("exec 3<>/dev/tcp/127.0.0.1/{other_port}")), "another local port");
+        assert!(!run(&format!("cat {}", q(&fm.credentials))), "credentials unreadable");
+        assert!(!run(&format!("echo x > {}/e1.json", q(&fm.outbox))), "outbox unwritable");
     }
 
     #[test]

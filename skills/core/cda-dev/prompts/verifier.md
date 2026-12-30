@@ -35,6 +35,9 @@ against plan, brief, and foam ADRs — not prose quality alone.
 5. Pass if grounded: create `.orch/verifier-ok` in the worktree with one-line rationale.
 6. Fail: create `.orch/verifier-fail` with bullet reasons (no product invention).
 
+Write either marker with the Write tool, never with a shell command (`touch`, `echo` or
+a redirect): the command guard denies them, and no marker means not grounded.
+
 Do not open PRs. Do not merge.
 
 A denied command that only **reads** (`cat`, `grep`, `ls`, `head`, `tail`, `wc`, `find`,

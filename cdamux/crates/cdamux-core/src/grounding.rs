@@ -320,6 +320,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// `dontAsk` denies `touch` and redirects, and a denied write stops the agent: each role
+    /// prompt that asks for a marker names the Write tool.
+    #[test]
+    fn marker_prompts_name_the_write_tool() {
+        for (name, prompt) in [
+            ("verifier.md", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../skills/core/cda-dev/prompts/verifier.md"))),
+            ("integrator.md", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../skills/core/cda-dev/prompts/integrator.md"))),
+        ] {
+            assert!(prompt.contains("with the Write tool"), "{name}");
+            assert!(!prompt.contains("touch `"), "{name}");
+        }
+    }
+
     #[test]
     fn missing_templates_block_fail_closed() {
         let d = tmp("missing");

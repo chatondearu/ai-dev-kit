@@ -504,13 +504,29 @@ pub(crate) fn with_worker_permissions_as(
     ))
 }
 
+/// `file` as a permission rule can name it: absolute, without rule syntax.
+fn rule_path(file: &Path) -> Option<&str> {
+    file.to_str().filter(|f| f.starts_with('/') && !f.contains(['(', ')', '*']))
+}
+
+/// Let the text-guarded Claude `host` write `file`, outside its worktree: one `Edit` rule in
+/// the settings [`with_worker_permissions_as`] rendered. For the reviewer's verdict file,
+/// which lives outside the tree under review; without the rule `dontAsk` denies the write.
+pub(crate) fn allow_write(host: &str, file: &Path) -> Option<()> {
+    let rule = format!("Edit(/{})", rule_path(file)?);
+    let settings = cdamux_state_dir("settings")?.join(format!("{host}.json"));
+    let mut v: Value = serde_json::from_slice(&std::fs::read(&settings).ok()?).ok()?;
+    v["permissions"]["allow"].as_array_mut()?.push(Value::from(rule));
+    crate::state::write_atomic(&settings, serde_json::to_string_pretty(&v).ok()?.as_bytes()).ok()
+}
+
 /// Claude flags of a reviewer that only reads (`run --mode review`, #1038): no tool that runs
 /// code exists, no user or project settings (so no hooks) and no MCP server is loaded, and the
 /// one write allowed is `verdict`. The settings go to `dir`, the reviewer's cwd; `add_dirs`
 /// are what it may read besides. A CLI too old for a flag exits and the review is an error.
 /// `None` when a path cannot be written into a rule or the file cannot be written.
 pub(crate) fn read_only_flags(dir: &Path, verdict: &Path, add_dirs: &[PathBuf]) -> Option<String> {
-    let verdict = verdict.to_str().filter(|v| v.starts_with('/') && !v.contains(['(', ')', '*']))?;
+    let verdict = rule_path(verdict)?;
     let settings = serde_json::json!({"permissions": {
         "allow": [format!("Edit(/{verdict})")],
         "deny": ["Bash", "PowerShell", "WebFetch", "WebSearch", "NotebookEdit", "Task", "Agent"],

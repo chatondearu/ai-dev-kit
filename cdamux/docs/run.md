@@ -79,6 +79,10 @@ verdict is `skipped` with the diff class as reason. `changes_requested` gets one
 re-review, then `blocked: review: changes_requested`. No verdict, an unreadable one, a crashed
 reviewer or a stale sha is `error`: blocked at once, no fix hop.
 
+The verdict file is in a private temp directory, outside the worktree. Under `ORCH_GUARD=text` the
+reviewer's settings add one rule to the [worker allowlist](#agents-of-a-run), `Edit` of that file,
+and the reviewer writes it with the Write tool.
+
 ## review
 
 `cdamux run --mode review --pr N` runs the [review gate](#review-gate) on a PR no run opened: the

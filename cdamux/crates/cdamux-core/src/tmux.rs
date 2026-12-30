@@ -148,6 +148,17 @@ pub struct SessionPaneInfo {
     pub proc_comm: Option<String>,
 }
 
+impl SessionPaneInfo {
+    /// The pane is back at a shell / `mise` / `direnv`: a paste would be run as a command.
+    pub(crate) fn cli_exited(&self) -> bool {
+        // Foreground comm of fish/mise/direnv is dead even when tmux still reports
+        // `cursor-agent`. The shell that owns `pane_pid` stays `fish` for the whole session,
+        // so that comm is not the signal.
+        self.proc_comm.as_deref().is_some_and(is_dead_pane_comm)
+            || (self.saw_pane_command && !self.has_agent_process)
+    }
+}
+
 /// Session user options resolve through pane formats, so one `-a` call covers every session.
 /// tmux has no pane idle format (`pane_idle_time` does not exist and expands empty):
 /// idle is `now - window_activity` (epoch of the window's last pane output).

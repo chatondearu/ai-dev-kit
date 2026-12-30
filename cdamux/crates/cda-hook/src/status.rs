@@ -14,9 +14,9 @@
 //!
 //! Only the pane's top-level CLI has effects: a nested `claude -p` (tool call) inherits the
 //! agent id and must not take the parent's inbox nor flip its status / turn. Turn end of an
-//! orchestrator also records its reply in the events feed (docs/events.md; a tool-only stop
-//! with no assistant prose becomes a `status` item, never a `reply`), and pastes the next
-//! queued `cdamux say` prompt (docs/say.md). Hand-over decisions go to the production hook
+//! orchestrator, worker or agent also records its text in the events feed (docs/events.md:
+//! `reply` or `agent_reply`; an orchestrator's tool-only stop becomes a `status` item), and
+//! pastes the next queued `cdamux say` prompt (docs/say.md). Hand-over decisions go to the production hook
 //! log `$CDAMUX_HOME/logs/hooks.log`. Fail-open, local, fast; no-op without
 //! CDAMUX_AGENT_ID / @cdamux_id or without `cdamux` on PATH. Stickiness: done/error/blocked
 //! stay until the next `working`.

@@ -53,7 +53,7 @@ $CDAMUX_HOME/
 ├── archive/agents|runs|inbox/ # Retention sink (`cdamux state gc`)
 ├── inbox/<agent-id>.jsonl     # messages received (append-only, ≤ 2 KB/line)
 ├── inbox/<agent-id>.cursor    # ack byte offset for `msg read --ack`
-├── say/<orch-id>.jsonl        # `cdamux say` prompts queued until a turn end (docs/say.md)
+├── say/<agent-id>.jsonl       # `cdamux say` prompts queued until a turn end (docs/say.md)
 ├── events.jsonl               # events feed journal (`cdamux events`, docs/events.md)
 ├── events.1.jsonl             # previous rotated segment
 └── board-index.json           # foam-board resume cache (ADR-016); never SoT
@@ -278,7 +278,7 @@ A `relay` / `answer` to a `done` agent is delivered as usual and prints a note o
 (`… had finished (done N min ago); this restarts it on its whole history`): a new worker
 with a short spec is often cheaper.
 
-A human talks to an orchestrator with `cdamux say` (prompt pasted when idle, else queued
+A human talks to an orchestrator, worker or agent with `cdamux say` (prompt pasted when idle, else queued
 until a turn end) and answers a worker's ask with `cdamux msg answer`: see
 [`say.md`](say.md).
 

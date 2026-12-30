@@ -294,16 +294,22 @@ pub fn read_agent_status(id: Option<&str>) -> Option<String> {
     read_agent_field(id, "status")
 }
 
-/// Turn end of an orchestrator: hand the hook payload to `cdamux events reply`, which records
-/// its last assistant prose, or one tool-only line when there is none (docs/events.md). A 1 s
+/// The agent of this turn when its role has a reply in the feed and takes `say`: an
+/// orchestrator, a worker or a plain agent (no role recorded).
+fn turn_end_agent() -> Option<String> {
+    let id = resolve_agent_id()?;
+    agent_record(&id)?;
+    let role = read_agent_field(Some(&id), "role");
+    matches!(role.as_deref(), None | Some("orchestrator" | "worker" | "agent")).then_some(id)
+}
+
+/// Turn end: hand the hook payload to `cdamux events reply`, which records the last assistant
+/// prose (`reply`, or `agent_reply` for a worker / agent), or an orchestrator's tool-only
+/// line when there is none (docs/events.md). A 1 s
 /// timeout must not leave the journal empty: retry once without the transcript (the slow
 /// read). Never fails the turn.
 pub fn record_reply(input: &Value) {
-    let id = resolve_agent_id();
-    if read_agent_field(id.as_deref(), "role").as_deref() != Some("orchestrator") {
-        return;
-    }
-    let id = id.unwrap_or_default();
+    let Some(id) = turn_end_agent() else { return };
     let call = |payload: &Value| proc::run("cdamux", &["events", "reply", &id], Some(&payload.to_string()), false, 1000);
     let payload = if input.is_null() { json!({}) } else { input.clone() };
     let exit = |r: &Ran| match r {
@@ -347,14 +353,10 @@ pub fn record_usage(input: &Value) {
     }
 }
 
-/// Turn end of an orchestrator: paste the next queued `cdamux say` prompt (docs/say.md).
-/// The queue file is checked first so an empty queue costs no process.
+/// Turn end: paste the next queued `cdamux say` prompt (docs/say.md). The queue file is
+/// checked first so an empty queue costs no process.
 pub fn drain_say() {
-    let id = resolve_agent_id();
-    if read_agent_field(id.as_deref(), "role").as_deref() != Some("orchestrator") {
-        return;
-    }
-    let id = id.unwrap_or_default();
+    let Some(id) = turn_end_agent() else { return };
     match std::fs::metadata(state_dir("say").join(format!("{id}.jsonl"))) {
         Ok(m) if m.len() > 0 => {}
         _ => return,

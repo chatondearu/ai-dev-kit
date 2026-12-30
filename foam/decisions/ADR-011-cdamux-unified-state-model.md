@@ -285,6 +285,23 @@ learns the fact:
 - Not built: `worker spawn --ephemeral` (kill at `done` without the orchestrator);
   `reap` plus the skill duty cover it for now.
 
+## Amendment 2026-12-31 — worker text in the feed, `say` to workers
+
+A consumer's chat view needs what a worker or plain agent last said, and a human way to
+answer it.
+
+- **`agent_reply`**: at turn end, roles `worker` and `agent` write a feed item with the
+  **end** (8 KiB) of their assistant prose. A new type, so `reply` keeps meaning "the
+  orchestrator to the human". Turn end only, nothing mid-turn. Its bytes do not count
+  towards the journal's rotation size and have their own cap, so orchestrator history is
+  not shortened. §4 "never raw output" still holds: this is assistant prose in the local
+  0600 journal, no tool output, and no inbox line.
+- **`cdamux say`** also takes a worker or agent target. It speaks as the human
+  ([[ADR-018-message-delivery-wake-line|ADR-018]]), so for those targets every agent
+  caller is refused: an orchestrator uses `msg send`, and no approval is ever relayed
+  (ADR-019 rule 1, kept by ADR-028). The check reads the environment; it is a guard
+  against misuse, not a boundary. Orchestrator targets are unchanged.
+
 ## References
 
 - Map [#228](https://github.com/chatondearu/ai-dev-kit/issues/228); research

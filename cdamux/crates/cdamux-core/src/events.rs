@@ -14,8 +14,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
 pub const EVENTS_SCHEMA_VERSION: u64 = 1;
-/// `reply` text cap (bytes, cut on a char boundary); longer text sets `truncated: true`.
+/// `reply` / `agent_reply` text cap (bytes, cut on a char boundary); longer text sets
+/// `truncated: true`. A `reply` keeps the start of the text, an `agent_reply` its end.
 pub const MAX_REPLY_BYTES: usize = 8 * 1024;
+/// Item type of a worker's or plain agent's turn-end text.
+const AGENT_REPLY: &str = "agent_reply";
+/// How an `agent_reply` line reads in the journal (inside a string the quotes are escaped).
+const AGENT_REPLY_MARK: &[u8] = br#""type":"agent_reply""#;
 /// The live segment rotates to `events.1.jsonl` past this size; two segments are kept.
 const SEGMENT_MAX_BYTES: u64 = 2 * 1024 * 1024;
 /// Transcript bytes read at turn end to find the last turn's assistant text.
@@ -99,8 +104,39 @@ fn ends_without_newline(path: &Path) -> io::Result<bool> {
     Ok(last[0] != b'\n')
 }
 
+fn is_agent_reply_line(line: &[u8]) -> bool {
+    line.windows(AGENT_REPLY_MARK.len()).any(|w| w == AGENT_REPLY_MARK)
+}
+
+/// Bytes of a segment held by `agent_reply` lines.
+fn agent_reply_bytes(segment: &[u8]) -> u64 {
+    segment
+        .split_inclusive(|&b| b == b'\n')
+        .filter(|l| is_agent_reply_line(l))
+        .map(|l| l.len() as u64)
+        .sum()
+}
+
+/// `segment` without its oldest `agent_reply` lines, so that at most `keep` bytes of them
+/// remain. Every other line stays, and so does the first one: it is the oldest cursor.
+fn drop_old_agent_replies(segment: &[u8], keep: u64) -> Vec<u8> {
+    let mut excess = agent_reply_bytes(segment).saturating_sub(keep);
+    let mut out = Vec::with_capacity(segment.len());
+    for (i, line) in segment.split_inclusive(|&b| b == b'\n').enumerate() {
+        if i > 0 && excess > 0 && is_agent_reply_line(line) {
+            excess = excess.saturating_sub(line.len() as u64);
+        } else {
+            out.extend_from_slice(line);
+        }
+    }
+    out
+}
+
 /// Append one item under the journal lock; returns its cursor. The cursor is a
 /// sequence number kept across rotation (read back from the last line).
+///
+/// `agent_reply` lines do not count towards `segment_max`, so they never push an
+/// orchestrator's history out; past `segment_max` of their own, the oldest are dropped.
 fn append_at(live: &Path, mut item: Map<String, Value>, segment_max: u64) -> io::Result<u64> {
     with_entity_lock(live, || {
         let old = rotated_path(live);
@@ -109,7 +145,13 @@ fn append_at(live: &Path, mut item: Map<String, Value>, segment_max: u64) -> io:
             None => last_cursor(&old)?.unwrap_or(0),
         };
         if std::fs::metadata(live).is_ok_and(|m| m.len() >= segment_max) {
-            std::fs::rename(live, &old)?;
+            let segment = std::fs::read(live)?;
+            let replies = agent_reply_bytes(&segment);
+            if segment.len() as u64 - replies >= segment_max {
+                std::fs::rename(live, &old)?;
+            } else if replies >= segment_max && item.get("type").is_some_and(|t| t == AGENT_REPLY) {
+                crate::state::write_atomic(live, &drop_old_agent_replies(&segment, segment_max / 2))?;
+            }
         }
         let cursor = last + 1;
         let mut obj = Map::new();
@@ -379,8 +421,24 @@ pub fn read_events(since: u64) -> Result<Vec<Value>, EventsError> {
     read_at(&journal_path()?, since)
 }
 
+/// `role` and `parent` of a `human` / `delivered` item aimed at a worker or plain agent;
+/// an orchestrator's items carry neither.
+pub(crate) fn add_agent_scope(item: &mut Value, agent: &str) {
+    let Ok(Some(rec)) = state_get(StateKind::Agents, agent) else {
+        return;
+    };
+    let role = rec.get("role").and_then(Value::as_str).unwrap_or("agent");
+    if role != "orchestrator" {
+        item["role"] = json!(role);
+        if let Some(p) = rec.get("parent").and_then(Value::as_str).filter(|p| !p.is_empty()) {
+            item["parent"] = json!(p);
+        }
+    }
+}
+
 /// Feed filter: `agent` keeps that agent's items, its inbox traffic and its workers'
-/// status; `orchestrators` keeps msg / reply / human and orchestrator status items.
+/// items; `orchestrators` keeps msg / reply items, `human` / `delivered` items of
+/// orchestrators and orchestrator status items (never an `agent_reply`).
 #[derive(Debug, Clone, Default)]
 pub struct EventFilter {
     pub agent: Option<String>,
@@ -396,9 +454,15 @@ impl EventFilter {
                 return false;
             }
         }
-        !self.orchestrators
-            || !matches!(field("type"), Some("status" | "lifecycle"))
-            || field("role") == Some("orchestrator")
+        if !self.orchestrators {
+            return true;
+        }
+        match field("type") {
+            Some("status" | "lifecycle") => field("role") == Some("orchestrator"),
+            Some("human" | "delivered") => field("role").is_none_or(|r| r == "orchestrator"),
+            Some(AGENT_REPLY) => false,
+            _ => true,
+        }
     }
 }
 
@@ -462,6 +526,15 @@ fn cap_text(text: &str) -> (String, bool) {
     (text[..end].to_string(), true)
 }
 
+/// The last [`MAX_REPLY_BYTES`] of `text`, on a char boundary; `true` when cut.
+fn cap_tail(text: &str) -> (String, bool) {
+    let mut start = text.len().saturating_sub(MAX_REPLY_BYTES);
+    while !text.is_char_boundary(start) {
+        start += 1;
+    }
+    (text[start..].to_string(), start > 0)
+}
+
 fn text_field<'a>(payload: &'a Value, key: &str) -> Option<&'a str> {
     payload[key].as_str().map(str::trim).filter(|s| !s.is_empty())
 }
@@ -485,8 +558,9 @@ fn tool_only_turn_id(payload: &Value) -> String {
     format!("h-{:016x}", fnv1a(&payload.to_string()))
 }
 
-/// Turn-end hook (`cdamux events reply`): emit one `reply` item for an orchestrator.
-/// `payload` is the client hook JSON (`transcript_path`, else `last_assistant_message`).
+/// Turn-end hook (`cdamux events reply`): emit one `reply` item for an orchestrator, or
+/// one `agent_reply` (the end of the text) for a worker or plain agent, which gets nothing
+/// for a turn without prose. `payload` is the client hook JSON (`transcript_path`, else `last_assistant_message`).
 /// No prose (empty last message, transcript missing or without assistant text) writes a
 /// `status` item with `tool_only: true` instead, never a `reply`. A turn already recorded
 /// (same `turn_id` in `last_reply_turn`) is skipped, including a real reply stored under
@@ -501,12 +575,14 @@ pub fn record_reply(agent: &str, payload: &Value) -> io::Result<bool> {
 }
 
 /// [`record_reply`]'s decision (`reply`, `tool_only`, `duplicate`, `unwritten`) and turn id;
-/// `None` for an agent that is not an orchestrator.
+/// `None` for another role, and for a worker / agent turn without prose.
 fn record_reply_inner(agent: &str, payload: &Value) -> io::Result<Option<(&'static str, String)>> {
     let Some(rec) = state_get(StateKind::Agents, agent)? else {
         return Ok(None);
     };
-    if rec.get("role").and_then(Value::as_str) != Some("orchestrator") {
+    let role = rec.get("role").and_then(Value::as_str).unwrap_or("agent");
+    let orchestrator = role == "orchestrator";
+    if !orchestrator && !matches!(role, "worker" | "agent") {
         return Ok(None);
     }
     let last_msg = text_field(payload, "last_assistant_message");
@@ -525,17 +601,30 @@ fn record_reply_inner(agent: &str, payload: &Value) -> io::Result<Option<(&'stat
         let id = text_field(payload, "generation_id").unwrap_or(&turn_id).to_string();
         (text, id)
     }) else {
+        if !orchestrator {
+            return Ok(None);
+        }
         return record_tool_only(agent, tool_only_turn_id(payload));
     };
     if rec.get("last_reply_turn").and_then(Value::as_str) == Some(turn_id.as_str()) {
         return Ok(Some(("duplicate", turn_id)));
     }
-    let (text, truncated) = cap_text(&text);
+    let (kind, (text, truncated)) = if orchestrator {
+        ("reply", cap_text(&text))
+    } else {
+        (AGENT_REPLY, cap_tail(&text))
+    };
     let mut item = json!({
-        "type": "reply", "ts": now_ts(), "agent": agent, "text": text, "turn_id": turn_id,
+        "type": kind, "ts": now_ts(), "agent": agent, "text": text, "turn_id": turn_id,
     });
     if truncated {
         item["truncated"] = json!(true);
+    }
+    if !orchestrator {
+        item["role"] = json!(role);
+        if let Some(p) = rec.get("parent").and_then(Value::as_str).filter(|p| !p.is_empty()) {
+            item["parent"] = json!(p);
+        }
     }
     // Unwritten item: leave the turn unrecorded so a later turn end can retry it.
     if !emit(item) {
@@ -701,7 +790,6 @@ mod tests {
         state_set(StateKind::Agents, "a-w", &json!({"id":"a-w","role":"worker"})).unwrap();
         let payload = json!({ "hook_event_name": "Stop", "transcript_path": tp });
 
-        assert!(!record_reply("a-w", &payload).unwrap(), "workers emit no reply");
         assert!(record_reply("a-o", &payload).unwrap());
         assert!(!record_reply("a-o", &payload).unwrap(), "same turn twice → one item");
         let replies: Vec<Value> =
@@ -739,6 +827,103 @@ mod tests {
     }
 
     #[test]
+    fn worker_and_agent_turn_end_writes_the_tail_as_agent_reply() {
+        let _g = env_lock();
+        let dir = tempfile::tempdir().unwrap();
+        std::env::set_var("CDAMUX_HOME", dir.path());
+        state_set(StateKind::Agents, "a-w", &json!({"id":"a-w","role":"worker","parent":"a-o"})).unwrap();
+        state_set(StateKind::Agents, "a-f", &json!({"id":"a-f","role":"agent"})).unwrap();
+        state_set(StateKind::Agents, "a-n", &json!({"id":"a-n"})).unwrap();
+        state_set(StateKind::Agents, "a-s", &json!({"id":"a-s","role":"shell"})).unwrap();
+        let last = || read_events(0).unwrap().into_iter().rfind(|v| v["type"] == "agent_reply").unwrap();
+
+        // Cut from the start: the 2-byte chars put the 8 KiB mark mid-char ("end." is 4 bytes,
+        // then one more ASCII byte makes the tail length odd).
+        let long = format!("head {}!end.", "é".repeat(MAX_REPLY_BYTES));
+        assert!(record_reply("a-w", &json!({ "last_assistant_message": long })).unwrap());
+        let w = last();
+        let text = w["text"].as_str().unwrap();
+        assert!(text.ends_with("é!end.") && !text.contains("head"));
+        assert_eq!(text.len(), MAX_REPLY_BYTES - 1, "cut on a char boundary");
+        assert_eq!(w["truncated"], true);
+        assert_eq!((w["agent"].as_str(), w["role"].as_str(), w["parent"].as_str()), (Some("a-w"), Some("worker"), Some("a-o")));
+        assert!(!record_reply("a-w", &json!({ "last_assistant_message": long })).unwrap(), "same turn twice");
+
+        for agent in ["a-f", "a-n"] {
+            assert!(record_reply(agent, &json!({ "last_assistant_message": "short" })).unwrap());
+            let a = last();
+            assert_eq!((a["agent"].as_str(), a["role"].as_str(), a["text"].as_str()), (Some(agent), Some("agent"), Some("short")));
+            assert!(a.get("truncated").is_none() && a.get("parent").is_none());
+        }
+        assert!(!record_reply("a-s", &json!({ "last_assistant_message": "x" })).unwrap());
+        let all = read_events(0).unwrap();
+        assert!(all.iter().all(|v| v["type"] != "reply" && v["tool_only"] != true), "{all:?}");
+
+        // The log view (`events --v1`) keeps the type.
+        let view = crate::fold::V1View::new(0).unwrap().poll().unwrap();
+        let v = view.iter().find(|v| v["type"] == "agent_reply").expect("agent_reply in --v1");
+        assert_eq!((v["role"].as_str(), v["parent"].as_str(), v["truncated"].as_bool()), (Some("worker"), Some("a-o"), Some(true)));
+        assert!(view.iter().all(|v| v["type"] != "reply"));
+
+        let o = EventFilter { agent: None, orchestrators: true };
+        assert!(!o.matches(&w));
+        assert!(!o.matches(&json!({"type":"human","agent":"a-w","role":"worker"})));
+        assert!(o.matches(&json!({"type":"human","agent":"a-o"})));
+        assert!(EventFilter { agent: Some("a-o".into()), orchestrators: false }.matches(&w));
+        std::env::remove_var("CDAMUX_HOME");
+    }
+
+    #[test]
+    fn agent_replies_never_shorten_the_other_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let live = dir.path().join("events.jsonl");
+        let max = 4096;
+        let reply = || {
+            let mut m = item(AGENT_REPLY);
+            m.insert("text".into(), json!("x".repeat(900)));
+            m
+        };
+        let types = |t: &str| {
+            let all = read_at(&live, 0).unwrap();
+            all.iter().filter(|v| v["type"] == t).map(|v| line_cursor(v).unwrap()).collect::<Vec<_>>()
+        };
+        // A text quoting the mark is no agent reply.
+        let mut quoting = item("msg");
+        quoting.insert("text".into(), json!(r#""type":"agent_reply""#));
+        assert!(!is_agent_reply_line(Value::Object(quoting).to_string().as_bytes()));
+
+        append_at(&live, item("msg"), max).unwrap();
+        for _ in 0..40 {
+            append_at(&live, reply(), max).unwrap();
+        }
+        assert_eq!(append_at(&live, item("msg"), max).unwrap(), 42, "cursors keep counting");
+        assert!(!rotated_path(&live).exists(), "replies alone never rotate");
+        assert_eq!(types("msg"), [1, 42]);
+        let kept = types(AGENT_REPLY);
+        assert_eq!(kept.last(), Some(&41), "the newest replies stay: {kept:?}");
+        assert!(kept.len() < 10 && std::fs::metadata(&live).unwrap().len() < 3 * max);
+        assert!(read_at(&live, 1).is_ok(), "dropped replies expire no cursor");
+
+        // Orchestrator history rotates on its own bytes only.
+        let mut others = 0;
+        while !rotated_path(&live).exists() {
+            append_at(&live, item("msg"), max).unwrap();
+            others += 1;
+        }
+        // Its own dir: the rotated segment's name does not depend on the live one.
+        let other = tempfile::tempdir().unwrap();
+        let plain = other.path().join("events.jsonl");
+        let mut alone = 2;
+        while !rotated_path(&plain).exists() {
+            append_at(&plain, item("msg"), max).unwrap();
+            alone += 1;
+        }
+        // The same count as a journal without replies (give or take longer cursor digits).
+        assert!(others + 2 >= alone - 3, "{others} vs {alone}");
+        assert_eq!(types("msg").len(), others + 2);
+    }
+
+    #[test]
     fn tool_only_stop_writes_one_status_never_a_reply() {
         let _g = env_lock();
         let dir = tempfile::tempdir().unwrap();
@@ -754,7 +939,7 @@ mod tests {
             "last_assistant_message": "",
             "status": "completed",
         });
-        assert!(!record_reply("a-w", &stop).unwrap(), "workers emit nothing");
+        assert!(!record_reply("a-w", &stop).unwrap(), "workers emit nothing without prose");
         assert!(record_reply("a-o", &stop).unwrap(), "tool-only stop writes one item");
         assert!(!record_reply("a-o", &stop).unwrap(), "same turn twice → one item");
         let all = read_events(0).unwrap();

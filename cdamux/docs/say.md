@@ -5,9 +5,9 @@ machine. No listener, no auth: callers decide who may run them.
 
 `msg send --to <orchestrator>` is a mailbox (an idle orchestrator only gets a
 "N messages" nudge, never the text) and `cdamux send` pastes even mid-turn. `say` is the
-safe human-to-orchestrator path.
+safe human-to-agent path (orchestrator, worker or plain agent).
 
-## `cdamux say <orch-id|session> --from <label> [--json] "text"`
+## `cdamux say <agent-id|session> --from <label> [--json] "text"`
 
 ```bash
 cdamux say a-xxxxx --from alice "what is the state of the PR?"   # → m-ab12c delivered
@@ -22,8 +22,20 @@ printf %s "$TEXT" | cdamux say a-xxxxx --from alice --json -     # text on stdin
   Bridges should use `-` so human text never sits on argv (visible in `ps`). Same rules
   as argv text (empty, control characters, 2 KB → exit 2). Same for `msg answer`.
 
-- The target (agent id, or tmux / registry session name) must be an **orchestrator**.
-  A worker → exit 2, with a message pointing to `msg send`. Unknown or ambiguous → exit 2.
+- The target (agent id, or tmux / registry session name) must be an **orchestrator**, a
+  **worker** or an **agent** (no role recorded counts as `agent`). Any other role, unknown
+  or ambiguous → exit 2.
+- **A worker or agent target takes `say` from outside any agent only**: the text reaches
+  it as the human's own prompt, so a caller with `CDAMUX_AGENT_ID`, `CDAMUX_AGENT_RUN` or
+  `CDAMUX_BROKER` set → exit 2, pointing to `msg send`. A front end must not run from
+  inside an agent's environment. This reads the environment, it is not a security
+  boundary (sandboxed workers cannot write `$CDAMUX_HOME` anyway). An orchestrator target
+  keeps its earlier rule: no caller check.
+- A worker or agent is also never typed into while its record says `turn: running` or
+  `exited`, while a Claude one has not submitted its first prompt (a startup dialog may be
+  up), or while its pane is back at a shell / `mise` / `direnv`: the prompt stays queued.
+- A worker `blocked` on an ask queues the prompt until the ask is answered; answer it with
+  `msg answer`. The parent orchestrator is not told about a `say` to its worker.
 - The prompt reaches the pane as `[<label>] text`, pasted with Enter. The label is one
   line of at most 64 bytes, without control characters or `[` / `]` (no forged prefix). The text may hold
   `\n` and `\t`; any other control character (`\r`, ESC, …) or more than 2 KB → exit 2.
@@ -35,13 +47,13 @@ printf %s "$TEXT" | cdamux say a-xxxxx --from alice --json -     # text on stdin
   paste's Enter would answer it), sticky `blocked`, no pane, or a human typing through
   a tmux client attached to the orchestrator's session in the last 30 s (presence,
   ADR-023 rule 1, [architecture](architecture.md)) — → queued, outcome `queued`.
-- The queue is `$CDAMUX_HOME/say/<orch-id>.jsonl`: persistent, FIFO. The next turn end
-  of that orchestrator pastes **one** queued prompt; the paste starts a turn, so the
+- The queue is `$CDAMUX_HOME/say/<agent-id>.jsonl`: persistent, FIFO. The next turn end
+  of that agent pastes **one** queued prompt; the paste starts a turn, so the
   following prompt waits for the one after. Nothing is pasted during a running turn:
   the idle check runs again under the queue lock right before the paste, and a paste
   marks a hooked orchestrator `working` under that lock, so concurrent `say` calls
   paste one prompt and queue the rest.
-- A local draft left untouched for ≥ 10 s on an idle orchestrator gets the paste
+- A local draft left untouched for ≥ 10 s on an idle target gets the paste
   appended, and Enter submits both (the inbox wake line does the same after 60 s, ADR-018).
 - Every accepted `say` appends one `human` item to the [events feed](events.md)
   (`id, agent, from, text`), at call time, delivered or queued. The paste itself — at
@@ -59,9 +71,10 @@ I/O failure. Callers should time out above 10 s (see the wait above).
 ### Turn-end delivery
 
 The status hook (`cda-hook status`) runs the hidden `cdamux msg drain <agent-id>` after
-it records an orchestrator's `idle` on `Stop` / `stop`, only when its queue file is not
-empty (no process otherwise). The drain checks the reported status is `idle` again and
-does not wait for a quiet pane; while a human types at the session (presence) it pastes
+it records an orchestrator's, worker's or agent's `idle` on `Stop` / `stop`, only when its
+queue file is not empty (no process otherwise). The drain checks the reported status again
+(`idle`; for a worker or agent also a sticky `done` / `error`, since a worker reports
+`done` before its turn ends) and does not wait for a quiet pane; while a human types at the session (presence) it pastes
 nothing and starts a background `cdamux msg drain --retry <id>`, which pastes the prompt
 once the hold ends ([architecture](architecture.md), Presence). A `say` queued by
 presence starts the same retry. Fail-open like the other hook steps.

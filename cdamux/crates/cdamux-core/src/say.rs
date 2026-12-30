@@ -1,9 +1,9 @@
-//! Human → orchestrator: `cdamux say` pastes a labelled prompt into an idle orchestrator
-//! or queues it (`$CDAMUX_HOME/say/<id>.jsonl`, FIFO) until a turn ends; `msg answer`
+//! Human → agent: `cdamux say` pastes a labelled prompt into an idle orchestrator, worker
+//! or plain agent (the last two only when called outside any agent) or queues it (`$CDAMUX_HOME/say/<id>.jsonl`, FIFO) until a turn ends; `msg answer`
 //! answers a worker's ask on the human's behalf. Spec: `docs/say.md`.
 
 use crate::agent_status::load_reported_status;
-use crate::events::emit;
+use crate::events::{add_agent_scope, emit};
 use crate::hooklog::hook_log;
 use crate::elevate::{ElevateReply, ELEVATE_ANSWER_MAX_BYTES};
 use crate::msg::{
@@ -14,7 +14,7 @@ use crate::msg::{
 use crate::paths::cdamux_state_dir;
 use crate::send::send_to_session;
 use crate::session::SessionState;
-use crate::state::{state_append, state_update, try_entity_lock, with_entity_lock, write_atomic, StateKind};
+use crate::state::{state_append, state_get, state_update, try_entity_lock, with_entity_lock, write_atomic, StateKind};
 use crate::tmux::list_panes_all;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -40,7 +40,7 @@ impl SayOutcome {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SayResult {
     pub id: String,
-    /// Resolved orchestrator agent id.
+    /// Resolved target agent id.
     pub target: String,
     pub outcome: SayOutcome,
 }
@@ -119,7 +119,9 @@ fn deliver_next(
         }
         let rest: String = lines.map(|l| format!("{l}\n")).collect();
         write_atomic(&path, rest.as_bytes())?;
-        emit(json!({ "type": "delivered", "ts": now_ts(), "id": q.id, "agent": orch }));
+        let mut item = json!({ "type": "delivered", "ts": now_ts(), "id": q.id, "agent": orch });
+        add_agent_scope(&mut item, orch);
+        emit(item);
         log("pasted");
         if matches!(
             load_reported_status(orch),
@@ -150,10 +152,38 @@ fn check_label(s: &str) -> Result<(), MsgError> {
     Ok(())
 }
 
-/// Deliver `text` to an orchestrator as a human prompt `[from] text`: pasted when it is
+/// Roles `say` and its turn-end drain accept.
+fn takes_say(role: &str) -> bool {
+    matches!(role, "orchestrator" | "worker" | "agent")
+}
+
+/// Whether the pane of `agent` can take a paste now. An orchestrator's always can (status
+/// and quiet window decide). A worker or plain agent also needs a turn that is not running
+/// (a `done` it reported mid-turn hides a dialog) and a CLI that is still there.
+fn pane_takes_prompt(agent: &str, role: &str, host: &str) -> bool {
+    if role == "orchestrator" {
+        return true;
+    }
+    let rec = state_get(StateKind::Agents, agent).ok().flatten().unwrap_or_default();
+    let field = |k: &str| rec.get(k).and_then(|v| v.as_str()).filter(|s| !s.is_empty());
+    let turn_allows = match field("turn") {
+        Some("running" | "exited") => false,
+        Some(_) => true,
+        // A Claude agent with a status and no turn yet has not submitted its first prompt:
+        // a startup dialog may be up (as `wake_plan`).
+        None => field("client") != Some("claude") || field("status").is_none(),
+    };
+    turn_allows && !list_panes_all().get(host).is_some_and(|p| p.cli_exited())
+}
+
+/// Deliver `text` to an agent as a human prompt `[from] text`: pasted when it is
 /// at rest (reported `idle`, sticky `done` / `error`, or no status, and a quiet pane), else queued for its next turn
-/// end ([`say_drain`]). A `needs_input` orchestrator waits on a permission prompt, where
-/// the paste's Enter would answer it, so that is queued too. One `human` event per call,
+/// end ([`say_drain`]). A `needs_input` agent waits on a permission prompt, where
+/// the paste's Enter would answer it, so that is queued too.
+///
+/// `caller` names the agent running the command (`None` outside one). `say` speaks as the
+/// human, so a worker or plain agent refuses every agent caller; an orchestrator target
+/// keeps its earlier rule (no caller check). One `human` event per call,
 /// written before the prompt is queued (a failed queue write leaves it without a
 /// `delivered`).
 ///
@@ -162,6 +192,7 @@ pub fn say(
     target: &str,
     from: &str,
     text: &str,
+    caller: Option<&str>,
     quiet_secs: u32,
     idle_override: Option<Option<u32>>,
 ) -> Result<SayResult, MsgError> {
@@ -170,22 +201,30 @@ pub fn say(
     let from = from.trim();
     let to = resolve_agent_id(target)?;
     let (role, host) = agent_role_and_host(&to)?;
-    if role != "orchestrator" {
+    if !takes_say(&role) {
         return Err(MsgError::Invalid(format!(
-            "'{target}' is a {role}, not an orchestrator; use `cdamux msg send --to {target}`"
+            "'{target}' is a {role}: say takes an orchestrator, a worker or an agent"
+        )));
+    }
+    if let Some(c) = caller.filter(|_| role != "orchestrator") {
+        return Err(MsgError::Invalid(format!(
+            "'{target}' is a {role}: say is the human's prompt and is refused inside an agent \
+             ({c}); use `cdamux msg send --to {target}`"
         )));
     }
     let id = generate_msg_id().ok_or_else(|| MsgError::Io("urandom unavailable".into()))?;
-    // A human typing at the orchestrator's session (ADR-023 rule 1): queue at once, a
+    // A human typing at the target's session (ADR-023 rule 1): queue at once, a
     // drain retry pastes it once the hold ends. Read before the push: a tmux call between
     // the push and the paste widens the window where a concurrent `say` pastes this one.
     let present = || host.as_deref().is_some_and(|h| host_presence_hold(h) > 0);
     let typing = present();
     // Before the push: a concurrent drain may paste it at once, and its `delivered` item
     // must follow this one in the journal.
-    emit(json!({
+    let mut item = json!({
         "type": "human", "ts": now_ts(), "id": id, "agent": to, "from": from, "text": text,
-    }));
+    });
+    add_agent_scope(&mut item, &to);
+    emit(item);
     queue_push(
         &to,
         &Queued { id: id.clone(), ts: now_ts(), from: from.into(), text: text.into() },
@@ -210,7 +249,9 @@ pub fn say(
     // Fresh snapshot under the queue lock: a concurrent `say` may have just pasted.
     let ready = || {
         let (status, idle) = snapshot();
-        should_paste(status, idle, quiet_secs) && !present()
+        should_paste(status, idle, quiet_secs)
+            && !present()
+            && host.as_deref().is_some_and(|h| pane_takes_prompt(&to, &role, h))
     };
     let delivered = match host.as_deref().filter(|_| at_rest && should_paste(status, idle, quiet_secs)) {
         Some(h) => deliver_next(&to, |t| paste_into(h, t), ready)?.as_deref() == Some(id.as_str()),
@@ -245,12 +286,12 @@ fn drain_once(
     at_rest: impl Fn(Option<SessionState>) -> bool,
 ) -> Result<(Option<String>, u32), MsgError> {
     let (role, host) = agent_role_and_host(agent)?;
-    let Some(h) = host.filter(|_| role == "orchestrator") else {
+    let Some(h) = host.filter(|_| takes_say(&role)) else {
         return Ok((None, 0));
     };
     let held = std::cell::Cell::new(0);
     let ready = || {
-        at_rest(load_reported_status(agent)) && {
+        at_rest(load_reported_status(agent)) && pane_takes_prompt(agent, &role, &h) && {
             held.set(host_presence_hold(&h));
             held.get() == 0
         }
@@ -266,11 +307,16 @@ fn spawn_drain_retry(agent: &str) {
 }
 
 /// Turn-end hook (`cdamux msg drain`): paste the oldest queued prompt of an orchestrator
-/// that reports `idle`. One prompt per turn end: the paste starts the next turn. A human
+/// that reports `idle`, or of a worker / agent that reports `idle`, `done` or `error` (a
+/// worker reports `done` before its turn ends). One prompt per turn end: the paste starts the next turn. A human
 /// typing at its session holds the paste (ADR-023 rule 1); a background retry
 /// ([`run_drain_retry`]) pastes it once the hold ends. Returns the delivered prompt id.
 pub fn say_drain(agent: &str) -> Result<Option<String>, MsgError> {
-    let (id, held) = drain_once(agent, |s| s == Some(SessionState::Idle))?;
+    let orchestrator = agent_role_and_host(agent)?.0 == "orchestrator";
+    let (id, held) = drain_once(agent, |s| {
+        s == Some(SessionState::Idle)
+            || (!orchestrator && matches!(s, Some(SessionState::Done | SessionState::Error)))
+    })?;
     if held > 0 {
         hook_log("say", agent, "presence_held", json!({ "secs": held }));
         spawn_drain_retry(agent);
@@ -430,6 +476,11 @@ mod tests {
     use serde_json::Value;
 
     /// A human outside any agent.
+    fn say(target: &str, from: &str, text: &str, quiet: u32, idle: Option<Option<u32>>) -> Result<SayResult, MsgError> {
+        super::say(target, from, text, None, quiet, idle)
+    }
+
+    /// A human outside any agent.
     fn answer_ask(ask_id: &str, from: &str, text: &str) -> Result<AnswerResult, MsgError> {
         super::answer_ask(ask_id, from, None, text)
     }
@@ -490,12 +541,39 @@ mod tests {
     }
 
     #[test]
-    fn say_rejects_worker_unknown_and_empty() {
+    fn say_takes_workers_and_agents_from_outside_an_agent_only() {
+        with_home(|| {
+            agent("a-so6", "orchestrator", None, "working");
+            agent("a-sw6", "worker", Some("a-so6"), "working");
+            agent("a-sa6", "agent", None, "working");
+            agent("a-sh6", "shell", None, "idle");
+            for caller in ["a-so6", "a-sw6", "a-sa6", "a sandboxed worker"] {
+                for target in ["a-sw6", "a-sa6"] {
+                    let e = super::say(target, "alice", "hi", Some(caller), 10, Some(Some(99))).unwrap_err();
+                    assert!(matches!(&e, MsgError::Invalid(m) if m.contains("msg send")), "{e}");
+                }
+            }
+            assert!(human_events().is_empty());
+            assert_eq!(queue_len("a-sw6") + queue_len("a-sa6"), 0);
+            assert!(matches!(say("a-sh6", "alice", "hi", 10, None), Err(MsgError::Invalid(_))));
+
+            for target in ["a-sw6", "a-sa6"] {
+                assert_eq!(say(target, "alice", "hi", 10, Some(Some(99))).unwrap().outcome, SayOutcome::Queued);
+            }
+            // An orchestrator target keeps its earlier rule.
+            let r = super::say("a-so6", "alice", "hi", Some("a-sa6"), 10, Some(Some(99))).unwrap();
+            assert_eq!(r.outcome, SayOutcome::Queued);
+            let ev = human_events();
+            assert_eq!((ev[0]["role"].as_str(), ev[0]["parent"].as_str()), (Some("worker"), Some("a-so6")));
+            assert_eq!(ev[1]["role"], "agent");
+            assert!(ev[2].get("role").is_none(), "{}", ev[2]);
+        });
+    }
+
+    #[test]
+    fn say_rejects_unknown_and_empty() {
         with_home(|| {
             agent("a-so1", "orchestrator", None, "idle");
-            agent("a-sw1", "worker", Some("a-so1"), "working");
-            let e = say("a-sw1", "alice", "hi", 10, Some(Some(99))).unwrap_err();
-            assert!(matches!(&e, MsgError::Invalid(m) if m.contains("msg send")), "{e}");
             assert!(matches!(say("a-nope", "alice", "hi", 10, None), Err(MsgError::NotFound(_))));
             assert!(matches!(say("a-so1", "alice", "  ", 10, None), Err(MsgError::Invalid(_))));
             assert!(matches!(say("a-so1", "", "hi", 10, None), Err(MsgError::Invalid(_))));

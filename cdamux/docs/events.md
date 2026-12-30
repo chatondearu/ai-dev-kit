@@ -2,7 +2,8 @@
 
 A read-only, append-only feed to **follow orchestrators** from outside cdamux
 (e.g. a chat bridge): worker messages to an orchestrator, agent status changes,
-and the orchestrator's own replies to the human — prose only, no tool detail.
+the orchestrator's own replies to the human and the end of each worker's / agent's
+turn-end text — prose only, no tool detail.
 Backing store: the `$CDAMUX_HOME/events.jsonl` journal (ADR-011 §2). Local CLI
 only: no network listener, no access control (callers enforce who may read).
 
@@ -24,7 +25,7 @@ One JSON object per line. Every item has:
 | ----- | ------- |
 | `v` | Schema version, `1`. New optional fields may appear without a bump; a removed or retyped field bumps it. |
 | `cursor` | Opaque string; pass it back as `--since`. Today a sequence number that keeps counting across rotation. |
-| `type` | `msg`, `status`, `lifecycle`, `reply`, `human`, `delivered`, `board.card`, `board.scope`. Ignore unknown types. |
+| `type` | `msg`, `status`, `lifecycle`, `reply`, `agent_reply`, `human`, `delivered`, `board.card`, `board.scope`. Ignore unknown types. |
 | `ts` | Unix seconds. |
 
 | `type` | Fields | Written when |
@@ -33,8 +34,9 @@ One JSON object per line. Every item has:
 | `status` | `agent, status, prev, role?, parent?, turn_id?, tool_only?` | Any agent write changes the value — `state append`/`set` (hooks, `msg send` side effects), finalize, dismiss, kill, reap; `prev` is `null` for the first one. Emitted under the agent record lock, so journal order matches write order. Also an orchestrator turn that ended with **no assistant prose**: `tool_only: true`, its `turn_id`, and `status` = `prev` = the recorded status (no change) — see [Client coverage](#client-coverage-for-reply). |
 | `lifecycle` | `agent, event, role?, parent?, host?` | `event`: `spawn` (record created by a spawn), `finalize` (sweep, dismiss or kill turned the agent `error`; at most one per agent), `dismiss` (Fleet / nav `d`), `kill` (Fleet / nav `x`, `worker kill`), `archive` (record moved to `archive/` by gc, dismiss or `migrate-home`). The matching `status` item comes first. |
 | `reply` | `agent, text, turn_id, truncated?` | An orchestrator's turn ends (`Stop` hook) with assistant prose: the **text blocks** of the last turn joined by a blank line — no thinking, tool calls or tool results. Never written for a turn without prose. |
-| `human` | `id, agent, from, text` | `cdamux say` accepted a human prompt for orchestrator `agent` (`id` = the `say` message id), whether it was pasted or queued — see [`say.md`](say.md) |
-| `delivered` | `id, agent` | That `human` prompt (same `id`) was pasted into orchestrator `agent`'s pane: at once by `say`, or later by the turn-end drain of a queued prompt. At most one per `id` unless a killed drain pasted it twice. Always after its `human` item. Best effort (fail-open journal write): a `human` without a `delivered` is *probably* still queued — the [hook log](#hook-log-cdamux_homelogshookslog) (`pasted` by id) is authoritative. |
+| `agent_reply` | `agent, role, parent?, text, turn_id, truncated?` | The turn of a `worker` or `agent` ends with assistant prose. Same source as `reply`, but `text` keeps the **end** (the last 8 KiB): `truncated: true` means the start was cut. A turn without prose writes nothing. Nothing mid-turn. |
+| `human` | `id, agent, from, text, role?, parent?` | `cdamux say` accepted a human prompt for agent `agent` (`id` = the `say` message id), whether it was pasted or queued — see [`say.md`](say.md). `role` / `parent` only when the target is a worker or agent. |
+| `delivered` | `id, agent, role?, parent?` | That `human` prompt (same `id`) was pasted into `agent`'s pane: at once by `say`, or later by the turn-end drain of a queued prompt. At most one per `id` unless a killed drain pasted it twice. Always after its `human` item. Best effort (fail-open journal write): a `human` without a `delivered` is *probably* still queued — the [hook log](#hook-log-cdamux_homelogshookslog) (`pasted` by id) is authoritative. |
 | `board.card` | `card, column, foam_status, live, pr?` | Agent status write: foam status, attached live status, or column of the projection changed. `cdamux board refresh`: foam status differs from the previous resume index (`board-index.json`, ADR-021) — not live status or column alone. `card` is the snapshot id (`{project}:{slug}`). `ts` is unix seconds. `GET /v1/board` does not emit. |
 | `board.scope` | `card: null, scope` | No longer emitted: it came from the Fleet Board tab, removed by ADR-034. Older journals still hold it. |
 
@@ -87,9 +89,10 @@ it closes (additive since 2026-12-28, no bump):
 ### Filters
 
 - `--agent <id>`: items whose `agent`, `to`, `from` or `parent` is `<id>` — an
-  orchestrator's replies, its inbox traffic and its workers' status.
-- `--orchestrators`: every `msg` / `reply` / `human` item, and `status` /
-  `lifecycle` items of agents whose role is `orchestrator`.
+  orchestrator's replies, its inbox traffic and its workers' status and `agent_reply`.
+- `--orchestrators`: every `msg` / `reply` item, `human` / `delivered` items of
+  orchestrators, and `status` / `lifecycle` items of agents whose role is
+  `orchestrator`. Never an `agent_reply`.
 
 ## Cursor semantics
 
@@ -115,17 +118,23 @@ it closes (additive since 2026-12-28, no bump):
 
 - Two segments: `events.jsonl` (live) rotates to `events.1.jsonl` once it reaches
   2 MiB, replacing the previous one — so 2–4 MiB of history is retained.
-- `msg.text` follows the inbox cap (line ≤ 2 KB). `reply.text` is capped at 8 KiB
-  (cut on a character boundary) with `truncated: true`.
+- `agent_reply` lines do **not** count towards that 2 MiB, so workers never shorten the
+  other history. Their retention is best effort: when the live segment holds 2 MiB of
+  them, the oldest are dropped down to 1 MiB (no cursor is refused for it, the client just
+  never sees them). Each of the two files may thus reach about 4 MiB.
+- `msg.text` follows the inbox cap (line ≤ 2 KB). `reply.text` and `agent_reply.text` are
+  capped at 8 KiB (cut on a character boundary) with `truncated: true`; a `reply` keeps the
+  start, an `agent_reply` the end.
 - Writers are fail-open: a journal error never fails `msg send`, a state write or a
   hook; that item is lost (a `reply` turn is then left unrecorded and retried at the
   next turn end). A line torn by a failed write is skipped by readers; the next item
   starts on its own line.
 
-## Client coverage for `reply`
+## Client coverage for `reply` and `agent_reply`
 
 The status hook (`cda-hook status`) calls `cdamux events reply <agent-id>` with the
-hook payload on stdin at turn end, only for agents whose role is `orchestrator`.
+hook payload on stdin at turn end, for agents whose role is `orchestrator` (`reply`),
+`worker` or `agent` (`agent_reply`; a record without a role counts as `agent`).
 cdamux reads `transcript_path` (last 512 KiB), finds the last user line holding text,
 and keeps the assistant text after it. The transcript can lag the `Stop` hook: when
 the payload's `last_assistant_message` is not the end of that text (or there is no
@@ -137,15 +146,19 @@ A turn already recorded (same `turn_id`, kept as
 `last_reply_turn` in the agent record) is not written twice. The hook allows 1s;
 on timeout it retries once without `transcript_path` so the journal still gets a line.
 
-| Client | `reply` |
-| ------ | ------- |
+| Client | Turn-end text |
+| ------ | ------------- |
 | Claude Code | Yes: `Stop` hook + transcript. |
-| Cursor | `stop` hook. Prose when the transcript matches; otherwise one tool-only `status`. |
-| opencode, Codex | Not yet (no turn-end hook wired to `events reply`). |
+| Claude Code, sandboxed worker | Yes, but only the last assistant message: the broker drops transcript paths. |
+| Cursor | `stop` hook, from the transcript. None without a matching one (an orchestrator then gets a tool-only `status`), so none for a sandboxed worker. |
+| Codex, Grok, Antigravity | Not verified: the same adapter runs on `Stop`, and text appears only if their payload carries `last_assistant_message`. |
+| opencode | No: its turn-end event carries no text. |
+| Print-mode runs (`cdamux run`) | Only if the client runs its `Stop` hook there; otherwise see the v2 `agent.turn` events below. |
 
 Gaps: a turn whose prompt sits more than 512 KiB back in the transcript keeps only
 the assistant text in that tail. If Claude continues a turn after `Stop` (a hook
-blocked it), the continuation yields a second `reply` holding the turn's full text.
+blocked it), the continuation yields a second `reply` / `agent_reply` holding the turn's
+full text.
 
 ## Event log v2 (`$CDAMUX_HOME/log/`, journal `v: 2`)
 
@@ -201,7 +214,7 @@ are produced today.
 | Written by | Events |
 | ---------- | ------ |
 | `msg.rs` `append_message` (every inbox, every kind, `report` included) | `msg` (`idem: msg:<id>`), `msg.ack` on `msg read --ack` (`idem: msg.ack:<id>`) |
-| every `v: 1` feed item (`events::emit`) | `msg`; `status` → `agent.status`, or `agent.turn` when `tool_only`; `reply` → `agent.turn`; `lifecycle` → `agent.spawn`, `agent.archive`, or `agent.exit` (`kill` / `dismiss` carry `class: killed`); `human`, `delivered`, `board.card`, `board.scope` unchanged |
+| every `v: 1` feed item (`events::emit`) | `msg`; `status` → `agent.status`, or `agent.turn` when `tool_only`; `reply` → `agent.turn`; `agent_reply` → `agent.turn` with `feed: agent_reply`; `lifecycle` → `agent.spawn`, `agent.archive`, or `agent.exit` (`kill` / `dismiss` carry `class: killed`); `human`, `delivered`, `board.card`, `board.scope` unchanged |
 | `lock.rs` `acquire_run` (`cdamux run`, `cdamux run drain`) / `acquire_merge` (`cdamux merge`) | `lock` `{name: run\|merge, action: acquire\|release\|wait\|refuse, path, holder}`; `run` = the holder's run id; `holder` = the `/proc` scan line, empty when none. Files: `.orch/orch.lock` (+ `.run`, or `.orch/orch.lock.d/{pid,run}` without `flock(1)`), `.orch/merge.lock` |
 | `queue.rs` (`cdamux run --queue`, the holder's drain) | `queue` `{action: enqueue\|claim\|drop\|drain, job: {id, mode, issues[], pr, requester}}` with `repo`: `enqueue` = a job written (or a dead run's claim requeued, `requeued_from`); `claim` = a holder took it (`run` = that run); `drop` = it left without running (rejected to `bad/`, every id owned elsewhere or held by an open blocker; `reason`); `drain` = its last worker ended. |
 | `merge.rs` (`cdamux merge`) | `pr` `{action: update\|checks\|mergeable\|merge, number, head, allowlist, …}` with `repo`: `update` = a behind PR rebased and published (`from` = the old head); `checks` `{state}` = CI on the new head; `mergeable` `{mergeable, ok}`; `merge` `{ok, reason?}`, the only one with an idempotency key, `pr.merge:<repo>#<n>:<sha>` (success only). `lock {name: merge}` events come from `lock.rs` above. See [`merge.md`](merge.md) |

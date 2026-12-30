@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): a review verdict for every cdamux merge"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-29
+updated: 2026-12-30
 github_issue: 1038
 ---
 

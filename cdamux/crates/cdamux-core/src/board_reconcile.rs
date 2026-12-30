@@ -17,7 +17,7 @@
 
 use crate::board_archive::{self, link_neutral, Moves};
 use crate::board_index::{board_drift, foam_board_cards, gh_default_and_merged, is_card_filename, rfc3339_now, BoardCard, BoardDrift, MergedPr};
-use crate::merge::{agents_allow_no_checks, classify_checks, repo_root, run_in, take_lock, Checks, Merger, Opts, Paths, Stop};
+use crate::merge::{repo_root, run_in,take_lock, Checks, Merger, Opts, Paths, Stop};
 use crate::run_review::{record_verdict, Verdict};
 use crate::task_pick::{fm_get, has_section};
 use serde_json::Value;
@@ -365,20 +365,24 @@ fn issues_of(body: &str) -> Vec<u64> {
 }
 
 /// One attempt, no CI wait (the caller holds the merge lock): green checks, then the merge under
-/// the lock. A PR left open is retried by the next reconcile. The diff of `head` is already
+/// the lock. Only checks not reported at all are waited for, up to `ORCH_CI_NO_CHECKS_GRACE`.
+/// A PR left open is retried by the next reconcile. The diff of `head` is already
 /// known to be `publishable` (no content change), so it is recorded as `skipped` for the merge
 /// gate: a PR head that moved since is stale there.
 fn land_pr(repo: &Path, num: u64, (head, base): (&str, &str), issues: &[u64]) -> String {
-    let n = num.to_string();
-    let checks = run_in(repo, "gh", &["pr", "checks", &n, "--json", "name,state,bucket"]);
-    let allow_none = std::env::var("ORCH_ALLOW_NO_CHECKS").is_ok_and(|v| v == "1") || agents_allow_no_checks(repo);
-    let state = classify_checks(checks.stdout.trim(), allow_none);
+    let merger = Merger::new(repo, num, Opts { paths: Paths::Any, no_rebase: false, no_verdict: None });
+    let interrupted = |sig| format!("board: reconcile PR #{num} interrupted (signal {sig}); left open");
+    let state = match merger.checks_now() {
+        Ok(state) => state,
+        Err(Stop::Refuse(why)) => return format!("board: reconcile PR #{num} not merged ({why}); left open"),
+        Err(Stop::Signal(sig)) => return interrupted(sig),
+    };
     if state != Checks::Green {
         return format!("board: reconcile PR #{num} checks {state:?}; left open for the next reconcile");
     }
     let reason = "board reconcile: statuses, moves and link paths only";
     record_verdict(&repo_root(repo), num, Verdict::Skipped, (head, base), reason, "cdamux-board");
-    match Merger::new(repo, num, Opts { paths: Paths::Any, no_rebase: false, no_verdict: None }).merge() {
+    match merger.merge() {
         Ok(_) => {
             let msg = format!("Done: card moved to done by board reconcile PR #{num}.");
             let failed: Vec<String> = issues
@@ -393,7 +397,7 @@ fn land_pr(repo: &Path, num: u64, (head, base): (&str, &str), issues: &[u64]) ->
             }
         }
         Err(Stop::Refuse(why)) => format!("board: reconcile PR #{num} not merged ({why}); left open"),
-        Err(Stop::Signal(sig)) => format!("board: reconcile PR #{num} interrupted (signal {sig}); left open"),
+        Err(Stop::Signal(sig)) => interrupted(sig),
     }
 }
 

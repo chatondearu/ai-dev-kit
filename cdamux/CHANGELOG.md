@@ -5,6 +5,8 @@ One section per release, newest first. How to cut one:
 
 ## Unreleased
 
+- Fix: `board reconcile --pr` read a PR without checks as `Pending` forever; with
+  `orch: allow-no-checks` it now merges, after `ORCH_CI_NO_CHECKS_GRACE` (60 s).
 - Fix: under `ORCH_GUARD=text` the reviewer of `run --issue` and `--mode pr-fix` could not write
   its verdict file, so each review ended in `error`.
 - Fix: the grounding verifier no longer fails a diff for an iterator's `.skip(`, and it and the

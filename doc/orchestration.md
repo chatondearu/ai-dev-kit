@@ -193,7 +193,9 @@ Moves `in-progress` / `in-review` cards whose PR merged to `done`; `cdamux merge
 `--pr` once after a merge (`ORCH_BOARD_RECONCILE=0` skips it). No flag only reports,
 `--write` edits the work tree, `--pr` lands one commit through a `board/reconcile-*`
 PR, merged when green, and closes the cards' issues. A PR whose checks are not green
-stays open for the next run.
+stays open for the next run. A PR with no checks counts as green only with
+`orch: allow-no-checks` or `ORCH_ALLOW_NO_CHECKS=1`, once `ORCH_CI_NO_CHECKS_GRACE`
+(60 s) has passed without a check being reported.
 The same commit archives finished plans: when every card a plan names is `done`, it
 moves to `foam/archive/plans/`, its PRD to `foam/archive/prd/` with the last plan
 naming it, and Markdown links follow (`--no-archive` skips this). Every mode also

@@ -1264,10 +1264,14 @@ fn open_net(client: &str, web: bool, named: &[String]) -> bool {
     web || (named.is_empty() && crate::boundary::client_facts(client).is_some_and(|f| f.domains.is_empty()))
 }
 
-/// Can a worker starting in `base` publish? The sandbox's broker does it from a linked
-/// worktree only: a new one is, a `--here` checkout may not be.
-fn has_publish_route(sandbox: bool, here: bool, base: &Path) -> bool {
-    !sandbox || !here || crate::worker_git::read_git_record(base).is_some()
+/// Can worker `name` of `run`, starting in `base`, publish? The sandbox's broker does it
+/// from a linked worktree on the worker's own branch only
+/// ([`crate::worker_git::resolve_worker_repo`]): a new worktree is one, a `--here` checkout
+/// is usually not.
+fn has_publish_route(sandbox: bool, here: bool, base: &Path, run: &str, name: &str) -> bool {
+    !sandbox
+        || !here
+        || crate::worker_git::read_git_record(base).is_some_and(|r| crate::worker_git::is_branch_of(&r.branch, run, name))
 }
 
 /// `user` preceded by the broker commands the user config grants to the project of `repo`:
@@ -1977,7 +1981,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
             guard: req.guard,
             open_net: open_net(&client, req.web, named),
             linux: cfg!(target_os = "linux"),
-            publish: has_publish_route(sandbox, req.here, &base_cwd),
+            publish: has_publish_route(sandbox, req.here, &base_cwd, &run, &name),
             cdamux: &cdamux_exe(),
             board: &board,
         },
@@ -3778,10 +3782,14 @@ console.log('plugin ok');
         git(&["init", "-q", "-b", "main"]);
         git(&["commit", "-q", "--allow-empty", "-m", "init"]);
         git(&["worktree", "add", "-q", "-b", "side", linked.to_str().unwrap()]);
-        assert!(!has_publish_route(true, true, &main), "--here in the main checkout");
-        assert!(has_publish_route(true, true, &linked), "--here in a linked worktree");
-        assert!(has_publish_route(true, false, &main), "a new worktree");
-        assert!(has_publish_route(false, true, &main), "the text guard pushes by itself");
+        let route = |sandbox, here, base: &Path| has_publish_route(sandbox, here, base, "r1", "w");
+        assert!(!route(true, true, &main), "--here in the main checkout");
+        assert!(!route(true, true, &linked), "--here on a branch that is not the worker's");
+        assert!(route(true, false, &main), "a new worktree");
+        assert!(route(false, true, &main), "the text guard pushes by itself");
+        let own = worker_branch("r1", "w");
+        assert!(Command::new("git").arg("-C").arg(&linked).args(["switch", "-q", "-c", &own]).status().unwrap().success());
+        assert!(route(true, true, &linked), "--here on the worker's own branch");
     }
 
     #[test]

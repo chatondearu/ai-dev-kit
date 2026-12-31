@@ -497,7 +497,7 @@ boundary text, `worker-preamble-sandbox.md` or `worker-preamble-text.md` (Claude
 | Client | How `cdamux` is typed: by name, or by absolute path for Codex, Grok and a client not known to the preamble |
 | `--web`, or an ACP agent with no `domains` | Network: the agent's own hosts, or any host on port 443 |
 | Host OS (sandbox) | Linux: a server listens on the sandbox's own loopback, `nix develop -c` is named. macOS: neither |
-| `--here` outside a linked worktree (sandbox) | No publishing route: the worker asks its parent to publish |
+| `--here`, unless in a linked worktree on the worker's own branch (sandbox) | No publishing route: the worker asks its parent to commit and publish |
 
 Every text states what runs (dependencies, network, local server, browser) and asks to
 keep the client's own worktree feature off. One golden text per client and boundary pair

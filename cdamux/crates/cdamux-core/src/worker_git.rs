@@ -195,7 +195,7 @@ fn remote_url_ok(url: &str, allow_local: bool) -> bool {
 }
 
 /// Whether `branch` is the one spawned for worker `name` of `run` (either layout).
-fn is_branch_of(branch: &str, run: &str, name: &str) -> bool {
+pub(crate) fn is_branch_of(branch: &str, run: &str, name: &str) -> bool {
     branch == crate::worker_branch(run, name) || branch == format!("worker/{run}/{name}")
 }
 

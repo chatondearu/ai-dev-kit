@@ -85,7 +85,7 @@ maintainer's disk twice in one week. Node projects pile up `node_modules`, `.nux
 
 ## Amendment 2026-12-31: automatic removal (D2)
 
-Maintainer decision D2 of the [[../plans/PLAN-factory-throughput|factory plan]]. Slice 1.8 implements it; until then the code follows decisions 1 to 6 above.
+Maintainer decision D2 of the [[../plans/PLAN-factory-throughput|factory plan]]. Implemented by slice 1.8 (see "As implemented" below).
 
 cdamux may remove, without asking:
 
@@ -98,6 +98,25 @@ The worktree of a failed worker is kept 7 days. **The first week is dry runs onl
 Never removed: a dirty worktree, one with unpublished commits, one of a live or resumable worker, one made by hand. Safeguards of slice 1.8: one setting turns it all off, removal runs on the host only and follows no symlink.
 
 This changes: decision 2 ("the worktree … never removed"), decision 3 ("Kept: … an open PR"), the constraint "never touch an open PR" and the rejected alternative "remove finished worktrees entirely". The rest holds. **Accepted cost:** a removed worktree must be recreated from its branch to be inspected.
+
+### As implemented (slice 1.8, 2026-12-31)
+
+`cdamux worker clean`; exact rules in `cdamux/docs/architecture.md`.
+
+- **Live** = any tmux session in the worktree or hosting one of its agents, `done` included;
+  decision 3 no longer lets a `done` session be cleaned under. **Resumable** = a session
+  restore record. Both keep everything, so a `done` worker is collected once killed or reaped.
+- **Finished worker** = `worker spawn` created the worktree for it and every agent that ran
+  there is `done`, or ended otherwise more than 7 days ago. Only such a worktree goes whole.
+- "Never removed: a dirty worktree, one with unpublished commits" is about the worktree and
+  its files: its ignored build folders still go once the worker is finished.
+- **Published** = no commit missing from every remote-tracking ref. A branch whose remote
+  ref was deleted and pruned after a rebase merge reads as unpublished: the worktree stays.
+- Ignored files of a removed worktree go with it.
+- **Temp folders**: `sandbox/<host>/tmp` and `codex/<host>.tmp`, emptied, not removed.
+- **Setting** `[worktrees].collect` = `auto` (7 days of dry runs from the first pass, then
+  removal), `dry-run` or `off`. The dry-run week also covers the build folders that
+  decision 3 already removed.
 
 ## References
 

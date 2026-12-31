@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): collect temp folders, builds and worktrees of finished workers"
-status: ready
+status: in-review
 priority: P1
 updated: 2026-12-31
 blocked_by: [factory-0-1-adr-amendments]

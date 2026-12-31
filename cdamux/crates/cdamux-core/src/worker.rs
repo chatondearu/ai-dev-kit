@@ -13,7 +13,7 @@ use crate::state::{
     generate_run_id, state_append, state_get, state_list, state_set, valid_state_id, StateKind,
 };
 use crate::tmux::capture_pane_text;
-use crate::worktree_clean::{clean_verdict, PrState, Verdict, WorktreeSession};
+use crate::worktree_clean::{clean_verdict, PrState, Verdict};
 use crate::worktree::{
     current_branch, git_toplevel, resolve_worktree_dest, worktree_add_new_branch, WorktreeError,
 };
@@ -1591,7 +1591,7 @@ pub fn reap_verdict(
     if !done && !idle {
         return Verdict::Keep("not finished");
     }
-    match clean_verdict(WorktreeSession::Gone, pr, own_merged) {
+    match clean_verdict(pr, own_merged) {
         Verdict::Clean(_) if pr == PrState::None && done => Verdict::Clean("own commits merged"),
         Verdict::Keep(_) if pr == PrState::None && own_commits == Some(0) && done => {
             Verdict::Clean(NOTHING_OWN)

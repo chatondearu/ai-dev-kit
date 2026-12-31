@@ -56,7 +56,8 @@ an order.
 ## Killing workers
 
 `cdamux worker kill <name>` is permanent: session gone, state finalized, never
-respawned by `restore`. The worktree and branch stay (ADR-017). Killing is a
+respawned by `restore`. The branch stays; `cdamux worker clean` later removes a
+killed worker's worktree only when nothing is lost (ADR-017). Killing is a
 duty, done in the turn that learns the fact:
 
 | Worker | Kill when |

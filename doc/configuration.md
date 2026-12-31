@@ -217,13 +217,14 @@ same orchestrator (`cdamux/docs/restore.md`). A message wakes its recipient by k
 `report_wake_secs` (default 1800) later (`cdamux/docs/architecture.md`). Spawn also refuses below
 `[worktrees].min_free_gib` free on the worktree filesystem plus the size of the checkout
 it is about to create (default 40, `0` = off), and when `df` cannot be read.
-`cdamux worker clean [--dry-run] [--root DIR]` deletes `[worktrees].disposable` build
-dirs (default `target`, `node_modules`, `.nuxt`, `.output`; git-ignored only) in
-worktrees cdamux created (a `cdamux-managed` marker in the worktree's git
-dir, or a registry agent's `cwd`; never a hand-made worktree) whose PR is merged or closed, or whose session is gone and own
-commits are in the default branch — never with an open PR, a live unfinished session,
-or when tmux cannot be listed; each spawn also runs it in the background (one pass at a
-time, log `$CDAMUX_HOME/logs/worker-clean.log`, ADR-017). Small hosts: set
+`cdamux worker clean [--dry-run] [--root DIR]` frees what finished work holds: temp folders
+of ended sessions, git-ignored `[worktrees].disposable` build dirs (default `target`,
+`node_modules`, `.nuxt`, `.output`), and a finished worker's whole worktree when it is clean
+and fully published (the branch stays). Never under a live or resumable session, never a
+hand-made worktree, never from a sandbox. `[worktrees].collect` is `auto` (default: the
+first 7 days only list what would go, with sizes), `dry-run` or `off`. Each spawn also runs
+it in the background (one pass at a time, log `$CDAMUX_HOME/logs/worker-clean.log`; exact
+rules in [cdamux/docs/architecture.md](../cdamux/docs/architecture.md), ADR-017). Small hosts: set
 `min_free_gib = 0` (and `ORCH_MIN_FREE_GIB=0` for `cdamux run`) to turn the guard off.
 `cdamux restore <orch>` rebuilds the
 orchestrator host and its workers (resume by id when recorded; a claude id whose

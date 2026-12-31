@@ -72,7 +72,8 @@ Write the new text to a scratch file outside the mapped folder, not into the rep
 
 `note query` answers each card's `contentHash`: a patch right after it needs no
 extra read. Do not commit card files: the change is already stored. A card with a
-`github_issue` still gets its `gh issue comment` on claim.
+`github_issue` still gets its `gh issue comment` on claim. A PR that delivers a card names it
+on its own body line, `Card: foam/board/<id>` (`cdamux measures` dates the PR by it).
 
 ## Exit codes
 

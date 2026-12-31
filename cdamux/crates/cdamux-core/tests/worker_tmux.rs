@@ -343,6 +343,19 @@ fn spawn_ls_peek_and_msg_by_name() {
     let pass = reap_workers("a-orch1", true, &own).unwrap();
     assert!(matches!(pass[0].verdict, Verdict::Keep("no done, no PR")), "{pass:?}");
     cdamux_core::state_append(StateKind::Agents, "a-kept", &serde_json::json!({"branch": pinned})).unwrap();
+    // Unmerged commits on another branch keep the worker, merged pinned branch or not.
+    let git = |args: &[&str]| {
+        assert!(Command::new("git").arg("-C").arg(&out.path).args(args).status().unwrap().success(), "git {args:?}");
+    };
+    git(&["switch", "-q", "-c", "follow-up"]);
+    git(&["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "follow-up"]);
+    for status in ["working", "done"] {
+        cdamux_core::state_append(StateKind::Agents, "a-kept", &serde_json::json!({"status": status})).unwrap();
+        let pass = reap_workers("a-orch1", true, &own).unwrap();
+        assert!(matches!(pass[0].verdict, Verdict::Keep("no PR, own commits not merged")), "{status}: {pass:?}");
+    }
+    cdamux_core::state_append(StateKind::Agents, "a-kept", &serde_json::json!({"status": "working"})).unwrap();
+    git(&["switch", "-q", &pinned]);
     // `done` with a removed worktree still keeps an open PR.
     cdamux_core::state_append(StateKind::Agents, "a-removed", &serde_json::json!({"status": "done"})).unwrap();
     let still_open = |_: &std::path::Path, _: &str| PrState::Open;

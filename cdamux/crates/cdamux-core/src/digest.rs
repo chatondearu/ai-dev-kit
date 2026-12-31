@@ -144,8 +144,9 @@ pub(crate) fn preview(text: &str) -> String {
 }
 
 /// The digest of `caller` (an orchestrator agent id): the unread counts (short, with the
-/// unread ask ids, so a cut never hides an ask), then due asks, then one line per recorded
-/// worker; at most [`DIGEST_MAX_BYTES`].
+/// unread ask ids, so a cut never hides an ask), then due asks, then one line per live
+/// worker, then the old asks and lines of dormant ones; at most [`DIGEST_MAX_BYTES`]. When
+/// the live lines do not fit, they shrink and then move above the asks.
 pub fn digest(caller: &str) -> Result<String, MsgError> {
     let live: HashSet<String> = crate::tmux::list_tmux_sessions()
         .unwrap_or_default()
@@ -290,8 +291,8 @@ fn digest_at(caller: &str, live: &HashSet<String>, now: u64) -> Result<String, M
     Ok(cap_lines(&lines, max))
 }
 
-/// Join `lines` with newlines within `max` bytes: whole lines in order (so the counts
-/// line and due asks go first), then `… <n> more line(s)` for what was cut. A single line longer than the cap
+/// Join `lines` with newlines within `max` bytes: whole lines in order (the caller puts
+/// what must survive first), then `… <n> more line(s)` for what was cut. A single line longer than the cap
 /// is cut at a char boundary.
 fn cap_lines(lines: &[String], max: usize) -> String {
     let full = lines.join("\n");
@@ -501,7 +502,7 @@ mod tests {
     /// Live rows shrink, then turn into name lists, rather than drop a worker.
     #[test]
     fn crowded_live_workers_are_all_shown() {
-        for (count, shape) in [(12, "worker w00-"), (30, "live: w00-")] {
+        for (count, shape) in [(15, "worker w00-"), (30, "live: w00-")] {
             TempHome::with(|home| {
                 agent(home, json!({"id": "a-orch1", "host": "c-orch", "role": "orchestrator"}), 0);
                 let names: Vec<String> = (0..count).map(|i| format!("w{i:02}-fix-the-api")).collect();
@@ -516,6 +517,7 @@ mod tests {
                 assert!(out.len() < DIGEST_MAX_BYTES, "{} bytes:\n{out}", out.len());
                 assert!(names.iter().all(|n| out.contains(n.as_str())), "{out}");
                 assert!(out.contains(shape) && out.contains("unread 5m"), "{out}");
+                assert!(!out.contains("PR #"), "full rows do not fit: {out}");
             });
         }
     }

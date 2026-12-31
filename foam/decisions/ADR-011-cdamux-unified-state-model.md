@@ -285,6 +285,23 @@ learns the fact:
 - Not built: `worker spawn --ephemeral` (kill at `done` without the orchestrator);
   `reap` plus the skill duty cover it for now.
 
+## Amendment 2026-12-31 — `reap` covers dormant and errored workers
+
+Slice 1.7 of [[../plans/PLAN-factory-throughput|PLAN-factory-throughput]] asks `reap` to
+handle dormant workers and those whose PRs are all merged, and to list a blocked one. This
+replaces the `reap` bullet of the 2026-12-07 amendment where the two differ.
+
+- **Dormant** workers (session gone) are candidates too. Without `done`, one goes only when
+  its PRs are all merged or closed. Records already killed are not listed.
+- **`error`** is no longer always kept: on a pane quiet for 10 min it follows the `idle`
+  rule. The slice does not name this status; it falls under "PRs all merged".
+- **Pinned branch:** the PRs of the branch pinned at spawn count with those of the
+  checked-out one, also when the worktree is gone. Without `done` that branch needs a
+  merged or closed PR of its own. Unmerged commits on another checked-out branch without a
+  PR still keep the worker.
+- **Blocked**, or without `done` with an open ask: listed with the ask, never killed.
+- A live `working` worker is still kept. `worker kill` is unchanged (Q23).
+
 ## Amendment 2026-12-31 — worker text in the feed, `say` to workers
 
 A consumer's chat view needs what a worker or plain agent last said, and a human way to

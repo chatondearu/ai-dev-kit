@@ -301,10 +301,12 @@ its transcript gained (one `usage` per model, `source: hook`, priced by the tabl
 count in `input`). For a `--guard=sandbox` worker the broker does it, reading only under the
 worker's client home. Not recorded: subagent transcripts.
 
-**Unknown.** A `usage` with neither counts nor an amount means nothing was reported. It is
-written at each `worker spawn` and by a run whose client prints no usage cdamux reads (other
-interactive TUIs, custom agent commands). `cost` shows `unknown` (JSON: `null`, `unreported: N`),
-never zero, until the same agent, role and tier report.
+**Unknown.** A `usage` with neither counts nor an amount means nothing was reported. A run
+whose client prints no usage cdamux reads (other interactive TUIs, custom agent commands)
+writes one that always counts. `worker spawn` writes one with `pending: true`, which counts
+only until the same agent, role and tier report. `cost` shows `unknown` (JSON: `null`,
+`unreported: N`), never zero. A row with an amount but no tokens also has `unknown` (`null`)
+token counts, without `unreported`.
 
 ```bash
 cdamux log append --type usage --agent a-w1 --task 696 \

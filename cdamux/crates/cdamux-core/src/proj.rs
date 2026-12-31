@@ -164,6 +164,10 @@ pub struct Totals {
     /// Runs that reported neither a token nor an amount.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub unreported: u64,
+    /// Spawn markers: unknown only until the same agent, role and tier report. Never set
+    /// in a [`CostState::group`] result, which counts them in `unreported`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pending: u64,
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -191,6 +195,7 @@ impl Totals {
         self.cached += o.cached;
         self.output += o.output;
         self.unreported += o.unreported;
+        self.pending += o.pending;
         for (u, a) in &o.amounts {
             *self.amounts.entry(u.clone()).or_default() += a;
         }
@@ -292,7 +297,10 @@ impl CostState {
             if let (Some(a), false) = (u.amount.filter(|a| *a > 0.0), u.unit == crate::usage::Unit::Tokens) {
                 one.amounts.insert(u.unit.as_str().to_string(), a);
             }
-            one.unreported = u64::from(!one.reported());
+            if !one.reported() {
+                let spawn = ev["data"]["pending"] == true;
+                (one.pending, one.unreported) = (u64::from(spawn), u64::from(!spawn));
+            }
             cells.entry(key).or_default().add(&one);
         }
         self.rows = cells
@@ -304,16 +312,16 @@ impl CostState {
     /// Rows on or after `since` (`YYYY-MM-DD`) summed by `by`, sorted by key.
     pub fn group(&self, since: Option<&str>, by: By) -> Vec<(String, Totals)> {
         let mut out: BTreeMap<String, Totals> = BTreeMap::new();
-        // An agent that reported, on any day, is no longer unknown for that role and tier.
+        // An agent that reported, on any day, clears its spawn marker for that role and tier.
         let who = |r: &CostRow| (r.agent.clone(), r.role.clone(), r.tier.clone());
         let reported: std::collections::BTreeSet<_> = self.rows.iter().filter(|r| r.totals.reported()).map(who).collect();
         for r in self.rows.iter().filter(|r| since.is_none_or(|s| r.day.as_str() >= s)) {
             let mut totals = r.totals.clone();
-            if reported.contains(&who(r)) {
-                totals.unreported = 0;
-                if !totals.reported() {
-                    continue;
-                }
+            let pending = std::mem::take(&mut totals.pending);
+            if !reported.contains(&who(r)) {
+                totals.unreported += pending;
+            } else if totals.unreported == 0 && !totals.reported() {
+                continue;
             }
             let key = match by {
                 By::Agent => r.agent.clone(),
@@ -536,7 +544,9 @@ mod tests {
     #[test]
     fn a_run_without_counts_is_unknown_never_zero_until_it_reports() {
         let ev = |seq: u64, agent: &str, data: Value| json!({"type": "usage", "seq": seq, "ts": d_ms(), "actor": {"agent": agent}, "data": data});
-        let marker = json!({"unit": "tokens", "source": "result", "role": "worker", "tier": "large"});
+        let marker = json!({"unit": "tokens", "source": "result", "role": "worker", "tier": "large", "pending": true});
+        let mut run = marker.clone();
+        run["pending"] = false.into();
         let mut s = CostState::default();
         s.fold(&[ev(1, "a-w1", marker.clone()), ev(2, "a-w2", marker)]);
         let table = render(&s.group(None, By::Role), By::Role);
@@ -547,6 +557,10 @@ mod tests {
         s.fold(&[ev(3, "a-w1", json!({"input": 5, "output": 2, "unit": "tokens", "source": "hook", "role": "worker", "tier": "large"}))]);
         let got = &s.group(None, By::Role)[0].1;
         assert_eq!((got.input, got.output, got.unreported), (5, 2, 1));
+
+        // A silent run under an id that reported stays unknown: only a spawn marker clears.
+        s.fold(&[ev(4, "a-w1", run)]);
+        assert_eq!(s.group(None, By::Role)[0].1.unreported, 2);
     }
 
     #[test]

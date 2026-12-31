@@ -189,7 +189,7 @@ pub fn archive_agent(id: &str) -> io::Result<()> {
     archive_then_remove(&path, "agents")?;
     crate::events::emit_lifecycle("archive", id, record.as_ref());
     if let Some(dir) = cdamux_state_dir("inbox").filter(|_| valid_state_id(id)) {
-        for ext in ["jsonl", "cursor"] {
+        for ext in ["jsonl", "cursor", "watch"] {
             let file = dir.join(format!("{id}.{ext}"));
             if file.is_file() {
                 archive_then_remove(&file, "inbox")?;
@@ -303,7 +303,7 @@ fn gc_orphan_inboxes(now: SystemTime, retention_days: u32) -> io::Result<Vec<Str
         ) else {
             continue;
         };
-        if !matches!(ext, "jsonl" | "cursor")
+        if !matches!(ext, "jsonl" | "cursor" | "watch")
             || !valid_state_id(stem)
             || agents.join(format!("{stem}.json")).exists()
             || !older_than_retention(&path, now, retention_days)

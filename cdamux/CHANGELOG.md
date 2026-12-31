@@ -5,6 +5,12 @@ One section per release, newest first. How to cut one:
 
 ## Unreleased
 
+- **On by default:** an inbox unread 10 min after it became due gets one more wake, then after
+  10 min more one `error` to the recipient's parent (`[orchestrator].unread_delay_mins`). A
+  worker idle without `done` for 15 min is reported to its parent once
+  (`idle_delay_mins`). `0` turns either off. A background `cdamux state watch` keeps them
+  running while agents are quiet.
+- `msg answer` run by the asked orchestrator no longer sends it a `relay` copy.
 - `cdamux merge --background` returns at once and sends the caller one `done` or `error` message
   from `merge-pr<N>` when the merge ends, also when it is signalled or killed. The blocking call is
   unchanged.

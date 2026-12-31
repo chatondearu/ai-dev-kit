@@ -192,6 +192,15 @@ pub fn emit_msg(m: &Message) {
     emit(item);
 }
 
+/// `msg` item for the human about `m.to`, which has no parent: in the feed only, never an
+/// inbox line, also in the projections rebuilt from the log (`msg.alert`).
+pub(crate) fn emit_alert(m: &Message) {
+    emit(json!({
+        "type": "msg", "ts": m.ts, "id": m.id, "from": m.from, "to": m.to,
+        "kind": m.kind, "text": m.text, "no_inbox": true,
+    }));
+}
+
 /// `needs_human` of an ask line, `None` for any other kind: an `elevate` is answerable by a
 /// human only (#663); a plain `ask` is its orchestrator's to answer (#653).
 pub(crate) fn needs_human(kind: &str) -> Option<bool> {

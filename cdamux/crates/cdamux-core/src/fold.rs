@@ -387,6 +387,10 @@ fn to_v1(ev: &Value, roles: &BTreeMap<String, String>) -> Option<Value> {
                 item["needs_human"] = json!(h);
             }
         }
+        "msg.alert" => {
+            item["type"] = json!("msg");
+            copy(&mut item, &["id", "from", "to", "kind", "text", "no_inbox"]);
+        }
         "msg.answered" => {
             item["type"] = json!("msg");
             item["kind"] = json!("answer");

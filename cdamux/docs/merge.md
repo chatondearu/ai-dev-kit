@@ -9,6 +9,7 @@ Workers never merge: the orchestrator (or the maintainer) calls it.
 cdamux merge <repo> <pr>                       # meta PR: ADR-016 allowlist + review verdict
 cdamux merge --repo R <pr> --allow-paths any   # a maintainer's hand merge of a code PR
 cdamux merge <repo> <pr> --no-rebase           # refuse a PR behind the default branch
+cdamux merge <repo> <pr> --background          # return at once, one result message later
 cdamux merge --repo R -- CMD [ARGS…]           # run CMD under the merge lock (no PR)
 ```
 
@@ -21,7 +22,37 @@ cdamux merge --repo R -- CMD [ARGS…]           # run CMD under the merge lock 
 | `--allow-paths any` | Any path. The maintainer's hand merge. It lifts the path limit only: the [review verdict](#review-verdict) is still needed. |
 | `--no-verdict "<reason>"` | Merge without a review verdict. Logged as a `human` event (`merge.no-verdict`); refused to workers; an empty reason is a usage error. |
 | `--no-rebase` | A PR behind `origin/<default>` is refused (the author rebases) instead of rebased. |
+| `--background` | [Return at once](#background-merge); the caller gets one result message. Not with `-- CMD`. |
 | `-- CMD` | Run `CMD` in the repo root under the merge lock and exit with its status. |
+
+## Background merge
+
+A rebase, its verify and CI can outlast the time an agent client lets one command run.
+`--background` starts the same merge in a detached process (its own session, no file of the
+caller kept open) and returns: exit 0 means **started**, not merged. It prints the pid and the
+log, `<repo>/.orch/merge-pr<N>-<id>.log`, which holds the whole output. Without the flag the
+call blocks as before.
+
+When the merge ends, the agent in `$CDAMUX_AGENT_ID` gets one message
+(`cdamux msg`, any client):
+
+| Field | Value |
+| ----- | ----- |
+| `from` | `merge-pr<N>` (not an agent: it changes nobody's status) |
+| `kind` | `done`: merged. `error`: not merged, or interrupted |
+| `text` | `<repo>: ` then `merged PR #N (…)`, `PR #N not merged: <reason>`, or `PR #N merge interrupted by signal S; PR state: <OPEN\|MERGED\|…>` (`done` when that state is `MERGED`); at most 1200 bytes |
+| `ref` | the log |
+
+A `done` wakes a resting agent after the usual [coalescing window](../../doc/configuration.md), an
+`error` at once. Without `$CDAMUX_AGENT_ID` there is no message: the last `merge-lock: result`
+line of the log says how it ended.
+
+To cancel, send TERM to the printed pid: it stops the merge, which frees the lock, removes its
+temporary worktree and leaves the PR unmerged unless GitHub already had the merge order (the
+message gives the state). A merge killed outright is reported too. Nothing is sent when the
+detached process itself is killed or the machine stops; the kernel still frees the lock of a
+dead process. A client sandbox that destroys every process when a command returns cannot run
+this mode: use the blocking call there.
 
 ## Review verdict
 
@@ -137,6 +168,8 @@ PR (ADR-033 decision 6). An orchestrator never calls it on an unreviewed PR (ADR
 
 ## Tests
 
+The `--background` cases are there too; the 20-minute verify is an ignored test
+(`cargo test --test merge_cli -- --ignored`).
 `crates/cdamux-cli/tests/merge_cli.rs` runs the binary against a bare origin and a `gh` stub that
 really rebase-merges into it: the allowlist and verdict table, the rebase path, the lock (serialized
 merges, rc 75, dead holder), `-- CMD`, usage errors (rc 2), events, reconcile, and a scenario table

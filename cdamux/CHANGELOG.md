@@ -5,6 +5,9 @@ One section per release, newest first. How to cut one:
 
 ## Unreleased
 
+- `cdamux merge --background` returns at once and sends the caller one `done` or `error` message
+  from `merge-pr<N>` when the merge ends, also when it is signalled or killed. The blocking call is
+  unchanged.
 - Fix: `run --mode pr-fix` no longer goes on to verify when the agent left uncommitted files or
   a stopped rebase; it fails and names the paths. An agent that gives up says why in
   `.orch/pr-fix-blocked.md`, an empty prompt is refused, and a run that did nothing quotes the

@@ -128,7 +128,9 @@ fn an_acp_block_spawns_under_the_sandbox_and_a_msg_is_a_prompt_turn() {
         .unwrap()
         .success());
 
-    let out = run(&["worker", "spawn", "w", "--agent", "fake"]);
+    std::fs::write(root.join("spec.md"), "say hello\n").unwrap();
+    let spec = root.join("spec.md").display().to_string();
+    let out = run(&["worker", "spawn", "w", "--agent", "fake", "--prompt-file", &spec]);
     // A host without a working sandbox (Linux without bubblewrap user namespaces) refuses.
     if String::from_utf8_lossy(&out.stderr).contains("--guard=sandbox") {
         eprintln!("no working sandbox on this host: skipped");

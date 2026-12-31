@@ -311,7 +311,7 @@ until a turn end) and answers a worker's ask with `cdamux msg answer`: see
 
 Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
 
-- `cdamux worker spawn <name> [--agent X] [--prompt-file f] [--here] [--repo <path|project>] [--web] [--planner] [--guard sandbox|text] [--from-wip] [--tier T | --model ID]`
+- `cdamux worker spawn <name> --prompt-file f [--agent X] [--here] [--repo <path|project>] [--web] [--planner] [--guard sandbox|text] [--from-wip] [--tier T | --model ID]`
   — tmux host with `role=worker`, `parent` = caller id, `run` = caller's long-lived run
   (minted if missing). Default: new git worktree `<root>/<run>/<name>` + branch
   `worker/<run>+<name>/<name>`, with `<root>` = `[worktrees].root` or `$CDAMUX_HOME/worktrees`
@@ -319,9 +319,13 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   `origin/<default>` (`git fetch origin <default>`; default = remote HEAD, else `gh`,
   else cached `origin/HEAD`) with `--no-track`; the spawn line prints
   `base=<rev>@<commit>`. Each network call (`ls-remote`, `gh`, `fetch`) is capped at
-  15 s. Fetch failure or timeout (offline) falls back to the local default branch
-  and prints a `warning:` line; no `origin` remote uses the current branch. `--prompt-file` is read before
-  the worktree is created. `--here` reuses the target repo root (no worktree). `--repo`
+  15 s; `ls-remote` and `fetch` are tried twice. Fetch failure or timeout (offline) falls
+  back to the local default branch and prints a `warning:` line; no `origin` remote uses the
+  current branch. `git worktree add` is capped at 30 s; after a timeout only, it is retried
+  once with 60 s, after removing what the first attempt left. `--prompt-file` is required: a missing, empty or
+  blank one is refused before anything is created. `--here` reuses the target repo root (no
+  worktree) and is refused on the default branch or a dirty tree, with the command to type
+  instead. `--repo`
   selects that repo: an existing directory (git toplevel) or a unique discovered
   project name (`cdamux projects`); without it, the caller's cwd repo is used. Worker
   state stores `repo` = target toplevel; the run's `repo` stays the orchestrator's.
@@ -342,7 +346,8 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   antigravity) runs inside the cdamux sandbox by default (`--guard=sandbox`, ADR-028):
   no client is refused for lack of a guard and `--unguarded` is gone (an old `unguarded`
   key in config or on an agent record is ignored). `--guard=text` keeps the ADR-019 text
-  guard for one release, Claude only. `[worker.projects."<main checkout>"] allow`
+  guard for one release, Claude only. `[worker] guard` in the user config sets the default of
+  the flag (`text` applies to Claude workers only). `[worker.projects."<main checkout>"] allow`
   adds command prefixes to that project's `--guard=text` Claude workers (ADR-019 amendment 2026-12-10).
   Matrix: `docs/client-parity.md`.
   `--from-wip` (Claude only, not with `--here`) hands the target checkout's uncommitted

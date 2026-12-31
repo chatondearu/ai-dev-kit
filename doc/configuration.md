@@ -364,6 +364,32 @@ flag is recorded on the agent, so `cdamux restore` keeps the sandbox. Not combin
 `--account` yet. `--guard=text` keeps the ADR-019 text guard for one release, for Claude
 only; `--from-wip` needs it (the sandbox cannot read the patch).
 
+The user config can change the default of `--guard` on this host:
+
+```toml
+[worker]
+guard = "text"   # or "sandbox"; unset: sandbox
+```
+
+A `--guard` on the command line wins. `text` applies to Claude workers only: every other
+client keeps the sandbox. It does not change `cdamux run` (`ORCH_GUARD`).
+
+### Spawn refusals
+
+`worker spawn` refuses, before it creates a worktree or a session, and says what to type:
+
+| Refused | Message and way out |
+| ------- | ------------------- |
+| No `--prompt-file`, or one that is empty or blank | Write the task in the file |
+| `--here` on the default branch | The same line without `--here` |
+| `--here` on a dirty tree | The uncommitted paths (ten, then a count), the line without `--here` (the new worktree does not get them), and for Claude the `--from-wip --guard=text` line that hands them over |
+
+Git calls of a spawn are bounded and tried twice: `ls-remote` and `fetch` of the default
+branch (15 s each; then the worker starts from the local branch with a `warning:` line) and
+`git worktree add` (30 s; a timeout, and no other failure, is retried with 60 s, and a
+second timeout ends the spawn and leaves no worktree or branch). `worker push|fetch` are
+not covered.
+
 Gemini CLI (`gemini`) is a native adapter (ADR-030) unless the slot says `client = "acp"`: the
 `[agents.gemini]` example above then runs the ACP client with `command = "gemini --acp"`, and
 the native adapter is not used. Native, the slot sets its

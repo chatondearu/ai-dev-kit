@@ -165,12 +165,14 @@ fn home_propagation_cap_and_permanent_kill() {
         gemini: None,
     };
     let wt_root = tmp.path().join("wts");
+    let spec = tmp.path().join("spec.md");
+    std::fs::write(&spec, "do the thing\n").unwrap();
     let spawn = |caller: &str, name: &str, cap: u32, agent: Option<&str>| {
         spawn_worker(WorkerSpawnRequest {
             name,
             caller_id: caller,
             agent,
-            prompt_file: None,
+            prompt_file: Some(&spec),
             here: false,
             repo: None,
             worktree_root: Some(&wt_root),

@@ -27,6 +27,9 @@ cdamux worker kill <name> [--subtree]
 cdamux worker reap          # kill your finished workers (merge.md, Killing workers)
 ```
 
+A spawn without `--prompt-file`, or with an empty or blank file, is refused before
+anything is created.
+
 ## Tier
 
 `--tier` picks the model from `cda-dev/config/tiers.tsv` for the worker's

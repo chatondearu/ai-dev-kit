@@ -52,8 +52,45 @@ pub enum WorkerError {
     NotFound(String),
     #[error("worker cap reached: {live}/{cap} live workers ([orchestrator].max_workers)")]
     Cap { live: u32, cap: u32 },
+    #[error("refuse --here on branch {0}: drop --here to work on a new branch from origin's default branch, in its own worktree (uncommitted changes stay here)")]
+    HereOnBranch(String),
+    #[error("refuse --here on a dirty tree, uncommitted: {}\ncommit them first, or drop --here: the new worktree starts from origin's default branch, without these changes or this branch's own commits", listed(.0))]
+    DirtyHere(Vec<String>),
     #[error("{0}")]
     Other(String),
+}
+
+/// The first ten `paths`, then how many are left.
+fn listed(paths: &[String]) -> String {
+    const SHOWN: usize = 10;
+    let mut out = paths.iter().take(SHOWN).cloned().collect::<Vec<_>>().join(", ");
+    if paths.len() > SHOWN {
+        out.push_str(&format!(" (+{} more)", paths.len() - SHOWN));
+    }
+    out
+}
+
+/// The client a worker of `caller_id` runs: `agent` (the `--agent` value), else the caller's
+/// client, else the configured default.
+pub fn worker_client(caller_id: &str, agent: Option<&str>, agents: &crate::AgentsConfig) -> String {
+    let caller = state_get(StateKind::Agents, caller_id).ok().flatten();
+    let agent = worker_agent(caller.as_ref(), agent, agents);
+    crate::spawn::client_of(agents, &agent).to_string()
+}
+
+fn worker_agent(caller: Option<&Value>, agent: Option<&str>, agents: &crate::AgentsConfig) -> String {
+    agent
+        .map(str::to_string)
+        .or_else(|| caller.and_then(|c| c.get("client")).and_then(|c| c.as_str()).map(str::to_string))
+        .unwrap_or_else(|| agents.default.clone())
+}
+
+/// The boundary of a spawn without `--guard`: `[worker] guard`, else the sandbox. A configured
+/// `text` covers Claude only, so any other client keeps the sandbox.
+pub fn default_guard(configured: Option<crate::boundary::Guard>, client: &str) -> crate::boundary::Guard {
+    configured
+        .filter(|g| *g != crate::boundary::Guard::Text || text_guard_refusal(client).is_none())
+        .unwrap_or_default()
 }
 
 impl From<io::Error> for WorkerError {
@@ -1754,14 +1791,30 @@ fn checkout_branch(path: &Path) -> Option<String> {
 fn refuse_here_checkout(path: &Path) -> Result<(), WorkerError> {
     let branch = checkout_branch(path).unwrap_or_default();
     if here_on_default_branch(&branch, crate::worktree::default_branch(path).as_deref()) {
-        return Err(WorkerError::Other(format!(
-            "refuse --here on branch {branch}"
-        )));
+        return Err(WorkerError::HereOnBranch(branch));
     }
-    if git_porcelain_dirty(path) {
-        return Err(WorkerError::Other("refuse --here on a dirty tree".into()));
+    let dirty = git_dirty_paths(path);
+    if !dirty.is_empty() {
+        return Err(WorkerError::DirtyHere(dirty));
     }
     Ok(())
+}
+
+/// The task of a new worker: `--prompt-file`, which must hold more than whitespace.
+fn read_spec(prompt_file: Option<&Path>) -> Result<String, WorkerError> {
+    let Some(path) = prompt_file else {
+        return Err(WorkerError::Other(
+            "no spec: write the task in a file and add --prompt-file <spec.md>".into(),
+        ));
+    };
+    let spec = fs::read_to_string(path).map_err(|e| WorkerError::Io(format!("{}: {e}", path.display())))?;
+    if spec.trim().is_empty() {
+        return Err(WorkerError::Other(format!(
+            "empty prompt file {}: write the task in it, then run the same command again",
+            path.display()
+        )));
+    }
+    Ok(spec)
 }
 
 /// `--here` would put a worker on the repo's default branch (`origin/HEAD`, else `gh`);
@@ -1774,15 +1827,25 @@ fn here_on_default_branch(branch: &str, default: Option<&str>) -> bool {
 }
 
 fn git_porcelain_dirty(path: &Path) -> bool {
+    !git_dirty_paths(path).is_empty()
+}
+
+/// Paths `git status` reports, as it prints them (quoted when unusual, `a -> b` for a
+/// rename); empty when clean or unreadable.
+fn git_dirty_paths(path: &Path) -> Vec<String> {
     let Ok(out) = Command::new("git")
         .arg("-C")
         .arg(path)
         .args(["status", "--porcelain", "--untracked-files=all"])
         .output()
     else {
-        return false;
+        return Vec::new();
     };
-    out.status.success() && out.stdout.iter().any(|b| !b.is_ascii_whitespace())
+    if !out.status.success() {
+        return Vec::new();
+    }
+    // `XY <path>`: the status is two columns and a space.
+    String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| l.get(3..)).map(str::to_string).collect()
 }
 
 fn refuse_if_at_cap(max_workers: u32) -> Result<(), WorkerError> {
@@ -1833,11 +1896,7 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
 
     // `agent` names the `[agents.<name>]` block (a custom one runs the generic `acp` client);
     // `client` is what runs.
-    let agent = req
-        .agent
-        .map(str::to_string)
-        .or_else(|| caller.get("client").and_then(|c| c.as_str()).map(str::to_string))
-        .unwrap_or_else(|| req.agents.default.clone());
+    let agent = worker_agent(Some(&caller), req.agent, req.agents);
     let client = crate::spawn::client_of(req.agents, &agent).to_string();
 
     // Fail closed, before any side effect. `--guard=sandbox` (the default) is the boundary for
@@ -1886,11 +1945,8 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
     // Cap before any side effect (worktree / run mint / tmux).
     refuse_if_at_cap(req.max_workers)?;
 
-    // Read before creating the worktree so a bad path leaves no orphan worktree/branch.
-    let user_prompt = match req.prompt_file {
-        Some(p) => Some(fs::read_to_string(p).map_err(|e| WorkerError::Io(e.to_string()))?),
-        None => None,
-    };
+    // Read before creating the worktree so a missing or empty spec leaves nothing behind.
+    let user_prompt = Some(read_spec(req.prompt_file)?);
 
     // Run stays on the caller's orchestrator cwd even when `--repo` retargets the worktree.
     let caller_cwd = resolve_caller_cwd(&caller, req.cwd);
@@ -3608,6 +3664,8 @@ console.log('plugin ok');
         )
         .unwrap();
         let agents = crate::AgentsConfig::default();
+        let spec = tmp.path().join("spec.md");
+        fs::write(&spec, "task\n").unwrap();
         // A Cursor orchestrator's worker inherits `cursor`: the text guard is Claude-only, so it
         // is refused before any side effect.
         let inherited = spawn_worker(WorkerSpawnRequest {
@@ -3637,7 +3695,7 @@ console.log('plugin ok');
             name: "w",
             caller_id: "a-orchh",
             agent: None,
-            prompt_file: None,
+            prompt_file: Some(&spec),
             here: true,
             repo: Some(&repo),
             worktree_root: None,
@@ -3655,8 +3713,9 @@ console.log('plugin ok');
         std::env::remove_var("TMUX_TMPDIR");
         std::env::remove_var("CDAMUX_HOME");
         match err {
-            Err(WorkerError::Other(msg)) => {
-                assert!(msg.contains("branch main"), "{msg}");
+            Err(e @ WorkerError::HereOnBranch(_)) => {
+                let msg = e.to_string();
+                assert!(msg.contains("branch main") && msg.contains("drop --here"), "{msg}");
                 assert!(!msg.contains('\n'), "{msg}");
             }
             other => panic!("expected refuse --here on main, got {other:?}"),
@@ -3678,7 +3737,7 @@ console.log('plugin ok');
             name: "w",
             caller_id: "a-orchh",
             agent: None,
-            prompt_file: None,
+            prompt_file: Some(&spec),
             here: true,
             repo: Some(&dirty),
             worktree_root: None,
@@ -3696,9 +3755,48 @@ console.log('plugin ok');
         std::env::remove_var("TMUX_TMPDIR");
         std::env::remove_var("CDAMUX_HOME");
         match dirty_err {
-            Err(WorkerError::Other(msg)) => assert!(msg.contains("dirty"), "{msg}"),
+            Err(e @ WorkerError::DirtyHere(_)) => {
+                let msg = e.to_string();
+                assert!(msg.contains("dirty tree, uncommitted: untracked\n") && msg.contains("drop --here"), "{msg}");
+            }
             other => panic!("expected refuse --here on a dirty tree, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_long_dirty_list_is_cut() {
+        let paths: Vec<String> = (0..12).map(|i| format!("f{i}")).collect();
+        assert_eq!(listed(&paths), "f0, f1, f2, f3, f4, f5, f6, f7, f8, f9 (+2 more)");
+    }
+
+    #[test]
+    fn a_spec_is_required_and_holds_text() {
+        let tmp = tempfile::tempdir().unwrap();
+        let spec = tmp.path().join("spec.md");
+        let why = |p: Option<&Path>| read_spec(p).unwrap_err().to_string();
+        assert!(why(None).contains("--prompt-file"));
+        assert!(why(Some(&spec)).contains("spec.md"), "a missing file is named");
+        for blank in ["", "\n", " \t\n"] {
+            fs::write(&spec, blank).unwrap();
+            assert!(why(Some(&spec)).contains("empty prompt file"), "{blank:?}");
+        }
+        fs::write(&spec, "x").unwrap();
+        assert_eq!(read_spec(Some(&spec)).unwrap(), "x");
+    }
+
+    #[test]
+    fn the_configured_guard_is_the_default_and_text_stays_claude_only() {
+        use crate::boundary::Guard;
+        for client in ["claude", "codex", "cursor", "opencode", "acp"] {
+            assert_eq!(default_guard(None, client), Guard::Sandbox);
+            assert_eq!(default_guard(Some(Guard::Sandbox), client), Guard::Sandbox);
+            let text = if client == "claude" { Guard::Text } else { Guard::Sandbox };
+            assert_eq!(default_guard(Some(Guard::Text), client), text, "{client}");
+        }
+        let cfg: crate::Config = toml::from_str("schema_version = 1\n[worker]\nguard = \"text\"\n").unwrap();
+        assert_eq!(cfg.worker.guard, Some(Guard::Text));
+        assert!(toml::to_string(&cfg).unwrap().contains("guard = \"text\""), "kept on a settings save");
+        assert!(toml::from_str::<crate::Config>("schema_version = 1\n[worker]\nguard = \"none\"\n").is_err());
     }
 
     #[test]

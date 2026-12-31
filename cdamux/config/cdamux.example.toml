@@ -52,6 +52,7 @@ default = "claude"
 # (ADR-022). `default` must name an enabled agent.
 # Workers run under the cdamux sandbox by default (`worker spawn --guard=sandbox`, ADR-028);
 # `--guard=text` (Claude only) keeps the ADR-019 text guard for one release.
+# `[worker] guard` (below) sets the default of `--guard` on this host.
 
 # Extra command prefixes the Claude workers of one project may run (ADR-019 amendment
 # 2026-12-10), keyed by the main checkout path. Read from this user file only. Each entry is
@@ -64,6 +65,8 @@ default = "claude"
 # ~/.cache/nix instead (they can then influence your later nix evaluations).
 # [worker]
 # nix_cache_max_mib = 2048
+# Default of `--guard`: "sandbox" when unset; "text" applies to Claude workers only.
+# guard = "sandbox"
 # [worker.projects."~/dev/nixos-config"]
 # default_nix_cache = true
 # `dev_shell = true`: at spawn, `nix print-dev-env` runs on the host on a copy of

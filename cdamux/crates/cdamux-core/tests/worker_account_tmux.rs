@@ -126,6 +126,8 @@ fn worker_runs_on_the_flag_then_inherited_then_default_account() {
         ..AgentsConfig::default()
     };
     let wt_root = tmp.path().join("wts");
+    let spec = tmp.path().join("spec.md");
+    std::fs::write(&spec, "do the thing\n").unwrap();
     let spawn = |name: &str, account: Option<&str>| {
         let _ = std::fs::remove_file(bin.join("claude.cfg"));
         let _ = std::fs::remove_file(bin.join("claude.args"));
@@ -133,7 +135,7 @@ fn worker_runs_on_the_flag_then_inherited_then_default_account() {
             name,
             caller_id: "a-orch1",
             agent: None,
-            prompt_file: None,
+            prompt_file: Some(&spec),
             here: false,
             repo: None,
             worktree_root: Some(&wt_root),

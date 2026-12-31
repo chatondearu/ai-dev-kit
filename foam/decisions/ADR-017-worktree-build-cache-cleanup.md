@@ -112,7 +112,8 @@ This changes: decision 2 ("the worktree … never removed"), decision 3 ("Kept: 
   its files: its ignored build folders still go once the worker is finished.
 - **Published** = no commit missing from every remote-tracking ref. A branch whose remote
   ref was deleted and pruned after a rebase merge reads as unpublished: the worktree stays.
-- Ignored files of a removed worktree go with it.
+- A worktree holding an ignored file outside the build dirs (env, config) is not removed
+  whole: nothing but known build dirs is ever lost.
 - **Temp folders**: `sandbox/<host>/tmp` and `codex/<host>.tmp`, emptied, not removed.
 - **Setting** `[worktrees].collect` = `auto` (7 days of dry runs from the first pass, then
   removal), `dry-run` or `off`. The dry-run week also covers the build folders that

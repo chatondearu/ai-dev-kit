@@ -60,7 +60,18 @@ const UNTRUSTED: [&str; 4] = ["-c", "core.fsmonitor=false", "-c", "core.untracke
 /// git was told to overlook), or commits no remote has.
 pub(crate) fn unsaved_work(top: &Path) -> Result<(), String> {
     let git = |args: &[&str]| git_out(top, &[UNTRUSTED.as_slice(), args].concat());
-    let status = git(&["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"])
+    let locked = git(&["rev-parse", "--path-format=absolute", "--git-path", "locked"])
+        .ok_or("cannot read the git dir")?;
+    if Path::new(locked.trim()).exists() {
+        return Err("the worktree is locked".into());
+    }
+    // Before any `status`: git would enter a submodule and run the filters its own config
+    // names, and a worker writes that config. A gitlink is mode 160000.
+    let index = git(&["ls-files", "-s"]).ok_or("cannot read the index")?;
+    if index.lines().any(|l| l.starts_with("160000 ")) {
+        return Err("the worktree holds a submodule or nested repository".into());
+    }
+    let status = git(&["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=all"])
         .ok_or("cannot read git status")?;
     if !status.trim().is_empty() {
         return Err("uncommitted changes in the worktree".into());

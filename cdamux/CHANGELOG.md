@@ -9,6 +9,12 @@ One section per release, newest first. How to cut one:
   a stopped rebase; it fails and names the paths. An agent that gives up says why in
   `.orch/pr-fix-blocked.md`, an empty prompt is refused, and a run that did nothing quotes the
   agent's last output.
+- **Breaking:** the verify that `cdamux merge` runs after a rebase is read on the base branch and
+  never guessed from prose. A refusal now says which it was: verify failed, time limit reached
+  (`ORCH_MERGE_VERIFY_TIMEOUT`, 1800 s), no command declared, or not runnable. Its log is
+  `.orch/merge-verify-pr<N>.log`.
+- Deprecated: a command only detected from a repo's files still runs at merge, with a warning. The
+  next release refuses it: add `verify: <command>` to `AGENTS.md`.
 - Fix: `cdamux merge` did not read CI for a PR already up to date with its base. Red or
   pending checks, or no checks without `orch: allow-no-checks`, are now refused. Skipped and
   neutral checks block nothing.

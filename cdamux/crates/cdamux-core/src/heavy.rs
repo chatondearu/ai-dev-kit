@@ -162,6 +162,11 @@ impl Drop for Hold {
 /// `orch_heavy_acquire`: block until this process owns a slot. While queued it publishes
 /// `phase=verify-wait` once (restored afterwards) and emits one `lock{wait}` event.
 pub fn acquire() -> io::Result<Hold> {
+    acquire_until(&|| false)
+}
+
+/// [`acquire`] that gives up with `Interrupted` once `stop` answers true.
+pub fn acquire_until(stop: &dyn Fn() -> bool) -> io::Result<Hold> {
     let dir = dir().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no cdamux home"))?;
     std::fs::create_dir_all(&dir)?;
     let pid = std::process::id();
@@ -175,6 +180,12 @@ pub fn acquire() -> io::Result<Hold> {
             let path = dir.join(format!("slot-{i}.{pid}"));
             lock_event("acquire", &path, pid);
             return Ok(Hold { path, pid });
+        }
+        if stop() {
+            if let Some(prev) = waiting {
+                unmark_wait(prev);
+            }
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "stopped while waiting"));
         }
         if waiting.is_none() {
             waiting = Some(mark_wait());

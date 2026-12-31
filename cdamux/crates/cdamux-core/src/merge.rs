@@ -13,7 +13,7 @@ use crate::lock::{self, LockError, EXIT_LOCK_HELD};
 use crate::log::{emit, NewEvent};
 use crate::pr_watch::{read_head, wait_head, HeadWait};
 use crate::run_review::{merge_allowed, pr_verdict, record_verdict, PrVerdict, Verdict};
-use crate::verify::{self, Level, VerifyEnv};
+use crate::verify::{self, Level, Resolved, VerifyEnv};
 use serde_json::{json, Value};
 use std::cell::Cell;
 use std::fs;
@@ -49,6 +49,7 @@ struct Env {
     rebase_wait: Duration,
     rebase_poll: Duration,
     rebase_verify: String,
+    verify_timeout: Duration,
     mergeable_wait: Duration,
     mergeable_poll: Duration,
     ci_timeout: Duration,
@@ -65,6 +66,11 @@ impl Env {
             rebase_wait: secs("ORCH_MERGE_REBASE_WAIT", 60.0),
             rebase_poll: secs("ORCH_MERGE_REBASE_POLL", 1.0),
             rebase_verify: var("ORCH_MERGE_REBASE_VERIFY").unwrap_or_default(),
+            // `inf` or a huge value would panic in `from_secs_f64`: it gets the default.
+            verify_timeout: var("ORCH_MERGE_VERIFY_TIMEOUT")
+                .and_then(|v| v.parse::<f64>().ok())
+                .and_then(|v| Duration::try_from_secs_f64(v).ok())
+                .unwrap_or(Duration::from_secs(1800)),
             mergeable_wait: secs("ORCH_MERGEABLE_WAIT", 60.0),
             mergeable_poll: secs("ORCH_MERGEABLE_POLL", 5.0),
             ci_timeout: secs("ORCH_CI_TIMEOUT", 1800.0),
@@ -139,13 +145,46 @@ extern "C" fn on_signal(sig: libc::c_int) {
     SIGNAL.store(sig, Ordering::SeqCst);
 }
 
-/// Catch INT/TERM so the temp worktree is removed (the merge lock is a flock: the kernel
-/// drops it with the process). The handler only sets a flag, checked by [`nap`] and between
-/// steps.
-fn install_signal_flag() {
-    for sig in [libc::SIGINT, libc::SIGTERM] {
-        // SAFETY: the handler only stores into an atomic.
-        unsafe { libc::signal(sig, on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t) };
+/// Catch INT/TERM/HUP/QUIT so the temp worktree is removed (the merge lock is a flock: the
+/// kernel drops it with the process) and the verify, in its own process group, does not
+/// outlive us. The handler only sets a flag, checked by [`nap`] and between steps. A signal
+/// already ignored (`nohup`) stays ignored. Dropping the value restores what was there, for
+/// a caller that goes on after the merge.
+struct SignalFlag(Vec<(libc::c_int, libc::sighandler_t)>);
+
+impl SignalFlag {
+    fn install() -> Self {
+        SIGNAL.store(0, Ordering::SeqCst);
+        let flag = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
+        let install = |sig| {
+            // SAFETY: the handler only stores into an atomic.
+            let old = unsafe { libc::signal(sig, flag) };
+            if old == libc::SIG_IGN {
+                // SAFETY: restores the disposition just replaced.
+                unsafe { libc::signal(sig, old) };
+            }
+            (sig, old)
+        };
+        SignalFlag([libc::SIGINT, libc::SIGTERM, libc::SIGHUP, libc::SIGQUIT].map(install).to_vec())
+    }
+}
+
+impl Drop for SignalFlag {
+    fn drop(&mut self) {
+        for &(sig, old) in &self.0 {
+            // SAFETY: restores the disposition found at install.
+            unsafe { libc::signal(sig, old) };
+        }
+    }
+}
+
+/// For a caller of [`run_merge`] that goes on: deliver again the signal that stopped the
+/// merge, so it ends the process as it would have outside it.
+pub fn raise_stop_signal(code: u8) {
+    let sig = SIGNAL.load(Ordering::SeqCst);
+    if sig != 0 && i32::from(code) == 128 + sig {
+        // SAFETY: raising a signal in our own process.
+        unsafe { libc::raise(sig) };
     }
 }
 
@@ -587,14 +626,17 @@ impl Merger {
         // `verify:`) re-verifies with it: the meta paths are all docs, so the docs skip would
         // never let it run.
         let level = match self.opts.paths {
-            Paths::Foam if verify::command_declared(wt, Level::Gate) => Level::Gate,
+            Paths::Foam if verify::command_declared(&|f| self.base_file(base, f), Level::Gate) => Level::Gate,
             _ => Level::Slice,
         };
         if level == Level::Slice && docs_only(&diff.stdout) {
             eprintln!("merge-lock: docs-only diff, verify skipped");
-        } else if !self.rebase_verify(wt, level)? {
-            let log = self.repo.join(".orch/merge-rebase-verify.log");
-            return refuse(format!("verify failed after rebase on origin/{base} (log: {})", log.display()));
+            if self.opts.paths == Paths::Foam {
+                // A meta merge verifies only a declared command: say how to declare one.
+                eprintln!("merge-lock: no gate verify declared on origin/{base}; to verify meta merges add `verify: <command>` to AGENTS.md on {base}");
+            }
+        } else {
+            self.rebase_verify(wt, base, level)?;
         }
         let new = run_in(wt, "git", &["rev-parse", "HEAD"]);
         if !new.ok {
@@ -633,46 +675,105 @@ impl Merger {
         Ok(new)
     }
 
-    /// Light verify of the rebased tree: `ORCH_MERGE_REBASE_VERIFY` (`none`|`0` skips), else
-    /// the repo's verify at `level`. Output goes to a log, its tail is shown on failure.
-    fn rebase_verify(&self, wt: &Path, level: Level) -> Result<bool, Stop> {
-        let log = self.repo.join(".orch/merge-rebase-verify.log");
-        let cmd = self.env.rebase_verify.as_str();
-        let ok = match cmd {
-            "none" | "0" => return Ok(true),
-            "" => verify::run(wt, level, &VerifyEnv::from_env(), &log).is_ok_and(|r| r.rc == 0),
+    /// Verify of the rebased tree: `ORCH_MERGE_REBASE_VERIFY` (`none`|`0` skips), else the
+    /// command `origin/<base>` declares for `level`, so the PR cannot change what judges it.
+    /// Output goes to a log of this PR, its tail is shown on failure. Each way out names its
+    /// cause: failed, time limit, no command declared, or not runnable.
+    fn rebase_verify(&self, wt: &Path, base: &str, level: Level) -> Result<(), Stop> {
+        let mut env = VerifyEnv::from_env();
+        let operator = self.env.rebase_verify.as_str();
+        let found = match operator {
+            "none" | "0" => return Ok(()),
+            "" => self.declared_verify(base, level, &env)?,
             cmd => {
-                let file = fs::File::create(&log).map_err(|e| format!("cannot write {}: {e}", log.display()))?;
-                let mut child = Command::new("bash")
-                    .args(["-euo", "pipefail", "-c", cmd])
-                    .current_dir(wt)
-                    .stdin(Stdio::null())
-                    .stdout(file.try_clone().map_err(|e| e.to_string())?)
-                    .stderr(file)
-                    .spawn()
-                    .map_err(|e| format!("cannot run the verify: {e}"))?;
-                loop {
-                    if let Err(sig) = check_signal() {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        return Err(sig);
-                    }
-                    match child.try_wait() {
-                        Ok(Some(st)) => break st.success(),
-                        Ok(None) => std::thread::sleep(Duration::from_millis(50)),
-                        Err(_) => break false,
-                    }
-                }
+                env.untrusted = false;
+                Resolved { cmd: cmd.to_string(), source: "env:ORCH_MERGE_REBASE_VERIFY".to_string() }
             }
         };
+        let cmd = found.cmd.replace('\n', "; ");
+        eprintln!("merge-lock: verify ({}, base origin/{base}): {cmd}", found.source);
+        let log = self.repo.join(format!(".orch/merge-verify-pr{}.log", self.pr));
+        let _ = fs::remove_file(&log);
+        let stop = || SIGNAL.load(Ordering::SeqCst) != 0;
+        let limit = verify::Limit { time: self.env.verify_timeout, stop: &stop };
+        let ran = verify::run_resolved(wt, level, found, &env, &log, operator.is_empty(), Some(&limit));
         check_signal()?;
-        if !ok {
-            let text = fs::read_to_string(&log).unwrap_or_default();
+        // Only a log that this run wrote is named.
+        let log_note = if log.is_file() { format!(", log: {}", log.display()) } else { String::new() };
+        if !matches!(&ran, Ok(r) if r.rc == 0 && !r.timed_out) {
+            let text = fs::read(&log).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
             let lines: Vec<&str> = text.lines().collect();
             eprintln!("{}", lines[lines.len().saturating_sub(20)..].join("\n"));
         }
-        Ok(ok)
+        match ran {
+            Ok(r) if r.timed_out => refuse(format!(
+                "verify time limit reached after rebase on origin/{base} ({}s, ORCH_MERGE_VERIFY_TIMEOUT; command `{cmd}`{log_note})",
+                self.env.verify_timeout.as_secs_f64()
+            )),
+            Ok(r) if r.rc != 0 => refuse(format!("verify failed after rebase on origin/{base} (exit {}, command `{cmd}`{log_note})", r.rc)),
+            Ok(_) => Ok(()),
+            Err(e) => refuse(format!("verify could not run after rebase on origin/{base}: {e}{log_note}")),
+        }
     }
+
+    /// The command `origin/<base>` declares. A command only detected from its files still runs
+    /// for one release, with a warning (PLAN-factory-throughput slice 1.1).
+    fn declared_verify(&self, base: &str, level: Level, env: &VerifyEnv) -> Result<Resolved, Stop> {
+        let file = |f: &str| self.base_file(base, f);
+        let has = |f: &str| self.base_entry(base, f).is_some();
+        let Ok(found) = verify::resolve_with(&file, &has, level, env, false) else {
+            return refuse(format!(
+                "no verify command declared on origin/{base}: add the line `verify: <your test command>` to AGENTS.md on {base}"
+            ));
+        };
+        if found.source == "heuristic" {
+            eprintln!(
+                "merge-lock: warning: no verify command declared on origin/{base}, detected one from its files. The next release refuses this merge: add this line to AGENTS.md on {base}:\nverify: {}",
+                found.cmd
+            );
+        }
+        Ok(found)
+    }
+
+    /// Git mode of `path` on `origin/<base>`, `None` when it is not there.
+    fn base_entry(&self, base: &str, path: &str) -> Option<String> {
+        let entry = self.git(&["ls-tree", &format!("origin/{base}"), "--", path]);
+        entry.stdout.split_whitespace().next().map(str::to_string)
+    }
+
+    /// Text of `path` on `origin/<base>`, through symlinks (`AGENTS.md` -> `CLAUDE.md`). `None`
+    /// for a loop or an absolute target, which the base branch does not hold.
+    fn base_file(&self, base: &str, path: &str) -> Option<String> {
+        let mut path = path.to_string();
+        for _ in 0..8 {
+            let mode = self.base_entry(base, &path)?;
+            let out = self.git(&["cat-file", "blob", &format!("origin/{base}:{path}")]);
+            if !out.ok || mode != "120000" {
+                return out.ok.then_some(out.stdout);
+            }
+            if out.stdout.starts_with('/') {
+                return None;
+            }
+            path = link_target(&path, &out.stdout);
+        }
+        None
+    }
+}
+
+/// Repo path a symlink at `path` with the content `target` points to.
+fn link_target(path: &str, target: &str) -> String {
+    let mut parts: Vec<&str> = path.split('/').collect();
+    parts.pop();
+    for p in target.split('/') {
+        match p {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            p => parts.push(p),
+        }
+    }
+    parts.join("/")
 }
 
 // --- reconcile (`orch_board_reconcile`) --------------------------------------------------
@@ -707,7 +808,7 @@ pub(crate) fn take_lock(repo: &Path) -> Result<lock::Lock, u8> {
 
 /// `cdamux merge PR`: exit code of the whole command.
 pub fn run_merge(dir: &Path, pr: u64, opts: Opts) -> u8 {
-    install_signal_flag();
+    let _signals = SignalFlag::install();
     let m = Merger::new(dir, pr, opts);
     let mut lock = match take_lock(m.repo()) {
         Ok(l) => l,

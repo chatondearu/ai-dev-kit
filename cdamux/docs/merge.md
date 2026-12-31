@@ -58,14 +58,43 @@ shows its old path); either outside the list refuses the merge before anything i
    as green only with `ORCH_ALLOW_NO_CHECKS=1` or `orch: allow-no-checks` in `AGENTS.md`. CI is
    read for every PR: one that is already up to date is read once, and pending checks refuse it.
    Skipped and neutral checks block nothing.
-3. A PR behind `origin/<default>` is rebased in a temporary worktree, verified (light, or docs-only
-   skip; in the default meta mode a declared `verify-gate`, else `verify:`, runs, docs or not), pushed with `--force-with-lease`, and its new head is waited for on GitHub; a conflict, a
-   red verify, a head moved meanwhile or a red CI on the new head refuses. The worktree is always
-   removed, SIGTERM included.
+3. A PR behind `origin/<default>` is rebased in a temporary worktree, [verified](#verify-after-a-rebase)
+   (light, or docs-only skip; in the default meta mode a declared `verify-gate`, else `verify:`, runs,
+   docs or not), pushed with `--force-with-lease`, and its new head is waited for on GitHub; a
+   conflict, a refused verify, a head moved meanwhile or a red CI on the new head refuses. The
+   worktree is always removed, SIGTERM included.
 4. `gh pr merge --rebase --match-head-commit <sha>`.
 5. Release the lock, then one `cdamux board reconcile --pr` (off with `ORCH_BOARD_RECONCILE=0` or
    without `foam/board`); a failing reconcile is a warning, the merge stays exit 0. The reconcile
    also archives finished plans and their PRD (`doc/orchestration.md`).
+
+## Verify after a rebase
+
+The command is read on `origin/<default>`, never in the PR: a PR that changes it is judged by the
+old one (the scripts it calls are those of the rebased tree). `ORCH_MERGE_REBASE_VERIFY`, then
+`ORCH_VERIFY`, override it. It is printed before it runs.
+
+Declared means a `verify-<level>:` line of `AGENTS.md`, the same key of `.cda/verify.toml`, a
+fenced block under a **Verify** heading, or a `verify:` line. A command quoted in running text is
+not read. To declare one, add to `AGENTS.md` on the default branch:
+
+```text
+verify: <your test command>
+```
+
+For one release, a repo that declares none but has files a command can be detected from
+(`package.json`, `Makefile`, `Cargo.toml`, …) still runs it, with a warning that gives the exact
+line. The next release refuses it.
+
+| Refusal | Cause |
+| ------- | ----- |
+| `verify failed after rebase …` | The command exited non-zero. |
+| `verify time limit reached after rebase …` | Still running after `ORCH_MERGE_VERIFY_TIMEOUT`; its process group is killed. |
+| `no verify command declared …` | Nothing declared, nothing detected. |
+| `verify could not run after rebase …` | It did not start (lock, untrusted command, I/O). |
+
+The output goes to `<repo>/.orch/merge-verify-pr<N>.log`; a message names it only when this run
+wrote it.
 
 ## Exit codes
 
@@ -85,7 +114,8 @@ With `-- CMD` the rc of `CMD` is returned as is, after 75 on a held lock.
 | -------- | ------- | ------- |
 | `ORCH_MERGE_LOCK_WAIT` | `ORCH_CI_TIMEOUT` + 900 | Seconds to wait for the merge lock. |
 | `ORCH_MERGEABLE_WAIT` | `60` | Seconds to ask again while `mergeable` is `UNKNOWN`. |
-| `ORCH_MERGE_REBASE_VERIFY` | repo verify-slice | Verify after a rebase (meta mode: the gate command, step 3); `none` / `0` skips it. |
+| `ORCH_MERGE_REBASE_VERIFY` | declared on the base | Command of the [verify after a rebase](#verify-after-a-rebase); `none` / `0` skips it. |
+| `ORCH_MERGE_VERIFY_TIMEOUT` | `1800` | Seconds that verify may run. |
 | `ORCH_MERGE_REBASE_WAIT` | `60` | Seconds to wait for GitHub to show the rebased head. |
 | `ORCH_ALLOW_NO_CHECKS` | `0` | `1`: empty PR checks count as green. |
 | `ORCH_BOARD_RECONCILE` | on | `0`: no reconcile after the merge. |

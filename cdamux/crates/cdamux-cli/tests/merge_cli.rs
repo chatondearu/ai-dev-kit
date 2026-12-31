@@ -386,6 +386,183 @@ fn a_behind_meta_pr_is_reverified_at_the_gate_level() {
     }
 }
 
+// --- verify after a rebase: true cause, command of the base (slice 1.1) --------------------
+
+/// PR 1 one commit behind, with `base` files on the default branch and `pr` files in the PR,
+/// merged with no `ORCH_MERGE_REBASE_VERIFY` override.
+fn verify_behind(base: &[(&str, &str)], pr: &[(&str, &str)], env: &[(&str, &str)]) -> (Lab, Ran) {
+    let lab = Lab::new();
+    for (file, content) in base {
+        lab.sibling_push(file, content);
+    }
+    let files: Vec<_> = pr.iter().copied().chain([("src.txt", "code")]).collect();
+    lab.pr_branch(1, "feat/v", &files);
+    lab.sibling_push("moved.txt", "moved");
+    let mut all = vec![("ORCH_MERGE_REBASE_VERIFY", "")];
+    all.extend_from_slice(env);
+    let r = lab.merge_with(1, &["--allow-paths", "any"], &all);
+    (lab, r)
+}
+
+/// The log a refusal names exists and is the one of PR 1.
+fn assert_names_its_log(r: &Ran) -> String {
+    let log = r.out.split("log: ").nth(1).and_then(|l| l.split(')').next()).unwrap_or_else(|| panic!("no log named: {}", r.out));
+    assert!(log.ends_with("/.orch/merge-verify-pr1.log"), "{log}");
+    read(Path::new(log))
+}
+
+#[test]
+fn outcome_verify_failed_names_the_command_and_its_log() {
+    let (lab, r) = verify_behind(&[("AGENTS.md", "verify: echo boom; exit 3")], &[], &[]);
+    assert_eq!(r.rc, 1, "{}", r.out);
+    assert!(r.out.contains("verify failed after rebase on origin/develop (exit 3, command `echo boom; exit 3`"), "{}", r.out);
+    assert!(!r.out.contains("time limit") && !r.out.contains("no verify command"), "{}", r.out);
+    assert!(assert_names_its_log(&r).contains("boom"));
+    let printed = r.out.find("merge-lock: verify (AGENTS.md:verify, base origin/develop): echo boom; exit 3");
+    assert!(printed.is_some_and(|p| p < r.out.find("\nboom").unwrap()), "printed before it runs: {}", r.out);
+    assert!(!lab.merged_by_gh());
+    lab.assert_no_temp_worktree("failed");
+}
+
+#[test]
+fn outcome_time_limit_reached_kills_the_whole_command() {
+    let t = Instant::now();
+    // The background child holds the output pipes: only killing the group ends the run.
+    let (lab, r) = verify_behind(&[("AGENTS.md", "verify: sleep 60 & sleep 60")], &[], &[("ORCH_MERGE_VERIFY_TIMEOUT", "1")]);
+    assert!(t.elapsed() < Duration::from_secs(45), "not waited for: {:?}", t.elapsed());
+    assert_eq!(r.rc, 1, "{}", r.out);
+    assert!(r.out.contains("verify time limit reached after rebase on origin/develop (1s, ORCH_MERGE_VERIFY_TIMEOUT"), "{}", r.out);
+    assert!(!r.out.contains("verify failed"), "{}", r.out);
+    assert_names_its_log(&r);
+    assert!(!lab.merged_by_gh());
+    lab.assert_no_temp_worktree("time limit");
+}
+
+#[test]
+fn outcome_no_command_declared_gives_the_line_to_add_and_no_log() {
+    // Prose is not a declaration, and a declaration added by the PR does not count.
+    let (lab, r) = verify_behind(&[("AGENTS.md", "Run `npm test` before a PR.")], &[(".cda/verify.toml", "slice = \"true\"")], &[]);
+    assert_eq!(r.rc, 1, "{}", r.out);
+    assert!(r.out.contains("no verify command declared on origin/develop: add the line `verify: <your test command>` to AGENTS.md on develop"), "{}", r.out);
+    assert!(!r.out.contains("verify failed") && !r.out.contains("log: "), "{}", r.out);
+    assert!(!lab.merged_by_gh());
+}
+
+#[test]
+fn a_pr_that_changes_the_command_is_verified_with_the_old_one() {
+    for (base, pr, merges) in [("verify: false", "verify: true", false), ("verify: true", "verify: false", true)] {
+        let (lab, r) = verify_behind(&[("AGENTS.md", base)], &[("AGENTS.md", pr)], &[]);
+        assert_eq!((r.rc == 0, lab.merged_by_gh()), (merges, merges), "base {base}, pr {pr}: {}", r.out);
+    }
+}
+
+#[test]
+fn a_leftover_background_process_does_not_stall_a_green_verify() {
+    let t = Instant::now();
+    let (lab, r) = verify_behind(&[("AGENTS.md", "verify: sleep 60 & true")], &[], &[]);
+    assert!(t.elapsed() < Duration::from_secs(45), "waited for the leftover: {:?}", t.elapsed());
+    assert_eq!(r.rc, 0, "{}", r.out);
+    assert!(lab.merged_by_gh());
+}
+
+#[test]
+fn sigterm_while_waiting_for_a_heavy_slot_ends_the_merge() {
+    let lab = Lab::new();
+    lab.pr_branch(1, "feat/v", &[("src.txt", "code")]);
+    lab.approve(1, "feat/v");
+    lab.sibling_push("moved.txt", "moved");
+    let mut holder = Command::new("sleep").arg("60").spawn().unwrap();
+    let slot = lab.home().join(format!("cdamux/heavy/slot-1.{}", holder.id()));
+    std::fs::create_dir_all(&slot).unwrap();
+    let repo = lab.repo();
+    let mut child = lab
+        .command(&[repo.to_str().unwrap(), "1", "--allow-paths", "any"])
+        .env("ORCH_MERGE_REBASE_VERIFY", "heavy true")
+        .env("ORCH_HEAVY_SLOTS", "1")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let t = Instant::now();
+    while !lab.events("lock").iter().any(|e| e["data"]["name"] == "heavy" && e["data"]["action"] == "wait") {
+        assert!(t.elapsed() < Duration::from_secs(20), "never queued");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Command::new("kill").args(["-TERM", &child.id().to_string()]).status().unwrap();
+    while child.try_wait().unwrap().is_none() {
+        assert!(t.elapsed() < Duration::from_secs(40), "SIGTERM ignored in the queue");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+    assert_eq!(child.wait().unwrap().code(), Some(143));
+    lab.assert_no_temp_worktree("SIGTERM in the queue");
+}
+
+/// The verify has its own process group: a SIGKILL of the merge must not orphan it.
+#[test]
+fn a_killed_merge_leaves_no_verify_running() {
+    let lab = Lab::new();
+    lab.pr_branch(1, "feat/v", &[("src.txt", "code")]);
+    lab.approve(1, "feat/v");
+    lab.sibling_push("moved.txt", "moved");
+    let marker = lab.home().join("verify.pid");
+    let repo = lab.repo();
+    let mut child = lab
+        .command(&[repo.to_str().unwrap(), "1", "--allow-paths", "any"])
+        .env("ORCH_MERGE_REBASE_VERIFY", format!("sleep 60 & echo $! > '{}'; wait", marker.display()))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let t = Instant::now();
+    let pid = loop {
+        let text = std::fs::read_to_string(&marker).unwrap_or_default();
+        if text.ends_with('\n') {
+            break text.trim().to_string();
+        }
+        assert!(t.elapsed() < Duration::from_secs(20), "verify never started");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    child.kill().unwrap();
+    child.wait().unwrap();
+    // Gone, or a zombie nobody reaped yet.
+    let running = || std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.contains(") Z "));
+    while running() {
+        assert!(t.elapsed() < Duration::from_secs(40), "the verify outlived the merge");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// One release of grace: a command detected from the base files runs, with the line to add.
+#[test]
+fn an_undeclared_command_detected_from_files_warns_and_still_runs() {
+    if !have("make") {
+        return;
+    }
+    let (_, r) = verify_behind(&[("Makefile", "test:\n\t@false")], &[], &[]);
+    assert!(r.out.contains("merge-lock: warning: no verify command declared on origin/develop"), "{}", r.out);
+    assert!(r.out.contains("\nverify: make test\n"), "the exact line: {}", r.out);
+    assert_eq!(r.rc, 1, "{}", r.out);
+    assert!(r.out.contains("verify failed after rebase"), "{}", r.out);
+}
+
+#[test]
+fn a_declaration_behind_a_symlink_is_read() {
+    let lab = Lab::new();
+    lab.sibling_push("doc/agents.md", "verify: echo linked; false");
+    let sib = lab.sib();
+    std::os::unix::fs::symlink("doc/agents.md", sib.join("CLAUDE.md")).unwrap();
+    std::os::unix::fs::symlink("CLAUDE.md", sib.join("AGENTS.md")).unwrap();
+    git(&sib, &["add", "AGENTS.md", "CLAUDE.md"]);
+    git(&sib, &["commit", "-qm", "link"]);
+    git(&sib, &["push", "-q", "origin", "develop"]);
+    lab.pr_branch(1, "feat/v", &[("src.txt", "code")]);
+    lab.sibling_push("moved.txt", "moved");
+    let r = lab.merge_with(1, &["--allow-paths", "any"], &[("ORCH_MERGE_REBASE_VERIFY", "")]);
+    assert!(r.out.contains("command `echo linked; false`"), "{}", r.out);
+}
+
 fn write(dir: &Path, file: &str, content: &str) {
     let p = dir.join(file);
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -1415,7 +1592,7 @@ fn every_refusal_has_its_exit_code_and_line() {
         ("behind-conflict", 1, "PR #1 not merged: behind origin/develop and the rebase conflicts: the worker rebases by hand"),
         ("red-ci", 1, "PR #1 not merged: checks red on the rebased head <sha>"),
         ("no-checks", 1, "PR #1 not merged: checks none on the rebased head <sha>"),
-        ("red-verify", 1, "PR #1 not merged: verify failed after rebase on origin/develop (log: <lab>/repo/.orch/merge-rebase-verify.log)"),
+        ("red-verify", 1, "PR #1 not merged: verify failed after rebase on origin/develop (exit 1, command `false`, log: <lab>/repo/.orch/merge-verify-pr1.log)"),
         ("no-rebase-merges", 1, "PR #1 not merged: the repo does not allow rebase merges (rebaseMergeAllowed=false)"),
         ("lock-held", 75, "<lab>/repo/.orch/merge.lock still held (ORCH_MERGE_LOCK_WAIT)"),
     ] {

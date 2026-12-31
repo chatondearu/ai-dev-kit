@@ -428,22 +428,40 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   `{"id","removed":false,"reason"}`) when: a tmux session runs in it or tmux is unreadable,
   uncommitted or untracked changes, a commit on no remote-tracking ref, not a linked
   worktree. Success: `removed <path>` or `{"id","removed":true,"worktree","branch"}`.
-- `cdamux worker clean [--dry-run] [--root DIR]...` — frees `[worktrees].disposable`
-  build dirs (default `target`, `node_modules`, `.nuxt`, `.output`) in finished worktrees
-  under `<root>` (`<root>/<name>` or `<root>/<run>/<name>`). Finished = PR merged or
-  closed (`gh pr list --head`), or no PR, no live session and at least one own commit
-  of the branch already in the default branch. Scans only linked worktrees on a branch
-  that cdamux (or the former bash harness) created: the `cdamux-managed` marker in the worktree's git dir
-  (written by `worker spawn` and `cdamux run`), or a registry agent whose `cwd` is the
-  worktree (or, for older workers, `<root>/<run>/<name>`); `repo` never counts. Keeps: a live
-  tmux session rooted in the worktree whose agent is not `done`, an open PR, an
-  unreadable PR state, or every worktree when tmux cannot be listed. Removes only git-ignored directories
-  resolved inside the worktree (no symlinks); never the worktree or its branch. Prints
-  `freed <size>` per worktree and a total; `--dry-run` deletes nothing. Needs no
+- `cdamux worker clean [--dry-run] [--root DIR]...` — frees the disk finished work holds
+  (ADR-017, amendment D2). Host only: exit 1 inside a worker sandbox or when a worker runs
+  it. Worktrees are those under `<root>` (`<root>/<name>` or `<root>/<run>/<name>`), linked
+  and on a branch, that cdamux (or the former bash harness) created: the `cdamux-managed`
+  marker in the worktree's git dir (written by `worker spawn` and `cdamux run`), or a
+  registry agent whose `cwd` is the worktree (or `<root>/<run>/<name>`); `repo` never
+  counts. In this order, a worktree is:
+  - **kept**: tmux cannot be listed, a tmux session runs in it or hosts one of its agents
+    (whatever its status), or one of them is resumable (session restore record);
+  - **finished**, when `worker spawn` created it for a worker (path `<root>/<run>/<name>` of
+    its record, live or archived) and each agent that ran there is `done`, or ended
+    otherwise more than 7 days ago: removed whole (`git worktree remove`, branch kept,
+    ignored files go with it) when it has no uncommitted, untracked, `assume-unchanged` or
+    `skip-worktree` file and no commit missing from every remote-tracking ref; else only
+    its build dirs go. An open PR does not matter;
+  - **otherwise**, its build dirs go once the PR is merged or closed (`gh pr list --head`),
+    or with no PR when an own commit is in the default branch. A worker that ended without
+    `done` less than 7 days ago keeps them until then.
+
+  Build dirs are the git-ignored `[worktrees].disposable` ones (default `target`,
+  `node_modules`, `.nuxt`, `.output`), resolved inside the worktree. The pass also empties
+  the temp folders of ended sessions (`$CDAMUX_HOME/sandbox/<host>/tmp`,
+  `codex/<host>.tmp`; kept when the session is live, resumable or its checkout unknown) and
+  removes the private Nix caches of gone workers. No symlink is followed.
+
+  `[worktrees].collect`: `auto` (default) only lists during the 7 days after the first pass
+  (`logs/collect-first-pass`), then removes; `dry-run` only lists; `off` removes nothing.
+  Output, one line each with its size: `would free|freed <size>\t<path>\t(<why>: <what>)`,
+  `keep <size>\t<path>\t(<why>)`, then `worker clean: would free|freed <total> in N
+  worktree(s) and M temp folder(s)`; `--dry-run` deletes nothing. Needs no
   `$CDAMUX_AGENT_ID`. A successful `worker spawn` starts it in the background
-  (`$CDAMUX_HOME/logs/worker-clean.log`); `logs/worker-clean.lock` keeps one pass at a time. Spawn refuses when the worktree
-  filesystem has less than `[worktrees].min_free_gib` free plus the checkout size
-  (default 40, `0` = off) or when `df` cannot be read (ADR-017).
+  (`$CDAMUX_HOME/logs/worker-clean.log`); `logs/worker-clean.lock` keeps one pass at a time.
+  Spawn refuses when the worktree filesystem has less than `[worktrees].min_free_gib` free
+  plus the checkout size (default 40, `0` = off) or when `df` cannot be read (ADR-017).
 - `cdamux worker peek <name> [--lines N]` — last N pane lines; also reads a child
   orchestrator of the caller (#788).
 - `cdamux worker kill <name> [--subtree] [--orchestrator] [--force]` — permanent kill (see the

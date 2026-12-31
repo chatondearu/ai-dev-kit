@@ -167,12 +167,14 @@ ascii_icons = false
 # When unset, `worker spawn` uses `$CDAMUX_HOME/worktrees`. Not wired to `cdamux run --watch` (ADR-003).
 # [worktrees]
 # root = "/home/you/.local/share/cdamux/worktrees"
-# Build-cache dirs `cdamux worker clean` may delete in finished cdamux worktrees (PR
-# merged or closed, or session gone and own commits merged). A name without `/` matches at any depth
-# (`cdamux/target`, `packages/web/node_modules`); with `/`, the exact relative path.
-# Only git-ignored dirs inside the worktree are ever removed; absolute paths and `..`
-# are refused. `[]` disables cleanup. Default below (ADR-017).
+# Build-cache dirs `cdamux worker clean` may delete in finished cdamux worktrees. A name
+# without `/` matches at any depth (`cdamux/target`, `packages/web/node_modules`); with
+# `/`, the exact relative path. Only git-ignored dirs inside the worktree are matched;
+# absolute paths and `..` are refused. `[]` keeps every build dir. Default below (ADR-017).
 # disposable = ["target", "node_modules", ".nuxt", ".output"]
+# Everything `worker clean` removes (temp folders, build dirs, finished worktrees):
+# "auto" (default: only lists during the first 7 days), "dry-run" or "off".
+# collect = "auto"
 # `cdamux worker spawn` refuses below this free space on the worktree filesystem.
 # 0 = off (small hosts / CI). Default 40.
 # min_free_gib = 40

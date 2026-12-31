@@ -41,8 +41,8 @@ When another run holds the lock, `--queue` queues the job for it, prints
 `cdamux run` and does not sleep. Never spawn workers on a held lock. Respect
 `[orchestrator].max_workers`: on the cap error, run `cdamux worker reap`, retry
 once, then wait or report — no retry loop.
-On the `low disk` error, run `cdamux worker clean` (finished worktrees only) and retry
-once; still low → report to the owner.
+On the `low disk` error, run `cdamux worker clean` (finished work only; lists without
+removing when it says dry run) and retry once; still low → report to the owner.
 Report per project (repo → workers → PRs); refs, not pasted transcripts.
 
 A `cdamux run` heartbeat is a `report` every 300 s. A cdamux with the wake policy

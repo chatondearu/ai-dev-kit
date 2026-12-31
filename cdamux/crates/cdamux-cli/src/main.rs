@@ -719,9 +719,10 @@ enum WorkerCommands {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Free `[worktrees].disposable` build dirs in finished worktrees (PR merged/closed, or
-    /// session gone and branch merged). Never the worktree itself (ADR-017), except with
-    /// `<id> --worktree`.
+    /// Free the disk finished work holds: temp folders of ended sessions, `[worktrees].disposable`
+    /// build dirs of finished worktrees, and a finished worker's whole worktree when it is clean
+    /// and published (ADR-017). Never under a live or resumable session; host only; dry runs
+    /// the first week; `[worktrees].collect = "off"` turns it off.
     #[command(after_help = "`<id> --worktree`: remove that agent's worktree (live or archived record) with a plain `git worktree remove`, only when no tmux session runs in it, it has no uncommitted change and no commit missing from every remote. The branch stays; nothing is forced.\nPrints `removed <path>` (`--json`: {\"id\",\"removed\":true,\"worktree\",\"branch\"}).\nExit 1: refused or failed, one stderr line `worker clean: <id>: <reason>` (`--json` also prints {\"id\",\"removed\":false,\"reason\"}).")]
     Clean {
         /// Print what would be freed and how much; delete nothing.
@@ -3260,6 +3261,7 @@ fn cmd_worker_trust(repo: &std::path::Path, worktree: &std::path::Path) -> ExitC
 }
 
 fn cmd_worker_clean(dry_run: bool, roots: Vec<PathBuf>) -> ExitCode {
+    use cdamux_core::collect::{self, CollectMode};
     // One pass at a time (background kicks, runs, manual): concurrent removals race.
     let lock = cdamux_core::cdamux_state_dir("logs").and_then(|d| {
         std::fs::create_dir_all(&d).ok()?;
@@ -3299,62 +3301,73 @@ fn cmd_worker_clean(dry_run: bool, roots: Vec<PathBuf>) -> ExitCode {
     } else {
         roots
     };
+    let agents = collect::agent_facts();
+    if let Some(why) = collect::off_host_reason(&agents) {
+        eprintln!("worker clean: {why}; it runs on the host only");
+        return ExitCode::from(1);
+    }
+    let mode = cfg.worktrees.collect;
+    if mode == CollectMode::Off && !dry_run {
+        println!("worker clean: off ([worktrees].collect); nothing removed");
+        return ExitCode::SUCCESS;
+    }
+    let mut dry_run = dry_run || mode == CollectMode::DryRun;
+    if !dry_run {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let end = cdamux_core::cdamux_state_dir("logs").and_then(|d| collect::dry_run_until(&d, now));
+        if let Some(end) = end {
+            println!(
+                "worker clean: first-week dry run, nothing is removed for {} more day(s) ([worktrees].collect = \"off\" turns it off)",
+                (end - now).div_ceil(86_400)
+            );
+            dry_run = true;
+        }
+    }
     // Fail closed: when tmux cannot be listed (no server, another socket), keep everything.
     let sessions: Option<Vec<(String, PathBuf)>> = cdamux_core::list_tmux_sessions_strict()
         .map(|v| v.into_iter().map(|s| (s.name, PathBuf::from(s.path))).collect());
     if sessions.is_none() {
         eprintln!("worker clean: cannot list tmux sessions; keeping every worktree");
     }
-    let agents: Vec<serde_json::Value> = cdamux_core::state_list(StateKind::Agents)
-        .into_iter()
-        .map(|(_, _, v)| v)
-        .collect();
-    let status: std::collections::HashMap<String, String> = agents
-        .iter()
-        .filter_map(|v| {
-            Some((
-                v.get("host")?.as_str()?.to_string(),
-                v.get("status")?.as_str()?.to_string(),
-            ))
-        })
-        .collect();
-    // Marked worktrees, or ones a registry agent ran in (Q13): never branch-name guesses.
     let spawn_root = cfg
         .worktrees
         .root
         .clone()
         .or_else(|| cdamux_core::cdamux_state_dir("worktrees"));
-    let registry = cdamux_core::registry_paths(agents.iter(), spawn_root.as_deref());
+    let resumable = cdamux_core::session_registry::load_all();
+    let facts = collect::Facts {
+        agents: &agents,
+        resumable: &resumable,
+        sessions: sessions.as_deref(),
+        spawn_root: spawn_root.as_deref(),
+    };
+    let verb = if dry_run { "would free" } else { "freed" };
     let items = cdamux_core::clean_worktrees(
         &roots,
         &cfg.worktrees.disposable,
         dry_run,
-        &registry,
-        sessions.as_deref(),
-        &|h| status.get(h).cloned(),
+        &facts,
         &cdamux_core::gh_pr_state,
     );
     let (mut total, mut count, mut failed) = (0u64, 0usize, false);
     for it in &items {
-        let dirs: Vec<String> = it
-            .dirs
-            .iter()
-            .map(|(d, _)| {
-                d.strip_prefix(&it.worktree)
-                    .unwrap_or(d)
-                    .display()
-                    .to_string()
-            })
-            .collect();
         let size = cdamux_core::format_bytes(it.bytes());
         match it.verdict {
             cdamux_core::Verdict::Clean(why) => {
-                let verb = if dry_run { "would free" } else { "freed" };
-                println!(
-                    "{verb} {size}\t{}\t({why}: {})",
-                    it.worktree.display(),
+                let mut what = if it.whole.is_some() {
+                    "whole worktree, branch kept".to_string()
+                } else {
+                    let dirs: Vec<String> = it
+                        .dirs
+                        .iter()
+                        .map(|(d, _)| d.strip_prefix(&it.worktree).unwrap_or(d).display().to_string())
+                        .collect();
                     dirs.join(", ")
-                );
+                };
+                if let Some(stays) = &it.stays {
+                    what.push_str(&format!("; worktree stays: {stays}"));
+                }
+                println!("{verb} {size}\t{}\t({why}: {what})", it.worktree.display());
                 total += it.bytes();
                 count += 1;
             }
@@ -3367,10 +3380,20 @@ fn cmd_worker_clean(dry_run: bool, roots: Vec<PathBuf>) -> ExitCode {
             failed = true;
         }
     }
+    let temps = cdamux_core::cdamux_home().map_or_else(Vec::new, |home| collect::sweep_temp(&home, &facts, dry_run));
+    for t in &temps {
+        if let Some(e) = &t.error {
+            eprintln!("worker clean: {}: {e}", t.dir.display());
+            failed = true;
+            continue;
+        }
+        println!("{verb} {}\t{}\t(temp folder of an ended session)", cdamux_core::format_bytes(t.bytes), t.dir.display());
+        total += t.bytes;
+    }
     println!(
-        "worker clean: {} {} in {count} worktree(s){}",
-        if dry_run { "would free" } else { "freed" },
+        "worker clean: {verb} {} in {count} worktree(s) and {} temp folder(s){}",
         cdamux_core::format_bytes(total),
+        temps.len(),
         if dry_run { " (dry-run)" } else { "" }
     );
     // Private Nix caches of workers that are gone (#1036); unreadable tmux keeps them all.
@@ -3382,7 +3405,6 @@ fn cmd_worker_clean(dry_run: bool, roots: Vec<PathBuf>) -> ExitCode {
                 failed = true;
                 continue;
             }
-            let verb = if dry_run { "would free" } else { "freed" };
             println!("{verb} {}\t{}\t(Nix cache of a gone worker)", cdamux_core::format_bytes(c.bytes), c.dir.display());
         }
     }

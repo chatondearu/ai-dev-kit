@@ -83,7 +83,7 @@ fn is_real_dir(path: &Path) -> bool {
 /// Remove every entry of `dir`, going on past a failure and returning the first. No permission
 /// is ever changed (a `chmod` follows a link a worker can swap in): a directory a worker locked
 /// stays. `remove_dir_all` never follows a link, even one swapped in while it runs.
-fn empty(dir: &Path) -> io::Result<()> {
+pub(crate) fn empty(dir: &Path) -> io::Result<()> {
     let mut first = Ok(());
     for entry in fs::read_dir(dir)? {
         let entry = entry?;

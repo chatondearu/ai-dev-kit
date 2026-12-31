@@ -1,10 +1,13 @@
-//! Free build caches in finished worktrees (`cdamux worker clean`) and the spawn disk guard.
+//! Free the disk finished worktrees hold (`cdamux worker clean`) and the spawn disk guard.
 //!
-//! Only git-ignored directories named in `[worktrees].disposable` are removed, and only
-//! in worktrees cdamux (or the former bash harness) created (a [`MANAGED_MARKER`] in the worktree's git dir,
-//! or a registry agent ran there); the worktree, its branch and tracked or untracked work
-//! stay (ADR-017).
+//! Only worktrees cdamux (or the former bash harness) created are looked at (a
+//! [`MANAGED_MARKER`] in the worktree's git dir, or a registry agent ran there). There,
+//! the git-ignored directories named in `[worktrees].disposable` go; the whole worktree goes
+//! only for a finished worker whose tree is clean and fully published. The branch always
+//! stays, and nothing is touched under a live or resumable session (ADR-017, amendment D2).
 
+use crate::collect::{Facts, Use};
+use crate::worker_archive::{remove_worktree, unsaved_work};
 use serde_json::Value;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -42,36 +45,23 @@ pub enum PrState {
     Unknown,
 }
 
-/// tmux sessions rooted in the worktree.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WorktreeSession {
-    /// At least one live session whose agent is not `done`.
-    Live,
-    /// Live sessions only, all with agent status `done`.
-    Done,
-    Gone,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
     Clean(&'static str),
     Keep(&'static str),
 }
 
-/// Whether a worktree is finished for good. Open PRs and live unfinished sessions always keep.
+/// Whether git and GitHub show the branch of a session-less worktree as finished for good.
 /// `own_commit_merged`: the branch has at least one commit of its own and `HEAD` is in the
 /// default branch (a fresh branch with zero commits never counts).
-pub fn clean_verdict(session: WorktreeSession, pr: PrState, own_commit_merged: bool) -> Verdict {
-    match (session, pr) {
-        (WorktreeSession::Live, _) => Verdict::Keep("session live"),
-        (_, PrState::Open) => Verdict::Keep("PR open"),
-        (_, PrState::Unknown) => Verdict::Keep("PR state unknown (gh)"),
-        (_, PrState::Merged) => Verdict::Clean("PR merged"),
-        (_, PrState::Closed) => Verdict::Clean("PR closed"),
-        (WorktreeSession::Gone, PrState::None) if own_commit_merged => {
-            Verdict::Clean("own commits merged, session gone")
-        }
-        (_, PrState::None) => Verdict::Keep("no PR, branch not merged or session done"),
+pub fn clean_verdict(pr: PrState, own_commit_merged: bool) -> Verdict {
+    match pr {
+        PrState::Open => Verdict::Keep("PR open"),
+        PrState::Unknown => Verdict::Keep("PR state unknown (gh)"),
+        PrState::Merged => Verdict::Clean("PR merged"),
+        PrState::Closed => Verdict::Clean("PR closed"),
+        PrState::None if own_commit_merged => Verdict::Clean("own commits merged, session gone"),
+        PrState::None => Verdict::Keep("no PR, branch not merged"),
     }
 }
 
@@ -399,30 +389,6 @@ pub fn gh_pr_state(wt: &Path, branch: &str) -> PrState {
     }
 }
 
-/// Live tmux session rooted in `wt` → `Live` unless every such session's agent is `done`.
-pub fn session_state(
-    wt: &Path,
-    sessions: &[(String, PathBuf)],
-    agent_status: &dyn Fn(&str) -> Option<String>,
-) -> WorktreeSession {
-    let root = wt.canonicalize().ok();
-    let mut inside = sessions.iter().filter(|(_, p)| {
-        p.starts_with(wt)
-            || root
-                .as_ref()
-                .is_some_and(|r| p.canonicalize().is_ok_and(|c| c.starts_with(r)))
-    });
-    let Some(first) = inside.next() else {
-        return WorktreeSession::Gone;
-    };
-    let done = |host: &str| agent_status(host).as_deref() == Some("done");
-    if done(&first.0) && inside.all(|(h, _)| done(h)) {
-        WorktreeSession::Done
-    } else {
-        WorktreeSession::Live
-    }
-}
-
 /// One worktree's outcome in a `worker clean` pass.
 #[derive(Debug, Clone)]
 pub struct CleanItem {
@@ -430,32 +396,37 @@ pub struct CleanItem {
     pub verdict: Verdict,
     /// Disposable dirs with their size (removed unless dry-run or kept).
     pub dirs: Vec<(PathBuf, u64)>,
+    /// Size of the whole worktree when it goes (or would go).
+    pub whole: Option<u64>,
+    /// Why a finished worker's worktree stays.
+    pub stays: Option<String>,
     /// Removal failures (`path: error`).
     pub errors: Vec<String>,
 }
 
 impl CleanItem {
+    /// What goes, or what is held when the verdict keeps it.
     pub fn bytes(&self) -> u64 {
-        self.dirs.iter().map(|(_, s)| s).sum()
+        self.whole.unwrap_or_else(|| self.dirs.iter().map(|(_, s)| s).sum())
     }
 }
 
-/// Scan `roots`, decide per worktree, remove disposable dirs of finished ones (unless `dry_run`).
-/// Only linked worktrees on a branch that carry the [`MANAGED_MARKER`] or are [`registered`]
-/// in `registry` (see [`registry_paths`]; a registered one gets the marker, so it stays a
-/// candidate after agent GC). Those with nothing to free are skipped without calling
-/// `pr_lookup`. `sessions` is `None` when tmux could not be listed: then every worktree is kept.
-#[allow(clippy::too_many_arguments)]
+/// Scan `roots`, decide per worktree, free the finished ones (unless `dry_run`). Only linked
+/// worktrees on a branch that carry the [`MANAGED_MARKER`] or are [`registered`] by an agent
+/// of `facts` (see [`registry_paths`]; a registered one gets the marker, so it stays a
+/// candidate after agent GC). A live or resumable one is kept; a finished worker's loses its
+/// build dirs, and goes whole when nothing would be lost; any other loses its build dirs
+/// once [`clean_verdict`] says so. `pr_lookup` is only asked in that last case.
 pub fn clean_worktrees(
     roots: &[PathBuf],
     patterns: &[String],
     dry_run: bool,
-    registry: &[PathBuf],
-    sessions: Option<&[(String, PathBuf)]>,
-    agent_status: &dyn Fn(&str) -> Option<String>,
+    facts: &Facts<'_>,
     pr_lookup: &dyn Fn(&Path, &str) -> PrState,
 ) -> Vec<CleanItem> {
-    let registry: Vec<PathBuf> = registry.iter().map(|p| canonical(p)).collect();
+    let docs = facts.agents.iter().map(|a| &a.doc);
+    let registry: Vec<PathBuf> =
+        registry_paths(docs, facts.spawn_root).iter().map(|p| canonical(p)).collect();
     let mut items = Vec::new();
     for wt in roots.iter().flat_map(|r| find_worktrees(r)) {
         if !is_linked_worktree(&wt) {
@@ -472,18 +443,10 @@ pub fn clean_worktrees(
             continue;
         };
         let found = disposable_dirs(&wt, patterns);
-        if found.is_empty() {
+        let used = facts.sessions.map(|_| facts.use_of(&wt));
+        if found.is_empty() && used != Some(Use::Finished) {
             continue;
         }
-        let verdict = match sessions.map(|s| session_state(&wt, s, agent_status)) {
-            None => Verdict::Keep("tmux sessions unreadable"),
-            Some(WorktreeSession::Live) => Verdict::Keep("session live"),
-            Some(session) => clean_verdict(
-                session,
-                pr_lookup(&wt, &branch),
-                own_commit_merged(&wt, &branch),
-            ),
-        };
         let dirs: Vec<(PathBuf, u64)> = found
             .into_iter()
             .map(|d| {
@@ -491,8 +454,39 @@ pub fn clean_worktrees(
                 (d, s)
             })
             .collect();
+        let (mut whole, mut stays) = (None, None);
+        let mut verdict = match used {
+            None => Verdict::Keep("tmux sessions unreadable"),
+            Some(Use::Live) => Verdict::Keep("session live"),
+            Some(Use::Resumable) => Verdict::Keep("worker resumable"),
+            Some(Use::Finished) => match unsaved_work(&wt) {
+                Ok(()) => {
+                    whole = Some(dir_size(&wt));
+                    Verdict::Clean("finished worker, clean and published")
+                }
+                Err(why) => {
+                    stays = Some(why);
+                    Verdict::Clean("finished worker")
+                }
+            },
+            Some(u @ (Use::Failed | Use::Unowned)) => {
+                match clean_verdict(pr_lookup(&wt, &branch), own_commit_merged(&wt, &branch)) {
+                    Verdict::Keep(_) if u == Use::Failed => Verdict::Keep("failed worker, kept 7 days"),
+                    v => v,
+                }
+            }
+        };
         let mut errors = Vec::new();
-        if !dry_run && matches!(verdict, Verdict::Clean(_)) {
+        if !dry_run && whole.is_some() {
+            if let Err(why) = remove_worktree(&wt, facts.sessions) {
+                // Git keeps it (locked, submodules): its build dirs still go.
+                (whole, stays, verdict) = (None, Some(why), Verdict::Clean("finished worker"));
+            }
+        }
+        if whole.is_none() && dirs.is_empty() && matches!(verdict, Verdict::Clean(_)) {
+            verdict = Verdict::Keep("finished worker, worktree stays");
+        }
+        if !dry_run && whole.is_none() && matches!(verdict, Verdict::Clean(_)) {
             for (d, _) in &dirs {
                 if let Err(e) = fs::remove_dir_all(d) {
                     errors.push(format!("{}: {e}", d.display()));
@@ -503,6 +497,8 @@ pub fn clean_worktrees(
             worktree: wt,
             verdict,
             dirs,
+            whole,
+            stays,
             errors,
         });
     }
@@ -512,7 +508,9 @@ pub fn clean_worktrees(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collect::{AgentFact, FAILED_KEEP_SECS};
     use crate::hermetic::Command;
+    use crate::session_registry::SessionRecord;
 
     #[test]
     fn validate_disposable_refuses_absolute_and_parent() {
@@ -525,34 +523,190 @@ mod tests {
     }
 
     #[test]
-    fn verdict_keeps_open_pr_and_live_session() {
+    fn verdict_keeps_open_and_unknown_pr() {
         use PrState::*;
-        use WorktreeSession::*;
-        assert_eq!(
-            clean_verdict(Live, Merged, true),
-            Verdict::Keep("session live")
-        );
-        assert_eq!(clean_verdict(Gone, Open, true), Verdict::Keep("PR open"));
-        assert_eq!(clean_verdict(Done, Open, true), Verdict::Keep("PR open"));
-        assert!(matches!(
-            clean_verdict(Gone, Unknown, true),
-            Verdict::Keep(_)
-        ));
-        assert_eq!(
-            clean_verdict(Gone, Merged, false),
-            Verdict::Clean("PR merged")
-        );
-        assert_eq!(
-            clean_verdict(Done, Merged, false),
-            Verdict::Clean("PR merged")
-        );
-        assert_eq!(
-            clean_verdict(Gone, Closed, false),
-            Verdict::Clean("PR closed")
-        );
-        assert!(matches!(clean_verdict(Gone, None, true), Verdict::Clean(_)));
-        assert!(matches!(clean_verdict(Gone, None, false), Verdict::Keep(_)));
-        assert!(matches!(clean_verdict(Done, None, true), Verdict::Keep(_)));
+        assert_eq!(clean_verdict(Open, true), Verdict::Keep("PR open"));
+        assert!(matches!(clean_verdict(Unknown, true), Verdict::Keep(_)));
+        assert_eq!(clean_verdict(Merged, false), Verdict::Clean("PR merged"));
+        assert_eq!(clean_verdict(Closed, false), Verdict::Clean("PR closed"));
+        assert!(matches!(clean_verdict(None, true), Verdict::Clean(_)));
+        assert!(matches!(clean_verdict(None, false), Verdict::Keep(_)));
+    }
+
+    /// A record of an agent that ran in `wt` long ago and says nothing else.
+    fn ran_in(wt: &Path) -> AgentFact {
+        AgentFact { doc: serde_json::json!({ "cwd": wt }), quiet_secs: FAILED_KEEP_SECS }
+    }
+
+    /// The record `worker spawn` leaves for `<tmp>/root/run/<name>`, `quiet_secs` after its end.
+    fn worker(tmp: &Path, name: &str, status: &str, quiet_secs: u64) -> AgentFact {
+        let wt = tmp.join("root/run").join(name);
+        AgentFact {
+            doc: serde_json::json!({ "id": format!("a-{name}"), "role": "worker", "run": "run",
+                "name": name, "cwd": wt, "host": "", "status": status }),
+            quiet_secs,
+        }
+    }
+
+    fn pass(
+        tmp: &Path,
+        dry_run: bool,
+        agents: &[AgentFact],
+        resumable: &[SessionRecord],
+        sessions: Option<&[(String, PathBuf)]>,
+        pr: PrState,
+    ) -> Vec<CleanItem> {
+        let spawn_root = tmp.join("root");
+        let facts = Facts { agents, resumable, sessions, spawn_root: Some(&spawn_root) };
+        clean_worktrees(&roots(tmp), &["target".to_string()], dry_run, &facts, &|_, _| pr)
+    }
+
+    /// Give `main` a remote that has its `main`: what a fresh worker branch holds is published.
+    fn publish(tmp: &Path, main: &Path) {
+        let origin = tmp.join("origin");
+        git(tmp, &["init", "-q", "--bare", origin.to_str().unwrap()]);
+        git(main, &["remote", "add", "origin", origin.to_str().unwrap()]);
+        git(main, &["push", "-q", "origin", "main"]);
+    }
+
+    fn published_worktree(tmp: &Path) -> PathBuf {
+        let (main, wt) = repo_with_worktree(tmp, "wt", "worker/run/wt");
+        publish(tmp, &main);
+        wt
+    }
+
+    #[test]
+    fn a_finished_worker_loses_its_whole_clean_published_worktree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wt = published_worktree(tmp.path());
+        let outside = tmp.path().join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("keep"), "k").unwrap();
+        std::os::unix::fs::symlink(&outside, wt.join("link")).unwrap();
+        let done = [worker(tmp.path(), "wt", "done", 0)];
+
+        // An open PR does not matter, and a dry run says what would go, with its size.
+        let dry = pass(tmp.path(), true, &done, &[], Some(&[]), PrState::Open);
+        assert_eq!(dry[0].verdict, Verdict::Clean("finished worker, clean and published"));
+        assert!(dry[0].whole.is_some_and(|b| b >= 8192) && wt.join("target/debug/big").exists());
+
+        let items = pass(tmp.path(), false, &done, &[], Some(&[]), PrState::Open);
+        assert!(items[0].whole.is_some() && items[0].errors.is_empty(), "{items:?}");
+        assert!(!wt.exists() && outside.join("keep").is_file(), "no link followed");
+        git(&tmp.path().join("main"), &["rev-parse", "--verify", "-q", "worker/run/wt"]);
+    }
+
+    /// The tree and its files stay; only the ignored build dirs of the finished worker go.
+    fn assert_only_builds_go(tmp: &Path, wt: &Path, why: &str) {
+        let done = [worker(tmp, "wt", "done", 0)];
+        let items = pass(tmp, false, &done, &[], Some(&[]), PrState::Open);
+        assert_eq!(items[0].verdict, Verdict::Clean("finished worker"));
+        assert!(items[0].whole.is_none() && items[0].stays.as_deref().is_some_and(|s| s.contains(why)), "{items:?}");
+        assert!(wt.join(".git").is_file() && !wt.join("target").exists());
+    }
+
+    #[test]
+    fn a_dirty_tree_is_never_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wt = published_worktree(tmp.path());
+        fs::write(wt.join("notes.txt"), "unsaved").unwrap();
+        assert_only_builds_go(tmp.path(), &wt, "uncommitted");
+        assert_eq!(fs::read_to_string(wt.join("notes.txt")).unwrap(), "unsaved");
+    }
+
+    #[test]
+    fn a_change_git_was_told_to_overlook_counts_as_dirty() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wt = published_worktree(tmp.path());
+        git(&wt, &["update-index", "--assume-unchanged", ".gitignore"]);
+        fs::write(wt.join(".gitignore"), "target/\nlocal\n").unwrap();
+        assert_only_builds_go(tmp.path(), &wt, "assume-unchanged");
+    }
+
+    #[test]
+    fn unpublished_commits_are_never_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wt = published_worktree(tmp.path());
+        commit(&wt, "local only");
+        assert_only_builds_go(tmp.path(), &wt, "1 unpushed");
+    }
+
+    fn assert_untouched(items: &[CleanItem], wt: &Path, why: &'static str) {
+        assert_eq!(items[0].verdict, Verdict::Keep(why), "{items:?}");
+        assert!(wt.join("target/debug/big").exists());
+    }
+
+    #[test]
+    fn a_live_worker_is_never_touched() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wt = published_worktree(tmp.path());
+        // Even `done`, even with its PR merged: by its directory, then by its session name.
+        let mut done = [worker(tmp.path(), "wt", "done", 0)];
+        let inside = [("any".to_string(), wt.join("sub"))];
+        assert_untouched(&pass(tmp.path(), false, &done, &[], Some(&inside), PrState::Merged), &wt, "session live");
+        done[0].doc["host"] = "c-wt".into();
+        let moved = [("c-wt".to_string(), PathBuf::from("/elsewhere"))];
+        assert_untouched(&pass(tmp.path(), false, &done, &[], Some(&moved), PrState::Merged), &wt, "session live");
+        assert_untouched(&pass(tmp.path(), false, &done, &[], None, PrState::Merged), &wt, "tmux sessions unreadable");
+    }
+
+    #[test]
+    fn a_resumable_worker_is_never_touched() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wt = published_worktree(tmp.path());
+        let done = [worker(tmp.path(), "wt", "done", 0)];
+        let record = [SessionRecord {
+            name: "c-wt".into(),
+            cwd: wt.clone(),
+            agent: "codex".into(),
+            agent_session_id: None,
+            cdamux_id: Some("a-wt".into()),
+            parent: None,
+            role: "worker".into(),
+            layout: Default::default(),
+            created_ts: 1,
+            updated_ts: 1,
+        }];
+        assert_untouched(&pass(tmp.path(), false, &done, &record, Some(&[]), PrState::Merged), &wt, "worker resumable");
+    }
+
+    #[test]
+    fn a_hand_made_worktree_is_never_touched() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wt = published_worktree(tmp.path());
+        assert!(pass(tmp.path(), false, &[], &[], Some(&[]), PrState::Merged).is_empty());
+        assert!(wt.join("target/debug/big").exists() && !is_marked(&wt));
+    }
+
+    #[test]
+    fn only_a_worktree_spawned_for_a_worker_goes_whole() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wt = published_worktree(tmp.path());
+        mark_managed(&wt).unwrap();
+        // Marked (a `cdamux run` worktree, or an adopted one): its build dirs only.
+        let items = pass(tmp.path(), false, &[ran_in(&wt)], &[], Some(&[]), PrState::Merged);
+        assert_eq!(items[0].verdict, Verdict::Clean("PR merged"));
+        assert!(items[0].whole.is_none() && wt.is_dir() && !wt.join("target").exists());
+    }
+
+    #[test]
+    fn a_failed_worker_is_kept_seven_days() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wt = published_worktree(tmp.path());
+        let failed = [worker(tmp.path(), "wt", "error", FAILED_KEEP_SECS - 1)];
+        let items = pass(tmp.path(), false, &failed, &[], Some(&[]), PrState::None);
+        assert_untouched(&items, &wt, "failed worker, kept 7 days");
+        let old = [worker(tmp.path(), "wt", "error", FAILED_KEEP_SECS)];
+        let items = pass(tmp.path(), false, &old, &[], Some(&[]), PrState::None);
+        assert!(items[0].whole.is_some() && !wt.exists(), "{items:?}");
+    }
+
+    #[test]
+    fn a_worktree_git_will_not_remove_still_loses_its_builds() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wt = published_worktree(tmp.path());
+        git(&tmp.path().join("main"), &["worktree", "lock", wt.to_str().unwrap()]);
+        assert_only_builds_go(tmp.path(), &wt, "git worktree remove");
     }
 
     #[test]
@@ -696,52 +850,23 @@ mod tests {
         std::os::unix::fs::symlink(&outside, wt.join("link")).unwrap();
 
         let pats = vec!["target".to_string(), "node_modules".into(), "link".into()];
-        let reg = vec![wt.clone()];
         let mut got = disposable_dirs(&wt, &pats);
         got.sort();
         assert_eq!(got, vec![wt.join("sub/target"), wt.join("target")]);
         assert!(dir_size(&wt.join("target")) >= 8192);
         assert_eq!(find_worktrees(&tmp.path().join("root")), vec![wt.clone()]);
 
+        let agents = [ran_in(&wt)];
+        let spawn_root = tmp.path().join("root");
+        let facts = Facts { agents: &agents, resumable: &[], sessions: Some(&[]), spawn_root: Some(&spawn_root) };
         let merged = |_: &Path, _: &str| PrState::Merged;
-        let none: &[(String, PathBuf)] = &[];
         // Dry-run removes nothing.
-        let items = clean_worktrees(
-            &roots(tmp.path()),
-            &pats,
-            true,
-            &reg,
-            Some(none),
-            &|_| None,
-            &merged,
-        );
+        let items = clean_worktrees(&roots(tmp.path()), &pats, true, &facts, &merged);
         assert_eq!(items[0].verdict, Verdict::Clean("PR merged"));
         assert!(wt.join("target").exists());
 
-        // A live unfinished session keeps the worktree, even when not a dry run.
-        let live = vec![("w".to_string(), wt.clone())];
-        let items = clean_worktrees(
-            &roots(tmp.path()),
-            &pats,
-            false,
-            &reg,
-            Some(&live),
-            &|_| Some("working".into()),
-            &merged,
-        );
-        assert_eq!(items[0].verdict, Verdict::Keep("session live"));
-        assert!(wt.join("target").exists());
-
         // Real clean: only the ignored dirs go; tracked, outside and the main repo stay.
-        let items = clean_worktrees(
-            &roots(tmp.path()),
-            &pats,
-            false,
-            &reg,
-            Some(none),
-            &|_| None,
-            &merged,
-        );
+        let items = clean_worktrees(&roots(tmp.path()), &pats, false, &facts, &merged);
         assert!(items[0].errors.is_empty(), "{:?}", items[0].errors);
         assert!(!wt.join("target").exists() && !wt.join("sub/target").exists());
         assert!(wt.join("vendor/node_modules/keep").exists());
@@ -750,43 +875,13 @@ mod tests {
     }
 
     #[test]
-    fn unreadable_tmux_keeps_everything() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (_, wt) = repo_with_worktree(tmp.path(), "wt", "worker/run/wt");
-        let pats = vec!["target".to_string()];
-        let reg = vec![wt.clone()];
-        let items = clean_worktrees(
-            &roots(tmp.path()),
-            &pats,
-            false,
-            &reg,
-            None,
-            &|_| None,
-            &|_, _| PrState::Merged,
-        );
-        assert_eq!(items[0].verdict, Verdict::Keep("tmux sessions unreadable"));
-        assert!(wt.join("target").exists());
-    }
-
-    #[test]
     fn no_pr_needs_an_own_commit_in_main() {
         let tmp = tempfile::tempdir().unwrap();
         let (main, wt) = repo_with_worktree(tmp.path(), "wt", "worker/run/wt");
-        let pats = vec!["target".to_string()];
-        let reg = vec![wt.clone()];
-        let none: &[(String, PathBuf)] = &[];
-        let no_pr = |_: &Path, _: &str| PrState::None;
+        let agents = [ran_in(&wt)];
         // Zero commits ahead of its base: HEAD is in main, yet not finished.
         assert!(!own_commit_merged(&wt, "worker/run/wt"));
-        let items = clean_worktrees(
-            &roots(tmp.path()),
-            &pats,
-            false,
-            &reg,
-            Some(none),
-            &|_| None,
-            &no_pr,
-        );
+        let items = pass(tmp.path(), false, &agents, &[], Some(&[]), PrState::None);
         assert!(matches!(items[0].verdict, Verdict::Keep(_)));
         assert!(wt.join("target").exists());
         // Own commit not yet in main → keep; fast-forwarded into main → clean.
@@ -794,15 +889,7 @@ mod tests {
         assert!(!own_commit_merged(&wt, "worker/run/wt"));
         git(&main, &["merge", "-q", "--ff-only", "worker/run/wt"]);
         assert!(own_commit_merged(&wt, "worker/run/wt"));
-        let items = clean_worktrees(
-            &roots(tmp.path()),
-            &pats,
-            false,
-            &reg,
-            Some(none),
-            &|_| None,
-            &no_pr,
-        );
+        let items = pass(tmp.path(), false, &agents, &[], Some(&[]), PrState::None);
         assert_eq!(
             items[0].verdict,
             Verdict::Clean("own commits merged, session gone")
@@ -853,18 +940,9 @@ mod tests {
             serde_json::json!({ "cwd": sub.display().to_string() }),
             serde_json::json!({ "role": "orchestrator" }),
         ];
-        let reg = registry_paths(docs.iter(), Some(&tmp.path().join("root")));
-        let pats = vec!["target".to_string()];
-        let none: &[(String, PathBuf)] = &[];
-        let items = clean_worktrees(
-            &roots(tmp.path()),
-            &pats,
-            false,
-            &reg,
-            Some(none),
-            &|_| None,
-            &|_, _| PrState::Merged,
-        );
+        let agents: Vec<AgentFact> =
+            docs.into_iter().map(|doc| AgentFact { doc, quiet_secs: FAILED_KEEP_SECS }).collect();
+        let items = pass(tmp.path(), false, &agents, &[], Some(&[]), PrState::Merged);
         let mut cleaned: Vec<_> = items.iter().map(|i| i.worktree.clone()).collect();
         cleaned.sort();
         assert_eq!(cleaned, vec![agent.clone(), legacy.clone(), marked.clone()], "{items:?}");
@@ -877,31 +955,7 @@ mod tests {
         // Registered ones are now marked: still candidates once their agent is GC'd.
         assert!(is_marked(&agent) && is_marked(&legacy) && !is_marked(&hand));
         fs::create_dir_all(agent.join("target")).unwrap();
-        let items = clean_worktrees(
-            &roots(tmp.path()),
-            &pats,
-            true,
-            &[],
-            Some(none),
-            &|_| None,
-            &|_, _| PrState::Merged,
-        );
+        let items = pass(tmp.path(), true, &[], &[], Some(&[]), PrState::Merged);
         assert!(items.iter().any(|i| i.worktree == agent), "{items:?}");
-    }
-
-    #[test]
-    fn session_state_done_and_gone() {
-        let tmp = tempfile::tempdir().unwrap();
-        let wt = tmp.path().to_path_buf();
-        let s = vec![
-            ("a".to_string(), wt.join("sub")),
-            ("x".to_string(), PathBuf::from("/elsewhere")),
-        ];
-        assert_eq!(session_state(&wt, &[], &|_| None), WorktreeSession::Gone);
-        assert_eq!(
-            session_state(&wt, &s, &|_| Some("done".into())),
-            WorktreeSession::Done
-        );
-        assert_eq!(session_state(&wt, &s, &|_| None), WorktreeSession::Live);
     }
 }

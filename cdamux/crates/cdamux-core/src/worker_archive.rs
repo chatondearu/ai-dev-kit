@@ -4,6 +4,7 @@
 //! `$CDAMUX_HOME/archive/agents/` and its events stay in the journal. This module lists
 //! those records and removes an agent's worktree, but only when nothing can be lost.
 
+use crate::collect::canonical_lossy;
 use crate::paths::cdamux_home;
 use crate::state::{state_get, StateKind};
 use crate::worktree_clean::{branch_name, git_out, is_linked_worktree};
@@ -51,14 +52,32 @@ pub struct RemovedWorktree {
     pub branch: Option<String>,
 }
 
-/// Canonical form of `p`; a missing tail (a deleted cwd) is kept after its canonical
-/// existing ancestor, so a symlinked prefix (macOS `/var` -> `/private/var`) still matches.
-fn canonical_lossy(p: &Path) -> PathBuf {
-    match (p.canonicalize(), p.parent(), p.file_name()) {
-        (Ok(c), _, _) => c,
-        (Err(_), Some(parent), Some(name)) => canonical_lossy(parent).join(name),
-        _ => p.to_path_buf(),
+/// Git on a worktree a worker wrote: no fsmonitor program runs for it, and no cache may
+/// hide a file.
+const UNTRUSTED: [&str; 4] = ["-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"];
+
+/// What removing the worktree `top` would lose: uncommitted or untracked changes (also those
+/// git was told to overlook), or commits no remote has.
+pub(crate) fn unsaved_work(top: &Path) -> Result<(), String> {
+    let git = |args: &[&str]| git_out(top, &[UNTRUSTED.as_slice(), args].concat());
+    let status = git(&["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"])
+        .ok_or("cannot read git status")?;
+    if !status.trim().is_empty() {
+        return Err("uncommitted changes in the worktree".into());
     }
+    // `ls-files -v`: lowercase = assume-unchanged, `S` = skip-worktree; status skips both.
+    let files = git(&["ls-files", "-v"]).ok_or("cannot list tracked files")?;
+    if files.lines().any(|l| l.starts_with(|c: char| c == 'S' || c.is_ascii_lowercase())) {
+        return Err("files marked assume-unchanged or skip-worktree".into());
+    }
+    // Commits reachable from HEAD but from no remote-tracking ref: lost if the worktree goes.
+    let ahead = git(&["rev-list", "--count", "HEAD", "--not", "--remotes"])
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .ok_or("cannot count unpushed commits")?;
+    if ahead > 0 {
+        return Err(format!("{ahead} unpushed commit(s)"));
+    }
+    Ok(())
 }
 
 /// Remove the linked worktree holding `dir` with a plain `git worktree remove` (never
@@ -86,17 +105,7 @@ pub fn remove_worktree(
     {
         return Err(format!("tmux session '{name}' still runs in the worktree"));
     }
-    let status = git_out(&top, &["status", "--porcelain"]).ok_or("cannot read git status")?;
-    if !status.trim().is_empty() {
-        return Err("uncommitted changes in the worktree".into());
-    }
-    // Commits reachable from HEAD but from no remote-tracking ref: lost if the worktree goes.
-    let ahead = git_out(&top, &["rev-list", "--count", "HEAD", "--not", "--remotes"])
-        .and_then(|s| s.trim().parse::<u64>().ok())
-        .ok_or("cannot count unpushed commits")?;
-    if ahead > 0 {
-        return Err(format!("{ahead} unpushed commit(s)"));
-    }
+    unsaved_work(&top)?;
     let common = git_out(&top, &["rev-parse", "--path-format=absolute", "--git-common-dir"])
         .map(|s| PathBuf::from(s.trim()))
         .ok_or("cannot find the main repository")?;
@@ -104,6 +113,7 @@ pub fn remove_worktree(
     let out = Command::new("git")
         .arg("--git-dir")
         .arg(&common)
+        .args(UNTRUSTED)
         .args(["worktree", "remove"])
         .arg(&top)
         .output()

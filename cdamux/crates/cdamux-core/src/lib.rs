@@ -5,6 +5,7 @@ pub mod acp;
 pub mod acp_run;
 pub mod adapter;
 mod client_sandbox;
+pub mod collect;
 mod agent_status;
 mod agents_util;
 mod board_index;
@@ -288,7 +289,7 @@ pub use worktree::{
 pub use worktree_clean::{
     check_free_space, checkout_bytes, clean_verdict, clean_worktrees, format_bytes, gh_pr_state,
     mark_managed, registry_paths, CleanItem, PrState, MANAGED_MARKER,
-    Verdict, WorktreeSession, DEFAULT_DISPOSABLE, DEFAULT_MIN_FREE_GIB,
+    Verdict, DEFAULT_DISPOSABLE, DEFAULT_MIN_FREE_GIB,
 };
 pub use tmux::{
     capture_pane_text, classify_pane_heuristics, is_hidden_fleet_session, list_panes_all,
@@ -584,6 +585,9 @@ pub struct WorktreesConfig {
         deserialize_with = "deserialize_disposable"
     )]
     pub disposable: Vec<String>,
+    /// What `worker clean` removes: `auto` (dry runs the first week), `dry-run` or `off`.
+    #[serde(default)]
+    pub collect: collect::CollectMode,
     /// `worker spawn` refuses below this free space on the worktree filesystem (`0` = off).
     #[serde(default = "default_min_free_gib")]
     pub min_free_gib: u64,
@@ -616,6 +620,7 @@ impl Default for WorktreesConfig {
         Self {
             root: None,
             disposable: default_disposable(),
+            collect: collect::CollectMode::default(),
             min_free_gib: default_min_free_gib(),
         }
     }

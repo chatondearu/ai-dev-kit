@@ -738,7 +738,7 @@ impl Ship for RunHost {
 
     fn merge(&self, pr: u64) -> u8 {
         let code = crate::merge::run_merge(&self.root, pr, crate::merge::Opts { paths: crate::merge::Paths::Foam, no_rebase: false, no_verdict: None });
-        crate::merge::raise_stop_signal(code);
+        crate::merge::raise_stop_signal();
         code
     }
 }

@@ -13,6 +13,12 @@ One section per release, newest first. How to cut one:
   never guessed from prose. A refusal now says which it was: verify failed, time limit reached
   (`ORCH_MERGE_VERIFY_TIMEOUT`, 1800 s), no command declared, or not runnable. Its log is
   `.orch/merge-verify-pr<N>.log`.
+- `cdamux verify`, `run`, `pr-fix` and `merge`: a **Verify** section of `AGENTS.md` now ends at the
+  next heading of the same or a higher level (one opened by a bold line: at any heading or bold
+  line, so a `**Note:**` before the fence hides the block). `#` lines in an earlier code fence are
+  not headings.
+- `cdamux merge` stops on INT, TERM, HUP or QUIT while it waits for the merge lock, and does not
+  merge after one.
 - Deprecated: a command only detected from a repo's files still runs at merge, with a warning. The
   next release refuses it: add `verify: <command>` to `AGENTS.md`.
 - Fix: `cdamux merge` did not read CI for a PR already up to date with its base. Red or

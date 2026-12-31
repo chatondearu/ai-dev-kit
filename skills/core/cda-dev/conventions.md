@@ -197,7 +197,9 @@ For that role, in order:
    line). An `AGENTS.md` line wins. A missing level does not borrow another.
 3. Legacy command, when that level is unset: a fenced block under a heading or
    bold line containing **Verify** (`## … Verify …` / `**Verify …**`) — every
-   line runs under `set -e`; this **beats** a `verify:` line. Then a
+   line runs under `set -e`; this **beats** a `verify:` line. The section ends
+   at the next heading of the same or a higher level (a bold-line section: at any
+   heading or bold line), so keep the block right under it. Then a
    `verify: <cmd>` line, then a fenced / inline `nix develop`, `npm test`,
    `pnpm test`.
 4. Repo heuristics: flake + `package.json`/`Makefile`, `pnpm-lock.yaml`,

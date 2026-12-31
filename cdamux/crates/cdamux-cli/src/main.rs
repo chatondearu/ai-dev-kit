@@ -349,7 +349,7 @@ The holder drains queued jobs into its pool while its own run goes on (`--max-pa
         after_help = "Rebase merges only, \
 mergeable gate, `gh pr merge --rebase --match-head-commit`; CI must be green (ORCH_ALLOW_NO_CHECKS=1 or \
 `orch: allow-no-checks` accepts no checks): pending checks are refused. A PR behind origin/<base> is rebased, \
-verified (ORCH_MERGE_REBASE_VERIFY), pushed with a lease and merged once CI on the new head is green. By default only ADR-016 foam paths merge (not foam/out-of-scope.md or foam/features/**), \
+verified with the command origin/<base> declares (ORCH_MERGE_REBASE_VERIFY overrides it, ORCH_MERGE_VERIFY_TIMEOUT bounds it), pushed with a lease and merged once CI on the new head is green. By default only ADR-016 foam paths merge (not foam/out-of-scope.md or foam/features/**), \
 --allow-paths any lifts that path limit only.\n\
 Every merge needs an `approved` or `skipped` review verdict for the PR head (ADR-033). `cdamux run` records one; \
 for any other PR run `cdamux run --mode review --pr N`. The rebase above keeps the verdict. \

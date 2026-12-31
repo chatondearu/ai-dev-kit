@@ -9,11 +9,14 @@ use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// A command body inlined on an event stays under the log's 2 KB pointer rule (ADR-027).
 const MAX_INLINE_CMD: usize = 2048;
 /// Lines of a failed log put in a retry prompt (`tail -n 40`).
 const RETRY_TAIL_LINES: usize = 40;
+/// How long a bounded run waits for the output of processes its command left behind.
+const LEFTOVER_GRACE: Duration = Duration::from_secs(2);
 
 /// Verify level of a role: `worker` is `slice`, so a forgotten role never
 /// selects the merge gate.
@@ -98,29 +101,52 @@ fn line_cmd(text: &str, key: &str) -> Option<String> {
     Some(strip_ticks_trim(v)).filter(|c| !c.is_empty())
 }
 
-/// `_orch_extract_agents_verify`: fenced block under a `Verify` heading, then a `verify:`
-/// line, then a fenced `nix develop` / `npm test` / `pnpm test` line, then the same inline.
+/// `_orch_extract_agents_verify`: the declared forms ([`declared_agents_verify`]), else a
+/// guess from prose: a fenced `nix develop` / `npm test` / `pnpm test` line, then inline.
 fn extract_agents_verify(text: &str) -> Option<String> {
-    let (mut seen, mut in_fence) = (false, false);
+    declared_agents_verify(text).or_else(|| prose_verify(text))
+}
+
+/// The legacy forms an author writes on purpose: a fenced block under a `Verify` heading,
+/// else a `verify:` line.
+fn declared_agents_verify(text: &str) -> Option<String> {
+    // Depth of the heading that opened the Verify section; a bold line counts as the deepest.
+    let (mut seen, mut in_fence) = (None::<usize>, false);
     let mut block = Vec::new();
+    // A fence outside the section: its `#` comments are not headings.
+    let mut other_fence = false;
     for line in text.lines() {
-        if (line.starts_with("**") || is_md_heading(line)) && line.contains("Verify") {
-            seen = true;
-        } else if seen && line.starts_with("```") {
-            if in_fence {
+        let fence = line.starts_with("```");
+        if in_fence {
+            if fence {
                 break;
             }
+            if !line.trim().is_empty() && !line.trim_start().starts_with('#') {
+                block.push(line);
+            }
+            continue;
+        }
+        if other_fence || (fence && seen.is_none()) {
+            other_fence ^= fence;
+            continue;
+        }
+        let depth = if is_md_heading(line) { Some(line.len() - line.trim_start_matches('#').len()) } else { line.starts_with("**").then_some(usize::MAX) };
+        if depth.is_some() && line.contains("Verify") {
+            seen = depth;
+        } else if depth.is_some() && depth <= seen {
+            // The next section: its blocks are not the verify.
+            seen = None;
+        } else if fence {
             in_fence = true;
-        } else if in_fence && !line.trim().is_empty() && !line.trim_start().starts_with('#') {
-            block.push(line);
         }
     }
     if !block.is_empty() {
         return Some(block.join("\n"));
     }
-    if let Some(c) = line_cmd(text, "verify") {
-        return Some(c);
-    }
+    line_cmd(text, "verify")
+}
+
+fn prose_verify(text: &str) -> Option<String> {
     let mut fenced = false;
     for line in text.lines() {
         if line.starts_with("```") {
@@ -175,25 +201,28 @@ fn read(path: &Path) -> Option<String> {
 
 /// `_orch_verify_explicit`: the `verify-<level>:` line of AGENTS.md, else `.cda/verify.toml`.
 /// Never the legacy `verify:`.
-fn explicit(dir: &Path, level: Level) -> Option<Resolved> {
+fn explicit(file: Reader, level: Level) -> Option<Resolved> {
     let key = format!("verify-{}", level.as_str());
-    if let Some(c) = read(&dir.join("AGENTS.md")).and_then(|t| line_cmd(&t, &key)) {
+    if let Some(c) = file("AGENTS.md").and_then(|t| line_cmd(&t, &key)) {
         return Some(resolved(c, format!("AGENTS.md:{key}")));
     }
-    read(&dir.join(".cda/verify.toml"))
+    file(".cda/verify.toml")
         .and_then(|t| toml_cmd(&t, level))
         .map(|c| resolved(c, format!(".cda/verify.toml:{}", level.as_str())))
 }
 
+/// The text of a repo file by relative path, from a checkout or from a commit.
+pub type Reader<'a> = &'a dyn Fn(&str) -> Option<String>;
+
 /// `orch_verify_level_declared`: the level is declared, not merely inherited from `verify:`.
 pub fn level_declared(dir: &Path, level: Level) -> bool {
-    explicit(dir, level).is_some()
+    explicit(&|f| read(&dir.join(f)), level).is_some()
 }
 
 /// The repo states a command that `level` runs: that level, or the `verify:` it falls back to.
-/// Heuristics do not count.
-pub fn command_declared(dir: &Path, level: Level) -> bool {
-    level_declared(dir, level) || read(&dir.join("AGENTS.md")).as_deref().and_then(extract_agents_verify).is_some()
+/// Guesses from prose and heuristics do not count.
+pub fn command_declared(file: Reader, level: Level) -> bool {
+    explicit(file, level).is_some() || file("AGENTS.md").as_deref().and_then(declared_agents_verify).is_some()
 }
 
 /// `_orch_verify_is_allowed`:the commands a pr-fix run on an untrusted tree may execute.
@@ -251,12 +280,17 @@ pub fn heavy_strip(cmd: &str) -> String {
 /// `orch_resolve_verify`: `ORCH_VERIFY` > AGENTS.md levels > `.cda/verify.toml` > AGENTS.md
 /// `verify` > heuristics > fail closed (ADR-006: `Err`, unless `allow_no_verify`).
 pub fn resolve(dir: &Path, level: Level, env: &VerifyEnv) -> Result<Resolved, String> {
+    resolve_with(&|f| read(&dir.join(f)), &|f| dir.join(f).exists(), level, env, true)
+}
+
+/// [`resolve`] over any tree. `prose` false never reads a command out of running text.
+pub fn resolve_with(file: Reader, has: &dyn Fn(&str) -> bool, level: Level, env: &VerifyEnv, prose: bool) -> Result<Resolved, String> {
     if let Some(c) = &env.orch_verify {
         return Ok(resolved(c.clone(), "env:ORCH_VERIFY"));
     }
-    let agents = read(&dir.join("AGENTS.md"));
-    let legacy = || agents.as_deref().and_then(extract_agents_verify);
-    if let Some(found) = explicit(dir, level) {
+    let agents = file("AGENTS.md");
+    let legacy = || agents.as_deref().and_then(if prose { extract_agents_verify } else { declared_agents_verify });
+    if let Some(found) = explicit(file, level) {
         if env.untrusted && !is_allowed(&found.cmd) {
             // A free-form level must not hide an allowlisted legacy command; the `heavy`
             // marker is kept on the line (#637) when the stripped command is allowed.
@@ -273,7 +307,6 @@ pub fn resolve(dir: &Path, level: Level, env: &VerifyEnv) -> Result<Resolved, St
     if let Some(c) = legacy().filter(|c| !c.is_empty()) {
         return Ok(resolved(c, "AGENTS.md:verify"));
     }
-    let has = |f: &str| dir.join(f).exists();
     let nix = has("flake.nix") || has(".envrc");
     let heuristic = if nix && has("package.json") {
         Some("nix develop -c npm test")
@@ -441,6 +474,15 @@ pub fn write_retry_prompt(prompt: &Path, wt: &Path, log: &Path, verifier: bool) 
 pub struct Ran {
     pub rc: i32,
     pub class: &'static str,
+    /// The [`Limit`] was reached and the command was killed; `rc` says nothing then.
+    pub timed_out: bool,
+}
+
+/// Bounds of one run: the command gets its own process group, killed after `time` or when
+/// `stop` answers true.
+pub struct Limit<'a> {
+    pub time: Duration,
+    pub stop: &'a dyn Fn() -> bool,
 }
 
 /// `orch_run_verify` + the `verify.*` events. The command runs under
@@ -456,6 +498,11 @@ pub fn run(dir: &Path, level: Level, env: &VerifyEnv, log: &Path) -> Result<Ran,
 /// whose own stdout is a contract.
 pub fn run_with(dir: &Path, level: Level, env: &VerifyEnv, log: &Path, echo: bool) -> Result<Ran, String> {
     let found = resolve(dir, level, env)?;
+    run_resolved(dir, level, found, env, log, echo, None)
+}
+
+/// [`run_with`] for a command already resolved, possibly from another tree than `dir`.
+pub fn run_resolved(dir: &Path, level: Level, found: Resolved, env: &VerifyEnv, log: &Path, echo: bool, limit: Option<&Limit>) -> Result<Ran, String> {
     let heavy = is_heavy(level, &found.cmd);
     let exec = if heavy { heavy_strip(&found.cmd) } else { found.cmd.clone() };
     if exec.is_empty() {
@@ -468,7 +515,8 @@ pub fn run_with(dir: &Path, level: Level, env: &VerifyEnv, log: &Path, echo: boo
     }
     // The slot is taken before `verify.start`, so start..end times the run, not the queue.
     let _slot = if heavy {
-        Some(crate::heavy::acquire().map_err(|e| format!("orch_run_verify: heavy lock: {e}"))?)
+        // The queue is not counted in the time limit, but it stops with the run.
+        Some(crate::heavy::acquire_until(&|| limit.is_some_and(|l| (l.stop)())).map_err(|e| format!("orch_run_verify: heavy lock: {e}"))?)
     } else {
         None
     };
@@ -488,8 +536,17 @@ pub fn run_with(dir: &Path, level: Level, env: &VerifyEnv, log: &Path, echo: boo
         ev.cause = start.as_ref().map(|s| s.id.clone());
         emit(ev);
     };
-    match exec_logged(dir, &exec, log, echo) {
-        Ok(rc) => {
+    match exec_logged(dir, &exec, log, echo, limit) {
+        Ok((rc, true)) => {
+            let mut data = base;
+            data["rc"] = json!(rc);
+            data["class"] = json!("infra");
+            data["detail"] = json!("time limit reached");
+            data["log_ref"] = json!(log.display().to_string());
+            end(data);
+            Ok(Ran { rc, class: "infra", timed_out: true })
+        }
+        Ok((rc, false)) => {
             let failure = if rc == 0 {
                 "product"
             } else {
@@ -505,7 +562,7 @@ pub fn run_with(dir: &Path, level: Level, env: &VerifyEnv, log: &Path, echo: boo
                 data["detail"] = json!(failure);
             }
             end(data);
-            Ok(Ran { rc, class })
+            Ok(Ran { rc, class, timed_out: false })
         }
         Err(e) => {
             let mut data = base;
@@ -517,20 +574,33 @@ pub fn run_with(dir: &Path, level: Level, env: &VerifyEnv, log: &Path, echo: boo
     }
 }
 
+/// Kills the process group `pgid` if we die without doing it (SIGKILL): its stdin is a pipe
+/// only we hold, and it runs in its own group, out of reach of a kill of ours.
+#[cfg(unix)]
+fn watchdog(pgid: u32) -> std::io::Result<std::process::Child> {
+    let mut command = Command::new("bash");
+    command.args(["-c", "read -r _ || kill -KILL -- \"-$1\"", "verify-watchdog", &pgid.to_string()]);
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+}
+
 /// Run `cmd` in `dir`, copying stdout and stderr to `log` and, with `echo`, to ours; the exit
-/// code (`128 + signal` when killed).
-fn exec_logged(dir: &Path, cmd: &str, log: &Path, echo: bool) -> std::io::Result<i32> {
+/// code (`128 + signal` when killed) and whether the time of `limit` ran out.
+fn exec_logged(dir: &Path, cmd: &str, log: &Path, echo: bool, limit: Option<&Limit>) -> std::io::Result<(i32, bool)> {
     if let Some(parent) = log.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let file = Arc::new(Mutex::new(std::fs::File::create(log)?));
-    let mut child = Command::new("bash")
-        .args(["-euo", "pipefail", "-c", cmd])
-        .current_dir(dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
+    let mut command = Command::new("bash");
+    command.args(["-euo", "pipefail", "-c", cmd]).current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(unix)]
+    if limit.is_some() {
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    }
+    let started = Instant::now();
+    let mut child = command.spawn()?;
+    #[cfg(unix)]
+    let watchdog = limit.map(|_| watchdog(child.id()));
     fn pump(mut from: impl Read, mut to: impl Write, log: Arc<Mutex<std::fs::File>>) {
         let mut buf = [0u8; 8192];
         while let Ok(n) = from.read(&mut buf) {
@@ -551,18 +621,58 @@ fn exec_logged(dir: &Path, cmd: &str, log: &Path, echo: bool) -> std::io::Result
         let log = Arc::clone(&file);
         std::thread::spawn(move || if echo { pump(s, std::io::stderr(), log) } else { pump(s, std::io::sink(), log) })
     });
+    let pumps: Vec<_> = [out, err].into_iter().flatten().collect();
+    let mut timed_out = false;
+    if let Some(limit) = limit {
+        // A leftover process holding the pipes would block the joins below: once bash has
+        // exited it gets a short grace, then the group is killed and bash's status stands.
+        let mut exited: Option<Instant> = None;
+        loop {
+            if child.try_wait()?.is_some() {
+                if pumps.iter().all(|t| t.is_finished()) {
+                    break;
+                }
+                exited.get_or_insert_with(Instant::now);
+            }
+            let over = started.elapsed() >= limit.time;
+            if over || (limit.stop)() || exited.is_some_and(|t| t.elapsed() >= LEFTOVER_GRACE) {
+                timed_out = over && exited.is_none();
+                #[cfg(unix)]
+                // SAFETY: a signal to the process group this function created.
+                unsafe {
+                    libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL);
+                }
+                let _ = child.kill();
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
     let status = child.wait()?;
-    for t in [out, err].into_iter().flatten() {
-        let _ = t.join();
+    // Killed before `wait`, which closes its stdin: it must not fire on a finished run.
+    #[cfg(unix)]
+    if let Some(Ok(mut w)) = watchdog {
+        let _ = w.kill();
+        let _ = w.wait();
+    }
+    // A process that left the group may still hold a pipe: a bounded run does not wait for it.
+    let grace = Instant::now();
+    while limit.is_some() && !pumps.iter().all(|t| t.is_finished()) && grace.elapsed() < Duration::from_secs(1) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    for t in pumps {
+        if limit.is_none() || t.is_finished() {
+            let _ = t.join();
+        }
     }
     #[cfg(unix)]
     {
         use std::os::unix::process::ExitStatusExt;
         if let Some(sig) = status.signal() {
-            return Ok(128 + sig);
+            return Ok((128 + sig, timed_out));
         }
     }
-    Ok(status.code().unwrap_or(1))
+    Ok((status.code().unwrap_or(1), timed_out))
 }
 
 #[cfg(test)]
@@ -664,6 +774,19 @@ mod tests {
         // An AGENTS.md without any verify command falls through to the heuristics.
         let d = repo(&[("AGENTS.md", "# nothing\n"), ("Cargo.toml", "")]);
         assert_eq!(cmd(&d, Level::Slice, &e).unwrap(), "cargo test");
+    }
+
+    #[test]
+    fn a_verify_section_ends_at_the_next_heading() {
+        let e = VerifyEnv::default();
+        let d = repo(&[("AGENTS.md", "## Verify\nverify: echo line\n## Release\n```bash\necho publish\n```\n")]);
+        assert_eq!(cmd(&d, Level::Slice, &e).unwrap(), "echo line");
+        let d = repo(&[("AGENTS.md", "## Verify\n### Steps\n```bash\necho sub\n```\n")]);
+        assert_eq!(cmd(&d, Level::Slice, &e).unwrap(), "echo sub");
+        let d = repo(&[("AGENTS.md", "**Verify**\nverify: echo line\n**Release**\n```bash\necho publish\n```\n")]);
+        assert_eq!(cmd(&d, Level::Slice, &e).unwrap(), "echo line");
+        let d = repo(&[("AGENTS.md", "```bash\n# Verify the install\n```\nsome prose\n```\necho other\n```\nverify: echo line\n")]);
+        assert_eq!(cmd(&d, Level::Slice, &e).unwrap(), "echo line");
     }
 
     #[test]

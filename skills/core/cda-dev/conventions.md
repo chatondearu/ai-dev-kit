@@ -208,6 +208,9 @@ For that role, in order:
    behavior for that issue (harness sets `ORCH_ALLOW_NO_VERIFY=1`) only when the
    issue author is `OWNER`/`MEMBER`/`COLLABORATOR`.
 
+`cdamux merge`, after a rebase, is stricter: it reads the command on the base branch
+and never takes one from prose (`cdamux/docs/merge.md`).
+
 `--dry-run` prints `verify[worker]:`, `verify[pr]:` and `verify[gate]:`.
 
 ## Worktrees

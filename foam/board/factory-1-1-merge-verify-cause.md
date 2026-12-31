@@ -1,6 +1,6 @@
 ---
 title: "fix(cdamux): verify after rebase reports the true cause"
-status: ready
+status: in-review
 priority: P1
 updated: 2026-12-31
 blocked_by: [factory-0-7-merge-reads-ci]
@@ -15,11 +15,17 @@ Plan: [[../plans/PLAN-factory-throughput|PLAN]] slice 1.1 · tier `large`
 
 ## Acceptance
 
-- [ ] Three distinct outcomes, one test each: verify failed, time limit reached, no command
+- [x] Three distinct outcomes, one test each: verify failed, time limit reached, no command
       declared
-- [ ] The command is declared, never guessed from prose, and is printed before it runs
-- [ ] It is read on the base branch: a PR that changes it is verified with the old one
-- [ ] A repo without a declared command gets the exact line to add; it is a warning for one
+- [x] The command is declared, never guessed from prose, and is printed before it runs
+- [x] It is read on the base branch: a PR that changes it is verified with the old one
+- [x] A repo without a declared command gets the exact line to add; it is a warning for one
       release, then a refusal
-- [ ] A log named in a message exists and belongs to that PR
-- [ ] `bash scripts/verify.sh` green
+- [x] A log named in a message exists and belongs to that PR
+- [x] `bash scripts/verify.sh` green
+
+## Notes
+
+- "Warning for one release" covers a command detected from the base files. A repo with nothing
+  to detect (or only a command quoted in prose) is refused now, as "no command declared".
+- Next release: drop the detected command in `declared_verify` (`merge.rs`).

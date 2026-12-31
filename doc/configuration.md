@@ -130,7 +130,8 @@ the variable is the only way. A flag wins over its variable unless the row says 
 | `ORCH_MERGEABLE_WAIT` | env, unchanged | `60` | Seconds to ask again while `mergeable` is `UNKNOWN` |
 | `ORCH_MERGEABLE_POLL` | env, unchanged | `5` | Seconds between those asks |
 | `ORCH_MERGE_LOCK_WAIT` | env, unchanged | `ORCH_CI_TIMEOUT` + 900 | Seconds `cdamux merge` waits for `.orch/merge.lock` (then exit 75) |
-| `ORCH_MERGE_REBASE_VERIFY` | env, unchanged | repo verify-slice | Verify after `cdamux merge` rebases a behind PR; `none` / `0` skips. Meta mode runs the gate command ([merge.md](../cdamux/docs/merge.md#steps)) |
+| `ORCH_MERGE_REBASE_VERIFY` | env, unchanged | declared on the base branch | Verify after `cdamux merge` rebases a behind PR; `none` / `0` skips. Meta mode runs the gate command ([merge.md](../cdamux/docs/merge.md#verify-after-a-rebase)) |
+| `ORCH_MERGE_VERIFY_TIMEOUT` | env | `1800` | Seconds that verify may run before `cdamux merge` kills it and refuses |
 | `ORCH_MERGE_REBASE_WAIT` | env, unchanged | `60` | Seconds to wait for GitHub to show the rebased head |
 | `ORCH_MERGE_REBASE_POLL` | env, unchanged | `1` | Seconds between those polls |
 | `ORCH_BOARD_RECONCILE` | env, unchanged | `1` | `0`: no `board reconcile --pr` after a merge ([ADR-016](../foam/decisions/ADR-016-foam-first-kanban.md) §3b) |

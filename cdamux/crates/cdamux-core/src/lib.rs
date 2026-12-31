@@ -42,6 +42,8 @@ pub use pr_checks::{CheckState, PrChecks};
 mod elevate;
 pub mod usage;
 mod msg;
+mod liveness;
+pub use liveness::{kick as kick_watch, run_watch as run_liveness_watch};
 pub mod proj;
 pub mod queue;
 pub mod run_drain;
@@ -474,6 +476,22 @@ pub struct OrchestratorConfig {
     /// loop (`0` = any pace). Default 60.
     #[serde(default = "default_stuck_repeat_max_gap_secs")]
     pub stuck_repeat_max_gap_secs: u32,
+    /// An inbox due this long and unread is woken once more, then after the same delay its
+    /// recipient's parent gets one `error` (`0` = off). Default 10.
+    #[serde(default = "default_unread_delay_mins")]
+    pub unread_delay_mins: u32,
+    /// A worker without `done`, outside a turn, on a pane quiet this long gets its parent
+    /// one `error` (`0` = off). Default 15.
+    #[serde(default = "default_idle_delay_mins")]
+    pub idle_delay_mins: u32,
+}
+
+fn default_unread_delay_mins() -> u32 {
+    liveness::DEFAULT_UNREAD_DELAY_MINS
+}
+
+fn default_idle_delay_mins() -> u32 {
+    liveness::DEFAULT_IDLE_DELAY_MINS
 }
 
 fn default_max_workers() -> u32 {
@@ -519,6 +537,8 @@ impl Default for OrchestratorConfig {
             stuck_repeat_calls: default_stuck_repeat_calls(),
             stuck_quiet_mins: default_stuck_quiet_mins(),
             stuck_repeat_max_gap_secs: default_stuck_repeat_max_gap_secs(),
+            unread_delay_mins: default_unread_delay_mins(),
+            idle_delay_mins: default_idle_delay_mins(),
         }
     }
 }

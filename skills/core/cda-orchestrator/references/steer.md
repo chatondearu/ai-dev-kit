@@ -74,6 +74,10 @@ handed over; everything else waits for the wake.
 
 ## Stuck workers
 
+`error` from `cdamux-unread` (a message unread after a second wake) or `cdamux-idle`
+(a worker idle without `done`, possibly a lost background task): sent once. Run the
+`cdamux capture` it names, then nudge, restart or stop; do not resend the message.
+
 `working ⚠` (quiet pane) or a worker shown waiting with no `ask` in your inbox:
 `cdamux worker peek <name> --lines 60`. A question the spec covers → answer it;
 anything else → escalate to the maintainer. A permission prompt or a denied

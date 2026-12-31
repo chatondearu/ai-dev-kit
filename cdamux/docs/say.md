@@ -104,6 +104,9 @@ Answers a worker's pending `ask` on a human's behalf (the ask id appears in
   so it stops waiting on that ask. If only this copy fails, the answer still stands
   (exit 0), a warning goes to stderr and `--json` says `"relayed": false`: the caller
   should tell the orchestrator itself.
+- When the asked orchestrator runs the command itself (for a maintainer who answered in its
+  pane), no `relay` is sent: it would only wake it with its own words. `--json` says
+  `"relayed": false`, with no warning.
 - The events feed closes the ask with one line whose `answered_by` is
   `{"id": "<label>", "role": "human"}`; called from inside an agent (`$CDAMUX_AGENT_ID`
   set), it names that agent and its role instead

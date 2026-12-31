@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): an undelivered message or a silent worker is noticed"
-status: ready
+status: in-review
 priority: P1
 updated: 2026-12-31
 ---

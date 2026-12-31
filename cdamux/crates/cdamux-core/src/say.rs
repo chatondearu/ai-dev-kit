@@ -51,8 +51,10 @@ pub struct AnswerResult {
     pub id: String,
     pub ask: String,
     pub worker: String,
-    /// False when the `relay` copy to the orchestrator inbox failed (the answer went through).
+    /// A `relay` copy reached the asked agent's inbox. The answer went through either way.
     pub relayed: bool,
+    /// The asked agent answered itself, so no copy was due.
+    pub echo: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -406,15 +408,17 @@ fn deliver_answer(ask: &Message, by: (&str, &str), body: &str, relay: &str, max:
             Err(e) => Err(e),
         })
     })??;
+    // The asked agent answering needs no copy of its own words: it would only wake itself.
+    let echo = by.0 == ask.to;
     let human = Sender { id: "human", human_max: Some(MAX_MSG_BYTES), answered_by: None };
-    let relayed = msg_send_inner(human, &ask.to, "relay", relay, Some(ask_id), None).is_ok();
+    let relayed = !echo && msg_send_inner(human, &ask.to, "relay", relay, Some(ask_id), None).is_ok();
     hook_log(
         "answer",
         &ask.to,
-        if relayed { "answered" } else { "relay_failed" },
+        if relayed || echo { "answered" } else { "relay_failed" },
         json!({ "id": out.message.id, "ask": ask_id, "worker": ask.from }),
     );
-    Ok(AnswerResult { id: out.message.id, ask: ask_id.into(), worker: ask.from.clone(), relayed })
+    Ok(AnswerResult { id: out.message.id, ask: ask_id.into(), worker: ask.from.clone(), relayed, echo })
 }
 
 /// `msg escalated`: the asked agent passed this ask on to the maintainer, so the 15 min
@@ -683,6 +687,21 @@ mod tests {
             state_append(StateKind::Agents, "a-so3", &json!({"host": "c-none"})).unwrap();
             let r = say("a-so3", "alice", "yes", 10, Some(Some(99))).unwrap();
             assert_eq!(r.outcome, SayOutcome::Queued);
+        });
+    }
+
+    /// Slice 1.6: the asked orchestrator answering gets no copy back in its own inbox.
+    #[test]
+    fn an_answer_by_the_asked_agent_does_not_come_back_to_it() {
+        with_home(|| {
+            agent("a-ao9", "orchestrator", None, "idle");
+            agent("a-aw9", "worker", Some("a-ao9"), "working");
+            let id = msg_send("a-aw9", "a-ao9", "ask", "which schema?", None, Some(None)).unwrap().message.id;
+            let r = super::answer_ask(&id, "maintainer", Some("a-ao9"), "v2").unwrap();
+            assert!(!r.relayed && r.echo);
+            assert_eq!(read_inbox_all("a-aw9").unwrap().len(), 1, "the worker got it");
+            let own = read_inbox_all("a-ao9").unwrap();
+            assert_eq!(own.iter().map(|m| m.kind.as_str()).collect::<Vec<_>>(), ["ask"]);
         });
     }
 

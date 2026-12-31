@@ -103,6 +103,22 @@ to trust a new or changed hook in `/hooks` before it runs (hash-bound), so after
 
 Gaps: card `inbox-handover-non-claude`.
 
+### Idle worker detection
+
+The unread repeat and alert are the same for every client. Idle detection
+([architecture.md](architecture.md)) reads the record's `status` and `turn` and tmux's pane
+idle time, so what it sees depends on the hooks:
+
+| Client | What idle detection sees |
+| ------ | ------------------------ |
+| claude, codex, antigravity, grok | Turn end (`turn: ended`, status `idle`) then a quiet pane. An interrupted turn fires no turn-end hook: `turn` stays `running`, left to the stuck detector |
+| cursor | Same, as far as its hooks fire (print mode may skip the prompt hook) |
+| opencode | Status `idle`, no `turn`. A `working` status on a silent pane is reported too |
+| acp, factory, gemini, any client with no turn hook | The quiet pane only: status is absent or stale, so a long silent tool call is reported as idle |
+| all | Not the client's own background tasks, and not a permission dialog while `turn` is `running` |
+
+Headless `cdamux run` agents are not workers: the run's silence watchdog covers them.
+
 ## Worker boundary (ADR-028), launch flags
 
 Every client runs under one cdamux sandbox: `cdamux worker spawn --guard=sandbox`, the

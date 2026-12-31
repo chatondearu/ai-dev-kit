@@ -119,6 +119,12 @@ impl WakePolicy {
     /// line is due (then the whole inbox rides that wake). Windows run from each line's
     /// `ts`, so the oldest `done` opens the batch and a `report` cannot wait forever.
     pub fn hold(self, unread: &[Message], now: u64) -> u32 {
+        self.due_at(unread)
+            .map_or(0, |due| u32::try_from(due.saturating_sub(now)).unwrap_or(u32::MAX))
+    }
+
+    /// When `unread` became (or becomes) due; `None` when it is empty.
+    pub(crate) fn due_at(self, unread: &[Message]) -> Option<u64> {
         unread
             .iter()
             .map(|m| {
@@ -127,10 +133,9 @@ impl WakePolicy {
                     "report" => self.report_secs,
                     _ => 0,
                 };
-                m.ts.saturating_add(window.into()).saturating_sub(now)
+                m.ts.saturating_add(window.into())
             })
             .min()
-            .map_or(0, |s| u32::try_from(s).unwrap_or(u32::MAX))
     }
 }
 
@@ -529,6 +534,11 @@ pub fn read_messages_max(
     Ok(out)
 }
 
+/// Byte offset `agent_id` has read up to (0 when unknown).
+pub(crate) fn ack_cursor(agent_id: &str) -> u64 {
+    cursor_path(agent_id).and_then(|p| read_cursor(&p)).unwrap_or(0)
+}
+
 /// Count unread messages (no ack).
 pub fn unread_count(agent_id: &str) -> Result<usize, MsgError> {
     Ok(read_messages(agent_id, false)?.len())
@@ -764,7 +774,7 @@ pub fn enable_background_waker() {
     BACKGROUND_WAKER.store(true, Ordering::Relaxed);
 }
 
-fn spawn_waker(agent_id: &str) {
+pub(crate) fn spawn_waker(agent_id: &str) {
     spawn_background(&["msg", "wake", agent_id]);
 }
 
@@ -988,6 +998,8 @@ pub(crate) fn msg_send_inner(
         }
         Ok(WakePlan::Never) | Err(_) => Delivery::Inbox,
     };
+    // Hooks may never fire again: watch the line until it is read.
+    crate::liveness::kick();
     crate::hooklog::hook_log(
         "msg",
         &to,

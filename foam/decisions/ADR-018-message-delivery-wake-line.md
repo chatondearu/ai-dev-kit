@@ -99,6 +99,26 @@ lifted only `blocked`.
   Now / After / TurnEnd is `woken` / `scheduled` / `turn-end` — a quiet wait is not
   `inbox`.
 
+## Amendment 2026-12-31 — one repeat of the wake, silence is reported
+
+[[../plans/PLAN-factory-throughput|PLAN-factory-throughput]] slice 1.6. Keep §1 and §4 (no
+body in a pane, only safe moments) and the inbox format.
+
+- An inbox still unread `unread_delay_mins` (10) after it became due gets **one** more wake
+  attempt, and after the same delay again one `error` to the recipient's parent. The wake
+  is repeated, never the message. A recipient with no parent is reported in the events feed
+  only.
+- A worker idle without `done` for `idle_delay_mins` (15) is reported to its parent once
+  per status episode. A client's own background tasks are not observed: their loss shows
+  as this silence.
+- Hooks are silent when every agent is, so §4's waker is joined by one watcher per home
+  (`cdamux state watch`) that ticks while something can still become overdue.
+- `msg answer` run by the asked agent sends it no `relay` copy.
+- `0` turns a rule off.
+
+Rejected: sending the message again (duplicates in the recipient's context); more than one
+repeat (a deaf pane stays deaf); watching each client's background tasks (client-specific).
+
 ## Amendment 2026-12-07 — wake policy per kind, journal, no Cursor context injection
 
 Closes the decision issue

@@ -370,6 +370,68 @@ fn wake_line_only_never_mid_turn_draft_kept_and_submitted() {
     // `Lab`'s Drop kills the server; wakers still polling (a-dperm) then exit.
 }
 
+/// Slice 1.6: a pane that reads nothing gets the wake line once more, then its parent gets
+/// one `error`. Times are back-dated on disk instead of waited for.
+#[test]
+fn a_deaf_pane_is_woken_once_more_then_reported_to_the_parent() {
+    let Some(lab) = lab() else { return };
+    let w = "a-ddeaf";
+    lab.tmux(&["new-session", "-d", "-s", w, "-x", "160", "-y", "30", "sh", "-c", "sleep 600"]);
+    lab.record_worker(w);
+    assert!(lab.cdamux(&["state", "append", "agents", w, r#"{"turn":"ended"}"#]).status.success());
+    let typed =|| lab.tmux(&["capture-pane", "-p", "-t", &format!("={w}:")]).matches("1 message").count();
+    let tick = || {
+        let _ = std::fs::remove_file(lab.home().join("logs/blocked-alert.stamp"));
+        let out = lab
+            .cmd(env!("CARGO_BIN_EXE_cdamux"))
+            .env("CDAMUX_UNREAD_DELAY_MINS", "1")
+            .args(["state", "tick"])
+            .output()
+            .expect("state tick");
+        assert!(out.status.success(), "{out:?}");
+    };
+    let edit = |file: String, key: &str| {
+        let path = lab.home().join(file);
+        let mut v: Value = serde_json::from_str(std::fs::read_to_string(&path).unwrap().trim()).unwrap();
+        v[key] = Value::from(v[key].as_u64().unwrap() - 120);
+        std::fs::write(&path, format!("{v}\n")).unwrap();
+    };
+    let alerts = || {
+        std::fs::read_to_string(lab.home().join(format!("inbox/{ORCH}.jsonl")))
+            .unwrap_or_default()
+            .matches("cdamux-unread")
+            .count()
+    };
+
+    lab.send(ORCH, w, "relay", "rebase");
+    wait_until("first wake line", 15, || typed() == 1);
+    tick();
+    assert_eq!((typed(), alerts()), (1, 0), "not overdue yet");
+
+    edit(format!("inbox/{w}.jsonl"), "ts");
+    quiet_windows(1);
+    tick();
+    wait_until("second wake line", 15, || typed() == 2);
+    assert_eq!(alerts(), 0);
+
+    edit(format!("inbox/{w}.watch"), "rewake");
+    tick();
+    assert_eq!(alerts(), 1);
+    quiet_windows(1);
+    tick();
+    assert_eq!((typed(), alerts(), lab.unread(w)), (2, 1, 1), "one repeat, one alert, one message");
+
+    // Both rules off: the watcher has nothing to do and returns.
+    let out = lab
+        .cmd(env!("CARGO_BIN_EXE_cdamux"))
+        .env("CDAMUX_UNREAD_DELAY_MINS", "0")
+        .env("CDAMUX_IDLE_DELAY_MINS", "0")
+        .args(["state", "watch"])
+        .output()
+        .expect("state watch");
+    assert!(out.status.success(), "{out:?}");
+}
+
 /// ADR-023 rule 1, guards F5 and F2: a human typing through an attached tmux client holds
 /// the wake line; once the keys stop it fires after the presence window, never later than
 /// presence + quiet; with the client gone the pane-quiet rule alone decides again.

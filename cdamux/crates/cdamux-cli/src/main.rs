@@ -868,6 +868,10 @@ enum StateCommands {
     /// Periodic maintenance hooks call on each status write: remind an orchestrator of a
     /// worker blocked 15 min. Throttled to one pass a minute; always exits 0.
     Tick,
+    /// Run `tick` every minute while an unread message or a silent worker can still become
+    /// overdue, then exit. Started in the background by cdamux; one per home.
+    #[command(hide = true)]
+    Watch,
     /// Archive then remove done/error agents and finished runs past retention.
     Gc {
         /// Override `[state].retention_days` from config (`0` = archive eligible now).
@@ -2634,6 +2638,13 @@ fn main() -> ExitCode {
                 cdamux_core::tick_long_blocked();
                 ExitCode::SUCCESS
             }
+            StateCommands::Watch => match cdamux_core::run_liveness_watch() {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("state watch: {e}");
+                    ExitCode::from(1)
+                }
+            },
             StateCommands::Gc {
                 retention_days,
                 unrestorable,
@@ -3111,6 +3122,8 @@ fn cmd_worker_spawn(
     match spawn_worker(req) {
         Ok(r) => {
             kick_background_clean();
+            // A client without status hooks gives no other tick (slice 1.6).
+            cdamux_core::kick_watch();
             let base = r
                 .base
                 .as_ref()
@@ -3730,7 +3743,7 @@ fn cmd_msg_answer(
     };
     match res {
         Ok(r) => {
-            if !r.relayed {
+            if !r.relayed && !r.echo {
                 eprintln!("msg answer: answered, but the relay copy to the orchestrator failed");
             }
             if json {
@@ -4316,7 +4329,13 @@ fn cmd_state_append(kind: &str, id: &str, json: &str, sticky: bool) -> ExitCode 
         state_append
     };
     match write(kind, id, &value) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => {
+            // A turn end may be the last thing anyone does: watch for silence (slice 1.6).
+            if value.get("status").is_some() || value.get("turn").is_some() {
+                cdamux_core::kick_watch();
+            }
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             eprintln!("state append: {e}");
             ExitCode::from(1)

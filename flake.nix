@@ -9,6 +9,12 @@
   outputs = {self, nixpkgs, nix-maid}:
     let
       systems = ["x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin"];
+      # Null for a source that is not a Git checkout: cdamux then says "commit unknown".
+      commit = self.rev or self.dirtyRev or null;
+      aitoolsModule = entry: {
+        imports = [entry];
+        cda.aitools.cdamux.commit = nixpkgs.lib.mkDefault commit;
+      };
       forAllSystems = f:
         nixpkgs.lib.genAttrs systems (
           system:
@@ -23,7 +29,7 @@
       packages = forAllSystems (pkgs: rec {
         default = nix-maid pkgs (import ./nix/maid.nix {});
         activate = default;
-        cdamux = pkgs.callPackage ./cdamux/nix/package.nix {};
+        cdamux = pkgs.callPackage ./cdamux/nix/package.nix {inherit commit;};
         # The worker guards alone (PRD-533): installable without cdamux.
         cda-hook = pkgs.callPackage ./cdamux/nix/cda-hook.nix {};
         kiss-hooks = pkgs.callPackage ./aitools/nix/kiss-hooks-package.nix {};
@@ -91,8 +97,8 @@
         system = "x86_64-linux";
       };
 
-      nixosModules.cdaAitools = import ./aitools/nix/nixos.nix;
-      darwinModules.cdaAitools = import ./aitools/nix/darwin.nix;
+      nixosModules.cdaAitools = aitoolsModule ./aitools/nix/nixos.nix;
+      darwinModules.cdaAitools = aitoolsModule ./aitools/nix/darwin.nix;
 
       formatter = forAllSystems (pkgs: pkgs.nixpkgs-fmt);
     };

@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): show the commit of the installed binary and warn when it is behind"
-status: ready
+status: in-review
 priority: P2
 updated: 2026-12-31
 ---

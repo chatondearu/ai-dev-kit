@@ -59,6 +59,13 @@
   };
 
   cdamux = {
+    commit = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      internal = true;
+      description = "Kit commit stamped into `cdamux --version`; the flake modules set it.";
+    };
+
     projectsRoot = lib.mkOption {
       type = lib.types.str;
       default = "";

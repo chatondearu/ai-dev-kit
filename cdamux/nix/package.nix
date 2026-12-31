@@ -10,6 +10,8 @@
   jq,
   coreutils,
   runtimeShell,
+  # The kit commit, for `cdamux --version`: the source copied here has no .git.
+  commit ? null,
 }:
 rustPlatform.buildRustPackage {
   pname = "cdamux";
@@ -19,6 +21,8 @@ rustPlatform.buildRustPackage {
   cargoLock.lockFile = ../Cargo.lock;
 
   nativeBuildInputs = [pkg-config makeWrapper];
+
+  env = lib.optionalAttrs (commit != null) {CDAMUX_COMMIT = commit;};
 
   # Integration tests expect tmux on PATH; package build only.
   doCheck = false;

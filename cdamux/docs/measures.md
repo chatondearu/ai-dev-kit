@@ -58,9 +58,10 @@ Projects status carries no date this command can read: `unknown`.
 
 Git is read on `origin/HEAD` (else `HEAD`): fetch first. A Fluffmind repo dates a move late
 (a commit after it, or an `updated` day bumped again while the card waited), so a row with
-such a delay shows it as `>=`. A PR with more than 100 changed files is `unknown`. A PR landed by a merge commit that changes its card
-file is `unknown` (rebase and squash merges are measured). A ticket delivered more than four
-weeks before `--since` and linked again by a later PR may be counted twice.
+such a delay shows it as `>=`. A PR with more than 100 changed files is `unknown`. A PR
+landed by a merge commit that changes its card file is `unknown` (rebase and squash merges are
+measured). A ticket delivered more than four weeks before `--since` and linked again by a
+later PR may be counted twice.
 
 ## Weekly snapshots
 
@@ -84,5 +85,6 @@ The binary that writes the log must be the one that has this command: reinstall 
 `{since, rows: [...], errors: [...], unattributed: {interventions, cost}}`. A row holds
 `week`, `merged_prs`, `merged_prs_lower_bound`, `interventions_per_pr`, `cost_per_pr`
 (`{unit: amount}`), `cost_lower_bound`, `ready_to_merged_s` (`{median, p90, n}`),
-`ready_to_merged_unknown`, `ready_to_merged_lower_bound`, `review_rounds_per_pr`, `reviewed_prs`, `findings_accepted`, `findings_rejected`,
-`diff_lines` and `diff_files` (`{median, p90, n}`). `null` means unknown.
+`ready_to_merged_unknown`, `ready_to_merged_lower_bound`, `review_rounds_per_pr`,
+`reviewed_prs`, `findings_accepted`, `findings_rejected`, `diff_lines` and `diff_files`
+(`{median, p90, n}`). `null` means unknown.

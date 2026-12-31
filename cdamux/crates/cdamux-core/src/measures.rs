@@ -87,31 +87,37 @@ pub(crate) fn parse_time(s: &str) -> Option<i64> {
     Some(parse_day(date)? as i64 * 86_400 + h * 3600 + m * 60 + sec)
 }
 
-/// The main checkout of `path` (a repo, a worktree or a directory inside one), read from the
-/// files alone: this runs on the log append path.
-pub fn repo_key(path: &Path) -> String {
-    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    for dir in path.ancestors() {
-        let git = dir.join(".git");
+/// The main checkout of `dir` (a linked worktree maps to it, a submodule is its own), `None`
+/// outside any. Reads `.git` only, never spawns git: it runs on the log append path.
+pub(crate) fn main_checkout(dir: &Path) -> Option<PathBuf> {
+    for a in dir.ancestors() {
+        let git = a.join(".git");
         if git.is_dir() {
-            return dir.display().to_string();
+            return Some(a.to_path_buf());
         }
         if let Ok(text) = std::fs::read_to_string(&git) {
-            let target = text.trim().strip_prefix("gitdir: ").unwrap_or_default();
-            return match target.split_once("/.git/worktrees/") {
-                Some((main, _)) => main.to_string(),
-                None => dir.display().to_string(),
-            };
+            let target = text.trim().strip_prefix("gitdir:").unwrap_or_default().trim();
+            return Some(target.split_once("/.git/worktrees/").map_or_else(|| a.to_path_buf(), |(main, _)| main.into()));
         }
     }
-    path.display().to_string()
+    None
+}
+
+fn canonical(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// The key of the repo at `path`: its [`main_checkout`], else the path itself.
+pub fn repo_key(path: &Path) -> String {
+    let path = canonical(path);
+    main_checkout(&path).unwrap_or(path).display().to_string()
 }
 
 /// Agent id → repo, from the live and archived records under `home`.
 fn agent_repos(home: &Path) -> HashMap<String, String> {
     let read = |p: &Path| std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
     let mut out = HashMap::new();
-    let mut keys: HashMap<String, String> = HashMap::new();
+    let mut keys: HashMap<String, Option<String>> = HashMap::new();
     for dir in [home.join("archive/agents"), home.join("agents")] {
         for path in std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()) {
             if path.extension().is_none_or(|e| e != "json") {
@@ -124,9 +130,12 @@ fn agent_repos(home: &Path) -> HashMap<String, String> {
                 read(&home.join("runs").join(format!("{run}.json")))?["repo"].as_str().map(str::to_string)
             };
             let dir = rec["repo"].as_str().or(rec["cwd"].as_str()).map(str::to_string).or_else(run_repo);
+            // Outside any checkout (a global orchestrator, a removed worktree) no repo is known.
             if let Some(dir) = dir.filter(|d| !d.is_empty()) {
-                let key = keys.entry(dir.clone()).or_insert_with(|| repo_key(Path::new(&dir))).clone();
-                out.insert(id.to_string(), key);
+                let checkout = || main_checkout(&canonical(Path::new(&dir))).map(|p| p.display().to_string());
+                if let Some(key) = keys.entry(dir.clone()).or_insert_with(checkout).clone() {
+                    out.insert(id.to_string(), key);
+                }
             }
         }
     }

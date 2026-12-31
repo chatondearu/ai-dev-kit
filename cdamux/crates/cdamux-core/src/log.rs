@@ -857,23 +857,38 @@ mod tests {
     fn a_cursor_reader_sees_every_seq_once_across_sealing() {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("log");
+        let deadline = Instant::now() + Duration::from_secs(60);
         let writers: Vec<_> = (0..4)
             .map(|_| {
                 let log = log.clone();
-                // Tiny seal size: nearly every append seals the live segment.
-                std::thread::spawn(move || (0..60).for_each(|_| drop(append_at(&log, ev("msg"), 1_000, 512).unwrap())))
+                std::thread::spawn(move || {
+                    for _ in 0..60 {
+                        // Tiny seal size: nearly every append seals the live segment.
+                        // A loaded host can exceed the lock budget; nothing is written then.
+                        while let Err(e) = append_at(&log, ev("msg"), 1_000, 512) {
+                            assert!(e.kind() == io::ErrorKind::TimedOut && Instant::now() < deadline, "append: {e}");
+                        }
+                    }
+                })
             })
             .collect();
         let mut seen: Vec<u64> = Vec::new();
         let mut cursor = 0;
-        while !(writers.iter().all(|w| w.is_finished()) && cursor == 240) {
+        loop {
+            // Asked before reading, so the last pass starts after the last writer ended.
+            let done = writers.iter().all(|w| w.is_finished());
             for v in read_since(&log, cursor) {
                 let s = seq_of(&v).unwrap();
                 assert_eq!(s, cursor + 1, "a seq was skipped after {cursor}");
                 seen.push(s);
                 cursor = s;
             }
+            if done {
+                break;
+            }
+            assert!(Instant::now() < deadline, "writers still running, reader at seq {cursor}");
         }
+        writers.into_iter().for_each(|w| w.join().expect("a writer thread failed"));
         assert_eq!(seen, (1..=240).collect::<Vec<u64>>());
         assert!(!sealed_segments(&log).is_empty());
         assert_eq!(first_seq(&log), Some(1));

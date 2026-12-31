@@ -46,7 +46,9 @@ A message that says `make board cards` → **Cards** below, before anything else
    reviewer says to remove; no fix round. Never Cursor/Claude `Task` /
    `generalPurpose` / host sub-agents.
    **Cards**: when the message says `make board cards`, make one backlog card
-   per line under `#### Cards` in the named file (`cda-kanban`).
+   per line under `#### Cards` in the named file (`cda-kanban`). An unmet
+   acceptance criterion is never a card: it blocks in every round. A line
+   there that names one → treat the review as Request Changes.
 
 3. Approved and green: one line per repo to the maintainer, every ready PR in
    it (`R: PRs 41, 42, 43 ready to merge`). Then wait for their order.

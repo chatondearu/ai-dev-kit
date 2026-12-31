@@ -60,8 +60,9 @@ A Critical or Important finding blocks only with a failure scenario or a fix; wi
 **Review round: {{ROUND}}** (the harness counts it).
 
 - Round 1: any blocking point left after the refute → `changes_requested`.
-- Round 2 or later: only a point with data loss or a security hole → `changes_requested`. List every
-  other blocking point under `#### Cards` and write `approved`: it becomes a board card, not another round.
+- Round 2 or later: only data loss, a security hole or an unmet acceptance criterion →
+  `changes_requested`. None of the three is ever a card. List every other blocking point under
+  `#### Cards`; with none of the three left, write `approved`: it becomes a board card, not another round.
 - From round 2, a design that keeps producing new cases may get `simplify`: say what to remove.
 
 Nothing blocking → `approved`.

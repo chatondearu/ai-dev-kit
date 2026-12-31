@@ -73,12 +73,14 @@ lazy worker is caught by nobody before the operator opens the PR.
 
 - **2026-12-31** (factory slice 1.13), decision 1: a blocking finding carries a failure scenario or a
   fix, and the writer reviews its own diff once. A review round is a new head after changes were
-  asked. From round 2 only data loss or a security hole blocks: every other point is listed under
+  asked. From round 2 only data loss, a security hole or an unmet acceptance criterion blocks
+  (the third by maintainer decision on PR #1132): every other point is listed under
   `#### Cards`, the verdict is `approved`, and the parent creates the cards. From round 2 the
   reviewer may write `simplify`: blocked at once, no fix hop, and `cdamux merge` refuses it and
   sends it to the maintainer instead of proposing another review. **Accepted
-  consequence**: a second-round approval can leave an Important point, an unmet acceptance criterion
-  included, on a card. Verifier and reviewer both stay.
+  consequence**: a second-round approval can leave an Important point on a card, never an unmet
+  acceptance criterion. The harness reads only the verdict word, so this rule is the reviewer's to
+  apply. Verifier and reviewer both stay.
 - **2026-12-22** (#762, [[ADR-033-cdamux-run-parity-shim|ADR-033]] decisions 1-2), decision 1: the
   review gate is a task kind of `cdamux run` (`task.create kind=review`, `review.verdict` with the
   judged head sha), not a step of `orch_ready_pickup_one`, and it is tiered by diff class. The

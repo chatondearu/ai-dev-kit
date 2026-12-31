@@ -84,7 +84,8 @@ more than the earlier heads of the PR that got `changes_requested` or `simplify`
 `approved` or `skipped`, so reviewing the same head again is not a new round. A push after an approval
 starts at round 1, where a point already carded can block again: strict by choice, new code gets a
 full review. From round 2 only data
-loss or a security hole blocks; the reviewer lists the other points under `#### Cards` and approves,
+loss, a security hole or an unmet acceptance criterion blocks, and none of them is ever a card; the
+reviewer lists the other points under `#### Cards` and approves,
 and the end message says `make board cards from `` `#### Cards` `` in <log>` (cdamux creates none;
 the log is under `.orch/run/`, so it outlives `--force-clean`).
 From round 2 it may also write `simplify` (the design keeps producing cases): blocked, no fix hop,

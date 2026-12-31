@@ -47,6 +47,9 @@ bash scripts/tests/test_check_doc_commands.sh
 bash scripts/tests/test_check_orch_skill.sh
 node scripts/check-doc-commands.mjs skills/core/cda-orchestrator/SKILL.md skills/core/cda-orchestrator/references/*.md
 bash skills/quality/cda-kiss/hooks/test.sh
+# No contradictory kit text comes back (factory slice 1.12).
+bash scripts/tests/test_check_kit_rules.sh
+node scripts/check-kit-rules.mjs
 # Final layout: no deleted path referenced, no finished plan left (#770).
 bash scripts/tests/test_check_final_layout.sh
 bash scripts/check-final-layout.sh

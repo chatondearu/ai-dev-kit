@@ -67,8 +67,10 @@ installed.
 
 Re-run when ai-dev-kit workflow changes:
 
+`<skills>` is your agent's skills directory: the folder that holds this skill's folder.
+
 ```bash
-bash ~/.cursor/skills/cda-agents/scripts/setup-agents.sh --type auto --force
+bash <skills>/cda-agents/scripts/setup-agents.sh --type auto --force
 ```
 
 Point agents to `foam/index.md`. Update § Project-specific notes when durable

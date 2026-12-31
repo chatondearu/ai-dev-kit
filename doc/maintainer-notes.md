@@ -26,6 +26,12 @@ work; `cdamux board reconcile` archives finished plans and PRDs under `foam/arch
 bash harness: orchestration is `cdamux`.
 `scripts/check-final-layout.sh` (run by verify) keeps that layout.
 
+One rule, one place (`scripts/check-kit-rules.mjs`, run by verify): a missing review verdict
+is `error`; a worker catches up by rebase, never a merge; multi-line commit or PR text goes
+in a file, not a heredoc; skills write `<skills>/<name>/…`, not one agent's skills path;
+generic prompts name no toolchain's test command; the retro asks nothing a sandboxed worker
+cannot do.
+
 **cdamux** (Rust agent/tmux orchestrator, ADR-004): in-tree at `cdamux/` until v0; see
 `cdamux/AGENTS.md` and `cdamux/docs/research.md`. Nix package: `nix build .#cdamux`
 (opt-in `cda.aitools.cdamux.*`, `aitools/README.md`). Interactive session:

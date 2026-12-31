@@ -97,8 +97,9 @@ issue is blocked at once, with no fix iteration. If blocked by product ambiguity
 so in the findings and request changes — do not rubber-stamp.
 
 Run verify as the repo's `verify:` command from `AGENTS.md`, typed alone from the
-worktree root, and tests as `cargo test --manifest-path <crate>/Cargo.toml`. Never
-prefix `cd … &&` and never pipe: read long output from the tool result itself.
+worktree root, and tests with the repo's own test command (`AGENTS.md` or its build
+files), pointed at a sub-project by a path option. Never prefix `cd … &&` and never
+pipe: read long output from the tool result itself.
 
 A denied verify or test command: write `error` to the verdict file and name the
 command in your findings. Another denied command that only **reads** (`cat`, `grep`, `ls`, `head`, `tail`, `wc`, `find`,

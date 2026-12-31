@@ -46,11 +46,9 @@ gh api "repos/$OWNER/$REPO/milestones" -X POST \
 
 ## Create issue + add to board
 
-```bash
-gh issue create \
-  --repo "$OWNER/$REPO" \
-  --title "feat(scope): short description" \
-  --body "$(cat <<'EOF'
+Write the body to a file with your edit tool (never a heredoc):
+
+```markdown
 ## Goal
 …
 
@@ -60,8 +58,13 @@ gh issue create \
 ## Definition of done
 - [ ] Build passes
 - [ ] CI green on PR
-EOF
-)" \
+```
+
+```bash
+gh issue create \
+  --repo "$OWNER/$REPO" \
+  --title "feat(scope): short description" \
+  --body-file <file> \
   --label "type:feat" \
   --milestone "M1-foundation"
 
@@ -111,17 +114,7 @@ git push -u origin HEAD
 gh pr create \
   --repo "$OWNER/$REPO" \
   --title "feat(scope): short description" \
-  --body "$(cat <<EOF
-## Summary
-- …
-
-## Issue
-Closes #${ISSUE}
-
-## Test plan
-- [ ] …
-EOF
-)"
+  --body-file <file>   # ## Summary, ## Issue (Closes #12), ## Test plan
 ```
 
 ## Close / reopen issue

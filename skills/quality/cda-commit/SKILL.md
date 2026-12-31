@@ -96,15 +96,9 @@ Analyze the diff to determine:
 # Single line
 git commit -m "<type>[scope]: <description>"
 
-# Multi-line with body/footer
-git commit -m "$(cat <<'EOF'
-<type>[scope]: <description>
-
-<optional body>
-
-<optional footer>
-EOF
-)"
+# Multi-line with body/footer: write the message to a file with your edit tool
+# (inside the worktree, never staged, removed after), then
+git commit -F <file>
 ```
 
 ## Best Practices

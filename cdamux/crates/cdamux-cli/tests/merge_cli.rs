@@ -61,6 +61,7 @@ case "$*" in
     if [ "$n" -gt 0 ]; then echo $((n - 1)) >"{s}/lag"; cat "{s}/stale"
     else git --git-dir="{o}" rev-parse "refs/heads/$(cat "{s}/pr-$3")"; fi ;;
   *"pr view"*isCrossRepository*) [ -e "{s}/fork" ] && echo true || echo false ;;
+  *"pr view"*"--json state -q"*) echo OPEN ;;
   *"pr view"*)
     n="$(cat "{s}/unknown" 2>/dev/null || echo 0)"
     if [ "$n" -gt 0 ]; then echo $((n - 1)) >"{s}/unknown"; echo '{{"mergeable":"UNKNOWN","state":"OPEN"}}'
@@ -657,6 +658,157 @@ fn write(dir: &Path, file: &str, content: &str) {
 fn kill(mut child: Child) {
     child.kill().unwrap();
     child.wait().unwrap();
+}
+
+// --- --background (slice 1.2) ----------------------------------------------------------
+
+/// A behind PR 1 whose caller is the orchestrator `a-orch1`, merged with `--background`.
+/// `verify` runs after the rebase. The call runs in its own process group, which is then
+/// killed, as a client does with the group of a finished command.
+fn background(lab: &Lab, verify: &str) -> Ran {
+    use std::os::unix::process::CommandExt;
+    lab.state_agent("a-orch1", "orchestrator");
+    let repo = lab.repo();
+    let mut command = lab.command(&[repo.to_str().unwrap(), "1", "--allow-paths", "any", "--background"]);
+    command.env("CDAMUX_AGENT_ID", "a-orch1").env("ORCH_MERGE_REBASE_VERIFY", verify);
+    command.process_group(0).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let child = command.spawn().unwrap();
+    let group = child.id();
+    // Ends only once no process holds the pipes: the detached merge must not keep them.
+    let out = child.wait_with_output().unwrap();
+    let _ = Command::new("kill").args(["-KILL", "--", &format!("-{group}")]).output();
+    Ran {
+        rc: out.status.code().unwrap_or(-1),
+        out: format!("{}{}", String::from_utf8_lossy(&out.stderr), String::from_utf8_lossy(&out.stdout)),
+    }
+}
+
+fn behind_pr() -> Lab {
+    let lab = Lab::new();
+    lab.pr_branch(1, "feat/v", &[("src.txt", "code")]);
+    lab.approve(1, "feat/v");
+    lab.sibling_push("moved.txt", "moved");
+    lab
+}
+
+fn wait_for<T>(what: &str, limit: Duration, mut ready: impl FnMut() -> Option<T>) -> T {
+    let t = Instant::now();
+    loop {
+        if let Some(v) = ready() {
+            return v;
+        }
+        assert!(t.elapsed() < limit, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// The one result message of `a-orch1`.
+fn result_message(lab: &Lab, limit: Duration) -> Value {
+    let inbox = lab.home().join("cdamux/inbox/a-orch1.jsonl");
+    let read = || std::fs::read_to_string(&inbox).unwrap_or_default();
+    wait_for("the result message", limit, || read().ends_with('\n').then_some(()));
+    // A second message would follow at once.
+    std::thread::sleep(Duration::from_millis(500));
+    let text = read();
+    assert_eq!(text.lines().count(), 1, "{text}");
+    let m: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!((m["from"].as_str(), m["to"].as_str()), (Some("merge-pr1"), Some("a-orch1")), "{m}");
+    let log = m["ref"].as_str().unwrap();
+    assert!(log.contains("/.orch/merge-pr1-") && Path::new(log).is_file(), "{log}");
+    m
+}
+
+/// Holds the verify until the test writes `go`, and records the pid of the merge that runs it.
+fn gated_verify(lab: &Lab) -> String {
+    let home = lab.home();
+    format!("echo $PPID > '{0}/merge.pid'; while [ ! -e '{0}/go' ]; do sleep 0.05; done", home.display())
+}
+
+fn merge_pid(lab: &Lab) -> String {
+    let marker = lab.home().join("merge.pid");
+    wait_for("the verify", Duration::from_secs(30), || {
+        std::fs::read_to_string(&marker).ok().filter(|t| t.ends_with('\n')).map(|t| t.trim().to_string())
+    })
+}
+
+/// The merge lock is free and nothing is left of the interrupted merge.
+fn assert_free_and_intact(lab: &Lab) {
+    assert!(!lab.merged_by_gh());
+    assert!(!lab.develop_has("src.txt"));
+    let repo = lab.repo();
+    let free = lab.command(&["--repo", repo.to_str().unwrap(), "--", "true"]).status().unwrap();
+    assert!(free.success(), "the merge lock is still held: {free:?}");
+}
+
+#[test]
+fn background_returns_at_once_and_sends_one_done_message_when_merged() {
+    let lab = behind_pr();
+    let r = background(&lab, &gated_verify(&lab));
+    assert_eq!(r.rc, 0, "{}", r.out);
+    assert!(r.out.contains("PR #1 merging in the background") && r.out.contains("result message to a-orch1"), "{}", r.out);
+    merge_pid(&lab);
+    assert!(!lab.merged_by_gh() && !lab.home().join("cdamux/inbox/a-orch1.jsonl").exists(), "returned before the merge ended");
+    std::fs::write(lab.home().join("go"), "").unwrap();
+    let m = result_message(&lab, Duration::from_secs(30));
+    assert_eq!(m["kind"], "done", "{m}");
+    assert!(m["text"].as_str().unwrap().starts_with("repo: merged PR #1 (feat/v at "), "{m}");
+    assert!(lab.develop_has("src.txt"));
+}
+
+#[test]
+fn background_sends_an_error_with_the_refusal_when_not_merged() {
+    let lab = behind_pr();
+    let r = background(&lab, "exit 3");
+    assert_eq!(r.rc, 0, "started, not merged: {}", r.out);
+    let m = result_message(&lab, Duration::from_secs(30));
+    assert_eq!(m["kind"], "error", "{m}");
+    assert!(m["text"].as_str().unwrap().contains("PR #1 not merged: verify failed after rebase on origin/develop (exit 3"), "{m}");
+    assert_free_and_intact(&lab);
+}
+
+/// Stopped (TERM to the merge or to its supervisor) or killed outright: the caller is told.
+#[test]
+fn an_interrupted_background_merge_frees_the_lock_and_tells_the_caller() {
+    for (signal, supervisor, code) in [("TERM", false, 15), ("TERM", true, 15), ("KILL", false, 9)] {
+        let lab = behind_pr();
+        let r = background(&lab, &gated_verify(&lab));
+        assert_eq!(r.rc, 0, "{}", r.out);
+        let merge = merge_pid(&lab);
+        let pid = if supervisor { r.out.split("(pid ").nth(1).unwrap().split(',').next().unwrap().to_string() } else { merge };
+        assert!(Command::new("kill").args([format!("-{signal}"), pid]).status().unwrap().success());
+        let m = result_message(&lab, Duration::from_secs(30));
+        assert_eq!(m["kind"], "error", "{signal} {supervisor}: {m}");
+        let text = m["text"].as_str().unwrap();
+        assert!(text.ends_with(&format!("PR #1 merge interrupted by signal {code}; PR state: OPEN")), "{text}");
+        assert_free_and_intact(&lab);
+    }
+}
+
+#[test]
+fn background_without_a_calling_agent_leaves_the_result_in_the_log() {
+    let lab = behind_pr();
+    let repo = lab.repo();
+    let out = lab.command(&[repo.to_str().unwrap(), "1", "--allow-paths", "any", "--background"]).output().unwrap();
+    let out = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(out.contains("no CDAMUX_AGENT_ID, so no message"), "{out}");
+    let log = out.split("log ").nth(1).unwrap().split(')').next().unwrap().to_string();
+    wait_for("the result line", Duration::from_secs(30), || {
+        std::fs::read_to_string(&log).ok().filter(|t| t.contains("merge-lock: result (done): repo: merged PR #1"))
+    });
+}
+
+/// The acceptance of slice 1.2 in real time: `cargo test --test merge_cli -- --ignored`.
+#[test]
+#[ignore = "takes 20 minutes"]
+fn a_twenty_minute_verify_ends_with_the_right_result() {
+    let lab = behind_pr();
+    let t = Instant::now();
+    let r = background(&lab, "sleep 1200");
+    assert!(r.rc == 0 && t.elapsed() < Duration::from_secs(30), "{}", r.out);
+    let m = result_message(&lab, Duration::from_secs(1500));
+    assert!(t.elapsed() >= Duration::from_secs(1200));
+    assert_eq!(m["kind"], "done", "{m}");
+    assert!(lab.develop_has("src.txt"));
 }
 
 // --- test_merge_lock_rebase.sh ---------------------------------------------------------

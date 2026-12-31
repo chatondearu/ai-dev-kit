@@ -819,7 +819,7 @@ fn detach_background(cmd: &mut std::process::Command) {
 }
 
 /// Highest fd number to scan when `close_range` is unavailable (soft RLIMIT_NOFILE, capped).
-fn open_fd_limit() -> libc::c_int {
+pub(crate) fn open_fd_limit() -> libc::c_int {
     // SAFETY: sysconf has no preconditions.
     let n = unsafe { libc::sysconf(libc::_SC_OPEN_MAX) };
     if n <= 0 {
@@ -831,7 +831,7 @@ fn open_fd_limit() -> libc::c_int {
 
 /// Set close-on-exec on fds 3.. in the forked child. Mark rather than close, so the
 /// exec error pipe of `Command` keeps working.
-fn mark_fds_cloexec_from_3(max_fd: libc::c_int) {
+pub(crate) fn mark_fds_cloexec_from_3(max_fd: libc::c_int) {
     #[cfg(target_os = "linux")]
     {
         // SAFETY: raw syscall with plain integer arguments.

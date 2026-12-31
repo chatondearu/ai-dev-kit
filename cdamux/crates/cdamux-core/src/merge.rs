@@ -151,10 +151,15 @@ extern "C" fn on_signal(sig: libc::c_int) {
 /// outlive us. The handler only sets a flag, checked by [`nap`] and between steps. A signal
 /// already ignored (`nohup`) stays ignored. Dropping the value restores what was there, for
 /// a caller that goes on after the merge.
-struct SignalFlag(Vec<(libc::c_int, libc::sighandler_t)>);
+pub(crate) struct SignalFlag(Vec<(libc::c_int, libc::sighandler_t)>);
 
 impl SignalFlag {
-    fn install() -> Self {
+    /// The signal caught since [`SignalFlag::install`].
+    pub(crate) fn caught() -> Option<i32> {
+        Some(SIGNAL.load(Ordering::SeqCst)).filter(|s| *s != 0)
+    }
+
+    pub(crate) fn install() -> Self {
         SIGNAL.store(0, Ordering::SeqCst);
         let flag = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
         let install = |sig| {

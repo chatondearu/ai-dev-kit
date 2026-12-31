@@ -33,6 +33,12 @@ run, one PR at a time:
 cdamux merge --repo <repo> --allow-paths any <N>
 ```
 
+A rebase, its verify and CI can outlast your client's command limit: add
+`--background`. It returns at once (exit 0 = started, not merged) and you get one
+message from `merge-pr<N>`: `done` = merged, `error` = not merged or interrupted,
+with the reason; `ref` is the log. Report nothing as merged before that message,
+and start the next PR after it.
+
 `--allow-paths any` is the maintainer's order: without it only ADR-016 foam paths
 merge. Every merge needs an `approved` or `skipped` review verdict for the PR head,
 this one too: none, stale or `changes_requested` → [review](review.md), not a

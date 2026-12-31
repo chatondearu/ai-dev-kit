@@ -356,6 +356,8 @@ for any other PR run `cdamux run --mode review --pr N`. The rebase above keeps t
 --no-verdict \"<reason>\" merges without one: logged as a human decision, refused to workers.\n\
 After a successful merge the lock is released, then `cdamux board reconcile --pr` runs once (a failing \
 reconcile stays exit 0; ORCH_BOARD_RECONCILE=0 skips it).\n\
+--background returns at once (exit 0: started, not merged) and sends $CDAMUX_AGENT_ID one message from \
+merge-pr<N>: `done` when merged, else `error`, also when the merge is signalled or killed.\n\
 Exit: 0 merged, 1 refused, 2 usage, 75 lock still held after ORCH_MERGE_LOCK_WAIT; with `-- CMD`, CMD's status."
     )]
     Merge {
@@ -374,6 +376,12 @@ Exit: 0 merged, 1 refused, 2 usage, 75 lock still held after ORCH_MERGE_LOCK_WAI
         /// Merge without a review verdict, for this reason (logged; refused to workers).
         #[arg(long, value_name = "REASON", conflicts_with = "cmd")]
         no_verdict: Option<String>,
+        /// Return at once; the merge goes on detached and sends its caller one result message.
+        #[arg(long, conflicts_with = "cmd")]
+        background: bool,
+        /// The detached process of `--background`, writing to this log.
+        #[arg(long, value_name = "LOG", hide = true, conflicts_with_all = ["cmd", "background"])]
+        supervise: Option<PathBuf>,
         /// Run CMD in the repo under the merge lock instead of merging.
         #[arg(last = true)]
         cmd: Vec<String>,
@@ -2265,8 +2273,9 @@ fn cmd_verify(
     }
 }
 
-fn cmd_merge(mut target: Vec<String>, repo: Option<String>, no_rebase: bool, allow_paths: &str, no_verdict: Option<String>, cmd: &[String]) -> ExitCode {
+fn cmd_merge(mut target: Vec<String>, repo: Option<String>, no_rebase: bool, allow_paths: &str, no_verdict: Option<String>, detach: (bool, Option<PathBuf>), cmd: &[String]) -> ExitCode {
     use cdamux_core::merge::{self, Opts, Paths};
+    use cdamux_core::merge_background;
     let usage = || {
         eprintln!("merge-lock: need '<pr>' (or '<repo> <pr>') or -- CMD");
         ExitCode::from(merge::EXIT_USAGE)
@@ -2286,6 +2295,18 @@ fn cmd_merge(mut target: Vec<String>, repo: Option<String>, no_rebase: bool, all
     if no_verdict.is_some() && !cdamux_core::model_guard::caller_is_human_or_orchestrator() {
         eprintln!("merge-lock: PR #{pr} not merged: --no-verdict is refused to workers: ask your orchestrator");
         return ExitCode::from(merge::EXIT_REFUSED);
+    }
+    let (background, supervise) = detach;
+    if background || supervise.is_some() {
+        // The same merge, spelled out again for the blocking call the detached process runs.
+        let mut flags = vec![format!("--allow-paths={allow_paths}")];
+        flags.extend(no_rebase.then(|| "--no-rebase".to_string()));
+        flags.extend(no_verdict.map(|r| format!("--no-verdict={r}")));
+        let repo = merge::repo_root(&dir);
+        return ExitCode::from(match supervise {
+            Some(log) => merge_background::supervise(&repo, pr, &flags, &log),
+            None => merge_background::start(&repo, pr, &flags),
+        });
     }
     ExitCode::from(merge::run_merge(&dir, pr, Opts { paths, no_rebase, no_verdict }))
 }
@@ -2592,8 +2613,8 @@ fn main() -> ExitCode {
         Some(Commands::Run { command: None, repo, issue, mode, pr, agent, dry_run, queue, max_parallel, under_run, sandbox, fail_fast, force_clean, graph_plan, .. }) => {
             cmd_run(repo, issue, mode, pr, agent, dry_run, RunLock { queue, max_parallel, under_run }, RunOpts { sandbox, fail_fast, force_clean, graph_plan })
         }
-        Some(Commands::Merge { target, repo, no_rebase, allow_paths, no_verdict, cmd }) => {
-            cmd_merge(target, repo, no_rebase, &allow_paths, no_verdict, &cmd)
+        Some(Commands::Merge { target, repo, no_rebase, allow_paths, no_verdict, background, supervise, cmd }) => {
+            cmd_merge(target, repo, no_rebase, &allow_paths, no_verdict, (background, supervise), &cmd)
         }
         Some(Commands::Pr { command: PrCommands::Watch { target, repo, timeout } }) => {
             cmd_pr_watch(target, repo, timeout)

@@ -7,7 +7,7 @@ use std::process::Output;
 
 const GH: &str = r#"#!/usr/bin/env bash
 case "$*" in
-  *"pr view"*headRefName*) printf '{"headRefName":"%s","headRefOid":"abc1234","isCrossRepository":%s,"state":"%s"}' "${GH_STUB_HEAD-feat/x}" "${GH_STUB_CROSS:-false}" "${GH_STUB_STATE:-OPEN}" ;;
+  *"pr view"*headRefName*) printf '{"headRefName":"%s","headRefOid":"%s","isCrossRepository":%s,"state":"%s"}' "${GH_STUB_HEAD-feat/x}" "${GH_STUB_OID:-abc1234}" "${GH_STUB_CROSS:-false}" "${GH_STUB_STATE:-OPEN}" ;;
   *"repo view"*) echo '{"defaultBranchRef":{"name":"main"}}' ;;
   *"pr view"*reviews*) echo '{"reviews":[],"comments":[],"commits":[{"committedDate":"2026-11-10T10:00:00Z"}]}' ;;
   *"api graphql"*) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}' ;;
@@ -136,6 +136,70 @@ fn a_leftover_worktree_on_the_wrong_branch_is_replaced_unless_it_holds_work() {
     let head = std::fs::read_to_string(repo.join(".git/worktrees/pr-7-fix/HEAD")).unwrap();
     assert_eq!(head.trim(), "ref: refs/heads/feat/x");
     assert!(!lab.agent_ran());
+}
+
+/// Run PR 7 with a stub agent doing `script` in the real PR worktree, on a branch whose
+/// `file` conflicts with `other`.
+fn fix_with(script: &str, template: &str) -> (Lab, Output) {
+    let lab = Lab::new();
+    let repo = lab.dir.path().join("repo");
+    let commit = |text: &str| {
+        std::fs::write(repo.join("file"), text).unwrap();
+        git(&repo, &["add", "file"]);
+        git(&repo, &["commit", "-q", "-m", text]);
+    };
+    commit("base");
+    git(&repo, &["switch", "-q", "-c", "other"]);
+    commit("theirs");
+    git(&repo, &["switch", "-q", "-c", "side", "HEAD~1"]);
+    std::fs::write(repo.join("aside"), "x").unwrap();
+    git(&repo, &["add", "aside"]);
+    git(&repo, &["commit", "-q", "-m", "aside"]);
+    git(&repo, &["switch", "-q", "-c", "feat/x", "HEAD~1"]);
+    commit("ours");
+    let oid = Command::new("git").arg("-C").arg(&repo).args(["rev-parse", "HEAD"]).output().unwrap();
+    git(&repo, &["switch", "-q", "other"]);
+    write_exec(&lab.dir.path().join("bin/stub-agent"), &format!("#!/usr/bin/env bash\ncat >/dev/null\n{script}\n"));
+    let prompt = lab.dir.path().join("pr-fix.md");
+    std::fs::write(&prompt, template).unwrap();
+    let oid = text(&oid.stdout);
+    let env = [
+        ("ORCH_UNGUARDED", "1"),
+        ("GH_STUB_BUCKET", "fail"),
+        ("GH_STUB_OID", oid.trim()),
+        ("ORCH_MIN_FREE_GIB", "0"),
+        ("ORCH_PR_FIX_PROMPT", prompt.to_str().unwrap()),
+        ("ORCH_VERIFY", "true"),
+    ];
+    let out = lab.run("7", &env);
+    (lab, out)
+}
+
+#[test]
+fn a_run_that_stops_names_its_cause_and_fails() {
+    let table = [
+        ("echo fixed > file; echo x > new", "blocked: PR 7 the agent left uncommitted changes: file, new"),
+        (
+            "git -c user.email=t@t -c user.name=t rebase -q other; true",
+            "blocked: PR 7 the rebase or merge stopped with conflicts in: file",
+        ),
+        ("mkdir -p .orch; echo 'denied: gh run watch' > .orch/pr-fix-blocked.md", "blocked: PR 7 the agent stopped: denied: gh run watch"),
+        ("echo I gave up", "no .orch/pr-fix-blocked.md; its last output: I gave up"),
+        // A finished rebase passes the tree check and verify; this lab has no origin to push to.
+        ("git rebase -q side", "blocked: PR 7 head unreadable"),
+    ];
+    for (script, want) in table {
+        let (_lab, out) = fix_with(script, "fix");
+        let err = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{script}: {err}");
+        assert!(err.contains(want), "{script}: {err}");
+    }
+
+    let (lab, out) = fix_with("touch ran", " \n");
+    let err = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains("pr-fix.md is empty"), "{err}");
+    assert!(!lab.worktrees(), "an empty prompt reached the checkout");
 }
 
 #[test]

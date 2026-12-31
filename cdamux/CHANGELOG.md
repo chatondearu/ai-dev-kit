@@ -5,6 +5,10 @@ One section per release, newest first. How to cut one:
 
 ## Unreleased
 
+- Fix: `run --mode pr-fix` no longer goes on to verify when the agent left uncommitted files or
+  a stopped rebase; it fails and names the paths. An agent that gives up says why in
+  `.orch/pr-fix-blocked.md`, an empty prompt is refused, and a run that did nothing quotes the
+  agent's last output.
 - Fix: `cdamux merge` did not read CI for a PR already up to date with its base. Red or
   pending checks, or no checks without `orch: allow-no-checks`, are now refused. Skipped and
   neutral checks block nothing.

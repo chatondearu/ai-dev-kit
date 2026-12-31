@@ -20,6 +20,14 @@ Use `{{WORKTREE}}` as cwd for all commands (branch already checked out).
 4. Re-run verify + checks
 5. Stop when green or BLOCKED (need human)
 
+Commit everything you change: a run that leaves uncommitted files or an unfinished rebase
+fails. Scratch files go under `{{WORKTREE}}/.orch/`.
+
+When you stop BLOCKED (denied command, stopped rebase, question for a human), first write why
+to `{{WORKTREE}}/.orch/pr-fix-blocked.md`, with the denied command verbatim if there is one.
+orch reports that text and does not verify, push or review after it. It does not undo what you
+already pushed: push the items you finished and verified before you write the note.
+
 ## Branch behind or conflicting
 **Always rebase, never merge** `{{DEFAULT_BRANCH}}` into the PR branch (no `git merge
 origin/{{DEFAULT_BRANCH}}`): PRs are merged with rebase, which GitHub refuses on a branch

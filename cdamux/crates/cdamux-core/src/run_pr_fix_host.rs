@@ -36,11 +36,13 @@ pub struct GhHost {
     default: RefCell<String>,
     /// Why the last fix or reviewer launch was refused; `None` once one started.
     refused: RefCell<Option<String>>,
+    /// Log of the last agent hop.
+    agent_log: RefCell<PathBuf>,
 }
 
 impl GhHost {
     pub fn new(repo: PathBuf, client: Resolved) -> Self {
-        Self { repo, client, worker: RefCell::default(), default: RefCell::default(), refused: RefCell::default() }
+        Self { repo, client, worker: RefCell::default(), default: RefCell::default(), refused: RefCell::default(), agent_log: RefCell::default() }
     }
 
     /// The reviewer of an issue run, pointed at this PR; its logs stay outside the PR tree.
@@ -146,7 +148,7 @@ fn drop_stale_worktree(repo: &Path, path: &Path, head_ref: &str) -> Result<(), S
     }
     let wt = path.canonicalize().map_err(|e| e.to_string())?;
     let p = wt.display().to_string();
-    let git = worker_git::read_git_record(&wt).ok_or_else(|| format!("leftover worktree {p} has a detached HEAD; not replacing it"))?;
+    let git = worker_git::read_git_record(&wt).ok_or_else(|| format!("leftover worktree {p} has a detached HEAD (a stopped rebase?); not replacing it"))?;
     if git.branch == head_ref {
         return Ok(());
     }
@@ -233,12 +235,36 @@ impl Host for GhHost {
         worker_git::rev_parse(&self.worker()?, "HEAD")
     }
 
+    fn tree(&self, _wt: &Path) -> Result<worker_git::TreeState, String> {
+        worker_git::tree_state(&self.worker()?)
+    }
+
+    fn last_output(&self) -> String {
+        let log = self.agent_log.borrow();
+        let text = std::fs::read_to_string(log.as_path()).unwrap_or_default();
+        // The log holds the client's stream JSON: quote what the agent said, not its envelope.
+        let text = match crate::adapter::get(&self.client.client) {
+            Some(a) => crate::adapter::stream::plain_text(a, &text),
+            None => text,
+        };
+        let text = text.trim_end();
+        // Short enough for the path to fit in the line the run prints.
+        let start = text.char_indices().rev().nth(399).map_or(0, |(i, _)| i);
+        if text.is_empty() {
+            String::new()
+        } else {
+            format!("{} (log: {})", &text[start..], log.display())
+        }
+    }
+
     fn prompt_template(&self) -> Result<String, String> {
         let tried = template_candidates(&self.repo, "ORCH_PR_FIX_PROMPT", "pr-fix.md");
-        tried
-            .iter()
-            .find_map(|p| std::fs::read_to_string(p).ok())
-            .ok_or_else(|| format!("no pr-fix prompt (tried {}; ORCH_PR_FIX_PROMPT overrides)", tried.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")))
+        let found = tried.iter().find_map(|p| std::fs::read_to_string(p).ok().map(|t| (p, t)));
+        match found {
+            Some((p, t)) if t.trim().is_empty() => Err(format!("{} is empty", p.display())),
+            Some((_, t)) => Ok(t),
+            None => Err(format!("no pr-fix prompt (tried {}; ORCH_PR_FIX_PROMPT overrides)", tried.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", "))),
+        }
     }
 
     fn steer_target(&self, pr: u64) -> Option<Target> {
@@ -262,6 +288,7 @@ impl Host for GhHost {
         // The review fix hop keeps the log of the first hop.
         let hop = if prompt.ends_with("fix-prompt.md") { "review-fix".to_string() } else { iter.to_string() };
         let agent_log = self.repo.join(format!(".orch/run/{name}-agent-{hop}.log"));
+        *self.agent_log.borrow_mut() = agent_log.clone();
         // A steer stops the agent (rc 1); the loop reads the class from the steer.
         let started = run_agent::run(
             // The review fix passes `iter` 1: only the loop's own retry is past it.
@@ -377,5 +404,21 @@ impl GhHost {
             .stderr(Stdio::null())
             .status()
             .is_ok_and(|s| s.success())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn last_output_quotes_the_words_of_a_stream_json_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = Resolved { client: "claude".into(), command: "claude".into(), source: crate::launch::Source::Flag };
+        let host = GhHost::new(dir.path().into(), client);
+        let log = dir.path().join("agent.log");
+        std::fs::write(&log, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"I gave up\"}]}}\n").unwrap();
+        *host.agent_log.borrow_mut() = log.clone();
+        assert_eq!(host.last_output(), format!("I gave up (log: {})", log.display()));
     }
 }

@@ -12,6 +12,7 @@ use crate::run_loop::{self, AgentEnd, VerifyEnd};
 use crate::run_prep::render_prompt;
 use crate::run_review::{self, DiffClass, ReviewCtx, ReviewEnd, RC_REVIEWED};
 use crate::run_steer::{Steering, Target, RC_STEERED_TWICE, STEERED_TWICE_REASON};
+use crate::worker_git::TreeState;
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -21,6 +22,10 @@ use std::path::{Path, PathBuf};
 pub const MARKER: &str = "<!-- orch:pr-fix-summary -->";
 /// Summary the agent writes, relative to the worktree (the one place its settings allow).
 pub const SUMMARY_FILE: &str = ".orch/pr-fix-summary.md";
+
+/// Where an agent that gives up says why (a denied command, a question), relative to the
+/// worktree: any client can write a file.
+pub const BLOCKED_FILE: &str = ".orch/pr-fix-blocked.md";
 
 /// What `gh pr view` says about the PR.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +48,14 @@ pub trait Host {
     /// The worktree of the PR head, recorded before any agent runs.
     fn checkout(&self, pr: u64, meta: &PrMeta) -> Result<PathBuf, String>;
     fn head_oid(&self, wt: &Path) -> Result<String, String>;
+    /// What is uncommitted or unfinished in the worktree.
+    fn tree(&self, _wt: &Path) -> Result<TreeState, String> {
+        Ok(TreeState::default())
+    }
+    /// The end of what the last agent printed.
+    fn last_output(&self) -> String {
+        String::new()
+    }
     fn prompt_template(&self) -> Result<String, String>;
     /// `interrupt` is polled while the agent runs: `true` means a steer arrived, stop it now.
     fn agent(&self, wt: &Path, prompt: &Path, iter: u32, interrupt: &dyn Fn() -> bool) -> AgentEnd;
@@ -175,6 +188,76 @@ fn short(oid: &str) -> &str {
     oid.get(..7).unwrap_or(oid)
 }
 
+/// The first characters of `text` on one line, without control characters.
+fn one_line(text: &str) -> String {
+    let words = text.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty());
+    words.collect::<Vec<_>>().join(" ").chars().take(600).collect()
+}
+
+/// What the agent wrote in [`BLOCKED_FILE`]. A note that cannot be read still stops the run.
+fn blocked_note(wt: &Path) -> Option<String> {
+    let path = wt.join(BLOCKED_FILE);
+    path.symlink_metadata().ok()?;
+    match crate::worker_git::read_body(wt, &path) {
+        Ok(b) => Some(one_line(&String::from_utf8_lossy(&b))).filter(|s| !s.is_empty()).map(|s| format!("the agent stopped: {s}")),
+        Err(e) => Some(format!("the agent left an unreadable {BLOCKED_FILE}: {e}")),
+    }
+}
+
+/// Uncommitted paths and what they hold.
+type Snapshot = BTreeMap<String, Option<Vec<u8>>>;
+
+/// What `path` holds, without following a link; `None`: no readable file.
+fn content(path: &Path) -> Option<Vec<u8>> {
+    let kind = path.symlink_metadata().ok()?.file_type();
+    if kind.is_symlink() {
+        std::fs::read_link(path).ok().map(|t| t.into_os_string().into_encoded_bytes())
+    } else {
+        kind.is_file().then(|| std::fs::read(path).ok()).flatten()
+    }
+}
+
+/// The dirty paths before a hop: what an earlier verify rewrote is not the agent's.
+fn snapshot(host: &dyn Host, wt: &Path) -> Snapshot {
+    let t = host.tree(wt).unwrap_or_default();
+    t.modified.into_iter().chain(t.untracked).map(|p| (p.clone(), content(&wt.join(p)))).collect()
+}
+
+fn names(paths: &[String]) -> String {
+    let more = paths.len().saturating_sub(10);
+    let list = paths.iter().take(10).map(String::as_str).collect::<Vec<_>>().join(", ");
+    one_line(&if more > 0 { format!("{list} and {more} more") } else { list })
+}
+
+/// Why the tree an agent hop left must not be verified or pushed; `None` when it may.
+/// `before`: what was already uncommitted when the hop started.
+fn unfinished(host: &dyn Host, wt: &Path, before: &Snapshot) -> Option<String> {
+    let tree = match host.tree(wt) {
+        Ok(t) => {
+            if t.rebasing || !t.unmerged.is_empty() {
+                Some(if t.unmerged.is_empty() {
+                    "a rebase is stopped and not finished".to_string()
+                } else {
+                    format!("the rebase or merge stopped with conflicts in: {}", names(&t.unmerged))
+                })
+            } else if t.off_branch {
+                Some("the worktree is no longer on the PR head branch".to_string())
+            } else {
+                let dirty: Vec<String> = t
+                    .modified
+                    .into_iter()
+                    .chain(t.untracked)
+                    .filter(|p| before.get(p) != Some(&content(&wt.join(p))))
+                    .collect();
+                (!dirty.is_empty()).then(|| format!("the agent left uncommitted changes: {}", names(&dirty)))
+            }
+        }
+        Err(e) => Some(format!("cannot read the worktree after the agent: {e}")),
+    };
+    let why: Vec<String> = tree.into_iter().chain(blocked_note(wt)).collect();
+    (!why.is_empty()).then(|| why.join("; "))
+}
+
 /// One pr-fix run. `max_iter`: agent hops of the loop (`ORCH_MAX_ITER`).
 pub fn run(host: &dyn Host, pr: u64, max_iter: u32) -> Outcome {
     let blocked = |m: &str| Outcome::blocked(format!("PR {pr} {m}"));
@@ -232,6 +315,21 @@ pub fn run(host: &dyn Host, pr: u64, max_iter: u32) -> Outcome {
     }
     // A summary left by an earlier run must not be posted for this one.
     let _ = std::fs::remove_file(wt.join(SUMMARY_FILE));
+    let _ = std::fs::remove_file(wt.join(BLOCKED_FILE));
+    // A reused worktree: what an earlier run left uncommitted would be verified, never pushed.
+    match host.tree(&wt) {
+        Ok(t) => {
+            let dirty: Vec<String> = t.modified.into_iter().chain(t.unmerged).chain(t.untracked).collect();
+            if t.rebasing || !dirty.is_empty() {
+                let what = if dirty.is_empty() { "a stopped rebase".to_string() } else { names(&dirty) };
+                return blocked(&format!("worktree {} holds unfinished work from an earlier run: {what}; commit or remove it, then run again", wt.display()));
+            }
+        }
+        Err(e) => return blocked(&format!("worktree unreadable: {e}")),
+    }
+    let before = RefCell::new(Snapshot::new());
+    // Set when a hop left a tree that must not go further; it outranks the loop's reason.
+    let stopped: RefCell<Option<String>> = RefCell::default();
 
     // Steers (ADR-031 §4): the first relaunches the agent with a correction, the second stops.
     let target = host.steer_target(pr);
@@ -240,6 +338,7 @@ pub fn run(host: &dyn Host, pr: u64, max_iter: u32) -> Outcome {
     let out = run_loop::run(
         max_iter,
         |i| {
+            *before.borrow_mut() = snapshot(host, &wt);
             steering.hop(
                 target.as_ref(),
                 &wt,
@@ -249,7 +348,14 @@ pub fn run(host: &dyn Host, pr: u64, max_iter: u32) -> Outcome {
                 &|| {},
             )
         },
-        || host.verify(&wt),
+        || match unfinished(host, &wt, &before.borrow()) {
+            // Not verified, and no fix hop: the parent decides.
+            Some(why) => {
+                *stopped.borrow_mut() = Some(why);
+                VerifyEnd { rc: 1, class: "hostlab", detail: String::new() }
+            }
+            None => host.verify(&wt),
+        },
         // A second steer already wrote its `agent.exit` (steered).
         |rc, class| {
             if !steering.stopped() {
@@ -260,8 +366,12 @@ pub fn run(host: &dyn Host, pr: u64, max_iter: u32) -> Outcome {
     if steering.stopped() {
         return Outcome { rc: RC_STEERED_TWICE, message: format!("blocked: PR {pr} {STEERED_TWICE_REASON}") };
     }
+    if let Some(why) = stopped.borrow().as_deref() {
+        return blocked(why);
+    }
     if out.rc != run_loop::RC_DONE {
-        return blocked(&format!("worker loop failed: {}", out.reason));
+        let note = blocked_note(&wt).map(|n| format!("; {n}")).unwrap_or_default();
+        return blocked(&format!("worker loop failed: {}{note}", out.reason));
     }
 
     let pushed = match host.head_oid(&wt) {
@@ -274,7 +384,9 @@ pub fn run(host: &dyn Host, pr: u64, max_iter: u32) -> Outcome {
         .map(|b| String::from_utf8_lossy(&b).trim().to_string())
         .filter(|s| !s.is_empty());
     if pushed.is_none() && summary.is_none() {
-        return blocked("the agent changed nothing and wrote no summary");
+        let said = one_line(&host.last_output());
+        let said = if said.is_empty() { "it printed nothing".to_string() } else { format!("its last output: {said}") };
+        return blocked(&format!("the agent exited with no commit, no summary and no {BLOCKED_FILE}; {said}"));
     }
 
     if let Some(oid) = &pushed {
@@ -317,6 +429,7 @@ pub fn run(host: &dyn Host, pr: u64, max_iter: u32) -> Outcome {
         if std::fs::write(&fix_prompt, text).is_err() {
             return false;
         }
+        let dirty_before = snapshot(host, &wt);
         let end = steering.hop(
             target.as_ref(),
             &wt,
@@ -330,7 +443,15 @@ pub fn run(host: &dyn Host, pr: u64, max_iter: u32) -> Outcome {
             return false;
         }
         host.agent_exit(&wt, end.rc, run_loop::agent_class(end.rc, end.agent_ok));
-        if end.rc != 0 || host.verify(&wt).rc != 0 {
+        if end.rc != 0 {
+            *stopped.borrow_mut() = blocked_note(&wt);
+            return false;
+        }
+        if let Some(why) = unfinished(host, &wt, &dirty_before) {
+            *stopped.borrow_mut() = Some(why);
+            return false;
+        }
+        if host.verify(&wt).rc != 0 {
             return false;
         }
         match host.head_oid(&wt) {
@@ -350,6 +471,9 @@ pub fn run(host: &dyn Host, pr: u64, max_iter: u32) -> Outcome {
     let review = run_review::gate(&cx, &class, || host.pr_head(pr), |round| host.review(pr, round), fix);
     if steering.stopped() {
         return Outcome { rc: RC_STEERED_TWICE, message: format!("blocked: PR {pr} {STEERED_TWICE_REASON}") };
+    }
+    if let Some(why) = stopped.borrow().as_deref() {
+        return blocked(&format!("review fix: {why}"));
     }
     if review.rc != RC_REVIEWED {
         return blocked(&host.refusal().map_or(review.reason, |why| run_loop::refused_reason(&why)));
@@ -473,6 +597,11 @@ mod tests {
         watch: pr_watch::Outcome,
         refusal: Option<String>,
         preflight: Option<String>,
+        /// The tree once an agent has run.
+        left: TreeState,
+        /// What the agent writes in [`BLOCKED_FILE`].
+        note: Option<&'static str>,
+        said: &'static str,
     }
 
     impl Fake {
@@ -499,6 +628,9 @@ mod tests {
                 watch: pr_watch::Outcome::Ci { ci: pr_watch::Ci::Green, mergeable: Some("MERGEABLE".into()) },
                 refusal: None,
                 preflight: None,
+                left: TreeState::default(),
+                note: None,
+                said: "",
             }
         }
         fn called(&self, name: &str) -> bool {
@@ -543,6 +675,9 @@ mod tests {
             if let Some(s) = self.summary {
                 std::fs::write(wt.join(SUMMARY_FILE), s).unwrap();
             }
+            if let Some(n) = self.note {
+                std::fs::write(wt.join(BLOCKED_FILE), n).unwrap();
+            }
             AgentEnd { rc: 0, agent_ok: false, silent: None, refused: None }
         }
         fn agent_exit(&self, _: &Path, rc: i32, class: run_loop::ExitClass) {
@@ -550,6 +685,12 @@ mod tests {
         }
         fn steer_target(&self, _: u64) -> Option<Target> {
             self.target.clone()
+        }
+        fn tree(&self, _: &Path) -> Result<TreeState, String> {
+            Ok(if self.agent_runs.get() > 0 { self.left.clone() } else { TreeState::default() })
+        }
+        fn last_output(&self) -> String {
+            self.said.into()
         }
         fn verify(&self, _: &Path) -> VerifyEnd {
             self.calls.borrow_mut().push("verify".into());
@@ -801,11 +942,59 @@ mod tests {
         f.agent_commit = None;
         f.summary = None;
         let out = run(&f, 9, 3);
-        assert_eq!(out.message, "blocked: PR 9 the agent changed nothing and wrote no summary");
+        let base = "blocked: PR 9 the agent exited with no commit, no summary and no .orch/pr-fix-blocked.md";
+        assert_eq!(out, Outcome { rc: 1, message: format!("{base}; it printed nothing") });
+        f.said = "I could\nnot run it";
+        assert_eq!(run(&f, 9, 3).message, format!("{base}; its last output: I could not run it"));
         f.summary = Some("2. not addressed: conflicts with ADR-016");
         let out = run(&f, 9, 3);
         assert_eq!(out, Outcome { rc: 0, message: "done: PR 9 no code change, summary posted".into() });
         assert!(!f.called("push") && f.called("comment"));
+    }
+
+    #[test]
+    fn an_unfinished_tree_or_a_blocked_note_stops_the_run_before_verify() {
+        let _home = crate::paths::TempHome::new();
+        let wt = tmp("unfinished");
+        let paths = |p: &str| vec![p.to_string()];
+        let table: [(fn(&mut Fake), &str); 5] = [
+            (|f| f.left.modified = vec!["a.rs".into()], "blocked: PR 8 the agent left uncommitted changes: a.rs"),
+            (|f| f.left.untracked = vec!["new.rs".into()], "blocked: PR 8 the agent left uncommitted changes: new.rs"),
+            (|f| (f.left.rebasing, f.left.off_branch) = (true, true), "blocked: PR 8 a rebase is stopped and not finished"),
+            (|f| f.left.off_branch = true, "blocked: PR 8 the worktree is no longer on the PR head branch"),
+            (|f| f.note = Some("denied: `git push`\n"), "blocked: PR 8 the agent stopped: denied: `git push`"),
+        ];
+        for (edit, message) in table {
+            let mut f = Fake::new(&wt);
+            edit(&mut f);
+            assert_eq!(run(&f, 8, 3), Outcome { rc: 1, message: message.into() });
+            assert!(!f.called("verify") && !f.called("push") && !f.called("comment"), "{message}");
+            assert_eq!(f.agent_runs.get(), 1);
+        }
+        // Conflicts are named, and the agent's own account is kept beside them.
+        let mut f = Fake::new(&wt);
+        f.left.unmerged = paths("b.rs");
+        f.note = Some("conflict");
+        assert_eq!(run(&f, 8, 3).message, "blocked: PR 8 the rebase or merge stopped with conflicts in: b.rs; the agent stopped: conflict");
+    }
+
+    #[test]
+    fn only_what_the_hop_changed_is_blamed_and_a_dirty_start_is_refused() {
+        let _home = crate::paths::TempHome::new();
+        let wt = tmp("snapshot");
+        let mut f = Fake::new(&wt);
+        f.left.modified = vec!["Cargo.lock".into()];
+        f.agent_runs.set(1);
+        std::fs::write(wt.join("Cargo.lock"), "from verify").unwrap();
+        let before = snapshot(&f, &wt);
+        assert_eq!(unfinished(&f, &wt, &before), None);
+        std::fs::write(wt.join("Cargo.lock"), "from the agent").unwrap();
+        assert_eq!(unfinished(&f, &wt, &before).as_deref(), Some("the agent left uncommitted changes: Cargo.lock"));
+
+        // The same tree before the first hop: left by an earlier run.
+        let out = run(&f, 8, 3);
+        assert!(out.rc == 1 && out.message.contains("from an earlier run: Cargo.lock"), "{}", out.message);
+        assert!(!f.called("verify") && f.agent_runs.get() == 1);
     }
 
     /// A fixture whose steers go through the real event log (the caller keeps a `TempHome`).

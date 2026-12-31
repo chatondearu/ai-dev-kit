@@ -6,7 +6,7 @@
 //! only for a finished worker whose tree is clean and fully published. The branch always
 //! stays, and nothing is touched under a live or resumable session (ADR-017, amendment D2).
 
-use crate::collect::{Facts, Use};
+use crate::collect::{Facts, Snapshot, Use};
 use crate::worker_archive::{remove_worktree, unsaved_work};
 use serde_json::Value;
 use std::fs;
@@ -438,7 +438,7 @@ pub fn clean_worktrees(
     dry_run: bool,
     facts: &Facts<'_>,
     pr_lookup: &dyn Fn(&Path, &str) -> PrState,
-    in_use_now: &dyn Fn(&Path) -> bool,
+    look_again: &dyn Fn() -> Snapshot,
 ) -> Vec<CleanItem> {
     let docs = facts.agents.iter().map(|a| &a.doc);
     let registry: Vec<PathBuf> =
@@ -493,13 +493,16 @@ pub fn clean_worktrees(
             }
         };
         // `facts` is from before this pass walked trees and asked `gh`: look again.
-        if !dry_run && matches!(verdict, Verdict::Clean(_)) && in_use_now(&wt) {
-            (whole, verdict) = (None, Verdict::Keep("came into use during the pass"));
-        }
-        if !dry_run && whole.is_some() {
-            if let Err(why) = remove_worktree(&wt, facts.sessions) {
-                errors.push(format!("{}: {why}", wt.display()));
-                (whole, verdict) = (None, Verdict::Keep("worktree not removed"));
+        // Anything but the same answer as when it was judged keeps it.
+        if !dry_run && matches!(verdict, Verdict::Clean(_)) {
+            let now = look_again();
+            if now.sessions.is_none() || Some(now.facts(facts.spawn_root).use_of(&wt)) != used {
+                (whole, verdict) = (None, Verdict::Keep("came into use during the pass"));
+            } else if whole.is_some() {
+                if let Err(why) = remove_worktree(&wt, now.sessions.as_deref()) {
+                    errors.push(format!("{}: {why}", wt.display()));
+                    (whole, verdict) = (None, Verdict::Keep("worktree not removed"));
+                }
             }
         }
         if whole.is_none() && dirs.is_empty() && matches!(verdict, Verdict::Clean(_)) {
@@ -567,6 +570,15 @@ mod tests {
         }
     }
 
+    /// A second look that finds nothing changed.
+    fn seen(facts: &Facts<'_>) -> Snapshot {
+        Snapshot {
+            agents: facts.agents.to_vec(),
+            resumable: facts.resumable.to_vec(),
+            sessions: facts.sessions.map(<[_]>::to_vec),
+        }
+    }
+
     fn pass(
         tmp: &Path,
         dry_run: bool,
@@ -577,7 +589,7 @@ mod tests {
     ) -> Vec<CleanItem> {
         let spawn_root = tmp.join("root");
         let facts = Facts { agents, resumable, sessions, spawn_root: Some(&spawn_root) };
-        clean_worktrees(&roots(tmp), &["target".to_string()], dry_run, &facts, &|_, _| pr, &|_| false)
+        clean_worktrees(&roots(tmp), &["target".to_string()], dry_run, &facts, &|_, _| pr, &|| seen(&facts))
     }
 
     /// Give `main` a remote that has its `main`: what a fresh worker branch holds is published.
@@ -767,8 +779,16 @@ mod tests {
         let spawn_root = tmp.path().join("root");
         let facts = Facts { agents: &done, resumable: &[], sessions: Some(&[]), spawn_root: Some(&spawn_root) };
         let pats = ["target".to_string()];
-        let items = clean_worktrees(&roots(tmp.path()), &pats, false, &facts, &|_, _| PrState::Open, &|_| true);
-        assert_untouched(&items, &wt, "came into use during the pass");
+        let again = |now: &dyn Fn() -> Snapshot| {
+            clean_worktrees(&roots(tmp.path()), &pats, false, &facts, &|_, _| PrState::Open, now)
+        };
+        // A session opened in it, tmux gone unreadable, or a worker of that name that failed.
+        let opened = || Snapshot { sessions: Some(vec![("s".to_string(), wt.clone())]), ..seen(&facts) };
+        assert_untouched(&again(&opened), &wt, "came into use during the pass");
+        let unreadable = || Snapshot { sessions: None, ..seen(&facts) };
+        assert_untouched(&again(&unreadable), &wt, "came into use during the pass");
+        let failed = || Snapshot { agents: vec![worker(tmp.path(), "wt", "error", 0)], ..seen(&facts) };
+        assert_untouched(&again(&failed), &wt, "came into use during the pass");
     }
 
     #[test]
@@ -923,12 +943,12 @@ mod tests {
         let facts = Facts { agents: &agents, resumable: &[], sessions: Some(&[]), spawn_root: Some(&spawn_root) };
         let merged = |_: &Path, _: &str| PrState::Merged;
         // Dry-run removes nothing.
-        let items = clean_worktrees(&roots(tmp.path()), &pats, true, &facts, &merged, &|_| false);
+        let items = clean_worktrees(&roots(tmp.path()), &pats, true, &facts, &merged, &|| seen(&facts));
         assert_eq!(items[0].verdict, Verdict::Clean("PR merged"));
         assert!(wt.join("target").exists());
 
         // Real clean: only the ignored dirs go; tracked, outside and the main repo stay.
-        let items = clean_worktrees(&roots(tmp.path()), &pats, false, &facts, &merged, &|_| false);
+        let items = clean_worktrees(&roots(tmp.path()), &pats, false, &facts, &merged, &|| seen(&facts));
         assert!(items[0].errors.is_empty(), "{:?}", items[0].errors);
         assert!(!wt.join("target").exists() && !wt.join("sub/target").exists());
         assert!(wt.join("vendor/node_modules/keep").exists());

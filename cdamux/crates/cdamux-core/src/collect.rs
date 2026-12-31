@@ -153,16 +153,27 @@ pub fn agent_facts() -> Vec<AgentFact> {
     out
 }
 
-/// Is a session in `wt`, or can one be resumed there, as of now? Reads tmux and the state
-/// again; an unreadable tmux counts as in use.
-pub fn in_use_now(wt: &Path, spawn_root: Option<&Path>) -> bool {
-    let Some(sessions) = crate::tmux::list_tmux_sessions_strict() else {
-        return true;
-    };
-    let sessions: Vec<(String, PathBuf)> = sessions.into_iter().map(|s| (s.name, s.path.into())).collect();
-    let (agents, resumable) = (agent_facts(), crate::session_registry::load_all());
-    let facts = Facts { agents: &agents, resumable: &resumable, sessions: Some(&sessions), spawn_root };
-    matches!(facts.use_of(wt), Use::Live | Use::Resumable)
+/// The state and tmux as read at one moment. A pass takes one to decide, and another just
+/// before each removal: sessions start while it walks trees.
+#[derive(Debug, Clone)]
+pub struct Snapshot {
+    pub agents: Vec<AgentFact>,
+    pub resumable: Vec<SessionRecord>,
+    /// `None` when tmux could not be listed.
+    pub sessions: Option<Vec<(String, PathBuf)>>,
+}
+
+impl Snapshot {
+    pub fn read() -> Self {
+        // Fail closed: when tmux cannot be listed (no server, another socket), keep everything.
+        let sessions = crate::tmux::list_tmux_sessions_strict()
+            .map(|v| v.into_iter().map(|s| (s.name, PathBuf::from(s.path))).collect());
+        Self { agents: agent_facts(), resumable: crate::session_registry::load_all(), sessions }
+    }
+
+    pub fn facts<'a>(&'a self, spawn_root: Option<&'a Path>) -> Facts<'a> {
+        Facts { agents: &self.agents, resumable: &self.resumable, sessions: self.sessions.as_deref(), spawn_root }
+    }
 }
 
 /// One temp folder [`sweep_temp`] handled.
@@ -225,8 +236,9 @@ fn ended(home: &Path, host: &str, facts: &Facts<'_>) -> bool {
 
 /// Empty (unless `dry_run`) the temp folders cdamux gave to sessions that ended:
 /// `sandbox/<host>/tmp` and `codex/<host>.tmp` under `home`. The folder itself stays, a new
-/// session of the same name uses it. No link is followed.
-pub fn sweep_temp(home: &Path, facts: &Facts<'_>, dry_run: bool) -> Vec<TempItem> {
+/// session of the same name uses it. No link is followed. `look_again` is asked just before
+/// each folder is emptied: a new session may have taken the name since `facts`.
+pub fn sweep_temp(home: &Path, facts: &Facts<'_>, dry_run: bool, look_again: &dyn Fn() -> Snapshot) -> Vec<TempItem> {
     let sandboxed = real_dir(home, &["sandbox"]).into_iter().flat_map(|d| names(&d)).filter_map(|host| {
         let dir = real_dir(home, &["sandbox", &host, "tmp"])?;
         Some((host, dir))
@@ -242,6 +254,9 @@ pub fn sweep_temp(home: &Path, facts: &Facts<'_>, dry_run: bool) -> Vec<TempItem
             continue;
         }
         let bytes = entries.iter().map(|n| dir_size(&dir.join(n))).sum();
+        if !dry_run && !ended(home, &host, &look_again().facts(facts.spawn_root)) {
+            continue;
+        }
         let error = (!dry_run)
             .then(|| crate::nix_cache::empty(&dir).err().map(|e| e.to_string()))
             .flatten();
@@ -341,16 +356,28 @@ mod tests {
             updated_ts: 1,
         }];
         let facts = Facts { agents: &[], resumable: &resumable, sessions: Some(&sessions), spawn_root: None };
+        let same = || Snapshot { agents: Vec::new(), resumable: resumable.clone(), sessions: Some(sessions.clone()) };
         let unreadable = Facts { sessions: None, ..facts };
-        assert!(sweep_temp(&home, &unreadable, false).is_empty());
+        assert!(sweep_temp(&home, &unreadable, false, &same).is_empty());
+        // Sessions that took the name, or a tmux gone unreadable, after the first look.
+        let reused = || {
+            let mut now = same();
+            now.sessions.as_mut().unwrap().extend(
+                ["c-gone", "c-codex"].map(|n| (n.to_string(), t.path().join("elsewhere"))),
+            );
+            now
+        };
+        assert!(sweep_temp(&home, &facts, false, &reused).is_empty());
+        assert!(sweep_temp(&home, &facts, false, &|| Snapshot { sessions: None, ..same() }).is_empty());
+        assert!(home.join("sandbox/c-gone/tmp/deep/big").is_file() && home.join("codex/c-codex.tmp/big").is_file());
 
         let dirs = |items: &[TempItem]| items.iter().map(|i| i.dir.clone()).collect::<Vec<_>>();
         let gone = vec![home.join("sandbox/c-gone/tmp"), home.join("codex/c-codex.tmp")];
-        let dry = sweep_temp(&home, &facts, true);
+        let dry = sweep_temp(&home, &facts, true, &same);
         assert_eq!(dirs(&dry), gone);
         assert!(dry[0].bytes >= 8192 && home.join("sandbox/c-gone/tmp/deep/big").is_file());
 
-        let done = sweep_temp(&home, &facts, false);
+        let done = sweep_temp(&home, &facts, false, &same);
         assert!(dirs(&done) == gone && done.iter().all(|i| i.error.is_none()), "{done:?}");
         // Emptied, not removed; the client home and the link target stay.
         assert!(names(&gone[0]).is_empty() && gone[0].is_dir() && gone[1].is_dir());

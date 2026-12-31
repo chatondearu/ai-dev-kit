@@ -426,8 +426,9 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   archived record, its `cwd`) with a plain `git worktree remove`, the branch kept. Refuses
   (exit 1, one stderr line `worker clean: <id>: <reason>`; `--json` also prints
   `{"id","removed":false,"reason"}`) when: a tmux session runs in it or tmux is unreadable,
-  uncommitted or untracked changes, a commit on no remote-tracking ref, not a linked
-  worktree. Success: `removed <path>` or `{"id","removed":true,"worktree","branch"}`.
+  uncommitted or untracked changes, a file marked `assume-unchanged` or `skip-worktree`, a
+  submodule or nested repository in the index, a locked worktree, a commit on no
+  remote-tracking ref, not a linked worktree. Success: `removed <path>` or `{"id","removed":true,"worktree","branch"}`.
 - `cdamux worker clean [--dry-run] [--root DIR]...` — frees the disk finished work holds
   (ADR-017, amendment D2). Host only: exit 1 inside a worker sandbox or when a worker runs
   it. Worktrees are those under `<root>` (`<root>/<name>` or `<root>/<run>/<name>`), linked
@@ -444,7 +445,8 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
     uncommitted, untracked, `assume-unchanged` or `skip-worktree` file, no ignored file
     outside the build dirs (env, config, reports) and no commit missing from every
     remote-tracking ref; else only its build dirs go. An open PR does not matter. tmux and
-    the state are read again just before each removal;
+    the state are read again just before each removal (a worktree or temp folder that no
+    longer reads the same is kept);
   - **otherwise**, its build dirs go once the PR is merged or closed (`gh pr list --head`),
     or with no PR when an own commit is in the default branch. A worker that ended without
     `done` less than 7 days ago keeps them until then.

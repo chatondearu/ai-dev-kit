@@ -3301,8 +3301,9 @@ fn cmd_worker_clean(dry_run: bool, roots: Vec<PathBuf>) -> ExitCode {
     } else {
         roots
     };
-    if let Some(why) = collect::off_host_reason(&collect::agent_facts()) {
-        eprintln!("worker clean: {why}; it runs on the host only");
+    // A sandbox sees a partial disk, and no worker or `cdamux run` agent collects the others.
+    if !cdamux_core::model_guard::caller_is_human_or_orchestrator() {
+        eprintln!("worker clean: run by a worker or agent; it runs on the host only, from a shell or an orchestrator");
         return ExitCode::from(1);
     }
     let mode = cfg.worktrees.collect;

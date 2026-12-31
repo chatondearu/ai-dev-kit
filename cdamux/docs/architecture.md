@@ -416,8 +416,8 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   commits without a PR, uncommitted changes, a detached HEAD, a dormant worker when tmux
   cannot be listed. Records already killed are not listed. Prints
   `killed <id> <host> (<why>)` / `keep <host> (<why>)` and
-  `worker reap: killed <n> of <m> worker(s)`; worktrees stay (`worker clean` frees their
-  build dirs).
+  `worker reap: killed <n> of <m> worker(s)`; worktrees stay (`worker clean` later frees
+  their build dirs, or the whole worktree when nothing is lost).
 - `cdamux worker kill <id> --archive` — kill as usual, then move the record to
   `$CDAMUX_HOME/archive/agents/` (an `archive` lifecycle item follows `kill`; events stay
   in the journal). Read back with `cdamux archive ls [--json]` and
@@ -430,8 +430,8 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   submodule or nested repository in the index, a locked worktree, a commit on no
   remote-tracking ref, not a linked worktree. Success: `removed <path>` or `{"id","removed":true,"worktree","branch"}`.
 - `cdamux worker clean [--dry-run] [--root DIR]...` — frees the disk finished work holds
-  (ADR-017, amendment D2). Host only: exit 1 inside a worker sandbox or when a worker runs
-  it. Worktrees are those under `<root>` (`<root>/<name>` or `<root>/<run>/<name>`), linked
+  (ADR-017, amendment D2). Host only, from a shell or an orchestrator: exit 1 inside a
+  worker sandbox, from a worker or a `cdamux run` agent, or with an unknown agent id. Worktrees are those under `<root>` (`<root>/<name>` or `<root>/<run>/<name>`), linked
   and on a branch, that cdamux (or the former bash harness) created: the `cdamux-managed`
   marker in the worktree's git dir (written by `worker spawn` and `cdamux run`), or a
   registry agent whose `cwd` is the worktree (or `<root>/<run>/<name>`); `repo` never

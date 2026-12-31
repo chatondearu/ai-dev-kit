@@ -139,10 +139,20 @@ fn one_setting_turns_it_off_or_keeps_it_listing() {
 fn nothing_is_removed_from_a_sandbox_or_by_a_worker() {
     let lab = Lab::new();
     lab.end_the_first_week();
-    for env in [("CDAMUX_BROKER", "/run/b.sock"), ("CDAMUX_AGENT_ID", "a-w1")] {
+    for env in [
+        ("CDAMUX_BROKER", "/run/b.sock"),
+        ("CDAMUX_AGENT_ID", "a-w1"),
+        // A `cdamux run` agent carries only its marker; an unknown id is no orchestrator.
+        ("CDAMUX_AGENT_RUN", "1"),
+        ("CDAMUX_AGENT_ID", "a-unknown"),
+    ] {
         let out = lab.run(&["worker", "clean"], &[env]);
         assert_eq!(out.status.code(), Some(1));
         assert!(String::from_utf8_lossy(&out.stderr).contains("runs on the host only"), "{env:?}");
         assert!(lab.intact(), "{env:?}");
     }
+    // The orchestrator's spawn starts the background pass: it collects.
+    fs::write(lab.home().join("agents/a-orch.json"), r#"{"id":"a-orch","role":"orchestrator"}"#).unwrap();
+    let out = lab.run(&["worker", "clean"], &[("CDAMUX_AGENT_ID", "a-orch")]);
+    assert!(out.status.success() && !lab.intact(), "{}", String::from_utf8_lossy(&out.stderr));
 }

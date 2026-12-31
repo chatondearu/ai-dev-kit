@@ -89,7 +89,7 @@ fn is_board_path(s: &str) -> bool {
 }
 
 /// The command name of each segment of `flat` and the word after it, past keywords,
-/// assignments and leading redirections.
+/// assignments, redirections and, for git, `--no-pager` / `-P`.
 fn command_words(flat: &str) -> Vec<(String, String)> {
     // `2>&1` and `>|f` are one redirection, not two segments.
     let flat = flat.replace(">&", ">").replace("<&", "<").replace(">|", ">");
@@ -97,18 +97,28 @@ fn command_words(flat: &str) -> Vec<(String, String)> {
         .into_iter()
         .filter_map(|seg| {
             let mut w = seg.split(js::is_space).filter(|w| !w.is_empty());
-            while let Some(x) = w.next() {
+            let mut word = move || {
+                while let Some(x) = w.next() {
+                    if x.find(['<', '>']).is_some_and(|i| x[..i].bytes().all(|b| b.is_ascii_digit())) {
+                        // A bare `>` or `2>>` takes the next word as its target.
+                        if x.ends_with(['<', '>']) {
+                            w.next();
+                        }
+                        continue;
+                    }
+                    return Some(x);
+                }
+                None
+            };
+            while let Some(x) = word() {
                 if KEYWORDS.contains(&x) || is_assignment(x) {
                     continue;
                 }
-                if x.find(['<', '>']).is_some_and(|i| x[..i].bytes().all(|b| b.is_ascii_digit())) {
-                    // A bare `>` or `2>>` takes the next word as its target.
-                    if x.ends_with(['<', '>']) {
-                        w.next();
-                    }
-                    continue;
+                let mut next = word();
+                while x == "git" && matches!(next, Some("--no-pager" | "-P")) {
+                    next = word();
                 }
-                return Some((x.to_string(), w.next().unwrap_or("").to_string()));
+                return Some((x.to_string(), next.unwrap_or("").to_string()));
             }
             None
         })
@@ -1035,19 +1045,21 @@ impl Guard {
                 .find(|(c, next)| c == "git" && git_reads::MODELED.contains(&next.as_str()))
                 .map(|(_, sub)| form(sub));
         };
-        let mut left_to = None;
+        // Once outside, stays refused: a later relative `cd` starts from there.
+        let mut left = false;
         for w in cmds {
             // As [`command_words`] does off the literal path: `if git …`, `VAR=1 git …`.
             let w = &w[w.iter().take_while(|x| KEYWORDS.contains(&x.as_str()) || is_assignment(x)).count()..];
             let word = |i: usize| w.get(i).map(String::as_str).unwrap_or("");
             match word(0) {
-                "cd" => left_to = Some(word(1)),
+                // A bare `cd` goes to $HOME.
+                "cd" => {
+                    let target = word(1);
+                    left |= target.is_empty()
+                        || !js::realpath(&js::resolve(cwd, target)).is_some_and(|r| self.in_root(&r));
+                }
                 "git" => {
-                    // A bare `cd` goes to $HOME.
-                    let outside = |p: &str| {
-                        p.is_empty() || !js::realpath(&js::resolve(cwd, p)).is_some_and(|r| self.in_root(&r))
-                    };
-                    if left_to.is_some_and(outside) {
+                    if left {
                         return Some(format!(
                             "cd <path> && git … is a compound line judged against the wrong directory; {}",
                             git_reads::SIBLING_FORM
@@ -1083,7 +1095,8 @@ impl Guard {
         let is_ref = |r: &str| {
             r.starts_with(|c: char| c.is_ascii_alphanumeric())
                 && !r.contains("..")
-                && r.chars().all(|c| js::is_word(c) || "./-".contains(c))
+                // `+`: default worker branches are `worker/<run>+<name>/<name>`.
+                && r.chars().all(|c| js::is_word(c) || "./+-".contains(c))
         };
         let parsed = path.strip_prefix("repos/").and_then(|p| p.split_once("/compare/")).filter(|(_, range)| {
             range.split_once("...").is_some_and(|(base, head)| is_ref(base) && is_ref(head))

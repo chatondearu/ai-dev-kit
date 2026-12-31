@@ -214,6 +214,9 @@ fn git_read_forms() {
         "git -P branch new",
         "if tmux kill-server; then ls; fi",
         "UPDATE_GOLDEN=1 cdamux worker ls --json",
+        "git 2>/dev/null grep -Ovim x",
+        "git > out.txt grep -Ovim x",
+        "git --no-pager grep -Ovim x > out.txt",
         "git ls-remote --upload-pack=sh origin",
         "git ls-remote origin --upload-pack=sh",
         "git ls-remote --upload-p=sh origin",
@@ -250,6 +253,10 @@ fn sibling_worktree_reads() {
         "git --no-optional-locks -C <sib> diff --name-only --no-ext-diff --no-textconv main...HEAD",
         "git -C <sib> branch --show-current",
         "git -C <sib> worktree list --porcelain",
+        // A default worker branch holds a `+`.
+        "git -C <sib> log main..worker/r1+w/w",
+        "git -C <sib> rev-parse worker/r1+w/w",
+        "git --no-optional-locks -C <sib> diff --stat --no-ext-diff --no-textconv worker/r1+w/w",
     ]);
     lab.expect(&[], 2, &[
         "git -C <sib> status",
@@ -294,6 +301,7 @@ fn sibling_worktree_reads() {
         "if git -C <sib> log; then ls; fi",
         "UPDATE_GOLDEN=1 git -C <sib> log",
         "git --no-pager -C <sib> log",
+        "cd /tmp && cd sub && git status",
     ]);
 }
 
@@ -359,6 +367,7 @@ fn compare_read_of_the_own_repo_only() {
     lab.expect(&[], 0, &[
         "gh api repos/o/r/compare/main...feat/a",
         "gh api repos/o/r/compare/main...fix/push-guard",
+        "gh api repos/o/r/compare/main...worker/r1+w/w",
         &format!("gh api repos/o/r/compare/{REV}...main"),
     ]);
     lab.expect(&[], 2, &[

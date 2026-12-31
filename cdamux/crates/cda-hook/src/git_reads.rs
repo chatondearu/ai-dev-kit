@@ -122,7 +122,7 @@ fn for_each_ref_word(x: &str) -> bool {
 fn is_rev(s: &str) -> bool {
     !s.is_empty()
         && !s.starts_with(['-', '/', '~'])
-        && s.chars().all(|c| js::is_word(c) || "./~^@-".contains(c))
+        && s.chars().all(|c| js::is_word(c) || "./~^@+-".contains(c))
         && !s.split('/').any(|p| p == "..")
 }
 

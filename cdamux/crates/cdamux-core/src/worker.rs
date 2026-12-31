@@ -532,8 +532,10 @@ pub(crate) fn with_worker_permissions_as(
     let json = worker_settings_json_with(&branch, &default, &wt.to_string_lossy(), &kit, &cda_hook, web, &extra)?;
     let json = fit_to_guard(json, &cda_hook)?;
     // An unreadable config or an invalid entry renders nothing (fail closed).
-    let prefixes = crate::worker_optin::project_allow(&crate::load_config().ok()?.worker, &wt).ok()?;
-    let json = crate::worker_optin::customize_settings(json, &prefixes)?;
+    let config = crate::load_config().ok()?.worker;
+    let prefixes = crate::worker_optin::project_allow(&config, &wt).ok()?;
+    let flake_refs = crate::worker_optin::project_flake_refs(&config, &wt);
+    let json = crate::worker_optin::customize_settings(json, &prefixes, &flake_refs)?;
     let file = dir.join(format!("{host}.json"));
     crate::state::write_atomic(&file, json.as_bytes()).ok()?;
     Some(format!(
@@ -2555,6 +2557,15 @@ mod tests {
             include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../skills/core/cda-dev/templates/worker-settings.json")),
             "the two templates are copies"
         );
+        // Read forms of ADR-019 amendment 2026-12-31 (b); the guard bounds the prefix rules.
+        let all = v["permissions"]["allow"].as_array().unwrap();
+        for rule in ["Bash(git grep *)", "Bash(git -C /* log *)", "Bash(gh api repos/*/compare/*)", "Bash(tmux ls)"] {
+            assert!(all.contains(&json!(rule)), "{rule}");
+        }
+        for broad in ["git *", "git branch *", "git worktree *", "git -C *", "gh *", "gh api *", "nix *", "nix flake *", "tmux *", "cdamux worker *"] {
+            assert!(!all.contains(&json!(format!("Bash({broad})"))), "{broad}");
+        }
+        assert!(!all.iter().any(|r| r.as_str().is_some_and(|r| r.starts_with("Bash(docker"))), "docker is opt-in only");
     }
 
     #[test]

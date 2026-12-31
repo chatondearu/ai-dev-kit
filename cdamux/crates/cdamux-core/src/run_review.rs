@@ -380,6 +380,7 @@ mod tests {
 
     #[test]
     fn config_reads_env() {
+        let _env = crate::paths::env_lock();
         std::env::set_var("ORCH_REVIEW_MIN_LINES", "10");
         std::env::set_var("ORCH_REVIEW_RISK_PATHS", "infra/, db");
         let cfg = ReviewConfig::from_env();

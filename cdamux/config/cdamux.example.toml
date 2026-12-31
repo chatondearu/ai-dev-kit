@@ -59,6 +59,9 @@ default = "claude"
 # a tool (not a bare shell, runner, git or gh); a tool that runs other commands opens them all.
 # [worker.projects."~/dev/my-app"]
 # allow = ["pnpm exec dotenvx", "dotenvx"]
+# `flake_refs` (off by default): remote flakes its `--guard=text` Claude workers may name in
+# `nix flake metadata|show` (github:|gitlab:|sourcehut:<owner>/<repo>[/<branch>]).
+# flake_refs = ["github:chatondearu/ai-dev-kit"]
 
 # Sandboxed workers of a Nix project get a private Nix cache, capped at `nix_cache_max_mib`
 # (default 2048, 0 = no cap). `default_nix_cache = true` hands one project's workers your own

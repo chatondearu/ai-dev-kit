@@ -13,6 +13,13 @@
 //! Write / MultiEdit / NotebookEdit here, and every call that writes under a repo's mapped
 //! folder is refused (K3); `fluffmind` lines are held to the worker forms (K5).
 //!
+//! Reads (amendment 2026-12-31 (b)): a literal line of pure readers ([`is_pure_reader`]) is
+//! allowed before every text rule, so a word in an argument of `grep`, `cat`, `git log` or
+//! `cdamux msg` is not a command. The closed git read forms are in [`crate::git_reads`];
+//! `git -C` reads only a worktree of the same repo, and `gh api …/compare/…` only the own
+//! repo ([`Guard::compare_reason`]). `--flake-ref=<ref>` arguments list the remote flakes
+//! `nix flake metadata|show` may name.
+//!
 //! `git apply` runs only as a plain line inside the worktree's own repo
 //! ([`Guard::apply_reason`]). Extra `--allow=<prefix>` arguments (cdamux
 //! `[worker.projects]`) let one plain line starting with that prefix past the runner and
@@ -45,7 +52,8 @@
 //! Literal fast path (owner GO 2026-12-01): a line of literal words only (no expansion,
 //! redirect, heredoc or comment) whose every command is a listed reader or a listed git /
 //! gh / cdamux subcommand is judged by its argv, not by words inside its arguments; push
-//! detection above it stays text-only, and any other line keeps the text rules.
+//! detection above it stays text-only except for pure readers, and any other line keeps the
+//! text rules.
 //!
 //! rtk (amendment 2026-12-12, [`crate::rtk`]): an rtk command runs only as one literal
 //! line, judged as the argv it runs, and needs `--settings=<file>` so that argv must also
@@ -56,7 +64,7 @@
 //! the real guard.
 
 use crate::rules::{bash_rules, glob_matches, secret_word};
-use crate::{fluffmind, js, rtk};
+use crate::{fluffmind, git_reads, js, rtk};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -154,7 +162,7 @@ fn is_gh_credential_helper(entry: &str) -> bool {
 
 /// Run git in `cwd`: (exit status, trimmed stdout); status -1 when git cannot run, was
 /// killed, or its output overflows.
-fn git_run(cwd: &str, args: &[&str]) -> (i32, String) {
+pub(crate) fn git_run(cwd: &str, args: &[&str]) -> (i32, String) {
     let out = Command::new("git").args(args).current_dir(cwd).stdin(Stdio::null()).stderr(Stdio::null()).output();
     match out {
         Ok(o) if o.stdout.len() <= 64 << 20 => {
@@ -188,8 +196,10 @@ behind mise exec -- or nix develop [.#<attr>] -c";
 /// Flake maintenance (nix-beam bumps) on the worktree flake: no run/shell/profile/copy, no
 /// --override-input / --commit-lock-file / --option, no remote flake ref.
 const NIX_FORM: &str = "nix flake update <input> | nix flake lock --update-input <input> | \
-nix build .#<attr> [--no-link] [-L] [--dry-run] | nix eval .#<attr> [--raw|--json] | \
-nix flake check, one plain line from the worktree";
+nix build .#<attr> [--no-link] [-L] [--dry-run] | nix eval .#<attr> [--raw|--json] \
+[--apply builtins.length|builtins.attrNames] | nix flake metadata|show [<ref listed in flake_refs>] \
+--no-update-lock-file --no-allow-import-from-derivation [--json] | nix flake check, one plain line \
+from the worktree";
 
 /// `^[A-Za-z_][\w-]*$`
 fn is_nix_input(s: &str) -> bool {
@@ -271,8 +281,10 @@ fn has_live_backslash(s: &str) -> bool {
 /// in these forms (rg --pre/--hostname-bin, find -exec/-delete/-fprint, sed scripts other
 /// than `Np`, git --output do); gh commands are checked by [`Guard::gh_reason`] first.
 const READ_ONLY: [&str; 8] = ["cat", "grep", "head", "jq", "ls", "shellcheck", "tail", "wc"];
-const GIT_SAFE: [&str; 12] =
-    ["add", "commit", "diff", "log", "ls-files", "merge-base", "mv", "restore", "rev-parse", "rm", "show", "status"];
+const GIT_SAFE: [&str; 13] = [
+    "add", "commit", "diff", "log", "ls-files", "ls-tree", "merge-base", "mv", "restore", "rev-parse", "rm", "show",
+    "status",
+];
 const FIND_RUNS: [&str; 9] =
     ["-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"];
 
@@ -288,10 +300,35 @@ pub fn literal_safe(w: &[String]) -> bool {
                 && a.get(1).is_some_and(|s| is_sed_print(s))
                 && a.iter().skip(2).all(|x| !x.starts_with('-'))
         }
-        "git" => GIT_SAFE.contains(&first) && !a.iter().any(|x| x.starts_with("--out") || is_flag(x, "--ou")),
-        "cdamux" => first == "msg" || (first == "state" && a.get(1).is_some_and(|s| s == "get")),
+        "git" => {
+            (GIT_SAFE.contains(&first) && !a.iter().any(|x| x.starts_with("--out") || is_flag(x, "--ou")))
+                || git_reads::accepted(a)
+        }
+        "cdamux" => {
+            first == "msg"
+                || (first == "state" && a.get(1).is_some_and(|s| s == "get"))
+                || (first == "worker" && a.get(1).is_some_and(|s| s == "ls") && a.iter().skip(2).all(|x| x == "--all"))
+        }
+        // Bare only: a tmux format (`-F`, `-f`) runs `#(cmd)`, `-L` / `-S` reach another server.
+        "tmux" => a.len() == 1 && (first == "ls" || first == "list-sessions"),
         c => is_gh(c), // gh_reason judges it
     }
+}
+
+/// A [`literal_safe`] command that writes nothing and runs no other program, so a word in
+/// its arguments names nothing it does. `find`, `sed` and `gh` keep the text rules.
+fn is_pure_reader(w: &[String]) -> bool {
+    literal_safe(w)
+        && match w[0].as_str() {
+            "git" => !w.get(1).is_some_and(|s| ["add", "commit", "mv", "restore", "rm"].contains(&s.as_str())),
+            "find" | "sed" => false,
+            c => !is_gh(c),
+        }
+}
+
+/// `git -C …` / `git --no-optional-locks …`: a sibling read, or refused.
+fn is_git_elsewhere(w: &[String]) -> bool {
+    matches!(w, [git, first, ..] if git == "git" && (first == "-C" || first == "--no-optional-locks"))
 }
 
 /// `^<flag>(=|$)`
@@ -540,7 +577,10 @@ fn segment_reason(flat: &str) -> Option<String> {
             return Some(format!("{cmd} {next} runs any package"));
         }
         if cmd == "git" && next.starts_with('-') && !["--version", "--help", "--no-pager", "-P"].contains(&next) {
-            return Some("git global options (-c, -C, --exec-path, --git-dir …) are not allowed".into());
+            return Some(format!(
+                "git global options (-c, -C, --exec-path, --git-dir …) are not allowed; {}",
+                git_reads::SIBLING_FORM
+            ));
         }
     }
     None
@@ -667,6 +707,8 @@ pub struct Guard {
     opt_ins: Vec<String>,
     /// `$CDAMUX_HOME` as the renderer saw it; empty when unknown.
     cdamux_home: String,
+    /// Remote flake refs the user listed for this project (`--flake-ref=`).
+    flake_refs: Vec<String>,
     /// A planner worker (`cdamux worker spawn --planner`): may run `gh issue create`.
     issue_create: bool,
     /// The rendered worker settings (`--settings=`); empty: rtk is off.
@@ -675,7 +717,7 @@ pub struct Guard {
 
 impl Guard {
     /// From `<own> <default> <worktree> <kit> [--cdamux-home=<dir>] [--issue-create]
-    /// [--allow=<prefix>]…`; a missing one is empty. Other extra arguments (the Codex guard
+    /// [--allow=<prefix>]… [--flake-ref=<ref>]…`; a missing one is empty. Other extra arguments (the Codex guard
     /// has its own) are ignored.
     pub fn new(args: &[String]) -> Self {
         let arg = |i: usize| args.get(i).cloned().unwrap_or_default();
@@ -688,10 +730,11 @@ impl Guard {
             .filter(|p| !p.is_empty())
             .map(str::to_string)
             .collect();
+        let flake_refs = extra.iter().filter_map(|a| a.strip_prefix("--flake-ref=")).map(str::to_string).collect();
         let cdamux_home = extra.iter().find_map(|a| a.strip_prefix("--cdamux-home=")).unwrap_or("").to_string();
         let issue_create = extra.iter().any(|a| a == "--issue-create");
         let settings = extra.iter().find_map(|a| a.strip_prefix("--settings=")).unwrap_or("").to_string();
-        Guard { own: arg(0), default: arg(1), worktree, kit: arg(3), root, opt_ins, cdamux_home, issue_create, settings }
+        Guard { own: arg(0), default: arg(1), worktree, kit: arg(3), root, opt_ins, cdamux_home, flake_refs, issue_create, settings }
     }
 
     /// `foam-board.sh` by absolute path, `~/` or bare name: one plain line, with or without a
@@ -847,6 +890,17 @@ impl Guard {
         let t = js::trim(cmd);
         let flat: String = t.chars().filter(|c| !matches!(c, '\'' | '"' | '\\')).collect(); // pu''sh, p"u"sh, pu\sh
         let lower = flat.to_ascii_lowercase();
+        let cmds = literal_commands(t);
+        if let Some(c) = &cmds {
+            if c.iter().all(|w| is_pure_reader(w)) {
+                return None;
+            }
+            if let [w] = c.as_slice() {
+                if let Some(verdict) = self.closed_read(w, cwd) {
+                    return verdict;
+                }
+            }
+        }
         let git = js::has_word(&lower, "git");
         if git && ["alias.", "--config-env", "includepath", "include.path", "includeif"].iter().any(|n| lower.contains(n)) {
             return Some("git aliases, --config-env and config includes are not allowed".into());
@@ -863,7 +917,9 @@ impl Guard {
         if ["push", "send-pack", "receive-pack"].iter().any(|n| lower.contains(n)) {
             return self.push_reason(t, cwd);
         }
-        let cmds = literal_commands(t);
+        if let Some(why) = self.form_reason(&flat, cmds.as_deref(), cwd).filter(|_| !self.opted_in(t)) {
+            return Some(why);
+        }
         if command_words(&flat).iter().any(|(c, _)| fluffmind::is_cli(c)) {
             let Some(c) = &cmds else {
                 return Some("run fluffmind as one plain literal line (text through --file <scratch file>)".into());
@@ -891,10 +947,16 @@ impl Guard {
         }
         let opted = self.opted_in(t);
         if precise.is_none() {
-            if let Some(why) = segment_reason(&flat).filter(|_| !opted) {
+            // A literal line has exact argvs: a reader's quoted pattern is not split into
+            // commands (`grep -E "a|KEY=" f | sort`).
+            let judged = match &cmds {
+                Some(c) => c.iter().filter(|w| !is_pure_reader(w)).map(|w| w.join(" ")).collect::<Vec<_>>().join("\n"),
+                None => flat.clone(),
+            };
+            if let Some(why) = segment_reason(&judged).filter(|_| !opted) {
                 return Some(why);
             }
-            if has_find_exec(&flat) {
+            if has_find_exec(&judged) {
                 return Some("find -exec / -execdir / -ok / -okdir are not allowed".into());
             }
         }
@@ -948,6 +1010,86 @@ impl Guard {
             return self.tool_reason(&w, cwd, false);
         }
         None
+    }
+
+    /// The verdict of a one-command line that is a sibling read or the compare read, whose
+    /// paths and branch names may hold any word; `None` when it is neither.
+    fn closed_read(&self, w: &[String], cwd: &str) -> Option<Option<String>> {
+        if is_git_elsewhere(w) {
+            return Some(match git_reads::sibling(&w[1..]) {
+                None => Some(git_reads::SIBLING_FORM.into()),
+                Some(_) if !self.own_repo(cwd) => Some("git -C runs only from inside the worktree's own repo".into()),
+                Some(s) => git_reads::tree_reason(s.path, s.reads_tree, cwd),
+            });
+        }
+        let argv: Vec<&str> = w.iter().map(String::as_str).collect();
+        (argv.starts_with(&["gh", "api"]) && self.compare_reason(&argv, cwd).is_none()).then_some(None)
+    }
+
+    /// Why a command is not the accepted form of a read that has a prefix allow rule.
+    fn form_reason(&self, flat: &str, cmds: Option<&[Vec<String>]>, cwd: &str) -> Option<String> {
+        let form = |sub: &str| format!("git {sub} runs only as: {}", git_reads::form(sub));
+        let Some(cmds) = cmds else {
+            return command_words(flat)
+                .iter()
+                .find(|(c, next)| c == "git" && git_reads::MODELED.contains(&next.as_str()))
+                .map(|(_, sub)| form(sub));
+        };
+        let mut left_to = None;
+        for w in cmds {
+            let word = |i: usize| w.get(i).map(String::as_str).unwrap_or("");
+            match word(0) {
+                "cd" => left_to = Some(word(1)),
+                "git" => {
+                    // A bare `cd` goes to $HOME.
+                    let outside = |p: &str| {
+                        p.is_empty() || !js::realpath(&js::resolve(cwd, p)).is_some_and(|r| self.in_root(&r))
+                    };
+                    if left_to.is_some_and(outside) {
+                        return Some(format!(
+                            "cd <path> && git … is a compound line judged against the wrong directory; {}",
+                            git_reads::SIBLING_FORM
+                        ));
+                    }
+                    if is_git_elsewhere(w) {
+                        return Some(git_reads::SIBLING_FORM.into());
+                    }
+                    if git_reads::MODELED.contains(&word(1)) && !git_reads::accepted(&w[1..]) {
+                        return Some(form(word(1)));
+                    }
+                }
+                "tmux" if !literal_safe(w) => return Some("tmux runs only as: tmux ls | tmux list-sessions".into()),
+                "cdamux" if word(1) == "worker" && word(2) == "ls" && !literal_safe(w) => {
+                    return Some("cdamux worker ls runs only as: cdamux worker ls [--all]".into());
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// Why this `gh api` argv naming `/compare/` is not the one read accepted: GET
+    /// `repos/<origin's repo>/compare/<base>...<head>`, with no other word.
+    fn compare_reason(&self, argv: &[&str], cwd: &str) -> Option<String> {
+        const FORM: &str = "compare runs only as one literal line with no flag: \
+                            gh api repos/<this repo>/compare/<base>...<head>";
+        let ["gh", "api", path] = argv else { return Some(FORM.into()) };
+        let is_ref = |r: &str| {
+            r.starts_with(|c: char| c.is_ascii_alphanumeric())
+                && !r.contains("..")
+                && r.chars().all(|c| js::is_word(c) || "./-".contains(c))
+        };
+        let parsed = path.strip_prefix("repos/").and_then(|p| p.split_once("/compare/")).filter(|(_, range)| {
+            range.split_once("...").is_some_and(|(base, head)| is_ref(base) && is_ref(head))
+        });
+        let Some((repo, _)) = parsed else { return Some(FORM.into()) };
+        let (status, url) = git_run(cwd, &["remote", "get-url", "origin"]);
+        let origin = ["https://github.com/", "git@github.com:", "ssh://git@github.com/"]
+            .iter()
+            .find_map(|p| url.strip_prefix(p))
+            .map(|r| r.trim_end_matches('/').trim_end_matches(".git"));
+        (status != 0 || !self.own_repo(cwd) || !origin.is_some_and(|o| o.eq_ignore_ascii_case(repo)))
+            .then(|| FORM.into())
     }
 
     /// Why the `rtk …` argv is refused: not in the table, rtk off, the wrapped argv refused
@@ -1022,7 +1164,11 @@ impl Guard {
         let dst = format!("HEAD:refs/heads/{own}");
         let lease = format!("--force-with-lease[=refs/heads/{own}[:<40-hex sha>]]");
         let form = format!("git push [-u] [{lease}] origin {dst}");
-        let plain = format!("a push must be one plain line: {form}");
+        let plain = format!(
+            "a push must be one plain line: {form}. A line that only mentions it runs as literal \
+             reads (cat, grep, git log|show|diff|grep …) or cdamux msg, with no $, backtick, \
+             redirect or heredoc; put a commit message in a file (git commit -F <file>)"
+        );
         if has_meta(t) {
             return Some(plain);
         }
@@ -1175,15 +1321,53 @@ impl Guard {
             ("flake", ["update", input]) => is_nix_input(input),
             ("flake", ["lock", "--update-input", input]) => is_nix_input(input),
             ("flake", ["check"]) => true,
-            ("build" | "eval", [attr, flags @ ..]) => {
-                let allowed: &[&str] = if sub == "build" { &["--no-link", "-L", "--dry-run"] } else { &["--raw", "--json"] };
+            // Both flags always: no lock file update, no build during evaluation.
+            ("flake", ["metadata" | "show", rest @ ..]) => {
+                let rest = match rest.split_first() {
+                    Some((r, more)) if self.listed_flake(r) => more,
+                    _ => rest,
+                };
+                matches!(
+                    rest,
+                    ["--no-update-lock-file", "--no-allow-import-from-derivation"]
+                        | ["--no-update-lock-file", "--no-allow-import-from-derivation", "--json"]
+                )
+            }
+            ("build", [attr, flags @ ..]) => {
                 is_nix_attr(attr)
-                    && flags.iter().enumerate().all(|(i, f)| allowed.contains(f) && !flags[..i].contains(f))
-                    && (sub != "eval" || flags.len() <= 1)
+                    && flags
+                        .iter()
+                        .enumerate()
+                        .all(|(i, f)| ["--no-link", "-L", "--dry-run"].contains(f) && !flags[..i].contains(f))
+            }
+            // A free --apply expression can fetch (and carry data out) or build.
+            ("eval", [attr, flags @ ..]) => {
+                let (mut format, mut apply) = (0, 0);
+                let mut words = flags.iter();
+                while let Some(&flag) = words.next() {
+                    match flag {
+                        "--raw" | "--json" => format += 1,
+                        "--apply" if matches!(words.next(), Some(&("builtins.length" | "builtins.attrNames"))) => {
+                            apply += 1
+                        }
+                        _ => return Some(NIX_FORM.into()),
+                    }
+                }
+                is_nix_attr(attr) && format <= 1 && apply <= 1
             }
             _ => false,
         };
         (!ok).then(|| NIX_FORM.into())
+    }
+
+    /// A listed ref, or that ref pinned to a full revision.
+    fn listed_flake(&self, r: &str) -> bool {
+        self.flake_refs.iter().any(|listed| {
+            r.strip_prefix(listed.as_str()).is_some_and(|rest| {
+                rest.is_empty()
+                    || rest.strip_prefix('/').is_some_and(|s| s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            })
+        })
     }
 
     fn mise_reason(&self, args: &[&str], cwd: &str) -> Option<String> {
@@ -1328,6 +1512,12 @@ impl Guard {
             return None;
         }
         if group == "api" {
+            if argv.iter().any(|x| x.contains("/compare/")) {
+                return match precise {
+                    true => self.compare_reason(argv, cwd),
+                    false => Some("gh api …/compare/… runs only as one literal line".into()),
+                };
+            }
             let all: Vec<&str> = std::iter::once(sub).chain(rest.iter().copied()).collect();
             return gh_api_write(&all)
                 .then(|| "gh api is read-only: GET, no fields, --input, --hostname or method override".into());

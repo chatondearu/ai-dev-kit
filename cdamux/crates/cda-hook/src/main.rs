@@ -7,6 +7,7 @@
 //! the kiss hooks (`kiss …`): wired by `install.sh` / `kiss-hooks wire`.
 
 mod fluffmind;
+mod git_reads;
 mod js;
 mod kiss;
 mod ledger;

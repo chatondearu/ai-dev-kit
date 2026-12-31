@@ -31,9 +31,11 @@ What runs here:
 
 Shell rules:
 - Edit files with Edit/Write only, never through the shell.
-- No pipe, redirect, `$`, heredoc or glob. The word "push" only in the commands above
-  (a commit message holding it: `git commit -F <file>`; a file name holding it: use the
-  Read or Grep tool).
+- No pipe, redirect, `$`, heredoc or glob (a quoted pattern is fine). The word "push" only
+  in the commands above, or in arguments of literal reads (cat, grep, git log, git grep)
+  and of cdamux msg (a commit message holding it: `git commit -F <file>`).
+- Another worktree of this repo, never with a cd in front: `git -C <abs path> log …` or
+  `git --no-optional-locks -C <abs path> status`.
 - Package scripts: `pnpm run <script>` or `npm run <script>`; other runner forms need a
   maintainer opt-in: ask.
 - Remove a scratch file: `rm -f <untracked file>`. Back from a throwaway branch:

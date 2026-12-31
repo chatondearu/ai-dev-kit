@@ -1,6 +1,6 @@
 ---
 title: "fix(cdamux): workers run read-only commands unattended (allowlist audit)"
-status: ready
+status: in-review
 priority: P1
 updated: 2026-12-31
 blocked_by: [534, worker-flow-parity]

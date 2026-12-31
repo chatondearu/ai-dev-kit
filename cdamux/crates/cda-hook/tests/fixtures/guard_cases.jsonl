@@ -71,7 +71,7 @@
 {"cmd":"git commit -m \"$(cat <<'EOF'\nfix: avoid git push -f origin main\nEOF\n)\"","cwd":"{R}","wt":"","kit":"","own":"feat/a","rc":2}
 {"cmd":"git commit -m \"docs: never git push -f origin main\"","cwd":"{R}","wt":"","kit":"","own":"feat/a","rc":2}
 {"cmd":"gh pr create --title t --body \"push after merge\"","cwd":"{R}","wt":"","kit":"","own":"feat/a","rc":2}
-{"cmd":"cdamux msg send --to a-x --kind report \"pushed\"","cwd":"{R}","wt":"","kit":"","own":"feat/a","rc":2}
+{"cmd":"cdamux msg send --to a-x --kind report \"pushed\"","cwd":"{R}","wt":"","kit":"","own":"feat/a","rc":0}
 {"cmd":"git commit --allow-empty -m \"<<'X'\"\ngit push origin HEAD:heads/main","cwd":"{R}","wt":"","kit":"","own":"feat/a","rc":2}
 {"cmd":"# <<'X'\ngit push origin HEAD:heads/main","cwd":"{R}","wt":"","kit":"","own":"feat/a","rc":2}
 {"cmd":"cat <<EOF\n<<'X'\nEOF\ngit push origin HEAD:heads/main\nX","cwd":"{R}","wt":"","kit":"","own":"feat/a","rc":2}
@@ -147,7 +147,7 @@
 {"cmd":"gh pr view 1 & bash x.sh","cwd":"{R}","wt":"","kit":"","own":"feat/a","rc":2}
 {"cmd":"ls > node.rs; bash x.sh","cwd":"{R}","wt":"","kit":"","own":"feat/a","rc":2}
 {"cmd":"ls\nbash x.sh","cwd":"{R}","wt":"","kit":"","own":"feat/a","rc":2}
-{"cmd":"cdamux msg send --to a-x \"pushed\"","cwd":"{R}","wt":"","kit":"","own":"feat/a","rc":2}
+{"cmd":"cdamux msg send --to a-x \"pushed\"","cwd":"{R}","wt":"","kit":"","own":"feat/a","rc":0}
 {"cmd":"gh api repos/o/r/pulls/1 --jq .merged_at","cwd":"{R}","wt":"","kit":"","own":"feat/a","rc":0}
 {"cmd":"gh api -X GET repos/o/r/pulls","cwd":"{R}","wt":"","kit":"","own":"feat/a","rc":0}
 {"cmd":"gh api --method get repos/o/r","cwd":"{R}","wt":"","kit":"","own":"feat/a","rc":0}

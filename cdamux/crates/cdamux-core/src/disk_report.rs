@@ -4,7 +4,8 @@
 
 use crate::collect::{ended, CollectMode, Facts, Use};
 use crate::worktree_clean::{
-    branch_name, clean_listed, dir_size, find_worktrees, format_bytes, is_linked_worktree, CleanItem, PrState, Verdict,
+    branch_name, clean_listed, dir_size, find_worktrees, format_bytes, is_linked_worktree, is_marked, CleanItem, PrState,
+    Verdict,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -63,6 +64,9 @@ fn worktree_why(item: Option<&CleanItem>, wt: &Path, facts: &Facts<'_>) -> Strin
         // `worker clean` says nothing of this one: why it does not look at it.
         return if !is_linked_worktree(wt) || branch_name(wt).is_none() {
             "not on a branch of a linked worktree, never touched".into()
+        } else if !is_marked(wt) {
+            // The pass marks every worktree an agent ran in, so this one is nobody's.
+            "not created by cdamux, never touched".into()
         } else if facts.sessions.is_none() {
             "tmux sessions unreadable".into()
         } else {
@@ -82,7 +86,18 @@ fn worktree_why(item: Option<&CleanItem>, wt: &Path, facts: &Facts<'_>) -> Strin
     }
 }
 
-fn session_why(home: &Path, host: &str, facts: &Facts<'_>) -> String {
+/// Does `worker clean` still have something to empty in this folder of an ended session? A
+/// sandbox folder: its temp folder or Nix cache; a `<host>.tmp`: all of it; else nothing.
+fn emptiable(dir: &Path) -> bool {
+    let filled = |d: PathBuf| fs::read_dir(d).is_ok_and(|mut r| r.next().is_some());
+    if dir.parent().is_some_and(|p| p.ends_with("sandbox")) {
+        filled(dir.join("tmp")) || filled(dir.join("nix-cache"))
+    } else {
+        dir.extension().is_some_and(|e| e == "tmp") && filled(dir.to_path_buf())
+    }
+}
+
+fn session_why(home: &Path, host: &str, dir: &Path, facts: &Facts<'_>) -> String {
     let Some(sessions) = facts.sessions else {
         return "tmux sessions unreadable".into();
     };
@@ -90,6 +105,8 @@ fn session_why(home: &Path, host: &str, facts: &Facts<'_>) -> String {
         "session live".into()
     } else if facts.resumable.iter().any(|r| r.name == host) {
         "worker resumable".into()
+    } else if !emptiable(dir) {
+        "only the client home (transcripts) is left, `worker clean` frees nothing here".into()
     } else if ended(home, host, facts) {
         "session ended: `worker clean` empties its temp folder and Nix cache, the client home stays".into()
     } else {
@@ -119,7 +136,7 @@ pub fn disk_report(
         let why = match kind {
             Kind::Worktree => worktree_why(items.iter().find(|i| &i.worktree == path), path, facts),
             Kind::RunWorktree => "`cdamux run` worktree, `worker clean` does not scan it (`cdamux run cleanup`)".into(),
-            Kind::Session(host) => places.home.map_or_else(String::new, |h| session_why(h, host, facts)),
+            Kind::Session(host) => places.home.map_or_else(String::new, |h| session_why(h, host, path, facts)),
         };
         out.push_str(&format!("\n  {}  {}  ({why})", format_bytes(*bytes), path.display()));
     }
@@ -190,6 +207,10 @@ mod tests {
             wt
         };
         let (live, hand, small) = (add("live", 900), add("hand", 700), add("small", 16));
+        // As `worker spawn` leaves them; `hand` was made by hand.
+        for wt in [&live, &small] {
+            crate::worktree_clean::mark_managed(wt).unwrap();
+        }
         fill(&home.join("sandbox/c-live/tmp"), 800);
         fill(&home.join("sandbox/c-gone/tmp"), 600);
         fs::write(
@@ -204,22 +225,25 @@ mod tests {
         let facts = Facts { agents: &agents, resumable: &[], sessions: Some(&sessions), spawn_root: Some(&root) };
         let places = Places { worktree_root: Some(&root), run_worktrees: None, home: Some(&home) };
         let out = disk_report(&places, &["target".into()], &facts, &|_, _| PrState::None, None);
-        let lines: Vec<&str> = out.lines().filter(|l| l.starts_with("  ") && l.contains("(")).collect();
+        let lines: Vec<&str> = out.lines().filter(|l| l.starts_with("  ") && l.contains('(')).collect();
         assert_eq!(lines.len(), 5, "{out}");
         for (line, (path, why)) in lines.iter().zip([
             (live, "session live"),
             (home.join("sandbox/c-live"), "session live"),
-            (hand, "not on a branch"),
+            (hand, "not created by cdamux"),
             (home.join("sandbox/c-gone"), "session ended"),
             (home.join("codex/c-x.tmp"), "checkout is in use or unknown"),
         ]) {
-            // The hand-made worktree is on a branch: cdamux simply does not own it.
-            let why = if why == "not on a branch" { "no finished worker owns it" } else { why };
             assert!(line.contains(&path.display().to_string()) && line.contains(why), "{why}: {out}");
         }
         assert!(!out.contains(&small.display().to_string()), "{out}");
         assert!(out.ends_with("Free space with:\n  cdamux worker clean"), "{out}");
         assert_eq!(out.matches("Free space with").count(), 1);
+        // Once emptied, the same folder no longer promises anything.
+        fs::remove_file(home.join("sandbox/c-gone/tmp/big")).unwrap();
+        fill(&home.join("sandbox/c-gone/home"), 600);
+        let out = disk_report(&places, &["target".into()], &facts, &|_, _| PrState::None, None);
+        assert!(out.contains("sandbox/c-gone  (only the client home"), "{out}");
     }
 
     #[test]

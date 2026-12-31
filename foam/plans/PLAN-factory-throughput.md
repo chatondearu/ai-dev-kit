@@ -29,9 +29,9 @@ that ADR is amended.
 | ADR-006 | Verifier and reviewer both stay until measured | 1.13, 2.12 |
 | ADR-013 | Workers install no tools; slice 2.6 installs project dependencies only | 2.6 |
 | ADR-016 | A merge needs an explicit order; statuses live in git | 4.1, 4.2, 5.2–5.4 |
-| ADR-017 | Whole worktrees and builds of open PRs are kept | 1.8, 4.9 |
+| ADR-017 | Amended 2026-12-31 (D2); no shared build | 1.8, 4.9 |
 | ADR-018, 023 | No transport redesign; one repeat of the wake, never of the message | 1.6, 2.14, 4.4 |
-| ADR-027 | Still "proposed": accept it first | 0.2, 0.3, 4.4, 6.4 |
+| ADR-027 | Accepted 2026-12-31; the v1 log ends once its outside readers are on v2 | 0.2, 0.3, 4.4, 6.4 |
 | ADR-028 | Credentials stay out of the sandbox; the text guard is on its way out | 1.14, 2.2, 2.3, 2.6, 3.7, 3.8, 6.1 |
 | ADR-031, 033 | Run agents and review mode are Claude-shaped today | 3.2–3.4 |
 | ADR-032 | GitHub performs the merge, after CI is read (0.7 restores this) | 0.7, 2.11, 4.1, 4.2 |
@@ -160,6 +160,7 @@ them in the ADRs. Rounds 2 to 4 are open; "yes" to a round accepts its recommend
 
 - [x] Maintainer answers round 1 (2026-12-31)
 - [x] Cards of phases 0 and 1
+- [x] 0.1: D1 to D6 recorded (D2, D3, D4, D6 in ADR-017, 028, 027; D1, D5 here)
 - [ ] Maintainer reinstalls `cdamux` now, then at the end of each phase (D5)
 - [ ] Repeat the GitHub issue and PR overlap search (not possible from this worker)
 - [ ] Finish card 969 before the code slices that follow 0.7: two `paths.rs` tests drop the temp state

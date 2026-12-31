@@ -1,6 +1,6 @@
 # ADR-027 — The event log is the source of truth
 
-- **Status**: proposed
+- **Status**: accepted (2026-12-31, decision D4; see the amendment below)
 - **Date**: 2026-12-18
 - **Tags**: #architecture #cdamux #resilience
 - **Supersedes**: [[ADR-011-cdamux-unified-state-model|ADR-011]] §2 ("event log only: rejected") and §4 (inbox as the message store)
@@ -35,6 +35,12 @@ Owner decisions of 2026-12-18:
 - **Positive**: one place to replay what happened; fixtures cannot hide in state dirs; UIs become readers.
 - **Negative**: a second code path to maintain until all writers are migrated; a corrupt snapshot costs a full fold (rebuildable).
 - **Constraint**: additive fields never bump `v`; unknown event types are ignored by readers.
+
+## Amendment 2026-12-31: accepted, and when the v1 log ends (D4)
+
+Maintainer decision D4 of the [[../plans/PLAN-factory-throughput|factory plan]]. This ADR is accepted.
+
+The v1 log (the `v: 1` `events.jsonl` feed and its `cdamux events --v1` view) **ends when its outside readers have moved to v2**. The known one is neomind's feed. Until then both keep working. This condition replaces the "two releases" of decision 6. No date is set; ending the v1 log is slice 6.4 of the plan, which is not approved yet.
 
 ## References
 

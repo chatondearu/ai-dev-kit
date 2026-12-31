@@ -38,6 +38,10 @@ Planned 2026-12-19 from audit §7 rows 19–21:
 - **Negative**: the merge port is risk H; file contracts must stay frozen until the bash scripts are gone (epic #682).
 - **Constraint**: needs the log (#673) for the lock module and merge; the fold framework (#719) for the queue; `cdamux run` (#724) only for the exit-75 wiring and the drain.
 
+## Amendment 2026-12-31: secret check at merge (D6)
+
+[[ADR-028-effect-based-worker-boundary|ADR-028]] amendment 2026-12-31 ([[../plans/PLAN-factory-throughput|factory plan]], D6): `cdamux merge` also refuses a PR with a detected secret. This is an exception to decision 6 ("no new policy"). Implemented by slice 1.3.
+
 ## References
 
 - Issue [#680](https://github.com/chatondearu/ai-dev-kit/issues/680), plan [[../archive/plans/PLAN-680-cdamux-merge-locks-queue|PLAN-680]], PRD [[../archive/prd/PRD-680-cdamux-merge-locks-queue|PRD-680]]

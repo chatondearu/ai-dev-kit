@@ -214,7 +214,10 @@ fn checkouts_of(home: &Path, host: &str) -> Vec<PathBuf> {
     let spec = json(home.join("sandbox").join(host).join("spec.json"))
         .and_then(|v| text(&v, "worktree").map(PathBuf::from));
     let record = json(home.join("settings").join(format!("{host}.git.json"))).and_then(|v| {
-        // `<gitdir>/gitdir` names `<worktree>/.git`.
+        if let Some(wt) = text(&v, "worktree") {
+            return Some(PathBuf::from(wt));
+        }
+        // An older record: `<gitdir>/gitdir` names `<worktree>/.git`, while it exists.
         let pointer = fs::read_to_string(Path::new(text(&v, "gitdir")?).join("gitdir")).ok()?;
         Path::new(pointer.trim()).parent().map(Path::to_path_buf)
     });
@@ -283,20 +286,6 @@ pub fn dry_run_until(logs: &Path, now: u64) -> Option<u64> {
     };
     let end = first.saturating_add(DRY_RUN_SECS);
     (now < end).then_some(end)
-}
-
-/// Why this process is not on the host, where alone anything is removed: a sandbox sees a
-/// partial disk and no tmux server, and a worker must not collect the others.
-pub fn off_host_reason(agents: &[AgentFact]) -> Option<&'static str> {
-    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
-    if var("CDAMUX_BROKER").is_some() {
-        return Some("inside a worker sandbox");
-    }
-    let id = var("CDAMUX_AGENT_ID")?;
-    agents
-        .iter()
-        .any(|a| text(&a.doc, "id") == Some(id.trim()) && text(&a.doc, "role") == Some("worker"))
-        .then_some("run by a worker")
 }
 
 #[cfg(test)]
@@ -402,15 +391,26 @@ mod tests {
     }
 
     #[test]
-    fn only_the_host_collects() {
-        let _g = crate::paths::env_lock();
-        let worker = [AgentFact { doc: json!({ "id": "a-w", "role": "worker" }), quiet_secs: 0 }];
-        assert_eq!(off_host_reason(&worker), None);
-        std::env::set_var("CDAMUX_AGENT_ID", "a-orch");
-        assert_eq!(off_host_reason(&worker), None);
-        std::env::set_var("CDAMUX_AGENT_ID", "a-w");
-        assert_eq!(off_host_reason(&worker), Some("run by a worker"));
-        std::env::set_var("CDAMUX_BROKER", "/run/b.sock");
-        assert_eq!(off_host_reason(&[]), Some("inside a worker sandbox"));
+    fn a_git_record_still_names_the_checkout_once_the_worktree_is_gone() {
+        let home = crate::paths::TempHome::new();
+        let t = tempfile::tempdir().unwrap();
+        let (main, wt) = (t.path().join("main"), t.path().join("wt"));
+        fs::create_dir(&main).unwrap();
+        let git = |args: &[&str]| {
+            let out = crate::hermetic::Command::new("git")
+                .arg("-C")
+                .arg(&main)
+                .args(["-c", "user.email=t@t", "-c", "user.name=t"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "init"]);
+        git(&["worktree", "add", "-q", "-b", "w", wt.to_str().unwrap()]);
+        assert!(crate::worker_git::worker_git_record("c-x", &wt).is_some());
+        git(&["worktree", "remove", wt.to_str().unwrap()]);
+        assert_eq!(checkouts_of(home.path(), "c-x"), [wt]);
     }
 }

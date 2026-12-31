@@ -47,7 +47,10 @@ pub fn worker_git_record(host: &str, wt: &Path) -> Option<WorkerGitRecord> {
     }
     let rec = read_git_record(wt)?;
     crate::paths::create_private_dir(file.parent()?).ok()?;
-    crate::state::write_atomic(&file, serde_json::to_string(&rec).ok()?.as_bytes()).ok()?;
+    // Beside the record: `worker clean` still traces the session once the worktree is gone.
+    let mut doc = serde_json::to_value(&rec).ok()?;
+    doc["worktree"] = serde_json::json!(wt);
+    crate::state::write_atomic(&file, doc.to_string().as_bytes()).ok()?;
     Some(rec)
 }
 

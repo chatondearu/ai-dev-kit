@@ -45,10 +45,10 @@ not a verifier failure.
 
 **Acceptance.**
 
-- [ ] A pr-fix fixture whose agent edits a tracked file and exits clean has
+- [x] A pr-fix fixture whose agent edits a tracked file and exits clean has
       that edit in `HEAD` before the grounding verifier starts
-- [ ] The verifier's `HEAD` equals the PR branch tip
-- [ ] An agent that exits with a dirty tree and no commit fails the run with
+- [x] The verifier's `HEAD` equals the PR branch tip
+- [x] An agent that exits with a dirty tree and no commit fails the run with
       the dirty paths named, and the verifier is not started
 
 **Test idea.** Shell test under `skills/core/cda-dev/scripts/tests/`: a fake
@@ -67,10 +67,10 @@ conflicted paths.
 
 **Acceptance.**
 
-- [ ] A fixture rebase that exits non-zero with unmerged paths does not invoke
+- [x] A fixture rebase that exits non-zero with unmerged paths does not invoke
       the verifier
-- [ ] The run's error names those paths
-- [ ] A clean rebase still reaches the verifier on the rebased `HEAD`
+- [x] The run's error names those paths
+- [x] A clean rebase still reaches the verifier on the rebased `HEAD`
 
 **Test idea.** Temp repo with one conflicting commit. Run the pr-fix rebase
 step against a mock verifier and assert it is not spawned.

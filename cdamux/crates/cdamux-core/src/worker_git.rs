@@ -243,21 +243,69 @@ pub(crate) fn trusted_path(wt: &Path) -> std::ffi::OsString {
     std::env::join_paths(dirs.into_iter().filter(ok)).unwrap_or_default()
 }
 
-/// `$CDAMUX_HOME/settings/worker-git.gitconfig`: the user's `credential.*` and
-/// `core.sshCommand` (system and global, read outside any repo), nothing else.
-fn minimal_global(wt: &Path) -> Option<PathBuf> {
+/// `git` outside any repo, to read the user's own settings.
+fn user_git(wt: &Path) -> Command {
     let mut git = Command::new("git");
-    git.env_clear().env("PATH", trusted_path(wt));
+    git.env_clear().env("PATH", trusted_path(wt)).current_dir("/");
     for k in ["HOME", "XDG_CONFIG_HOME", "USER"] {
         if let Some(v) = std::env::var_os(k) {
             git.env(k, v);
         }
     }
-    let out = git
-        .args(["config", "--get-regexp", r"^(credential\..*|core\.sshcommand)$"])
-        .current_dir("/")
-        .output()
-        .ok()?;
+    git
+}
+
+/// What an agent left in its worktree. Paths under `.orch/` (run files) are not listed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TreeState {
+    /// HEAD is not on the worker's branch (detached, or switched).
+    pub off_branch: bool,
+    pub rebasing: bool,
+    pub unmerged: Vec<String>,
+    /// Tracked files that differ from HEAD.
+    pub modified: Vec<String>,
+    pub untracked: Vec<String>,
+}
+
+/// [`TreeState`] of `repo`, after [`check_repo`]. The user's global ignore file counts.
+pub fn tree_state(repo: &WorkerRepo) -> Result<TreeState, String> {
+    check_repo(repo)?;
+    let head = run(hardened_git(repo, None).args(["symbolic-ref", "-q", "HEAD"])).unwrap_or_default();
+    let mut git = hardened_git(repo, None);
+    let excludes = user_git(&repo.worktree).args(["config", "--path", "--get", "core.excludesfile"]).output().ok();
+    // Unset: git's default is under `XDG_CONFIG_HOME`, which the hardened git does not see.
+    let file = excludes
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|f| !f.is_empty())
+        .or_else(|| std::env::var("XDG_CONFIG_HOME").ok().filter(|d| !d.is_empty()).map(|d| format!("{d}/git/ignore")));
+    if let Some(file) = file {
+        git.arg("-c").arg(format!("core.excludesFile={file}"));
+    }
+    let status = run(git.args(["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"]))?;
+    let mut t = TreeState {
+        off_branch: head.trim() != format!("refs/heads/{}", repo.branch()),
+        rebasing: ["rebase-merge", "rebase-apply"].iter().any(|d| repo.git.gitdir.join(d).exists()),
+        ..TreeState::default()
+    };
+    for entry in status.split('\0') {
+        let (Some(xy), Some(path)) = (entry.get(..2), entry.get(3..)) else { continue };
+        if path.starts_with(".orch/") {
+            continue;
+        }
+        let list = match xy {
+            "??" => &mut t.untracked,
+            "DD" | "AU" | "UD" | "UA" | "DU" | "AA" | "UU" => &mut t.unmerged,
+            _ => &mut t.modified,
+        };
+        list.push(path.to_string());
+    }
+    Ok(t)
+}
+
+/// `$CDAMUX_HOME/settings/worker-git.gitconfig`: the user's `credential.*` and
+/// `core.sshCommand` (system and global, read outside any repo), nothing else.
+fn minimal_global(wt: &Path) -> Option<PathBuf> {
+    let out = user_git(wt).args(["config", "--get-regexp", r"^(credential\..*|core\.sshcommand)$"]).output().ok()?;
     let mut text = String::new();
     for line in String::from_utf8_lossy(&out.stdout).lines() {
         let (key, value) = line.split_once(' ').unwrap_or((line, ""));

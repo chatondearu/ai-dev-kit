@@ -59,6 +59,7 @@ file="${STUB_FILE:-feature.txt}"
 case "$(cat "$lab/prompts/$n")" in
   *"Verdict file:"*)
     sed -n 's/^Verdict file: //p' "$lab/prompts/$n" | head -1 | while read -r f; do printf 'approved\n' >"$f"; done
+    [ -z "${STUB_CARDS:-}" ] || printf '#### Cards\n- feature.txt: carded point\n'
     exit 0 ;;
   *"open a pull request"*)
     if [ -n "${STUB_PUSH:-}" ]; then
@@ -455,6 +456,18 @@ fn allow_no_verify_in_the_issue_body_counts_only_from_a_trusted_author() {
         assert_eq!(lab.verify_classes(), classes, "{assoc}: {err}");
         assert_eq!(err.contains("no verify command found"), refused, "{assoc}: {err}");
     }
+}
+
+/// The log the end message names for board cards is still there once the worktree is gone.
+#[test]
+fn the_log_of_points_to_card_outlives_a_force_clean() {
+    let lab = Lab::new();
+    let out = lab.run(&[("STUB_PUSH", BRANCH), ("ORCH_REVIEW_MIN_LINES", "0"), ("STUB_CARDS", "1"), ("ORCH_FORCE_CLEAN", "1")]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let out = text(&out.stdout);
+    let log = out.split("make board cards from `#### Cards` in ").nth(1).expect(&out).trim();
+    assert!(!lab.worktree().exists(), "the run cleaned its worktree");
+    assert!(std::fs::read_to_string(log).unwrap().contains("carded point"), "{log}");
 }
 
 /// `ORCH_FORCE_CLEAN=1` is what a drained job's worker gets for `--force-clean`.

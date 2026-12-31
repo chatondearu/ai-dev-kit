@@ -81,6 +81,12 @@ default = "claude"
 # [worker.projects."~/dev/my-app"]
 # fluffmind = { vault = "my-vault", folder = "foam" }
 
+# A private key or a token of a known form blocks `worker push|pr-create|note` and `merge`
+# (cdamux/docs/secrets.md: a net, not a guarantee). `waive` takes the fingerprint a refusal
+# prints; `scan = false` turns the check off. Read from this user file only.
+# [secrets]
+# waive = []
+
 [agents.cursor]
 command = "cursor-agent"
 

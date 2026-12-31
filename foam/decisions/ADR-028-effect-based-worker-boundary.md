@@ -56,7 +56,7 @@ Maintainer decision D3 of the [[../plans/PLAN-factory-throughput|factory plan]].
 
 ## Amendment 2026-12-31: a detected secret blocks (D6)
 
-Maintainer decision D6 of the same [[../plans/PLAN-factory-throughput|plan]]. A detected secret (private key, token of a known form) **blocks publication and merge**: the broker refuses to publish it, and `cdamux merge` ([[ADR-032-cdamux-merge-locks-queue|ADR-032]]) repeats the check for the other routes. **Only the maintainer waives**, by fingerprint, in the host config; a repo file never adds a waiver. Refusals and events name the file and line, never the value. The list of forms is a net, not a guarantee: the rule "no secret in a worktree" stays. Slice 1.3 implements it; until then nothing is checked. A route that skips the broker (`--guard=text` workers publish with plain git) is checked only at merge, so after publication.
+Maintainer decision D6 of the same [[../plans/PLAN-factory-throughput|plan]]. A detected secret (private key, token of a known form) **blocks publication and merge**: the broker refuses to publish it, and `cdamux merge` ([[ADR-032-cdamux-merge-locks-queue|ADR-032]]) repeats the check for the other routes. **Only the maintainer waives**, by fingerprint, in the host config; a repo file never adds a waiver. Refusals and events name the file and line, never the value. The list of forms is a net, not a guarantee: the rule "no secret in a worktree" stays. Slice 1.3 implements it ([`cdamux/docs/secrets.md`](../../cdamux/docs/secrets.md)): the broker also checks PR titles, PR bodies and project notes. A route that skips the broker (`--guard=text` workers publish with plain git) is checked only at merge, so after publication.
 
 ## Alternatives considered
 

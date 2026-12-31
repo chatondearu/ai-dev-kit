@@ -10,6 +10,7 @@
 //! the PR body is read through one no-follow descriptor chain (no check-then-open race).
 
 use crate::paths::cdamux_state_dir;
+use crate::secrets::{self, SecretsConfig};
 use crate::state::{state_get, StateKind};
 use serde::{Deserialize, Serialize};
 use std::ffi::CString;
@@ -505,8 +506,9 @@ fn network_git(repo: &WorkerRepo, allow_local: bool) -> Command {
     git
 }
 
-/// `cdamux worker push`: `git push origin refs/heads/<own>:refs/heads/<own>` (leased on the
-/// remote-tracking ref with `lease`), after [`check_repo`].
+/// `cdamux worker push`: `git push origin <tip>:refs/heads/<own>` (leased on the
+/// remote-tracking ref with `lease`), after [`check_repo`] and the secret check
+/// ([`crate::secrets`]) of the commits no `origin` branch holds yet.
 pub fn worker_push(repo: &WorkerRepo, lease: bool) -> Result<String, String> {
     push_impl(repo, lease, false)
 }
@@ -515,15 +517,20 @@ pub(crate) fn push_impl(repo: &WorkerRepo, lease: bool, allow_local: bool) -> Re
     check_repo(repo)?;
     origin_url(repo, allow_local)?;
     let own = format!("refs/heads/{}", repo.branch());
-    run(hardened_git(repo, None).args(["rev-parse", "--verify", "--quiet", &own]))
-        .map_err(|_| format!("no local branch {}", repo.branch()))?;
-    no_gitlink(&run(hardened_git(repo, None).args(["ls-tree", "-r", &own]))?, repo.branch())?;
+    // The commit that is checked is the one sent: the sandbox can move the branch meanwhile.
+    let tip = rev_parse(repo, &own).map_err(|_| format!("no local branch {}", repo.branch()))?;
+    no_gitlink(&run(hardened_git(repo, None).args(["ls-tree", "-r", &tip]))?, repo.branch())?;
+    // Remote-tracking refs are written by these helpers, not by the sandbox: what they reach
+    // is published already.
+    let git = || hardened_git(repo, None);
+    secrets::check_range(&git, &[&tip, "--not", "--remotes=origin"], &SecretsConfig::of_host())
+        .map_err(|r| deny("cdamux worker push", repo, r))?;
     let mut git = network_git(repo, allow_local);
     git.arg("push");
     if lease {
         git.arg(format!("--force-with-lease={own}"));
     }
-    git.args(["origin", &format!("{own}:{own}")]);
+    git.args(["origin", &format!("{tip}:{own}")]);
     let out = git.stdin(Stdio::null()).output().map_err(|e| format!("cannot run git: {e}"))?;
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     if out.status.success() {
@@ -531,6 +538,18 @@ pub(crate) fn push_impl(repo: &WorkerRepo, lease: bool, allow_local: bool) -> Re
     } else {
         Err(text.trim().to_string())
     }
+}
+
+/// Journal a secret refusal and give its text.
+fn deny(tool: &str, repo: &WorkerRepo, refusal: secrets::Refusal) -> String {
+    secrets::log_denial(tool, &repo.worktree, &refusal);
+    refusal.to_string()
+}
+
+/// Refuse texts a helper is about to send off the host ([`secrets::check_texts`]).
+pub(crate) fn check_outgoing(tool: &str, repo: &WorkerRepo, texts: &[(&str, &[u8])]) -> Result<(), String> {
+    let git = || hardened_git(repo, None);
+    secrets::check_texts(&git, texts, &SecretsConfig::of_host()).map_err(|r| deny(tool, repo, r))
 }
 
 /// `git rev-parse --verify <rev>` in the pinned worktree (hardened git: the worktree's own
@@ -739,6 +758,7 @@ pub fn worker_pr_create(
 ) -> Result<String, String> {
     check_repo(repo)?;
     let body = read_body(&repo.worktree, body_file)?;
+    check_outgoing("cdamux worker pr-create", repo, &[("PR title", title.as_bytes()), ("PR body", &body)])?;
     let slug = github_repo(repo)?;
     let args = pr_create_args(&slug, repo.branch(), base.unwrap_or(&repo.default), title, draft)?;
     let mut child = gh_command(repo)?
@@ -892,6 +912,55 @@ mod tests {
         // A local origin outside tests is refused.
         assert!(worker_push(&repo, false).unwrap_err().contains("one https / ssh url"));
         assert!(worker_fetch(&repo).unwrap_err().contains("one https / ssh url"));
+    }
+
+    /// Factory slice 1.3: a key is refused in an intermediate commit and in the last one, the
+    /// refusal and its event never hold it, and only the host config waives it.
+    #[test]
+    fn push_and_pr_text_refuse_a_secret_that_only_the_host_config_waives() {
+        use crate::secrets::fake;
+        let _g = crate::paths::env_lock();
+        let (t, repo, origin) = fixture();
+        std::env::set_var("CDAMUX_HOME", t.path().join("home"));
+        let config = t.path().join("config.toml");
+        std::env::set_var("CDAMUX_CONFIG", &config);
+        let wt = repo.worktree.clone();
+        let commit = |file: &str, content: Option<String>| {
+            match content {
+                Some(c) => fs::write(wt.join(file), c).unwrap(),
+                None => fs::remove_file(wt.join(file)).unwrap(),
+            }
+            git(&wt, &["add", "-A"]);
+            git(&wt, &["commit", "-qm", file]);
+        };
+        commit("id.pem", Some(fake::private_key()));
+        let last = push_impl(&repo, false, true).unwrap_err();
+        commit("id.pem", None);
+        let intermediate = push_impl(&repo, false, true).unwrap_err();
+        for err in [&last, &intermediate] {
+            assert!(err.contains("id.pem:1: private-key") && !err.contains(fake::BODY), "{err}");
+        }
+        assert!(!remote_has(&origin, "worker/r1/w"), "nothing was sent");
+        let body = format!("see {}", fake::github_token());
+        let err = check_outgoing("cdamux worker pr-create", &repo, &[("PR body", body.as_bytes())]).unwrap_err();
+        assert!(err.contains("PR body:1: github-token"), "{err}");
+
+        let events = fs::read_to_string(t.path().join("home/log/events.jsonl")).unwrap();
+        assert!(events.contains(r#""rule":"secret""#) && events.contains("id.pem"), "{events}");
+        assert!(!events.contains(fake::BODY) && !events.contains(&fake::github_token()), "{events}");
+
+        // A waiver in the repo changes nothing; one in the host config publishes.
+        let fingerprint = last.split("fingerprint ").nth(1).and_then(|r| r.split(')').next()).unwrap().to_string();
+        let waiver = format!("schema_version = 1\n[secrets]\nwaive = [\"{fingerprint}\"]\n");
+        fs::create_dir_all(wt.join(".config/cdamux")).unwrap();
+        fs::write(wt.join(".config/cdamux/config.toml"), &waiver).unwrap();
+        assert!(push_impl(&repo, false, true).is_err());
+        fs::write(&config, &waiver).unwrap();
+        let pushed = push_impl(&repo, false, true);
+        std::env::remove_var("CDAMUX_CONFIG");
+        std::env::remove_var("CDAMUX_HOME");
+        assert!(pushed.is_ok(), "{pushed:?}");
+        assert!(remote_has(&origin, "worker/r1/w"));
     }
 
     #[test]

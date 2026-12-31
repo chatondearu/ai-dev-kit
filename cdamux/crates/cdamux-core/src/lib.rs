@@ -96,6 +96,7 @@ mod tailnet_api;
 mod tmux;
 pub mod trust;
 pub mod heavy;
+pub mod secrets;
 pub mod gate_batch;
 pub mod launch;
 pub mod model_guard;
@@ -334,6 +335,9 @@ pub struct Config {
     /// Per-project worker allowlist opt-ins (ADR-019 amendment 2026-12-10).
     #[serde(default, skip_serializing_if = "WorkerConfig::is_empty")]
     pub worker: WorkerConfig,
+    /// Secret check before publication and merge (factory slice 1.3).
+    #[serde(default, skip_serializing_if = "secrets::SecretsConfig::is_default")]
+    pub secrets: secrets::SecretsConfig,
 }
 
 /// `[graph]`.
@@ -429,6 +433,7 @@ impl Default for Config {
             orchestrator: OrchestratorConfig::default(),
             run: watchdog::RunConfig::default(),
             worker: WorkerConfig::default(),
+            secrets: secrets::SecretsConfig::default(),
         }
     }
 }

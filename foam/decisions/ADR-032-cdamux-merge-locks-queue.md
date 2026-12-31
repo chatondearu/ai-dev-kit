@@ -40,7 +40,7 @@ Planned 2026-12-19 from audit §7 rows 19–21:
 
 ## Amendment 2026-12-31: secret check at merge (D6)
 
-[[ADR-028-effect-based-worker-boundary|ADR-028]] amendment 2026-12-31 ([[../plans/PLAN-factory-throughput|factory plan]], D6): `cdamux merge` also refuses a PR with a detected secret. This is an exception to decision 6 ("no new policy"). Implemented by slice 1.3.
+[[ADR-028-effect-based-worker-boundary|ADR-028]] amendment 2026-12-31 ([[../plans/PLAN-factory-throughput|factory plan]], D6): `cdamux merge` also refuses a PR with a detected secret. This is an exception to decision 6 ("no new policy"). Implemented by slice 1.3 ([`cdamux/docs/secrets.md`](../../cdamux/docs/secrets.md)).
 
 ## References
 

@@ -54,7 +54,8 @@ shows its old path); either outside the list refuses the merge before anything i
 
 1. Take `<repo>/.orch/merge.lock` (`flock(2)`, bounded wait). Held past the bound: exit 75.
 2. Gate: the repository allows rebase merges, the PR is open and same-repo, the allowlist
-   (default mode), the verdict, `mergeable` (asked again while `UNKNOWN`), CI state. Empty checks count
+   (default mode), [no secret](secrets.md) in a commit the base lacks (every mode, `--no-verdict`
+   included; waived only in the host config), the verdict, `mergeable` (asked again while `UNKNOWN`), CI state. Empty checks count
    as green only with `ORCH_ALLOW_NO_CHECKS=1` or `orch: allow-no-checks` in `AGENTS.md`. CI is
    read for every PR: one that is already up to date is read once, and pending checks refuse it.
    Skipped and neutral checks block nothing.
@@ -101,7 +102,7 @@ wrote it.
 | rc | Meaning | Message |
 | -- | ------- | ------- |
 | 0 | Merged (the command of `-- CMD` returned 0) | `merge-lock: merged PR #N (<branch> at <sha>)` |
-| 1 | Refused: allowlist, verdict, CI, conflict, `--no-rebase` on a behind PR, no rebase merges, `mergeable=UNKNOWN`, `gh pr merge` failed | `merge-lock: PR #N not merged: <reason>` |
+| 1 | Refused: allowlist, [secret](secrets.md), verdict, CI, conflict, `--no-rebase` on a behind PR, no rebase merges, `mergeable=UNKNOWN`, `gh pr merge` failed | `merge-lock: PR #N not merged: <reason>` |
 | 2 | Usage: no PR number, a PR that is not a number | `merge-lock: need '<pr>' (or '<repo> <pr>') or -- CMD` |
 | 75 | Merge lock still held after `ORCH_MERGE_LOCK_WAIT` | `merge-lock: <repo>/.orch/merge.lock still held (ORCH_MERGE_LOCK_WAIT)` |
 | 128+N | A signal N stopped it (143 for SIGTERM); temp worktree removed | — |
@@ -125,8 +126,8 @@ The rest (`ORCH_CI_TIMEOUT`, polls) is in [`doc/configuration.md`](../../doc/con
 ## Events
 
 Through the single append path ([`events.md`](events.md#event-log-v2-cdamux_homelog-journal-v-2)):
-`lock {name: merge, action: acquire|wait|release|refuse}` and `pr {action: update|checks|mergeable|merge}`
-with `number`, `head`, `allowlist`, `ok`, `reason`. A merge carries the idempotency key
+`lock {name: merge, action: acquire|wait|release|refuse}` and `pr {action: update|checks|mergeable|merge|secrets}`
+with `number`, `head`, `allowlist`, `ok`, `reason` (`secrets`: a refusal, with [`findings`](secrets.md#a-refusal)). A merge carries the idempotency key
 `pr.merge:<repo>#<n>:<sha>`. `cdamux proj locks` folds the lock events.
 
 ## Review before a merge

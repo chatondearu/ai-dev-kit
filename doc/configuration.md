@@ -621,6 +621,13 @@ shell or an orchestrator. The pick is the same as `spawn --account`; `default` r
 to `default_account`. Nothing shows when no accounts are configured. The web dashboard has
 no New session form.
 
+## Secret check
+
+`cdamux worker push|pr-create|note` and `cdamux merge` refuse a private key or a token of a known
+form. It is a net, not a guarantee. The maintainer waives a false positive by fingerprint in the
+user config (`[secrets] waive`; `scan = false` turns it off); no repository file is read for it.
+Details: [`cdamux/docs/secrets.md`](../cdamux/docs/secrets.md).
+
 ## Systemd env file
 
 Example: `skills/core/cda-dev/templates/systemd/cda-watch.env.example` →

@@ -15,6 +15,7 @@
 //!   are read as the same hooks). A `Stop` also records the turn's `usage`: the broker reads
 //!   the transcript itself, only under the worker's client home;
 //! Anything else is refused. One JSON request per connection, one JSON response.
+//! `worker push|pr-create|note` refuse a secret of a known form ([`crate::secrets`]).
 
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, BufReader, Read, Write};

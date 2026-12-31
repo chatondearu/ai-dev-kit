@@ -58,7 +58,7 @@ Analyze the code changes based on the following pillars:
 A Critical or Important finding blocks only if it carries one of:
 
 *   **A failure scenario** (bugs, data loss, security): the input (values, order, timing) traced through every caller to the wrong result, or a loop that goes red on it, the way `cda-diagnose` Phase 1 does (failing test, scratch script, curl; outside the tracked tree or deleted after). One hop is not a trace.
-*   **A fix**, only for a point that is not a runtime bug (missing test or doc, leanness, repo standard; a bug with a patch and no traced scenario does not qualify): quote what it breaks (helper, rule, request) and give the change.
+*   **A fix**, only for a point that is not a runtime bug (missing test or doc, leanness, repo standard; a bug with a patch and no traced scenario does not qualify): quote what it breaks (helper, rule, request) and give the change. An unmet acceptance criterion needs only the quoted criterion and the change, runtime bug or not.
 
 Neither → Minor, or a question for the author; it does not block.
 
@@ -83,7 +83,7 @@ Drop what fails; never downgrade a finding to keep it.
 **An independent review has rounds.** A round is one review of a new head after changes were asked.
 
 *   Round 1: every blocking point blocks.
-*   Round 2 or later: only data loss (work or data destroyed or corrupted) or a security hole blocks. Every other blocking point becomes a card: list it under `#### Cards`, one line with file, scenario or fix, and it does not block. Whoever ordered the review creates the cards.
+*   Round 2 or later: only data loss (work or data destroyed or corrupted), a security hole or an unmet acceptance criterion (of the card, brief or plan under review) blocks. These three are never carded and never approved. Every other blocking point becomes a card: list it under `#### Cards`, one line with file, scenario or fix, and it does not block. Whoever ordered the review creates the cards.
 *   From round 2, when the design keeps producing new cases, the reviewer may answer **"simplify?"** and say what to remove. It blocks and goes to the maintainer; no fix round.
 
 ### 5. Provide Feedback

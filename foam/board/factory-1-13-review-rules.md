@@ -17,8 +17,8 @@ stays ([[../decisions/ADR-006-review-gate-fail-closed-verify|ADR-006]]).
 
 - [ ] A blocking point carries a failure scenario or a fix
 - [ ] The writer reviews its own diff once
-- [ ] After two rounds, a point with no data loss and no security hole becomes a card; the
-      others still block
+- [ ] After two rounds, a point with no data loss, no security hole and no unmet acceptance
+      criterion becomes a card; the others still block (criterion: maintainer decision on PR #1132)
 - [ ] The reviewer may answer "simplify?" when a design keeps producing cases
 - [ ] The prompts and every text that quotes these rules say the same
 - [ ] Tried on three past PRs, results in the PR text

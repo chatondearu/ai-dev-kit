@@ -58,8 +58,12 @@ cat >"$lab/prompts/$n"
 file="${STUB_FILE:-feature.txt}"
 case "$(cat "$lab/prompts/$n")" in
   *"Verdict file:"*)
-    sed -n 's/^Verdict file: //p' "$lab/prompts/$n" | head -1 | while read -r f; do printf 'approved\n' >"$f"; done
+    sed -n 's/^Verdict file: //p' "$lab/prompts/$n" | head -1 | while read -r f; do printf '%s\n' "${STUB_VERDICT:-approved}" >"$f"; done
     [ -z "${STUB_CARDS:-}" ] || printf '#### Cards\n- feature.txt: carded point\n'
+    exit 0 ;;
+  *"review requested changes"*)
+    git -c user.email=t@t -c user.name=t commit -qm "fix: review" --allow-empty
+    git push -q origin "HEAD:refs/heads/$STUB_PUSH"
     exit 0 ;;
   *"open a pull request"*)
     if [ -n "${STUB_PUSH:-}" ]; then
@@ -468,6 +472,31 @@ fn the_log_of_points_to_card_outlives_a_force_clean() {
     let log = out.split("make board cards from `#### Cards` in ").nth(1).expect(&out).trim();
     assert!(!lab.worktree().exists(), "the run cleaned its worktree");
     assert!(std::fs::read_to_string(log).unwrap().contains("carded point"), "{log}");
+}
+
+/// Round 2: an unmet acceptance criterion is not cardable. The shipped prompt says so, and the
+/// reviewer's `changes_requested` blocks even when it carded other points.
+#[test]
+fn an_unmet_criterion_still_blocks_the_second_round() {
+    let lab = Lab::new();
+    let prompt = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../skills/core/cda-dev/prompts/reviewer.md");
+    let out = lab.run(&[
+        ("STUB_PUSH", BRANCH),
+        ("ORCH_REVIEW_MIN_LINES", "0"),
+        ("ORCH_REVIEWER_PROMPT", prompt),
+        ("STUB_VERDICT", "changes_requested"),
+        ("STUB_CARDS", "1"),
+    ]);
+    let err = text(&out.stderr);
+    assert_ne!(out.status.code(), Some(0), "{err}");
+    let prompts = lab.prompts();
+    let second = prompts.iter().find(|p| p.contains("**Review round: 2**")).expect(&err);
+    let second = second.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(second.contains("data loss, a security hole or an unmet acceptance criterion → `changes_requested`"), "{second}");
+    assert!(second.contains("None of the three is ever a card"), "{second}");
+    assert!(!text(&out.stdout).contains("make board cards"), "{}", text(&out.stdout));
+    let verdicts: Vec<_> = lab.events().iter().filter(|e| e["type"] == "review.verdict").map(|e| e["data"]["verdict"].clone()).collect();
+    assert_eq!(verdicts, ["changes_requested", "changes_requested"], "{err}");
 }
 
 /// `ORCH_FORCE_CLEAN=1` is what a drained job's worker gets for `--force-clean`.

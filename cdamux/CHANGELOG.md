@@ -13,8 +13,8 @@ One section per release, newest first. How to cut one:
   now come after the live lines.
 - Fix: `cdamux worker ls --all` no longer prints blank rows for killed workers.
 - **Review rules:** the reviewer is told its round (`{{ROUND}}` in `reviewer.md`). From the second
-  round only data loss or a security hole blocks; the other points are listed for board cards and
-  the end message names the log. New `review.verdict` value `simplify`: blocked, no fix hop,
+  round only data loss, a security hole or an unmet acceptance criterion blocks; the other points
+  are listed for board cards and the end message names the log. New `review.verdict` value `simplify`: blocked, no fix hop,
   refused by `merge`.
 - **On by default:** an inbox unread 10 min after it became due gets one more wake, then after
   10 min more one `error` to the recipient's parent (`[orchestrator].unread_delay_mins`). A

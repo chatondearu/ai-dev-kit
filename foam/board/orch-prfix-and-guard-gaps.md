@@ -185,9 +185,9 @@ the file is empty.
 
 **Acceptance.**
 
-- [ ] An empty file exits 1, stderr contains `empty`, and no worktree is created
-- [ ] A whitespace-only file does the same
-- [ ] A file with one non-whitespace character still spawns
+- [x] An empty file exits 1, stderr contains `empty`, and no worktree is created
+- [x] A whitespace-only file does the same
+- [x] A file with one non-whitespace character still spawns
 
 **Test idea.** Unit test on the prompt read: `""` and `"\n"` return the empty
 error; a one-character file does not. Assert no session directory when the

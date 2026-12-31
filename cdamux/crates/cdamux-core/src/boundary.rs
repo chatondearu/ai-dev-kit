@@ -9,7 +9,8 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 /// `worker spawn --guard`: which boundary a worker runs under.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Guard {
     /// The ADR-019 text guard (hooks, allowlists): opt-in for one release (ADR-028).
     Text,

@@ -37,7 +37,7 @@ use cdamux_core::{
     state_append, state_get, state_set, run_gc, sweep_orphans, unique_session_name,
     valid_kind,
     AttachMode, DEFAULT_NUDGE_QUIET_SECS, DiffError, GroupBy, OrchNewRequest, PaneLayout,
-    SendError, SidebarSide, SpawnError, SpawnExtra, StateKind, WorkerSpawnRequest, ORCHESTRATOR_SKILL,
+    SendError, SidebarSide, SpawnError, SpawnExtra, StateKind, WorkerError, WorkerSpawnRequest, ORCHESTRATOR_SKILL,
 };
 use clap::{Parser, Subcommand};
 use skim::prelude::*;
@@ -651,7 +651,8 @@ enum WorkerCommands {
         /// Product client (`claude`|`cursor`|`opencode`|`codex`|`antigravity`); default: caller's client.
         #[arg(long)]
         agent: Option<String>,
-        /// First message (opencode: `--prompt`; others: paste after launch).
+        /// The spec, sent as the first message (opencode: `--prompt`; others: paste after
+        /// launch). Required, and not empty.
         #[arg(long)]
         prompt_file: Option<PathBuf>,
         /// Use the target repo root (skip worktree + branch); with `--repo`, that repo's root.
@@ -666,11 +667,12 @@ enum WorkerCommands {
         /// this process (off without this flag).
         #[arg(long)]
         web: bool,
-        /// Boundary of the worker: `sandbox` (default: the cdamux OS sandbox around any client,
+        /// Boundary of the worker: `sandbox` (the cdamux OS sandbox around any client,
         /// writes confined to the worktree, network only through the proxy allowlist and the
-        /// broker, ADR-028) or `text` (the ADR-019 text guard, opt-in for one release).
-        #[arg(long, default_value = "sandbox", value_parser = cdamux_core::boundary::Guard::parse)]
-        guard: cdamux_core::boundary::Guard,
+        /// broker, ADR-028) or `text` (the ADR-019 text guard, Claude only, one release).
+        /// Default: `[worker] guard` of the user config, else `sandbox`.
+        #[arg(long, value_parser = cdamux_core::boundary::Guard::parse)]
+        guard: Option<cdamux_core::boundary::Guard>,
         /// Account (label of `[agents.<claude|codex>.accounts]`): a Claude worker runs with
         /// that config dir as `CLAUDE_CONFIG_DIR`, a Codex worker links that home's
         /// `auth.json`. Default: the caller's account, then the client's `default_account`.
@@ -3078,7 +3080,7 @@ fn cmd_worker_spawn(
     here: bool,
     repo: Option<&str>,
     (web, from_wip, planner): (bool, bool, bool),
-    guard: cdamux_core::boundary::Guard,
+    guard: Option<cdamux_core::boundary::Guard>,
     account: Option<&str>,
     launch: Option<cdamux_core::Launch<'_>>,
 ) -> ExitCode {
@@ -3104,6 +3106,8 @@ fn cmd_worker_spawn(
         None => None,
     };
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let client = cdamux_core::worker_client(&caller_id, agent, &cfg.agents);
+    let guard = guard.unwrap_or_else(|| cdamux_core::default_guard(cfg.worker.guard, &client));
     let req = WorkerSpawnRequest {
         name,
         caller_id: &caller_id,
@@ -3159,9 +3163,43 @@ fn cmd_worker_spawn(
         }
         Err(e) => {
             eprintln!("worker spawn: {e}");
+            let args: Vec<String> = std::env::args().skip(1).collect();
+            match e {
+                WorkerError::HereOnBranch(_) => eprintln!("run: {}", without_here(&args, false)),
+                WorkerError::DirtyHere(_) => {
+                    eprintln!("run, without the uncommitted changes: {}", without_here(&args, false));
+                    if client == "claude" {
+                        eprintln!("run, to hand them over, if they apply on origin's default branch: {}", without_here(&args, true));
+                    }
+                }
+                _ => {}
+            }
             ExitCode::from(1)
         }
     }
+}
+
+/// The `cdamux` line that was typed (`args`), without `--here`; `from_wip` swaps in
+/// `--from-wip --guard=text`.
+fn without_here(args: &[String], from_wip: bool) -> String {
+    let mut line = vec!["cdamux".to_string()];
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if a == "--here" {
+            continue;
+        }
+        if from_wip && (a == "--guard" || a.starts_with("--guard=")) {
+            if a == "--guard" {
+                it.next();
+            }
+            continue;
+        }
+        line.push(cdamux_core::shell_single_quote(a));
+    }
+    if from_wip {
+        line.push("--from-wip --guard=text".into());
+    }
+    line.join(" ")
 }
 
 /// Background `worker clean` after a spawn; its exclusive lock makes a second one a no-op.

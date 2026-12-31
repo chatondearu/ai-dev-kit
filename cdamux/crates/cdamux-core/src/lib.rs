@@ -273,7 +273,7 @@ pub use tiers::{
     Launch, TIERS,
 };
 pub use worker::{
-    count_live_workers, ensure_orch_run, kill_worker, kit_root, list_workers,
+    count_live_workers, default_guard, ensure_orch_run, kill_worker, kit_root, list_workers, worker_client,
     peek_worker, reap_verdict, reap_workers, KilledAgent, ReapItem,
     shell_single_quote, spawn_worker, with_first_prompt, worker_ls_line, worker_settings_json_with,
     SettingsExtra, WorkerError, WorkerRow,
@@ -373,11 +373,14 @@ pub struct WorkerConfig {
     /// Cap of a sandboxed worker's private Nix cache ([`nix_cache`], `0` = no cap).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nix_cache_max_mib: Option<u64>,
+    /// Default of `worker spawn --guard` ([`default_guard`]); unset: `sandbox`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guard: Option<boundary::Guard>,
 }
 
 impl WorkerConfig {
     fn is_empty(&self) -> bool {
-        self.projects.is_empty() && self.nix_cache_max_mib.is_none()
+        self.projects.is_empty() && self.nix_cache_max_mib.is_none() && self.guard.is_none()
     }
 }
 

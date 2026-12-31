@@ -83,8 +83,10 @@ fn from_wip_refuses_early_then_hands_the_work_over() {
     let orch = r#"{"id":"a-orch9","client":"claude","host":"c-orch","role":"orchestrator"}"#;
     assert!(run(&["state", "set", "agents", "a-orch9", orch]).status.success());
 
+    std::fs::write(root.join("spec.md"), "finish it\n").unwrap();
+    let spec = format!("--prompt-file={}", root.join("spec.md").display());
     let refused = |args: &[&str], why: &str| {
-        let out = run(&[&["worker", "spawn", "w", "--from-wip", "--guard=text"], args].concat());
+        let out = run(&[&["worker", "spawn", "w", "--from-wip", "--guard=text", &spec], args].concat());
         let err = String::from_utf8_lossy(&out.stderr).into_owned();
         assert!(!out.status.success() && err.contains(why), "{args:?}: {err}");
         assert_eq!(git(&repo, &["branch", "--format=%(refname:short)"]), "main\n", "{args:?}");
@@ -102,7 +104,7 @@ fn from_wip_refuses_early_then_hands_the_work_over() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("--from-wip needs --guard=text"), "{out:?}");
 
     let status = git(&repo, &["status", "--porcelain"]);
-    let out = run(&["worker", "spawn", "w", "--from-wip", "--guard=text"]);
+    let out = run(&["worker", "spawn", "w", "--from-wip", "--guard=text", &spec]);
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(out.status.success(), "{stdout}{}", String::from_utf8_lossy(&out.stderr));
     assert!(stdout.contains("wip: 2 file(s) from "), "{stdout}");

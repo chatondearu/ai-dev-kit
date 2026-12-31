@@ -448,11 +448,13 @@ fn spawn_repo_from_non_git_caller_cwd() {
         gemini: None,
     };
     let wt_root = tmp.path().join("wts");
+    let spec = tmp.path().join("spec.md");
+    std::fs::write(&spec, "do the thing\n").unwrap();
     let out = spawn_worker(WorkerSpawnRequest {
         name: "cross",
         caller_id: "a-orch-global",
         agent: None,
-        prompt_file: None,
+        prompt_file: Some(&spec),
         here: false,
         repo: Some(&target),
         worktree_root: Some(&wt_root),

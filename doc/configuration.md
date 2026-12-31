@@ -375,12 +375,13 @@ estimated amount, never a billed one. The Gemini `settings.json` hooks block
 not yet written into a worker's settings: that waits for the live check (#741).
 
 Usage (`cdamux cost --by role-tier`): besides ACP, a print-mode run (`cdamux run`: worker,
-reviewer, verifier) of Claude, Codex, Factory or Gemini logs one `usage` event per turn with
+reviewer, verifier, `pr-fix`, headless) of Claude, Codex, Factory or Gemini logs one `usage` event per turn with
 its role, tier and model. Claude and Codex are launched with
 `--output-format stream-json --verbose` and `--json`; once the agent exits, `launch` ingests
 the stream (only `usage`: the run loop writes `agent.exit`), idempotent when read again.
 The worker log then holds JSON lines; reviewer and verifier logs are turned back into text.
-Interactive Claude workers are recorded from their transcript at each turn end. The limits
+Interactive Claude workers, sandboxed ones included, are recorded from their transcript at
+each turn end. A client that reports nothing shows as `unknown`, never zero. The limits
 are in `cdamux/docs/events.md` (`usage` and cost).
 
 The spawn branch of a `cdamux worker spawn` worker (Claude, Codex, Grok, Cursor) is pinned

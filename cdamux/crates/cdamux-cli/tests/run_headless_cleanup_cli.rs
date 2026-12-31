@@ -104,10 +104,11 @@ fn headless_run_records_usage_with_role_and_tier_or_unknown() {
     // A client cdamux reads (claude) and one it cannot (a custom stub).
     let result = r#"{"type":"result","subtype":"success","total_cost_usd":0.5,"usage":{"input_tokens":7,"output_tokens":9}}"#;
     let approve = "case \"$(cat)\" in *\"Verifier (grounding node)\"*) mkdir -p .orch; touch .orch/verifier-ok ;; esac";
+    // One home: both runs share a repo, so an agent id, and the silent one must still count.
+    let home = d.path().join("home");
     for (name, print) in [("claude", format!("echo '{result}'")), ("stub-agent", "true".into())] {
         let agent = d.path().join(name);
         write_exec(&agent, &format!("#!/usr/bin/env bash\n[ \"$1\" = --version ] && {{ echo '9.9.9 (Claude Code)'; exit 0; }}\n{approve}\n{print}\n"));
-        let home = d.path().join(format!("home-{name}"));
         let config = d.path().join("claude-config");
         std::fs::create_dir_all(&config).unwrap();
         let trust = format!(r#"{{"projects":{{"{}":{{"hasTrustDialogAccepted":true}}}}}}"#, repo.display());
@@ -125,11 +126,8 @@ fn headless_run_records_usage_with_role_and_tier_or_unknown() {
         let cost = cdamux(&home).args(["cost", "--by", "role-tier", "--json"]).output().unwrap();
         let rows = text(&cost.stdout);
         assert!(rows.contains(r#""role-tier":"worker/medium""#), "{name}: {rows}");
-        if name == "claude" {
-            assert!(rows.contains(r#""input":7"#) && rows.contains(r#""output":9"#), "{rows}");
-        } else {
-            assert!(rows.contains(r#""input":null"#) && rows.contains("unreported"), "{rows}");
-        }
+        assert!(rows.contains(r#""input":7"#) && rows.contains(r#""output":9"#), "{name}: {rows}");
+        assert_eq!(rows.contains(r#""unreported":1"#), name == "stub-agent", "{name}: {rows}");
     }
 }
 

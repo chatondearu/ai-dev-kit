@@ -345,13 +345,14 @@ mod tests {
         std::fs::write(t.path().join("home/projects/t.jsonl"), line("in")).unwrap();
         std::fs::write(t.path().join("other.jsonl"), line("out")).unwrap();
         std::os::unix::fs::symlink(t.path().join("other.jsonl"), t.path().join("home/projects/link.jsonl")).unwrap();
-        for name in ["other.jsonl", "home/projects/link.jsonl", "home/../other.jsonl", "home/projects/t.jsonl"] {
-            let stop = serde_json::json!({"hook_event_name": "Stop", "transcript_path": t.path().join(name)});
-            record_usage(&cfg, &stop.to_string());
+        let stop = |name: &str| serde_json::json!({"hook_event_name": "Stop", "transcript_path": t.path().join(name)}).to_string();
+        let used = || -> Vec<serde_json::Value> {
+            crate::log::read_since(&crate::log::log_dir().unwrap(), 0).into_iter().filter(|e| e["type"] == "usage").collect()
+        };
+        for name in ["other.jsonl", "home/projects/link.jsonl", "home/../other.jsonl"] {
+            record_usage(&cfg, &stop(name));
         }
-        let used: Vec<_> = crate::log::read_since(&crate::log::log_dir().unwrap(), 0).into_iter().filter(|e| e["type"] == "usage").collect();
-        assert_eq!(used.len(), 1, "{used:?}");
-        assert_eq!((used[0]["data"]["turn_id"].as_str(), used[0]["data"]["role"].as_str()), (Some("in"), Some("worker")));
+        assert!(used().is_empty(), "{:?}", used());
         let sock = t.path().join("b.sock");
         start_broker(&sock, cfg).unwrap();
         let call = |op: &str, args: &[&str], cwd: Option<&Path>, stdin: Option<&str>| {
@@ -363,6 +364,11 @@ mod tests {
             };
             broker_call(&sock, &req).unwrap()
         };
+        // A sandboxed worker's `Stop` reaches the count through the broker.
+        call("hook", &["status"], None, Some(&stop("home/projects/t.jsonl")));
+        let got = used();
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!((got[0]["data"]["turn_id"].as_str(), got[0]["data"]["role"].as_str()), (Some("in"), Some("worker")));
         let r = call("msg", &["send", "--to", "a-p", "--kind", "done", "ok"], None, None);
         assert_eq!(r.code, 0, "{r:?}");
         let in_wt = format!("--ref={}", wt.join("report.md").display());

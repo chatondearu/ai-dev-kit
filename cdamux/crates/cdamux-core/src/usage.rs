@@ -64,13 +64,23 @@ pub struct Usage {
     pub tier: Option<String>,
 }
 
-/// Say that a run of `agent` has no counts (yet): `cost` shows it as `unknown` instead of
-/// leaving it out, until the same agent, role and tier report some. Fail-open.
+/// Say that a finished run of `agent` reported no counts: `cost` shows it as `unknown`
+/// instead of leaving it out. Run ids are reused, so no later report clears it. Fail-open.
 pub fn record_unreported(agent: &str, client: &str, stamp: &[(&str, &str)]) {
     let mut data = serde_json::json!({ "unit": "tokens", "source": "result" });
     for (k, v) in stamp {
         data[*k] = (*v).into();
     }
+    append_marker(agent, client, data);
+}
+
+/// Say that `agent` was just spawned and has not reported yet: `unknown` until the same
+/// agent, role and tier report (role and tier: from its record). Fail-open.
+pub fn record_pending(agent: &str, client: &str) {
+    append_marker(agent, client, serde_json::json!({ "unit": "tokens", "source": "result", "pending": true }));
+}
+
+fn append_marker(agent: &str, client: &str, data: Value) {
     let _ = crate::log::append(crate::log::NewEvent::new("usage", data).client(client).actor_agent(agent));
 }
 

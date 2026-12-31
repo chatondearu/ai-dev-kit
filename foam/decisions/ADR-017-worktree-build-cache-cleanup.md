@@ -1,6 +1,6 @@
 # ADR-017 — Worktree build-cache cleanup and spawn disk guard
 
-- **Status**: accepted
+- **Status**: accepted (amended 2026-12-31: more is removed automatically, see the last amendment)
 - **Date**: 2026-11-23
 - **Tags**: #tooling #cdamux #disk
 
@@ -82,6 +82,22 @@ maintainer's disk twice in one week. Node projects pile up `node_modules`, `.nux
 - 2026-11-23 — owner decisions Q12, Q13 and audit L8: registry-scoped candidates, disk
   guard counts the checkout and fails closed, crash handler (items 2, 5, 6).
 - 2026-12-20 — [[ADR-028-effect-based-worker-boundary|ADR-028]]: the worker sandbox write set includes the build caches.
+
+## Amendment 2026-12-31: automatic removal (D2)
+
+Maintainer decision D2 of the [[../plans/PLAN-factory-throughput|factory plan]]. Slice 1.8 implements it; until then the code follows decisions 1 to 6 above.
+
+cdamux may remove, without asking:
+
+1. the temporary folders of ended sessions;
+2. the git-ignored build folders of a finished worker, **even when its PR is open**;
+3. the **whole worktree** of a finished worker when it is clean and fully published (the branch stays).
+
+The worktree of a failed worker is kept 7 days. **The first week is dry runs only**: they list what would be removed, with sizes.
+
+Never removed: a dirty worktree, one with unpublished commits, one of a live or resumable worker, one made by hand. Safeguards of slice 1.8: one setting turns it all off, removal runs on the host only and follows no symlink.
+
+This changes: decision 2 ("the worktree … never removed"), decision 3 ("Kept: … an open PR"), the constraint "never touch an open PR" and the rejected alternative "remove finished worktrees entirely". The rest holds. **Accepted cost:** a removed worktree must be recreated from its branch to be inspected.
 
 ## References
 

@@ -44,12 +44,12 @@ with read → `note write --expect <contentHash>`.
 
 ## Create plan from issue
 
-```bash
-SKILL=~/.cursor/skills/cda-plan
+`<skills>` is your agent's skills directory: the folder that holds this skill's folder.
 
-bash "$SKILL/scripts/new-plan.sh" 42
-bash "$SKILL/scripts/new-plan.sh" --status in-progress 42
-bash "$SKILL/scripts/new-plan.sh" --dry-run 42
+```bash
+bash <skills>/cda-plan/scripts/new-plan.sh 42
+bash <skills>/cda-plan/scripts/new-plan.sh --status in-progress 42
+bash <skills>/cda-plan/scripts/new-plan.sh --dry-run 42
 ```
 
 Requires `foam/prd/PRD-42-*.md` (create with `cda-prd/scripts/new-prd.sh` first).

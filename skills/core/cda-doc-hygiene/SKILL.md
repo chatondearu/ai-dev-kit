@@ -18,13 +18,14 @@ Canonical rules: `foam/product/documentation-layout.md`, skill **cda-foam**.
 
 ## Script
 
+`<skills>` is your agent's skills directory: the folder that holds this skill's folder.
+
 ```bash
-SKILL=~/.cursor/skills/cda-doc-hygiene
-bash "$SKILL/scripts/doc-hygiene.sh" --check          # CI / verify (exit 1 on FAIL)
-bash "$SKILL/scripts/doc-hygiene.sh" --report         # markdown report for chat
-bash "$SKILL/scripts/doc-hygiene.sh" --check --gh     # + warn closed issues still in foam/plans/
-bash "$SKILL/scripts/doc-hygiene.sh" --archive-done --dry-run
-bash "$SKILL/scripts/doc-hygiene.sh" --archive-done   # git mv closed plans → foam/archive/plans/
+bash <skills>/cda-doc-hygiene/scripts/doc-hygiene.sh --check          # CI / verify (exit 1 on FAIL)
+bash <skills>/cda-doc-hygiene/scripts/doc-hygiene.sh --report         # markdown report for chat
+bash <skills>/cda-doc-hygiene/scripts/doc-hygiene.sh --check --gh     # + warn closed issues still in foam/plans/
+bash <skills>/cda-doc-hygiene/scripts/doc-hygiene.sh --archive-done --dry-run
+bash <skills>/cda-doc-hygiene/scripts/doc-hygiene.sh --archive-done   # git mv closed plans → foam/archive/plans/
 ```
 
 From ai-dev-kit tree:

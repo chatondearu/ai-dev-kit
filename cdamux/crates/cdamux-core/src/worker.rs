@@ -2315,7 +2315,8 @@ mod tests {
         };
         assert!(has("allow", "Edit(//w/t/**)"));
         assert!(has("allow", "Bash(git push *)"), "the push guard checks the branch");
-        assert!(has("allow", "Bash(git merge origin/dev)"));
+        assert!(has("allow", "Bash(git rebase *)"), "catching up is a rebase");
+        assert!(!v["permissions"]["allow"].to_string().contains("Bash(git merge "), "never a merge");
         assert!(has("allow", "Bash(bash *)"), "the push guard checks the script path");
         assert!(has("deny", "Bash(git push * dev)"));
         assert!(has("deny", "Bash(gh pr merge *)"));

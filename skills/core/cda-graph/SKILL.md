@@ -49,9 +49,11 @@ The verifier creates `.orch/verifier-ok` or `.orch/verifier-fail` in the worktre
 
 ### 3 — Intra-issue graph plan
 
+`<skills>` is your agent's skills directory: the folder that holds this skill's folder.
+
 ```bash
 # Copy and edit:
-cp ~/.cursor/skills/cda-graph/templates/graph-plan.example.json foam/plans/graph/PLAN-42-tasks.json
+cp <skills>/cda-graph/templates/graph-plan.example.json foam/plans/graph/PLAN-42-tasks.json
 
 # Validate (plan shape, tiers, deps), nothing runs:
 cdamux run --issue 42 --graph-plan foam/plans/graph/PLAN-42-tasks.json --dry-run

@@ -25,17 +25,17 @@ portable contract.
 
 From the target repo root (or pass `TARGET_DIR`):
 
-```bash
-SKILL=~/.cursor/skills/cda-agents   # or ~/.claude/skills/...
+`<skills>` is your agent's skills directory: the folder that holds this skill's folder.
 
+```bash
 # Full bootstrap: foam scaffold + AGENTS.md
-bash "$SKILL/scripts/setup-agents.sh" --type auto --init-foam
+bash <skills>/cda-agents/scripts/setup-agents.sh --type auto --init-foam
 
 # AGENTS.md only (foam already present)
-bash "$SKILL/scripts/setup-agents.sh" --type web --force
+bash <skills>/cda-agents/scripts/setup-agents.sh --type web --force
 
 # Preview
-bash "$SKILL/scripts/setup-agents.sh" --dry-run --type auto
+bash <skills>/cda-agents/scripts/setup-agents.sh --dry-run --type auto
 ```
 
 ### Project types

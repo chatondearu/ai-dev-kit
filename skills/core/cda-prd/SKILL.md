@@ -50,13 +50,13 @@ in), and change it with read → `note write --expect <contentHash>`.
 
 ## Create PRD from issue
 
-```bash
-SKILL=~/.cursor/skills/cda-prd
+`<skills>` is your agent's skills directory: the folder that holds this skill's folder.
 
-bash "$SKILL/scripts/new-prd.sh" 42
-bash "$SKILL/scripts/new-prd.sh" 42 my-feature-slug
-bash "$SKILL/scripts/new-prd.sh" --status approved 42
-bash "$SKILL/scripts/new-prd.sh" --dry-run 42
+```bash
+bash <skills>/cda-prd/scripts/new-prd.sh 42
+bash <skills>/cda-prd/scripts/new-prd.sh 42 my-feature-slug
+bash <skills>/cda-prd/scripts/new-prd.sh --status approved 42
+bash <skills>/cda-prd/scripts/new-prd.sh --dry-run 42
 ```
 
 Script copies `cda-foam` template, pre-fills GitHub link and Goal from

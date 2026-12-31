@@ -13,8 +13,10 @@ installed but not the daily driver.
 
 ## Do
 
+`<skills>` is your agent's skills directory: the folder that holds this skill's folder.
+
 ```bash
-bash ~/.cursor/skills/cda-browser/open.sh <url-or-path>
+bash <skills>/cda-browser/open.sh <url-or-path>
 ```
 
 The script prefers `zen --new-tab`, spawned via niri when available. A relative

@@ -43,10 +43,11 @@ substring of id/title only, never bodies). ADR/PRD/plan writes become `note crea
 
 ## Bootstrap a repository
 
-Prefer **`cda-agents`** for a full bootstrap (`AGENTS.md` + optional foam):
+Prefer **`cda-agents`** for a full bootstrap (`AGENTS.md` + optional foam).
+`<skills>` is your agent's skills directory: the folder that holds this skill's folder.
 
 ```bash
-bash ~/.cursor/skills/cda-agents/scripts/setup-agents.sh --type auto --init-foam
+bash <skills>/cda-agents/scripts/setup-agents.sh --type auto --init-foam
 ```
 
 Or foam scaffold only:
@@ -140,8 +141,8 @@ that lives on the files (`cda-kanban` `foam-board.sh`).
 ### C2 — Doc layout verify
 
 ```bash
-bash ~/.cursor/skills/cda-doc-hygiene/scripts/doc-hygiene.sh --check
-bash ~/.cursor/skills/cda-doc-hygiene/scripts/doc-hygiene.sh --report --gh
+bash <skills>/cda-doc-hygiene/scripts/doc-hygiene.sh --check
+bash <skills>/cda-doc-hygiene/scripts/doc-hygiene.sh --report --gh
 ```
 
 Skill **cda-doc-hygiene** — catches misplaced Superpowers trees, broken plan links,

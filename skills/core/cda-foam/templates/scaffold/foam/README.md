@@ -20,10 +20,11 @@ is the contract; PRD + plan only for multi-PR work or an architecture decision.
 
 ## Bootstrap
 
-Installed via **ai-dev-kit** skill `cda-foam`:
+Installed via **ai-dev-kit** skill `cda-foam` (`<skills>` is your agent's skills
+directory, where the kit is installed):
 
 ```bash
-bash ~/.cursor/skills/cda-foam/scripts/init.sh
+bash <skills>/cda-foam/scripts/init.sh
 ```
 
 ## Workflows

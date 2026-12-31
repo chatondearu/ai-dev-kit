@@ -165,8 +165,8 @@ message, and tells its parent once with `kind=error`.
    tier (default `large`). Prompt and verdict live in a `mktemp -d` dir outside
    the worktree and `.orch/` (path passed through the environment, hidden from
    the agent's own environment, removed after). The verdict is read only from
-   that file, `approved` or `changes_requested`; missing = changes_requested;
-   never from stdout.
+   that file, `approved`, `changes_requested` or `error`, never from stdout.
+   A missing or unreadable verdict is `error`: `blocked` at once, no fix iteration.
    `changes_requested` → **one** fix iteration whose prompt carries the findings
    (`.orch/worker-prompt-review-fix.md`) → one re-review → still
    `changes_requested` → `blocked`, reason `review: changes_requested`.

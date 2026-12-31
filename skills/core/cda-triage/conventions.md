@@ -28,8 +28,10 @@ maintainer may override at any point; flag unusual transitions and ask first.
 
 ## gh recipes
 
+`<skills>` is your agent's skills directory: the folder that holds this skill's folder.
+
 ```bash
-eval "$(bash ~/.cursor/skills/cda-kanban/scripts/gh-board.sh env)"   # OWNER/REPO/PROJECT_ID/…
+eval "$(bash <skills>/cda-kanban/scripts/gh-board.sh env)"   # OWNER/REPO/PROJECT_ID/…
 
 # buckets for "what needs attention"
 gh issue list --repo "$OWNER/$REPO" --search "no:label" --state open      # unlabeled

@@ -345,7 +345,8 @@ pub fn run(host: &dyn Host, pr: u64, max_iter: u32) -> Outcome {
                 &current,
                 &|cur, poll| host.agent(&wt, cur, i, poll),
                 &|rc| host.agent_exit(&wt, rc, run_loop::ExitClass::Steered),
-                &|| {},
+                // A note of the steered agent is not the relaunched one's.
+                &|| drop(std::fs::remove_file(wt.join(BLOCKED_FILE))),
             )
         },
         || match unfinished(host, &wt, &before.borrow()) {
@@ -436,7 +437,7 @@ pub fn run(host: &dyn Host, pr: u64, max_iter: u32) -> Outcome {
             &RefCell::new(fix_prompt),
             &|cur, poll| host.agent(&wt, cur, 1, poll),
             &|rc| host.agent_exit(&wt, rc, run_loop::ExitClass::Steered),
-            &|| {},
+            &|| drop(std::fs::remove_file(wt.join(BLOCKED_FILE))),
         );
         // A second steer already wrote its `agent.exit` (steered).
         if steering.stopped() {
@@ -597,10 +598,15 @@ mod tests {
         watch: pr_watch::Outcome,
         refusal: Option<String>,
         preflight: Option<String>,
-        /// The tree once an agent has run.
+        /// The agent hop (1: the first) from which `left`, `note` and `agent_rc` apply.
+        from_hop: u32,
+        /// The tree once that hop has run.
         left: TreeState,
         /// What the agent writes in [`BLOCKED_FILE`].
         note: Option<&'static str>,
+        /// What a steered hop writes in [`BLOCKED_FILE`] before it is stopped.
+        steered_note: Option<&'static str>,
+        agent_rc: i32,
         said: &'static str,
     }
 
@@ -628,8 +634,11 @@ mod tests {
                 watch: pr_watch::Outcome::Ci { ci: pr_watch::Ci::Green, mergeable: Some("MERGEABLE".into()) },
                 refusal: None,
                 preflight: None,
+                from_hop: 1,
                 left: TreeState::default(),
                 note: None,
+                steered_note: None,
+                agent_rc: 0,
                 said: "",
             }
         }
@@ -665,6 +674,9 @@ mod tests {
             self.calls.borrow_mut().push("agent".into());
             if let Some(text) = self.steers.borrow_mut().pop_front() {
                 crate::task::steer(&self.target.clone().unwrap().task, &text).unwrap();
+                if let Some(n) = self.steered_note {
+                    std::fs::write(wt.join(BLOCKED_FILE), n).unwrap();
+                }
                 assert!(interrupt(), "the steer is seen while the agent runs");
                 return AgentEnd { rc: 1, agent_ok: false, silent: None, refused: None };
             }
@@ -675,10 +687,11 @@ mod tests {
             if let Some(s) = self.summary {
                 std::fs::write(wt.join(SUMMARY_FILE), s).unwrap();
             }
-            if let Some(n) = self.note {
+            let due = self.agent_runs.get() >= self.from_hop;
+            if let Some(n) = self.note.filter(|_| due) {
                 std::fs::write(wt.join(BLOCKED_FILE), n).unwrap();
             }
-            AgentEnd { rc: 0, agent_ok: false, silent: None, refused: None }
+            AgentEnd { rc: if due { self.agent_rc } else { 0 }, agent_ok: false, silent: None, refused: None }
         }
         fn agent_exit(&self, _: &Path, rc: i32, class: run_loop::ExitClass) {
             self.exits.borrow_mut().push(format!("{rc}:{}", class.as_str()));
@@ -687,7 +700,7 @@ mod tests {
             self.target.clone()
         }
         fn tree(&self, _: &Path) -> Result<TreeState, String> {
-            Ok(if self.agent_runs.get() > 0 { self.left.clone() } else { TreeState::default() })
+            Ok(if self.agent_runs.get() >= self.from_hop { self.left.clone() } else { TreeState::default() })
         }
         fn last_output(&self) -> String {
             self.said.into()
@@ -995,6 +1008,52 @@ mod tests {
         let out = run(&f, 8, 3);
         assert!(out.rc == 1 && out.message.contains("from an earlier run: Cargo.lock"), "{}", out.message);
         assert!(!f.called("verify") && f.agent_runs.get() == 1);
+    }
+
+    #[test]
+    fn the_review_fix_hop_stops_on_an_unfinished_tree_or_a_note() {
+        let _home = crate::paths::TempHome::new();
+        let wt = tmp("review-fix");
+        let table: [(fn(&mut Fake), &str); 3] = [
+            (|f| f.left.modified = vec!["a.rs".into()], "the agent left uncommitted changes: a.rs"),
+            (|f| f.note = Some("denied"), "the agent stopped: denied"),
+            (|f| (f.note, f.agent_rc) = (Some("denied"), 1), "the agent stopped: denied"),
+        ];
+        for (edit, why) in table {
+            let mut f = Fake::new(&wt);
+            f.feedback = Ok(mixed());
+            f.class = DiffClass::Large { lines: 90 };
+            f.reviews = RefCell::new(["changes_requested"].into());
+            f.from_hop = 2;
+            edit(&mut f);
+            assert_eq!(run(&f, 4, 3), Outcome { rc: 1, message: format!("blocked: PR 4 review fix: {why}") });
+            let calls = f.calls.borrow();
+            let count = |name: &str| calls.iter().filter(|c| c.starts_with(name)).count();
+            assert_eq!((count("agent"), count("verify"), count("push")), (2, 1, 1), "{why}: {calls:?}");
+            assert!(!f.called("review:2"), "{why}");
+        }
+    }
+
+    #[test]
+    fn a_failed_loop_quotes_the_blocked_note() {
+        let _home = crate::paths::TempHome::new();
+        let wt = tmp("loop-note");
+        let mut f = Fake::new(&wt);
+        (f.note, f.agent_rc) = (Some("denied"), 1);
+        let out = run(&f, 8, 3);
+        assert!(out.message.starts_with("blocked: PR 8 worker loop failed: "), "{}", out.message);
+        assert!(out.message.ends_with("; the agent stopped: denied"), "{}", out.message);
+        assert!(!f.called("verify") && !f.called("push"));
+    }
+
+    #[test]
+    fn a_note_of_a_steered_agent_does_not_block_the_relaunched_one() {
+        let _home = crate::paths::TempHome::new();
+        let wt = tmp("steer-note");
+        let mut f = steerable(&wt, &["go on"]);
+        f.steered_note = Some("stuck");
+        let out = run(&f, 5, 3);
+        assert_eq!(out.rc, 0, "{}", out.message);
     }
 
     /// A fixture whose steers go through the real event log (the caller keeps a `TempHome`).

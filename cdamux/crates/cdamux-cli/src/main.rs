@@ -265,7 +265,9 @@ in priority order, queues them as ready-pickup jobs and drains the queue. Each s
 `--mode pr-fix --pr N` fixes an open same-repo PR: it refuses a fork, a head on the default branch, a merged or \
 closed PR and a diverged head; feeds the agent only the trusted change requests (quoted data); verifies the tree \
 as untrusted (allowlisted commands only); pushes through the worker helpers and posts the summary the agent wrote \
-to `<worktree>/.orch/pr-fix-summary.md`; then the review gate, the CI watch and the mergeable check. It never \
+to `<worktree>/.orch/pr-fix-summary.md`; then the review gate, the CI watch and the mergeable check. It refuses \
+an empty prompt and a worktree with uncommitted files; it stops before verify when the agent leaves some, or a \
+stopped rebase, or says why it gave up in `<worktree>/.orch/pr-fix-blocked.md`. It never \
 merges. Exit 0 done, 1 blocked, 2 usage, 4 steered twice. The agent is `--agent`, `$ORCH_AGENT_PR_FIX`, \
 `$ORCH_AGENT`, the parent session's CLI, else the first on PATH.\n\
 `--mode review --pr N` records the review verdict `cdamux merge` needs on a PR no run opened: a fresh reviewer on a \

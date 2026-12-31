@@ -130,6 +130,18 @@ merges. Exit 0 done, 1 blocked, 2 usage, 4 steered twice. The agent (`--agent`, 
 `ORCH_AGENT`, parent session, first CLI on `PATH`) is resolved before the lock; a queued job carries
 it. `--dry-run` prints `pr-fix pr=N dry=1` and the verify lines.
 
+A blocked run names its cause:
+
+- After an agent hop, the review fix included, uncommitted files, a stopped rebase or merge, or a
+  worktree no longer on the PR head branch end the run before verify. cdamux never commits for the
+  agent. Files under `.orch/` and ignored files do not count.
+- An agent that gives up (denied command, question) writes why to `.orch/pr-fix-blocked.md`; the
+  run quotes it and does not verify, push or review after it. What the agent pushed itself stays.
+- An empty prompt is refused before the checkout.
+- A kept worktree with uncommitted files, including ones verify rewrote, is refused before the
+  agent starts: commit or remove them, then run again.
+- An agent that exits with no commit, no summary and no note is quoted, with the path of its log.
+
 An issue body with `orch: allow-no-verify`, from an `OWNER`/`MEMBER`/`COLLABORATOR`, lets an issue
 run without a verify command (ADR-006).
 

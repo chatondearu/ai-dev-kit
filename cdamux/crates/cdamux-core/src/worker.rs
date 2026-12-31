@@ -3750,6 +3750,8 @@ console.log('plugin ok');
 
     #[test]
     fn worker_preamble_mentions_cdamux_msg() {
+        // The board path follows `HOME` / `CLAUDE_CONFIG_DIR`, which other tests change.
+        let _g = crate::paths::env_lock();
         let p = worker_preamble("a-orch1");
         assert!(p.contains("cdamux msg"), "{p}");
         assert!(p.contains("--kind ask"), "{p}");

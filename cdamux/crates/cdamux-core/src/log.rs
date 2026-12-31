@@ -360,16 +360,19 @@ pub fn append_guarded_at(
     }
     create_private_dir(dir)?;
     let lock_target = dir.join("events");
-    let started = Instant::now();
-    let _lock = loop {
-        if let Some(l) = try_entity_lock(&lock_target)? {
-            break l;
+    let acquire = || {
+        let started = Instant::now();
+        loop {
+            if let Some(l) = try_entity_lock(&lock_target)? {
+                return Ok::<_, io::Error>(l);
+            }
+            if started.elapsed() >= LOCK_BUDGET {
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "log lock busy"));
+            }
+            std::thread::sleep(Duration::from_millis(5));
         }
-        if started.elapsed() >= LOCK_BUDGET {
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "log lock busy"));
-        }
-        std::thread::sleep(Duration::from_millis(5));
     };
+    let lock = acquire()?;
     if let Some(key) = &ev.idem {
         if let Some((seq, id)) = idem_lookup(dir, key) {
             return Ok(Appended { seq, id, duplicate: true });
@@ -412,7 +415,13 @@ pub fn append_guarded_at(
             .and_then(|mut f| f.write_all(rec.as_bytes()));
     }
     if sealed {
-        let _ = retain_at(dir, now, RETENTION_DAYS, snapshot_cursor(dir));
+        // Weekly measures are kept first: retention may drop what they are read from. They
+        // read the whole log, so other writers must not wait for them.
+        drop(lock);
+        crate::measures::snapshot(dir, now);
+        if let Ok(_lock) = acquire() {
+            let _ = retain_at(dir, now, RETENTION_DAYS, snapshot_cursor(dir));
+        }
     }
     Ok(Appended { seq, id, duplicate: false })
 }
@@ -515,6 +524,12 @@ pub fn retain_at(dir: &Path, now: u64, days: u64, snapshot_cursor: u64) -> io::R
         }
     }
     Ok(removed)
+}
+
+/// `ts` of the oldest retained event.
+pub(crate) fn first_ts(dir: &Path) -> Option<u64> {
+    let path = sealed_segments(dir).first().cloned().unwrap_or_else(|| live_path(dir));
+    lines_of(&path).first()?.get("ts")?.as_u64()
 }
 
 /// Every event with `seq` strictly after `since`, across segments; torn lines skipped.
@@ -649,7 +664,7 @@ pub fn from_v1(item: &Value) -> Option<NewEvent> {
             d["feed"] = json!("agent_reply");
             NewEvent::new("agent.turn", d).actor_agent(s("agent")?)
         }
-        "human" => NewEvent::new("human", copy(&["id", "agent", "from", "text", "role", "parent"])),
+        "human" => NewEvent::new("human", copy(&["id", "agent", "from", "text", "role", "parent", "by_agent"])),
         "delivered" => NewEvent::new("delivered", copy(&["id", "agent", "role", "parent"])),
         "board.card" => NewEvent::new("board.card", copy(&["card", "column", "foam_status", "live", "pr"])),
         "board.scope" => NewEvent::new("board.scope", copy(&["scope"])),

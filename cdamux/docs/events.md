@@ -35,7 +35,7 @@ One JSON object per line. Every item has:
 | `lifecycle` | `agent, event, role?, parent?, host?` | `event`: `spawn` (record created by a spawn), `finalize` (sweep, dismiss or kill turned the agent `error`; at most one per agent), `dismiss` (Fleet / nav `d`), `kill` (Fleet / nav `x`, `worker kill`), `archive` (record moved to `archive/` by gc, dismiss or `migrate-home`). The matching `status` item comes first. |
 | `reply` | `agent, text, turn_id, truncated?` | An orchestrator's turn ends (`Stop` hook) with assistant prose: the **text blocks** of the last turn joined by a blank line — no thinking, tool calls or tool results. Never written for a turn without prose. |
 | `agent_reply` | `agent, role, parent?, text, turn_id, truncated?` | The turn of a `worker` or `agent` ends with assistant prose. Same source as `reply`, but `text` keeps the **end** (the last 8 KiB): `truncated: true` means the start was cut. A turn without prose writes nothing. Nothing mid-turn. |
-| `human` | `id, agent, from, text, role?, parent?` | `cdamux say` accepted a human prompt for agent `agent` (`id` = the `say` message id), whether it was pasted or queued — see [`say.md`](say.md). `role` / `parent` only when the target is a worker or agent. |
+| `human` | `id, agent, from, text, role?, parent?, by_agent?` | `cdamux say` accepted a human prompt for agent `agent` (`id` = the `say` message id), whether it was pasted or queued — see [`say.md`](say.md). `role` / `parent` only when the target is a worker or agent. `by_agent`: an agent ran it (only possible for an orchestrator target). |
 | `delivered` | `id, agent, role?, parent?` | That `human` prompt (same `id`) was pasted into `agent`'s pane: at once by `say`, or later by the turn-end drain of a queued prompt. At most one per `id` unless a killed drain pasted it twice. Always after its `human` item. Best effort (fail-open journal write): a `human` without a `delivered` is *probably* still queued — the [hook log](#hook-log-cdamux_homelogshookslog) (`pasted` by id) is authoritative. |
 | `board.card` | `card, column, foam_status, live, pr?` | Agent status write: foam status, attached live status, or column of the projection changed. `cdamux board refresh`: foam status differs from the previous resume index (`board-index.json`, ADR-021) — not live status or column alone. `card` is the snapshot id (`{project}:{slug}`). `ts` is unix seconds. `GET /v1/board` does not emit. |
 | `board.scope` | `card: null, scope` | No longer emitted: it came from the Fleet Board tab, removed by ADR-034. Older journals still hold it. |
@@ -193,6 +193,7 @@ missing). A segment seals at 8 MiB or at the first append of a new UTC day. Rete
 30 days **and** coverage: a sealed segment is kept while `proj/snapshot.json`'s cursor
 (absent = 0) is older than its last `seq`, while it holds the `task.create` of a task with
 no terminal `task.update`, and always for the newest one (it carries the `seq` counter).
+Before pruning, a seal keeps the [weekly measures](measures.md#weekly-snapshots) of ended weeks.
 
 One JSON object per line, at most 16 KiB:
 
@@ -289,7 +290,8 @@ the file feed it carries only orchestrator inboxes (no `report`, no message to a
 ### `usage` and cost (ADR-030)
 
 One `usage` event per turn, appended through `cdamux log append --type usage`. The agent
-is `actor.agent` (`--agent`), the task the envelope's `task` (`--task`), both when known.
+is `actor.agent` (`--agent`), the task the envelope's `task` (`--task`), both when known. A
+`cdamux run` agent's `usage` also carries `data.repo`, the main checkout it worked on.
 
 | `data` field | Meaning |
 | ------------ | ------- |

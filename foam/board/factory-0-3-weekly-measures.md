@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): four weekly factory measures and a frozen baseline"
-status: ready
+status: in-review
 priority: P1
 updated: 2026-12-31
 ---

@@ -299,12 +299,16 @@ fn stream_args(req: &LaunchReq<'_>) -> Option<&'static str> {
 /// recorded as unreported. Fail-open.
 fn ingest_run(req: &LaunchReq<'_>, tier: &str, flags: &str, output: &str) {
     let agent = req.agent_id.unwrap_or(req.host);
+    // A run agent has no record: the event names its repo, or nothing could attribute it
+    // (`cdamux measures`). Resolved now, while a review worktree still exists.
+    let repo = crate::measures::repo_key(req.repo.unwrap_or(req.cwd));
     let adapter = adapter::get(&req.client.client).filter(|_| stream_args(req).is_some());
     let Some(a) = adapter else {
-        return crate::usage::record_unreported(agent, &req.client.client, &[("role", req.role), ("tier", tier)]);
+        let stamp = [("role", req.role), ("tier", tier), ("repo", repo.as_str())];
+        return crate::usage::record_unreported(agent, &req.client.client, &stamp);
     };
     let model = crate::model_guard::init_model(&req.client.client, output);
-    let mut stamp = vec![("role", req.role), ("tier", tier)];
+    let mut stamp = vec![("role", req.role), ("tier", tier), ("repo", repo.as_str())];
     if let Some(m) = &model {
         stamp.push(("resolved_model", m));
         if let Some(why) = crate::model_guard::mismatch(flags, m).filter(|_| req.client.client == "claude") {
@@ -928,6 +932,9 @@ mod tests {
         launch(&req(&c, &agents, &prompt, tmp.path(), Mode::Print)).unwrap();
         let events = std::fs::read_to_string(crate::log::log_dir().unwrap().join("events.jsonl")).unwrap();
         assert!(events.contains(r#""resolved_model":"claude-sonnet-5-5""#), "{events}");
+        let repo = crate::measures::repo_key(tmp.path());
+        let usage = events.lines().find(|l| l.contains(r#""type":"usage""#)).unwrap();
+        assert!(usage.contains(&format!(r#""repo":"{repo}""#)), "{usage}");
     }
 
     #[test]

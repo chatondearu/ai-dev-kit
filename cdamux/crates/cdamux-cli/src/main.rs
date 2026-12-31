@@ -8,6 +8,7 @@ mod graph_view;
 mod installed;
 mod keymap;
 mod link_ui;
+mod measures_cmd;
 mod refresh;
 mod review_tui;
 mod settings_form;
@@ -495,6 +496,8 @@ Exit: 0 merged, 1 refused, 2 usage, 75 lock still held after ORCH_MERGE_LOCK_WAI
     },
     /// Cost report from the `usage` events of the log: tokens and amount per unit.
     Cost(CostArgs),
+    /// Weekly factory measures since a date: merged PRs, interventions, cost, delay, reviews. Read-only.
+    Measures(measures_cmd::MeasuresArgs),
     /// Fold the event log (ADR-027). Bare: update `proj/snapshot.json` and write the missing
     /// `agents/`, `inbox/` and `runs/` cache files. Subcommands read a projection: `tasks`, `board`, `cost`.
     Proj {
@@ -2709,6 +2712,7 @@ fn main() -> ExitCode {
             }
         },
         Some(Commands::Cost(a)) => cmd_cost(&a),
+        Some(Commands::Measures(a)) => measures_cmd::run(&a),
         Some(Commands::Digest { agent }) => {
             let id = match resolve_self_agent_id(agent.as_deref()) {
                 Ok(id) => id,

@@ -42,7 +42,7 @@ and start the next PR after it.
 `--allow-paths any` is the maintainer's order: without it only ADR-016 foam paths
 merge. Every merge needs an `approved` or `skipped` review verdict for the PR head,
 this one too: none, stale or `changes_requested` → [review](review.md), not a
-workaround. `--no-verdict "<reason>"` merges without one, only when the maintainer
+workaround. `simplify` → the maintainer, not another review. `--no-verdict "<reason>"` merges without one, only when the maintainer
 says so for that PR; it is logged, and refused to workers. Under the lock `cdamux run` holds for its own merges it fetches, rebases a PR that is
 only behind `origin/<base>` (temp worktree, light verify, leased update, wait for
 `MERGEABLE` on the new head), refuses repos without rebase merges and

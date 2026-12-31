@@ -75,7 +75,8 @@ lazy worker is caught by nobody before the operator opens the PR.
   fix, and the writer reviews its own diff once. A review round is a new head after changes were
   asked. From round 2 only data loss or a security hole blocks: every other point is listed under
   `#### Cards`, the verdict is `approved`, and the parent creates the cards. From round 2 the
-  reviewer may write `simplify`: blocked at once, no fix hop, never mergeable. **Accepted
+  reviewer may write `simplify`: blocked at once, no fix hop, and `cdamux merge` refuses it and
+  sends it to the maintainer instead of proposing another review. **Accepted
   consequence**: a second-round approval can leave an Important point, an unmet acceptance criterion
   included, on a card. Verifier and reviewer both stay.
 - **2026-12-22** (#762, [[ADR-033-cdamux-run-parity-shim|ADR-033]] decisions 1-2), decision 1: the

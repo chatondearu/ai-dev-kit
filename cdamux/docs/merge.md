@@ -58,7 +58,8 @@ this mode: use the blocking call there.
 
 Every merge needs an `approved` or `skipped` `review.verdict` for the fetched head
 ([ADR-033](../../foam/decisions/ADR-033-cdamux-run-parity-shim.md)). None, stale (another commit),
-`changes_requested` or `error` refuses, and the refusal says what to run.
+`changes_requested`, `simplify` or `error` refuses, and the refusal says what to do next: run the
+review, except after `simplify`, which goes to the maintainer.
 The verdict also names the base branch it was judged against: a PR retargeted since (a stacked PR
 moved to the default branch) is refused too, as is a verdict that names no base.
 

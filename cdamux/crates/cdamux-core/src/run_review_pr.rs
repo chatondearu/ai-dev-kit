@@ -86,7 +86,10 @@ fn review(dir: &Path, pr: u64, agent: Option<&str>, run_id: &str) -> Result<Revi
     };
     let reason = recorded.and_then(|e| e["data"]["reason"].as_str()).unwrap_or("");
     let mut findings = if class.needs_review() { format!("; findings: {}", host.review_log(1).display()) } else { String::new() };
-    findings.push_str(&crate::run_review::cards_note(host.review_cards()));
+    // A stale or crashed review is recorded `error`: nothing of it is to card.
+    if verdict == "approved" {
+        findings.push_str(&crate::run_review::cards_note(host.review_cards()));
+    }
     Ok(Reviewed {
         rc: u8::from(!matches!(verdict, "approved" | "skipped")),
         message: format!("review PR #{pr}: {verdict} (head {}): {reason}{findings}", sha.get(..7).unwrap_or(&sha)),

@@ -6,7 +6,7 @@
 //! that may miss entries is `>=`.
 
 use crate::log;
-use crate::merge::run_in;
+use crate::measures_prs::{merged_prs, Pr};
 use crate::proj::utc_day;
 use crate::usage::{Unit, Usage};
 use serde::{Deserialize, Serialize};
@@ -15,11 +15,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 const DAY_MS: u64 = 86_400_000;
-/// Most merged PRs read per repo; a full answer makes the count a lower bound.
-const PR_LIMIT: usize = 500;
-/// A card must have been `ready` this long before the merge: a rebase merge dates the PR's
-/// own commits at the merge, so a card the PR itself made ready does not count.
-const READY_MARGIN_S: i64 = 60;
 
 /// What the event log says about one repo during one week.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -80,12 +75,12 @@ fn monday(day: u64) -> u64 {
     day.saturating_sub((day + 3) % 7)
 }
 
-fn week_name(monday: u64) -> String {
+pub(crate) fn week_name(monday: u64) -> String {
     utc_day(monday * DAY_MS)
 }
 
 /// Seconds of a GitHub `2026-12-31T10:20:30Z`.
-fn parse_time(s: &str) -> Option<i64> {
+pub(crate) fn parse_time(s: &str) -> Option<i64> {
     let (date, time) = s.strip_suffix('Z')?.split_once('T')?;
     let mut t = time.split(':').map(|x| x.parse::<i64>().ok());
     let (h, m, sec) = (t.next()??, t.next()??, t.next()??);
@@ -246,8 +241,8 @@ pub(crate) fn snapshot(log_dir: &Path, now_ms: u64) {
     }
 }
 
-/// Weeks on or after `from` (a Monday name): the kept file, else the live log.
-fn load_weeks(home: &Path, from: &str, now_ms: u64) -> BTreeMap<String, Week> {
+/// Every known week, by Monday name: the kept file, else the live log.
+fn load_weeks(home: &Path, now_ms: u64) -> BTreeMap<String, Week> {
     let events = log::read_since(&home.join("log"), 0);
     let mut out: BTreeMap<String, Week> =
         weeks_of(&events, &agent_repos(home), now_ms).into_iter().map(|w| (w.week.clone(), w)).collect();
@@ -257,86 +252,7 @@ fn load_weeks(home: &Path, from: &str, now_ms: u64) -> BTreeMap<String, Week> {
             out.insert(w.week.clone(), w);
         }
     }
-    out.retain(|name, _| name.as_str() >= from);
     out
-}
-
-/// One merged PR.
-#[derive(Debug, Clone)]
-struct Pr {
-    repo: String,
-    number: u64,
-    merged: i64,
-    lines: Option<u64>,
-    files: Option<u64>,
-    delay: Option<i64>,
-}
-
-fn out_line(repo: &Path, args: &[&str]) -> Option<String> {
-    let out = run_in(repo, "git", args);
-    (out.ok && !out.stdout.trim().is_empty()).then(|| out.stdout.trim().to_string())
-}
-
-/// Seconds `card` waited from its first `status: ready` to this merge; `None` unless the
-/// card was still waiting (`ready` or `in-progress`) just before it.
-fn card_delay(repo: &Path, branch: &str, card: &str, merged: i64) -> Option<i64> {
-    let before = format!("--before=@{}", merged - READY_MARGIN_S);
-    let at = out_line(repo, &["log", "-1", "--format=%H", &before, branch, "--", card])?;
-    let text = out_line(repo, &["show", &format!("{at}:{card}")])?;
-    if !text.lines().any(|l| matches!(l.trim_end(), "status: ready" | "status: in-progress")) {
-        return None;
-    }
-    let ready = out_line(repo, &["log", "--reverse", "--format=%ct", "-G^status: ready", branch, "--", card])?;
-    let ready: i64 = ready.lines().next()?.parse().ok()?;
-    (ready <= merged - READY_MARGIN_S).then(|| merged - ready)
-}
-
-/// Merged PRs of `repo` since the Monday `from`, and whether the list was cut. The four
-/// weeks before are read too, so a card they delivered is not counted again.
-fn merged_prs(repo: &Path, from: u64) -> Result<(Vec<Pr>, bool), String> {
-    let (limit, search) = (PR_LIMIT.to_string(), format!("merged:>={}", week_name(from.saturating_sub(28))));
-    let out = run_in(repo, "gh", &["pr", "list", "--state", "merged", "--limit", &limit, "--search", &search,
-        "--json", "number,mergedAt,additions,deletions,changedFiles,files"]);
-    if !out.ok {
-        return Err(out.stderr.lines().last().unwrap_or("gh failed").trim().to_string());
-    }
-    let list: Vec<Value> = serde_json::from_str(&out.stdout).map_err(|e| format!("gh answer unreadable: {e}"))?;
-    let cut = list.len() >= PR_LIMIT;
-    let branch = if run_in(repo, "git", &["rev-parse", "--verify", "-q", "origin/HEAD"]).ok { "origin/HEAD" } else { "HEAD" };
-    let mut prs: Vec<(Pr, Vec<String>)> = list
-        .iter()
-        .filter_map(|v| {
-            let pr = Pr {
-                repo: repo_key(repo),
-                number: v["number"].as_u64()?,
-                merged: parse_time(v["mergedAt"].as_str()?)?,
-                lines: v["additions"].as_u64().zip(v["deletions"].as_u64()).map(|(a, d)| a + d),
-                files: v["changedFiles"].as_u64(),
-                delay: None,
-            };
-            let files = v["files"].as_array().into_iter().flatten().filter_map(|f| f["path"].as_str().map(str::to_string));
-            Some((pr, files.collect()))
-        })
-        .collect();
-    prs.sort_by_key(|(p, _)| p.merged);
-    // A card is delivered once, by the first PR that changes something outside `foam/`.
-    let mut delivered: BTreeSet<String> = BTreeSet::new();
-    for (pr, files) in &mut prs {
-        if files.iter().all(|f| f.starts_with("foam/")) {
-            continue;
-        }
-        for card in files.iter().filter(|f| f.starts_with("foam/board/") && f.ends_with(".md")) {
-            if delivered.contains(card) {
-                continue;
-            }
-            if let Some(d) = card_delay(repo, branch, card, pr.merged) {
-                delivered.insert(card.clone());
-                pr.delay = Some(pr.delay.map_or(d, |old| old.max(d)));
-            }
-        }
-    }
-    let since = (from * 86_400) as i64;
-    Ok((prs.into_iter().map(|(p, _)| p).filter(|p| p.merged >= since).collect(), cut))
 }
 
 /// Nearest-rank percentile of a sorted, non-empty slice.
@@ -391,6 +307,8 @@ fn rows(weeks: &BTreeMap<String, Week>, names: &[String], repos: &[String], prs:
             "cost_per_pr": (!cost.is_empty()).then_some(cost),
             "cost_lower_bound": !covered || facts.unreported > 0 || stray,
             "ready_to_merged_s": stats(merged.iter().filter_map(|p| p.delay).map(|d| d.max(0) as u64).collect()),
+            "ready_to_merged_unknown": merged.iter().filter(|p| p.code && p.delay.is_none()).count(),
+            "ready_to_merged_lower_bound": merged.iter().any(|p| p.low && p.delay.is_some()),
             "review_rounds_per_pr": mean,
             "reviewed_prs": reviewed.len(),
             "findings_accepted": Value::Null,
@@ -408,7 +326,8 @@ fn rows(weeks: &BTreeMap<String, Week>, names: &[String], repos: &[String], prs:
 pub fn report(home: &Path, repos: &[PathBuf], since_day: u64, now_ms: u64) -> Value {
     let from = monday(since_day);
     let names: Vec<String> = (from..=monday(now_ms / DAY_MS)).step_by(7).map(week_name).collect();
-    let weeks = load_weeks(home, &week_name(from), now_ms);
+    // Weeks before `from` too: a PR merged since may have been reviewed then.
+    let weeks = load_weeks(home, now_ms);
     let mut keys: Vec<String> = repos.iter().map(|r| repo_key(r)).collect();
     keys.sort();
     keys.dedup();
@@ -424,7 +343,7 @@ pub fn report(home: &Path, repos: &[PathBuf], since_day: u64, now_ms: u64) -> Va
     }
     let prs = errors.is_empty().then_some(prs.as_slice());
     let mut unattributed = Facts::default();
-    weeks.values().filter_map(|w| w.repos.get("")).for_each(|f| unattributed.add(f));
+    names.iter().filter_map(|n| weeks.get(n)?.repos.get("")).for_each(|f| unattributed.add(f));
     json!({
         "since": week_name(from),
         "rows": rows(&weeks, &names, &keys, prs, cut),
@@ -455,13 +374,19 @@ pub fn render(report: &Value) -> String {
             let parts: Vec<String> = units.iter().map(|(u, a)| format!("{:.2} {u}", a.as_f64().unwrap_or(0.0))).collect();
             format!("{}{}", bound(r["cost_lower_bound"] == true), parts.join(" + "))
         });
-        let delay = |k: &str| r["ready_to_merged_s"][k].as_u64().map_or(UNKNOWN.into(), duration);
-        let measured = |v: &Value| v["n"].as_u64().map_or(String::new(), |n| format!(" (n={n})"));
+        let delay = |k: &str| {
+            let low = bound(r["ready_to_merged_lower_bound"] == true);
+            r["ready_to_merged_s"][k].as_u64().map_or(UNKNOWN.into(), |s| format!("{low}{}", duration(s)))
+        };
+        // `n` PRs have a delay out of those that should: the others are unknown, not left out.
+        let known = r["ready_to_merged_s"]["n"].as_u64().unwrap_or(0);
+        let due = known + r["ready_to_merged_unknown"].as_u64().unwrap_or(0);
+        let measured = if due > 0 { format!(" (n={known}/{due})") } else { String::new() };
         let rounds = r["review_rounds_per_pr"].as_f64().map_or(UNKNOWN.into(), |x| format!("{x:.1} (n={})", r["reviewed_prs"]));
         let size = |k: &str| r[k]["median"].as_u64().map_or(UNKNOWN.into(), |n| n.to_string());
         out.push_str(&format!(
             "| {} | {merged} | {interventions} | {cost} | {}{} | {} | {rounds} | {UNKNOWN} | {UNKNOWN} | {} | {} |\n",
-            r["week"].as_str().unwrap_or_default(), delay("median"), measured(&r["ready_to_merged_s"]), delay("p90"),
+            r["week"].as_str().unwrap_or_default(), delay("median"), measured, delay("p90"),
             size("diff_lines"), size("diff_files"),
         ));
     }
@@ -548,13 +473,31 @@ mod tests {
             v: 1, week: "2026-12-21".into(), covered: true, repos: [("/r".to_string(), facts)].into(),
         })]);
         let pr = |number, lines, delay| Pr {
-            repo: "/r".into(), number, merged: day("2026-12-22") as i64 * 86_400, lines: Some(lines), files: Some(1), delay,
+            repo: "/r".into(), number, merged: day("2026-12-22") as i64 * 86_400, lines: Some(lines), files: Some(1),
+            code: true, delay, low: false,
         };
         let prs = [pr(1, 10, Some(3600)), pr(2, 30, None)];
         let got = rows(&weeks, &names, &repos, Some(&prs), false);
+        // A cut list makes every ratio of the log unknown.
+        let over = rows(&weeks, &names, &repos, Some(&prs), true);
+        assert!(over[0]["interventions_per_pr"].is_null() && over[0]["cost_per_pr"].is_null(), "{}", over[0]);
+        assert_eq!(over[0]["merged_prs_lower_bound"], true);
+        // Spend of no known repo may be theirs; a round of an earlier week counts.
+        let mut other = weeks.clone();
+        let stray = Facts { cost: [("usd".into(), 9.0)].into(), ..Default::default() };
+        let week = other.get_mut("2026-12-21").unwrap();
+        week.repos.get_mut("/r").unwrap().unreported = 0;
+        assert_eq!(rows(&other, &names, &repos, Some(&prs), false)[0]["cost_lower_bound"], false);
+        other.get_mut("2026-12-21").unwrap().repos.insert(String::new(), stray);
+        let before = Facts { rounds: [("1".into(), 1)].into(), ..Default::default() };
+        other.insert("2026-12-14".into(), Week {
+            v: 1, week: "2026-12-14".into(), covered: true, repos: [("/r".to_string(), before)].into(),
+        });
+        let with = rows(&other, &names, &repos, Some(&prs), false);
+        assert_eq!((&with[0]["cost_lower_bound"], with[0]["review_rounds_per_pr"].as_f64()), (&json!(true), Some(3.0)));
         let report = json!({"since": "2026-12-21", "rows": got, "errors": [], "unattributed": {}});
         let text = render(&report);
-        let want = "| total | 2 | >=1.50 | >=2.00 usd | 1.0h (n=1) | 1.0h | 2.0 (n=1) | unknown | unknown | 10 | 1 |";
+        let want = "| total | 2 | >=1.50 | >=2.00 usd | 1.0h (n=1/2) | 1.0h | 2.0 (n=1) | unknown | unknown | 10 | 1 |";
         assert!(text.contains(want), "{text}");
     }
 
@@ -579,7 +522,7 @@ mod tests {
         // Far past retention: the first segment goes, its week stays.
         usage("2026-03-02");
         usage("2026-03-03");
-        let kept = load_weeks(tmp.path(), "2026-01-05", day("2026-03-03") * DAY_MS);
+        let kept = load_weeks(tmp.path(), day("2026-03-03") * DAY_MS);
         let key = repo_key(&repo);
         assert_eq!(kept["2026-01-05"].repos[&key].cost["usd"], 1.5);
         assert_eq!(kept["2026-01-12"].repos[&key].cost["usd"], 1.5);

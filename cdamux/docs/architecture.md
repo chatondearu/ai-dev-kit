@@ -56,6 +56,7 @@ $CDAMUX_HOME/
 ├── say/<agent-id>.jsonl       # `cdamux say` prompts queued until a turn end (docs/say.md)
 ├── events.jsonl               # events feed journal (`cdamux events`, docs/events.md)
 ├── events.1.jsonl             # previous rotated segment
+├── measures/<monday>.json     # weekly factory measures kept past log retention (docs/measures.md)
 └── board-index.json           # foam-board resume cache (ADR-016); never SoT
 ```
 
@@ -368,6 +369,8 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   gone (status `dormant`). Does not delete worktrees.
 - `cdamux cost` / `cdamux proj cost` — cost fold of `usage` events by agent, task and day
   (price table `prices.tsv`, override in `$CDAMUX_HOME`); see [`events.md`](events.md).
+- `cdamux measures --since <date> [--repo <dir>]…` — the weekly factory measures, read-only;
+  see [`measures.md`](measures.md).
 - `cdamux digest [--agent <id>]` (ADR-023 rule 4) — the orchestrator's status read, at
   most 1 KB: the rule-2 counts line (it names the unread ask ids), one
   `ask <id> · <worker> · <age> · <text>` line per due ask (unread, or a listed worker's

@@ -5,6 +5,7 @@ mod dismiss;
 mod fleet_draw;
 mod fleet_tree;
 mod graph_view;
+mod installed;
 mod keymap;
 mod link_ui;
 mod refresh;
@@ -47,7 +48,7 @@ use std::process::{Command, ExitCode, Stdio};
 const CUSTOM_PATH_ITEM: &str = "[custom path…]";
 
 #[derive(Parser)]
-#[command(name = "cdamux", version, about = "AI agent sessions on tmux")]
+#[command(name = "cdamux", version = installed::VERSION, about = "AI agent sessions on tmux")]
 struct Cli {
     /// Minimal picker: switch-client then exit (for tmux display-popup -E).
     #[arg(long, global = true)]
@@ -4542,6 +4543,13 @@ fn shell_escape(s: &str) -> String {
 }
 
 fn cmd_doctor() -> ExitCode {
+    println!("cdamux: {}", installed::VERSION);
+    // A warning only: an old binary still works.
+    match installed::doctor_line() {
+        (true, line) => eprintln!("{line}"),
+        (false, line) => println!("{line}"),
+    }
+
     let tmux = Command::new("tmux").arg("-V").output();
     match tmux {
         Ok(o) if o.status.success() => {

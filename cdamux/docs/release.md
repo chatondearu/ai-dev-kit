@@ -32,6 +32,11 @@ gh release create cdamux-vX.Y.Z --verify-tag --title "cdamux X.Y.Z" --notes-file
 Rebuild the system, then:
 
 ```sh
-cdamux --version           # cdamux X.Y.Z
+cdamux --version           # cdamux X.Y.Z (commit <12 hex>)
 readlink -f "$(command -v cdamux)"   # /nix/store/…-cdamux-X.Y.Z/bin/cdamux
+cdamux doctor              # warns when the kit checkout has newer cdamux/ commits
 ```
+
+The commit comes from the Git checkout (`cargo`) or from the flake (Nix); `-dirty` marks
+uncommitted changes, `unknown` a source without Git. `doctor` finds the checkout through the
+`cda-kanban` skill link `install.sh` writes for any agent, and reads local commits only.

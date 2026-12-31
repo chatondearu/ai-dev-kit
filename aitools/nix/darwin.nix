@@ -8,7 +8,7 @@
 let
   templates = ./../templates;
   isDarwin = true;
-  cdamuxPkg = pkgs.callPackage ../../cdamux/nix/package.nix {};
+  cdamuxPkg = pkgs.callPackage ../../cdamux/nix/package.nix {inherit (config.cda.aitools.cdamux) commit;};
   kissHooksPkg = pkgs.callPackage ./kiss-hooks-package.nix {};
   graphifyPkg = pkgs.callPackage ./graphify-package.nix {};
   coolifyPkg = pkgs.callPackage ./coolify-cli-package.nix {};

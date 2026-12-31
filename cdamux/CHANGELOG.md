@@ -5,6 +5,13 @@ One section per release, newest first. How to cut one:
 
 ## Unreleased
 
+- **Changed:** `cdamux worker reap` now handles dormant workers too, and `error` ones at rest
+  whose PRs are all merged or closed. A blocked worker is listed with its open ask and never
+  killed. The total reads `of <m> worker(s)`, no longer `live worker(s)`.
+- `cdamux digest` lists live workers first, with the age of their oldest unread message, and
+  compacts their lines instead of cutting one off. Read, unanswered asks of dormant workers
+  now come after the live lines.
+- Fix: `cdamux worker ls --all` no longer prints blank rows for killed workers.
 - **On by default:** an inbox unread 10 min after it became due gets one more wake, then after
   10 min more one `error` to the recipient's parent (`[orchestrator].unread_delay_mins`). A
   worker idle without `done` for 15 min is reported to its parent once

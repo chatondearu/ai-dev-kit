@@ -48,7 +48,8 @@ fn worker_ls_empty_under_caller() {
 }
 
 /// `worker ls` lists live sessions only; `--all` adds the recorded ones whose session is
-/// gone; `worker reap` never touches those. No tmux server under the temp `TMUX_TMPDIR`.
+/// gone, never a killed record (no host). `worker reap` handles the dormant ones and lists
+/// a blocked one with its ask. No tmux server under the temp `TMUX_TMPDIR`.
 #[test]
 fn worker_ls_live_by_default_all_on_demand() {
     let tmp = tempfile::tempdir().unwrap();
@@ -74,11 +75,40 @@ fn worker_ls_live_by_default_all_on_demand() {
         "a-gone1",
         r#"{"id":"a-gone1","name":"old","host":"gone-host","role":"worker","parent":"a-orch9","status":"done"}"#,
     ]);
+    run(&[
+        "state",
+        "set",
+        "agents",
+        "a-killed",
+        r#"{"id":"a-killed","host":"","role":"worker","parent":"a-orch9","status":"error"}"#,
+    ]);
     assert_eq!(run(&["worker", "ls"]), "");
     assert_eq!(run(&["worker", "ls", "--all"]), "gone-host\tdormant\n");
-    assert_eq!(run(&["worker", "reap", "--dry-run"]), "worker reap: would kill 0 of 0 live worker(s) (dry-run)\n");
-    assert_eq!(run(&["worker", "reap"]), "worker reap: killed 0 of 0 live worker(s)\n");
+    // No path, no branch: nothing proves the work is over.
+    assert_eq!(
+        run(&["worker", "reap"]),
+        "keep gone-host (path unknown)\nworker reap: killed 0 of 1 worker(s)\n"
+    );
     assert!(run(&["state", "get", "agents", "a-gone1"]).contains("gone-host"));
+
+    run(&["state", "append", "agents", "a-gone1", r#"{"status":"working"}"#]);
+    run(&["msg", "send", "--to", "a-orch9", "--from", "a-gone1", "--kind", "ask", "which\nbase?"]);
+    let out = run(&["worker", "reap"]);
+    assert!(out.starts_with("keep gone-host (blocked: m-"), "{out}");
+    assert!(out.contains(" unanswered ") && out.contains(": which base?)\n"), "{out}");
+
+    // Dormant and done with a cwd that is no git checkout: killed.
+    let cwd = serde_json::json!({"status": "done", "cwd": tmp.path().join("removed")}).to_string();
+    run(&["state", "append", "agents", "a-gone1", &cwd]);
+    assert_eq!(
+        run(&["worker", "reap", "--dry-run"]),
+        "would kill a-gone1 gone-host (no git checkout)\nworker reap: would kill 1 of 1 worker(s) (dry-run)\n"
+    );
+    assert_eq!(
+        run(&["worker", "reap"]),
+        "killed a-gone1 gone-host (no git checkout)\nworker reap: killed 1 of 1 worker(s)\n"
+    );
+    assert_eq!(run(&["worker", "ls", "--all"]), "");
 }
 
 /// `cdamux digest` (ADR-023 rule 4): the recorded worker is listed dormant (no tmux

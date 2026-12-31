@@ -709,10 +709,11 @@ enum WorkerCommands {
         #[arg(long)]
         all: bool,
     },
-    /// Kill the caller's finished workers (as `worker kill`; worktrees stay): status `done`,
-    /// or `idle` and quiet for 10 min with no open ask, whose branch has a merged or closed
-    /// PR; and `done` ones with no PR and nothing unmerged (reviewer, planner, research).
-    #[command(after_help = "Prints `killed <id> <host> (<why>)` or `keep <host> (<why>)` per live worker, then a summary.\nExit 1: a kill failed.")]
+    /// Kill the caller's finished workers, live or dormant (worktrees stay): `done`, at rest
+    /// (`idle` or `error`, quiet for 10 min) or dormant ones whose PRs are all merged or
+    /// closed; and `done` ones with no PR and nothing unmerged (reviewer, planner,
+    /// research). A blocked worker is listed with its open ask, never killed.
+    #[command(after_help = "Prints `killed <id> <host> (<why>)` or `keep <host> (<why>)` per worker, then a summary.\nExit 1: a kill failed.")]
     Reap {
         /// Print what would be killed; kill nothing.
         #[arg(long)]
@@ -3399,7 +3400,8 @@ fn cmd_worker_ls(all: bool) -> ExitCode {
     };
     match list_workers(&caller_id) {
         Ok(rows) => {
-            for r in rows.iter().filter(|r| all || r.live()) {
+            // A killed record has no host left: it would print as a blank row.
+            for r in rows.iter().filter(|r| !r.host.is_empty() && (all || r.live())) {
                 println!("{}", worker_ls_line(r));
             }
             ExitCode::SUCCESS
@@ -3426,7 +3428,10 @@ fn cmd_worker_reap(dry_run: bool) -> ExitCode {
     let (mut killed, mut failed) = (0usize, false);
     for it in &items {
         match (&it.verdict, &it.error) {
-            (cdamux_core::Verdict::Keep(why), _) => println!("keep {} ({why})", it.row.host),
+            (cdamux_core::Verdict::Keep(why), _) => match &it.detail {
+                Some(d) => println!("keep {} ({why}: {d})", it.row.host),
+                None => println!("keep {} ({why})", it.row.host),
+            },
             (cdamux_core::Verdict::Clean(_), Some(e)) => {
                 eprintln!("worker reap: {}: {e}", it.row.host);
                 failed = true;
@@ -3439,7 +3444,7 @@ fn cmd_worker_reap(dry_run: bool) -> ExitCode {
         }
     }
     println!(
-        "worker reap: {} {killed} of {} live worker(s){}",
+        "worker reap: {} {killed} of {} worker(s){}",
         if dry_run { "would kill" } else { "killed" },
         items.len(),
         if dry_run { " (dry-run)" } else { "" }

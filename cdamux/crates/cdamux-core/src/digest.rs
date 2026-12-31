@@ -16,6 +16,12 @@ pub const DIGEST_MAX_BYTES: usize = 1024;
 /// Ask ids named on the counts line, as the hooks' `digest_line` (`DIGEST_MAX_IDS`).
 const DIGEST_MAX_IDS: usize = 5;
 
+/// Room for the cut marker: "… " (4 bytes) + up to 4 digits + " more line(s)".
+const CUT_MARKER_BYTES: usize = 24;
+
+/// Names per `live:` line, when the live rows do not fit.
+const LIVE_NAMES_PER_LINE: usize = 5;
+
 /// Task title shown as a worker's intent.
 const INTENT_CHARS: usize = 40;
 
@@ -74,6 +80,8 @@ struct Worker {
     live: bool,
     /// Seconds since its record was last written (status / turn changes).
     age: Option<u64>,
+    /// Age of the oldest message it has not read; only looked up for a live one.
+    unread: Option<u64>,
     pr: Option<String>,
     /// A child orchestrator (shown as an `orch` row), not a worker (#788).
     orch: bool,
@@ -102,19 +110,37 @@ fn caller_workers(caller: &str, live: &HashSet<String>, now: u64) -> Vec<Worker>
                     None => format!("PR #{n}"),
                 })
             });
+            let live = live.contains(host);
+            let unread = live
+                .then(|| read_messages(&id, false).ok())
+                .flatten()
+                .and_then(|msgs| msgs.iter().map(|m| m.ts).min())
+                .map(|ts| now.saturating_sub(ts));
             Some(Worker {
-                name: s("name").unwrap_or(&id).to_string(),
+                name: s("name").filter(|n| !n.is_empty()).unwrap_or(&id).to_string(),
                 status: s("status").unwrap_or("-").to_string(),
-                live: live.contains(host),
+                live,
                 age,
+                unread,
                 pr,
                 orch: role == Some("orchestrator"),
                 id,
             })
         })
         .collect();
-    rows.sort_by(|a, b| a.name.cmp(&b.name));
+    // Live first: the size cap cuts from the end.
+    rows.sort_by(|a, b| (!a.live, &a.name).cmp(&(!b.live, &b.name)));
     rows
+}
+
+/// `text` on one line, at most [`ASK_PREVIEW_CHARS`] characters.
+pub(crate) fn preview(text: &str) -> String {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut out: String = text.chars().take(ASK_PREVIEW_CHARS).collect();
+    if text.chars().count() > ASK_PREVIEW_CHARS {
+        out.push('…');
+    }
+    out
 }
 
 /// The digest of `caller` (an orchestrator agent id): the unread counts (short, with the
@@ -155,25 +181,21 @@ fn digest_at(caller: &str, live: &HashSet<String>, now: u64) -> Result<String, M
     let events = crate::log::log_dir().map(|d| crate::log::read_since(&d, 0)).unwrap_or_default();
     let tasks = Tasks::fold(&events);
 
-    let mut lines = vec![inbox_counts_line(&unread)];
-    lines.extend(asks.iter().map(|m| {
-            let text: String = m.text.split_whitespace().collect::<Vec<_>>().join(" ");
-            let mut preview: String = text.chars().take(ASK_PREVIEW_CHARS).collect();
-            if text.chars().count() > ASK_PREVIEW_CHARS {
-                preview.push('…');
-            }
-            format!(
-                "ask {} · {} · {} · {preview}",
-                m.id,
-                name_of(&m.from),
-                format_age(now.saturating_sub(m.ts))
-            )
-    }));
-    lines.extend(decision_lines(&events, caller, now));
-    if workers.is_empty() {
-        lines.push("workers: none".into());
-    }
-    for w in &workers {
+    // A read, unanswered ask of a dormant worker is old news: it goes after the live rows,
+    // so records left behind never push a live worker past the cap.
+    let ask_line = |m: &Message| {
+        format!(
+            "ask {} · {} · {} · {}",
+            m.id,
+            name_of(&m.from),
+            format_age(now.saturating_sub(m.ts)),
+            preview(&m.text)
+        )
+    };
+    let (due, stale): (Vec<&Message>, Vec<&Message>) = asks.iter().partition(|m| {
+        unread.iter().any(|u| u.id == m.id) || workers.iter().any(|w| w.live && w.id == m.from)
+    });
+    let row = |w: &Worker, full: bool| {
         let mut line = format!(
             "{} {} · {} · {} · {}",
             if w.orch { "orch" } else { "worker" },
@@ -182,6 +204,16 @@ fn digest_at(caller: &str, live: &HashSet<String>, now: u64) -> Result<String, M
             if w.live { "live" } else { "dormant" },
             w.age.map_or("-".into(), format_age)
         );
+        if let Some(age) = w.unread {
+            line.push_str(&format!(" · unread {}", format_age(age)));
+        }
+        let awaiting = asks.iter().find(|m| m.from == w.id);
+        if !full {
+            if let Some(m) = awaiting {
+                line.push_str(&format!(" · awaiting {}", m.id));
+            }
+            return line;
+        }
         if let Some(m) = all.iter().rev().find(|m| m.from == w.id) {
             line.push_str(&format!(" · last {} {}", m.kind, format_age(now.saturating_sub(m.ts))));
         }
@@ -205,13 +237,57 @@ fn digest_at(caller: &str, live: &HashSet<String>, now: u64) -> Result<String, M
         if let Some(c) = task.and_then(|t| t.cost) {
             line.push_str(&format!(" · ${c:.2}"));
         }
-        if let Some(m) = asks.iter().find(|m| m.from == w.id) {
+        if let Some(m) = awaiting {
             line.push_str(&format!(" · awaiting {}", m.id));
         }
-        lines.push(line);
-    }
+        line
+    };
+
     // One byte left for the newline the CLI prints after it.
-    Ok(cap_lines(&lines, DIGEST_MAX_BYTES - 1))
+    let max = DIGEST_MAX_BYTES - 1;
+    let mut head = vec![inbox_counts_line(&unread)];
+    head.extend(due.iter().map(|m| ask_line(m)));
+    head.extend(decision_lines(&events, caller, now));
+    if workers.is_empty() {
+        head.push("workers: none".into());
+    }
+    let (live_workers, dormant): (Vec<&Worker>, Vec<&Worker>) = workers.iter().partition(|w| w.live);
+    let mut tail: Vec<String> = stale.iter().map(|m| ask_line(m)).collect();
+    tail.extend(dormant.iter().map(|w| row(w, true)));
+
+    // Full live rows, else short ones; `cap_lines` keeps room for its marker.
+    let fits = |lines: &[String], more: bool| {
+        lines.join("\n").len() <= max - if more { CUT_MARKER_BYTES } else { 0 }
+    };
+    for full in [true, false] {
+        let mut lines = head.clone();
+        lines.extend(live_workers.iter().map(|w| row(w, full)));
+        if fits(&lines, !tail.is_empty()) {
+            lines.extend(tail);
+            return Ok(cap_lines(&lines, max));
+        }
+    }
+    // Still too long: the live workers go right after the counts line, so the cut takes
+    // asks instead. Short rows if they fit there, else names only.
+    let mut lines = vec![head.remove(0)];
+    let mut short = lines.clone();
+    short.extend(live_workers.iter().map(|w| row(w, false)));
+    if fits(&short, true) {
+        lines = short;
+    } else {
+        let names: Vec<String> = live_workers
+            .iter()
+            .map(|w| {
+                let blocked = if w.status == "blocked" { " blocked" } else { "" };
+                let unread = w.unread.map_or(String::new(), |a| format!(" unread {}", format_age(a)));
+                format!("{}{blocked}{unread}", w.name)
+            })
+            .collect();
+        lines.extend(names.chunks(LIVE_NAMES_PER_LINE).map(|c| format!("live: {}", c.join(", "))));
+    }
+    lines.extend(head);
+    lines.extend(tail);
+    Ok(cap_lines(&lines, max))
 }
 
 /// Join `lines` with newlines within `max` bytes: whole lines in order (so the counts
@@ -222,8 +298,7 @@ fn cap_lines(lines: &[String], max: usize) -> String {
     if full.len() <= max {
         return full;
     }
-    // Room for the marker: "… " (4 bytes) + up to 4 digits + " more line(s)".
-    let budget = max.saturating_sub(24);
+    let budget = max.saturating_sub(CUT_MARKER_BYTES);
     let mut out = String::new();
     let mut kept = 0;
     for line in lines {
@@ -320,10 +395,10 @@ mod tests {
             assert_eq!(
                 out,
                 "inbox: 2 unread — 1 ask (m-a1), 0 error, 0 done, 1 report\n\
-                 ask m-a2 · docs · 10m · ready for review?\n\
                  ask m-a1 · fix-api · 2m · which base branch: main or release?\n\
-                 worker docs · idle · dormant · 2h · last ask 10m · awaiting m-a2\n\
-                 worker fix-api · working · live · 3m · last ask 2m · PR #12 OPEN · awaiting m-a1",
+                 worker fix-api · working · live · 3m · last ask 2m · PR #12 OPEN · awaiting m-a1\n\
+                 ask m-a2 · docs · 10m · ready for review?\n\
+                 worker docs · idle · dormant · 2h · last ask 10m · awaiting m-a2",
                 "got:\n{out}"
             );
             // Writes nothing: no ack, no record change.
@@ -392,6 +467,82 @@ mod tests {
             assert!(lines[1].starts_with("ask m-a1 · worker-with-a-long-name-39"), "{out}");
             assert!(lines[2].starts_with("ask m-a2 "), "{out}");
             assert!(lines.last().unwrap().starts_with("… ") && out.ends_with("more line(s)"), "{out}");
+        });
+    }
+
+    /// 30 records left behind, each with an unanswered ask, never hide a live worker, and
+    /// each live worker shows the age of its oldest unread message.
+    #[test]
+    fn old_records_never_hide_a_live_worker() {
+        TempHome::with(|home| {
+            agent(home, json!({"id": "a-orch1", "host": "c-orch", "role": "orchestrator"}), 0);
+            for i in 0..30 {
+                let id = format!("a-old{i:02}");
+                agent(home, worker(&id, &format!("aaa-old-worker-{i:02}"), &format!("gone{i}"), "idle"), 90_000);
+                msg(&format!("m-o{i:02}"), &id, "a-orch1", "ask", 80_000, "an old question", None);
+            }
+            let read = fs::read_to_string(home.join("inbox/a-orch1.jsonl")).unwrap().len();
+            fs::write(home.join("inbox/a-orch1.cursor"), format!("{read}\n")).unwrap();
+            let hosts: Vec<String> = (0..3).map(|i| format!("zz{i}")).collect();
+            for (i, h) in hosts.iter().enumerate() {
+                agent(home, worker(&format!("a-live{i}"), h, h, "working"), 60);
+            }
+            msg("m-u2", "a-orch1", "a-live0", "relay", 120, "newer", None);
+            msg("m-u1", "a-orch1", "a-live0", "relay", 720, "older", None);
+            let hosts: Vec<&str> = hosts.iter().map(String::as_str).collect();
+            let out = digest_at("a-orch1", &live(&hosts), NOW).unwrap();
+            assert!(out.len() < DIGEST_MAX_BYTES, "{} bytes:\n{out}", out.len());
+            assert!(out.contains("worker zz0 · working · live · 1m · unread 12m"), "{out}");
+            assert!(out.contains("worker zz1 · working · live · 1m\n"), "{out}");
+            assert!(out.contains("worker zz2 · working · live · 1m\n"), "{out}");
+        });
+    }
+
+    /// Live rows shrink, then turn into name lists, rather than drop a worker.
+    #[test]
+    fn crowded_live_workers_are_all_shown() {
+        for (count, shape) in [(12, "worker w00-"), (30, "live: w00-")] {
+            TempHome::with(|home| {
+                agent(home, json!({"id": "a-orch1", "host": "c-orch", "role": "orchestrator"}), 0);
+                let names: Vec<String> = (0..count).map(|i| format!("w{i:02}-fix-the-api")).collect();
+                for (i, n) in names.iter().enumerate() {
+                    let mut w = worker(&format!("a-w{i:02}"), n, n, "working");
+                    w["pr"] = json!({"number": 1000 + i, "state": "OPEN"});
+                    agent(home, w, 60);
+                }
+                msg("m-u1", "a-orch1", "a-w00", "relay", 300, "hello", None);
+                let hosts: Vec<&str> = names.iter().map(String::as_str).collect();
+                let out = digest_at("a-orch1", &live(&hosts), NOW).unwrap();
+                assert!(out.len() < DIGEST_MAX_BYTES, "{} bytes:\n{out}", out.len());
+                assert!(names.iter().all(|n| out.contains(n.as_str())), "{out}");
+                assert!(out.contains(shape) && out.contains("unread 5m"), "{out}");
+            });
+        }
+    }
+
+    /// Long due asks are cut before a live worker loses its status.
+    #[test]
+    fn long_asks_do_not_reduce_live_rows_to_names() {
+        TempHome::with(|home| {
+            agent(home, json!({"id": "a-orch1", "host": "c-orch", "role": "orchestrator"}), 0);
+            agent(home, worker("a-w1", "fix-api", "fix-api", "blocked"), 60);
+            for i in 0..12 {
+                msg(&format!("m-a{i:02}"), "a-w1", "a-orch1", "ask", 30, &format!("{i} {}", "x".repeat(80)), None);
+            }
+            let out = digest_at("a-orch1", &live(&["fix-api"]), NOW).unwrap();
+            assert!(out.len() < DIGEST_MAX_BYTES, "{out}");
+            assert_eq!(out.lines().nth(1), Some("worker fix-api · blocked · live · 1m · awaiting m-a00"), "{out}");
+            assert!(out.contains("\nask m-a00 · fix-api"), "{out}");
+        });
+    }
+
+    /// A record whose name is empty is shown by its id, never as a blank row.
+    #[test]
+    fn nameless_record_is_shown_by_id() {
+        TempHome::with(|home| {
+            agent(home, worker("a-nn", "", "gone", "idle"), 60);
+            let out = digest_at("a-orch1", &live(&[]), NOW).unwrap();
+            assert!(out.contains("worker a-nn · idle · dormant"), "{out}");
         });
     }
 

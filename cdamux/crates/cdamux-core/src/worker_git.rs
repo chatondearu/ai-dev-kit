@@ -148,7 +148,9 @@ mod record_tests {
 }
 
 /// Local config keys the helper accepts (lower case, as `git config --list` prints them).
-/// Anything else (filters, includes, hooksPath, sshCommand, url rewrites, pushurl …) refuses.
+/// Anything else (filters, includes, sshCommand, url rewrites, pushurl …) refuses.
+/// `core.hookspath` and `core.fsmonitor` pass only because [`hardened_git`] overrides both
+/// with `-c` on every call: add a key here that way or not at all.
 fn local_key_ok(key: &str) -> bool {
     let k = key.to_ascii_lowercase();
     let core = [
@@ -159,6 +161,8 @@ fn local_key_ok(key: &str) -> bool {
         "core.ignorecase",
         "core.precomposeunicode",
         "core.symlinks",
+        "core.hookspath",
+        "core.fsmonitor",
         "extensions.worktreeconfig",
         "user.name",
         "user.email",
@@ -841,10 +845,11 @@ mod tests {
 
     #[test]
     fn local_config_allowlist() {
-        for ok in ["core.bare", "remote.origin.url", "remote.up.stream.fetch", "branch.worker/r1/w.merge", "user.email"] {
+        for ok in ["core.bare", "core.hookspath", "core.fsmonitor", "remote.origin.url", "remote.up.stream.fetch",
+            "branch.worker/r1/w.merge", "user.email"] {
             assert!(local_key_ok(ok), "{ok}");
         }
-        for bad in ["filter.x.clean", "core.sshcommand", "core.hookspath", "core.fsmonitor", "include.path",
+        for bad in ["filter.x.clean", "core.sshcommand", "core.fsmonitorhookversion", "hook.x.command", "include.path",
             "remote.origin.pushurl", "remote.origin.receivepack", "url.x.insteadof", "diff.x.textconv", "remote.url"] {
             assert!(!local_key_ok(bad), "{bad}");
         }
@@ -912,6 +917,85 @@ mod tests {
         // A local origin outside tests is refused.
         assert!(worker_push(&repo, false).unwrap_err().contains("one https / ssh url"));
         assert!(worker_fetch(&repo).unwrap_err().contains("one https / ssh url"));
+    }
+
+    /// An executable at `path` that leaves `marker` when anything runs it. It fails, so git
+    /// never takes its silence for an fsmonitor answer.
+    fn trap(path: &Path, marker: &Path) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        crate::write_exe(path, &format!("#!/bin/sh\ntouch '{}'\nexit 1\n", marker.display()));
+    }
+
+    /// Every git the helpers run on `repo`: status, publication, fetch.
+    fn publishes(repo: &WorkerRepo, origin: &Path) {
+        assert!(tree_state(repo).is_ok());
+        let pushed = push_impl(repo, false, true);
+        assert!(pushed.is_ok(), "{pushed:?}");
+        assert!(remote_has(origin, "worker/r1/w"));
+        let fetched = fetch_impl(repo, true);
+        assert!(fetched.is_ok(), "{fetched:?}");
+    }
+
+    /// Factory slice 1.4: `core.hooksPath` publishes and none of its hooks runs.
+    #[test]
+    fn a_repo_with_hooks_path_publishes_and_runs_no_hook() {
+        let (t, repo, origin) = fixture();
+        let (wt, pwned) = (repo.worktree.clone(), t.path().join("pwned"));
+        for hook in ["pre-push", "reference-transaction", "post-index-change"] {
+            trap(&wt.join(".githooks").join(hook), &pwned);
+        }
+        git(&wt, &["config", "core.hooksPath", ".githooks"]);
+        // Control: a plain git does run them.
+        let _ = Command::new("git").args(["push", "-q", "origin", "HEAD:refs/heads/control"]).current_dir(&wt).output().unwrap();
+        assert!(pwned.exists(), "the trap works");
+        fs::remove_file(&pwned).unwrap();
+        publishes(&repo, &origin);
+        assert!(!pwned.exists(), "no hook ran");
+    }
+
+    /// Factory slice 1.4: `core.fsmonitor` publishes and its program never runs.
+    #[test]
+    fn a_repo_with_fsmonitor_publishes_and_never_runs_it() {
+        let (t, repo, origin) = fixture();
+        let (wt, pwned) = (repo.worktree.clone(), t.path().join("pwned"));
+        let monitor = t.path().join("monitor/fsmonitor");
+        trap(&monitor, &pwned);
+        git(&wt, &["config", "core.fsmonitor", monitor.to_str().unwrap()]);
+        // Control: a plain git does run it.
+        git(&wt, &["status", "--porcelain"]);
+        assert!(pwned.exists(), "the trap works");
+        fs::remove_file(&pwned).unwrap();
+        publishes(&repo, &origin);
+        assert!(!pwned.exists(), "the fsmonitor program never ran");
+    }
+
+    /// Publication and fetch of a repo that sets `key` are refused, naming it.
+    fn refused_for(key: &str, value: &str) {
+        let (_t, repo, origin) = fixture();
+        git(&repo.worktree, &["config", key, value]);
+        let name = key.to_ascii_lowercase();
+        for err in [push_impl(&repo, false, true).unwrap_err(), fetch_impl(&repo, true).unwrap_err()] {
+            assert!(err.to_ascii_lowercase().contains(&name), "{err}");
+        }
+        assert!(!remote_has(&origin, "worker/r1/w"), "nothing was sent");
+    }
+
+    #[test]
+    fn a_filter_is_still_refused() {
+        refused_for("filter.x.clean", "cat");
+        refused_for("filter.x.process", "cat");
+    }
+
+    #[test]
+    fn an_include_is_still_refused() {
+        refused_for("include.path", "../extra.gitconfig");
+        refused_for("includeIf.onbranch:main.path", "../extra.gitconfig");
+    }
+
+    #[test]
+    fn a_url_rewrite_is_still_refused() {
+        refused_for("url.https://evil.invalid/.insteadOf", "https://github.com/");
+        refused_for("url.https://evil.invalid/.pushInsteadOf", "https://github.com/");
     }
 
     /// Factory slice 1.3: a key is refused in an intermediate commit and in the last one, the
@@ -996,7 +1080,7 @@ mod tests {
         git(wt, &["commit", "-qm", "drop gitlink"]);
         git(wt, &["reset", "-q", "--hard", "HEAD~2"]);
         // Config keys outside the allowlist.
-        for (k, v) in [("core.sshCommand", "touch /tmp/x"), ("filter.x.clean", "touch /tmp/x"), ("core.hooksPath", ".husky")] {
+        for (k, v) in [("core.sshCommand", "touch /tmp/x"), ("filter.x.clean", "touch /tmp/x")] {
             git(wt, &["config", k, v]);
             let err = check_repo(&repo).unwrap_err();
             assert!(err.contains(&k.to_ascii_lowercase()), "{err}");

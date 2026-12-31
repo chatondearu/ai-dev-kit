@@ -1,6 +1,6 @@
 ---
 title: "feat(cdamux): record usage per role and tier (tier policy slice 1)"
-status: ready
+status: in-review
 priority: P1
 updated: 2026-12-31
 github_issue: 974

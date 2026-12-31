@@ -2,8 +2,9 @@
 
 #cdamux #research #cost
 
-Baseline for slice 6 of #973. Status 2026-12-22: recording shipped, **measured table not
-filled yet** (it needs a rebuilt cdamux and 10 real slices).
+Baseline for slice 6 of #973. Status 2026-12-31: recording covers sandboxed Claude workers,
+`run` modes and marks silent clients `unknown`; **measured table not filled yet** (it needs a
+reinstalled cdamux and 10 real slices).
 
 ## Fill it
 

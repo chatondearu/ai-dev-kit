@@ -656,6 +656,20 @@ pub fn read_body(worktree: &Path, path: &Path) -> Result<Vec<u8>, String> {
 /// [`read_body`]'s descriptor chain for absolute `abs` under `root`, at most `max` bytes.
 /// Errors name the file as `{what}` for the caller to fill.
 pub fn read_nofollow(root: &Path, abs: &Path, max: u64) -> Result<Vec<u8>, String> {
+    let file = open_nofollow(root, abs)?;
+    if file.metadata().map_err(|e| e.to_string())?.len() > max {
+        return Err(format!("{{what}} is larger than {max} bytes"));
+    }
+    let mut body = Vec::new();
+    file.take(max + 1).read_to_end(&mut body).map_err(|e| e.to_string())?;
+    if body.len() as u64 > max {
+        return Err(format!("{{what}} is larger than {max} bytes"));
+    }
+    Ok(body)
+}
+
+/// Open the regular file `abs` under `root` without following a link below `root`.
+pub(crate) fn open_nofollow(root: &Path, abs: &Path) -> Result<fs::File, String> {
     let (worktree, path) = (root, abs);
     let refuse = || format!("{{what}} must be a regular file of the worktree: {}", path.display());
     let rel = abs.strip_prefix(worktree).map_err(|_| refuse())?;
@@ -678,21 +692,13 @@ pub fn read_nofollow(root: &Path, abs: &Path, max: u64) -> Result<Vec<u8>, Strin
     if !meta.file_type().is_file() || std::os::unix::fs::MetadataExt::nlink(&meta) != 1 {
         return Err(format!("{} (not a regular file with one link)", refuse()));
     }
-    if meta.len() > max {
-        return Err(format!("{{what}} is larger than {max} bytes"));
-    }
     let fd = OwnedFd::from(file);
     let real = fd_path(&fd).ok_or_else(refuse)?;
     let root_real = worktree.canonicalize().map_err(|e| e.to_string())?;
     if !real.starts_with(&root_real) {
         return Err(format!("{} (it resolves to {})", refuse(), real.display()));
     }
-    let mut body = Vec::new();
-    fs::File::from(fd).take(max + 1).read_to_end(&mut body).map_err(|e| e.to_string())?;
-    if body.len() as u64 > max {
-        return Err(format!("{{what}} is larger than {max} bytes"));
-    }
-    Ok(body)
+    Ok(fs::File::from(fd))
 }
 
 /// `gh` arguments of a worker PR: every value in `--flag=value` form (a title or base that

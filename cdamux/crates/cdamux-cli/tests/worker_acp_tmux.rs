@@ -158,5 +158,6 @@ fn an_acp_block_spawns_under_the_sandbox_and_a_msg_is_a_prompt_turn() {
     assert!(sent.status.success(), "{sent:?}");
     let kinds = wait_for_turns(&log, 2);
     assert_eq!(kinds.iter().filter(|k| *k == "agent.turn").count(), 2, "{kinds:?}");
-    assert_eq!(kinds.iter().filter(|k| *k == "usage").count(), 2, "{kinds:?}");
+    // One per turn, after the spawn's `unreported` marker.
+    assert_eq!(kinds.iter().filter(|k| *k == "usage").count(), 3, "{kinds:?}");
 }

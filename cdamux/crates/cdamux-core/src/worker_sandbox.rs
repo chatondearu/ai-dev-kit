@@ -416,6 +416,7 @@ pub fn sandbox_run(host: &str, agent_id: &str, argv: &[String]) -> Result<i32, S
             cda_hook: run.cda_hook.clone(),
             ref_dirs: vec![run.worktree.clone(), dir.join("tmp")],
             refs_dir: dir.join("refs"),
+            client_home: dir.join("home"),
         },
     )
     .map_err(|e| format!("broker: {e}"))?;

@@ -36,7 +36,8 @@ fn kit_checkout(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     skills.into_iter().flatten().find_map(|dir| {
         let skill = dir.join("skills/cda-kanban").canonicalize().ok()?;
         let kit = skill.ancestors().nth(3)?;
-        kit.join("cdamux/Cargo.toml").is_file().then(|| kit.to_path_buf())
+        // Without its own `.git` (a copy of the sources) git would answer for a parent repository.
+        (kit.join("cdamux/Cargo.toml").is_file() && kit.join(".git").exists()).then(|| kit.to_path_buf())
     })
 }
 
@@ -126,6 +127,8 @@ mod tests {
         std::os::unix::fs::symlink(kit.join("skills/core/cda-kanban"), skills.join("cda-kanban")).unwrap();
 
         let home = |name: &str| (name == "HOME").then(|| root.join("home").into_os_string());
+        assert_eq!(kit_checkout(home), None, "a copy without .git is not a checkout");
+        std::fs::create_dir(kit.join(".git")).unwrap();
         assert_eq!(kit_checkout(home), Some(kit.clone()));
         assert_eq!(kit_checkout(|_| None), None);
     }

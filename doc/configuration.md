@@ -289,10 +289,25 @@ optionally behind `mise exec --` / `nix develop [.#<attr>] -c`, syntax checks (`
 read-only `doc-hygiene.sh --check|--report`, and `migrate-layout.sh <worktree>
 [--dry-run]` on that worker's own worktree only, and flake maintenance in the worktree (`nix flake update
 <input>`, `nix flake lock --update-input <input>`, `nix flake check`, `nix build .#<attr>
-[--no-link] [-L] [--dry-run]`, `nix eval .#<attr> [--raw|--json]`; no `nix run|shell|
+[--no-link] [-L] [--dry-run]`, `nix eval .#<attr> [--raw|--json] [--apply
+builtins.length|builtins.attrNames]`, `nix flake metadata|show --no-update-lock-file
+--no-allow-import-from-derivation [--json]`; no `nix run|shell|
 profile|copy`, `darwin-rebuild`, `nixos-rebuild`), `mise ls-remote <tool>`, `mise registry
 [<tool>]` and `mise install [<tool>[@<version>] …]` from the worktree, and read-only `git
-log|diff|show|ls-tree|hash-object` (no `-w`). No web tool by default: `cdamux worker spawn
+log|diff|show|ls-tree|hash-object` (no `-w`).
+
+Reads (ADR-019 amendment 2026-12-31 (b)): a literal line of pure readers (`cat`, `grep`,
+`head`, `tail`, `wc`, `ls`, `jq`, `rg`, `git log|show|diff|status|grep`, `cdamux msg`) is
+judged by its commands, so a word such as "push" or `KEY=` in an argument does not refuse
+it. Also closed forms of `git status|ls-files|rev-parse|grep|branch|ls-remote origin|worktree
+list|for-each-ref`, `gh pr status`, `gh run list`, `gh release view|list`, `gh search`,
+`gh api repos/<this repo>/compare/<base>...<head>` (no flag), `tmux ls`, `cdamux worker ls
+[--all]`, and reads of another worktree of the same repo: `git -C <abs path>
+log|rev-parse|branch --show-current|worktree list`, `git --no-optional-locks -C <abs path>
+status|diff --stat|--name-only --no-ext-diff --no-textconv` (never `cd <path> &&`). A
+refusal names the accepted form.
+
+No web tool by default: `cdamux worker spawn
 --web` is research / study only (ADR-019 amendments 2026-12-07 / 12-08 / 12-14). Claude adds
 `WebSearch` and `WebFetch`. Codex gets live web search and sandbox network. Grok (macOS)
 drops `--disable-web-search`, allows `WebFetch`, and opens the proxy to any host name.
@@ -588,9 +603,18 @@ it):
 ```toml
 [worker.projects."~/dev/my-app"]   # main checkout path
 allow = ["pnpm exec dotenvx", "dotenvx"]
+# remote flakes text-guarded Claude workers may name in `nix flake metadata|show`
+flake_refs = ["github:chatondearu/ai-dev-kit"]
 ```
 
-Each entry allows that command, alone or with arguments, as one plain line (no pipe, quotes
+A `flake_refs` entry is `github:|gitlab:|sourcehut:<owner>/<repo>[/<branch>]`; a worker may
+name it as is or followed by `/<40-hex rev>`, only in those two commands with both flags.
+Any other remote ref is refused.
+
+`docker ps`, `docker logs` and `docker inspect` go through `allow` too. **Risk:** the Docker
+socket is root-equivalent, and `inspect` prints a container's environment, secrets included.
+
+Each `allow` entry allows that command, alone or with arguments, as one plain line (no pipe, quotes
 or `$`). Push and `gh` rules and every deny rule still apply. An entry that is empty, holds
 a shell metacharacter or `*`, or is a bare shell, interpreter or runner (`bash`, `pnpm`,
 `pnpm exec`, `npx`, `env`, `sudo`, `git`, `gh` …) refuses the spawn. Opting in a tool that

@@ -1535,6 +1535,44 @@ The rule for this list: a key that names a program is accepted only when every h
 overrides it. Filters, includes, `core.sshCommand`, URL rewrites, `hook.*` and every other
 key stay refused. Rollback: remove the two keys.
 
+## Amendment 2026-12-31 (b) — text guard: fewer false refusals of reads and messages
+
+Factory slice 1.14, maintainer decision D3 (card option B): until the text guard is removed,
+only false refusals of reads and messages are fixed. No new write form.
+
+- **Pure readers first** (amends 2026-12-01, where push detection ran first): a literal line
+  whose every command is `cat`, `grep`, `head`, `tail`, `wc`, `ls`, `jq`, `rg`,
+  `shellcheck`, `cdamux msg|state get|worker ls`, `tmux ls`, `git
+  log|show|diff|status|ls-files|ls-tree|rev-parse|merge-base` or a read form below is
+  allowed before every text rule. A literal line runs exactly those argvs, so a reader
+  cannot push. `git add|commit`, `gh`, `find` and `sed` keep the old order.
+- **Quoted `=`**: on a literal line that is not all fast-path commands, the assignment,
+  wrapper and `find -exec` rules judge the non-reader commands only.
+- **Closed read forms** (`git_reads.rs`): `git grep`, `git branch`, `git ls-remote origin`
+  (reverses "Not added" of 2026-12-10), `git worktree list`, `git for-each-ref` (no
+  `--shell|--perl|--python|--tcl`, no signature atom: it runs `gpg.program`). Each has a
+  prefix allow rule, so the guard refuses every other form (an opted-in prefix excepted).
+- **Sibling worktrees** (amends K2): one literal `git -C <abs path>` command, closed flags,
+  `status|diff` only with `--no-optional-locks`. The path is in the worker's own
+  `git worktree list`, its `.git` leads back to the same common dir, no per-worktree config
+  exists, and `status|diff` also need an index without submodules: the sibling's worker
+  writes that tree, and git must not run a program it chose. `cd <path> && git …` stays
+  refused when `<path>` is outside the worktree.
+- **`gh api`**: `repos/<origin's repo>/compare/<base>...<head>`, no other word.
+  `Bash(gh api *)` is never rendered.
+- **Nix**: `flake metadata|show` with `--no-update-lock-file
+  --no-allow-import-from-derivation`; a remote ref only when the user config lists it
+  (`flake_refs`); `eval --apply` of `builtins.length` or `builtins.attrNames`.
+- **`tmux ls`** bare only (a format runs `#(cmd)`).
+
+Not done, on purpose (the sandbox replaces the text guard): `docker cp`, `gh pr edit <n>`,
+`gh release download` rules, `orch.sh` opt-in, `git rebase --continue`, `git reset --soft`,
+`env VAR=…`. The `grep` pattern with `{0,140}` denied by Claude Code itself (card case 2)
+was not reproduced; no `Bash(grep *)` rule was added.
+
+Residual: a worker can read the log, status and diff statistics of sibling worktrees, and
+`tmux ls` shows the operator's session names.
+
 ## References
 
 - Audit `orchestration-audit-fable.md` C3, H4, L4; owner decisions Q2, Q3, Q7, Q24, Q25

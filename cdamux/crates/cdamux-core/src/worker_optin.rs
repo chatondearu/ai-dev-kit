@@ -67,7 +67,29 @@ pub fn project_allow(cfg: &WorkerConfig, path: &Path) -> Result<Vec<String>, Str
     let Some(root) = main_checkout(path) else {
         return Ok(Vec::new());
     };
+    // A bad flake ref of the project refuses here too, so spawn and restore name it.
+    projects_of(cfg, &root).flat_map(|p| &p.flake_refs).try_for_each(|r| validate_flake_ref(r))?;
     projects_of(cfg, &root).flat_map(|p| p.allow.iter().map(|e| validate_entry(e))).collect()
+}
+
+/// `github:|gitlab:|sourcehut:<owner>/<repo>[/<branch>]`: no query, fragment or local path.
+pub fn validate_flake_ref(r: &str) -> Result<(), String> {
+    let plain = |s: &str| {
+        !s.is_empty() && s != ".." && s.chars().all(|c| c.is_ascii_alphanumeric() || "_.~-".contains(c))
+    };
+    let parts = ["github:", "gitlab:", "sourcehut:"].iter().find_map(|s| r.strip_prefix(s));
+    let ok = parts.is_some_and(|p| p.split('/').count() >= 2 && p.split('/').all(plain));
+    ok.then_some(()).ok_or_else(|| {
+        format!("[worker.projects] flake_refs entry {r:?} is not github:|gitlab:|sourcehut:<owner>/<repo>[/<branch>]")
+    })
+}
+
+/// The flake refs of the project `path` belongs to ([`project_allow`] validates them).
+pub(crate) fn project_flake_refs(cfg: &WorkerConfig, path: &Path) -> Vec<String> {
+    let Some(root) = main_checkout(path).filter(|_| !cfg.projects.is_empty()) else {
+        return Vec::new();
+    };
+    projects_of(cfg, &root).flat_map(|p| &p.flake_refs).filter(|r| validate_flake_ref(r).is_ok()).cloned().collect()
 }
 
 /// The `[worker.projects]` blocks naming the canonical main checkout `root`.
@@ -96,7 +118,7 @@ pub fn check_config(cfg: &crate::Config, project: Option<&Path>, extra: &[String
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let canonical = |p: &str| crate::account::expand_tilde(p, home.clone()).canonicalize().ok();
     let main = project.and_then(|p| main_checkout(p).or_else(|| p.canonicalize().ok()));
-    let configured = cfg
+    let scoped: Vec<&crate::WorkerProject> = cfg
         .worker
         .projects
         .iter()
@@ -104,8 +126,11 @@ pub fn check_config(cfg: &crate::Config, project: Option<&Path>, extra: &[String
             Some(_) => main.is_some() && canonical(key) == main,
             None => extra.is_empty(),
         })
-        .flat_map(|(_, p)| p.allow.iter());
+        .map(|(_, p)| p)
+        .collect();
+    let configured = scoped.iter().flat_map(|p| p.allow.iter());
     let mut out = ConfigCheck {
+        refused: scoped.iter().flat_map(|p| &p.flake_refs).filter_map(|r| validate_flake_ref(r).err()).collect(),
         // Roots are not `~` expanded, like project discovery.
         root: main.as_ref().and_then(|m| {
             cfg.projects
@@ -126,16 +151,21 @@ pub fn check_config(cfg: &crate::Config, project: Option<&Path>, extra: &[String
 }
 
 /// Rendered Claude worker settings with the opted-in `prefixes` (two allow rules each, and
-/// passed to the guard). Unchanged without prefixes.
-pub(crate) fn customize_settings(settings: String, prefixes: &[String]) -> Option<String> {
-    if prefixes.is_empty() {
+/// passed to the guard) and the listed `flake_refs` (guard arguments only: the template
+/// already allows `nix flake metadata|show`). Unchanged without either.
+pub(crate) fn customize_settings(settings: String, prefixes: &[String], flake_refs: &[String]) -> Option<String> {
+    if prefixes.is_empty() && flake_refs.is_empty() {
         return Some(settings);
     }
     let mut v: Value = serde_json::from_str(&settings).ok()?;
     let allow = v["permissions"]["allow"].as_array_mut()?;
     allow.extend(prefixes.iter().flat_map(|p| [json!(format!("Bash({p})")), json!(format!("Bash({p} *)"))]));
-    // Validated prefixes hold no quote.
-    let args: String = prefixes.iter().map(|p| format!(" '--allow={p}'")).collect();
+    // Validated prefixes and refs hold no quote.
+    let args: String = prefixes
+        .iter()
+        .map(|p| format!(" '--allow={p}'"))
+        .chain(flake_refs.iter().map(|r| format!(" '--flake-ref={r}'")))
+        .collect();
     let command = &mut v["hooks"]["PreToolUse"][0]["hooks"][0]["command"];
     let with_args = command.as_str()?.strip_suffix(" || exit 2").map(|c| format!("{c}{args} || exit 2"))?;
     *command = json!(with_args);
@@ -162,6 +192,26 @@ mod tests {
         ] {
             assert!(validate_entry(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn flake_refs_name_a_forge_repo() {
+        for ok in ["github:o/r", "gitlab:o/r/main", "sourcehut:~o/r"] {
+            assert!(validate_flake_ref(ok).is_ok(), "{ok}");
+        }
+        for bad in ["", "github:o", "path:/x", ".", "git+ssh://h/r", "github:o/r?dir=x", "github:o/r#a", "github:o/..", "github:o/r'"] {
+            assert!(validate_flake_ref(bad).is_err(), "{bad:?}");
+        }
+        let repo = tempfile::tempdir().unwrap();
+        assert!(Command::new("git").arg("-C").arg(repo.path()).args(["init", "-q"]).status().unwrap().success());
+        let with = |r: &str| WorkerConfig {
+            projects: [(repo.path().display().to_string(), WorkerProject { flake_refs: vec![r.into()], ..Default::default() })].into(),
+            ..Default::default()
+        };
+        assert_eq!(project_flake_refs(&with("github:o/r"), repo.path()), ["github:o/r"]);
+        assert!(project_allow(&with("path:/x"), repo.path()).is_err(), "spawn names the bad ref");
+        let cfg = crate::Config { worker: with("path:/x"), ..Default::default() };
+        assert_eq!(check_config(&cfg, None, &[]).refused.len(), 1);
     }
 
     #[test]
@@ -206,10 +256,17 @@ mod tests {
     #[test]
     fn settings_take_the_opted_in_prefixes() {
         let base = crate::worker::worker_settings_json("feat/a", "main", "/w/t", "/k", "/h/cda-hook", false).unwrap();
-        assert_eq!(customize_settings(base.clone(), &[]).as_ref(), Some(&base));
+        assert_eq!(customize_settings(base.clone(), &[], &[]).as_ref(), Some(&base));
+
+        let refs = ["github:o/kit".to_string()];
+        let v: Value = serde_json::from_str(&customize_settings(base.clone(), &[], &refs).unwrap()).unwrap();
+        assert_eq!(
+            v["hooks"]["PreToolUse"][0]["hooks"][0]["command"],
+            "'/h/cda-hook' push-guard 'feat/a' 'main' '/w/t' '/k' '--flake-ref=github:o/kit' || exit 2"
+        );
 
         let prefixes = ["pnpm exec dotenvx".to_string()];
-        let v: Value = serde_json::from_str(&customize_settings(base, &prefixes).unwrap()).unwrap();
+        let v: Value = serde_json::from_str(&customize_settings(base, &prefixes, &[]).unwrap()).unwrap();
         let allow = v["permissions"]["allow"].as_array().unwrap();
         assert!(allow.contains(&json!("Bash(pnpm exec dotenvx)")));
         assert!(allow.contains(&json!("Bash(pnpm exec dotenvx *)")));

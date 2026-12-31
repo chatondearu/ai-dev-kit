@@ -49,7 +49,7 @@ fn matches(rule: &str, command: &str) -> bool {
 }
 
 /// The backticked command lines of `prompt`, placeholders filled in.
-fn commands(prompt: &str) -> Vec<String> {
+fn commands(prompt: &str, worktree: &str) -> Vec<String> {
     prompt
         .split('`')
         .skip(1)
@@ -59,6 +59,7 @@ fn commands(prompt: &str) -> Vec<String> {
             [
                 ("<your spawn branch>", BRANCH),
                 ("<default>", "main"),
+                ("<abs path>", worktree),
                 ("<that sha>", "0123456789012345678901234567890123456789"),
                 ("<file>", ".orch/pr-body.md"),
                 ("<untracked file>", "scratch.txt"),
@@ -110,7 +111,7 @@ fn the_text_guard_accepts_what_its_preamble_says() {
     }
     .render();
     // The other subcommands of the board line are quoted without the script's path.
-    let lines: Vec<String> = commands(&prompt)
+    let lines: Vec<String> = commands(&prompt, &repo.display().to_string())
         .into_iter()
         .map(|c| match c.split(' ').next() {
             Some("path" | "set-status") => format!("{board} {}", c.replace("<status>", "in-review")),

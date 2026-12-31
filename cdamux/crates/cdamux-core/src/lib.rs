@@ -389,6 +389,10 @@ pub struct WorkerProject {
     /// Extra command prefixes this project's Claude workers may run ([`worker_optin`]).
     #[serde(default)]
     pub allow: Vec<String>,
+    /// Remote flake refs its text-guarded Claude workers may name in `nix flake
+    /// metadata|show` ([`worker_optin`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flake_refs: Vec<String>,
     /// Sandboxed workers of this project write `~/.cache/nix` instead of a private cache.
     #[serde(default)]
     pub default_nix_cache: bool,

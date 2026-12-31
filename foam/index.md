@@ -62,6 +62,10 @@ Index: [[decisions/index|All ADRs]]
 - [[decisions/ADR-026-heavy-verify-lock|ADR-026 — Host-wide lock for heavy verify steps]]
 - [[decisions/ADR-027-event-log-source-of-truth|ADR-027 — The event log is the source of truth]] (accepted 2026-12-31)
 - [[decisions/ADR-028-effect-based-worker-boundary|ADR-028 — Effect-based worker boundary]] (supersedes ADR-019; amended 2026-12-31: text guard, secrets)
+- [[decisions/ADR-029-task-graph|ADR-029 — The task graph lives in the event log]] (supersedes ADR-005 §2, §4)
+- [[decisions/ADR-030-agent-adapters|ADR-030 — Agent adapters: one trait per client, ACP first]]
+- [[decisions/ADR-031-cdamux-run|ADR-031 — `cdamux run`: the worker loop in Rust]]
+- [[decisions/ADR-032-cdamux-merge-locks-queue|ADR-032 — `cdamux merge`, run lock and job queue]] (amended 2026-12-31: secret check)
 - [[decisions/ADR-033-cdamux-run-parity-shim|ADR-033 — `cdamux run` parity and the bash shims]]
 - [[decisions/ADR-034-fleet-side-tabs-preview-and-graph|ADR-034 — Fleet side tabs: Preview and Orch graph only]] (also covers ADR-022's side tabs)
 - [[board/README|Foam board]] (execution status; ADR-016)

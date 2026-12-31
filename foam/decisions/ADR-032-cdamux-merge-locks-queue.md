@@ -1,6 +1,6 @@
 # ADR-032 — `cdamux merge`, run lock and job queue
 
-- **Status**: accepted (2026-12-21, epic #680 closed by #732)
+- **Status**: accepted (2026-12-21, epic #680 closed by #732; amended 2026-12-31: secret check at merge, see the last amendment)
 - **Date**: 2026-12-19
 - **Tags**: #architecture #cdamux #autonomy #security
 - **Supersedes in part**: [[ADR-020-orch-run-liveness|ADR-020]] decision 4 and its amendment 2026-12-11 (exit 75 and the `.orch/queue/` job queue): kept and ported; the wait + one retry stays as the enqueue-failure fallback.

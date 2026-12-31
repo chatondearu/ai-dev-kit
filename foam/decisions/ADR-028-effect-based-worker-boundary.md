@@ -1,6 +1,6 @@
 # ADR-028 — Effect-based, client-agnostic worker boundary
 
-- **Status**: accepted
+- **Status**: accepted (amended 2026-12-31: text guard frozen until removal; a detected secret blocks, see the last amendments)
 - **Date**: 2026-12-18
 - **Tags**: #security #cdamux #autonomy
 - **Supersedes**: [[ADR-019-worker-permission-boundary|ADR-019]] (text guard, `--unguarded`)
@@ -52,7 +52,7 @@ Maintainer decision. **No sandbox reads Fluffmind's files any more**, granted or
 
 ## Amendment 2026-12-31: the text guard until its removal (D3)
 
-Maintainer decision D3 of the [[../plans/PLAN-factory-throughput|factory plan]]. Until `--guard=text` is removed, the text guard **only loses false refusals of reads and messages**. **No new write form** is added to it. Slice 1.14 ([[../board/worker-readonly-allowlist|card]]) does this.
+Maintainer decision D3 of the [[../plans/PLAN-factory-throughput|factory plan]]. Until `--guard=text` is removed, the text guard **only loses false refusals of reads and messages**, and a refusal shows the accepted form. **No new write form** is added to it. Slice 1.14 ([[../board/worker-readonly-allowlist|card]]) does this.
 
 ## Amendment 2026-12-31: a detected secret blocks (D6)
 

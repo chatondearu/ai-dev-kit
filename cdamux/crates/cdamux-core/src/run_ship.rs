@@ -98,8 +98,9 @@ pub fn ci_end(pr: u64, outcome: pr_watch::Outcome) -> Result<bool, String> {
 }
 
 pub fn ship(host: &dyn Ship, cx: &Ctx) -> Shipped {
-    let mut out = pipeline(host, cx);
-    out.message.push_str(&run_review::cards_note(host.review_cards()));
+    let mut cards = String::new();
+    let mut out = pipeline(host, cx, &mut cards);
+    out.message.push_str(&cards);
     // The step that stopped the run only saw a failed agent: say why it never ran.
     match host.refusal() {
         Some(why) if out.rc != 0 => blocked(out.rc, crate::run_loop::refused_reason(&why)),
@@ -107,7 +108,9 @@ pub fn ship(host: &dyn Ship, cx: &Ctx) -> Shipped {
     }
 }
 
-fn pipeline(host: &dyn Ship, cx: &Ctx) -> Shipped {
+/// `cards` gets its note only once the gate accepts the approval: a stale or crashed review
+/// leaves nothing to card.
+fn pipeline(host: &dyn Ship, cx: &Ctx, cards: &mut String) -> Shipped {
     let pr = cx.pr;
     if cx.verifier {
         let mut v = host.grounding(cx.wt);
@@ -131,6 +134,7 @@ fn pipeline(host: &dyn Ship, cx: &Ctx) -> Shipped {
     if out.rc != RC_REVIEWED {
         return blocked(1, out.reason);
     }
+    *cards = run_review::cards_note(host.review_cards());
 
     // Once, after the review (fix hop included) and before the CI watch.
     if let Err(why) = host.gate(cx.wt) {
@@ -305,6 +309,13 @@ mod tests {
             f.cards = Some("/wt/.orch/review-2.log".into());
             let r = run(&f, false);
             assert!(r.message.ends_with("; make board cards from `#### Cards` in /wt/.orch/review-2.log"), "{}", r.message);
+
+            // An approval the gate records as `error` leaves nothing to card.
+            let mut f = Fake::new(DiffClass::Large { lines: 90 }, false);
+            f.cards = Some("/wt/.orch/review-1.log".into());
+            f.reviews = RefCell::new([ReviewEnd { rc: 1, verdict: Some("approved".into()) }].into());
+            let r = run(&f, false);
+            assert!(!r.message.contains("Cards"), "{}", r.message);
         });
     }
 

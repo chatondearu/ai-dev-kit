@@ -248,6 +248,7 @@ cp diff.patch "$s/reviewer-diff" 2>/dev/null
 echo '{{"type":"assistant","message":{{"content":[{{"type":"text","text":"findings of the stub"}}]}}}}'
 [ -z "${{STUB_CARDS:-}}" ] || echo '#### Cards'
 printf '%s\n' "$STUB_VERDICT" >"$f"
+exit "${{STUB_RC:-0}}"
 "#,
             s = self.stub().display()
         );
@@ -1233,8 +1234,8 @@ fn a_gh_merge_failure_is_a_refusal_with_the_gh_error() {
 // --- the review verdict (ADR-033 decision 6, #757) ----------------------------------------
 
 /// The verdict table: `approved` and `skipped` for the head merge; `changes_requested`,
-/// `error`, a missing verdict and a verdict of another sha refuse with exit 1, before the
-/// rebase and before `gh pr merge`.
+/// `simplify`, `error`, a missing verdict and a verdict of another sha refuse with exit 1,
+/// before the rebase and before `gh pr merge`. `simplify` never proposes another review.
 #[test]
 fn the_verdict_table_decides_a_meta_merge() {
     let stale = "0000000000000000000000000000000000000000";
@@ -1243,6 +1244,7 @@ fn the_verdict_table_decides_a_meta_merge() {
         (Some("skipped"), None, None),
         (Some("changes_requested"), None, Some("review verdict of PR #50 is changes_requested")),
         (Some("error"), None, Some("review verdict of PR #50 is error")),
+        (Some("simplify"), None, Some("review verdict of PR #50 is simplify")),
         (None, None, Some("no review verdict for PR #50")),
         (Some("approved"), Some(stale), Some("review verdict of PR #50 is stale (judged 0000000")),
     ] {
@@ -1259,7 +1261,10 @@ fn the_verdict_table_decides_a_meta_merge() {
                 Some(text) => {
                     assert_eq!(r.rc, 1, "{verdict:?} {mode:?}: {}", r.out);
                     assert!(r.out.contains(text), "{verdict:?}: {}", r.out);
-                    assert!(r.out.contains("cdamux run --mode review") && r.out.contains("--no-verdict"), "says how: {}", r.out);
+                    let simplify = verdict == Some("simplify");
+                    assert_eq!(r.out.contains("cdamux run --mode review"), !simplify, "{verdict:?}: {}", r.out);
+                    assert_eq!(r.out.contains("the maintainer's decision"), simplify, "{verdict:?}: {}", r.out);
+                    assert!(r.out.contains("--no-verdict"), "says how: {}", r.out);
                     assert!(!lab.merged_by_gh(), "{verdict:?}: a refused PR is never merged");
                 }
             }
@@ -1410,6 +1415,11 @@ fn a_second_review_after_a_push_is_round_two_and_names_the_cards() {
     assert_eq!(r.rc, 0, "{}", r.out);
     assert!(prompt().contains("Review round: 2"), "{}", prompt());
     assert!(r.out.contains("make board cards from `#### Cards` in "), "{}", r.out);
+
+    // A reviewer that crashed after writing `approved`: an `error`, with nothing to card.
+    let r = lab.review_with(75, "approved", &[("STUB_CARDS", "1"), ("STUB_RC", "1")]);
+    assert_eq!(r.rc, 1, "{}", r.out);
+    assert!(!r.out.contains("make board cards"), "{}", r.out);
 }
 
 #[test]

@@ -264,12 +264,14 @@ fn unfinished(host: &dyn Host, wt: &Path, before: &Snapshot) -> Option<String> {
 
 /// One pr-fix run. `max_iter`: agent hops of the loop (`ORCH_MAX_ITER`).
 pub fn run(host: &dyn Host, pr: u64, max_iter: u32) -> Outcome {
-    let mut out = drive(host, pr, max_iter);
-    out.message.push_str(&run_review::cards_note(host.review_cards()));
+    let mut cards = String::new();
+    let mut out = drive(host, pr, max_iter, &mut cards);
+    out.message.push_str(&cards);
     out
 }
 
-fn drive(host: &dyn Host, pr: u64, max_iter: u32) -> Outcome {
+/// `cards` gets its note only once the gate accepts the approval.
+fn drive(host: &dyn Host, pr: u64, max_iter: u32, cards: &mut String) -> Outcome {
     let blocked = |m: &str| Outcome::blocked(format!("PR {pr} {m}"));
     // Every refusal runs before any checkout: untrusted PR code is never fetched for a blocked run.
     let (meta, default) = match (host.meta(pr), host.default_branch()) {
@@ -489,6 +491,7 @@ fn drive(host: &dyn Host, pr: u64, max_iter: u32) -> Outcome {
     if review.rc != RC_REVIEWED {
         return blocked(&host.refusal().map_or(review.reason, |why| run_loop::refused_reason(&why)));
     }
+    *cards = run_review::cards_note(host.review_cards());
     match crate::run_ship::ci_end(pr, host.watch(pr)) {
         Ok(true) => return Outcome::done(format!("PR {pr} {}", crate::run_issue::MERGED_REASON)),
         Ok(false) => {}

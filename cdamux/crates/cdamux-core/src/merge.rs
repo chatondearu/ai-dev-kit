@@ -513,11 +513,13 @@ impl Merger {
         let allowed = merge_allowed(&found, self.pr, oid);
         self.pr_event("verdict", oid, json!({"ok": allowed.is_ok(), "state": format!("{found:?}")}));
         allowed.map_err(|why| {
-            Stop::Refuse(format!(
-                "{why}; review it with `cdamux run --mode review --repo {} --pr {}`, or, on the maintainer's order, merge with --no-verdict \"<reason>\"",
-                self.repo.display(),
-                self.pr
-            ))
+            // Another review of the same head must not answer the reviewer's "simplify?".
+            let next = if matches!(found, PrVerdict::Current(Verdict::Simplify)) {
+                "the design is the maintainer's decision, take it to them; only on their order".to_string()
+            } else {
+                format!("review it with `cdamux run --mode review --repo {} --pr {}`, or, on the maintainer's order,", self.repo.display(), self.pr)
+            };
+            Stop::Refuse(format!("{why}; {next} merge with --no-verdict \"<reason>\""))
         })
     }
 

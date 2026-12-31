@@ -333,7 +333,7 @@ impl RunHost {
         let skill = skill.map_or_else(String::new, |s| format!("\nSkill `cda-review` is `{}`.", s.join("SKILL.md").display()));
         let notes = format!(
             "\n## Read-only review (overrides anything above)\n\n\
-This PR was reviewed by no one and you run none of it: you have the Read, Grep, Glob and Write tools only. \
+No run opened this PR and you run none of it: you have the Read, Grep, Glob and Write tools only. \
 Do not run git, verify or tests, and do not answer `error` for that: verify and CI are the merge command's job.\n\
 The diff is `{}`, its commits `{}`; the checkout of the head is `{}`, read it with absolute paths.\n\
 Write the verdict word to the verdict file with the Write tool.{skill}\n",

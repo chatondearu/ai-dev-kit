@@ -55,7 +55,8 @@ shows its old path); either outside the list refuses the merge before anything i
 1. Take `<repo>/.orch/merge.lock` (`flock(2)`, bounded wait). Held past the bound: exit 75.
 2. Gate: the repository allows rebase merges, the PR is open and same-repo, the allowlist
    (default mode), the verdict, `mergeable` (asked again while `UNKNOWN`), CI state. Empty checks count
-   as green only with `ORCH_ALLOW_NO_CHECKS=1` or `orch: allow-no-checks` in `AGENTS.md`.
+   as green only with `ORCH_ALLOW_NO_CHECKS=1` or `orch: allow-no-checks` in `AGENTS.md`. CI is
+   read for every PR: one that is already up to date is read once, and pending checks refuse it.
 3. A PR behind `origin/<default>` is rebased in a temporary worktree, verified (light, or docs-only
    skip; in the default meta mode a declared `verify-gate`, else `verify:`, runs, docs or not), pushed with `--force-with-lease`, and its new head is waited for on GitHub; a conflict, a
    red verify, a head moved meanwhile or a red CI on the new head refuses. The worktree is always

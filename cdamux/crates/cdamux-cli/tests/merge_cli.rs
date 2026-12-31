@@ -28,7 +28,8 @@ fn have(bin: &str) -> bool {
 /// A `gh` that serves PR metadata from the bare origin. `pr merge --rebase --match-head-commit
 /// SHA` refuses a different remote head, then rebases the branch onto origin/<base> and pushes
 /// it there, like GitHub; overlapping merges are recorded in `overlap`. Files in the stub dir
-/// switch behaviours: rebase-off, ci-red, ci-none, fork, merge-fail (stderr text), `unknown`
+/// switch behaviours: rebase-off, ci-red, ci-pending, ci-none, ci-unreported (real gh on a PR
+/// without checks), fork, merge-fail (stderr text), `unknown`
 /// (count of UNKNOWN answers), `lag` + `stale` (headRefOid answers).
 fn gh_stub(origin: &Path, stub: &Path) -> String {
     let (o, s) = (origin.display(), stub.display());
@@ -41,7 +42,9 @@ case "$*" in
   *rebaseMergeAllowed*) [ -e "{s}/rebase-off" ] && echo false || echo true ;;
   *"pr checks"*)
     if [ -e "{s}/ci-red" ]; then echo '[{{"name":"ci","state":"FAILURE","bucket":"fail"}}]'
+    elif [ -e "{s}/ci-pending" ]; then echo '[{{"name":"ci","state":"PENDING","bucket":"pending"}}]'
     elif [ -e "{s}/ci-none" ]; then echo '[]'
+    elif [ -e "{s}/ci-unreported" ]; then echo "no checks reported on the 'x' branch" >&2; exit 1
     else echo '[{{"name":"ci","state":"SUCCESS","bucket":"pass"}}]'; fi ;;
   *"pr diff"*--name-only*)
     if [ -n "${{GH_STUB_PR_FILES:-}}" ]; then printf '%s\n' "$GH_STUB_PR_FILES"
@@ -187,6 +190,7 @@ impl Lab {
             .env("CDAMUX_HOME", self.home().join("cdamux"))
             .env("HOME", self.home())
             .env("ORCH_MERGEABLE_WAIT", "0")
+            .env("ORCH_CI_NO_CHECKS_GRACE", "0")
             .env("ORCH_MERGE_REBASE_WAIT", "3")
             .env("ORCH_MERGE_REBASE_VERIFY", "none")
             .env("ORCH_MERGE_LOCK_WAIT", "3")
@@ -500,6 +504,57 @@ fn behind_with_no_checks_needs_the_env_or_the_agents_marker() {
     std::fs::write(lab.repo().join("AGENTS.md"), "orch: allow-no-checks\n").unwrap();
     let r = lab.merge(7);
     assert_eq!(r.rc, 0, "AGENTS.md allow-no-checks merges: {}", r.out);
+}
+
+// --- CI on a PR that is already up to date with its base (ADR-032 decision 4) ----------
+
+/// An up-to-date code PR under the CI answer `flag`, merged once.
+fn merge_up_to_date(flag: &str, marker: bool) -> (Lab, Ran) {
+    let lab = Lab::new();
+    lab.pr_branch(1, "feat/a", &[("a.txt", "a")]);
+    if marker {
+        std::fs::write(lab.repo().join("AGENTS.md"), "orch: allow-no-checks\n").unwrap();
+    }
+    lab.flag(flag);
+    let r = lab.merge(1);
+    (lab, r)
+}
+
+fn assert_ci_refused(flag: &str, marker: bool, state: &str) {
+    let (lab, r) = merge_up_to_date(flag, marker);
+    assert_eq!(r.rc, 1, "{flag}: {}", r.out);
+    assert!(r.out.contains(&format!("not merged: checks {state} on the head ")), "{flag}: {}", r.out);
+    assert!(!lab.merged_by_gh(), "{flag}");
+}
+
+#[test]
+fn up_to_date_with_red_checks_is_refused() {
+    assert_ci_refused("ci-red", false, "red");
+    assert_ci_refused("ci-red", true, "red");
+}
+
+#[test]
+fn up_to_date_with_pending_checks_is_refused() {
+    assert_ci_refused("ci-pending", false, "pending");
+    assert_ci_refused("ci-pending", true, "pending");
+}
+
+#[test]
+fn up_to_date_with_no_checks_is_refused_without_the_agents_marker() {
+    assert_ci_refused("ci-none", false, "none");
+    assert_ci_refused("ci-unreported", false, "none");
+}
+
+#[test]
+fn up_to_date_with_no_checks_merges_with_the_agents_marker() {
+    for flag in ["ci-none", "ci-unreported"] {
+        let (lab, r) = merge_up_to_date(flag, true);
+        assert_eq!(r.rc, 0, "{flag}: {}", r.out);
+        assert!(lab.gh_log().contains("pr checks 1"), "{flag}: CI was read: {}", lab.gh_log());
+        let checks: Vec<_> = lab.events("pr").into_iter().filter(|e| e["data"]["action"] == "checks").collect();
+        assert_eq!(checks.len(), 1, "{flag}");
+        assert_eq!(checks[0]["data"]["state"], "green", "{flag}");
+    }
 }
 
 #[test]

@@ -373,7 +373,8 @@ impl Merger {
             Some(reason) => self.override_verdict(&oid, reason)?,
             None => self.gate_verdict(&oid, &base)?,
         }
-        if !self.git(&["merge-base", "--is-ancestor", &format!("origin/{base}"), &oid]).ok {
+        let behind = !self.git(&["merge-base", "--is-ancestor", &format!("origin/{base}"), &oid]).ok;
+        if behind {
             if self.opts.no_rebase {
                 return refuse(format!("behind origin/{base} and --no-rebase is set: the author rebases"));
             }
@@ -385,6 +386,10 @@ impl Merger {
         self.pr_event("mergeable", &oid, json!({"mergeable": m, "ok": ok}));
         if !ok {
             return refuse(format!("not mergeable (mergeable={m})"));
+        }
+        // A rebased head was watched by `rebase_publish`; any other head is read here.
+        if !behind {
+            self.gate_checks(&oid)?;
         }
         let merged = self.gh(&["pr", "merge", &n, "--rebase", "--match-head-commit", &oid]);
         if !merged.ok {
@@ -399,6 +404,17 @@ impl Merger {
         self.pr_event("merge", &oid, json!({"ok": true}));
         eprintln!("merge-lock: merged PR #{n} ({head} at {oid}, --rebase)");
         Ok(oid)
+    }
+
+    /// ADR-032 decision 4 for a head this command did not push: green, or no checks with
+    /// allow-no-checks. One reading: pending checks are refused, not waited for under the lock.
+    fn gate_checks(&self, oid: &str) -> Result<(), Stop> {
+        let st = self.checks_now()?;
+        self.pr_event("checks", oid, json!({"state": st.as_str()}));
+        if st != Checks::Green {
+            return refuse(format!("checks {} on the head {oid}", st.as_str()));
+        }
+        Ok(())
     }
 
     /// ADR-016: the GitHub PR files and the diff of the fetched head must both be inside

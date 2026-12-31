@@ -1556,8 +1556,9 @@ only false refusals of reads and messages are fixed. No new write form.
   `status|diff` only with `--no-optional-locks`. The path is in the worker's own
   `git worktree list`, its `.git` leads back to the same common dir, no per-worktree config
   exists, and `status|diff` also need an index without submodules: the sibling's worker
-  writes that tree, and git must not run a program it chose. `cd <path> && git …` stays
-  refused when `<path>` is outside the worktree.
+  writes that tree, and git must not run a program it chose. On a literal line,
+  `cd <path> && git …` is refused when `<path>` is outside the worktree; other lines with
+  `cd` keep the text rules.
 - **`gh api`**: `repos/<origin's repo>/compare/<base>...<head>`, no other word.
   `Bash(gh api *)` is never rendered.
 - **Nix**: `flake metadata|show` with `--no-update-lock-file

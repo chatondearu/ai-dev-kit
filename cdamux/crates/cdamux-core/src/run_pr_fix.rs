@@ -608,6 +608,7 @@ mod tests {
         exits: RefCell<Vec<String>>,
         class: DiffClass,
         reviews: RefCell<std::collections::VecDeque<&'static str>>,
+        cards: Option<PathBuf>,
         watch: pr_watch::Outcome,
         refusal: Option<String>,
         preflight: Option<String>,
@@ -644,6 +645,7 @@ mod tests {
                 exits: RefCell::default(),
                 class: DiffClass::Small { lines: 1 },
                 reviews: RefCell::default(),
+                cards: None,
                 watch: pr_watch::Outcome::Ci { ci: pr_watch::Ci::Green, mergeable: Some("MERGEABLE".into()) },
                 refusal: None,
                 preflight: None,
@@ -753,6 +755,9 @@ mod tests {
         }
         fn review_notes(&self, _: u64, _: u32) -> String {
             "NOTE".into()
+        }
+        fn review_cards(&self) -> Option<PathBuf> {
+            self.cards.clone()
         }
         fn refusal(&self) -> Option<String> {
             self.refusal.clone()
@@ -957,6 +962,22 @@ mod tests {
         f.summary = Some("<!-- orch:pr-fix-summary -->\nonly line");
         run(&f, 1, 3);
         assert_eq!(f.comments.borrow()[0], "<!-- orch:pr-fix-summary -->\nonly line");
+    }
+
+    #[test]
+    fn the_cards_note_follows_an_approval_and_not_a_blocked_review() {
+        let _home = crate::paths::TempHome::new();
+        let wt = tmp("cards");
+        for (verdicts, carded) in [(["approved", "approved"], true), (["changes_requested", "changes_requested"], false)] {
+            let mut f = Fake::new(&wt);
+            f.feedback = Ok(mixed());
+            f.class = DiffClass::Large { lines: 90 };
+            f.reviews = RefCell::new(verdicts.into());
+            f.cards = Some("/r/.orch/run/pr-4-review-1.log".into());
+            let out = run(&f, 4, 3);
+            let note = "; make board cards from `#### Cards` in /r/.orch/run/pr-4-review-1.log";
+            assert_eq!(out.message.ends_with(note), carded, "{}", out.message);
+        }
     }
 
     #[test]

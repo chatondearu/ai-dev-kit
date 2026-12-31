@@ -137,6 +137,23 @@ impl RunHost {
         }
     }
 
+    /// A log the end message names must outlive the run: an issue run writes it inside its
+    /// worktree, which `--force-clean` removes, so copy it next to the other review logs.
+    fn keep_log(&self, log: PathBuf, round: u32, sha: &str) -> PathBuf {
+        if self.review_logs.is_some() {
+            return log;
+        }
+        let dir = self.root.join(".orch/run");
+        let kept = dir.join(format!("{}-review-{round}-{}.log", self.issue, sha.get(..7).unwrap_or(sha)));
+        match std::fs::create_dir_all(&dir).and_then(|()| std::fs::copy(&log, &kept)) {
+            Ok(_) => kept,
+            Err(e) => {
+                eprintln!("run: cannot keep the review log {}: {e}", log.display());
+                log
+            }
+        }
+    }
+
     pub fn new(repo: PathBuf, issue: &str, run: &str, base: (String, String), client: Resolved, agents: AgentsConfig) -> Self {
         let root = crate::merge::repo_root(&repo);
         Self {
@@ -716,7 +733,7 @@ impl Ship for RunHost {
                 let verdict = std::fs::read_to_string(&verdict_file).ok();
                 let carded = verdict.as_deref().is_some_and(|v| v.trim() == "approved")
                     && std::fs::read_to_string(&log).is_ok_and(|t| t.lines().any(|l| l.trim() == "#### Cards"));
-                *self.cards.borrow_mut() = carded.then_some(log);
+                *self.cards.borrow_mut() = carded.then(|| self.keep_log(log, round, &sha));
                 ReviewEnd { rc, verdict }
             }
             Err(e) => {

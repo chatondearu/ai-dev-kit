@@ -14,6 +14,7 @@
 Its PR already passed verify, the review gate and
 CI. If `cdamux run` already merged it (ADR-016 allowlist), report merged. A merge
 failure is an `error`, never `done`. Otherwise list it ready to merge.
+A message that says `make board cards` → **Cards** below, before anything else.
 `blocked` / `error` → read the `ref`, then
 `pr-fix` (SKILL.md Route the work, in the background) or escalate. A `quality` stop →
 [escalation](escalation.md) first.

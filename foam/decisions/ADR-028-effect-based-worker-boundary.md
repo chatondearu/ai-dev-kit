@@ -50,6 +50,14 @@ Maintainer decision (option A): decision 3 gains a read path. `[worker.projects.
 
 Maintainer decision. **No sandbox reads Fluffmind's files any more**, granted or not: the config dir (`credentials.toml` holds the token of every vault), the outbox (what is queued there is later sent with those tokens) and the data dir are denied, and the local service's loopback port is no longer opened. This replaces the sandboxed part of ADR-019 amendment 2026-12-16 (K5). `[worker.projects."<main checkout>"] fluffmind = { vault = "…", folder = "…" }` in the host config (never a repo file; off by default; optional `server`) lets that project's sandboxed workers run `cdamux worker note read|search|query|history|write|create|patch|move`. The broker runs `fluffmind` outside the sandbox from a directory that is no repo; cdamux builds every argument, takes vault, server and folder from the grant only (the worktree's `.fluffmind.toml` chooses nothing), keeps note ids under the folder and filters `search` / `query` answers to it. Note text is at most 256 KiB in and 1 MiB out (refused, never cut). `restore`, `outbox`, `--vault`, `--server` and `--stdin` are refused. **Accepted risks:** text written by others reaches the worker as untrusted data; `move` rewrites links to the moved note anywhere in the vault; `create --template` renders any template of the vault's templates folder. **Not covered:** `--guard=text` workers have no OS sandbox and still run `fluffmind` with the user's credentials.
 
+## Amendment 2026-12-31: the text guard until its removal (D3)
+
+Maintainer decision D3 of the [[../plans/PLAN-factory-throughput|factory plan]]. Until `--guard=text` is removed, the text guard **only loses false refusals of reads and messages**. **No new write form** is added to it. Slice 1.14 ([[../board/worker-readonly-allowlist|card]]) does this.
+
+## Amendment 2026-12-31: a detected secret blocks (D6)
+
+Maintainer decision D6 of the same [[../plans/PLAN-factory-throughput|plan]]. A detected secret (private key, token of a known form) **blocks publication and merge**: the broker refuses to publish it, and `cdamux merge` ([[ADR-032-cdamux-merge-locks-queue|ADR-032]]) repeats the check for the other routes. **Only the maintainer waives**, by fingerprint, in the host config; a repo file never adds a waiver. Refusals and events name the file and line, never the value. The list of forms is a net, not a guarantee: the rule "no secret in a worktree" stays. Slice 1.3 implements it; until then nothing is checked. A route that skips the broker (`--guard=text` workers publish with plain git) is checked only at merge, so after publication.
+
 ## Alternatives considered
 
 | Alternative | Why rejected |

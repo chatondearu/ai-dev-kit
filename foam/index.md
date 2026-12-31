@@ -52,14 +52,16 @@ Index: [[decisions/index|All ADRs]]
 - [[decisions/ADR-014-cdamux-dedicated-navigator-session|ADR-014 — cdamux dedicated navigator session]]
 - [[decisions/ADR-015-global-and-nested-orchestrators|ADR-015 — Global and nested cdamux orchestrators]]
 - [[decisions/ADR-016-foam-first-kanban|ADR-016 — Foam-first kanban]]
-- [[decisions/ADR-017-worktree-build-cache-cleanup|ADR-017 — Worktree build-cache cleanup and spawn disk guard]]
+- [[decisions/ADR-017-worktree-build-cache-cleanup|ADR-017 — Worktree build-cache cleanup and spawn disk guard]] (amended 2026-12-31: more automatic removal)
 - [[decisions/ADR-018-message-delivery-wake-line|ADR-018 — Message delivery: wake line, never a pasted body]]
-- [[decisions/ADR-019-worker-permission-boundary|ADR-019 — Worker permission boundary]]
+- [[decisions/ADR-019-worker-permission-boundary|ADR-019 — Worker permission boundary]] (superseded in part by ADR-028)
 - [[decisions/ADR-020-orch-run-liveness|ADR-020 — orch run liveness]]
 - [[decisions/ADR-021-cdamux-live-board|ADR-021 — Live Board is a projection]] (Fleet tab removed by ADR-034)
 - [[decisions/ADR-024-failure-class-and-tiers|ADR-024 — Failure class and four tiers]]
 - [[decisions/ADR-025-foam-holds-prd-and-plans|ADR-025 — foam is the project memory]] (amended: card = contract, finished plans and PRDs in `foam/archive/`)
 - [[decisions/ADR-026-heavy-verify-lock|ADR-026 — Host-wide lock for heavy verify steps]]
+- [[decisions/ADR-027-event-log-source-of-truth|ADR-027 — The event log is the source of truth]] (accepted 2026-12-31)
+- [[decisions/ADR-028-effect-based-worker-boundary|ADR-028 — Effect-based worker boundary]] (supersedes ADR-019; amended 2026-12-31: text guard, secrets)
 - [[decisions/ADR-033-cdamux-run-parity-shim|ADR-033 — `cdamux run` parity and the bash shims]]
 - [[decisions/ADR-034-fleet-side-tabs-preview-and-graph|ADR-034 — Fleet side tabs: Preview and Orch graph only]] (also covers ADR-022's side tabs)
 - [[board/README|Foam board]] (execution status; ADR-016)

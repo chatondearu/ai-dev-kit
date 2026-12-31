@@ -1,6 +1,6 @@
 # ADR-011 — cdamux unified state model
 
-- **Status**: accepted
+- **Status**: accepted (§2 "event log only: rejected" and §4 inbox as the message store superseded by [[ADR-027-event-log-source-of-truth|ADR-027]], accepted 2026-12-31)
 - **Date**: 2026-11-11
 - **Tags**: #architecture #tooling #autonomy #resilience
 

@@ -499,6 +499,46 @@ fn sigterm_while_waiting_for_a_heavy_slot_ends_the_merge() {
     lab.assert_no_temp_worktree("SIGTERM in the queue");
 }
 
+/// A cancel while queued behind another merge must not land the PR once the lock is free.
+#[test]
+fn a_signal_while_waiting_for_the_merge_lock_merges_nothing() {
+    use std::os::unix::process::CommandExt;
+    for (name, sig) in [("HUP", 1), ("QUIT", 3), ("TERM", 15)] {
+        let lab = Lab::new();
+        lab.pr_branch(1, "feat/v", &[("src.txt", "code")]);
+        lab.approve(1, "feat/v");
+        let mut holder = lab.hold_lock();
+        let repo = lab.repo();
+        let mut command = lab.command(&[repo.to_str().unwrap(), "1", "--allow-paths", "any"]);
+        // A test run started in the background may ignore the signal: the merge would too.
+        // SAFETY: `signal` is async-signal-safe.
+        unsafe {
+            command.pre_exec(move || {
+                extern "C" {
+                    fn signal(sig: i32, handler: usize) -> usize;
+                }
+                signal(sig, 0); // SIG_DFL
+                Ok(())
+            })
+        };
+        let mut child = command.stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        let t = Instant::now();
+        while !lab.events("lock").iter().any(|e| e["data"]["name"] == "merge" && e["data"]["action"] == "wait") {
+            assert!(t.elapsed() < Duration::from_secs(20), "{name}: never queued");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        Command::new("kill").args([format!("-{name}"), child.id().to_string()]).status().unwrap();
+        while child.try_wait().unwrap().is_none() {
+            assert!(t.elapsed() < Duration::from_secs(25), "{name}: still queued");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        holder.kill().unwrap();
+        holder.wait().unwrap();
+        assert_eq!(child.wait().unwrap().code(), Some(128 + sig), "{name}");
+        assert!(!lab.merged_by_gh(), "{name}");
+    }
+}
+
 /// The verify has its own process group: a SIGKILL of the merge must not orphan it.
 #[test]
 fn a_killed_merge_leaves_no_verify_running() {

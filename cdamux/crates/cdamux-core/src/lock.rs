@@ -287,12 +287,20 @@ pub fn merge_wait_from_env() -> Duration {
 /// Take `<repo>/.orch/merge.lock` (`orch_merge_lock_acquire`), waiting up to `wait`.
 /// Sibling workers, other runs and manual merges merge one at a time.
 pub fn acquire_merge(repo: &Path, run_id: &str, wait: Duration) -> Result<Lock, LockError> {
+    acquire_merge_until(repo, run_id, wait, &|| false)
+}
+
+/// [`acquire_merge`] that gives up with an `Interrupted` I/O error once `stop` answers true.
+pub fn acquire_merge_until(repo: &Path, run_id: &str, wait: Duration, stop: &dyn Fn() -> bool) -> Result<Lock, LockError> {
     let lock = repo.join(".orch/merge.lock");
     fs::create_dir_all(repo.join(".orch"))?;
     let file = OpenOptions::new().create(true).append(true).open(&lock)?;
     let start = Instant::now();
     let mut waited = false;
     loop {
+        if stop() {
+            return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "stopped while waiting").into());
+        }
         if try_flock(&file)? {
             emit(LockName::Merge, "acquire", &lock, run_id, "");
             return Ok(Lock {

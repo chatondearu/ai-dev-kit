@@ -90,7 +90,7 @@ line. The next release refuses it.
 | ------- | ----- |
 | `verify failed after rebase …` | The command exited non-zero. |
 | `verify time limit reached after rebase …` | Still running after `ORCH_MERGE_VERIFY_TIMEOUT`; its process group is killed. |
-| `no verify command declared …` | Nothing declared, nothing detected. |
+| `no verify command declared …` | Nothing declared, nothing detected. With `ORCH_ALLOW_NO_VERIFY=1` this is no refusal: `true` runs and the merge goes on. |
 | `verify could not run after rebase …` | It did not start (lock, untrusted command, I/O). |
 
 The output goes to `<repo>/.orch/merge-verify-pr<N>.log`; a message names it only when this run

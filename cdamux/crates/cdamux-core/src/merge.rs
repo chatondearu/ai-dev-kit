@@ -180,9 +180,9 @@ impl Drop for SignalFlag {
 
 /// For a caller of [`run_merge`] that goes on: deliver again the signal that stopped the
 /// merge, so it ends the process as it would have outside it.
-pub fn raise_stop_signal(code: u8) {
+pub fn raise_stop_signal() {
     let sig = SIGNAL.load(Ordering::SeqCst);
-    if sig != 0 && i32::from(code) == 128 + sig {
+    if sig != 0 {
         // SAFETY: raising a signal in our own process.
         unsafe { libc::raise(sig) };
     }
@@ -388,6 +388,7 @@ impl Merger {
 
     /// Merge the PR; the caller holds the merge lock. `Ok` carries the merged head.
     pub fn merge(&self) -> Result<String, Stop> {
+        check_signal()?;
         let n = self.pr.to_string();
         let view = |field: &str| self.gh(&["pr", "view", &n, "--json", field, "-q", &format!(".{field}")]);
         let (head, base) = (view("headRefName").line().to_string(), view("baseRefName").line().to_string());
@@ -435,6 +436,8 @@ impl Merger {
         if !behind {
             self.gate_checks(&oid)?;
         }
+        // The last point where a cancel still counts: the merge cannot be undone.
+        check_signal()?;
         let merged = self.gh(&["pr", "merge", &n, "--rebase", "--match-head-commit", &oid]);
         if !merged.ok {
             let why = merged.stderr.lines().last().unwrap_or("").trim().to_string();
@@ -796,7 +799,11 @@ fn board_reconcile(repo: &Path) {
 
 pub(crate) fn take_lock(repo: &Path) -> Result<lock::Lock, u8> {
     let run = std::env::var("ORCH_RUN_ID").unwrap_or_default();
-    lock::acquire_merge(repo, &run, lock::merge_wait_from_env()).map_err(|e| {
+    let stop = || SIGNAL.load(Ordering::SeqCst) != 0;
+    lock::acquire_merge_until(repo, &run, lock::merge_wait_from_env(), &stop).map_err(|e| {
+        if let Err(Stop::Signal(sig)) = check_signal() {
+            return u8::try_from(128 + sig).unwrap_or(EXIT_REFUSED);
+        }
         if !matches!(e, LockError::MergeTimeout { .. }) {
             eprintln!("merge-lock: {e}");
             return EXIT_REFUSED;

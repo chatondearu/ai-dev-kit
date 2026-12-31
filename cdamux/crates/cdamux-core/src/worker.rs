@@ -2,6 +2,7 @@
 
 use crate::client_name::normalize_client_name;
 use crate::paths::cdamux_state_dir;
+use crate::preamble::Preamble;
 use crate::send::{send_to_session, SendError};
 use crate::session_manage::unique_session_name;
 use crate::spawn::{
@@ -1240,21 +1241,6 @@ fn slug_session(name: &str) -> String {
     format!("c-{}", if safe.is_empty() { "worker" } else { &safe })
 }
 
-/// Default first-message prefix for `worker spawn` (cdamux msg reporting), with the
-/// parent agent id written in literally: the worker allowlist denies `$(…)` (ADR-019).
-/// The kit's `foam-board.sh` by full path: a bare one is not on a worker's `PATH`.
-pub fn worker_preamble(parent: &str) -> String {
-    let board = kit_board().map_or_else(|| "foam-board.sh".into(), |p| p.to_string_lossy().into_owned());
-    include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../prompts/worker-preamble.md"
-    ))
-    .trim()
-    .replace("__PARENT__", parent)
-    .replace("__CDAMUX__", &cdamux_exe())
-    .replace("__BOARD__", &board)
-}
-
 /// cdamux's own absolute path (what a Codex worker types, ADR-019 amendment 2026-12-08).
 pub(crate) fn cdamux_exe() -> String {
     std::env::current_exe()
@@ -1263,13 +1249,25 @@ pub(crate) fn cdamux_exe() -> String {
         .unwrap_or_else(|_| "cdamux".into())
 }
 
-/// Preamble alone, or preamble + user prompt from `--prompt-file`.
-pub fn compose_worker_first_prompt(parent: &str, user: Option<&str>) -> String {
-    let preamble = worker_preamble(parent);
+/// The preamble of one worker ([`crate::preamble`]), then the user prompt from `--prompt-file`.
+pub(crate) fn compose_worker_first_prompt(preamble: &Preamble<'_>, user: Option<&str>) -> String {
+    let preamble = preamble.render();
     match user.map(str::trim).filter(|s| !s.is_empty()) {
         Some(u) => format!("{preamble}\n\n{u}"),
         None => preamble,
     }
+}
+
+/// Does the sandbox proxy reach any host? `--web`, or a client with no hosts of its own
+/// (ACP) whose agent block names none (as [`with_native_sandbox`] renders it).
+fn open_net(client: &str, web: bool, named: &[String]) -> bool {
+    web || (named.is_empty() && crate::boundary::client_facts(client).is_some_and(|f| f.domains.is_empty()))
+}
+
+/// Can a worker starting in `base` publish? The sandbox's broker does it from a linked
+/// worktree only: a new one is, a `--here` checkout may not be.
+fn has_publish_route(sandbox: bool, here: bool, base: &Path) -> bool {
+    !sandbox || !here || crate::worker_git::read_git_record(base).is_some()
 }
 
 /// `user` preceded by the broker commands the user config grants to the project of `repo`:
@@ -1969,7 +1967,22 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         Some(repo) => with_grants(repo, user_prompt),
         None => user_prompt,
     };
-    let prompt = compose_worker_first_prompt(req.caller_id, user_prompt.as_deref());
+    // The kit's `foam-board.sh` by full path: a bare one is not on a worker's `PATH`.
+    let board = kit_board().map_or_else(|| "foam-board.sh".into(), |p| p.to_string_lossy().into_owned());
+    let named = crate::spawn::agent_entry(req.agents, &agent).map(|e| e.domains.as_slice()).unwrap_or_default();
+    let prompt = compose_worker_first_prompt(
+        &Preamble {
+            parent: req.caller_id,
+            client: &client,
+            guard: req.guard,
+            open_net: open_net(&client, req.web, named),
+            linux: cfg!(target_os = "linux"),
+            publish: has_publish_route(sandbox, req.here, &base_cwd),
+            cdamux: &cdamux_exe(),
+            board: &board,
+        },
+        user_prompt.as_deref(),
+    );
 
     let (spawn_path, new_worktree) = if req.here {
         (base_cwd.clone(), None)
@@ -3745,34 +3758,51 @@ console.log('plugin ok');
         std::env::remove_var("CDAMUX_CONFIG");
         let granted = granted.unwrap();
         assert!(granted.contains("cdamux worker gh-read pr checks") && granted.ends_with("task"), "{granted}");
-        assert!(!worker_preamble("a-p").contains("worker gh-read"), "the preamble itself names no grant");
     }
 
     #[test]
-    fn worker_preamble_mentions_cdamux_msg() {
-        // The board path follows `HOME` / `CLAUDE_CONFIG_DIR`, which other tests change.
+    fn the_preamble_facts_follow_the_boundary() {
+        // git reads `HOME`, which other tests change.
         let _g = crate::paths::env_lock();
-        let p = worker_preamble("a-orch1");
-        assert!(p.contains("cdamux msg"), "{p}");
-        assert!(p.contains("--kind ask"), "{p}");
-        let composed = compose_worker_first_prompt("a-orch1", Some("do the thing"));
-        assert!(composed.starts_with(&p));
-        assert!(composed.contains("do the thing"));
-        assert_eq!(compose_worker_first_prompt("a-orch1", None), p);
+        let named = vec!["api.example.test".to_string()];
+        assert!(open_net("claude", true, &[]) && open_net("acp", false, &[]));
+        assert!(!open_net("claude", false, &[]) && !open_net("acp", false, &named));
+
+        let t = tempfile::tempdir().unwrap();
+        let (main, linked) = (t.path().join("main"), t.path().join("linked"));
+        fs::create_dir(&main).unwrap();
+        let git = |args: &[&str]| {
+            let ok = Command::new("git").arg("-C").arg(&main).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).status().unwrap();
+            assert!(ok.success(), "git {args:?}");
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "init"]);
+        git(&["worktree", "add", "-q", "-b", "side", linked.to_str().unwrap()]);
+        assert!(!has_publish_route(true, true, &main), "--here in the main checkout");
+        assert!(has_publish_route(true, true, &linked), "--here in a linked worktree");
+        assert!(has_publish_route(true, false, &main), "a new worktree");
+        assert!(has_publish_route(false, true, &main), "the text guard pushes by itself");
     }
 
     #[test]
-    fn worker_preamble_report_lines_pass_the_allowlist() {
-        let p = worker_preamble("a-orch1");
-        assert!(!p.contains("__PARENT__") && !p.contains("__BOARD__") && !p.contains("$("), "{p}");
-        assert!(p.contains("foam-board.sh list-ready") && p.contains("denied command that only **reads**"), "{p}");
-        assert!(WORKER_SETTINGS_TEMPLATE.contains("\"Bash(cdamux msg *)\""));
-        // Commands are the backticked `cdamux msg send …` cells of the table.
-        let lines: Vec<&str> = p
-            .split('`')
-            .filter(|s| s.starts_with("cdamux msg send"))
-            .collect();
+    fn the_first_prompt_is_the_preamble_then_the_task_and_reports_by_msg() {
+        let preamble = Preamble {
+            parent: "a-orch1",
+            client: "claude",
+            guard: crate::boundary::Guard::Text,
+            open_net: false,
+            linux: true,
+            publish: true,
+            cdamux: "/bin/cdamux",
+            board: "foam-board.sh",
+        };
+        let p = preamble.render();
+        assert_eq!(compose_worker_first_prompt(&preamble, None), p);
+        let composed = compose_worker_first_prompt(&preamble, Some("do the thing"));
+        assert!(composed.starts_with(&p) && composed.ends_with("do the thing"), "{composed}");
+        assert!(!p.contains("$("), "{p}");
         // ask, done, error: no `report` row, so "no progress message" is the default.
+        let lines: Vec<&str> = p.split('`').filter(|s| s.starts_with("cdamux msg send")).collect();
         assert_eq!(lines.len(), 3, "{p}");
         for l in lines {
             assert!(!l.contains("--kind report"), "{l}");

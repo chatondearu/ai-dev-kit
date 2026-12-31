@@ -2,8 +2,8 @@
 
 This project grants you its notes (__FOLDER__ of its vault). Your sandbox holds no Fluffmind
 credential, so `fluffmind` itself does not work: wherever skill `cda-fluffmind` says
-`fluffmind note …`, run `cdamux worker note …`, one per call (Codex and Grok: cdamux by its
-absolute path, as above):
+`fluffmind note …`, run `cdamux worker note …`, one per call (spell `cdamux` as in the
+commands above):
 
 ```
 cdamux worker note read <id>

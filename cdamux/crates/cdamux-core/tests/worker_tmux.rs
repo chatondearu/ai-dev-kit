@@ -243,7 +243,8 @@ fn spawn_ls_peek_and_msg_by_name() {
         "first --prompt-file message missing from pane: {prompt_pane}"
     );
     assert!(
-        prompt_pane.contains("(ADR-019)"),
+        // Its closing line: the pane keeps the end of the first message.
+        prompt_pane.contains("Board cards:"),
         "worker preamble missing from pane: {prompt_pane}"
     );
     // ADR-019: claude workers start in dontAsk with the rendered allowlist + push guard.

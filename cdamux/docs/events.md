@@ -295,11 +295,16 @@ is `actor.agent` (`--agent`), the task the envelope's `task` (`--task`), both wh
 | `source` | `result` (client's final result), `hook`, or `estimate` (computed from the price table) |
 | `role?`, `tier?` | Role and tier name (`pinned` for a fixed model). A `cdamux run` print run sets them; else they are read from the agent record |
 
-**Writers.** `cdamux run` print runs ingest the stream of every role. An interactive Claude
-worker's `Stop` hook runs `cdamux events usage <agent>`, which reads what its transcript
-gained (one `usage` per model, `source: hook`, priced by the table; cache writes count in
-`input`). Not recorded: subagent transcripts, other interactive TUIs, `--guard=sandbox`
-workers (the broker drops the transcript path), and `run --pr` / headless agent commands.
+**Writers.** `cdamux run` runs (issue, `pr-fix`, headless) ingest the stream of every role.
+An interactive Claude worker's `Stop` hook runs `cdamux events usage <agent>`, which reads what
+its transcript gained (one `usage` per model, `source: hook`, priced by the table; cache writes
+count in `input`). For a `--guard=sandbox` worker the broker does it, reading only under the
+worker's client home. Not recorded: subagent transcripts.
+
+**Unknown.** A `usage` with neither counts nor an amount means nothing was reported. It is
+written at each `worker spawn` and by a run whose client prints no usage cdamux reads (other
+interactive TUIs, custom agent commands). `cost` shows `unknown` (JSON: `null`, `unreported: N`),
+never zero, until the same agent, role and tier report.
 
 ```bash
 cdamux log append --type usage --agent a-w1 --task 696 \

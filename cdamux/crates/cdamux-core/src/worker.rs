@@ -2111,6 +2111,8 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         }
         let _ = state_append(StateKind::Agents, &agent_id, &doc);
     }
+    // Shows as `unknown` in `cost` until the client reports (role and tier: from the record).
+    crate::usage::record_unreported(&agent_id, client.as_str(), &[]);
 
     if paste_after && !prompt.trim().is_empty() {
         send_to_session(&host, prompt.trim(), true)?;

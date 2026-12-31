@@ -12,7 +12,8 @@
 //!   granted (`worker_note.rs`);
 //! - `hook <status|session-start>`: `cda-hook status|session-start` with the client's payload
 //!   on stdin, minus its transcript paths (the `.js` names of workers rendered before PRD-533
-//!   are read as the same hooks).
+//!   are read as the same hooks). A `Stop` also records the turn's `usage`: the broker reads
+//!   the transcript itself, only under the worker's client home;
 //! Anything else is refused. One JSON request per connection, one JSON response.
 
 use serde::{Deserialize, Serialize};
@@ -58,6 +59,21 @@ pub struct BrokerConfig {
     /// Where the broker keeps its copy of each `--ref` (outside the sandbox's writes): the
     /// recipient reads the copy, so swapping the worker's file for a link later reads nothing.
     pub refs_dir: PathBuf,
+    /// The worker's own client state dir: the only place a transcript is read from.
+    pub client_home: PathBuf,
+}
+
+/// Turn end of a sandboxed worker: count the transcript its `Stop` payload names, read here
+/// without following links and only under the worker's own client home (the hook the broker
+/// runs gets no path at all). Fail-open.
+fn record_usage(cfg: &BrokerConfig, raw: &str) {
+    let Ok(payload) = serde_json::from_str::<serde_json::Value>(raw) else { return };
+    if payload["hook_event_name"] != "Stop" {
+        return;
+    }
+    let Some(path) = payload["transcript_path"].as_str() else { return };
+    let Ok(file) = crate::worker_git::open_nofollow(&cfg.client_home, Path::new(path)) else { return };
+    let _ = crate::usage::record_transcript_file(&cfg.agent_id, path, file);
 }
 
 /// Largest `--ref` file the broker copies.
@@ -225,6 +241,9 @@ pub fn handle(cfg: &BrokerConfig, req: &BrokerRequest) -> BrokerResponse {
         Ok(p) => p,
         Err(why) => return refuse(&why),
     };
+    if req.op == "hook" {
+        record_usage(cfg, req.stdin.as_deref().unwrap_or(""));
+    }
     let mut cmd = Command::new(&prog);
     cmd.args(&args)
         .current_dir(&cwd)
@@ -318,7 +337,21 @@ mod tests {
             cda_hook: f,
             ref_dirs: vec![wt.clone()],
             refs_dir: t.path().join("refs"),
+            client_home: t.path().join("home"),
         };
+        // A Stop counts the transcript of the client home, not a file or a link elsewhere.
+        std::fs::create_dir_all(t.path().join("home/projects")).unwrap();
+        let line = |id: &str| format!("{}\n", serde_json::json!({"message": {"id": id, "model": "m", "usage": {"input_tokens": 3, "output_tokens": 4}}}));
+        std::fs::write(t.path().join("home/projects/t.jsonl"), line("in")).unwrap();
+        std::fs::write(t.path().join("other.jsonl"), line("out")).unwrap();
+        std::os::unix::fs::symlink(t.path().join("other.jsonl"), t.path().join("home/projects/link.jsonl")).unwrap();
+        for name in ["other.jsonl", "home/projects/link.jsonl", "home/../other.jsonl", "home/projects/t.jsonl"] {
+            let stop = serde_json::json!({"hook_event_name": "Stop", "transcript_path": t.path().join(name)});
+            record_usage(&cfg, &stop.to_string());
+        }
+        let used: Vec<_> = crate::log::read_since(&crate::log::log_dir().unwrap(), 0).into_iter().filter(|e| e["type"] == "usage").collect();
+        assert_eq!(used.len(), 1, "{used:?}");
+        assert_eq!((used[0]["data"]["turn_id"].as_str(), used[0]["data"]["role"].as_str()), (Some("in"), Some("worker")));
         let sock = t.path().join("b.sock");
         start_broker(&sock, cfg).unwrap();
         let call = |op: &str, args: &[&str], cwd: Option<&Path>, stdin: Option<&str>| {

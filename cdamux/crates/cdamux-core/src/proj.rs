@@ -161,9 +161,25 @@ pub struct Totals {
     pub output: u64,
     /// Reported or estimated amount per unit; a tokens-only event adds none.
     pub amounts: BTreeMap<String, f64>,
+    /// Runs that reported neither a token nor an amount.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub unreported: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 impl Totals {
+    /// False when no token was reported: the counts are unknown, not zero.
+    fn has_tokens(&self) -> bool {
+        self.input > 0 || self.cached > 0 || self.output > 0
+    }
+
+    fn reported(&self) -> bool {
+        self.has_tokens() || !self.amounts.is_empty()
+    }
+
     /// Amounts per unit, never added across units; `None` for tokens only.
     pub fn cost_cell(&self) -> Option<String> {
         let parts: Vec<String> = self.amounts.iter().map(|(u, a)| format!("{a:.4} {u}")).collect();
@@ -174,6 +190,7 @@ impl Totals {
         self.input += o.input;
         self.cached += o.cached;
         self.output += o.output;
+        self.unreported += o.unreported;
         for (u, a) in &o.amounts {
             *self.amounts.entry(u.clone()).or_default() += a;
         }
@@ -271,13 +288,12 @@ impl CostState {
                 text(&ev["data"]["role"]),
                 text(&ev["data"]["tier"]),
             ];
-            let cell = cells.entry(key).or_default();
-            cell.input += u.input;
-            cell.cached += u.cached;
-            cell.output += u.output;
-            if let (Some(a), false) = (u.amount, u.unit == crate::usage::Unit::Tokens) {
-                *cell.amounts.entry(u.unit.as_str().to_string()).or_default() += a;
+            let mut one = Totals { input: u.input, cached: u.cached, output: u.output, ..Default::default() };
+            if let (Some(a), false) = (u.amount.filter(|a| *a > 0.0), u.unit == crate::usage::Unit::Tokens) {
+                one.amounts.insert(u.unit.as_str().to_string(), a);
             }
+            one.unreported = u64::from(!one.reported());
+            cells.entry(key).or_default().add(&one);
         }
         self.rows = cells
             .into_iter()
@@ -288,7 +304,17 @@ impl CostState {
     /// Rows on or after `since` (`YYYY-MM-DD`) summed by `by`, sorted by key.
     pub fn group(&self, since: Option<&str>, by: By) -> Vec<(String, Totals)> {
         let mut out: BTreeMap<String, Totals> = BTreeMap::new();
+        // An agent that reported, on any day, is no longer unknown for that role and tier.
+        let who = |r: &CostRow| (r.agent.clone(), r.role.clone(), r.tier.clone());
+        let reported: std::collections::BTreeSet<_> = self.rows.iter().filter(|r| r.totals.reported()).map(who).collect();
         for r in self.rows.iter().filter(|r| since.is_none_or(|s| r.day.as_str() >= s)) {
+            let mut totals = r.totals.clone();
+            if reported.contains(&who(r)) {
+                totals.unreported = 0;
+                if !totals.reported() {
+                    continue;
+                }
+            }
             let key = match by {
                 By::Agent => r.agent.clone(),
                 By::Task => r.task.clone(),
@@ -297,7 +323,7 @@ impl CostState {
                 By::Tier => r.tier.clone(),
                 By::RoleTier => format!("{}/{}", r.role, r.tier),
             };
-            out.entry(key).or_default().add(&r.totals);
+            out.entry(key).or_default().add(&totals);
         }
         out.into_iter().collect()
     }
@@ -359,8 +385,12 @@ pub fn render(groups: &[(String, Totals)], by: By) -> String {
     let mut out = format!("{head:<24} {:>12} {:>12} {:>12}  cost\n", "input", "cached", "output");
     let mut total = Totals::default();
     let line = |key: &str, t: &Totals| {
-        let cost = t.cost_cell().unwrap_or_else(none);
-        format!("{key:<24} {:>12} {:>12} {:>12}  {cost}\n", t.input, t.cached, t.output)
+        let mut cost = t.cost_cell().unwrap_or_else(none);
+        if t.unreported > 0 {
+            cost.push_str(&format!(" (+{} unknown)", t.unreported));
+        }
+        let n = |v: u64| if t.has_tokens() || t.unreported == 0 && !t.reported() { v.to_string() } else { "unknown".into() };
+        format!("{key:<24} {:>12} {:>12} {:>12}  {cost}\n", n(t.input), n(t.cached), n(t.output))
     };
     for (k, t) in groups {
         out.push_str(&line(k, t));
@@ -377,6 +407,11 @@ pub fn rows_json(groups: &[(String, Totals)], by: By) -> io::Result<String> {
         .map(|(k, t)| {
             let mut v = serde_json::to_value(t).unwrap_or(Value::Null);
             v[key] = k.clone().into();
+            if !t.has_tokens() {
+                for count in ["input", "cached", "output"] {
+                    v[count] = Value::Null;
+                }
+            }
             v
         })
         .collect();
@@ -496,6 +531,22 @@ mod tests {
         assert_eq!(roles[1].1.input, 9);
         assert_eq!(s.group(Some("2026-12-19"), By::Agent).len(), 3);
         assert!(s.group(Some("2026-12-20"), By::Agent).is_empty());
+    }
+
+    #[test]
+    fn a_run_without_counts_is_unknown_never_zero_until_it_reports() {
+        let ev = |seq: u64, agent: &str, data: Value| json!({"type": "usage", "seq": seq, "ts": d_ms(), "actor": {"agent": agent}, "data": data});
+        let marker = json!({"unit": "tokens", "source": "result", "role": "worker", "tier": "large"});
+        let mut s = CostState::default();
+        s.fold(&[ev(1, "a-w1", marker.clone()), ev(2, "a-w2", marker)]);
+        let table = render(&s.group(None, By::Role), By::Role);
+        assert!(table.contains("unknown") && table.contains("(+2 unknown)") && !table.contains(" 0 "), "{table}");
+        let rows: Value = serde_json::from_str(&rows_json(&s.group(None, By::Role), By::Role).unwrap()).unwrap();
+        assert_eq!((rows[0]["input"].clone(), rows[0]["unreported"].as_u64()), (Value::Null, Some(2)));
+
+        s.fold(&[ev(3, "a-w1", json!({"input": 5, "output": 2, "unit": "tokens", "source": "hook", "role": "worker", "tier": "large"}))]);
+        let got = &s.group(None, By::Role)[0].1;
+        assert_eq!((got.input, got.output, got.unreported), (5, 2, 1));
     }
 
     #[test]

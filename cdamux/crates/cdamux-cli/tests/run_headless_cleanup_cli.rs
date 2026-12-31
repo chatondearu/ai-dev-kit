@@ -97,6 +97,43 @@ fn headless_run_passes_once_the_verifier_approves() {
 }
 
 #[test]
+fn headless_run_records_usage_with_role_and_tier_or_unknown() {
+    let (d, repo) = repo();
+    std::fs::write(repo.join("AGENTS.md"), "verify: true\n").unwrap();
+    let tpl = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../skills/core/cda-dev/prompts/verifier.md");
+    // A client cdamux reads (claude) and one it cannot (a custom stub).
+    let result = r#"{"type":"result","subtype":"success","total_cost_usd":0.5,"usage":{"input_tokens":7,"output_tokens":9}}"#;
+    let approve = "case \"$(cat)\" in *\"Verifier (grounding node)\"*) mkdir -p .orch; touch .orch/verifier-ok ;; esac";
+    for (name, print) in [("claude", format!("echo '{result}'")), ("stub-agent", "true".into())] {
+        let agent = d.path().join(name);
+        write_exec(&agent, &format!("#!/usr/bin/env bash\n[ \"$1\" = --version ] && {{ echo '9.9.9 (Claude Code)'; exit 0; }}\n{approve}\n{print}\n"));
+        let home = d.path().join(format!("home-{name}"));
+        let config = d.path().join("claude-config");
+        std::fs::create_dir_all(&config).unwrap();
+        let trust = format!(r#"{{"projects":{{"{}":{{"hasTrustDialogAccepted":true}}}}}}"#, repo.display());
+        std::fs::write(config.join(".claude.json"), trust).unwrap();
+        let out = cdamux(&home)
+            .args(["run", "--mode", "headless", "--prompt", "noop", "--max-iter", "1", "--agent"])
+            .arg(&agent)
+            .arg("--repo")
+            .arg(&repo)
+            .env("ORCH_VERIFIER_PROMPT", &tpl)
+            .env("CLAUDE_CONFIG_DIR", &config)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{name}: {}{}", text(&out.stdout), text(&out.stderr));
+        let cost = cdamux(&home).args(["cost", "--by", "role-tier", "--json"]).output().unwrap();
+        let rows = text(&cost.stdout);
+        assert!(rows.contains(r#""role-tier":"worker/medium""#), "{name}: {rows}");
+        if name == "claude" {
+            assert!(rows.contains(r#""input":7"#) && rows.contains(r#""output":9"#), "{rows}");
+        } else {
+            assert!(rows.contains(r#""input":null"#) && rows.contains("unreported"), "{rows}");
+        }
+    }
+}
+
+#[test]
 fn headless_crashing_agent_stops_with_4() {
     let (d, repo) = repo();
     std::fs::write(repo.join("AGENTS.md"), "verify: true\n").unwrap();

@@ -295,10 +295,14 @@ fn stream_args(req: &LaunchReq<'_>) -> Option<&'static str> {
 
 /// Append the `usage` a streamed run printed to the event log (the run loop writes its own
 /// `agent.exit`), with the model the CLI resolved at start (#975), and warn when that is not
-/// the tier's. Fail-open.
+/// the tier's. A run that printed none (no stream, or a client cdamux cannot read) is
+/// recorded as unreported. Fail-open.
 fn ingest_run(req: &LaunchReq<'_>, tier: &str, flags: &str, output: &str) {
-    let Some(a) = adapter::get(&req.client.client) else { return };
     let agent = req.agent_id.unwrap_or(req.host);
+    let adapter = adapter::get(&req.client.client).filter(|_| stream_args(req).is_some());
+    let Some(a) = adapter else {
+        return crate::usage::record_unreported(agent, &req.client.client, &[("role", req.role), ("tier", tier)]);
+    };
     let model = crate::model_guard::init_model(&req.client.client, output);
     let mut stamp = vec![("role", req.role), ("tier", tier)];
     if let Some(m) = &model {
@@ -307,7 +311,10 @@ fn ingest_run(req: &LaunchReq<'_>, tier: &str, flags: &str, output: &str) {
             eprintln!("orch: WARNING {} {why}", req.role);
         }
     }
-    let _ = adapter::stream::ingest_kinds(a, agent, None, std::io::Cursor::new(output), &["usage"], &stamp);
+    let got = adapter::stream::ingest_kinds(a, agent, None, std::io::Cursor::new(output), &["usage"], &stamp);
+    if got.is_ok_and(|g| g == Default::default()) {
+        crate::usage::record_unreported(agent, &req.client.client, &stamp);
+    }
 }
 
 /// A client check failure without its paths or command line.
@@ -453,8 +460,8 @@ pub fn launch_watched(req: &LaunchReq<'_>, watch: Option<&Watch<'_>>) -> Result<
             (rc, output, None)
         }
     };
+    ingest_run(req, &tier, &flags, &output);
     if stream_args(req).is_some() {
-        ingest_run(req, &tier, &flags, &output);
         // The reviewer's log is quoted into the fix prompt: keep it text.
         if let Some(a) = adapter.filter(|_| req.role != "worker") {
             output = adapter::stream::plain_text(a, &output);

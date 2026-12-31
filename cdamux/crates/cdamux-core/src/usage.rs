@@ -64,6 +64,16 @@ pub struct Usage {
     pub tier: Option<String>,
 }
 
+/// Say that a run of `agent` has no counts (yet): `cost` shows it as `unknown` instead of
+/// leaving it out, until the same agent, role and tier report some. Fail-open.
+pub fn record_unreported(agent: &str, client: &str, stamp: &[(&str, &str)]) {
+    let mut data = serde_json::json!({ "unit": "tokens", "source": "result" });
+    for (k, v) in stamp {
+        data[*k] = (*v).into();
+    }
+    let _ = crate::log::append(crate::log::NewEvent::new("usage", data).client(client).actor_agent(agent));
+}
+
 /// Fill `role` and `tier` of a `usage` event from the record of its agent, when the writer
 /// did not say (hook, ACP, `adapter ingest`).
 pub fn stamp(data: &mut Value, agent: &str) {
@@ -84,14 +94,18 @@ const TRANSCRIPT_CHUNK: u64 = 4 << 20;
 /// messages added since the last call; `usage_mark` on the agent record holds how far the
 /// transcript was read, so a transcript that lags the hook is caught up at the next turn.
 pub fn record_transcript(agent: &str, payload: &Value) -> std::io::Result<()> {
+    let Some(path) = payload["transcript_path"].as_str().filter(|p| !p.is_empty()) else { return Ok(()) };
+    record_transcript_file(agent, path, std::fs::File::open(path)?)
+}
+
+/// [`record_transcript`] on an already open `file`, `path` being its name for the mark.
+pub(crate) fn record_transcript_file(agent: &str, path: &str, mut file: std::fs::File) -> std::io::Result<()> {
     use std::io::{Read, Seek, SeekFrom};
     let kind = crate::state::StateKind::Agents;
-    let Some(path) = payload["transcript_path"].as_str().filter(|p| !p.is_empty()) else { return Ok(()) };
     let Some(rec) = crate::state::state_get(kind, agent)? else { return Ok(()) };
     let mark = &rec["usage_mark"];
     let same = mark["path"] == path;
     let from = if same { mark["offset"].as_u64().unwrap_or(0) } else { 0 };
-    let mut file = std::fs::File::open(path)?;
     file.seek(SeekFrom::Start(from))?;
     // Bounded, so the hook's 1 s is enough: a long transcript is caught up turn by turn.
     let mut bytes = Vec::new();

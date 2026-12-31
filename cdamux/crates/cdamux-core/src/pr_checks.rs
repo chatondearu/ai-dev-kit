@@ -48,24 +48,6 @@ impl CheckState {
     }
 }
 
-/// The main checkout of `dir` (a linked worktree maps to it), so an event written from one
-/// checkout matches a session running in another. Reads `.git` only, never spawns git.
-fn main_checkout(dir: &Path) -> PathBuf {
-    for a in dir.ancestors() {
-        let git = a.join(".git");
-        if git.is_dir() {
-            return a.to_path_buf();
-        }
-        if let Ok(s) = std::fs::read_to_string(&git) {
-            let gitdir = s.strip_prefix("gitdir:").map(|g| PathBuf::from(g.trim()));
-            return gitdir
-                .and_then(|g| g.ancestors().find(|p| p.ends_with(".git")).and_then(Path::parent).map(Path::to_path_buf))
-                .unwrap_or_else(|| a.to_path_buf());
-        }
-    }
-    dir.to_path_buf()
-}
-
 /// Fold of the `pr` check events, keyed by repo and PR number.
 #[derive(Debug, Default)]
 pub struct PrChecks {
@@ -129,7 +111,9 @@ impl PrChecks {
     }
 
     fn checkout(&self, dir: &Path) -> PathBuf {
-        self.repos.borrow_mut().entry(dir.to_path_buf()).or_insert_with(|| main_checkout(dir)).clone()
+        // The main checkout, so an event written from one checkout matches a session in another.
+        let main = || crate::measures::main_checkout(dir).unwrap_or_else(|| dir.to_path_buf());
+        self.repos.borrow_mut().entry(dir.to_path_buf()).or_insert_with(main).clone()
     }
 
     /// The mark of `pr`, seen from a checkout at `dir`: the newer of its cached state and

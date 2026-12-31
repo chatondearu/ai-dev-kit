@@ -115,6 +115,34 @@ fn measures_read_gh_git_and_the_log_and_write_nothing() {
 }
 
 #[test]
+fn spend_of_a_global_orchestrator_is_shown_as_unattributed() {
+    let lab = Lab::new();
+    // As `cdamux orch new --global` records it: its run names a plain directory.
+    let global = lab.home().join("global");
+    for dir in ["global", "agents", "runs"] {
+        std::fs::create_dir_all(lab.home().join(dir)).unwrap();
+    }
+    let write = |file: &str, v: Value| std::fs::write(lab.home().join(file), v.to_string()).unwrap();
+    write("runs/r-g.json", json!({"id": "r-g", "parent": "a-g", "repo": global}));
+    write("agents/a-g.json", json!({"id": "a-g", "role": "orchestrator", "run": "r-g"}));
+    write("agents/a-w.json", json!({"id": "a-w", "role": "worker", "repo": lab.repo()}));
+    for (agent, amount) in [("a-w", 2), ("a-g", 9)] {
+        let data = json!({"unit": "usd", "amount": amount, "source": "result"}).to_string();
+        assert!(lab.run(&["log", "append", "--type", "usage", "--agent", agent, "--data", &data]).status.success());
+    }
+    let today = cdamux_core::proj::utc_day(cdamux_core::log::now_millis());
+    lab.gh(&json!([pr(1, &format!("{today}T00:00:00Z"), &["src/a.rs"])]));
+    let out = lab.run(&["measures", "--since", &today, "--json"]);
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let week = &report["rows"][0];
+    assert_eq!(week["cost_per_pr"], json!({"usd": 2.0}), "{report}");
+    assert_eq!(week["cost_lower_bound"], true);
+    assert_eq!(report["unattributed"]["cost"], json!({"usd": 9.0}));
+    let text = String::from_utf8(lab.run(&["measures", "--since", &today]).stdout).unwrap();
+    assert!(text.contains("Not counted above, no repo known: 0 intervention(s), cost 9.00 usd."), "{text}");
+}
+
+#[test]
 fn a_ticket_counts_once_and_an_unknown_date_is_shown_not_dropped() {
     let lab = Lab::new();
     commit(&lab.repo(), "2026-01-05T00:00:00Z", "card", "status: ready");

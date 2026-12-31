@@ -168,12 +168,11 @@ PR (ADR-033 decision 6). An orchestrator never calls it on an unreviewed PR (ADR
 
 ## Tests
 
-The `--background` cases are there too; the 20-minute verify is an ignored test
-(`cargo test --test merge_cli -- --ignored`).
 `crates/cdamux-cli/tests/merge_cli.rs` runs the binary against a bare origin and a `gh` stub that
 really rebase-merges into it: the allowlist and verdict table, the rebase path, the lock (serialized
 merges, rc 75, dead holder), `-- CMD`, usage errors (rc 2), events, reconcile, and a scenario table
-of rc and refusal text.
+of rc and refusal text. The `--background` cases are there too; the 20-minute verify is an
+ignored test (`cargo test --test merge_cli -- --ignored`).
 `contention_across_run_and_merge_on_one_repo` is the epic acceptance: two runs on one repo (the
 second queued, then drained), a merge against a held merge lock (75), a behind PR rebased and
 merged, a meta PR inside and one outside the allowlist, and the fold of the log equal to the caches.

@@ -137,8 +137,10 @@ fn result(pr: u64, code: Option<i32>, signal: Option<i32>, state: Option<&str>, 
         return (kind, format!("PR #{pr} merge interrupted by signal {sig}; PR state: {state}"));
     }
     if code == Some(0) {
-        let text = last.filter(|l| l.starts_with("merged PR ")).map_or_else(|| format!("merged PR #{pr}"), str::to_string);
-        return ("done", text);
+        // By number: the board reconcile that follows may merge its own PR into the same log.
+        let mine = format!("merge-lock: merged PR #{pr} ");
+        let line = log.lines().find(|l| l.starts_with(&mine)).and_then(|l| l.strip_prefix("merge-lock: "));
+        return ("done", line.map_or_else(|| format!("merged PR #{pr}"), str::to_string));
     }
     let text = match last {
         Some(l) if l.starts_with(&format!("PR #{pr} not merged")) => l.to_string(),
@@ -148,11 +150,14 @@ fn result(pr: u64, code: Option<i32>, signal: Option<i32>, state: Option<&str>, 
     ("error", text)
 }
 
-/// `text` without control characters, at most [`TEXT_MAX`] bytes.
+/// `text` without control characters, at most [`TEXT_MAX`] bytes once JSON-escaped, which is
+/// how the message line is measured.
 fn bounded(text: &str) -> String {
     let mut out = String::new();
+    let mut escaped = 0;
     for c in text.chars().map(|c| if c.is_control() { ' ' } else { c }) {
-        if out.len() + c.len_utf8() > TEXT_MAX {
+        escaped += if matches!(c, '"' | '\\') { 2 } else { c.len_utf8() };
+        if escaped > TEXT_MAX {
             break;
         }
         out.push(c);
@@ -168,6 +173,10 @@ mod tests {
     fn result_names_the_outcome_and_its_cause() {
         let log = "merge-lock: verify (x): true\nmerge-lock: merged PR #7 (a at abc, --rebase)\norch: reconcile\n";
         assert_eq!(result(7, Some(0), None, None, log), ("done", "merged PR #7 (a at abc, --rebase)".into()));
+        let reconciled = format!("{log}merge-lock: merged PR #8 (board/reconcile-x at def, --rebase)\n");
+        assert_eq!(result(7, Some(0), None, None, &reconciled).1, "merged PR #7 (a at abc, --rebase)");
+        let other = "merge-lock: merged PR #70 (b at def, --rebase)\n";
+        assert_eq!(result(7, Some(0), None, None, other).1, "merged PR #7");
         let red = "merge-lock: PR #7 not merged: checks red on the head abc\n";
         assert_eq!(result(7, Some(1), None, None, red), ("error", red.trim().strip_prefix("merge-lock: ").unwrap().into()));
         let held = "merge-lock: /r/.orch/merge.lock still held (ORCH_MERGE_LOCK_WAIT)\n";
@@ -181,5 +190,7 @@ mod tests {
     fn message_text_is_bounded_and_printable() {
         let out = bounded(&format!("a\u{1b}[31m{}", "é".repeat(2000)));
         assert!(out.len() <= TEXT_MAX && out.starts_with("a [31mé"), "{out}");
+        let quoted = serde_json::to_string(&bounded(&"\"\\".repeat(2000))).unwrap();
+        assert!(quoted.len() <= TEXT_MAX + 2, "{}", quoted.len());
     }
 }

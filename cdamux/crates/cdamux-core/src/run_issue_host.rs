@@ -823,7 +823,8 @@ exit 0
 
     #[test]
     fn the_gate_runs_only_a_declared_verify_gate() {
-        let _env = crate::paths::env_lock();
+        // The gate is a heavy level: it takes a lock and writes events under the home.
+        let _home = crate::paths::TempHome::new();
         let client = Resolved { client: "x".into(), command: "true".into(), source: launch::Source::Override };
         for (agents, ok) in [("verify-gate: false", false), ("verify-gate: true", true), ("verify: false", true)] {
             let dir = tempfile::tempdir().unwrap();

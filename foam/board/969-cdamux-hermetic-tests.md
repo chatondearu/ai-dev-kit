@@ -15,6 +15,12 @@ GitHub issue: #969. Reconcile must not move this card to `done` until the pendin
 acceptance runs pass, so `github_issue: 969` is left out of the frontmatter (merged
 PR #970 closes #969). Restore that line once they pass.
 
+2026-12-31: `verify.sh` was red in a worker sandbox because
+`the_gate_runs_only_a_declared_verify_gate` set no `CDAMUX_HOME`: the heavy lock went
+to the real, read-only state folder (now a `TempHome`). The two unchecked runs below
+were not part of that fix. Still open: some tests remove `CDAMUX_HOME` without restoring
+it, so later tests of the same binary lose the sentinel of `check-hermetic-home.sh`.
+
 Note: blocker #972 was merging when this card moved to `ready`; check it is merged before starting.
 
 Plan: [[../archive/plans/PLAN-681-orch-parity-shim|PLAN-681]] · brief: issue body

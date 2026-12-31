@@ -120,8 +120,8 @@ Resolve context (repo, foam, board, agent CLI)
 ```
 
 Verify oracle (order): project commands from `AGENTS.md` (host/Mise first;
-`nix develop` last resort per **nix-develop-shell**) → systematic review
-(critical/important fixed or BLOCKED) → remote CI green.
+`nix develop` last resort per **nix-develop-shell**) → one self-review, then the
+independent review (`cda-review` § Rounds; BLOCKED when it stays red) → remote CI green.
 Graph motion budget: one same-tier quality retry, then **BLOCKED** for the parent
 (ADR-024). `ORCH_MAX_ITER` (default 10) is only a ceiling: the loop stops after one quality retry anyway. It does not raise the model.
 The foam-grounded verifier agent is on by default; `ORCH_GRAPH_VERIFY=0` disables it.

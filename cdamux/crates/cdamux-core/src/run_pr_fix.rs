@@ -83,6 +83,10 @@ pub trait Host {
     fn review(&self, pr: u64, round: u32) -> ReviewEnd;
     /// What the reviewer of `round` printed; data for the fix hop.
     fn review_notes(&self, pr: u64, round: u32) -> String;
+    /// Log of an approving review that left points to card.
+    fn review_cards(&self) -> Option<PathBuf> {
+        None
+    }
     /// Why no agent of this run could be launched; asked before the worktree is made.
     fn preflight(&self) -> Option<String> {
         None
@@ -260,6 +264,12 @@ fn unfinished(host: &dyn Host, wt: &Path, before: &Snapshot) -> Option<String> {
 
 /// One pr-fix run. `max_iter`: agent hops of the loop (`ORCH_MAX_ITER`).
 pub fn run(host: &dyn Host, pr: u64, max_iter: u32) -> Outcome {
+    let mut out = drive(host, pr, max_iter);
+    out.message.push_str(&run_review::cards_note(host.review_cards()));
+    out
+}
+
+fn drive(host: &dyn Host, pr: u64, max_iter: u32) -> Outcome {
     let blocked = |m: &str| Outcome::blocked(format!("PR {pr} {m}"));
     // Every refusal runs before any checkout: untrusted PR code is never fetched for a blocked run.
     let (meta, default) = match (host.meta(pr), host.default_branch()) {

@@ -36,13 +36,15 @@ pub struct GhHost {
     default: RefCell<String>,
     /// Why the last fix or reviewer launch was refused; `None` once one started.
     refused: RefCell<Option<String>>,
+    /// Log of the last review, when it left points to card.
+    cards: RefCell<Option<PathBuf>>,
     /// Log of the last agent hop.
     agent_log: RefCell<PathBuf>,
 }
 
 impl GhHost {
     pub fn new(repo: PathBuf, client: Resolved) -> Self {
-        Self { repo, client, worker: RefCell::default(), default: RefCell::default(), refused: RefCell::default(), agent_log: RefCell::default() }
+        Self { repo, client, worker: RefCell::default(), default: RefCell::default(), refused: RefCell::default(), cards: RefCell::default(), agent_log: RefCell::default() }
     }
 
     /// The reviewer of an issue run, pointed at this PR; its logs stay outside the PR tree.
@@ -369,7 +371,12 @@ impl Host for GhHost {
         let reviewer = self.reviewer(pr);
         let end = reviewer.review(pr, round);
         *self.refused.borrow_mut() = reviewer.refused.take();
+        *self.cards.borrow_mut() = reviewer.cards.take();
         end
+    }
+
+    fn review_cards(&self) -> Option<PathBuf> {
+        self.cards.borrow().clone()
     }
 
     fn preflight(&self) -> Option<String> {

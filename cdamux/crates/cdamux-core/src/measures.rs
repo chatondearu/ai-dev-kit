@@ -204,7 +204,7 @@ pub fn weeks_of(events: &[Value], agents: &HashMap<String, String>, now_ms: u64)
             }
             Some("review.verdict") => {
                 // Round 0 and a carried-over verdict ran no reviewer.
-                let judged = matches!(data["verdict"].as_str(), Some("approved" | "changes_requested"));
+                let judged = matches!(data["verdict"].as_str(), Some("approved" | "changes_requested" | "simplify"));
                 match data["pr"].as_u64() {
                     Some(pr) if judged && data["round"].as_u64().unwrap_or(0) > 0 => one.rounds.insert(pr.to_string(), 1),
                     _ => continue,

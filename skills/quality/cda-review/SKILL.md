@@ -53,7 +53,14 @@ Analyze the code changes based on the following pillars:
 *   **Testability**: Does each new or changed branch have a test that fails without it (even if preflight passes)? Suggest additional test cases that would improve coverage or robustness.
 *   **Leanness & reuse** (KISS lens): Could this fully work with less code? Does it reinvent a helper, component, service or pattern that already exists in the repo — or something the standard library, the platform, or an already-installed dependency provides? Flag unrequested abstractions, options, wrappers and "for later" code. **Read beyond the diff**: open the code the change touches *and its callers* — the worst finding is often an untouched file that now breaks. State each finding as: what the code does, what goes wrong, the fix, and the cost of skipping it. Never label removing validation, security, accessibility or error handling as "leaner".
 
-**Prove it.** A Critical or Important finding carries its proof, the way `cda-diagnose` Phase 1 does: a loop that goes red on it (failing test, scratch script, curl; outside the tracked tree or deleted after), or the failing input (values, order, timing) traced through every caller to an observable effect. One hop is not a trace. A leanness finding is proven by quoting the existing helper or the request it goes beyond. No proof → it is a question for the author, not a finding.
+#### Blocking points
+
+A Critical or Important finding blocks only if it carries one of:
+
+*   **A failure scenario** (bugs, data loss, security): the input (values, order, timing) traced through every caller to the wrong result, or a loop that goes red on it, the way `cda-diagnose` Phase 1 does (failing test, scratch script, curl; outside the tracked tree or deleted after). One hop is not a trace.
+*   **A fix**, only for a point that is not a runtime bug (missing test or doc, leanness, repo standard; a bug with a patch and no traced scenario does not qualify): quote what it breaks (helper, rule, request) and give the change.
+
+Neither → Minor, or a question for the author; it does not block.
 
 ### 4. Refute
 Before the conclusion, re-check Critical and Important findings (not your reasoning). Who re-checks:
@@ -69,6 +76,16 @@ Each finding must survive:
 
 Drop what fails; never downgrade a finding to keep it.
 
+#### Rounds
+
+**Your own diff: review it once.** Fix Critical and Important, re-run verify, do not review it again: the independent reviewer is the second reader. A point you cannot fix is BLOCKED.
+
+**An independent review has rounds.** A round is one review of a new head after changes were asked.
+
+*   Round 1: every blocking point blocks.
+*   Round 2 or later: only data loss (work or data destroyed or corrupted) or a security hole blocks. Every other blocking point becomes a card: list it under `#### Cards`, one line with file, scenario or fix, and it does not block. Whoever ordered the review creates the cards.
+*   From round 2, when the design keeps producing new cases, the reviewer may answer **"simplify?"** and say what to remove. It blocks and goes to the maintainer; no fix round.
+
 ### 5. Provide Feedback
 
 #### Structure
@@ -77,8 +94,9 @@ Drop what fails; never downgrade a finding to keep it.
     *   **Critical**: Bugs, security issues, or breaking changes.
     *   **Important**: Maintainability, leanness/reuse, missing tests, performance problems worth fixing before merge.
     *   **Minor**: Formatting or minor style issues (optional).
+*   **Cards**: round 2 or later only (§ Rounds).
 *   **Refute**: kept n / dropped n.
-*   **Conclusion**: Clear recommendation (Approved / Request Changes).
+*   **Conclusion**: Clear recommendation (Approved / Request Changes / Simplify?).
 
 #### Tone
 *   Plain and factual: what the code does, what goes wrong, the fix. No filler praise.

@@ -28,6 +28,10 @@ pub trait Ship {
     fn refusal(&self) -> Option<String> {
         None
     }
+    /// Log of an approving review that left points to card.
+    fn review_cards(&self) -> Option<std::path::PathBuf> {
+        None
+    }
     /// A second steer stopped a fix hop: the run ends with rc 4.
     fn steered_twice(&self) -> bool {
         false
@@ -35,7 +39,7 @@ pub trait Ship {
     fn diff_class(&self, wt: &Path) -> Result<DiffClass, String>;
     /// `headRefOid` of the PR as GitHub shows it; empty when unreadable.
     fn head(&self, pr: u64) -> String;
-    /// One independent reviewer on the PR head (`round` 1 or 2).
+    /// One independent reviewer on the PR head (`round` 1 or 2 of this run, it names the log).
     fn review(&self, pr: u64, round: u32) -> ReviewEnd;
     /// `verify-gate` of the worktree, `Ok` when it is green or not declared (ADR-006).
     fn gate(&self, wt: &Path) -> Result<(), String>;
@@ -94,7 +98,8 @@ pub fn ci_end(pr: u64, outcome: pr_watch::Outcome) -> Result<bool, String> {
 }
 
 pub fn ship(host: &dyn Ship, cx: &Ctx) -> Shipped {
-    let out = pipeline(host, cx);
+    let mut out = pipeline(host, cx);
+    out.message.push_str(&run_review::cards_note(host.review_cards()));
     // The step that stopped the run only saw a failed agent: say why it never ran.
     match host.refusal() {
         Some(why) if out.rc != 0 => blocked(out.rc, crate::run_loop::refused_reason(&why)),
@@ -173,6 +178,7 @@ mod tests {
         merge_rc: u8,
         gate_ok: bool,
         refusal: Option<String>,
+        cards: Option<std::path::PathBuf>,
         calls: RefCell<Vec<String>>,
         head: Cell<u32>,
     }
@@ -189,6 +195,7 @@ mod tests {
                 merge_rc: 0,
                 gate_ok: true,
                 refusal: None,
+                cards: None,
                 calls: RefCell::default(),
                 head: Cell::new(0),
             }
@@ -210,6 +217,9 @@ mod tests {
         }
         fn refusal(&self) -> Option<String> {
             self.refusal.clone()
+        }
+        fn review_cards(&self) -> Option<std::path::PathBuf> {
+            self.cards.clone()
         }
         fn grounding(&self, _: &Path) -> Grounding {
             self.log("verifier");
@@ -285,6 +295,16 @@ mod tests {
             assert!(r.message.starts_with("done: PR #9 checks green, in-review"), "{}", r.message);
             assert_eq!(f.calls(), ["verifier", "review:1", "gate", "watch"]);
             assert_eq!(verdicts(), [("approved".to_string(), 9)]);
+        });
+    }
+
+    #[test]
+    fn the_end_message_names_the_log_that_holds_points_to_card() {
+        TempHome::with(|_| {
+            let mut f = Fake::new(DiffClass::Large { lines: 90 }, false);
+            f.cards = Some("/wt/.orch/review-2.log".into());
+            let r = run(&f, false);
+            assert!(r.message.ends_with("; make board cards from `#### Cards` in /wt/.orch/review-2.log"), "{}", r.message);
         });
     }
 

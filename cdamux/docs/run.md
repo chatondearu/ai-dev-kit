@@ -72,12 +72,20 @@ silence bound per phase when `ORCH_SILENT_GRAPH_SECS` is unset (default 900 s).
 ### Review gate
 
 A `kind=review` child task and a `review.verdict` event (`approved`, `changes_requested`, `skipped`,
-`error`) that carries the head sha it judged. An independent reviewer (fresh agent, `reviewer.md`)
+`simplify`, `error`) that carries the head sha it judged. An independent reviewer (fresh agent, `reviewer.md`)
 runs above 50 changed lines (`ORCH_REVIEW_MIN_LINES`), on a binary file, or when the diff touches a
 risk path (`ORCH_REVIEW_RISK_PATHS`, default `cdamux/crates`, `scripts`, `.github`, `hooks`); else the
 verdict is `skipped` with the diff class as reason. `changes_requested` gets one fix hop and one
 re-review, then `blocked: review: changes_requested`. No verdict, an unreadable one, a crashed
 reviewer or a stale sha is `error`: blocked at once, no fix hop.
+
+A blocking point carries a failure scenario or a fix. The prompt names the round (`{{ROUND}}`): one
+more than the earlier heads of the PR that got `changes_requested` or `simplify` since its last
+`approved` or `skipped`, so reviewing the same head again is not a new round. From round 2 only data
+loss or a security hole blocks; the reviewer lists the other points under `#### Cards` and approves,
+and the end message says `make board cards from `` `#### Cards` `` in <log>` (cdamux creates none).
+From round 2 it may also write `simplify` (the design keeps producing cases): blocked, no fix hop,
+and `cdamux merge` refuses it. Full rules: skill `cda-review`.
 
 The verdict file is in a private temp directory, outside the worktree. Under `ORCH_GUARD=text` the
 reviewer's settings add one rule to the [worker allowlist](#agents-of-a-run), `Edit` of that file,
@@ -87,7 +95,7 @@ and the reviewer writes it with the Write tool.
 
 `cdamux run --mode review --pr N` runs the [review gate](#review-gate) on a PR no run opened: the
 same diff classes, a fresh reviewer on a throwaway checkout of the head, the verdict only from its
-file. No fix step, no second round, no run lock, no push, comment or merge. The verdict names the
+file. No fix step, one reviewer per call, no run lock, no push, comment or merge. The verdict names the
 commit read before the review and the PR's base branch; a new commit or a retarget needs a new
 review. It prints the verdict and the findings file (`.orch/run/pr-N-<pid>-review-1.log`). The
 reviewer is `--agent`, `ORCH_AGENT_REVIEWER`, `ORCH_AGENT`, the parent session, else the first CLI

@@ -1,6 +1,6 @@
 ---
 title: "docs(cda-dev): review rules — provable blocks, two rounds, then a card"
-status: ready
+status: in-review
 priority: P1
 updated: 2026-12-31
 blocked_by: [factory-1-12-one-rule-one-place]

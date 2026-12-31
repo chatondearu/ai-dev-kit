@@ -20,7 +20,7 @@ English.
 __BOUNDARY__
 
 Before `done`: run your spec's `Acceptance` check; for code, also the repo's verify command
-(its `AGENTS.md`) and `cda-review` on your diff (fix Critical and Important), then __FINISH__.
+(its `AGENTS.md`) and `cda-review` once on your diff (fix Critical and Important), then __FINISH__.
 
 Board cards: `__BOARD__ claim <id>` (also `list-ready`, `path <id>`, `reconcile`,
 `set-status <id> <status>`).

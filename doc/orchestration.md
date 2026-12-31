@@ -120,7 +120,9 @@ trust rules: [run.md](../cdamux/docs/run.md#pr-fix).
 ### Review gate
 
 Small diffs outside the risk paths are `skipped`; the rest get an independent
-reviewer and at most one fix hop: [run.md](../cdamux/docs/run.md#review-gate).
+reviewer and at most one fix hop. From the second round only data loss or a security
+hole blocks, the rest becomes board cards, and the reviewer may answer `simplify`:
+[run.md](../cdamux/docs/run.md#review-gate).
 
 ## Verify levels
 

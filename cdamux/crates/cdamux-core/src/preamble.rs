@@ -24,8 +24,8 @@ pub struct Preamble<'a> {
     pub open_net: bool,
     /// The host is Linux: a sandbox there has its own loopback, so a server can listen.
     pub linux: bool,
-    /// The worker's checkout has a publishing route (a sandboxed `--here` outside a linked
-    /// worktree has none: the broker refuses it).
+    /// The worker's checkout has a publishing route. A sandboxed `--here` has one only in a
+    /// linked worktree on the worker's own branch: the broker refuses any other.
     pub publish: bool,
     /// cdamux's absolute path.
     pub cdamux: &'a str,
@@ -62,7 +62,7 @@ impl Preamble<'_> {
                 "publish and open the PR",
             )
         } else {
-            ("- Publishing: none from this checkout (not a linked worktree).", "ask your parent to publish your commits")
+            ("- Publishing: none from this checkout (not a branch of your own).", "ask your parent to commit and publish your changes")
         };
         let network = if self.open_net {
             "the proxy reaches any host on port 443"
@@ -203,7 +203,7 @@ mod tests {
     #[test]
     fn a_checkout_with_no_route_quotes_none() {
         let p = Preamble { publish: false, ..spec("codex", Guard::Sandbox) }.render();
-        assert!(p.contains("Publishing: none") && p.contains("ask your parent to publish"), "{p}");
+        assert!(p.contains("Publishing: none") && p.contains("ask your parent to commit and publish"), "{p}");
         assert!(!p.contains("worker push") && !p.contains("pr-create") && !p.contains("open the PR"), "{p}");
     }
 

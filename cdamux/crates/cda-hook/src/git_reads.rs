@@ -12,7 +12,7 @@ pub const MODELED: [&str; 5] = ["grep", "branch", "ls-remote", "worktree", "for-
 const GREP_FORM: &str = "git grep [-n -i -l -L -c -E -F -P -w -h -H -o -v] [-e <pat>] [-A|-B|-C <n>] \
 [--cached] [--untracked] <pat> [-- <paths>], quoted globs, one literal line";
 const BRANCH_FORM: &str = "git branch [--show-current | --list <pat>… | --merged|--no-merged [<rev>]] \
-[-r] [-a] [-v|-vv], one literal line";
+[-r|--remotes] [-a|--all] [-v|-vv|--verbose], one literal line";
 const LS_REMOTE_FORM: &str = "git ls-remote [--heads|--branches|--tags|--refs|--exit-code|--symref] origin \
 [<pat>…], one literal line";
 const WORKTREE_FORM: &str = "git worktree list [--porcelain]";
@@ -85,13 +85,10 @@ fn branch(a: &[&str]) -> bool {
         return true;
     }
     let (flags, names): (Vec<&str>, Vec<&str>) = a.iter().partition(|x| x.starts_with('-'));
-    // --merged and --contains force list mode, so their one name is a revision.
-    let listed = [
-        "--list", "-r", "--remotes", "-a", "--all", "-v", "-vv", "--verbose", "--merged", "--no-merged", "--contains",
-        "--no-contains",
-    ];
+    let listed =
+        ["--list", "-r", "--remotes", "-a", "--all", "-v", "-vv", "--verbose", "--merged", "--no-merged"];
     let has = |f: &str| flags.contains(&f);
-    let merged = has("--merged") || has("--no-merged") || has("--contains") || has("--no-contains");
+    let merged = has("--merged") || has("--no-merged");
     flags.iter().all(|f| listed.contains(f)) && (has("--list") || names.len() <= usize::from(merged))
 }
 

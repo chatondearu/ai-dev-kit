@@ -153,6 +153,18 @@ pub fn agent_facts() -> Vec<AgentFact> {
     out
 }
 
+/// Is a session in `wt`, or can one be resumed there, as of now? Reads tmux and the state
+/// again; an unreadable tmux counts as in use.
+pub fn in_use_now(wt: &Path, spawn_root: Option<&Path>) -> bool {
+    let Some(sessions) = crate::tmux::list_tmux_sessions_strict() else {
+        return true;
+    };
+    let sessions: Vec<(String, PathBuf)> = sessions.into_iter().map(|s| (s.name, s.path.into())).collect();
+    let (agents, resumable) = (agent_facts(), crate::session_registry::load_all());
+    let facts = Facts { agents: &agents, resumable: &resumable, sessions: Some(&sessions), spawn_root };
+    matches!(facts.use_of(wt), Use::Live | Use::Resumable)
+}
+
 /// One temp folder [`sweep_temp`] handled.
 #[derive(Debug)]
 pub struct TempItem {

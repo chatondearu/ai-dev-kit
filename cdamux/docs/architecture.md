@@ -439,10 +439,12 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
     (whatever its status), or one of them is resumable (session restore record);
   - **finished**, when `worker spawn` created it for a worker (path `<root>/<run>/<name>` of
     its record, live or archived) and each agent that ran there is `done`, or ended
-    otherwise more than 7 days ago: removed whole (`git worktree remove`, branch kept,
-    ignored files go with it) when it has no uncommitted, untracked, `assume-unchanged` or
-    `skip-worktree` file and no commit missing from every remote-tracking ref; else only
-    its build dirs go. An open PR does not matter;
+    otherwise more than 7 days ago: removed whole (`git worktree remove`, branch kept)
+    when it is not locked, holds no submodule or nested repository in its index, has no
+    uncommitted, untracked, `assume-unchanged` or `skip-worktree` file, no ignored file
+    outside the build dirs (env, config, reports) and no commit missing from every
+    remote-tracking ref; else only its build dirs go. An open PR does not matter. tmux and
+    the state are read again just before each removal;
   - **otherwise**, its build dirs go once the PR is merged or closed (`gh pr list --head`),
     or with no PR when an own commit is in the default branch. A worker that ended without
     `done` less than 7 days ago keeps them until then.
@@ -450,7 +452,8 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   Build dirs are the git-ignored `[worktrees].disposable` ones (default `target`,
   `node_modules`, `.nuxt`, `.output`), resolved inside the worktree. The pass also empties
   the temp folders of ended sessions (`$CDAMUX_HOME/sandbox/<host>/tmp`,
-  `codex/<host>.tmp`; kept when the session is live, resumable or its checkout unknown) and
+  `codex/<host>.tmp`; kept when the session is live or resumable, or its checkout is unknown
+  or in use by any session, so a `--here` session of a busy checkout keeps its folder) and
   removes the private Nix caches of gone workers. No symlink is followed.
 
   `[worktrees].collect`: `auto` (default) only lists during the 7 days after the first pass

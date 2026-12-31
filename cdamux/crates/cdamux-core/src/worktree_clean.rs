@@ -209,6 +209,21 @@ pub fn disposable_dirs(wt: &Path, patterns: &[String]) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Removing `wt` takes its ignored files with it, and git cannot bring them back (env and
+/// config files): refuse when one lies outside the build dirs `builds`.
+fn only_builds_ignored(wt: &Path, builds: &[(PathBuf, u64)]) -> Result<(), String> {
+    let out = git_out(
+        wt,
+        &["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "--no-empty-directory", "-z"],
+    )
+    .ok_or("cannot list ignored files")?;
+    let other = out
+        .split('\0')
+        .filter(|e| !e.is_empty())
+        .find(|e| !builds.iter().any(|(d, _)| *d == wt.join(e.trim_end_matches('/'))));
+    other.map_or(Ok(()), |e| Err(format!("ignored files outside the build dirs ({e})")))
+}
+
 /// Not a symlink, and its resolved path stays strictly under `root`.
 fn is_real_dir_inside(p: &Path, root: &Path) -> bool {
     let Ok(meta) = fs::symlink_metadata(p) else {
@@ -423,6 +438,7 @@ pub fn clean_worktrees(
     dry_run: bool,
     facts: &Facts<'_>,
     pr_lookup: &dyn Fn(&Path, &str) -> PrState,
+    in_use_now: &dyn Fn(&Path) -> bool,
 ) -> Vec<CleanItem> {
     let docs = facts.agents.iter().map(|a| &a.doc);
     let registry: Vec<PathBuf> =
@@ -454,12 +470,12 @@ pub fn clean_worktrees(
                 (d, s)
             })
             .collect();
-        let (mut whole, mut stays) = (None, None);
+        let (mut whole, mut stays, mut errors) = (None, None, Vec::new());
         let mut verdict = match used {
             None => Verdict::Keep("tmux sessions unreadable"),
             Some(Use::Live) => Verdict::Keep("session live"),
             Some(Use::Resumable) => Verdict::Keep("worker resumable"),
-            Some(Use::Finished) => match unsaved_work(&wt) {
+            Some(Use::Finished) => match unsaved_work(&wt).and_then(|()| only_builds_ignored(&wt, &dirs)) {
                 Ok(()) => {
                     whole = Some(dir_size(&wt));
                     Verdict::Clean("finished worker, clean and published")
@@ -476,11 +492,14 @@ pub fn clean_worktrees(
                 }
             }
         };
-        let mut errors = Vec::new();
+        // `facts` is from before this pass walked trees and asked `gh`: look again.
+        if !dry_run && matches!(verdict, Verdict::Clean(_)) && in_use_now(&wt) {
+            (whole, verdict) = (None, Verdict::Keep("came into use during the pass"));
+        }
         if !dry_run && whole.is_some() {
             if let Err(why) = remove_worktree(&wt, facts.sessions) {
-                // Git keeps it (locked, submodules): its build dirs still go.
-                (whole, stays, verdict) = (None, Some(why), Verdict::Clean("finished worker"));
+                errors.push(format!("{}: {why}", wt.display()));
+                (whole, verdict) = (None, Verdict::Keep("worktree not removed"));
             }
         }
         if whole.is_none() && dirs.is_empty() && matches!(verdict, Verdict::Clean(_)) {
@@ -558,7 +577,7 @@ mod tests {
     ) -> Vec<CleanItem> {
         let spawn_root = tmp.join("root");
         let facts = Facts { agents, resumable, sessions, spawn_root: Some(&spawn_root) };
-        clean_worktrees(&roots(tmp), &["target".to_string()], dry_run, &facts, &|_, _| pr)
+        clean_worktrees(&roots(tmp), &["target".to_string()], dry_run, &facts, &|_, _| pr, &|_| false)
     }
 
     /// Give `main` a remote that has its `main`: what a fresh worker branch holds is published.
@@ -582,7 +601,7 @@ mod tests {
         let outside = tmp.path().join("outside");
         fs::create_dir_all(&outside).unwrap();
         fs::write(outside.join("keep"), "k").unwrap();
-        std::os::unix::fs::symlink(&outside, wt.join("link")).unwrap();
+        std::os::unix::fs::symlink(&outside, wt.join("target/link")).unwrap();
         let done = [worker(tmp.path(), "wt", "done", 0)];
 
         // An open PR does not matter, and a dry run says what would go, with its size.
@@ -629,6 +648,16 @@ mod tests {
         let wt = published_worktree(tmp.path());
         commit(&wt, "local only");
         assert_only_builds_go(tmp.path(), &wt, "1 unpushed");
+    }
+
+    #[test]
+    fn an_ignored_file_outside_the_build_dirs_is_never_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wt = published_worktree(tmp.path());
+        // `.gitignore` of the fixture ignores `node_modules/`, and `link`: a stand-in for `.env`.
+        fs::write(wt.join("link"), "TOKEN=x").unwrap();
+        assert_only_builds_go(tmp.path(), &wt, "ignored files outside the build dirs (link)");
+        assert_eq!(fs::read_to_string(wt.join("link")).unwrap(), "TOKEN=x");
     }
 
     fn assert_untouched(items: &[CleanItem], wt: &Path, why: &'static str) {
@@ -702,11 +731,44 @@ mod tests {
     }
 
     #[test]
-    fn a_worktree_git_will_not_remove_still_loses_its_builds() {
+    fn a_locked_worktree_still_loses_its_builds() {
         let tmp = tempfile::tempdir().unwrap();
         let wt = published_worktree(tmp.path());
         git(&tmp.path().join("main"), &["worktree", "lock", wt.to_str().unwrap()]);
-        assert_only_builds_go(tmp.path(), &wt, "git worktree remove");
+        assert_only_builds_go(tmp.path(), &wt, "locked");
+    }
+
+    #[test]
+    fn a_nested_repository_is_never_entered() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wt = published_worktree(tmp.path());
+        let (nested, ran) = (wt.join("nested"), tmp.path().join("filter-ran"));
+        fs::create_dir(&nested).unwrap();
+        git(&nested, &["init", "-q"]);
+        fs::write(nested.join("f"), "1").unwrap();
+        git(&nested, &["add", "f"]);
+        commit(&nested, "nested");
+        git(&wt, &["add", "nested"]);
+        commit(&wt, "gitlink");
+        git(&wt, &["push", "-q", "origin", "HEAD:refs/heads/worker/run/wt"]);
+        // What a hostile worker leaves: a filter of the nested repo, and a file to re-read.
+        git(&nested, &["config", "filter.e.clean", &format!("touch '{}'; cat", ran.display())]);
+        fs::write(nested.join(".git/info/attributes"), "* filter=e\n").unwrap();
+        fs::write(nested.join("f"), "2").unwrap();
+        assert_only_builds_go(tmp.path(), &wt, "nested repository");
+        assert!(!ran.exists(), "the nested repo's filter ran on the host");
+    }
+
+    #[test]
+    fn a_worktree_that_came_into_use_during_the_pass_is_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wt = published_worktree(tmp.path());
+        let done = [worker(tmp.path(), "wt", "done", 0)];
+        let spawn_root = tmp.path().join("root");
+        let facts = Facts { agents: &done, resumable: &[], sessions: Some(&[]), spawn_root: Some(&spawn_root) };
+        let pats = ["target".to_string()];
+        let items = clean_worktrees(&roots(tmp.path()), &pats, false, &facts, &|_, _| PrState::Open, &|_| true);
+        assert_untouched(&items, &wt, "came into use during the pass");
     }
 
     #[test]
@@ -861,12 +923,12 @@ mod tests {
         let facts = Facts { agents: &agents, resumable: &[], sessions: Some(&[]), spawn_root: Some(&spawn_root) };
         let merged = |_: &Path, _: &str| PrState::Merged;
         // Dry-run removes nothing.
-        let items = clean_worktrees(&roots(tmp.path()), &pats, true, &facts, &merged);
+        let items = clean_worktrees(&roots(tmp.path()), &pats, true, &facts, &merged, &|_| false);
         assert_eq!(items[0].verdict, Verdict::Clean("PR merged"));
         assert!(wt.join("target").exists());
 
         // Real clean: only the ignored dirs go; tracked, outside and the main repo stay.
-        let items = clean_worktrees(&roots(tmp.path()), &pats, false, &facts, &merged);
+        let items = clean_worktrees(&roots(tmp.path()), &pats, false, &facts, &merged, &|_| false);
         assert!(items[0].errors.is_empty(), "{:?}", items[0].errors);
         assert!(!wt.join("target").exists() && !wt.join("sub/target").exists());
         assert!(wt.join("vendor/node_modules/keep").exists());

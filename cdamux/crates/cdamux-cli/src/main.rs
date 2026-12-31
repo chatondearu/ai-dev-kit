@@ -3342,14 +3342,27 @@ fn cmd_worker_clean(dry_run: bool, roots: Vec<PathBuf>) -> ExitCode {
         spawn_root: spawn_root.as_deref(),
     };
     let verb = if dry_run { "would free" } else { "freed" };
+    let (mut total, mut count, mut failed) = (0u64, 0usize, false);
+    // Temp folders first: the facts are fresh, and a removed worktree can no longer be traced
+    // back to its session.
+    let temps = cdamux_core::cdamux_home().map_or_else(Vec::new, |home| collect::sweep_temp(&home, &facts, dry_run));
+    for t in &temps {
+        if let Some(e) = &t.error {
+            eprintln!("worker clean: {}: {e}", t.dir.display());
+            failed = true;
+            continue;
+        }
+        println!("{verb} {}\t{}\t(temp folder of an ended session)", cdamux_core::format_bytes(t.bytes), t.dir.display());
+        total += t.bytes;
+    }
     let items = cdamux_core::clean_worktrees(
         &roots,
         &cfg.worktrees.disposable,
         dry_run,
         &facts,
         &cdamux_core::gh_pr_state,
+        &|wt| collect::in_use_now(wt, spawn_root.as_deref()),
     );
-    let (mut total, mut count, mut failed) = (0u64, 0usize, false);
     for it in &items {
         let size = cdamux_core::format_bytes(it.bytes());
         match it.verdict {
@@ -3372,23 +3385,14 @@ fn cmd_worker_clean(dry_run: bool, roots: Vec<PathBuf>) -> ExitCode {
                 count += 1;
             }
             cdamux_core::Verdict::Keep(why) => {
-                println!("keep {size}\t{}\t({why})", it.worktree.display());
+                let stays = it.stays.as_ref().map(|s| format!(": {s}")).unwrap_or_default();
+                println!("keep {size}\t{}\t({why}{stays})", it.worktree.display());
             }
         }
         for e in &it.errors {
             eprintln!("worker clean: {e}");
             failed = true;
         }
-    }
-    let temps = cdamux_core::cdamux_home().map_or_else(Vec::new, |home| collect::sweep_temp(&home, &facts, dry_run));
-    for t in &temps {
-        if let Some(e) = &t.error {
-            eprintln!("worker clean: {}: {e}", t.dir.display());
-            failed = true;
-            continue;
-        }
-        println!("{verb} {}\t{}\t(temp folder of an ended session)", cdamux_core::format_bytes(t.bytes), t.dir.display());
-        total += t.bytes;
     }
     println!(
         "worker clean: {verb} {} in {count} worktree(s) and {} temp folder(s){}",

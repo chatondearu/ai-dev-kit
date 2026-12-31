@@ -1594,7 +1594,7 @@ pub fn reap_verdict(
         Verdict::Keep(_) if pr == PrState::None && own_commits == Some(0) && done => {
             Verdict::Clean(NOTHING_OWN)
         }
-        _ if pr == PrState::None && !done => Verdict::Keep("idle, no done, no PR"),
+        _ if pr == PrState::None && !done => Verdict::Keep("no done, no PR"),
         Verdict::Keep(_) if pr == PrState::None => Verdict::Keep("no PR, own commits not merged"),
         v => v,
     }
@@ -1666,8 +1666,14 @@ fn reap_checkout_verdict(
     let Some(branch) = crate::worktree_clean::branch_name(path) else {
         return Verdict::Keep("detached HEAD");
     };
+    let own = crate::worktree_clean::own_commits(path, &branch);
+    let merged = crate::worktree_clean::own_commit_merged(path, &branch);
     let mut states = vec![pr_lookup(path, &branch)];
     if let Some(p) = pinned.filter(|p| *p != branch) {
+        // The pinned branch's merged PR says nothing about commits made on this one.
+        if states[0] == PrState::None && own != Some(0) && !merged {
+            return Verdict::Keep("no PR, own commits not merged");
+        }
         let state = pr_lookup(path, p);
         // Without `done`, another branch's merged PR says nothing about the worker's own.
         if !done && state == PrState::None {
@@ -1675,8 +1681,6 @@ fn reap_checkout_verdict(
         }
         states.push(state);
     }
-    let own = crate::worktree_clean::own_commits(path, &branch);
-    let merged = crate::worktree_clean::own_commit_merged(path, &branch);
     match reap_verdict(done, true, all_prs(&states), own, merged) {
         // Nothing committed, but files a reviewer would not leave: not ours to drop.
         Verdict::Clean(NOTHING_OWN) if git_porcelain_dirty(path) => {
@@ -3715,7 +3719,7 @@ console.log('plugin ok');
         // Idle without its own `done` and no PR: it may be mid-talk with the maintainer
         // (a `--here` worker on the default branch always looks "merged").
         for (own, merged) in [(Some(0), false), (Some(3), true), (None, false)] {
-            assert_eq!(reap_verdict(false, true, PrState::None, own, merged), Keep("idle, no done, no PR"));
+            assert_eq!(reap_verdict(false, true, PrState::None, own, merged), Keep("no done, no PR"));
         }
         // Anything that may still hold work stays.
         assert!(matches!(reap_verdict(true, false, PrState::Open, Some(2), false), Keep("PR open")));

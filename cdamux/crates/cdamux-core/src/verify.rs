@@ -463,7 +463,7 @@ pub fn write_retry_prompt(prompt: &Path, wt: &Path, log: &Path, verifier: bool) 
     };
     let tail_text = tail(&std::fs::read_to_string(tail_src).unwrap_or_default());
     let dest = wt.join(".orch/worker-prompt-retry.md");
-    std::fs::create_dir_all(wt.join(".orch"))?;
+    crate::orch_dir::create(&wt.join(".orch"))?;
     let body = format!("{}\n\n## {title}\n\n```\n{tail_text}```\n", std::fs::read_to_string(prompt)?);
     std::fs::write(&dest, body)?;
     Ok(dest)
@@ -605,7 +605,7 @@ fn watchdog(pgid: u32) -> std::io::Result<std::process::Child> {
 /// code (`128 + signal` when killed) and, if `limit` ended it before it exited, why.
 fn exec_logged(dir: &Path, cmd: &str, log: &Path, echo: bool, limit: Option<&Limit>) -> std::io::Result<(i32, Option<Killed>)> {
     if let Some(parent) = log.parent() {
-        std::fs::create_dir_all(parent)?;
+        crate::orch_dir::create(parent)?;
     }
     let file = Arc::new(Mutex::new(std::fs::File::create(log)?));
     let mut command = Command::new("bash");

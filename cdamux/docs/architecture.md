@@ -467,6 +467,22 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   (`$CDAMUX_HOME/logs/worker-clean.log`); `logs/worker-clean.lock` keeps one pass at a time.
   Spawn refuses when the worktree filesystem has less than `[worktrees].min_free_gib` free
   plus the checkout size (default 40, `0` = off) or when `df` cannot be read (ADR-017).
+  A refusal for lack of space (exit 1, stderr) is the `low disk: …` line, then
+  `Largest folders:` with up to five lines `<size>  <path>  (<why it is still there>)` over
+  the worktree root, `<repo>/.orch/worktrees`, `$CDAMUX_HOME/sandbox/<host>` and
+  `$CDAMUX_HOME/codex/`, then `Free space with:` / `cdamux worker clean`, and in parentheses
+  why it would remove nothing now (first week, `collect`). Only listed worktrees are judged,
+  so `gh` is asked at most five times. A `df` failure lists nothing.
+- `cdamux worktree prune [--path DIR] [--dry-run]` — `git worktree prune`, host only: exit 1
+  inside the cdamux or the Codex sandbox (`CDAMUX_BROKER`, `CODEX_SANDBOX*`), from a worker
+  or a `cdamux run` agent, or with an unknown agent id; live worktrees a sandbox does not
+  bind look deleted there. Prints git's lines, then
+  `worktree prune: would drop|dropped <n> record(s)`. cdamux's own prunes (after a throwaway
+  worktree, before a `run` worktree) are skipped in those sandboxes too. A sandboxed worker
+  cannot write another worktree's record: its write set holds only its own git dir
+  (`tests/bwrap_commit.rs`).
+- `.orch/` — whenever cdamux creates it, `.orch/` is added once to the repo's
+  `info/exclude` (shared by its worktrees); `.gitignore` is not touched.
 - `cdamux worker peek <name> [--lines N]` — last N pane lines; also reads a child
   orchestrator of the caller (#788).
 - `cdamux worker kill <name> [--subtree] [--orchestrator] [--force]` — permanent kill (see the

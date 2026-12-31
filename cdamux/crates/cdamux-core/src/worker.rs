@@ -1982,6 +1982,23 @@ fn refuse_if_at_cap(max_workers: u32) -> Result<(), WorkerError> {
 }
 
 /// Spawn an interactive worker under the caller's orchestrator.
+/// The largest folders and the command that frees them ([`crate::disk_report`]).
+fn refusal_report(worktree_root: Option<&Path>, repo: Option<&Path>) -> String {
+    let cfg = crate::load_config().map(|c| c.worktrees).unwrap_or_default();
+    let home = crate::paths::cdamux_home();
+    let run_worktrees = repo.map(|r| r.join(".orch/worktrees"));
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let held = crate::disk_report::held_back(cfg.collect, cdamux_state_dir("logs").as_deref(), now);
+    let snapshot = crate::collect::Snapshot::read();
+    crate::disk_report::disk_report(
+        &crate::disk_report::Places { worktree_root, run_worktrees: run_worktrees.as_deref(), home: home.as_deref() },
+        &cfg.disposable,
+        &snapshot.facts(worktree_root),
+        &crate::worktree_clean::gh_pr_state,
+        held.as_deref(),
+    )
+}
+
 pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, WorkerError> {
     let name = sanitize_worker_name(req.name)?;
     if worker_name_taken(&name, req.caller_id) {
@@ -2087,8 +2104,13 @@ pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, Wo
         if crate::nix_cache::uses_default(&cfg, &main) { 0 } else { crate::nix_cache::max_bytes(&cfg) }
     }));
     if let Some(p) = guard_path {
-        crate::worktree_clean::check_free_space(&p, req.min_free_gib, checkout)
-            .map_err(WorkerError::Other)?;
+        crate::worktree_clean::check_free_space(&p, req.min_free_gib, checkout).map_err(|e| {
+            // An unreadable `df` is no lack of space: nothing to list.
+            let report = crate::worktree_clean::free_bytes(&p)
+                .map(|_| refusal_report(worktree_root.as_deref(), target_repo.as_deref()))
+                .unwrap_or_default();
+            WorkerError::Other(e + &report)
+        })?;
     }
     // Resolve the command before any side effect: an unknown agent leaves nothing behind.
     let base_cmd = resolve_agent_command(req.agents, &agent)?;

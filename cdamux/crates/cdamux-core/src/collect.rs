@@ -226,7 +226,7 @@ fn checkouts_of(home: &Path, host: &str) -> Vec<PathBuf> {
 
 /// Is the session `host` over for good? Fails closed: an unknown checkout means no, since a
 /// renamed session is only recognised by where it works.
-fn ended(home: &Path, host: &str, facts: &Facts<'_>) -> bool {
+pub(crate) fn ended(home: &Path, host: &str, facts: &Facts<'_>) -> bool {
     let Some(sessions) = facts.sessions else {
         return false;
     };

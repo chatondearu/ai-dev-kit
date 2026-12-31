@@ -348,7 +348,7 @@ impl Drop for TempWt {
         let p = self.path.display().to_string();
         let _ = run_in(&self.repo, "git", &["worktree", "remove", "--force", &p]);
         let _ = fs::remove_dir_all(&self.path);
-        let _ = run_in(&self.repo, "git", &["worktree", "prune"]);
+        let _ = crate::prune_worktrees(&self.repo, false);
     }
 }
 
@@ -624,7 +624,7 @@ impl Merger {
         let orch = self.repo.join(".orch");
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
         let path = orch.join(format!("merge-rebase.{}{nanos}", std::process::id()));
-        if fs::create_dir_all(&orch).and_then(|()| fs::create_dir(&path)).is_err() {
+        if crate::orch_dir::create(&orch).and_then(|()| fs::create_dir(&path)).is_err() {
             return refuse("cannot create a temp worktree");
         }
         let wt = TempWt { repo: self.repo.clone(), path };

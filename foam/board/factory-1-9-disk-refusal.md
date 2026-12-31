@@ -1,6 +1,6 @@
 ---
 title: "fix(cdamux): a disk refusal says what to remove"
-status: ready
+status: in-review
 priority: P2
 updated: 2026-12-31
 blocked_by: [factory-1-8-collect-finished]

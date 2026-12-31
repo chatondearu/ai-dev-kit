@@ -323,7 +323,7 @@ fn body(host: &dyn Host, cfg: &Cfg, task: Option<&str>, update: &dyn Fn(&[(&str,
     }
     // Green loop, no PR: one bounded "commit, push, open PR" agent step (#374).
     let prompt = prep.wt.join(".orch/open-pr-prompt.md");
-    let written = std::fs::create_dir_all(prep.wt.join(".orch"))
+    let written = crate::orch_dir::create(&prep.wt.join(".orch"))
         .and_then(|()| std::fs::write(&prompt, open_pr_prompt(&cfg.issue, &cfg.branch, &cfg.default_branch)));
     if let Err(e) = written {
         return blocked(1, &format!("cannot write the open-PR prompt: {e}"));

@@ -426,7 +426,7 @@ impl Host for RunHost {
             let _ = std::fs::remove_file(&marker);
         }
         let path = wt.join(".orch/worker-prompt.md");
-        std::fs::create_dir_all(wt.join(".orch")).and_then(|()| std::fs::write(&path, prompt)).map_err(|e| e.to_string())?;
+        crate::orch_dir::create(&wt.join(".orch")).and_then(|()| std::fs::write(&path, prompt)).map_err(|e| e.to_string())?;
         *self.contract.borrow_mut() =
             Contract { plan: plan.into(), brief: brief.into(), prd: ctx.prd_path.clone(), constraints: ctx.constraints.clone(), title: title.clone() };
         Ok(Prepared { wt, prompt: path, title })
@@ -723,7 +723,7 @@ impl Ship for RunHost {
             Ok((cwd, reader)) => {
                 // Kept for the fix hop, which quotes it.
                 let log = self.review_log(round);
-                let _ = log.parent().map(std::fs::create_dir_all);
+                let _ = log.parent().map(crate::orch_dir::create);
                 let started = self.launch_role("reviewer", None, &client, &cwd, &prompt, &self.host_id("r"), &log, reader.as_deref(), Some(&verdict_file));
                 *self.refused.borrow_mut() = started.as_ref().err().cloned();
                 let rc = started.unwrap_or_else(|e| {

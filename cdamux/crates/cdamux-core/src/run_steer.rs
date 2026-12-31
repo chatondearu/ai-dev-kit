@@ -214,7 +214,7 @@ impl Steering {
             match decision {
                 Decision::Relaunch { prompt: corrected } => {
                     let next = wt.join(".orch/steer-prompt.md");
-                    let written = std::fs::create_dir_all(wt.join(".orch")).and_then(|()| std::fs::write(&next, corrected));
+                    let written = crate::orch_dir::create(&wt.join(".orch")).and_then(|()| std::fs::write(&next, corrected));
                     if written.is_err() {
                         return AgentEnd { rc: 1, agent_ok: false, silent: None, refused: None };
                     }

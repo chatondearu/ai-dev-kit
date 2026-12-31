@@ -112,8 +112,7 @@ pub fn disk_guard(avail: u64, min_gib: u64, checkout: u64, path: &Path) -> Resul
         return Ok(());
     }
     Err(format!(
-        "low disk: {} free on {} (< {min_gib} GiB, [worktrees].min_free_gib, + {} for the checkout); \
-         free build caches with `cdamux worker clean --dry-run` then `cdamux worker clean`",
+        "low disk: {} free on {} (< {min_gib} GiB, [worktrees].min_free_gib, + {} for the checkout)",
         format_bytes(avail),
         path.display(),
         format_bytes(checkout)
@@ -440,11 +439,24 @@ pub fn clean_worktrees(
     pr_lookup: &dyn Fn(&Path, &str) -> PrState,
     look_again: &dyn Fn() -> Snapshot,
 ) -> Vec<CleanItem> {
+    let found = roots.iter().flat_map(|r| find_worktrees(r)).collect();
+    clean_listed(found, patterns, dry_run, facts, pr_lookup, look_again)
+}
+
+/// [`clean_worktrees`] over these worktrees only.
+pub(crate) fn clean_listed(
+    worktrees: Vec<PathBuf>,
+    patterns: &[String],
+    dry_run: bool,
+    facts: &Facts<'_>,
+    pr_lookup: &dyn Fn(&Path, &str) -> PrState,
+    look_again: &dyn Fn() -> Snapshot,
+) -> Vec<CleanItem> {
     let docs = facts.agents.iter().map(|a| &a.doc);
     let registry: Vec<PathBuf> =
         registry_paths(docs, facts.spawn_root).iter().map(|p| canonical(p)).collect();
     let mut items = Vec::new();
-    for wt in roots.iter().flat_map(|r| find_worktrees(r)) {
+    for wt in worktrees {
         if !is_linked_worktree(&wt) {
             continue;
         }
@@ -826,7 +838,6 @@ mod tests {
         assert!(disk_guard(0, 0, 0, p).is_ok());
         assert!(disk_guard(40 * GIB, 40, 0, p).is_ok());
         let err = disk_guard(39 * GIB, 40, 0, p).unwrap_err();
-        assert!(err.contains("cdamux worker clean"), "{err}");
         assert!(err.contains("39.0 GiB"), "{err}");
         // The checkout about to be created counts on top of the floor.
         let err = disk_guard(40 * GIB, 40, 2 * GIB, p).unwrap_err();

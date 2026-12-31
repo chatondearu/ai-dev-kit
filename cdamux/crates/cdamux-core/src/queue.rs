@@ -277,7 +277,7 @@ impl Queue {
         let v = job.to_value(&crate::state_finalize::utc_now_iso());
         // Same validation as a reader applies: a job the holder would reject is never written.
         Job::parse(&v)?;
-        fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        crate::orch_dir::create(&self.dir).map_err(|e| e.to_string())?;
         let tmp = self.dir.join(format!(".tmp.{id}"));
         let put = fs::write(&tmp, format!("{v}\n")).and_then(|()| fs::rename(&tmp, self.dir.join(format!("{id}.json"))));
         if let Err(e) = put {
@@ -326,7 +326,7 @@ impl Queue {
 
     /// Lock holders record their pid right after taking the lock; waiters read it.
     pub fn holder_mark(&self, pid: u32) {
-        if fs::create_dir_all(&self.dir).is_ok() {
+        if crate::orch_dir::create(&self.dir).is_ok() {
             let _ = fs::write(self.dir.join("holder.pid"), format!("{pid}\n"));
         }
     }

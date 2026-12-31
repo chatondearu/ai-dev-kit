@@ -244,7 +244,7 @@ pub fn pick(repo: &Path, wt: Option<&Path>, id: &str, base: &str, comments: Opti
 /// Write [`BRIEF_REF`] (brief and card) and `.orch/spec.json` (`spec_ref`, `lane`, `source`) in `wt`.
 pub fn write_spec(wt: &Path, spec: &Spec) -> std::io::Result<()> {
     let dir = wt.join(".orch");
-    std::fs::create_dir_all(&dir)?;
+    crate::orch_dir::create(&dir)?;
     if let Some(t) = &spec.text {
         std::fs::write(wt.join(BRIEF_REF), format!("{}\n", t.trim_end()))?;
     }

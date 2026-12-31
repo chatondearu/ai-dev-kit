@@ -111,7 +111,7 @@ impl Scratch<'_> {
     fn wipe(repo: &Path, dest: &Path) {
         let _ = git(repo, &["worktree", "remove", "--force", &dest.to_string_lossy()]);
         let _ = std::fs::remove_dir_all(dest);
-        let _ = git(repo, &["worktree", "prune"]);
+        let _ = crate::prune_worktrees(repo, false);
     }
 }
 

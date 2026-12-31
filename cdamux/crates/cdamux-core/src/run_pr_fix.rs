@@ -320,7 +320,7 @@ fn drive(host: &dyn Host, pr: u64, max_iter: u32, cards: &mut String) -> Outcome
     }
 
     let prompt = wt.join(".orch/pr-fix-prompt.md");
-    let written = std::fs::create_dir_all(wt.join(".orch"))
+    let written = crate::orch_dir::create(&wt.join(".orch"))
         .and_then(|()| std::fs::write(&prompt, build_prompt(&template, pr, &wt, &meta.head_ref, &default, &feedback)));
     if let Err(e) = written {
         return blocked(&format!("cannot write the prompt: {e}"));

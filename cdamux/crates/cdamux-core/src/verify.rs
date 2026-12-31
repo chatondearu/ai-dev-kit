@@ -537,16 +537,17 @@ pub fn run_resolved(dir: &Path, level: Level, found: Resolved, env: &VerifyEnv, 
         emit(ev);
     };
     match exec_logged(dir, &exec, log, echo, limit) {
-        Ok((rc, true)) => {
+        // Killed by us: the exit status says nothing about the code under test.
+        Ok((rc, Some(killed))) => {
             let mut data = base;
             data["rc"] = json!(rc);
             data["class"] = json!("infra");
-            data["detail"] = json!("time limit reached");
+            data["detail"] = json!(killed.detail());
             data["log_ref"] = json!(log.display().to_string());
             end(data);
-            Ok(Ran { rc, class: "infra", timed_out: true })
+            Ok(Ran { rc, class: "infra", timed_out: killed == Killed::TimeLimit })
         }
-        Ok((rc, false)) => {
+        Ok((rc, None)) => {
             let failure = if rc == 0 {
                 "product"
             } else {
@@ -574,6 +575,22 @@ pub fn run_resolved(dir: &Path, level: Level, found: Resolved, env: &VerifyEnv, 
     }
 }
 
+/// Why a bounded run killed its command before it exited.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Killed {
+    TimeLimit,
+    Stopped,
+}
+
+impl Killed {
+    fn detail(self) -> &'static str {
+        match self {
+            Killed::TimeLimit => "time limit reached",
+            Killed::Stopped => "stopped by a signal",
+        }
+    }
+}
+
 /// Kills the process group `pgid` if we die without doing it (SIGKILL): its stdin is a pipe
 /// only we hold, and it runs in its own group, out of reach of a kill of ours.
 #[cfg(unix)]
@@ -585,8 +602,8 @@ fn watchdog(pgid: u32) -> std::io::Result<std::process::Child> {
 }
 
 /// Run `cmd` in `dir`, copying stdout and stderr to `log` and, with `echo`, to ours; the exit
-/// code (`128 + signal` when killed) and whether the time of `limit` ran out.
-fn exec_logged(dir: &Path, cmd: &str, log: &Path, echo: bool, limit: Option<&Limit>) -> std::io::Result<(i32, bool)> {
+/// code (`128 + signal` when killed) and, if `limit` ended it before it exited, why.
+fn exec_logged(dir: &Path, cmd: &str, log: &Path, echo: bool, limit: Option<&Limit>) -> std::io::Result<(i32, Option<Killed>)> {
     if let Some(parent) = log.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -622,7 +639,7 @@ fn exec_logged(dir: &Path, cmd: &str, log: &Path, echo: bool, limit: Option<&Lim
         std::thread::spawn(move || if echo { pump(s, std::io::stderr(), log) } else { pump(s, std::io::sink(), log) })
     });
     let pumps: Vec<_> = [out, err].into_iter().flatten().collect();
-    let mut timed_out = false;
+    let mut killed = None;
     if let Some(limit) = limit {
         // A leftover process holding the pipes would block the joins below: once bash has
         // exited it gets a short grace, then the group is killed and bash's status stands.
@@ -635,8 +652,11 @@ fn exec_logged(dir: &Path, cmd: &str, log: &Path, echo: bool, limit: Option<&Lim
                 exited.get_or_insert_with(Instant::now);
             }
             let over = started.elapsed() >= limit.time;
-            if over || (limit.stop)() || exited.is_some_and(|t| t.elapsed() >= LEFTOVER_GRACE) {
-                timed_out = over && exited.is_none();
+            let stop = (limit.stop)();
+            if over || stop || exited.is_some_and(|t| t.elapsed() >= LEFTOVER_GRACE) {
+                if exited.is_none() {
+                    killed = Some(if stop { Killed::Stopped } else { Killed::TimeLimit });
+                }
                 #[cfg(unix)]
                 // SAFETY: a signal to the process group this function created.
                 unsafe {
@@ -669,10 +689,10 @@ fn exec_logged(dir: &Path, cmd: &str, log: &Path, echo: bool, limit: Option<&Lim
     {
         use std::os::unix::process::ExitStatusExt;
         if let Some(sig) = status.signal() {
-            return Ok((128 + sig, timed_out));
+            return Ok((128 + sig, killed));
         }
     }
-    Ok((status.code().unwrap_or(1), timed_out))
+    Ok((status.code().unwrap_or(1), killed))
 }
 
 #[cfg(test)]

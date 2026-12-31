@@ -883,6 +883,10 @@ fn sigterm_during_the_verify_removes_the_temp_worktree_and_exits_143() {
     assert_eq!(rc, Some(143));
     lab.assert_no_temp_worktree("SIGTERM");
     assert!(!lab.merged_by_gh());
+    // A cancel is not a red verify in the log.
+    let ends = lab.events("verify.end");
+    assert_eq!(ends.len(), 1, "{ends:?}");
+    assert_eq!((&ends[0]["data"]["class"], &ends[0]["data"]["detail"]), (&Value::from("infra"), &Value::from("stopped by a signal")));
 }
 
 #[test]

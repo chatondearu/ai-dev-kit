@@ -117,6 +117,11 @@ impl Lab {
 
     /// `grace`: `ORCH_CI_NO_CHECKS_GRACE`, in seconds.
     fn reconcile_with_grace(&self, flags: &[&str], grace: &str) -> Output {
+        self.reconcile_with(flags, grace, "0.05")
+    }
+
+    /// `poll`: `ORCH_CI_POLL`, in seconds.
+    fn reconcile_with(&self, flags: &[&str], grace: &str, poll: &str) -> Output {
         let path = format!("{}:{}", self.stub().display(), std::env::var("PATH").unwrap_or_default());
         Command::new(env!("CARGO_BIN_EXE_cdamux"))
             .args(["board", "reconcile", "--repo", self.repo().to_str().unwrap()])
@@ -129,7 +134,7 @@ impl Lab {
             .env("ORCH_MERGE_LOCK_WAIT", "3")
             .env("ORCH_MERGEABLE_WAIT", "0")
             .env("ORCH_CI_NO_CHECKS_GRACE", grace)
-            .env("ORCH_CI_POLL", "0.05")
+            .env("ORCH_CI_POLL", poll)
             .env_remove("ORCH_RUN_ID")
             .env_remove("GH_REPO")
             .output()
@@ -350,6 +355,16 @@ fn a_repo_with_no_checks_lands_with_the_agents_marker() {
     assert!(out.status.success(), "{}", text(&out));
     assert!(text(&out).contains("merged reconcile PR #9"), "{}", text(&out));
     assert_eq!(lab.commits(), 2);
+}
+
+#[test]
+fn the_no_checks_grace_is_waited_once_under_the_lock() {
+    let lab = Lab::new("none");
+    std::fs::write(lab.repo().join("AGENTS.md"), "orch: allow-no-checks\n").unwrap();
+    // A poll longer than the grace: one wait is two readings, then the merge reads once.
+    let out = lab.reconcile_with(&["--pr"], "0.5", "1");
+    assert!(text(&out).contains("merged reconcile PR #9"), "{}", text(&out));
+    assert_eq!(lab.gh_log().matches("pr checks").count(), 3, "{}", lab.gh_log());
 }
 
 #[test]

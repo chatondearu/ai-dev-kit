@@ -15,6 +15,7 @@ use crate::pr_watch::{read_head, wait_head, HeadWait};
 use crate::run_review::{merge_allowed, pr_verdict, record_verdict, PrVerdict, Verdict};
 use crate::verify::{self, Level, VerifyEnv};
 use serde_json::{json, Value};
+use std::cell::Cell;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -275,7 +276,9 @@ pub(crate) fn classify_checks(json: &str, allow_none: bool) -> Checks {
     if items.iter().any(pending) {
         return Checks::Pending;
     }
-    if items.iter().all(|i| field(i, "bucket") == "pass") { Checks::Green } else { Checks::Pending }
+    // `skipping` is a skipped or neutral run: nothing left to wait for.
+    let done = |i: &Value| ["pass", "skipping"].contains(&field(i, "bucket").as_str());
+    if items.iter().all(done) { Checks::Green } else { Checks::Pending }
 }
 
 // --- the merge -------------------------------------------------------------------------
@@ -285,6 +288,8 @@ pub struct Merger {
     pr: u64,
     opts: Opts,
     env: Env,
+    /// [`Merger::checks_now`] already waited the no-checks grace and saw none.
+    grace_spent: Cell<bool>,
 }
 
 /// Temp worktree of the rebase; removed on drop, also on an early return.
@@ -312,7 +317,7 @@ impl Merger {
     pub fn new(repo: &Path, pr: u64, opts: Opts) -> Self {
         let repo = repo_root(repo);
         let env = Env::read(&repo);
-        Self { repo, pr, opts, env }
+        Self { repo, pr, opts, env, grace_spent: Cell::new(false) }
     }
 
     pub fn repo(&self) -> &Path {
@@ -495,16 +500,20 @@ impl Merger {
     }
 
     /// One reading of the checks, without a CI wait. Only where no checks would count as green
-    /// is "no checks reported" asked again, for the whole grace period.
+    /// is "no checks reported" asked again, for the whole grace period, once per `Merger`
+    /// (`board reconcile` reads before it merges, both under the lock).
     pub(crate) fn checks_now(&self) -> Result<Checks, Stop> {
         let n = self.pr.to_string();
         let start = Instant::now();
         loop {
             let v = self.gh(&["pr", "checks", &n, "--json", "name,state,bucket"]);
             let none = no_checks_reported(v.ok, &v.stdout, &v.stderr);
-            if none && self.env.allow_no_checks && start.elapsed() < self.env.ci_no_checks_grace {
-                nap(self.env.ci_poll)?;
-                continue;
+            if none && self.env.allow_no_checks && !self.grace_spent.get() {
+                if start.elapsed() < self.env.ci_no_checks_grace {
+                    nap(self.env.ci_poll)?;
+                    continue;
+                }
+                self.grace_spent.set(true);
             }
             let json = if none { "[]" } else { v.stdout.trim() };
             return Ok(classify_checks(json, self.env.allow_no_checks));
@@ -766,6 +775,12 @@ mod tests {
         assert_eq!(c(r#"[{"state":"FAILURE","bucket":"fail"},{"state":"PENDING","bucket":"pending"}]"#, false), Checks::Red);
         assert_eq!(c(r#"[{"state":"QUEUED","bucket":"pending"}]"#, false), Checks::Pending);
         assert_eq!(c("not json", false), Checks::Pending);
+        // Skipped and neutral runs (`skipping`) block nothing and hide nothing.
+        let with = |other: &str| c(&format!(r#"[{{"state":"SKIPPED","bucket":"skipping"}},{other}]"#), false);
+        assert_eq!(with(r#"{"state":"NEUTRAL","bucket":"skipping"}"#), Checks::Green);
+        assert_eq!(with(r#"{"state":"FAILURE","bucket":"fail"}"#), Checks::Red);
+        assert_eq!(with(r#"{"state":"QUEUED","bucket":"pending"}"#), Checks::Pending);
+        assert_eq!(with(r#"{"state":"CANCELLED","bucket":"cancel"}"#), Checks::Pending);
     }
 
     #[test]

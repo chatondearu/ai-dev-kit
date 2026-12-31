@@ -44,6 +44,7 @@ case "$*" in
     if [ -e "{s}/ci-red" ]; then echo '[{{"name":"ci","state":"FAILURE","bucket":"fail"}}]'
     elif [ -e "{s}/ci-pending" ]; then echo '[{{"name":"ci","state":"PENDING","bucket":"pending"}}]'
     elif [ -e "{s}/ci-none" ]; then echo '[]'
+    elif [ -e "{s}/ci-skipped" ]; then echo '[{{"name":"ci","state":"SUCCESS","bucket":"pass"}},{{"name":"docs","state":"SKIPPED","bucket":"skipping"}},{{"name":"lint","state":"NEUTRAL","bucket":"skipping"}}]'
     elif [ -e "{s}/ci-unreported" ]; then echo "no checks reported on the 'x' branch" >&2; exit 1
     else echo '[{{"name":"ci","state":"SUCCESS","bucket":"pass"}}]'; fi ;;
   *"pr diff"*--name-only*)
@@ -543,6 +544,13 @@ fn up_to_date_with_pending_checks_is_refused() {
 fn up_to_date_with_no_checks_is_refused_without_the_agents_marker() {
     assert_ci_refused("ci-none", false, "none");
     assert_ci_refused("ci-unreported", false, "none");
+}
+
+#[test]
+fn up_to_date_with_skipped_and_neutral_checks_merges() {
+    let (lab, r) = merge_up_to_date("ci-skipped", false);
+    assert_eq!(r.rc, 0, "{}", r.out);
+    assert!(lab.merged_by_gh());
 }
 
 #[test]

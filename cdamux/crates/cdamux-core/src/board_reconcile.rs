@@ -228,7 +228,7 @@ impl Drop for TempWt {
         let p = self.path.display().to_string();
         let _ = run_in(&self.repo, "git", &["worktree", "remove", "--force", &p]);
         let _ = fs::remove_dir_all(&self.path);
-        let _ = run_in(&self.repo, "git", &["worktree", "prune"]);
+        let _ = crate::prune_worktrees(&self.repo, false);
         if let Some(b) = &self.branch {
             let _ = run_in(&self.repo, "git", &["branch", "-q", "-D", b]);
         }
@@ -285,7 +285,7 @@ fn land_locked(repo: &Path, default: &str, merged: &[MergedPr], archive: bool) -
 /// Detached temp worktree of `rev` under `.orch/`.
 fn temp_wt(repo: &Path, rev: &str) -> Result<TempWt, String> {
     let orch = repo.join(".orch");
-    fs::create_dir_all(&orch).map_err(|e| format!("cannot create {}: {e}", orch.display()))?;
+    crate::orch_dir::create(&orch).map_err(|e| format!("cannot create {}: {e}", orch.display()))?;
     let wt = TempWt { repo: repo.to_path_buf(), path: orch.join(format!("board-reconcile.{}", std::process::id())), branch: None };
     git_ok(repo, &["worktree", "add", "-q", "--detach", &wt.path.display().to_string(), rev])?;
     Ok(wt)

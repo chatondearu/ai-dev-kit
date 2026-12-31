@@ -92,7 +92,7 @@ pub fn run_verifier(c: &VerifierCtx, agent: impl FnOnce(&Path) -> Result<i32, St
         ("CONSTRAINTS", c.constraints.to_string()),
     ];
     let vars: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    if let Err(e) = std::fs::create_dir_all(&orch).and_then(|_| std::fs::write(&prompt, render_prompt(&tpl, &vars))) {
+    if let Err(e) = crate::orch_dir::create(&orch).and_then(|_| std::fs::write(&prompt, render_prompt(&tpl, &vars))) {
         return Verdict::Blocked(format!("cannot write the verifier prompt: {e}"));
     }
     for m in ["agent-ok", "verifier-ok", "verifier-fail"] {
@@ -149,12 +149,12 @@ pub fn run_integrator(
     let wt_s = wt.to_string_lossy().into_owned();
     let body = render_prompt(&tpl, &[("REPO_ROOT", &wt_s), ("WORKER_SUMMARIES", "see below")]);
     let prompt = orch.join("integrator-prompt.md");
-    std::fs::create_dir_all(&orch)
+    crate::orch_dir::create(&orch)
         .and_then(|_| std::fs::write(&prompt, format!("{body}\n\n## Worker payloads\n{summaries}\n")))
         .map_err(|e| e.to_string())?;
 
     let _ = git(repo, &["worktree", "remove", "--force", &wt_s]);
-    std::fs::create_dir_all(wt.parent().unwrap_or(repo)).map_err(|e| e.to_string())?;
+    crate::orch_dir::create(wt.parent().unwrap_or(repo)).map_err(|e| e.to_string())?;
     git(repo, &["worktree", "add", "-q", "--detach", &wt_s, "HEAD"])?;
     let rc = agent(&wt, &prompt);
     for f in ["integrator-report.md", "integrator-ok"] {

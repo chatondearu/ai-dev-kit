@@ -44,7 +44,7 @@ pub fn start(repo: &Path, pr: u64, flags: &[String]) -> u8 {
 
 fn spawn_supervisor(repo: &Path, pr: u64, flags: &[String]) -> io::Result<(u32, PathBuf)> {
     let orch = repo.join(".orch");
-    fs::create_dir_all(&orch)?;
+    crate::orch_dir::create(&orch)?;
     let log = orch.join(format!("merge-pr{pr}-{}.log", std::process::id()));
     let out = OpenOptions::new().create(true).write(true).truncate(true).open(&log)?;
     let mut cmd = Command::new(std::env::current_exe()?);

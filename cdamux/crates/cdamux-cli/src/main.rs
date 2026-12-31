@@ -20,6 +20,7 @@ mod theme;
 mod test_render;
 mod tui;
 mod widgets;
+mod worktree_prune_cmd;
 
 use cdamux_core::{
     agent_enabled, board_index_file, cdamux_home, command_on_path, config_path, configured_agent_ids, default_agent_name,
@@ -2372,6 +2373,16 @@ enum WorktreeCommands {
         #[arg(long)]
         path: Option<String>,
     },
+    /// Drop the records of worktrees whose folder is gone (`git worktree prune`). Host only:
+    /// refused in a sandbox, and to a worker or run agent.
+    Prune {
+        /// Repository path (default: current directory).
+        #[arg(long)]
+        path: Option<String>,
+        /// Only list what would be dropped.
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -2538,6 +2549,7 @@ fn main() -> ExitCode {
         },
         Some(Commands::Worktree { command }) => match command {
             WorktreeCommands::List { path } => cmd_worktree_list(path),
+            WorktreeCommands::Prune { path, dry_run } => worktree_prune_cmd::run(path, dry_run),
         },
         Some(Commands::Tier { command }) => match command {
             TierCommands::Resolve {

@@ -220,7 +220,8 @@ and never takes one from prose (`cdamux/docs/merge.md`).
 
 Path pattern: `.orch/worktrees/<issue_or_pr>-<slug>/`
 
-Add `.orch/` to `.gitignore` in target repos so worktrees and ledger artifacts stay local.
+`cdamux` excludes `.orch/` in the repo's `info/exclude` when it creates it, so worktrees and
+ledger artifacts stay local. Where something else creates `.orch/`, add it to `.gitignore`.
 
 Prune leftovers (dry-run default):
 

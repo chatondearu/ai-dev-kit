@@ -1,5 +1,5 @@
 //! #1091: a sandboxed worker commits on its own branch under bubblewrap, and can write no
-//! other ref. Skipped where user namespaces are blocked.
+//! other ref, nor another worktree's record. Skipped where user namespaces are blocked.
 
 #![cfg(target_os = "linux")]
 
@@ -79,8 +79,18 @@ fn a_worker_commits_on_its_branch_and_writes_no_other_ref() {
         .iter()
         .map(|p| format!(" && ! (mkdir -p '{}' && echo x > '{}') 2>/dev/null", p.parent().unwrap().display(), p.display()))
         .collect();
+    // The sibling's record: not writable, so neither is it pruned by a sandboxed git, for which
+    // the sibling (not bound) looks deleted.
+    let records = rec.common.join("worktrees");
+    let touches = format!(
+        " && ! test -e '{sib}' && git worktree prune --dry-run -v 2>&1 | grep -q sib && ! (echo x > '{r}/sib/gitdir') 2>/dev/null \
+         && ! (echo x > '{r}/sib/locked') 2>/dev/null && ! (mkdir '{r}/planted') 2>/dev/null && ! (rm -rf '{r}/sib') 2>/dev/null \
+         && {{ git worktree prune >/dev/null 2>&1; test -f '{r}/sib/gitdir'; }}",
+        sib = sib.display(),
+        r = records.display(),
+    );
     let script = format!(
-        "{commit} && touch ready && i=0; while [ ! -e go ] && [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done; {commit}{writes}"
+        "{commit} && touch ready && i=0; while [ ! -e go ] && [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done; {commit}{writes}{touches}"
     );
     let running = sandboxed(&script).stderr(std::process::Stdio::piped()).spawn().unwrap();
     for _ in 0..200 {
@@ -98,4 +108,7 @@ fn a_worker_commits_on_its_branch_and_writes_no_other_ref() {
     assert!(out.status.success(), "commit after the host gc: {}", String::from_utf8_lossy(&out.stderr));
     assert_eq!((read(&other), read("main")), before);
     assert!(!refs.join("worker/planted").exists());
+    let sib_record = std::fs::read_to_string(records.join("sib/gitdir")).unwrap();
+    assert!(sib_record.trim_end().ends_with("sib/.git"), "{sib_record}");
+    assert!(!records.join("planted").exists() && !records.join("sib/locked").exists());
 }

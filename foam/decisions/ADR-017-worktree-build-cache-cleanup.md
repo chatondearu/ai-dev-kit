@@ -48,7 +48,9 @@ maintainer's disk twice in one week. Node projects pile up `node_modules`, `.nux
    PATH.
 5. **Disk guard** — `cdamux worker spawn` refuses when the worktree filesystem has less
    than `[worktrees].min_free_gib` free plus the checkout about to be written (tracked
-   blob sizes of the repo `HEAD`; `0` = off), naming the clean command. orch.sh applies
+   blob sizes of the repo `HEAD`; `0` = off), listing the five largest folders, why each
+   is still there, and the clean command. Worktree records are pruned on the host only
+   (`cdamux worktree prune` refuses in a sandbox). orch.sh applies
    the same check before creating a worktree (`ORCH_MIN_FREE_GIB`). Both fail closed,
    with a message naming the `0` bypass, when `df` cannot be read.
 6. **Crash / Ctrl-C** — orch.sh's exit handler, after a run started and before it

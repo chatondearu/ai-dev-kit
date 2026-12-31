@@ -127,7 +127,7 @@ fn git_out(dir: &Path, args: &[&str]) -> Result<String, String> {
 /// worktree other than `own` (an issue run keeps its one) holds `head_ref`.
 fn free_head_ref(repo: &Path, own: &Path, head_ref: &str) -> Result<(), String> {
     // A worktree dir deleted by hand must not keep holding the branch.
-    let _ = git_out(repo, &["worktree", "prune"]);
+    let _ = crate::prune_worktrees(repo, false);
     let list = git_out(repo, &["worktree", "list", "--porcelain"])?;
     let held = format!("branch refs/heads/{head_ref}");
     let own = run_prep::canonical_dir(own);
@@ -213,7 +213,7 @@ impl Host for GhHost {
             let min: u64 = std::env::var("ORCH_MIN_FREE_GIB").ok().and_then(|v| v.parse().ok()).unwrap_or(40);
             let orch = self.repo.join(".orch");
             run_prep::disk_check(run_prep::free_kib(&orch), min, run_prep::checkout_kib(&self.repo), &orch)?;
-            std::fs::create_dir_all(path.parent().unwrap_or(&self.repo)).map_err(|e| e.to_string())?;
+            crate::orch_dir::create(path.parent().unwrap_or(&self.repo)).map_err(|e| e.to_string())?;
             let p = path.to_string_lossy().into_owned();
             let checked_out = git_out(&self.repo, &["worktree", "add", "--detach", &p, "HEAD"]).is_ok()
                 && self.gh_raw_in(&path, &["pr", "checkout", &pr.to_string()]);

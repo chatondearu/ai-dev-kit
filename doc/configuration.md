@@ -217,6 +217,11 @@ same orchestrator (`cdamux/docs/restore.md`). A message wakes its recipient by k
 `report_wake_secs` (default 1800) later (`cdamux/docs/architecture.md`). Spawn also refuses below
 `[worktrees].min_free_gib` free on the worktree filesystem plus the size of the checkout
 it is about to create (default 40, `0` = off), and when `df` cannot be read.
+A refusal for lack of space lists the five largest folders cdamux made (worktrees, session
+sandbox and Codex folders), why each is still there, and the command `cdamux worker clean`,
+with a note when that command would remove nothing yet. `cdamux worktree prune [--path DIR]
+[--dry-run]` drops the records of worktrees whose folder is gone; it runs on the host only.
+`cdamux` excludes `.orch/` in the repo's `info/exclude` when it creates it.
 `cdamux worker clean [--dry-run] [--root DIR]` frees what finished work holds: temp folders
 of ended sessions, git-ignored `[worktrees].disposable` build dirs (default `target`,
 `node_modules`, `.nuxt`, `.output`), and a finished worker's whole worktree when it is clean

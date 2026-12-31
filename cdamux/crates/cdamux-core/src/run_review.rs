@@ -354,7 +354,8 @@ pub fn reviewer_worktree(repo: &Path, id: &str, sha: &str) -> Result<PathBuf, St
     let p = path.to_string_lossy().into_owned();
     let _ = git(repo, &["worktree", "remove", "--force", &p]);
     let _ = std::fs::remove_dir_all(&path);
-    git(repo, &["worktree", "prune"])?;
+    let _ = crate::prune_worktrees(repo, false);
+    crate::orch_dir::create(&repo.join(".orch/worktrees")).map_err(|e| e.to_string())?;
     // No hook of a hooks dir tracked in the repo runs on the head being judged.
     git(repo, &["-c", "core.hooksPath=/dev/null", "worktree", "add", "--detach", &p, sha]).map(|_| path)
 }

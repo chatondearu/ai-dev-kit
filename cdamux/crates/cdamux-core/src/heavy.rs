@@ -200,7 +200,7 @@ pub fn acquire_until(stop: &dyn Fn() -> bool) -> io::Result<Hold> {
 fn mark_wait() -> Option<String> {
     let f = status_file()?;
     let prev = std::fs::read_to_string(&f).ok();
-    let _ = std::fs::create_dir_all(f.parent()?);
+    let _ = crate::orch_dir::create(f.parent()?);
     let _ = std::fs::write(&f, format!("{WAIT_PHASE}|{WAIT_MSG}\n"));
     prev
 }

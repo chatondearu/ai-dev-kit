@@ -331,7 +331,7 @@ pub fn remove_new_worktree(repo: &Path, dest: &Path, branch: &str) {
     if dest.exists() {
         let _ = std::fs::remove_dir_all(dest);
     }
-    git(&["worktree", "prune"]);
+    let _ = crate::prune_worktrees(repo, false);
     git(&["branch", "-D", branch]);
 }
 

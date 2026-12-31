@@ -589,7 +589,7 @@ fn run_in_pane(line: &str, req: &LaunchReq<'_>) -> Result<(i32, String), String>
         None => (true, private_temp("orch-agent-log").map_err(|e| format!("orch: cannot create the agent log: {e}"))?.0),
     };
     if let Some(dir) = log.parent() {
-        let _ = std::fs::create_dir_all(dir);
+        let _ = crate::orch_dir::create(dir);
     }
     let offset = std::fs::metadata(&log).map_or(0, |m| m.len());
     // A placeholder command, so remain-on-exit is set before the agent can exit.

@@ -63,7 +63,7 @@ pub(crate) fn run(hop: &Hop<'_>, interrupt: &dyn Fn() -> bool) -> Result<i32, St
         keep: false,
     };
     if let Some(dir) = hop.log.parent() {
-        let _ = std::fs::create_dir_all(dir);
+        let _ = crate::orch_dir::create(dir);
     }
     let _ = std::fs::remove_file(hop.log);
     // No silence bound here: the watch only polls `interrupt` (a steer) and stops the tree.

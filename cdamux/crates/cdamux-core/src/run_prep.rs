@@ -39,9 +39,9 @@ pub fn worktree_path(repo: &Path, id: &str, slug: &str) -> PathBuf {
 pub fn worktree_add(repo: &Path, id: &str, slug: &str, branch: &str, base: &str) -> Result<WorktreeOutcome, String> {
     let path = worktree_path(repo, id, slug);
     let p = path.to_string_lossy().into_owned();
-    std::fs::create_dir_all(path.parent().unwrap_or(repo)).map_err(|e| e.to_string())?;
+    crate::orch_dir::create(path.parent().unwrap_or(repo)).map_err(|e| e.to_string())?;
     // Drop registrations of worktree dirs deleted by hand.
-    let _ = git(repo, &["worktree", "prune"]);
+    let _ = crate::prune_worktrees(repo, false);
     if path.exists() {
         if path.join(".git").exists() {
             let cur = git(&path, &["branch", "--show-current"]).unwrap_or_default();

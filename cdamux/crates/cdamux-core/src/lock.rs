@@ -220,7 +220,7 @@ pub fn acquire_run(repo: &Path, run_id: &str) -> Result<Lock, LockError> {
 /// [`acquire_run`] on an explicit lock file (the watcher uses `auto.lock`) and mode.
 pub fn acquire_run_at(lock: &Path, run_id: &str, mode: LockMode) -> Result<Lock, LockError> {
     if let Some(parent) = lock.parent() {
-        fs::create_dir_all(parent)?;
+        crate::orch_dir::create(parent)?;
     }
     let run_id = if run_id.is_empty() { "unknown" } else { run_id };
     match mode {
@@ -293,7 +293,7 @@ pub fn acquire_merge(repo: &Path, run_id: &str, wait: Duration) -> Result<Lock, 
 /// [`acquire_merge`] that gives up with an `Interrupted` I/O error once `stop` answers true.
 pub fn acquire_merge_until(repo: &Path, run_id: &str, wait: Duration, stop: &dyn Fn() -> bool) -> Result<Lock, LockError> {
     let lock = repo.join(".orch/merge.lock");
-    fs::create_dir_all(repo.join(".orch"))?;
+    crate::orch_dir::create(&repo.join(".orch"))?;
     let file = OpenOptions::new().create(true).append(true).open(&lock)?;
     let start = Instant::now();
     let mut waited = false;

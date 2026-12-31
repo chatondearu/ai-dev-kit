@@ -25,7 +25,7 @@ pub fn prompt_path(repo: &Path) -> PathBuf {
 pub fn write_prompt(repo: &Path, task: &str) -> Result<PathBuf, String> {
     let path = prompt_path(repo);
     let text = format!("{HEADER}{}\n", task.trim_end_matches('\n'));
-    std::fs::create_dir_all(path.parent().unwrap_or(repo)).and_then(|()| std::fs::write(&path, text)).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    crate::orch_dir::create(path.parent().unwrap_or(repo)).and_then(|()| std::fs::write(&path, text)).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     Ok(path)
 }
 

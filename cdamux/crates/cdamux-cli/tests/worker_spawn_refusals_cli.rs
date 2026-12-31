@@ -64,6 +64,21 @@ fn a_refused_spawn_creates_nothing_and_says_what_to_type() {
     assert!(refused(&["--guard=text", "--prompt-file", &spec_arg]).contains("empty"));
     std::fs::write(&spec, "x").unwrap();
 
+    // No space: the largest folders, why each stays, and one command.
+    std::fs::write(&config, base.replace("min_free_gib = 0", "min_free_gib = 1000000000")).unwrap();
+    let big = home.join("sandbox/c-old/tmp");
+    std::fs::create_dir_all(&big).unwrap();
+    std::fs::write(big.join("f"), vec![1u8; 4096]).unwrap();
+    let out = run(&["worker", "spawn", "w", "--guard=text", "--prompt-file", &spec_arg]);
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains("low disk:") && err.contains("Largest folders:"), "{err}");
+    let listed = format!("{}  (", home.join("sandbox/c-old").display());
+    assert!(err.contains(&listed) && err.contains("Free space with:\n  cdamux worker clean\n("), "{err}");
+    assert!(err.contains("first week") && !home.join("logs/collect-first-pass").exists(), "{err}");
+    assert!(!home.join("worktrees").exists());
+    std::fs::write(&config, base).unwrap();
+
     // `[worker] guard` sets the default of `--guard`; `--from-wip` shows which one applied.
     let wip = ["--from-wip", "--prompt-file", &spec_arg];
     assert!(refused(&wip).contains("--from-wip needs --guard=text"), "unset: sandbox");

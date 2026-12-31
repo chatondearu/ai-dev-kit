@@ -88,9 +88,9 @@ files.
      and this diff touches UI paths, and `DESIGN.md` or `docs/DESIGN.md` exists:
      run skill `cda-design-loop` on affected routes; treat `FAIL_SERVER` / remaining Blocker|High after CAP as verify failures.
    - Otherwise skip.
-6. **Systematic review**
-   - Follow [reviewer.md](reviewer.md) and/or skill `cda-review`
-   - Fix Critical and Important findings; re-review until clean or BLOCKED
+6. **Self-review**
+   - Review your own diff once with skill `cda-review`
+   - Fix Critical and Important findings and re-run verify; do not review it again. One you cannot fix → BLOCKED
 7. **PR**
    - Publish with exactly `git push origin HEAD:refs/heads/{{BRANCH}}`
    - Body: write `.orch/pr-body.md` with the Write tool, then `gh pr create --title "<title>" --body-file .orch/pr-body.md`

@@ -39,9 +39,13 @@ failure is an `error`, never `done`. Otherwise list it ready to merge.
    (the maintainer reviews it), and so is a worker: only the orchestrator or the
    maintainer runs it. A PR retargeted to another base needs a new review.
    **Two review rounds at most**: the first review,
-   then one re-review after the fix. Still Request Changes → escalate to the
-   maintainer with the open findings. Never Cursor/Claude `Task` /
+   then one re-review after the fix. What blocks in each round:
+   `cda-review` § Rounds. Still Request Changes → escalate to the
+   maintainer with the open findings. `simplify` → the same, with what the
+   reviewer says to remove; no fix round. Never Cursor/Claude `Task` /
    `generalPurpose` / host sub-agents.
+   **Cards**: when the message says `make board cards`, make one backlog card
+   per line under `#### Cards` in the named file (`cda-kanban`).
 
 3. Approved and green: one line per repo to the maintainer, every ready PR in
    it (`R: PRs 41, 42, 43 ready to merge`). Then wait for their order.

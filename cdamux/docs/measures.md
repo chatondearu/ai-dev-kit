@@ -21,7 +21,7 @@ with one row per week and a `total`. Exit 2: bad `--since`.
 | interventions/PR | recorded human actions over merged PRs: `say` prompts typed outside an agent, typed answers to an `ask` or `elevate` (one answer counts once), `--no-verdict` orders. Always `>=`: text typed in a pane and merges done on GitHub are not recorded | event log |
 | cost/PR | every recorded `usage` of the week over merged PRs, per unit (`usd`, `credits`, `acu`; `tokens` when no amount was reported). Units are never converted or added | event log |
 | ready→merged | from the day a ticket became ready to the merge of the first PR that delivers it, see [below](#ready-to-merged); median and 90th percentile (nearest rank), `(n=known/due)` | git, `gh` |
-| review rounds/PR | reviewer verdicts (`approved` or `changes_requested`) per merged PR that has one; `n` = how many have | event log |
+| review rounds/PR | reviewer verdicts (`approved`, `changes_requested` or `simplify`) per merged PR that has one; `n` = how many have | event log |
 | findings accepted, rejected | nothing records them today: `unknown` | — |
 | diff lines, files | medians of additions + deletions, and of changed files | `gh pr list` |
 

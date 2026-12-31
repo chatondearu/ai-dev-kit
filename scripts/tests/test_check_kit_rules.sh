@@ -41,6 +41,8 @@ plant "$p" "git commit -F - <<EOF" 'not a heredoc'
 plant "$p" 'SKILL=~/.cursor/skills/demo' 'several agents'
 plant skills/core/demo/prompts/reviewer.md 'tests as `cargo test`' 'own test command'
 plant cdamux/crates/cdamux-core/src/preamble.rs 'run cargo test' 'own test command'
+plant "$p" 'Fix them; re-review until clean or BLOCKED' 'its own diff once'
+plant cdamux/prompts/worker-preamble.md 'Review\nuntil clean.' 'its own diff once'
 plant skills/quality/cda-retro/SKILL.md 'Call the Skill tool with x.' 'sandboxed worker'
 plant skills/quality/cda-retro/SKILL.md 'searching through session logs' 'sandboxed worker'
 for f in cdamux/config/worker-settings.json skills/core/cda-dev/templates/worker-settings.json; do

@@ -42,6 +42,11 @@ const rules = [
     why: "a generic prompt names the repo's own test command",
   },
   {
+    files: /^(skills\/.*\.md|cdamux\/prompts\/.*\.md)$/,
+    refuse: /re-?review(\s+it)?\s+until|review\s+until\s+clean/gi,
+    why: "a writer reviews its own diff once",
+  },
+  {
     files: /^skills\/quality\/cda-retro\/SKILL\.md$/,
     refuse: /Skill tool|search(ing)? through session logs/gi,
     why: "the retro asks nothing a sandboxed worker cannot do",

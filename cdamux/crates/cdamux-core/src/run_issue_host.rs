@@ -99,6 +99,8 @@ pub struct RunHost {
     allow_no_verify: std::cell::Cell<bool>,
     /// Why the last fix or reviewer launch was refused; `None` once one started.
     pub(crate) refused: RefCell<Option<String>>,
+    /// Log of the last review, when it approved and left points under `#### Cards`.
+    pub(crate) cards: RefCell<Option<PathBuf>>,
 }
 
 impl RunHost {
@@ -157,6 +159,7 @@ impl RunHost {
             read_only: false,
             allow_no_verify: std::cell::Cell::new(false),
             refused: RefCell::default(),
+            cards: RefCell::default(),
         }
     }
 
@@ -556,6 +559,10 @@ impl Ship for RunHost {
         self.refused.borrow().clone()
     }
 
+    fn review_cards(&self) -> Option<PathBuf> {
+        self.cards.borrow().clone()
+    }
+
     fn base_branch(&self) -> &str {
         &self.default
     }
@@ -633,6 +640,7 @@ impl Ship for RunHost {
 
     fn review(&self, pr: u64, round: u32) -> ReviewEnd {
         let fail = ReviewEnd { rc: 1, verdict: None };
+        *self.cards.borrow_mut() = None;
         let sha = pr_watch::read_head(&self.root, pr);
         if sha.is_empty() {
             return fail;
@@ -666,7 +674,10 @@ impl Ship for RunHost {
         let dir = dir.canonicalize().unwrap_or(dir);
         let verdict_file = dir.join("verdict");
         let c = self.contract.borrow();
+        let events = crate::log::log_dir().map(|d| crate::log::read_since(&d, 0)).unwrap_or_default();
+        let number = run_review::review_round(&events, &self.root.display().to_string(), pr, &sha).to_string();
         let vars = [
+            ("ROUND", number.as_str()),
             ("ISSUE", self.issue.as_str()),
             ("TITLE", c.title.as_str()),
             ("PLAN_PATH", c.plan.as_str()),
@@ -702,7 +713,11 @@ impl Ship for RunHost {
                     eprintln!("{e}");
                     127
                 });
-                ReviewEnd { rc, verdict: std::fs::read_to_string(&verdict_file).ok() }
+                let verdict = std::fs::read_to_string(&verdict_file).ok();
+                let carded = verdict.as_deref().is_some_and(|v| v.trim() == "approved")
+                    && std::fs::read_to_string(&log).is_ok_and(|t| t.lines().any(|l| l.trim() == "#### Cards"));
+                *self.cards.borrow_mut() = carded.then_some(log);
+                ReviewEnd { rc, verdict }
             }
             Err(e) => {
                 eprintln!("run: {e}");

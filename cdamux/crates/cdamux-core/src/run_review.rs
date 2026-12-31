@@ -127,6 +127,9 @@ pub enum Verdict {
     Approved,
     ChangesRequested,
     Skipped,
+    /// The reviewer asks "simplify?": the design keeps producing cases. Blocked for the
+    /// maintainer, no fix hop.
+    Simplify,
     /// The review could not finish: no verdict, an unreadable one, a crashed reviewer or a
     /// stale sha. Blocked at once, no fix hop (ADR-006 amendment 2026-12-20).
     Error,
@@ -138,12 +141,13 @@ impl Verdict {
             Self::Approved => "approved",
             Self::ChangesRequested => "changes_requested",
             Self::Skipped => "skipped",
+            Self::Simplify => "simplify",
             Self::Error => "error",
         }
     }
 
     fn parse(s: &str) -> Option<Self> {
-        [Self::Approved, Self::ChangesRequested, Self::Skipped, Self::Error].into_iter().find(|v| v.as_str() == s)
+        [Self::Approved, Self::ChangesRequested, Self::Skipped, Self::Simplify, Self::Error].into_iter().find(|v| v.as_str() == s)
     }
 }
 
@@ -162,9 +166,32 @@ fn read_verdict(end: &ReviewEnd) -> Verdict {
         return Verdict::Error;
     }
     match end.verdict.as_deref().map(|v| v.split_whitespace().collect::<String>()).as_deref().and_then(Verdict::parse) {
-        Some(v @ (Verdict::Approved | Verdict::ChangesRequested)) => v,
+        Some(v @ (Verdict::Approved | Verdict::ChangesRequested | Verdict::Simplify)) => v,
         _ => Verdict::Error,
     }
+}
+
+/// What an end message adds when an approval left points to card: nothing else creates them.
+pub fn cards_note(log: Option<PathBuf>) -> String {
+    log.map_or_else(String::new, |l| format!("; make board cards from `#### Cards` in {}", l.display()))
+}
+
+/// The review round a reviewer of `head` is in: one more than the earlier heads of the PR
+/// that asked for changes since its last passing verdict. A second review of the same head
+/// is not a new round, so running it again never relaxes what blocks.
+pub fn review_round(events: &[Value], repo: &str, pr: u64, head: &str) -> usize {
+    let mut asked = std::collections::HashSet::new();
+    for e in events.iter().filter(|e| e["type"] == "review.verdict" && e["repo"] == repo && e["data"]["pr"] == pr) {
+        match e["data"]["verdict"].as_str().and_then(Verdict::parse) {
+            Some(Verdict::Approved | Verdict::Skipped) => asked.clear(),
+            Some(Verdict::ChangesRequested | Verdict::Simplify) => {
+                asked.extend(e["data"]["sha"].as_str());
+            }
+            Some(Verdict::Error) | None => {}
+        }
+    }
+    asked.remove(head);
+    asked.len() + 1
 }
 
 /// Where the gate sits: the issue task it hangs under and what the reviewer prompt names.
@@ -253,6 +280,7 @@ pub fn gate(
             match verdict {
                 Verdict::Approved => return Outcome { rc: RC_REVIEWED, reason: String::new() },
                 Verdict::Error => return blocked("review: error — reviewer wrote no current verdict"),
+                Verdict::Simplify => return blocked("review: simplify? — the maintainer decides on the design"),
                 _ if round == ROUNDS => return blocked("review: changes_requested"),
                 _ if !fix(round) => return blocked("review fix iteration failed"),
                 _ => {}
@@ -401,6 +429,7 @@ mod tests {
             (end(0, Some("approved\n")), Verdict::Approved),
             (end(0, Some("changes_requested\n")), Verdict::ChangesRequested),
             (end(0, Some("error\n")), Verdict::Error),
+            (end(0, Some("simplify\n")), Verdict::Simplify),
             (end(1, Some("approved\n")), Verdict::Error),
             (end(0, Some("REVIEW: approved")), Verdict::Error),
             (end(0, Some("skipped")), Verdict::Error),
@@ -543,6 +572,40 @@ mod tests {
             assert_eq!(out, Outcome { rc: 1, reason: "review fix iteration failed".into() });
             assert_eq!(reviews, 1);
         });
+    }
+
+    #[test]
+    fn simplify_blocks_at_once_with_no_fix_hop_and_refuses_the_merge() {
+        TempHome::with(|_| {
+            let (out, reviews, fixes, events, tasks) = drive(DiffClass::Large { lines: 90 }, vec![end(0, Some("simplify"))], &["a1"], true);
+            assert_eq!(out.rc, 1);
+            assert!(out.reason.starts_with("review: simplify?"), "{}", out.reason);
+            assert_eq!((reviews, fixes), (1, 0));
+            assert_eq!(verdicts(&events), [("simplify".into(), "a1".into())]);
+            assert_eq!(tasks.tasks.values().next().unwrap().status, "failed");
+        });
+        let v = PrVerdict::Current(Verdict::Simplify);
+        assert_eq!(merge_allowed(&v, 9, "a1"), Err("review verdict of PR #9 is simplify".into()));
+    }
+
+    #[test]
+    fn a_round_is_a_new_head_after_changes_were_asked() {
+        let ev = |pr: u64, verdict: &str, sha: &str| json!({"type": "review.verdict", "repo": "/r", "data": {"verdict": verdict, "sha": sha, "pr": pr}});
+        let cr = |sha: &str| ev(9, "changes_requested", sha);
+        for (log, head, want) in [
+            (vec![], "a1", 1),
+            (vec![cr("a1")], "a2", 2),
+            // The same head again, or a review that could not finish, is not a round.
+            (vec![cr("a1")], "a1", 1),
+            (vec![ev(9, "error", "a1")], "a2", 1),
+            (vec![cr("a1"), cr("a1")], "a2", 2),
+            (vec![cr("a1"), ev(9, "simplify", "a2")], "a3", 3),
+            // Another PR does not count; a passing verdict starts over.
+            (vec![ev(8, "changes_requested", "a1")], "a2", 1),
+            (vec![cr("a1"), ev(9, "approved", "a2")], "a3", 1),
+        ] {
+            assert_eq!(review_round(&log, "/r", 9, head), want, "{log:?} at {head}");
+        }
     }
 
     #[test]

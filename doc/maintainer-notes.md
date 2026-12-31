@@ -29,8 +29,9 @@ bash harness: orchestration is `cdamux`.
 One rule, one place (`scripts/check-kit-rules.mjs`, run by verify): a missing review verdict
 is `error`; a worker catches up by rebase, never a merge; multi-line commit or PR text goes
 in a file, not a heredoc; skills write `<skills>/<name>/…`, not one agent's skills path;
-generic prompts name no toolchain's test command; the retro asks nothing a sandboxed worker
-cannot do.
+generic prompts name no toolchain's test command; a writer reviews its own diff once, never
+"until clean"; the retro asks nothing a sandboxed worker cannot do. What blocks a review and
+in which round lives in `skills/quality/cda-review/SKILL.md` (§ Blocking points, § Rounds).
 
 **cdamux** (Rust agent/tmux orchestrator, ADR-004): in-tree at `cdamux/` until v0; see
 `cdamux/AGENTS.md` and `cdamux/docs/research.md`. Nix package: `nix build .#cdamux`

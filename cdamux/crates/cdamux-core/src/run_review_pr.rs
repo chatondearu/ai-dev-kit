@@ -85,7 +85,8 @@ fn review(dir: &Path, pr: u64, agent: Option<&str>, run_id: &str) -> Result<Revi
         return Ok(Reviewed { rc: 1, message });
     };
     let reason = recorded.and_then(|e| e["data"]["reason"].as_str()).unwrap_or("");
-    let findings = if class.needs_review() { format!("; findings: {}", host.review_log(1).display()) } else { String::new() };
+    let mut findings = if class.needs_review() { format!("; findings: {}", host.review_log(1).display()) } else { String::new() };
+    findings.push_str(&crate::run_review::cards_note(host.review_cards()));
     Ok(Reviewed {
         rc: u8::from(!matches!(verdict, "approved" | "skipped")),
         message: format!("review PR #{pr}: {verdict} (head {}): {reason}{findings}", sha.get(..7).unwrap_or(&sha)),

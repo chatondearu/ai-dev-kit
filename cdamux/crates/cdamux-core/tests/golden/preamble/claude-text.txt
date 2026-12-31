@@ -47,7 +47,7 @@ A denied command is an escalation: ask and stop, never relay an approval. A deni
 command is not one: read with Read, Grep or Glob and list it in your report.
 
 Before `done`: run your spec's `Acceptance` check; for code, also the repo's verify command
-(its `AGENTS.md`) and `cda-review` on your diff (fix Critical and Important), then publish and open the PR.
+(its `AGENTS.md`) and `cda-review` once on your diff (fix Critical and Important), then publish and open the PR.
 
 Board cards: `/opt/kit/foam-board.sh claim <id>` (also `list-ready`, `path <id>`, `reconcile`,
 `set-status <id> <status>`).

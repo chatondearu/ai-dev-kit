@@ -31,7 +31,7 @@ finding.
 Generic analysis (correctness, maintainability, leanness & reuse, security, edge
 cases, testability; read touched code **and its callers**) is defined once in
 [cda-review § In-Depth Analysis](../../../quality/cda-review/SKILL.md) — apply it,
-including its proof rule and § Refute before the verdict.
+including its § Blocking points, § Refute before the verdict and § Rounds.
 Gate items specific to cda-dev:
 
 **Epic plan** (the plan has a `## Slices` table): only the row of `#{{ISSUE}}` and its
@@ -55,7 +55,16 @@ other slices are not missing work. The plan's constraints and ADRs still apply.
 | Important | Must fix before `done` |
 | Minor | Optional; note in PR |
 
-Any Critical or Important finding left after the refute → `changes_requested`. Minor-only → `approved`.
+A Critical or Important finding blocks only with a failure scenario or a fix; with neither it is Minor.
+
+**Review round: {{ROUND}}** (the harness counts it).
+
+- Round 1: any blocking point left after the refute → `changes_requested`.
+- Round 2 or later: only a point with data loss or a security hole → `changes_requested`. List every
+  other blocking point under `#### Cards` and write `approved`: it becomes a board card, not another round.
+- From round 2, a design that keeps producing new cases may get `simplify`: say what to remove.
+
+Nothing blocking → `approved`.
 
 ## Output (parsed by the harness)
 
@@ -67,8 +76,8 @@ shared with the code under review:
 Verdict file: {{VERDICT_FILE}}
 
 Use the Write tool, never a shell command (no `echo`, `printf` or redirect: the
-command guard denies them). The word is one of `approved`, `changes_requested`
-or `error`.
+command guard denies them). The word is one of `approved`, `changes_requested`,
+`simplify` or `error`.
 
 `error` is for a review you could not finish: a verify or test command was denied
 or cannot run. Name that command in your findings. It is not a code verdict.
@@ -79,7 +88,10 @@ Print the findings in this shape, ending with the same verdict for humans:
 ### Review #{{ISSUE}}
 
 #### Findings
-- [Critical|Important|Minor] <file:line> — what is wrong, what to change
+- [Critical|Important|Minor] <file:line> — failure scenario or fix
+
+#### Cards
+- <file:line> — the point, its scenario or fix (round 2 or later only; else omit this heading)
 
 #### Spec
 - Plan coverage: …
@@ -91,8 +103,8 @@ REVIEW: changes_requested
 ```
 
 The harness gives the worker **one** fix iteration with your findings, then
-re-runs you once; a second `changes_requested` blocks the issue for a human. A
-verdict `error`, or a missing or unreadable verdict file, is a review error: the
+re-runs you once; a second `changes_requested` blocks the issue for a human, and
+`simplify` blocks it at once. A verdict `error`, or a missing or unreadable verdict file, is a review error: the
 issue is blocked at once, with no fix iteration. If blocked by product ambiguity, say
 so in the findings and request changes — do not rubber-stamp.
 

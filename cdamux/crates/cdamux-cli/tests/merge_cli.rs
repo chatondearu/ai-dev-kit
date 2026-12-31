@@ -246,6 +246,7 @@ pwd -P >"$s/reviewer-cwd"
 prev=; for a in "$@"; do [ "$prev" = --settings ] && cp "$a" "$s/reviewer-settings"; prev="$a"; done
 cp diff.patch "$s/reviewer-diff" 2>/dev/null
 echo '{{"type":"assistant","message":{{"content":[{{"type":"text","text":"findings of the stub"}}]}}}}'
+[ -z "${{STUB_CARDS:-}}" ] || echo '#### Cards'
 printf '%s\n' "$STUB_VERDICT" >"$f"
 "#,
             s = self.stub().display()
@@ -257,7 +258,7 @@ printf '%s\n' "$STUB_VERDICT" >"$f"
         let trusted = serde_json::json!({"projects": {repo: {"hasTrustDialogAccepted": true}}});
         std::fs::write(config.join(".claude.json"), trusted.to_string()).unwrap();
         let template = self.stub().join("reviewer.md");
-        std::fs::write(&template, "Review #{{ISSUE}} in {{WORKTREE}}.\nVerdict file: {{VERDICT_FILE}}\n").unwrap();
+        std::fs::write(&template, "Review #{{ISSUE}} in {{WORKTREE}}.\nReview round: {{ROUND}}\nVerdict file: {{VERDICT_FILE}}\n").unwrap();
         let path = format!("{}:{}", self.stub().display(), std::env::var("PATH").unwrap_or_default());
         let out = Command::new(env!("CARGO_BIN_EXE_cdamux"))
             .args(["run", "--mode", "review", "--pr", &n.to_string(), "--repo"])
@@ -1387,6 +1388,28 @@ fn a_review_records_the_verdict_of_the_head_with_no_fix_step() {
     assert_no_review_worktree(&lab);
     let r = lab.merge_raw(71, &["--allow-paths", "any"], &[]);
     assert_eq!(r.rc, 0, "{}", r.out);
+}
+
+/// The reviewer is told its round; an approval that left points to card says where they are.
+#[test]
+fn a_second_review_after_a_push_is_round_two_and_names_the_cards() {
+    let lab = Lab::new();
+    lab.pr_branch(75, "feat/code", &[("scripts/x.sh", "true")]);
+    let prompt = || read(&lab.stub().join("reviewer-prompt"));
+    assert_eq!(lab.review(75, "changes_requested").rc, 1);
+    assert!(prompt().contains("Review round: 1"), "{}", prompt());
+    // The same head again is not a new round.
+    assert_eq!(lab.review(75, "changes_requested").rc, 1);
+    assert!(prompt().contains("Review round: 1"), "{}", prompt());
+
+    let sib = lab.sib();
+    git(&sib, &["checkout", "-q", "feat/code"]);
+    git(&sib, &["commit", "-q", "--allow-empty", "-m", "fix"]);
+    git(&sib, &["push", "-q", "origin", "feat/code"]);
+    let r = lab.review_with(75, "approved", &[("STUB_CARDS", "1")]);
+    assert_eq!(r.rc, 0, "{}", r.out);
+    assert!(prompt().contains("Review round: 2"), "{}", prompt());
+    assert!(r.out.contains("make board cards from `#### Cards` in "), "{}", r.out);
 }
 
 #[test]

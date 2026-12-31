@@ -42,6 +42,7 @@ pub enum EventType {
     Msg,
     MsgAck,
     MsgAnswered,
+    MsgAlert,
     MsgRefused,
     ToolCall,
     Usage,
@@ -76,6 +77,7 @@ const KNOWN: &[(&str, EventType)] = &[
     ("msg", EventType::Msg),
     ("msg.ack", EventType::MsgAck),
     ("msg.answered", EventType::MsgAnswered),
+    ("msg.alert", EventType::MsgAlert),
     ("msg.refused", EventType::MsgRefused),
     ("tool.call", EventType::ToolCall),
     ("usage", EventType::Usage),
@@ -598,6 +600,11 @@ pub fn from_v1(item: &Value) -> Option<NewEvent> {
         "msg" if item.get("answered_by").is_some() => {
             NewEvent::new("msg.answered", copy(&["id", "from", "to", "ref", "answered_by"]))
                 .idem(format!("msg.answered:{}", s("ref")?))
+        }
+        // Its own type: a `msg` event is folded into its recipient's inbox.
+        "msg" if item["no_inbox"] == true => {
+            NewEvent::new("msg.alert", copy(&["id", "from", "to", "kind", "text", "no_inbox"]))
+                .idem(format!("msg.alert:{}", s("id")?))
         }
         "msg" => {
             let mut d = copy(&["id", "from", "to", "kind", "text", "ref", "needs_human"]);

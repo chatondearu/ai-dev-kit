@@ -83,14 +83,18 @@ enum Step {
 /// Claim the next step for `id` under its watch lock, so two ticks cannot both act.
 fn claim_step(id: &str, now: u64, delay: u64, policy: WakePolicy) -> Option<Step> {
     let path = watch_path(id)?;
-    let unread = msg::read_messages(id, false).ok()?;
-    let due = policy.due_at(&unread)?;
     with_entity_lock(&path, || {
-        let seen = read_watch(id);
-        let (next, step) = match seen {
-            None if now.saturating_sub(due) >= delay => {
-                (Watch { cursor: msg::ack_cursor(id), rewake: now, alerted: false }, Step::Rewake)
-            }
+        // Cursor first: an ack that lands after it makes the stored episode stale.
+        let cursor = msg::ack_cursor(id);
+        let unread = msg::read_messages(id, false).map_err(|e| std::io::Error::other(e.to_string()))?;
+        let Some(due) = policy.due_at(&unread) else {
+            return Ok(None);
+        };
+        if now.saturating_sub(due) < delay {
+            return Ok(None);
+        }
+        let (next, step) = match read_watch(id) {
+            None => (Watch { cursor, rewake: now, alerted: false }, Step::Rewake),
             Some(w) if !w.alerted && now.saturating_sub(w.rewake) >= delay => {
                 (Watch { alerted: true, ..w }, Step::Alert(now.saturating_sub(due) / 60))
             }
@@ -114,7 +118,7 @@ fn alert(sender: &str, about: &str, rec: &Value, text: String) {
         }
         None => {
             if let Some(id) = msg::generate_msg_id() {
-                crate::events::emit_msg(&Message {
+                crate::events::emit_alert(&Message {
                     id,
                     ts: crate::session_registry::now_secs(),
                     from: sender.into(),
@@ -128,9 +132,9 @@ fn alert(sender: &str, about: &str, rec: &Value, text: String) {
     }
 }
 
-/// One pass over every inbox of a live agent (`live`: its tmux session exists). `wake` is
-/// the single repeat. Returns the ids woken again and the ids reported.
-pub fn alert_unread(now: u64, live: impl Fn(&str) -> bool, wake: impl Fn(&str)) -> (Vec<String>, Vec<String>) {
+/// One pass over every inbox of a live agent (`live(host, id)`: see [`own_pane`]). `wake`
+/// is the single repeat. Returns the ids woken again and the ids reported.
+pub fn alert_unread(now: u64, live: impl Fn(&str, &str) -> bool, wake: impl Fn(&str)) -> (Vec<String>, Vec<String>) {
     let (mut woken, mut reported) = (Vec::new(), Vec::new());
     let delay = unread_delay_secs();
     if delay == 0 {
@@ -138,7 +142,7 @@ pub fn alert_unread(now: u64, live: impl Fn(&str) -> bool, wake: impl Fn(&str)) 
     }
     let policy = WakePolicy::load();
     for (id, _, v) in state_list(StateKind::Agents) {
-        if !field(&v, "host").is_some_and(&live) {
+        if !field(&v, "host").is_some_and(|h| live(h, &id)) {
             continue;
         }
         match claim_step(&id, now, delay, policy) {
@@ -177,9 +181,10 @@ fn may_go_idle(v: &Value) -> Option<u64> {
     (alerted < since).then_some(since)
 }
 
-/// One `error` to the parent of each worker idle without `done`. `quiet` gives the seconds
-/// since a tmux session last wrote, `None` when it is gone. Returns the worker ids.
-pub fn alert_idle(now: u64, quiet: impl Fn(&str) -> Option<u32>) -> Vec<String> {
+/// One `error` to the parent of each worker idle without `done`. `quiet(host, id)` gives
+/// the seconds since the agent's session last wrote, `None` when it is gone. Returns the
+/// worker ids.
+pub fn alert_idle(now: u64, quiet: impl Fn(&str, &str) -> Option<u32>) -> Vec<String> {
     let mut out = Vec::new();
     let delay = idle_delay_secs();
     if delay == 0 {
@@ -188,7 +193,7 @@ pub fn alert_idle(now: u64, quiet: impl Fn(&str) -> Option<u32>) -> Vec<String> 
     let unread_rule = unread_delay_secs() > 0;
     for (id, _, v) in state_list(StateKind::Agents) {
         let due = |v: &Value| may_go_idle(v).filter(|since| now.saturating_sub(*since) >= delay);
-        let Some(secs) = field(&v, "host").and_then(&quiet).map(u64::from) else {
+        let Some(secs) = field(&v, "host").and_then(|h| quiet(h, &id)).map(u64::from) else {
             continue;
         };
         // An unread inbox explains the silence and has its own alert.
@@ -227,8 +232,12 @@ fn wake_again(id: &str) {
     }
 }
 
-fn quiet_of(panes: &HashMap<String, SessionPaneInfo>, host: &str) -> Option<u32> {
-    panes.get(host).and_then(|p| p.idle_seconds)
+/// The pane of session `host` while it is still `id`'s: a session whose `@cdamux_id` names
+/// another agent was reused, and nothing may be typed into it for a stale record.
+fn own_pane<'a>(panes: &'a HashMap<String, SessionPaneInfo>, host: &str, id: &str) -> Option<&'a SessionPaneInfo> {
+    panes
+        .get(host)
+        .filter(|p| p.cdamux_id.as_deref().is_none_or(|owner| owner.is_empty() || owner == id))
 }
 
 /// Both rules on the live tmux server.
@@ -237,15 +246,15 @@ pub(crate) fn alert_live(now: u64) {
         return;
     }
     let panes = list_panes_all();
-    alert_unread(now, |h| panes.contains_key(h), wake_again);
-    alert_idle(now, |h| quiet_of(&panes, h));
+    alert_unread(now, |h, id| own_pane(&panes, h, id).is_some(), wake_again);
+    alert_idle(now, |h, id| own_pane(&panes, h, id).and_then(|p| p.idle_seconds));
 }
 
 /// Is there a live agent for which a later tick could still act?
-fn pending(live: impl Fn(&str) -> bool) -> bool {
+fn pending(live: impl Fn(&str, &str) -> bool) -> bool {
     let (unread, idle) = (unread_delay_secs() > 0, idle_delay_secs() > 0);
     state_list(StateKind::Agents).iter().any(|(id, _, v)| {
-        if !field(v, "host").is_some_and(&live) {
+        if !field(v, "host").is_some_and(|h| live(h, id)) {
             return false;
         }
         match unread && msg::unread_count(id).is_ok_and(|n| n > 0) {
@@ -260,7 +269,7 @@ fn pending_live() -> bool {
     // A removed home (a test, an uninstall) ends the watcher without recreating it.
     crate::paths::cdamux_state_dir("agents").is_some_and(|d| d.is_dir()) && {
         let panes = list_panes_all();
-        pending(|h| panes.contains_key(h))
+        pending(|h, id| own_pane(&panes, h, id).is_some())
     }
 }
 
@@ -347,7 +356,7 @@ mod tests {
     }
 
     fn pass(now: u64, woken: &RefCell<Vec<String>>) -> Vec<String> {
-        alert_unread(now, |_| true, |id| woken.borrow_mut().push(id.into())).1
+        alert_unread(now, |_, _| true, |id| woken.borrow_mut().push(id.into())).1
     }
 
     #[test]
@@ -418,7 +427,12 @@ mod tests {
             assert_eq!(pass(T + 120, &woken), ["a-root"]);
             assert_eq!(inbox(home, "a-root").lines().count(), 1, "nothing added to the unread inbox");
             let feed = std::fs::read_to_string(home.join("events.jsonl")).unwrap();
-            assert!(feed.contains(UNREAD_SENDER), "{feed}");
+            assert!(feed.contains(UNREAD_SENDER) && feed.contains(r#""no_inbox":true"#), "{feed}");
+            // The log keeps it apart: a rebuilt inbox never holds it, the feed view does.
+            let snap = crate::fold::refresh(home, false);
+            assert!(!serde_json::to_string(&snap).unwrap().contains(UNREAD_SENDER));
+            let view = crate::fold::V1View::new(0).unwrap().poll().unwrap();
+            assert!(view.iter().any(|i| i["from"] == UNREAD_SENDER && i["type"] == "msg"), "{view:?}");
             std::env::remove_var("CDAMUX_UNREAD_DELAY_MINS");
         });
     }
@@ -435,10 +449,10 @@ mod tests {
             worker("a-done", json!({"status": "done"}));
             worker("a-asked", json!({"status": "blocked"}));
             worker("a-busy", json!({"status": "working", "turn": "running"}));
-            let quiet = |_: &str| Some(900);
+            let quiet = |_: &str, _: &str| Some(900);
 
-            assert!(alert_idle(T + 900, |_| Some(899)).is_empty(), "pane wrote recently");
-            assert!(alert_idle(T + 900, |_| None).is_empty(), "no pane: reaping reports that");
+            assert!(alert_idle(T + 900, |_, _| Some(899)).is_empty(), "pane wrote recently");
+            assert!(alert_idle(T + 900, |_, _| None).is_empty(), "no pane: reaping reports that");
             let mut got = alert_idle(T + 900, quiet);
             got.sort();
             assert_eq!(got, ["a-bare", "a-lost"]);
@@ -450,8 +464,11 @@ mod tests {
             assert_eq!(lost["status"], "idle", "status kept");
 
             // It works again, then stops again: a new episode.
-            state_append(StateKind::Agents, "a-lost", &json!({"idle_alert_ts": T - 1})).unwrap();
-            assert_eq!(alert_idle(T + 9000, quiet), ["a-lost"]);
+            state_append(StateKind::Agents, "a-lost", &json!({"status": "working"})).unwrap();
+            state_append(StateKind::Agents, "a-lost", &json!({"status": "idle"})).unwrap();
+            let later = crate::session_registry::now_secs() + 900;
+            assert_eq!(alert_idle(later, quiet), ["a-lost"]);
+            assert!(alert_idle(later + 900, quiet).is_empty());
             std::env::remove_var("CDAMUX_IDLE_DELAY_MINS");
         });
     }
@@ -462,13 +479,41 @@ mod tests {
             agent("a-orch", json!({"role": "orchestrator"}));
             worker("a-w", json!({}));
             line("a-w", "relay", T);
-            let quiet = |_: &str| Some(99_000);
+            let quiet = |_: &str, _: &str| Some(99_000);
             assert!(alert_idle(T + 99_000, quiet).is_empty(), "the unread alert covers it");
             std::env::set_var("CDAMUX_IDLE_DELAY_MINS", "0");
             std::env::set_var("CDAMUX_UNREAD_DELAY_MINS", "0");
             assert!(alert_idle(T + 99_000, quiet).is_empty());
-            assert!(!pending(|_| true), "both off: nothing to watch");
+            assert!(!pending(|_, _| true), "both off: nothing to watch");
             std::env::remove_var("CDAMUX_IDLE_DELAY_MINS");
+            std::env::remove_var("CDAMUX_UNREAD_DELAY_MINS");
+        });
+    }
+
+    #[test]
+    fn a_reused_session_is_not_this_agents_pane() {
+        let pane = |owner: Option<&str>| {
+            HashMap::from([(
+                "h".to_string(),
+                SessionPaneInfo { cdamux_id: owner.map(str::to_string), ..Default::default() },
+            )])
+        };
+        assert!(own_pane(&pane(Some("a-new")), "h", "a-old").is_none());
+        for owner in [Some("a-old"), Some(""), None] {
+            assert!(own_pane(&pane(owner), "h", "a-old").is_some(), "{owner:?}");
+        }
+    }
+
+    #[test]
+    fn the_watch_file_is_archived_with_its_inbox() {
+        TempHome::with(|home| {
+            std::env::set_var("CDAMUX_UNREAD_DELAY_MINS", "1");
+            worker("a-w", json!({"status": "done"}));
+            line("a-w", "relay", T);
+            pass(T + 60, &RefCell::new(Vec::new()));
+            assert!(home.join("inbox/a-w.watch").is_file());
+            crate::state_gc::archive_agent("a-w").unwrap();
+            assert!(!home.join("inbox/a-w.watch").exists());
             std::env::remove_var("CDAMUX_UNREAD_DELAY_MINS");
         });
     }
@@ -477,19 +522,19 @@ mod tests {
     fn the_watcher_stops_when_nothing_can_become_overdue() {
         TempHome::with(|_| {
             agent("a-orch", json!({"role": "orchestrator"}));
-            assert!(!pending(|_| true));
+            assert!(!pending(|_, _| true));
             worker("a-w", json!({}));
-            assert!(pending(|_| true));
-            assert!(!pending(|_| false), "no live pane");
+            assert!(pending(|_, _| true));
+            assert!(!pending(|_, _| false), "no live pane");
             state_append(StateKind::Agents, "a-w", &json!({"status": "done"})).unwrap();
-            assert!(!pending(|_| true));
+            assert!(!pending(|_, _| true));
             line("a-w", "relay", T);
-            assert!(pending(|_| true));
+            assert!(pending(|_, _| true));
             let woken = RefCell::new(Vec::new());
             pass(T + 9000, &woken);
             pass(T + 99_000, &woken);
-            assert!(pending(|_| true), "the alert is now the parent's unread line");
-            assert!(!pending(|h| h == "h-a-w"), "reported: nothing left to do for the worker");
+            assert!(pending(|_, _| true), "the alert is now the parent's unread line");
+            assert!(!pending(|h, _| h == "h-a-w"), "reported: nothing left to do for the worker");
         });
     }
 }

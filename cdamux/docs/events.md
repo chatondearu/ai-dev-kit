@@ -30,7 +30,7 @@ One JSON object per line. Every item has:
 
 | `type` | Fields | Written when |
 | ------ | ------ | ------------ |
-| `msg` | `id, from, to, kind, text, ref?` (the inbox line), `needs_human` on every `ask` (`false`) and `elevate` (`true`); a line with `answered_by` has no `text`, see [Closed asks](#closed-asks-answered_by-653) | `cdamux msg send` appends to an **orchestrator's** inbox (role `orchestrator`); worker inboxes are not mirrored. Not every kind: a `report` is never journaled, and a `done` only when its **sender is an orchestrator** (a project orchestrator's one `done` per batch). A worker's `done` is intermediate: its `status` item is in the feed, its text is folded into the orchestrator's `reply` (ADR-018 amendment 2026-12-07). `ask`, `error`, `answer`, `relay` are always journaled. `from` is not always an agent: the `error` of a [background merge](merge.md#background-merge) comes from `merge-pr<N>`, a stuck, unread or idle worker alert from `cdamux-stuck`, `cdamux-unread` or `cdamux-idle`. An unread or idle alert about an agent with no parent is in this feed **only**: `to` is that agent and nothing is appended to its inbox |
+| `msg` | `id, from, to, kind, text, ref?` (the inbox line), `needs_human` on every `ask` (`false`) and `elevate` (`true`); a line with `answered_by` has no `text`, see [Closed asks](#closed-asks-answered_by-653) | `cdamux msg send` appends to an **orchestrator's** inbox (role `orchestrator`); worker inboxes are not mirrored. Not every kind: a `report` is never journaled, and a `done` only when its **sender is an orchestrator** (a project orchestrator's one `done` per batch). A worker's `done` is intermediate: its `status` item is in the feed, its text is folded into the orchestrator's `reply` (ADR-018 amendment 2026-12-07). `ask`, `error`, `answer`, `relay` are always journaled. `from` is not always an agent: the `error` of a [background merge](merge.md#background-merge) comes from `merge-pr<N>`, a stuck, unread or idle worker alert from `cdamux-stuck`, `cdamux-unread` or `cdamux-idle`. An unread alert about an agent with no parent is in this feed **only** and carries `no_inbox: true`: `to` is that agent and nothing is appended to its inbox |
 | `status` | `agent, status, prev, role?, parent?, turn_id?, tool_only?` | Any agent write changes the value — `state append`/`set` (hooks, `msg send` side effects), finalize, dismiss, kill, reap; `prev` is `null` for the first one. Emitted under the agent record lock, so journal order matches write order. Also an orchestrator turn that ended with **no assistant prose**: `tool_only: true`, its `turn_id`, and `status` = `prev` = the recorded status (no change) — see [Client coverage](#client-coverage-for-reply). |
 | `lifecycle` | `agent, event, role?, parent?, host?` | `event`: `spawn` (record created by a spawn), `finalize` (sweep, dismiss or kill turned the agent `error`; at most one per agent), `dismiss` (Fleet / nav `d`), `kill` (Fleet / nav `x`, `worker kill`), `archive` (record moved to `archive/` by gc, dismiss or `migrate-home`). The matching `status` item comes first. |
 | `reply` | `agent, text, turn_id, truncated?` | An orchestrator's turn ends (`Stop` hook) with assistant prose: the **text blocks** of the last turn joined by a blank line — no thinking, tool calls or tool results. Never written for a turn without prose. |
@@ -78,6 +78,9 @@ it closes (additive since 2026-12-28, no bump):
 - There is no `text`: the answer stays in the worker's inbox. A client that echoes messages
   skips this line; the text of a `msg answer` is in its `relay` line (same `ref`), which holds
   only the outcome for an `elevate`.
+- Exception: when `answered_by.id` equals `to`, the asked agent answered itself
+  (`msg answer` run inside it). There is **no** `relay` line, so do not wait for one: the
+  text is only in the worker's inbox.
 - A `relay` that answers an ask (see [say.md](say.md)) closes it too; `kind` is still `answer`.
   A `relay` or `answer` with no ask id in `--ref` closes **every** open `ask` of that worker to
   its sender, one line each; never an `elevate`.
@@ -205,7 +208,7 @@ One JSON object per line, at most 16 KiB:
 | `data` | Type-specific payload. |
 
 Types: `task.create|edge|update|claim|release|steer`, `agent.spawn|status|turn|exit|archive`,
-`msg`, `msg.ack`, `msg.answered`, `msg.refused`, `tool.call`, `usage`, `verify.start|end`, `review.verdict`,
+`msg`, `msg.ack`, `msg.answered`, `msg.alert`, `msg.refused`, `tool.call`, `usage`, `verify.start|end`, `review.verdict`,
 `pr`, `lock`, `queue`, `run.start|end`, `human`, `delivered`, `board.card`, `board.scope`,
 `tier.decide`.
 The payload of each is the audit §5.1 table; only the ones listed under "Written by" below
@@ -231,6 +234,8 @@ An `answer` `msg` also carries `reply_to` (the ask it closes, copied from `ref`)
 `elevate` carries `needs_human`. A closed ask is one `msg.answered`
 `{id, from, to, ref, answered_by: {id, role}}` (`idem: msg.answered:<ask id>`), with the fields
 of [Closed asks](#closed-asks-answered_by-653); `events --v1` prints it as that feed line.
+A feed line with `no_inbox` (an unread alert about an agent with no parent) is one `msg.alert`
+`{id, from, to, kind, text, no_inbox}` (`idem: msg.alert:<id>`): never folded into an inbox.
 
 ### Task graph (ADR-029)
 

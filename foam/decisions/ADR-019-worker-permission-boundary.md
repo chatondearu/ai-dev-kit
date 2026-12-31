@@ -1522,6 +1522,19 @@ unknown or is the default). It widens the allowlist by that line only: the push
 form stays `HEAD:refs/heads/<own>`, and `git switch -c` could already move `HEAD`.
 `git reset --hard`, `git checkout <branch>` and other switches stay refused.
 
+## Amendment 2026-12-31 — the helpers accept two keys they already override
+
+Factory slice 1.4. A repo that set `core.hooksPath` or `core.fsmonitor` could not publish,
+although every git call of the helpers turns both off with `-c`, which wins over the repo
+config and `config.worktree`. Both keys join the local config allowlist of amendment
+2026-12-08, for `cdamux worker push|fetch|pr-create` whatever the client, and for
+`cdamux run --mode pr-fix`, which shares the check and overrides both on its own git calls
+too. The helpers' git still runs neither the hooks nor the monitor program.
+
+The rule for this list: a key that names a program is accepted only when every helper call
+overrides it. Filters, includes, `core.sshCommand`, URL rewrites, `hook.*` and every other
+key stay refused. Rollback: remove the two keys.
+
 ## References
 
 - Audit `orchestration-audit-fable.md` C3, H4, L4; owner decisions Q2, Q3, Q7, Q24, Q25

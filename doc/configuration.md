@@ -351,7 +351,10 @@ guard: one `BoundaryPlan` (read set, write set, network allowlist, broker socket
 to a Seatbelt profile (macOS) or bubblewrap (Linux). Writes stay in the worktree, its git
 dirs, the worker's sandbox dir and the build temp dirs; the network is the CONNECT proxy
 (the client's own domains, or any host with `--web`) and the broker, so git over the network
-stays behind `cdamux worker push|fetch|pr-create`. The client's dedicated key is read from
+stays behind `cdamux worker push|fetch|pr-create`. These refuse a repo whose own config
+(`.git/config`, `config.worktree`) sets a key outside a short list, such as a filter, an
+include or a URL rewrite; `core.hooksPath` and `core.fsmonitor` are accepted, because the
+helpers turn both off: your hooks do not run on a worker's push. The client's dedicated key is read from
 `$CDAMUX_HOME/keys/<client>` when present; a Claude worker needs it or a `claude
 setup-token` subscription token in `$CDAMUX_HOME/keys/claude-oauth` (mode 0600, wins over
 the key), its config dir being empty (hosts and login: `cdamux/docs/client-parity.md`). No client gets a text guard inside it: Claude's

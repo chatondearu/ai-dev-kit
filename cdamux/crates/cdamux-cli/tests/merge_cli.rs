@@ -386,6 +386,51 @@ fn a_behind_meta_pr_is_reverified_at_the_gate_level() {
     }
 }
 
+// --- secrets (slice 1.3) --------------------------------------------------------------------
+
+/// A key that reached the PR by another route than the broker does not land, also when a later
+/// commit removes it; a waiver in the repo is ignored, one in the host config merges.
+#[test]
+fn a_secret_in_any_commit_of_the_pr_is_not_merged() {
+    if !have("bash") {
+        return;
+    }
+    let lab = Lab::new();
+    // Built at run time: written out, it would refuse this repository.
+    let dashes = "-".repeat(5);
+    let body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCfake";
+    let key = format!("{dashes}BEGIN PRIVATE KEY{dashes}\n{body}\n{dashes}END PRIVATE KEY{dashes}\n");
+    lab.pr_branch(1, "feat/key", &[("id.pem", &key)]);
+    let sib = lab.sib();
+    git(&sib, &["checkout", "-q", "feat/key"]);
+    git(&sib, &["rm", "-q", "id.pem"]);
+    write(&sib, "src.txt", "code");
+    git(&sib, &["add", "src.txt"]);
+    git(&sib, &["commit", "-qm", "remove the key"]);
+    git(&sib, &["push", "-q", "origin", "feat/key"]);
+
+    let r = lab.merge(1);
+    assert_eq!((r.rc, lab.merged_by_gh()), (1, false), "{}", r.out);
+    assert!(r.out.contains("id.pem:1: private-key") && !r.out.contains(body), "{}", r.out);
+    let events = lab.events("pr");
+    let denied = events.iter().find(|e| e["data"]["action"] == "secrets").unwrap();
+    assert_eq!((&denied["data"]["findings"][0]["path"], &denied["data"]["findings"][0]["line"]), (&Value::from("id.pem"), &Value::from(1)));
+    assert!(!std::fs::read_to_string(lab.home().join("cdamux/log/events.jsonl")).unwrap().contains(body));
+    // `--no-verdict` lifts the review only.
+    let r = lab.merge_raw(1, &["--allow-paths", "any", "--no-verdict", "urgent"], &[]);
+    assert_eq!((r.rc, lab.merged_by_gh()), (1, false), "{}", r.out);
+
+    let fingerprint = denied["data"]["findings"][0]["fingerprint"].as_str().unwrap();
+    let waiver = format!("schema_version = 1\n[secrets]\nwaive = [\"{fingerprint}\"]\n");
+    write(&lab.repo(), ".config/cdamux/config.toml", &waiver);
+    let r = lab.merge_with(1, &["--allow-paths", "any"], &[("XDG_CONFIG_HOME", "")]);
+    assert_eq!((r.rc, lab.merged_by_gh()), (1, false), "{}", r.out);
+    write(&lab.home(), "host.toml", &waiver);
+    let host = lab.home().join("host.toml");
+    let r = lab.merge_with(1, &["--allow-paths", "any"], &[("CDAMUX_CONFIG", host.to_str().unwrap())]);
+    assert_eq!((r.rc, lab.merged_by_gh()), (0, true), "{}", r.out);
+}
+
 // --- verify after a rebase: true cause, command of the base (slice 1.1) --------------------
 
 /// PR 1 one commit behind, with `base` files on the default branch and `pr` files in the PR,

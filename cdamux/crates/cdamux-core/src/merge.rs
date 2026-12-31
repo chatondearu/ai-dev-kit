@@ -13,6 +13,7 @@ use crate::lock::{self, LockError, EXIT_LOCK_HELD};
 use crate::log::{emit, NewEvent};
 use crate::pr_watch::{read_head, wait_head, HeadWait};
 use crate::run_review::{merge_allowed, pr_verdict, record_verdict, PrVerdict, Verdict};
+use crate::secrets::{self, SecretsConfig};
 use crate::verify::{self, Level, Resolved, VerifyEnv};
 use serde_json::{json, Value};
 use std::cell::Cell;
@@ -414,6 +415,7 @@ impl Merger {
         if self.opts.paths == Paths::Foam {
             self.gate_allowlist(&base, &oid)?;
         }
+        self.gate_secrets(&base, &oid)?;
         match &self.opts.no_verdict {
             Some(reason) => self.override_verdict(&oid, reason)?,
             None => self.gate_verdict(&oid, &base)?,
@@ -481,6 +483,21 @@ impl Merger {
         }
         self.pr_event("allowlist", oid, json!({"ok": true}));
         Ok(())
+    }
+
+    /// Decision D6: no commit that would land holds a secret the host config does not waive
+    /// (the broker's check, again for the routes that skip it). `--no-verdict` keeps it.
+    fn gate_secrets(&self, base: &str, oid: &str) -> Result<(), Stop> {
+        let git = || {
+            let mut c = Command::new("git");
+            c.current_dir(&self.repo);
+            c
+        };
+        let range = [oid, "--not", &format!("origin/{base}")];
+        secrets::check_range(&git, &range, &SecretsConfig::of_host()).map_err(|refusal| {
+            self.pr_event("secrets", oid, json!({"ok": false, "findings": refusal.findings()}));
+            Stop::Refuse(refusal.to_string())
+        })
     }
 
     /// ADR-033 decision 6: the review of this PR must be `approved` or `skipped` for the

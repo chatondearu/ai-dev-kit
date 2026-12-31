@@ -296,6 +296,11 @@ pub fn worker_note(repo: &WorkerRepo, tmp: Option<PathBuf>, cwd: &Path, args: &[
     let grant = grant_of(&crate::worker_config()?, repo)?;
     let fm_args = arguments(&req, &grant)?;
     let input = req.file.as_deref().map(|f| note_text(&repo.worktree, tmp.as_deref(), cwd, f)).transpose()?;
+    // The vault is off the host: ids, search words, values and the note text are checked.
+    let words = fm_args.join("\n");
+    let mut outgoing = vec![("note arguments", words.as_bytes())];
+    outgoing.extend(input.as_deref().map(|text| ("note text", text)));
+    crate::worker_git::check_outgoing("cdamux worker note", repo, &outgoing)?;
     let neutral = crate::paths::cdamux_state_dir("settings").ok_or("no CDAMUX_HOME")?;
     crate::paths::create_private_dir(&neutral).map_err(|e| e.to_string())?;
     let mut out = run_capped(fluffmind_command(&repo.worktree, &neutral).args(&fm_args), input, TIMEOUT)?;

@@ -54,12 +54,14 @@ fn a_refused_spawn_creates_nothing_and_says_what_to_type() {
         err
     };
 
+    // A host without a working sandbox refuses the default guard before it reads the spec, so
+    // the cases below name `text` wherever the guard is not what they test.
     // No spec, or a blank one.
-    assert!(refused(&[]).contains("--prompt-file <spec.md>"));
+    assert!(refused(&["--guard=text"]).contains("--prompt-file <spec.md>"));
     let spec = root.join("my spec.md");
     let spec_arg = spec.display().to_string();
     std::fs::write(&spec, "\n").unwrap();
-    assert!(refused(&["--prompt-file", &spec_arg]).contains("empty"));
+    assert!(refused(&["--guard=text", "--prompt-file", &spec_arg]).contains("empty"));
     std::fs::write(&spec, "x").unwrap();
 
     // `[worker] guard` sets the default of `--guard`; `--from-wip` shows which one applied.
@@ -72,12 +74,16 @@ fn a_refused_spawn_creates_nothing_and_says_what_to_type() {
 
     // `--here` on a dirty tree: the paths, then the lines to type.
     std::fs::write(repo.join("left over"), "x").unwrap();
-    let err = refused(&["--here", "--prompt-file", &spec_arg, "--guard", "sandbox"]);
+    let err = refused(&["--here", "--prompt-file", &spec_arg, "--guard", "text"]);
     assert!(err.contains("uncommitted: \"left over\""), "{err}");
     let typed = format!("cdamux worker spawn w --prompt-file '{spec_arg}'");
-    assert!(err.contains(&format!("without the uncommitted changes: {typed} --guard sandbox\n")), "{err}");
-    assert!(err.contains(&format!("to hand them over, if they apply on origin's default branch: {typed} --from-wip --guard=text\n")), "{err}");
-    // Claude only: another client is not offered it.
+    assert!(err.contains(&format!("without the uncommitted changes: {typed} --guard text\n")), "{err}");
+    let hand_over = format!("(--guard=text needs the maintainer's word; they must apply on origin's default branch): {typed} --from-wip --guard=text\n");
+    assert!(err.contains(&hand_over), "{err}");
+    // Claude only: another client is not offered it. It only runs sandboxed, so this case
+    // needs a host where the sandbox works.
     let err = refused(&["--agent", "codex", "--here", "--prompt-file", &spec_arg]);
-    assert!(err.contains("without the uncommitted changes") && !err.contains("--from-wip"), "{err}");
+    if !err.contains("worker spawn: --guard=sandbox") {
+        assert!(err.contains("without the uncommitted changes") && !err.contains("--from-wip"), "{err}");
+    }
 }

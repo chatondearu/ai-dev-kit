@@ -26,6 +26,8 @@ pub struct WorktreeEntry {
 pub enum WorktreeError {
     Git(String),
     Config(String),
+    /// A bounded command ran past its limit and was killed; holds what it was.
+    Timeout(String),
 }
 
 impl std::fmt::Display for WorktreeError {
@@ -33,6 +35,7 @@ impl std::fmt::Display for WorktreeError {
         match self {
             WorktreeError::Git(s) => write!(f, "git: {s}"),
             WorktreeError::Config(s) => write!(f, "{s}"),
+            WorktreeError::Timeout(what) => write!(f, "git: {what} timed out"),
         }
     }
 }
@@ -249,7 +252,7 @@ fn worktree_add_within(
     let add = |timeout| worktree_add_once(repo, dest, new_branch, base_branch, timeout);
     // Only a hang is retried: any other failure would repeat, and may name what a concurrent
     // spawn owns.
-    let timed_out = |e: &WorktreeError| e.to_string().ends_with("timed out");
+    let timed_out = |e: &WorktreeError| matches!(e, WorktreeError::Timeout(_));
     match add(timeouts[0]) {
         Err(e) if timed_out(&e) => {}
         done => return done,
@@ -392,7 +395,7 @@ pub(crate) fn wait_with_timeout(
                     }
                     std::thread::sleep(Duration::from_millis(20));
                 }
-                return Err(WorktreeError::Git(format!("{what} timed out")));
+                return Err(WorktreeError::Timeout(what.to_string()));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(20)),
             Err(e) => return Err(WorktreeError::Git(e.to_string())),
@@ -588,10 +591,11 @@ mod tests {
         // A failing hook is not retried, and its words are the error.
         let hook = repo.join(".git/hooks/post-checkout");
         let calls = tmp.path().join("hook-calls");
-        crate::hermetic::write_exe(&hook, &format!("#!/bin/sh\necho x >> {}\necho hook-broke >&2\nexit 1\n", calls.display()));
+        crate::hermetic::write_exe(&hook, &format!("#!/bin/sh\necho x >> {}\necho 'hook-broke: fetch timed out' >&2\nexit 1\n", calls.display()));
         run_git(&repo, &["config", "filter.slow.smudge", "cat"]);
         let broken = tmp.path().join("wt/w3");
         let err = worktree_add_new_branch(&repo, &broken, "worker/r/w3", "main").unwrap_err().to_string();
+        // Its own words end in "timed out": still not a timeout of ours.
         assert!(err.contains("hook-broke"), "{err}");
         assert_eq!(std::fs::read_to_string(&calls).unwrap().lines().count(), 1);
         remove_new_worktree(&repo, &broken, "worker/r/w3");

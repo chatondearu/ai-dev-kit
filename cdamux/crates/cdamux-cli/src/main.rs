@@ -3169,7 +3169,7 @@ fn cmd_worker_spawn(
                 WorkerError::DirtyHere(_) => {
                     eprintln!("run, without the uncommitted changes: {}", without_here(&args, false));
                     if client == "claude" {
-                        eprintln!("run, to hand them over, if they apply on origin's default branch: {}", without_here(&args, true));
+                        eprintln!("to hand them over (--guard=text needs the maintainer's word; they must apply on origin's default branch): {}", without_here(&args, true));
                     }
                 }
                 _ => {}

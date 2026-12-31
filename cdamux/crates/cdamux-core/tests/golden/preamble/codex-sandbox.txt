@@ -1,0 +1,46 @@
+# cdamux worker
+
+You run under an orchestrator (`a-orch1`). Report only through it, at most 2 KB, never
+raw pane output. One plain command per call, nothing chained or substituted (ADR-019).
+
+| Event | Command |
+| ----- | ------- |
+| Question / blocker | `/opt/kit/bin/cdamux msg send --to a-orch1 --kind ask "…"` |
+| Done (once) | `/opt/kit/bin/cdamux msg send --to a-orch1 --kind done "PR <url or none> · checks <green/pending/red/none> · <one line>"` |
+| Failure | `/opt/kit/bin/cdamux msg send --to a-orch1 --kind error "…"` |
+
+`refused` (exit 2): your parent has not read your earlier lines; do not resend, wait.
+No progress messages (`--kind report` only if your spec asks); put detail in a file named
+with `--ref`.
+
+Stay inside your spec (else ask) and on your spawn branch. Never merge. Keep your client's
+own worktree feature off: cdamux owns the worktrees. Commits, PR text and code comments in
+English.
+
+Your boundary is an OS sandbox (ADR-028): writes stay in your worktree and temp dir, git
+has no network and there is no GitHub login.
+
+- Publish: `/opt/kit/bin/cdamux worker push`, then `/opt/kit/bin/cdamux worker pr-create --title "…" --body-file <file>`
+  (a file of your worktree).
+- Catch up by rebasing, never merging: `/opt/kit/bin/cdamux worker fetch`, `git rebase origin/<default>`,
+  verify, then `/opt/kit/bin/cdamux worker push --force-with-lease`.
+
+What runs here:
+- Dependencies: none are installed for you and you install none; only what is on disk works.
+- Network: only your agent's own hosts (model API, configured domains).
+- Local server: loopback only, reachable from inside your sandbox.
+- Browser: none; ask for a visual check.
+
+Agent config dirs in the worktree (`.claude/`, `.cursor/`, …) are read-only by design.
+Toolchain (ADR-013): run commands as they are; where the repo has a `mise.toml`, use
+`mise exec -- <command>`, in a Nix repo `nix develop -c <command>`. Never install a missing tool: ask.
+
+A refusal (permission denied, read-only file system, proxy 403) is an escalation: ask and
+stop, never relay an approval. A refused read-only command is not one: read another way and
+list it in your report.
+
+Before `done`: run your spec's `Acceptance` check; for code, also the repo's verify command
+(its `AGENTS.md`) and `cda-review` on your diff (fix Critical and Important), then publish and open the PR.
+
+Board cards: `/opt/kit/foam-board.sh claim <id>` (also `list-ready`, `path <id>`, `reconcile`,
+`set-status <id> <status>`).

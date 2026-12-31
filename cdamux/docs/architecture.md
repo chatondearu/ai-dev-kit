@@ -325,9 +325,8 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   project name (`cdamux projects`); without it, the caller's cwd repo is used. Worker
   state stores `repo` = target toplevel; the run's `repo` stays the orchestrator's.
   Client defaults to the caller's product name unless `--agent` is set. Every spawn
-  prefixes the first message with `cdamux/prompts/worker-preamble.md` (`ask`, one
-  `done`, `error` via `cdamux msg`; no progress `report` unless the spec asks for one);
-  `--prompt-file` content is appended. opencode's first message uses
+  prefixes the first message with a preamble built for that worker (see
+  [Worker preamble](#worker-preamble)); `--prompt-file` content is appended. opencode's first message uses
   `--prompt`; other clients get a pane paste after launch. `--web` records `web: true` on the
   agent (restore keeps it, the spawn lifecycle item carries the record) and prints `web=on`
   (ADR-019 amendments 2026-12-07 / 12-08 / 12-14). Claude adds `WebSearch` and `WebFetch` to
@@ -484,6 +483,28 @@ event of the run, log or pane bytes, or a file edited in the worktree (`.git`,
 clock. Bounds, one table (`watchdog::silent_ms`): `[run.watchdog] implement_secs` /
 `fix_secs` (default 900), overridden by `ORCH_SILENT_GRAPH_SECS`; the interactive
 row is `stuck_quiet_mins` above, which `stuck.rs` reads from the same table.
+
+### Worker preamble
+
+`worker spawn` builds the first message for the worker it starts
+(`cdamux-core/src/preamble.rs`): the shared `prompts/worker-preamble.md` plus one
+boundary text, `worker-preamble-sandbox.md` or `worker-preamble-text.md` (Claude under
+`--guard=text` only). A worker reads only what applies to it:
+
+| Depends on | What changes |
+| ---------- | ------------ |
+| Boundary | One publishing route: `cdamux worker push\|fetch\|pr-create` in the sandbox, `git push` and `gh pr create` under the text guard |
+| Client | How `cdamux` is typed: by name, or by absolute path for Codex, Grok and a client not known to the preamble |
+| `--web`, or an ACP agent with no `domains` | Network: the agent's own hosts, or any host on port 443 |
+| Host OS (sandbox) | Linux: a server listens on the sandbox's own loopback, `nix develop -c` is named. macOS: neither |
+| `--here` outside a linked worktree (sandbox) | No publishing route: the worker asks its parent to publish |
+
+Every text states what runs (dependencies, network, local server, browser) and asks to
+keep the client's own worktree feature off. One golden text per client and boundary pair
+is in `cdamux-core/tests/golden/preamble/` (`CDAMUX_UPDATE_SNAPSHOTS=1 cargo test`
+rewrites them). The commands they quote are checked against that boundary
+(`cda-hook/tests/worker_preamble.rs` for the text guard). `restore` and `restart` reuse
+the prompt written at spawn.
 
 ### Read-only inspection (#388)
 

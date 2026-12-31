@@ -1,8 +1,8 @@
 ## GitHub reads
 
 This project grants you read-only access to your own GitHub repo. There is no `gh` login in
-your sandbox: read with these commands, one per call (Codex and Grok: cdamux by its
-absolute path, as above):
+your sandbox: read with these commands, one per call (spell `cdamux` as in the commands
+above):
 
 ```
 cdamux worker gh-read issue list [--state open|closed|all] [--limit <1-100>]

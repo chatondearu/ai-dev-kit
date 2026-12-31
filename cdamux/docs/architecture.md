@@ -475,6 +475,30 @@ reminder above and the ADR-020 silent-graph watchdog of runs (900 s without
 pane output or log growth → one `report`, issue `blocked`); it watches interactive
 workers, which neither covers.
 
+**Unread messages** (ADR-018 amendment 2026-12-31). An inbox of a live agent that has been
+due (see the wake policy above: a `report` is due only after 30 min) for
+`[orchestrator].unread_delay_mins` (env `CDAMUX_UNREAD_DELAY_MINS`, default 10) with nothing
+read gets **one** more wake, under the same safety rules as the first: a running turn or a
+dialog is not typed into, the waker waits. After the same delay again, still unread, the
+recipient's parent gets one `error` from `cdamux-unread` naming the recipient, the count
+and the minutes, never the text. A recipient with no parent gets no inbox line: the `error`
+goes to the events feed for the human ([events.md](events.md)). One repeat and one alert
+until the recipient reads something (`inbox/<id>.watch`); no message is appended twice.
+
+**Idle workers.** A worker with a parent and a live pane, whose status is not `done`,
+`error` or `blocked`, whose `turn` is not `running`, with status and pane both unchanged for
+`[orchestrator].idle_delay_mins` (env `CDAMUX_IDLE_DELAY_MINS`, default 15), gets its parent
+one `error` from `cdamux-idle` per status episode. The status is kept. With unread messages
+the unread rule speaks instead. cdamux does not see a client's own background tasks: one
+that died without waking its agent shows here, as a worker that stopped without `done`, and
+a long one still running on a silent pane is reported too. Per client:
+[client-parity.md](client-parity.md#idle-worker-detection).
+
+`0` turns either rule off. Hooks stop firing once every agent is quiet, so `msg send`,
+`worker spawn` and each status write (`state append`) start `cdamux state watch` (hidden, one per home): it runs the
+tick every minute while a live agent has an unread inbox not yet reported, or a worker could
+still go idle, then exits. After a reboot the next of those three starts it again.
+
 **One silence detector** (`watchdog.rs`, PLAN-679 slice 8; supersedes the ADR-020 timer for
 `cdamux run`). An implement/fix hop is stopped (kill tree, `agent.exit.class = silent`, loop
 rc 6, no verify and no next hop) when none of three signals moved for the bound: a `tool.call`

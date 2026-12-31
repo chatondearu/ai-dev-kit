@@ -189,6 +189,12 @@ ascii_icons = false
 # (ADR-023 guard 6a); the cap never refuses an `ask` / `error` or a line to the sender's
 # own inbox. 0 = no cap. Env CDAMUX_SENDER_MAX_UNREAD.
 # sender_max_unread = 20
+# An inbox due this many minutes and unread is woken once more; after the same delay again
+# its recipient's parent gets one `error`. 0 = off. Env CDAMUX_UNREAD_DELAY_MINS.
+# unread_delay_mins = 10
+# A worker without `done`, outside a turn, on a pane quiet this many minutes gets its
+# parent one `error`. 0 = off. Env CDAMUX_IDLE_DELAY_MINS.
+# idle_delay_mins = 15
 
 # External app for foam documents: `e` (foam/), `E` (foam/board/), click on a foam `.md`
 # path in the Preview. Only paths inside a discovered project (or one of its git worktrees)

@@ -6,7 +6,8 @@ One section per release, newest first. How to cut one:
 ## Unreleased
 
 - Fix: `cdamux merge` did not read CI for a PR already up to date with its base. Red or
-  pending checks, or no checks without `orch: allow-no-checks`, are now refused.
+  pending checks, or no checks without `orch: allow-no-checks`, are now refused. Skipped and
+  neutral checks block nothing.
 - Fix: `board reconcile --pr` read a PR without checks as `Pending` forever; with
   `orch: allow-no-checks` it now merges, after `ORCH_CI_NO_CHECKS_GRACE` (60 s).
 - Fix: under `ORCH_GUARD=text` the reviewer of `run --issue` and `--mode pr-fix` could not write

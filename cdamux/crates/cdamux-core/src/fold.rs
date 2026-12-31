@@ -438,7 +438,7 @@ fn to_v1(ev: &Value, roles: &BTreeMap<String, String>) -> Option<Value> {
         }
         "human" => {
             item["type"] = json!("human");
-            copy(&mut item, &["id", "agent", "from", "text", "role", "parent"]);
+            copy(&mut item, &["id", "agent", "from", "text", "role", "parent", "by_agent"]);
         }
         "delivered" => {
             item["type"] = json!("delivered");

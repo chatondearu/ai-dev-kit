@@ -226,6 +226,10 @@ pub fn say(
         "type": "human", "ts": now_ts(), "id": id, "agent": to, "from": from, "text": text,
     });
     add_agent_scope(&mut item, &to);
+    // An agent saying to an orchestrator is no human action (`cdamux measures`).
+    if let Some(c) = caller {
+        item["by_agent"] = json!(c);
+    }
     emit(item);
     queue_push(
         &to,
@@ -571,6 +575,10 @@ mod tests {
             assert_eq!((ev[0]["role"].as_str(), ev[0]["parent"].as_str()), (Some("worker"), Some("a-so6")));
             assert_eq!(ev[1]["role"], "agent");
             assert!(ev[2].get("role").is_none(), "{}", ev[2]);
+            assert!(ev[0].get("by_agent").is_none());
+            assert_eq!(ev[2]["by_agent"], "a-sa6", "an agent's prompt is marked");
+            let logged = crate::log::read_since(&crate::log::log_dir().unwrap(), 0);
+            assert!(logged.iter().any(|e| e["type"] == "human" && e["data"]["by_agent"] == "a-sa6"));
         });
     }
 

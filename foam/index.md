@@ -29,6 +29,7 @@ Map of Content (MOC). Start here before product or architecture decisions.
 - Operator docs (orch / headless / AFK): repo [`doc/`](../doc/README.md)
 - [[architecture/live-board|Live Board projection]]
 - [[research/tier-usage-baseline|Tier usage baseline]] (#974; measured table pending)
+- [[research/factory-measures-baseline|Factory measures baseline]] (factory slice 0.3; host table pending)
 - [[research/orchestration-v2|Orchestration v2 study]] (board vs messages, pull vs push, context budget; decision card [[board/orch-v2-decision|orch-v2-decision]])
 - [Factory review 2026-12-30](research/factory-review-2026-12-30.html) (HTML, French: flows, figures, ranked recommendations; study only, nothing decided). Plan, phases 0 and 1 approved 2026-12-31: [PLAN-factory-throughput](plans/PLAN-factory-throughput.md) ([review page](plans/PLAN-factory-throughput.html), French)
 

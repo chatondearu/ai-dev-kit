@@ -34,6 +34,7 @@ mod issue_ref;
 mod links;
 pub mod lock;
 pub mod log;
+pub mod measures;
 pub mod merge;
 pub mod merge_background;
 pub mod pr_watch;

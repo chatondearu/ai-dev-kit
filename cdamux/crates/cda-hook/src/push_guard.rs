@@ -1037,6 +1037,8 @@ impl Guard {
         };
         let mut left_to = None;
         for w in cmds {
+            // As [`command_words`] does off the literal path: `if git …`, `VAR=1 git …`.
+            let w = &w[w.iter().take_while(|x| KEYWORDS.contains(&x.as_str()) || is_assignment(x)).count()..];
             let word = |i: usize| w.get(i).map(String::as_str).unwrap_or("");
             match word(0) {
                 "cd" => left_to = Some(word(1)),
@@ -1051,11 +1053,15 @@ impl Guard {
                             git_reads::SIBLING_FORM
                         ));
                     }
-                    if is_git_elsewhere(w) {
+                    // The global options [`segment_reason`] lets through come first.
+                    let args = &w[1..];
+                    let args = &args[args.iter().take_while(|x| *x == "--no-pager" || *x == "-P").count()..];
+                    let sub = args.first().map(String::as_str).unwrap_or("");
+                    if sub == "-C" || sub == "--no-optional-locks" {
                         return Some(git_reads::SIBLING_FORM.into());
                     }
-                    if git_reads::MODELED.contains(&word(1)) && !git_reads::accepted(&w[1..]) {
-                        return Some(form(word(1)));
+                    if git_reads::MODELED.contains(&sub) && !git_reads::accepted(args) {
+                        return Some(form(sub));
                     }
                 }
                 "tmux" if !literal_safe(w) => return Some("tmux runs only as: tmux ls | tmux list-sessions".into()),
@@ -1590,8 +1596,7 @@ fn message(why: &str) -> String {
     )
 }
 
-/// The guard's message when `args` refuse `cmd` run from `cwd`; the Cursor guard of `cda-hook
-/// status` calls it in-process.
+/// The guard's message when `args` refuse `cmd` run from `cwd`.
 pub fn verdict(args: &[String], cmd: &str, cwd: &str) -> Option<String> {
     Guard::new(args).reason(cmd, cwd).map(|why| message(&why))
 }

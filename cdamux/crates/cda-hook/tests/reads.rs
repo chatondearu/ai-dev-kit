@@ -174,7 +174,6 @@ fn git_read_forms() {
         "git branch --no-merged main",
         "git branch --all",
         "git branch --remotes --verbose",
-        "git branch --contains main",
         "git ls-remote --heads origin",
         "git ls-remote origin 'refs/heads/feat/*'",
         "git worktree list",
@@ -207,6 +206,14 @@ fn git_read_forms() {
         "git branch -u origin/main",
         "git branch --merged -D x",
         "git branch --merged main new",
+        "git branch --contains main",
+        "if git grep -Ovim x; then ls; fi",
+        "UPDATE_GOLDEN=1 git grep -Ovim x",
+        "if git ls-remote --upload-pack=vim .; then ls; fi",
+        "git --no-pager grep -Ovim x",
+        "git -P branch new",
+        "if tmux kill-server; then ls; fi",
+        "UPDATE_GOLDEN=1 cdamux worker ls --json",
         "git ls-remote --upload-pack=sh origin",
         "git ls-remote origin --upload-pack=sh",
         "git ls-remote --upload-p=sh origin",
@@ -283,6 +290,10 @@ fn sibling_worktree_reads() {
         "cd <sib> && git status",
         "cd <sib> ; git log",
         "cd && git status",
+        "if cd <sib>; then git status; fi",
+        "if git -C <sib> log; then ls; fi",
+        "UPDATE_GOLDEN=1 git -C <sib> log",
+        "git --no-pager -C <sib> log",
     ]);
 }
 

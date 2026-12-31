@@ -1981,12 +1981,12 @@ fn refuse_if_at_cap(max_workers: u32) -> Result<(), WorkerError> {
     Ok(())
 }
 
-/// Spawn an interactive worker under the caller's orchestrator.
 /// The largest folders and the command that frees them ([`crate::disk_report`]).
 fn refusal_report(worktree_root: Option<&Path>, repo: Option<&Path>) -> String {
     let cfg = crate::load_config().map(|c| c.worktrees).unwrap_or_default();
     let home = crate::paths::cdamux_home();
-    let run_worktrees = repo.map(|r| r.join(".orch/worktrees"));
+    // `cdamux run` puts them under the main checkout, the spawn may start from a linked one.
+    let run_worktrees = repo.map(|r| crate::worker_optin::main_checkout(r).unwrap_or_else(|| r.to_path_buf()).join(".orch/worktrees"));
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let held = crate::disk_report::held_back(cfg.collect, cdamux_state_dir("logs").as_deref(), now);
     let snapshot = crate::collect::Snapshot::read();
@@ -1999,6 +1999,7 @@ fn refusal_report(worktree_root: Option<&Path>, repo: Option<&Path>) -> String {
     )
 }
 
+/// Spawn an interactive worker under the caller's orchestrator.
 pub fn spawn_worker(req: WorkerSpawnRequest<'_>) -> Result<WorkerSpawnResult, WorkerError> {
     let name = sanitize_worker_name(req.name)?;
     if worker_name_taken(&name, req.caller_id) {

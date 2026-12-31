@@ -305,7 +305,7 @@ pub fn mark_managed(wt: &Path) -> std::io::Result<()> {
     fs::write(dir.join(MANAGED_MARKER), "")
 }
 
-fn is_marked(wt: &Path) -> bool {
+pub(crate) fn is_marked(wt: &Path) -> bool {
     own_git_dir(wt).is_some_and(|d| d.join(MANAGED_MARKER).is_file())
 }
 

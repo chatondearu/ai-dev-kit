@@ -292,7 +292,7 @@ pub fn silence_report(repo: &Path, run: &str, wid: &str, phase: Phase, iter: u32
     let reason = format!("silent graph {} {iter}/{max} ({}s)", phase.as_str(), bound_ms as f64 / 1000.0);
     let dir: PathBuf = repo.join(".orch/run");
     let marker = dir.join(format!("{run}.{wid}.silent.{}.{iter}", phase.as_str()));
-    if crate::orch_dir::create(&dir).is_ok() &&std::fs::OpenOptions::new().write(true).create_new(true).open(marker).is_ok() {
+    if crate::orch_dir::create(&dir).is_ok() && std::fs::OpenOptions::new().write(true).create_new(true).open(marker).is_ok() {
         send(&reason);
     }
     reason

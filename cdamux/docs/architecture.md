@@ -371,18 +371,25 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
   ([ADR-010](../../foam/decisions/ADR-010-worker-cli-inheritance-and-tiers.md)).
 - `cdamux worker ls [--all]` — one line per **live** worker whose `parent` is the caller:
   `session<TAB>status<TAB>path`. `--all` adds the recorded workers whose tmux session is
-  gone (status `dormant`). Does not delete worktrees.
+  gone (status `dormant`); a killed or finalized record (no session name left) is never
+  listed. Does not delete worktrees.
 - `cdamux cost` / `cdamux proj cost` — cost fold of `usage` events by agent, task and day
   (price table `prices.tsv`, override in `$CDAMUX_HOME`); see [`events.md`](events.md).
 - `cdamux measures --since <date> [--repo <dir>]…` — the weekly factory measures, read-only;
   see [`measures.md`](measures.md).
 - `cdamux digest [--agent <id>]` (ADR-023 rule 4) — the orchestrator's status read, at
   most 1 KB: the rule-2 counts line (it names the unread ask ids), one
-  `ask <id> · <worker> · <age> · <text>` line per due ask (unread, or a listed worker's
+  `ask <id> · <worker> · <age> · <text>` line per due ask (unread, or a live worker's
   ask with no `answer` / `relay` back), then up to three `raise <subject> · <from> -> <to> · <class> · <age>`
-  / `rerun <subject> · <tier> · <class> · <age>` lines (the caller's `tier decide` of the last day, ADR-024 §7), then one `worker <name> · <status> · live|dormant · <age> · last <kind> <age> · "<intent>" · PR #<n> <state> · checks <c> · $<cost> · awaiting <ask id>`
-  line per recorded worker of the caller (v2, ADR-029), and the same line shaped
-  `orch <name> · …` per child orchestrator of the caller; a child orchestrator's asks are
+  / `rerun <subject> · <tier> · <class> · <age>` lines (the caller's `tier decide` of the last day, ADR-024 §7), then one `worker <name> · <status> · live · <age> · unread <age> · last <kind> <age> · "<intent>" · PR #<n> <state> · checks <c> · $<cost> · awaiting <ask id>`
+  line per **live** worker of the caller (v2, ADR-029). `unread` is the age of the oldest
+  message that worker has not read, absent when it has read all. Only then come the
+  unanswered, already read asks of dormant workers and one `dormant` line per dormant
+  worker. When the live lines do not fit, they shrink to `worker <name> · <status> · live · <age> · unread <age> · awaiting <ask id>`;
+  when that is not enough, they move up to follow the counts line, so the cut takes asks;
+  and when they do not fit there either, they become `live: <name> [blocked] [unread <age>], …`
+  lines (five names each). A child orchestrator of the caller has the same line shaped
+  `orch <name> · …`; its asks are
   due asks like a worker's (#788). A reaped or killed worker (host
   cleared) is absent; age is the time since its record was last written. Intent, PR,
   checks and cost come from the open task the worker holds (`task.claim` owner = its agent
@@ -393,17 +400,24 @@ Requires `$CDAMUX_AGENT_ID` (caller must be an orchestrator session).
 - `cdamux task create|update|edge|claim|steer|plan` (ADR-029) — the write surface of the
   task graph; see [events.md](events.md) "Task graph". `cdamux proj tasks|board [--json]`
   and `proj rebuild` read the projections.
-- `cdamux worker reap [--dry-run]` — kills (as `worker kill`) the caller's live workers
-  that are finished **and** have nothing left. Status `done`: a branch whose PR is merged
-  or closed (`gh pr list --head`), or whose own commits are in the default branch, or no
-  commit of its own, no PR and a clean tree (reviewer, planner, research), or a cwd that
-  is not a git checkout. Status `idle` with a pane quiet for 10 min and no open ask: only
-  a branch whose PR is merged or closed. Kept: `working` / `blocked` / `error`, an `idle`
-  worker without a PR (no `done`: the maintainer may be talking to it), an open PR, an
-  unreadable PR state, unmerged own commits without a PR, uncommitted changes, a detached
-  HEAD. Prints
-  `killed <id> <host> (<why>)` / `keep <host> (<why>)` and a total; worktrees stay
-  (`worker clean` frees their build dirs).
+- `cdamux worker reap [--dry-run]` — permanently kills (as `worker kill`) the caller's
+  workers, live or dormant, that are finished **and** have nothing left. Status `done`: a
+  branch whose PRs are all merged or closed (`gh pr list --head`), or whose own commits are
+  in the default branch, or no commit of its own, no PR and a clean tree (reviewer,
+  planner, research), or a cwd that is not a git checkout. Without `done`, only when all its
+  PRs are merged or closed, and the worker is at rest: dormant, or `idle` / `error` on a
+  pane quiet for 10 min. The PRs are those of the checked-out branch and of the branch
+  pinned at spawn; the latter is asked from the recorded repo when the worktree is gone,
+  and an open PR there keeps even a `done` worker. Without `done`, the pinned branch needs
+  a merged or closed PR of its own.
+  **Never killed:** a `blocked` worker, or one without `done` that has an open ask; it is
+  listed as `keep <host> (blocked: <ask id> unanswered <age>: <text>)`. Also kept: a live
+  `working` worker, an open PR, an unreadable PR state, no `done` and no PR, unmerged own
+  commits without a PR, uncommitted changes, a detached HEAD, a dormant worker when tmux
+  cannot be listed. Records already killed are not listed. Prints
+  `killed <id> <host> (<why>)` / `keep <host> (<why>)` and
+  `worker reap: killed <n> of <m> worker(s)`; worktrees stay (`worker clean` frees their
+  build dirs).
 - `cdamux worker kill <id> --archive` — kill as usual, then move the record to
   `$CDAMUX_HOME/archive/agents/` (an `archive` lifecycle item follows `kill`; events stay
   in the journal). Read back with `cdamux archive ls [--json]` and

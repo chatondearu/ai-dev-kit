@@ -67,9 +67,14 @@ duty, done in the turn that learns the fact:
 | Live operation | When the operation is declared finished and its runbook is written |
 | Project orchestrator | When its batch is done and its workers are killed (maintainer: `--orchestrator`) |
 
-`cdamux worker reap [--dry-run]` does it in one call: it kills each of your
-`done` workers (and `idle` ones quiet for 10 min with no open ask) whose branch
-has a merged or closed PR, and each `done` worker with no commit of its own and
-no PR; it keeps the rest and says why. cdamux refuses to kill a working or blocked worker:
-that one → ask the maintainer. Fold the kills into your next digest ("killed 6
+`cdamux worker reap [--dry-run]` does it in one call, for your live and dormant
+workers. It kills:
+
+- a worker whose PRs are all merged or closed, if it is `done`, dormant, or
+  `idle` / `error` and quiet for 10 min;
+- a `done` worker with no PR and nothing unmerged (reviewer, planner, research).
+
+It keeps the rest and says why. A blocked worker is listed with its open ask:
+answer it, or ask the maintainer. `worker kill` refuses a working or blocked
+worker: ask the maintainer. Fold the kills into your next digest ("killed 6
 finished workers"); no turn of prose for them.

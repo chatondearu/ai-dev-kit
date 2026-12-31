@@ -1605,53 +1605,150 @@ pub fn reap_verdict(
 pub struct ReapItem {
     pub row: WorkerRow,
     pub verdict: Verdict,
+    /// What a blocked worker waits for.
+    pub detail: Option<String>,
     /// Kill failure: the worker stays.
     pub error: Option<String>,
 }
 
-/// `cdamux worker reap`: kill (as `worker kill`) every live worker of `caller_id` that
-/// [`reap_verdict`] calls finished; `dry_run` only reports. The worktree stays (ADR-017).
-/// `pr_lookup` is [`crate::worktree_clean::gh_pr_state`] outside tests; it is only asked
-/// about finished workers on a branch.
+/// One state for the PRs of several branches: any open one, then any unreadable one, wins.
+fn all_prs(states: &[PrState]) -> PrState {
+    [PrState::Open, PrState::Unknown, PrState::Merged, PrState::Closed]
+        .into_iter()
+        .find(|s| states.contains(s))
+        .unwrap_or(PrState::None)
+}
+
+/// What a blocked worker waits for, on one line.
+fn blocked_reason(id: &str) -> String {
+    match crate::msg::pending_ask_of(id) {
+        Some(a) => format!(
+            "{} unanswered {}: {}",
+            a.id,
+            crate::session_chrome::format_age(a.age_secs),
+            crate::digest::preview(&a.text)
+        ),
+        None => "no open ask recorded".into(),
+    }
+}
+
+/// [`reap_verdict`] for a worker at rest, read from its git checkout and its PRs. `doc` is
+/// its record: `branch` (pinned at spawn) and `repo` still name the PR when the worktree is
+/// gone or sits on another branch.
+fn reap_checkout_verdict(
+    doc: &Value,
+    path: &str,
+    done: bool,
+    pr_lookup: &dyn Fn(&Path, &str) -> PrState,
+) -> Verdict {
+    let field = |k: &str| doc.get(k).and_then(Value::as_str).filter(|s| !s.is_empty());
+    let pinned = field("branch");
+    let path = Path::new(path);
+    if path.as_os_str().is_empty() || git_toplevel(path).is_none() {
+        let pr = match (field("repo"), pinned) {
+            (Some(repo), Some(branch)) => Some(pr_lookup(Path::new(repo), branch)),
+            _ => None,
+        };
+        // A removed worktree says nothing about an open PR: the recorded branch does.
+        if done && !path.as_os_str().is_empty() {
+            return match pr {
+                Some(PrState::Open) => Verdict::Keep("PR open"),
+                Some(PrState::Unknown) => Verdict::Keep("PR state unknown (gh)"),
+                _ => Verdict::Clean("no git checkout"),
+            };
+        }
+        return match pr {
+            Some(pr) => reap_verdict(done, true, pr, None, false),
+            None if path.as_os_str().is_empty() => Verdict::Keep("path unknown"),
+            None => Verdict::Keep("no done, no PR"),
+        };
+    }
+    let Some(branch) = crate::worktree_clean::branch_name(path) else {
+        return Verdict::Keep("detached HEAD");
+    };
+    let mut states = vec![pr_lookup(path, &branch)];
+    if let Some(p) = pinned.filter(|p| *p != branch) {
+        let state = pr_lookup(path, p);
+        // Without `done`, another branch's merged PR says nothing about the worker's own.
+        if !done && state == PrState::None {
+            return Verdict::Keep("no done, no PR");
+        }
+        states.push(state);
+    }
+    let own = crate::worktree_clean::own_commits(path, &branch);
+    let merged = crate::worktree_clean::own_commit_merged(path, &branch);
+    match reap_verdict(done, true, all_prs(&states), own, merged) {
+        // Nothing committed, but files a reviewer would not leave: not ours to drop.
+        Verdict::Clean(NOTHING_OWN) if git_porcelain_dirty(path) => {
+            Verdict::Keep("uncommitted changes")
+        }
+        v => v,
+    }
+}
+
+/// `cdamux worker reap`: permanently kill every worker of `caller_id`, live or dormant,
+/// that [`reap_verdict`] calls finished; `dry_run` only reports. The worktree stays
+/// (ADR-017). A blocked worker, or one with an open ask and no `done`, is never killed.
+/// A live worker is at rest when `done`, or `idle` / `error` on a pane quiet for
+/// [`IDLE_CAP_RELEASE_SECS`]; a dormant one is at rest. Records already killed (no host)
+/// are not listed. `pr_lookup` is [`crate::worktree_clean::gh_pr_state`] outside tests; it
+/// is only asked about workers at rest.
 pub fn reap_workers(
     caller_id: &str,
     dry_run: bool,
     pr_lookup: &dyn Fn(&Path, &str) -> PrState,
 ) -> Result<Vec<ReapItem>, WorkerError> {
     let panes = crate::tmux::list_panes_all();
+    // `None`: tmux could not say. [`list_workers`] would call every worker dormant then.
+    let listed = || {
+        crate::tmux::list_tmux_sessions_or_none_running()
+            .map(|v| v.into_iter().map(|s| s.name).collect::<Vec<_>>())
+    };
+    let sessions = listed();
     let mut items = Vec::new();
-    for row in list_workers(caller_id)?.into_iter().filter(WorkerRow::live) {
-        let doc = json!({ "id": row.id, "parent": caller_id, "status": row.status });
-        let idle = panes.get(&row.host).and_then(|p| p.idle_seconds);
-        let done = row.status.as_deref() == Some("done");
-        let idle = !done && idle_releases_cap(&doc, idle);
-        let path = Path::new(&row.path);
-        let verdict = if !done && !idle {
-            reap_verdict(false, false, PrState::Unknown, None, false)
-        } else if row.path.is_empty() {
-            Verdict::Keep("path unknown")
-        } else if git_toplevel(path).is_none() {
-            if done { Verdict::Clean("no git checkout") } else { Verdict::Keep("idle, no done, no PR") }
-        } else if let Some(branch) = crate::worktree_clean::branch_name(path) {
-            let own = crate::worktree_clean::own_commits(path, &branch);
-            let merged = crate::worktree_clean::own_commit_merged(path, &branch);
-            match reap_verdict(done, idle, pr_lookup(path, &branch), own, merged) {
-                // Nothing committed, but files a reviewer would not leave: not ours to drop.
-                Verdict::Clean(NOTHING_OWN) if git_porcelain_dirty(path) => {
-                    Verdict::Keep("uncommitted changes")
-                }
-                v => v,
-            }
-        } else {
-            Verdict::Keep("detached HEAD")
+    // A killed or finalized record has no host: nothing left to kill.
+    for row in list_workers(caller_id)?.into_iter().filter(|r| !r.host.is_empty()) {
+        let doc = state_get(StateKind::Agents, &row.id)?.unwrap_or_default();
+        let status = doc.get("status").and_then(Value::as_str).unwrap_or("");
+        let done = status == "done";
+        let blocked = status == "blocked" || (!done && crate::msg::has_pending_ask(&row.id, caller_id));
+        let quiet = panes
+            .get(&row.host)
+            .and_then(|p| p.idle_seconds)
+            .is_some_and(|s| s >= IDLE_CAP_RELEASE_SECS);
+        let live = sessions.as_ref().map_or(row.live(), |s| s.contains(&row.host));
+        let at_rest = !live || (matches!(status, "idle" | "error") && quiet);
+        let path = match doc.get("cwd").and_then(Value::as_str) {
+            Some(cwd) if row.path.is_empty() => cwd,
+            _ => &row.path,
         };
+        let verdict = if blocked {
+            Verdict::Keep("blocked")
+        } else if !done && !at_rest {
+            Verdict::Keep("not finished")
+        } else if !live && sessions.is_none() {
+            Verdict::Keep("tmux state unknown")
+        } else {
+            reap_checkout_verdict(&doc, path, done, pr_lookup)
+        };
+        let detail = blocked.then(|| blocked_reason(&row.id));
         let error = match verdict {
-            Verdict::Clean(_) if !dry_run => kill_worker(Some(caller_id), &row.id, false, false, false)
-                .err()
-                .map(|e| e.to_string()),
+            // `gh` took a while: a worker that moved since is not the one judged.
+            Verdict::Clean(_) if !dry_run => {
+                let now = state_get(StateKind::Agents, &row.id)?.unwrap_or_default();
+                // Restored, asked or reported meanwhile.
+                if now.get("status").and_then(Value::as_str).unwrap_or("") != status
+                    || (!live && listed().is_none_or(|s| s.contains(&row.host)))
+                    || (!done && crate::msg::has_pending_ask(&row.id, caller_id))
+                {
+                    Some("worker changed during the pass, kept".to_string())
+                } else {
+                    crate::state_finalize::kill_agent_permanent(&row.id).err().map(|e| e.to_string())
+                }
+            }
             _ => None,
         };
-        items.push(ReapItem { row, verdict, error });
+        items.push(ReapItem { row, verdict, detail, error });
     }
     Ok(items)
 }

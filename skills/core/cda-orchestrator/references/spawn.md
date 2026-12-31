@@ -20,7 +20,7 @@ and give a report path.
 
 ```bash
 cdamux worker spawn <name> --prompt-file spec.md [--agent X] [--tier small|medium|large|xxl] [--here] [--repo <path|project>] [--web] [--planner]
-cdamux digest               # status / before a spawn: unread counts, due asks, your workers (live + dormant), ≤ 1 KB
+cdamux digest               # status / before a spawn: unread counts, due asks, your workers (live first, then dormant), ≤ 1 KB
 cdamux worker ls            # live workers only: session, status, path; --all adds dormant (session gone)
 cdamux worker peek <name> [--lines N]
 cdamux worker kill <name> [--subtree]

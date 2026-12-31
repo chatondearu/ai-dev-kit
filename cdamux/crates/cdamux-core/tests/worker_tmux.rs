@@ -323,6 +323,41 @@ fn spawn_ls_peek_and_msg_by_name() {
     assert!(out.path.is_dir(), "reap must leave the worktree");
     assert!(reap_workers("a-orch1", false, &none).unwrap().is_empty());
 
+    // Dormant (session gone), no `done`: only its PRs prove the work is over, and a
+    // removed worktree leaves the pinned branch to ask about.
+    let pinned = cdamux_core::worker_branch(&out.run, "api");
+    let merged = |_: &std::path::Path, b: &str| if b == pinned { PrState::Merged } else { PrState::None };
+    let gone = tmp.path().join("gone-worktree");
+    for (id, cwd) in [("a-kept", &out.path), ("a-removed", &gone)] {
+        let doc = serde_json::json!({"id": id, "name": id, "host": id, "role": "worker",
+            "parent": "a-orch1", "status": "working", "cwd": cwd, "repo": repo, "branch": pinned});
+        state_set(StateKind::Agents, id, &doc).unwrap();
+    }
+    let kept = reap_workers("a-orch1", false, &none).unwrap();
+    assert!(kept.iter().all(|i| matches!(i.verdict, Verdict::Keep(_))), "{kept:?}");
+    let open = reap_workers("a-orch1", false, &open).unwrap();
+    assert!(open.iter().all(|i| matches!(i.verdict, Verdict::Keep("PR open"))), "{open:?}");
+    // Another branch's merged PR proves nothing without `done`.
+    cdamux_core::state_append(StateKind::Agents, "a-kept", &serde_json::json!({"branch": "worker/other"})).unwrap();
+    let own = |_: &std::path::Path, b: &str| if b == pinned { PrState::Merged } else { PrState::None };
+    let pass = reap_workers("a-orch1", true, &own).unwrap();
+    assert!(matches!(pass[0].verdict, Verdict::Keep("no done, no PR")), "{pass:?}");
+    cdamux_core::state_append(StateKind::Agents, "a-kept", &serde_json::json!({"branch": pinned})).unwrap();
+    // `done` with a removed worktree still keeps an open PR.
+    cdamux_core::state_append(StateKind::Agents, "a-removed", &serde_json::json!({"status": "done"})).unwrap();
+    let still_open = |_: &std::path::Path, _: &str| PrState::Open;
+    let pass = reap_workers("a-orch1", false, &still_open).unwrap();
+    assert!(matches!(pass[1].verdict, Verdict::Keep("PR open")), "{pass:?}");
+    // Blocked: listed, never killed, merged PR or not.
+    cdamux_core::state_append(StateKind::Agents, "a-kept", &serde_json::json!({"status": "blocked"})).unwrap();
+    let pass = reap_workers("a-orch1", false, &merged).unwrap();
+    assert!(matches!(pass[0].verdict, Verdict::Keep("blocked")) && pass[0].detail.is_some(), "{pass:?}");
+    assert!(matches!(pass[1].verdict, Verdict::Clean("no git checkout")) && pass[1].error.is_none(), "{pass:?}");
+    cdamux_core::state_append(StateKind::Agents, "a-kept", &serde_json::json!({"status": "working"})).unwrap();
+    let pass = reap_workers("a-orch1", false, &merged).unwrap();
+    assert_eq!(pass.len(), 1, "a killed record is not listed again: {pass:?}");
+    assert!(matches!(pass[0].verdict, Verdict::Clean("PR merged")) && pass[0].error.is_none(), "{pass:?}");
+
     let sock = tmux(&["display-message", "-p", "#{socket_path}"]);
     assert!(
         sock.contains(tmp.path().to_str().unwrap_or("___")),

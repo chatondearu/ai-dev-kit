@@ -1,8 +1,8 @@
 ---
 title: "fix(cdamux): digest shows live workers first and reap handles the finished ones"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-31
+updated: 2027-01-01
 blocked_by: [factory-1-6-lost-message]
 ---
 

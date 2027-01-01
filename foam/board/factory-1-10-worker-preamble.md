@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): a preamble true for this worker's client and boundary"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 ## Goal

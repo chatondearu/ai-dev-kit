@@ -1,8 +1,8 @@
 ---
 title: "fix(cdamux): merge always reads CI, also when the PR is up to date"
-status: in-progress
+status: done
 priority: P0
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 ## Goal

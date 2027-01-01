@@ -1,6 +1,6 @@
 ---
 title: "research(cdamux): trial of how a merge train lands on the default branch"
-status: in-review
+status: done
 priority: P1
 updated: 2027-01-01
 ---

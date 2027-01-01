@@ -1,6 +1,6 @@
 ---
 title: "research(host): real disk use of worktrees, builds and temp folders"
-status: in-review
+status: done
 priority: P1
 updated: 2027-01-01
 ---

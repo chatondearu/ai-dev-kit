@@ -36,3 +36,23 @@ cdamux measures --since 2026-12-01 --repo <checkout>
 Append the table here under a dated heading, without repo paths or error lines, and leave
 the rows above as they are. Weeks before the recording was complete stay `>=` or
 `unknown`.
+
+## 2027-01-01: host run
+
+Run on the host with a binary at commit `b7988640`, `--since 2026-12-01`, current checkout
+only.
+
+Weeks start on Monday (UTC). Since 2026-11-30.
+
+| week | merged PRs | interventions/PR | cost/PR | ready→merged median | p90 | review rounds/PR | findings accepted | rejected | diff lines (median) | files (median) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-11-30 | >=19 | unknown | unknown | 14.5h (n=7/14) | 20.9h | unknown | unknown | unknown | 303 | 7 |
+| 2026-12-07 | >=107 | unknown | unknown | 3.6h (n=26/81) | 1.2d | unknown | unknown | unknown | 202 | 6 |
+| 2026-12-14 | >=152 | unknown | unknown | 3.2h (n=43/76) | 1.0d | unknown | unknown | unknown | 78 | 4 |
+| 2026-12-21 | >=118 | unknown | unknown | 3.3h (n=31/64) | 23.8h | unknown | unknown | unknown | 76 | 5 |
+| 2026-12-28 | >=34 | unknown | unknown | 16.0h (n=16/29) | 22.6h | 1.7 (n=18) | unknown | unknown | 454 | 13 |
+| total | >=430 | unknown | unknown | 5.6h (n=123/264) | 1.1d | 1.7 (n=18) | unknown | unknown | 138 | 6 |
+
+Still unknown: interventions and cost per PR, findings accepted and rejected, and review rounds
+before the week of 2026-12-28; ready-to-merged delays cover only the PRs with a known ready date.
+The week of 2026-12-28 already includes phase 0-1 work, so it is not a pure "before".

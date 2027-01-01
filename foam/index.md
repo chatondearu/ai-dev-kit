@@ -30,7 +30,7 @@ Map of Content (MOC). Start here before product or architecture decisions.
 - [[architecture/live-board|Live Board projection]]
 - [[research/tier-usage-baseline|Tier usage baseline]] (#974; measured table pending)
 - [[research/factory-measures-baseline|Factory measures baseline]] (factory slice 0.3; host table pending)
-- [[research/factory-landing-trial-2027-01|Factory landing trial]] (factory slice 0.5: fast-forward only if protection of `main` allows it, not tested yet)
+- [[research/factory-landing-trial-2027-01|Factory landing trial]] (factory slice 0.5: fast-forward recommended; accepted under the protection of `main`)
 - [[research/factory-disk-inventory-2027-01|Factory disk inventory]] (factory slice 0.6: size by kind, worktrees, cold and warm builds)
 - [[research/orchestration-v2|Orchestration v2 study]] (board vs messages, pull vs push, context budget; decision card [[board/orch-v2-decision|orch-v2-decision]])
 - [Factory review 2026-12-30](research/factory-review-2026-12-30.html) (HTML, French: flows, figures, ranked recommendations; study only, nothing decided). Plan, phases 0 and 1 approved 2026-12-31: [PLAN-factory-throughput](plans/PLAN-factory-throughput.md) ([review page](plans/PLAN-factory-throughput.html), French)

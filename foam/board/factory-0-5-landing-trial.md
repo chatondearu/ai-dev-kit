@@ -17,12 +17,11 @@ questions of [[1032-signed-commits-on-main]].
 ## Acceptance
 
 - [x] Three chained PRs are landed with each method on a scratch repository
-- [ ] A note in `foam/research/` gives, per method: commit ids, signatures, PR state, issue
+- [x] A note in `foam/research/` gives, per method: commit ids, signatures, PR state, issue
       closing, branch protection, CI triggered on the chain, and a base other than the default
       branch
 - [x] The note recommends one method and says when it cannot be used
-- [ ] The scratch repository is deleted (by the maintainer, from the web page)
+- [x] The scratch repository is deleted (by the maintainer, from the web page)
 
-Note: [[../research/factory-landing-trial-2027-01|landing trial]]. Branch protection is missing
-from it: a private repository on a free plan refuses it (HTTP 403). Still to do: the protection
-cases on a public throwaway repository (needs the maintainer's GO). D15 stays open until then.
+Note: [[../research/factory-landing-trial-2027-01|landing trial]]. D15 is the maintainer's
+decision.

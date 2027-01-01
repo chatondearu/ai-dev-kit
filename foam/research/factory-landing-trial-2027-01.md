@@ -1,35 +1,32 @@
 # Landing trial: fast-forward or GitHub rebase merge (2027-01-01)
 
-Slice 0.5 of [[../plans/PLAN-factory-throughput|the factory plan]]; informs D15, **open until
-branch protection is tested**, and answers part of
-[[../board/1032-signed-commits-on-main|1032]]. Run on a private throwaway repository on a free
-plan, with one trivial `push` + `pull_request` workflow.
+Slice 0.5 of [[../plans/PLAN-factory-throughput|the factory plan]]; informs D15 (the decision
+is the maintainer's) and answers part of [[../board/1032-signed-commits-on-main|1032]]. Two
+throwaway repositories on a free plan, both deleted since, with one trivial `push` +
+`pull_request` workflow: a private one for the methods, a public one for branch protection.
 
-## Recommendation (conditional)
+## Recommendation
 
-**Fast-forward the verified commits only if the protection of the default branch accepts that
-push, or grants the host a bypass. Otherwise: one rebase merge per PR.** Without protection in
-the way, fast-forward is the better method: the commits that were checked are the commits that
-land, signatures stay, and the push is refused if the default branch moved. Whether a protected
-branch accepts it **was not tested**; try it before D15 is accepted and the train (4.1) built.
+**Fast-forward the verified commits (D15 as proposed).** The protection `main` has today accepts
+that push from an admin, with no bypass, and so did every stricter case tried with green checks
+and signed commits. The commits that were checked are the commits that land, signatures stay,
+and the push is refused if the default branch moved.
 
-Constraints on record:
+Conditions:
 
-- [[../decisions/ADR-028-effect-based-worker-boundary|ADR-028]] decision 3 counts on `main`
-  requiring a PR and refusing force pushes, as the backstop. A fast-forward is a direct push,
-  which a PR-required rule is meant to refuse.
-- [[../decisions/ADR-016-foam-first-kanban|ADR-016]], amendment 2026-11-23: the owner enables
-  branch protection on this repo.
-- [[../decisions/ADR-032-cdamux-merge-locks-queue|ADR-032]] has GitHub perform the merge, so
-  fast-forward needs it amended.
+- Keep admins **without a bypass**: none is needed, and with one an unchecked commit with no PR
+  was accepted.
+- Each PR branch must hold the commit that lands, else the PR stays open.
+- `cdamux` must check the gate itself: do not count on GitHub to hold back a PR that is not
+  ready (see "Branch protection").
+- If required signatures are ever turned on, unsigned commits can be landed by neither method.
+- [[../decisions/ADR-032-cdamux-merge-locks-queue|ADR-032]] has GitHub perform the merge: amend
+  it first.
 
-Status of `main` on 2027-01-01, as read by the orchestrator (not re-read by the author of this
-note): classic branch protection with a PR required (0 approvals), strict status checks with no
-check listed, enforced for admins, no force push; linear history and required signatures off; no
-ruleset.
-
-Fast-forward also cannot be used when a PR branch cannot be updated to the commit that lands:
-the PR then stays open.
+[[../decisions/ADR-028-effect-based-worker-boundary|ADR-028]] decision 3 (`main` requires a PR
+and refuses force pushes) and the branch protection of
+[[../decisions/ADR-016-foam-first-kanban|ADR-016]] (amendment 2026-11-23) can stay: a direct
+push of a commit with no PR was refused in every case without a bypass.
 
 ## Per method
 
@@ -67,15 +64,43 @@ the original: **the PR stayed open**. So a train that rebases must update each P
 
 ## Branch protection
 
-Not tested. GitHub answered `HTTP 403: Upgrade to GitHub Pro or make this repository public to
-enable this feature`, so required checks, required PR, linear history and required signatures are
-unknown for both methods.
+Status of `main` on 2027-01-01, as read by the orchestrator (not re-read by the author of this
+note): classic protection with a PR required (0 approvals), strict status checks with no check
+listed, enforced for admins, no force push; linear history and required signatures off; no
+ruleset. Case 1 copies it. The private repository could not be protected (`HTTP 403`, free
+plan).
+
+Each case: fast-forward of two stacked PRs with green checks, then a rebase merge of one more
+PR, then a direct push of a commit with no PR and no check. The pusher is an admin.
+
+| Case | Protection on the default branch | Fast-forward | Rebase merge | No PR |
+| ---- | -------------------------------- | ------------ | ------------ | ----- |
+| 1 | classic: PR required, strict, no check listed, admins too | accepted | merged | refused |
+| 2 | 1 + required check `ci` | accepted | merged | refused |
+| 3 | 2 + linear history | accepted | **refused** once | refused |
+| 4 | 3 + required signatures, all commits signed | accepted | **refused** | refused |
+| 4b | same, one unsigned commit in the chain | **refused** | **refused** | refused |
+| 5 | ruleset (PR, check `ci`, no force), no bypass | accepted | merged | refused |
+| 6 | same ruleset, admins may bypass | accepted | merged | **accepted** |
+
+- Accepted fast-forwards: both PRs marked merged, ids unchanged, signatures verified.
+- Rebase merges that passed: the landed commit is unsigned.
+- Rebase merge with required signatures: `Rebase merges cannot be automatically signed by
+  GitHub`, even for a signed PR.
+- Case 3, rebase merge: `the base branch policy prohibits the merge`, and the PR read `CLEAN`
+  15 seconds later. Cause not established (a check still pending would fit); not retried.
+- Case 4b: `Commits must have verified signatures`; both PRs stayed open.
+- Cases 3 and 5: the first PR read `BLOCKED` just before the fast-forward, which was accepted
+  and marked it merged. Why was not established.
 
 ## Not covered
 
-- Branch protection and rulesets, as above.
+- A fast-forward whose PRs have a failing or pending required check, on the tip or on an
+  intermediate commit. Only the commit with no PR was refused for its missing check.
+- Required approvals above 0, and the strict "up to date" rule on its own.
 - The train's exact sequence: rebase, update the PR branch with a lease, then fast-forward at
   once. The trial's branches were already stacked, and the not-updated case was tried alone.
+  With a required check, the new tip presumably needs its run first.
 - Conflicts, PRs from forks, merge queues, auto-merge, squash.
 - Deleting a base branch from the web page or with `gh pr merge --delete-branch`.
 - Commits from sandboxed workers are unsigned: fast-forward keeps a signature, it does not add

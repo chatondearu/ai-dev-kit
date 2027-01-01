@@ -1,8 +1,8 @@
 ---
 title: "research(cdamux): trial of how a merge train lands on the default branch"
-status: backlog
+status: in-review
 priority: P1
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 ## Goal
@@ -16,9 +16,12 @@ questions of [[1032-signed-commits-on-main]].
 
 ## Acceptance
 
-- [ ] Three chained PRs are landed with each method on a scratch repository
+- [x] Three chained PRs are landed with each method on a scratch repository
 - [ ] A note in `foam/research/` gives, per method: commit ids, signatures, PR state, issue
       closing, branch protection, CI triggered on the chain, and a base other than the default
       branch
-- [ ] The note recommends one method and says when it cannot be used
-- [ ] The scratch repository is deleted
+- [x] The note recommends one method and says when it cannot be used
+- [ ] The scratch repository is deleted (by the maintainer, from the web page)
+
+Note: [[../research/factory-landing-trial-2027-01|landing trial]]. Branch protection is missing
+from it: a private repository on a free plan refuses it (HTTP 403).

@@ -1,8 +1,8 @@
 ---
 title: "feat(cdamux): a long merge runs in the background and reports once"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-31
+updated: 2027-01-01
 blocked_by: [factory-1-1-merge-verify-cause]
 ---
 

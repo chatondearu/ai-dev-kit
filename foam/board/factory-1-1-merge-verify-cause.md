@@ -1,8 +1,8 @@
 ---
 title: "fix(cdamux): verify after rebase reports the true cause"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-31
+updated: 2027-01-01
 blocked_by: [factory-0-7-merge-reads-ci]
 ---
 

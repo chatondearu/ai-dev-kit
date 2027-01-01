@@ -137,7 +137,7 @@ them in the ADRs. Rounds 2 to 4 are open; "yes" to a round accepts its recommend
 | 1 | D1 extent of the approval | Phases 0 and 1, three workers at most, then decide on measures |
 | 1 | D2 automatic removal | Builds and clean, published worktrees of finished workers, after a week of dry runs |
 | 1 | D3 text guard until removal | Fix false refusals of reads and messages only |
-| 1 | D4 ADR-027 | Accept, with an end date for the v1 log |
+| 1 | D4 ADR-027 | Accept; the v1 log ends once its outside readers are on v2 (a condition only, no end date) |
 | 1 | D5 who reinstalls cdamux | The maintainer, now and at each phase end |
 | 1 | D6 detected secret | Block; only the maintainer waives |
 | 2 | D7 gate and its status | Required for code PRs; the GitHub status is informative |

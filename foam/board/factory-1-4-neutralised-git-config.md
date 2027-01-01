@@ -1,8 +1,8 @@
 ---
 title: "fix(cdamux): the broker accepts git settings it already neutralises"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-31
+updated: 2027-01-01
 blocked_by: [factory-1-3-secrets-before-publication]
 ---
 

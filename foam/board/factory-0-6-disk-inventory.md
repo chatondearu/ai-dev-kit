@@ -1,8 +1,8 @@
 ---
 title: "research(host): real disk use of worktrees, builds and temp folders"
-status: backlog
+status: in-review
 priority: P1
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 ## Goal
@@ -14,8 +14,10 @@ Plan: [[../plans/PLAN-factory-throughput|PLAN]] slice 0.6
 
 ## Acceptance
 
-- [ ] A table gives the size per kind (sources, builds, temp folders) and how many registered
+- [x] A table gives the size per kind (sources, builds, temp folders) and how many registered
       worktrees still exist on disk
-- [ ] It gives one cold and one warm build time of this repo
-- [ ] Read-only: nothing is removed
-- [ ] The note is in `foam/research/`, with no project name and no host path
+- [x] It gives one cold and one warm build time of this repo
+- [x] Read-only: nothing is removed
+- [x] The note is in `foam/research/`, with no project name and no host path
+
+Note: [[../research/factory-disk-inventory-2027-01|disk inventory]].

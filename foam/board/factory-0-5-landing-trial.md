@@ -24,4 +24,5 @@ questions of [[1032-signed-commits-on-main]].
 - [ ] The scratch repository is deleted (by the maintainer, from the web page)
 
 Note: [[../research/factory-landing-trial-2027-01|landing trial]]. Branch protection is missing
-from it: a private repository on a free plan refuses it (HTTP 403).
+from it: a private repository on a free plan refuses it (HTTP 403). Still to do: the protection
+cases on a public throwaway repository (needs the maintainer's GO). D15 stays open until then.

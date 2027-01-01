@@ -60,8 +60,8 @@ only takes the declaration. Reinstall `cdamux` at the end of each phase.
 One PR each; **L** is split again first. Tier follows ADR-024, reviewer always `large`.
 `Dn` = maintainer decision below. Phases 0 and 1 have cards: `foam/board/factory-<slice>-*.md`,
 except 0.2 ([[../board/974-tier-usage-recording|974]]) and 1.14
-([[../board/worker-readonly-allowlist|worker-readonly-allowlist]]). 0.5 and 0.6 are host tasks and
-stay in the backlog. Later phases get cards once approved.
+([[../board/worker-readonly-allowlist|worker-readonly-allowlist]]). 0.5 and 0.6 are host tasks, not
+dispatched to a sandboxed worker. Later phases get cards once approved.
 
 | Slice | Lane, size, tier | Issue | Blocked by | Tasks |
 | ----- | ---------------- | ----- | ---------- | ----- |

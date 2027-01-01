@@ -34,10 +34,14 @@ projects 1475 / 968, `/tmp` 15.6 / 9.3.
 
 ## Registered worktrees
 
-| Repositories | With worktrees | Registered | On disk | Missing | Locked |
-| ------------ | -------------: | ---------: | ------: | ------: | -----: |
+| Repositories | With a `worktrees/` folder, even empty | Registered | On disk | Missing | Locked |
+| ------------ | -------------------------------------: | ---------: | ------: | ------: | -----: |
 | Real | 13 | 594 | 588 | 6 | 6 |
 | Throwaway repos left in `/tmp` | 1954 | 1752 | 1748 | 4 | 0 |
+
+The 577 worktree folders of the answer above are a different count: those the walk found in the
+cdamux state and `.orch/` (579 with 2 found elsewhere), against 588 real registered worktrees on
+disk. The other 9 were not located, presumably outside the scanned trees (not checked).
 
 So almost nothing registered has disappeared: worktrees pile up. The `/tmp` rows are leftovers,
 apparently from test runs (folder names of `cdamux` tests): tests do not clean up after

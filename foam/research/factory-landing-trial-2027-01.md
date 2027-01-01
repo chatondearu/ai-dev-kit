@@ -1,21 +1,35 @@
 # Landing trial: fast-forward or GitHub rebase merge (2027-01-01)
 
-Slice 0.5 of [[../plans/PLAN-factory-throughput|the factory plan]]; settles D15 and answers part of
+Slice 0.5 of [[../plans/PLAN-factory-throughput|the factory plan]]; informs D15, **open until
+branch protection is tested**, and answers part of
 [[../board/1032-signed-commits-on-main|1032]]. Run on a private throwaway repository on a free
 plan, with one trivial `push` + `pull_request` workflow.
 
-## Recommendation
+## Recommendation (conditional)
 
-**Fast-forward the verified commits** (D15 as proposed). The commits that were checked are the
-commits that land, signatures stay, and the push is refused if the default branch moved.
+**Fast-forward the verified commits only if the protection of the default branch accepts that
+push, or grants the host a bypass. Otherwise: one rebase merge per PR.** Without protection in
+the way, fast-forward is the better method: the commits that were checked are the commits that
+land, signatures stay, and the push is refused if the default branch moved. Whether a protected
+branch accepts it **was not tested**; try it before D15 is accepted and the train (4.1) built.
 
-It cannot be used, or needs something else first:
+Constraints on record:
 
-- when a PR branch cannot be updated to the commit that lands: the PR then stays open;
-- when the host may not push to the default branch. **Whether a protected branch accepts it was
-  not tested** (see below), and that must be tried before building the train (4.1);
-- without amending [[../decisions/ADR-032-cdamux-merge-locks-queue|ADR-032]], which has GitHub
-  perform the merge.
+- [[../decisions/ADR-028-effect-based-worker-boundary|ADR-028]] decision 3 counts on `main`
+  requiring a PR and refusing force pushes, as the backstop. A fast-forward is a direct push,
+  which a PR-required rule is meant to refuse.
+- [[../decisions/ADR-016-foam-first-kanban|ADR-016]], amendment 2026-11-23: the owner enables
+  branch protection on this repo.
+- [[../decisions/ADR-032-cdamux-merge-locks-queue|ADR-032]] has GitHub perform the merge, so
+  fast-forward needs it amended.
+
+Status of `main` on 2027-01-01, as read by the orchestrator (not re-read by the author of this
+note): classic branch protection with a PR required (0 approvals), strict status checks with no
+check listed, enforced for admins, no force push; linear history and required signatures off; no
+ruleset.
+
+Fast-forward also cannot be used when a PR branch cannot be updated to the commit that lands:
+the PR then stays open.
 
 ## Per method
 

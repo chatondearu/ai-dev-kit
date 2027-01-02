@@ -37,6 +37,8 @@ Map of Content (MOC). Start here before product or architecture decisions.
 
 ## Current direction (2027-01-02)
 
+Resuming orchestration: [[research/handoff-2027-01-02|Handoff 2027-01-02]].
+
 [[decisions/ADR-035-kit-decoupled-cdamux-contract-replaceable-ui|ADR-035]]: the kit is decoupled from cdamux, cdamux's contract is opened, the interface is a replaceable client.
 
 - [[prd/PRD-kit-cdamux-decoupling|PRD]] · [[plans/PLAN-kit-cdamux-decoupling|plan]]
@@ -80,6 +82,7 @@ Index: [[decisions/index|All ADRs]]
 - [[decisions/ADR-032-cdamux-merge-locks-queue|ADR-032 — `cdamux merge`, run lock and job queue]] (amended 2026-12-31: secret check)
 - [[decisions/ADR-033-cdamux-run-parity-shim|ADR-033 — `cdamux run` parity and the bash shims]]
 - [[decisions/ADR-034-fleet-side-tabs-preview-and-graph|ADR-034 — Fleet side tabs: Preview and Orch graph only]] (also covers ADR-022's side tabs)
+- [[decisions/ADR-035-kit-decoupled-cdamux-contract-replaceable-ui|ADR-035 — Kit decoupled from cdamux; open contract, replaceable interface]]
 - [[board/README|Foam board]] (execution status; ADR-016)
 - [[graph/README|Foam machine graph + orch overlay]]
 - [[handoff/2026-12-21-kit-plan|Handoff 2026-12-21]] (ai-dev-kit improvement plan paused: status, critical path, resume)

@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T3 Code ou cdamux : quelle interface ?</title>
+<style>
+  :root{--bg:#fbfaf7;--card:#fff;--ink:#1d1f24;--muted:#5d6270;--line:#dcd8cf;--acc:#2c5fd0;
+    --ok:#1f7a45;--okbg:#e3f3e8;--mid:#8a6100;--midbg:#fbf0d0;--no:#a8322b;--nobg:#fbe5e2;--box:#f1eee7}
+  @media (prefers-color-scheme:dark){:root{--bg:#16181d;--card:#1f222a;--ink:#e6e7eb;--muted:#a2a8b6;--line:#353a46;--acc:#8db1ff;
+    --ok:#8fd9a8;--okbg:#1b3527;--mid:#f0cf7a;--midbg:#383019;--no:#ff9d95;--nobg:#3d2220;--box:#272b35}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+  main{max-width:1000px;margin:0 auto;padding:28px 18px 90px}
+  h1{font-size:1.8rem;line-height:1.25;margin:0 0 6px}
+  h2{font-size:1.35rem;margin:46px 0 10px;border-top:1px solid var(--line);padding-top:22px}
+  h3{font-size:1.05rem;margin:24px 0 6px}
+  a{color:var(--acc)}
+  code{font:0.86em ui-monospace,Menlo,monospace;background:var(--box);border-radius:4px;padding:1px 4px;overflow-wrap:anywhere}
+  .muted{color:var(--muted)} small{color:var(--muted)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:14px 0}
+  .scroll{overflow-x:auto}
+  table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}
+  th,td{text-align:left;vertical-align:top;padding:8px 9px;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-weight:600}
+  .t{display:inline-block;font-size:12px;font-weight:700;border-radius:99px;padding:1px 9px;white-space:nowrap}
+  .ok{background:var(--okbg);color:var(--ok)} .mid{background:var(--midbg);color:var(--mid)} .no{background:var(--nobg);color:var(--no)}
+  .nv{background:var(--box);color:var(--muted)}
+  figure{margin:16px 0}
+  figcaption{font-size:13px;color:var(--muted)}
+  svg{display:block;width:100%;height:auto;min-width:640px}
+  svg text{font:13px system-ui,sans-serif;fill:var(--ink)}
+  svg .m{fill:var(--muted);font-size:12px} svg .h{font-weight:700}
+  svg rect{fill:var(--card);stroke:var(--line);stroke-width:1.5}
+  svg rect.g{fill:var(--box)} svg rect.a{stroke:var(--acc);stroke-width:2.5} svg rect.r{stroke:var(--no);stroke-width:2}
+  svg path{fill:none;stroke:var(--muted);stroke-width:1.6} svg path.d{stroke-dasharray:5 4} svg path.bad{stroke:var(--no)}
+  nav a{margin-right:12px;white-space:nowrap}
+</style>
+</head>
+<body>
+<main>
+
+<h1>T3 Code ou cdamux : quelle interface ?</h1>
+<p class="muted">Étude du 2 janvier 2027. Rien n'a été installé, lancé ni modifié. Projet confirmé : <a href="https://github.com/pingdotgg/t3code">pingdotgg/t3code</a>.</p>
+<nav><a href="#reco">Réponse</a><a href="#t3">1. T3 Code</a><a href="#cmp">2. Comparaison</a><a href="#couplage">3. Couplage</a><a href="#neomind">4. neomind</a><a href="#options">5. Options</a><a href="#exp">Expérience</a><a href="#questions">Questions</a><a href="#limites">Non vérifié</a></nav>
+
+<h2 id="reco">Réponse courte</h2>
+<div class="card">
+<p><strong>Non : ne pas forker T3 Code, et ne pas en faire l'interface de cdamux.</strong></p>
+<ol>
+<li><strong>Garder cdamux comme plan de contrôle</strong> (sandbox, gate de merge, verify, journal), qu'aucun outil regardé ne remplace d'après sa documentation.</li>
+<li><strong>Ouvrir son contrat</strong> (événements, réponses aux <code>ask</code>, <code>say</code>) sur le tailnet, et traiter l'interface lisible comme un <strong>client remplaçable</strong> : neomind d'abord si son app peut tourner sur desktop, sinon le web de cdamux.</li>
+<li><strong>Séparer le kit de cdamux</strong> comme chantier à part : utile quel que soit le choix d'interface.</li>
+</ol>
+</div>
+<p>Pourquoi pas T3 Code, en trois faits :</p>
+<ul>
+<li>Ce n'est plus une « interface » : c'est un orchestrateur complet, avec délégation, workflows, surveillance de PR et nettoyage de worktrees. Il entre en concurrence avec cdamux, il ne se pose pas dessus (<a href="#t3">§1</a>).</li>
+<li>Ses règles de contribution ferment automatiquement les PR externes qui ajoutent fonctionnalité, provider, plugin ou mode de connexion (<a href="https://github.com/pingdotgg/t3code/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>). Un backend cdamux resterait un fork à vie.</li>
+<li>Sa documentation des modes de permission ne décrit aucune sandbox propre, et le mode par défaut est « Full access » (<a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/permission-modes.md">permission-modes.md</a>).</li>
+</ul>
+
+<!-- ============ 1 ============ -->
+<h2 id="t3">1. Ce que fait T3 Code aujourd'hui</h2>
+<p class="muted">Chaque affirmation renvoie à sa source. Les pages ont été lues via un outil qui les résume (voir <a href="#limites">limites</a>) : vérifiez à la source avant toute décision coûteuse.</p>
+
+<h3>Architecture</h3>
+<p>Un serveur Node tourne sur la machine qui exécute les agents ; web, desktop (Electron) et mobile (React Native) s'y connectent en WebSocket (<a href="https://github.com/pingdotgg/t3code/blob/main/AGENTS.md">AGENTS.md</a>). Le RPC est celui d'Effect, schémas dans <code>packages/contracts</code> (<a href="https://github.com/pingdotgg/t3code/blob/main/packages/contracts/src/rpc.ts">rpc.ts</a>). L'orchestration est à commandes, événements et projections, écrits ensemble (<a href="https://github.com/pingdotgg/t3code/blob/main/docs/internals/01_architecture.md">01_architecture.md</a>). La même page précise que le journal, borné, ne permet pas de reconstruire les projections.</p>
+
+<figure class="scroll">
+<svg viewBox="0 0 900 250" role="img" aria-label="Architecture de T3 Code : des clients parlent en WebSocket à un serveur qui pilote les agents.">
+  <rect x="10" y="20" width="190" height="46" rx="8"/><text x="105" y="48" text-anchor="middle">Desktop (Electron)</text>
+  <rect x="10" y="78" width="190" height="46" rx="8"/><text x="105" y="106" text-anchor="middle">Web</text>
+  <rect x="10" y="136" width="190" height="46" rx="8"/><text x="105" y="164" text-anchor="middle">iOS / Android</text>
+  <rect x="10" y="194" width="190" height="46" rx="8" class="g"/><text x="105" y="222" text-anchor="middle">Agents externes (MCP)</text>
+  <path d="M200 43 L330 100"/><path d="M200 101 L330 115"/><path d="M200 159 L330 135"/><path class="d" d="M200 217 L330 160"/>
+  <rect x="330" y="50" width="240" height="160" rx="10" class="a"/>
+  <text x="450" y="78" text-anchor="middle" class="h">Serveur T3 (Node)</text>
+  <text x="450" y="104" text-anchor="middle">threads, délégation, workflows</text>
+  <text x="450" y="126" text-anchor="middle">git, worktrees, checkpoints</text>
+  <text x="450" y="148" text-anchor="middle">PR, auth, relais</text>
+  <text x="450" y="180" text-anchor="middle" class="m">RPC WebSocket + HTTP /mcp</text>
+  <path d="M570 90 L690 45"/><path d="M570 120 L690 105"/><path d="M570 150 L690 165"/><path d="M570 180 L690 222"/>
+  <rect x="690" y="22" width="200" height="46" rx="8"/><text x="790" y="50" text-anchor="middle">Claude (Agent SDK)</text>
+  <rect x="690" y="82" width="200" height="46" rx="8"/><text x="790" y="110" text-anchor="middle">Codex (app-server)</text>
+  <rect x="690" y="142" width="200" height="46" rx="8"/><text x="790" y="170" text-anchor="middle">Cursor, Copilot, …</text>
+  <rect x="690" y="200" width="200" height="46" rx="8"/><text x="790" y="228" text-anchor="middle">Tout agent ACP</text>
+</svg>
+<figcaption>Aucune session tmux : les agents sont des processus du serveur.</figcaption>
+</figure>
+
+<h3>Agents et façon de les piloter</h3>
+<ul>
+<li>Claude : la dépendance <code>@anthropic-ai/claude-agent-sdk</code> (<a href="https://github.com/pingdotgg/t3code/blob/main/apps/server/package.json">package.json</a>) et des fichiers <code>ClaudeAdapter</code> / <code>ClaudeAgentSdkQueryRunner</code> (<a href="https://github.com/pingdotgg/t3code/tree/main/apps/server/src/orchestration-v2/Adapters">Adapters/</a>). La doc utilisateur parle de la commande <code>claude</code> et accepte l'abonnement, un <code>CLAUDE_CONFIG_DIR</code> par compte (<a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-claude.md">providers-claude.md</a>).</li>
+<li>Codex : paquet <code>effect-codex-app-server</code> (<a href="https://github.com/pingdotgg/t3code/tree/main/packages">packages/</a>). Le protocole « app-server » est déduit du nom, <span class="t nv">non vérifié</span> dans le code.</li>
+<li>Cursor, Copilot, Kiro, Muse, OpenCode, Pi, fx, Antigravity, Grok : adaptateurs ou pages dédiés (<a href="https://github.com/pingdotgg/t3code/tree/main/docs/user">docs/user</a>).</li>
+<li>Agent ACP de votre choix, par commande locale : le retour arrière ne rembobine pas la conversation, l'usage de tokens dépend de l'agent (<a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-acp.md">providers-acp.md</a>).</li>
+</ul>
+
+<h3>Sessions, délégation, workflows</h3>
+<ul>
+<li>Outils donnés aux agents : déléguer une tâche (avec ou sans worktree), créer des threads, envoyer un message (<code>auto</code>, <code>queue</code>, <code>steer</code>, <code>restart</code>), attendre, interrompre, planifier, demander un secret, lier une autre machine (<a href="https://github.com/pingdotgg/t3code/blob/main/packages/contracts/src/orchestratorMcp.ts">orchestratorMcp.ts</a>).</li>
+<li>Un enfant délégué ne dépasse pas les permissions du parent ; arrêter le parent arrête les enfants (<a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/subagents.md">subagents.md</a>).</li>
+<li>La question d'un enfant réveille le parent, qui répond ou la fait remonter à l'utilisateur (<a href="https://github.com/pingdotgg/t3code/blob/main/apps/server/src/orchestration-v2/DelegatedTaskQuestionReactor.ts">DelegatedTaskQuestionReactor.ts</a>).</li>
+<li>« Captains » : un thread qui coordonne d'autres threads. Fonction Labs, désactivée par défaut d'après la <a href="https://github.com/pingdotgg/t3code/pull/67294">PR #67294</a>.</li>
+<li>Workflows : fichiers TypeScript exécutés et repris par le serveur, avec <code>step()</code>, <code>ask()</code>, limites de concurrence, déclencheurs (horaire, webhook, nouvelle issue ou PR) ; à activer dans Labs (<a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/workflows.md">workflows.md</a>).</li>
+</ul>
+
+<h3>Worktrees, diffs, PR, disque</h3>
+<ul>
+<li>Scripts à la création et à la fin d'un worktree, sous-modules, checkout partiel, multi-dépôts (<a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/t3-json.md">t3-json.md</a>).</li>
+<li>Panneau de diff par tour, non commité ou contre la base, commentaires de ligne renvoyés à l'agent ; PR, revue, piles GitHub ; surveillance qui réveille l'agent sur checks, commentaires, conflits ou merge ; GitHub, GitLab, Forgejo, Bitbucket, Azure DevOps et autres (<a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/source-control.md">source-control.md</a>).</li>
+<li>Nettoyage automatique des worktrees, <strong>désactivé par défaut</strong>, par inactivité, clôture ou merge, avec protections ; un nouveau message recrée le worktree (<a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/project-settings.md">project-settings.md</a>).</li>
+</ul>
+
+<h3>Distant, mobile, auth, vie privée</h3>
+<ul>
+<li>LAN ou Tailscale par appairage sans compte, HTTPS Tailscale, SSH géré par le desktop, et T3 Connect (relais avec compte) : 3 machines gratuites, 10 ou 100 avec un abonnement T3 Chat. Notifications push : T3 Connect requis (<a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md">remote-access.md</a>).</li>
+<li>L'environnement décide de l'autorisation, par portées vérifiées à chaque méthode RPC, jetons liés par DPoP (<a href="https://github.com/pingdotgg/t3code/blob/main/docs/internals/04_environment-auth.md">04_environment-auth.md</a>).</li>
+<li>Client tiers documenté : serveur MCP à <code>/mcp</code>, OAuth, connexion de 30 jours. Il lance, lit, envoie et arrête des threads, mais <strong>ne peut pas être réveillé</strong> : il doit interroger. L'accès couvre tout l'environnement (<a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/outside-agents.md">outside-agents.md</a>).</li>
+<li>CLI <code>t3</code> : <code>thread start|send|show|list|settle</code> avec <code>--json</code>, <code>workflow</code>, <code>pair</code>, <code>serve</code> (<a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/cli.md">cli.md</a>).</li>
+<li>Télémétrie <strong>activée par défaut</strong> au niveau « Minimal » (sans prompts ni contenu de fichiers) ; <code>DO_NOT_TRACK=1</code> la coupe (<a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/telemetry.md">telemetry.md</a>).</li>
+<li>Skills : celles de <code>&lt;CLAUDE_CONFIG_DIR&gt;/skills</code> et <code>.claude/skills</code> sont utilisables dans les threads Claude (<a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-claude.md">providers-claude.md</a>).</li>
+</ul>
+
+<h3>Licence, activité, feuille de route, contributions, coût d'un fork</h3>
+<ul>
+<li>MIT, © T3 Tools Inc. (<a href="https://github.com/pingdotgg/t3code/blob/main/LICENSE">LICENSE</a>). La marque est exclue : un fork change nom et logos et se déclare non officiel (<a href="https://github.com/pingdotgg/t3code/blob/main/TRADEMARK.md">TRADEMARK.md</a>).</li>
+<li>Activité très forte : environ 121 000 étoiles, 25 900 commits, 1 100 issues et 2 700 PR ouvertes à la lecture (<a href="https://github.com/pingdotgg/t3code">dépôt</a>). La v0.1.18 (26 décembre) annonce environ 2 400 changements de 262 contributeurs (<a href="https://github.com/pingdotgg/t3code/releases/latest">release</a>). Plusieurs nightlies par jour (<a href="https://github.com/pingdotgg/t3code/releases">releases</a>).</li>
+<li>Feuille de route publique : <span class="t nv">non trouvée</span>.</li>
+<li>Contributions : petite équipe, corrections de bugs seulement. Fermeture automatique des fonctionnalités, refontes d'UI, nouveaux providers, extensions/plugins, modes de connexion, auth et plateformes ; exceptions pour contributeurs cooptés ; 3 PR ouvertes par personne (<a href="https://github.com/pingdotgg/t3code/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>).</li>
+</ul>
+<div class="card">
+<p><strong>Coût d'entretien d'un fork à backend cdamux</strong> (jugement, pas une mesure). Il faudrait remplacer le cœur <code>orchestration-v2</code>, donc la partie qui bouge le plus, dans un code TypeScript/Effect qui n'est pas votre pile (cdamux : environ 84 000 lignes de Rust, tests en ligne compris). Rien ne remonterait en amont. Chaque rebase serait un portage, ou le fork se fige et perd les correctifs des adaptateurs d'agents, son principal intérêt.</p>
+</div>
+
+<!-- ============ 2 ============ -->
+<h2 id="cmp">2. Fonction par fonction : T3 Code, cdamux et le kit</h2>
+<p>Verdict du point de vue de T3 : <span class="t ok">a</span> équivalent ou mieux · <span class="t mid">recouvre</span> en partie · <span class="t no">manque</span> d'après sa documentation (une absence n'est pas prouvée dans son code).</p>
+<div class="scroll">
+<table>
+<tr><th>Fonction</th><th>cdamux / kit</th><th>T3 Code</th><th>T3</th></tr>
+<tr><td>Agents pilotés</td><td>claude, cursor, codex, opencode, grok, antigravity, factory, gemini, tout ACP (<code>cdamux/docs/client-parity.md</code>)</td><td>Liste plus large, plus ACP</td><td><span class="t ok">a</span></td></tr>
+<tr><td>Sessions et reprise</td><td>tmux + registre de restauration (<code>docs/restore.md</code>)</td><td>Threads persistés par le serveur</td><td><span class="t mid">recouvre</span></td></tr>
+<tr><td>Se brancher sur le TUI de l'agent</td><td>Natif (tmux, Mosh)</td><td>Agents via SDK ou protocole ; terminal séparé (<a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/terminal.md">terminal.md</a>, contenu non lu)</td><td><span class="t no">manque</span></td></tr>
+<tr><td>Worktrees</td><td>Un par worker, branche épinglée</td><td>Idem, avec scripts et multi-dépôts</td><td><span class="t ok">a</span></td></tr>
+<tr><td>Diffs, PR, forges</td><td>Badges PR, revue de hunks en TUI, GitHub</td><td>Diff, commentaires de ligne, piles, surveillance, nombreuses forges</td><td><span class="t ok">a, nettement mieux</span></td></tr>
+<tr><td>Messages orchestrateur ↔ worker</td><td><code>msg</code> typé (ask, done, error…), 2 Ko, inbox, politiques de réveil, plafonds, détection bloqué / oisif / non lu</td><td>Délégation, <code>send</code> (queue, steer), attente ; captains en Labs</td><td><span class="t mid">recouvre</span></td></tr>
+<tr><td>Asks</td><td><code>ask</code> / <code>answer</code>, relais vers un humain, <code>elevate</code> (action admin approuvée, <code>docs/elevate.md</code>)</td><td>Questions remontées au parent puis à l'utilisateur ; carte de demande de secret ; pas d'équivalent d'<code>elevate</code> trouvé</td><td><span class="t mid">recouvre</span></td></tr>
+<tr><td>Sandbox</td><td>Sandbox OS par worker (bubblewrap / Seatbelt), git sans réseau, publication par broker, secrets illisibles (ADR-028)</td><td>Celle du provider, s'il en a une</td><td><span class="t no">manque</span></td></tr>
+<tr><td>Gate de merge</td><td><code>cdamux merge</code> : verdict de revue lié au commit, CI verte, contrôle de secrets, liste de chemins, rebase + verify, verrou (<code>docs/merge.md</code>)</td><td>Merge et « merge stack » depuis l'UI ; aucun gate de ce type documenté</td><td><span class="t no">manque</span></td></tr>
+<tr><td>Verify et boucle de correction</td><td><code>cdamux run</code> : implement / verify / review / fix, classes d'échec, paliers de modèles</td><td>Scriptable en workflows ; pas de boucle intégrée documentée</td><td><span class="t mid">recouvre</span></td></tr>
+<tr><td>Journal d'événements</td><td>Flux public <code>v: 1</code> avec curseur + journal <code>v: 2</code> source de vérité (ADR-027)</td><td>Interne ; pas de flux public documenté</td><td><span class="t no">manque</span></td></tr>
+<tr><td>File et déclencheurs</td><td><code>run --watch</code>, file de jobs, board foam</td><td>Tâches planifiées, webhooks, issues / PR</td><td><span class="t ok">a</span></td></tr>
+<tr><td>Nettoyage disque</td><td><code>worker clean</code> automatique, dossiers de build, temporaires, refus de spawn sous un seuil (ADR-017)</td><td>Règles opt-in ; garde de disque non trouvée</td><td><span class="t mid">recouvre</span></td></tr>
+<tr><td>Coût</td><td><code>cdamux cost</code> par agent, tâche, palier</td><td>Page usage (<a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/usage.md">usage.md</a>, non lue)</td><td><span class="t nv">non vérifié</span></td></tr>
+<tr><td>Distant, mobile</td><td>Page web minimale sur tailnet + neomind</td><td>Apps iOS / Android, push, relais, Tailscale, SSH</td><td><span class="t ok">a, nettement mieux</span></td></tr>
+<tr><td>Lisibilité</td><td>TUI ratatui ; web d'environ 660 lignes (texte de pane brut, graphe, envoi)</td><td>Markdown riche, diffs, thèmes</td><td><span class="t ok">a, nettement mieux</span></td></tr>
+<tr><td>Skills du kit</td><td>42 skills liées dans chaque CLI</td><td>Utilisables en thread Claude ; autres providers <span class="t nv">non vérifié</span>. <code>cda-orchestrator</code> et <code>cda-graph</code> supposent cdamux</td><td><span class="t mid">recouvre</span></td></tr>
+<tr><td>Mémoire projet et board foam</td><td><code>foam/</code>, cartes, ADR, <code>cdamux board</code></td><td>Issues Linear / Jira liées aux threads</td><td><span class="t no">manque</span></td></tr>
+</table>
+</div>
+<p><strong>Lecture.</strong> T3 gagne sur tout ce que vous voyez (lisibilité, diffs, mobile). cdamux gagne sur tout ce qui vous protège quand vous ne regardez pas (sandbox, gate, journal). La douleur que vous décrivez est côté affichage : c'est l'affichage qu'il faut changer, pas le moteur.</p>
+
+<!-- ============ 3 ============ -->
+<h2 id="couplage">3. Où le kit et cdamux sont couplés, et où couper</h2>
+<p>Votre crainte est fondée, dans les deux sens. 15 des 42 <code>SKILL.md</code> mentionnent cdamux ; et cdamux connaît le kit de l'intérieur.</p>
+
+<h3>Le kit dépend de cdamux</h3>
+<div class="scroll">
+<table>
+<tr><th>Fichier</th><th>Couplage</th></tr>
+<tr><td><code>skills/core/cda-orchestrator/</code></td><td>C'est le mode d'emploi de la CLI cdamux, rangé parmi les skills génériques.</td></tr>
+<tr><td><code>skills/core/cda-dev/SKILL.md</code> (29 mentions), <code>cda-graph/SKILL.md</code> (18)</td><td>Le pipeline de dev et sa référence de graphe sont écrits autour de <code>cdamux run</code> / <code>merge</code>.</td></tr>
+<tr><td><code>cda-dev</code>, <code>cda-graph</code>, <code>quality/cda-review</code></td><td>Ligne commune : « si <code>CDAMUX_AGENT_ID</code> est absent… sinon <code>cdamux msg</code> ». Le protocole parent/enfant porte le nom de l'outil.</td></tr>
+<tr><td><code>skills/core/cda-onboard/</code></td><td>L'audit vérifie la configuration cdamux.</td></tr>
+<tr><td><code>install.sh:171-207</code></td><td>Les hooks kiss du kit exigent <code>cda-hook</code>, crate du workspace <code>cdamux/</code> (compilée par <code>cargo</code> à défaut). <strong>Le kit seul ne s'installe donc pas entièrement sans le code de cdamux.</strong></td></tr>
+<tr><td><code>scripts/verify.sh</code></td><td>Un seul verify compile cdamux et teste le kit.</td></tr>
+</table>
+</div>
+
+<h3>cdamux dépend du kit</h3>
+<div class="scroll">
+<table>
+<tr><th>Fichier (sous <code>cdamux/crates/</code>)</th><th>Couplage</th></tr>
+<tr><td><code>cdamux-core/src/worker.rs:425-437</code></td><td><code>kit_root()</code> retrouve le dépôt par le lien <code>~/.claude/skills/cda-kanban</code>.</td></tr>
+<tr><td><code>cdamux-core/src/run_pr_fix_host.rs:163-170</code></td><td>Prompts lus dans <code>skills/core/cda-dev/prompts</code>.</td></tr>
+<tr><td><code>cdamux-core/src/run_issue_host.rs:346-348</code></td><td>La revue charge <code>skills/quality/cda-review</code>.</td></tr>
+<tr><td><code>cdamux-core/src/run_watch.rs:105-112</code></td><td>Chemins de <code>foam-board.sh</code>.</td></tr>
+<tr><td><code>cdamux-core/src/orch.rs:20</code></td><td>Nom de skill <code>cda-orchestrator</code> en dur.</td></tr>
+<tr><td><code>cda-hook/src/push_guard.rs:72, 188-200</code></td><td>Liste blanche de scripts du kit en dur dans un garde de sécurité.</td></tr>
+<tr><td><code>cda-hook/src/kiss.rs:34-45</code></td><td>Routage <code>cda-dev</code> / <code>cda-orchestrator</code> compilé dans le binaire.</td></tr>
+<tr><td><code>cdamux-core/src/tiers.rs:235</code></td><td>Un test impose que la table des paliers soit la copie de celle du kit.</td></tr>
+<tr><td>Transverse</td><td>Le format foam (board, allowlist ADR-016, <code>verify:</code> dans <code>AGENTS.md</code>) est lu par <code>board</code> et <code>merge</code>.</td></tr>
+</table>
+</div>
+
+<h3>La couture proposée</h3>
+<figure class="scroll">
+<svg viewBox="0 0 900 330" role="img" aria-label="Trois couches : kit, petit contrat, cdamux ; des clients au-dessus de l'API.">
+  <rect x="10" y="10" width="270" height="56" rx="8" class="g"/><text x="145" y="34" text-anchor="middle" class="h">neomind</text><text x="145" y="54" text-anchor="middle" class="m">téléphone, distant</text>
+  <rect x="315" y="10" width="270" height="56" rx="8" class="g"/><text x="450" y="34" text-anchor="middle" class="h">UI lisible</text><text x="450" y="54" text-anchor="middle" class="m">remplaçable</text>
+  <rect x="620" y="10" width="270" height="56" rx="8" class="g"/><text x="755" y="34" text-anchor="middle" class="h">TUI actuel</text><text x="755" y="54" text-anchor="middle" class="m">conservé</text>
+  <path d="M145 66 L145 100"/><path d="M450 66 L450 100"/><path d="M755 66 L755 100"/>
+  <rect x="10" y="100" width="880" height="76" rx="10" class="a"/>
+  <text x="450" y="126" text-anchor="middle" class="h">cdamux : plan de contrôle</text>
+  <text x="450" y="148" text-anchor="middle">sessions, worktrees, sandbox, messages, run, merge, journal</text>
+  <text x="450" y="167" text-anchor="middle" class="m">contrat de sortie : CLI --json, events, API tailnet</text>
+  <path d="M450 176 L450 206"/>
+  <rect x="160" y="206" width="580" height="48" rx="8"/>
+  <text x="450" y="226" text-anchor="middle" class="h">« profil de kit » : le seul point de contact</text>
+  <text x="450" y="245" text-anchor="middle" class="m">chemins des prompts, skill de revue, script de board, formes autorisées, paliers</text>
+  <path d="M450 254 L450 276"/>
+  <rect x="10" y="276" width="880" height="46" rx="10"/>
+  <text x="450" y="296" text-anchor="middle" class="h">Kit : skills, règles, foam — pour n'importe quelle CLI d'agent</text>
+  <text x="450" y="314" text-anchor="middle" class="m">fonctionne sans cdamux installé</text>
+</svg>
+</figure>
+<ol>
+<li><strong>Protocole parent neutre</strong> : les skills disent « rapporte à ton parent avec la commande donnée par ton préambule ». Le préambule de worker le fournit déjà (<code>cdamux/prompts/worker-preamble.md</code>).</li>
+<li><strong>Déménager</strong> <code>cda-orchestrator</code> et la partie <code>cdamux run</code> de <code>cda-graph</code> sous <code>cdamux/skills/</code> (liées seulement si cdamux est présent).</li>
+<li><strong>Profil de kit</strong> côté cdamux : configuration au lieu de chemins en dur, ai-dev-kit par défaut. Le garde de push reste strict : le profil vient de l'hôte, jamais du worktree.</li>
+<li><strong>Scinder <code>cda-hook</code></strong> : hooks de comportement (kiss) côté kit, gardes et statut côté cdamux.</li>
+<li>Bon modèle déjà présent : <code>foam-board.sh</code> appelle cdamux s'il existe et continue sinon (lignes 246-271).</li>
+</ol>
+<p>C'est aussi le préalable à l'extraction de cdamux dans son dépôt, déjà décidée (<code>foam/decisions/ADR-004-cdamux.md</code>).</p>
+
+<!-- ============ 4 ============ -->
+<h2 id="neomind">4. Par où brancher neomind</h2>
+<p>D'après les seuls documents publics : le contrat prévu pour neomind est un pont sur la même machine : suivre <code>cdamux events</code>, envoyer avec <code>say</code> / <code>msg answer</code>, lancer avec <code>spawn --json</code> et traiter les demandes <code>elevate</code>. Ce que l'app fait réellement n'est pas vérifiable d'ici (<code>cdamux/docs/events.md</code>, <code>say.md</code>, <code>elevate.md</code>, <code>architecture.md</code>, <code>foam/board/neomind-p2-cdamux-feed.md</code>).</p>
+<div class="scroll">
+<table>
+<tr><th>Contrat</th><th>Apporte</th><th>Limite</th><th>Avis</th></tr>
+<tr><td><strong>CLI JSON</strong> (<code>orch ls</code>, <code>list</code>, <code>capture</code>, <code>say</code>, <code>msg answer</code>, <code>spawn</code>, <code>rename</code>)</td><td>Documenté, schéma <code>v: 1</code></td><td>Local seulement ; aucun contrôle d'accès propre</td><td><span class="t ok">socle</span></td></tr>
+<tr><td><strong>Journal d'événements</strong></td><td>Curseur, reprise, <code>needs_human</code>, <code>reply</code></td><td>Local seulement ; <code>v1</code> s'arrêtera quand neomind lira <code>v2</code> (ADR-027, amendement)</td><td><span class="t ok">la vraie source</span></td></tr>
+<tr><td><strong>API tailnet</strong> (<code>cdamux/docs/tailnet-api.md</code>)</td><td>Santé, board, sessions, pane, envoi, jeton obligatoire</td><td>Ni événements, ni <code>say</code>, ni réponse à un <code>elevate</code> ; un seul jeton sans portées</td><td><span class="t mid">à compléter</span></td></tr>
+<tr><td><strong>Protocole serveur T3</strong> (RPC WebSocket)</td><td>Tout ce que font ses clients</td><td>Contrats internes d'un projet très mouvant ; garantie de stabilité <span class="t nv">non trouvée</span></td><td><span class="t no">ne pas s'y lier</span></td></tr>
+<tr><td><strong>MCP de T3</strong></td><td>Lancer, lire, envoyer</td><td>Pas de réveil : interrogation périodique ; ne voit que les threads T3</td><td><span class="t no">insuffisant</span></td></tr>
+<tr><td><strong>ACP</strong></td><td>Standard client ↔ agent ; cdamux est déjà client ACP</td><td>Seul stdio est ratifié ; le transport distant est en projet (<a href="https://agentclientprotocol.com/rfds/streamable-http-websocket-transport">RFD</a>). Ne décrit pas une flotte d'orchestrateurs</td><td><span class="t mid">pour les agents, pas pour l'UI</span></td></tr>
+<tr><td><strong>MCP côté cdamux</strong> (n'existe pas)</td><td>Tout client MCP (T3 compris) pourrait lister, répondre, lancer (<a href="https://modelcontextprotocol.io/specification/2026-07-28/changelog">spec 2026-07-28</a>)</td><td>Protocole d'outils, pas un flux ; surface de sécurité en plus</td><td><span class="t mid">façade possible, plus tard</span></td></tr>
+</table>
+</div>
+<p><strong>Proposition :</strong> le contrat de neomind et de toute UI = <em>le journal d'événements + quelques commandes</em>. Sa version réseau = trois ajouts à l'API tailnet (flux d'événements avec curseur, <code>say</code>, <code>answer</code>). Les demandes <code>elevate</code> restent sur l'hôte tant qu'une authentification par appareil n'existe pas : les exposer avec un jeton unique affaiblirait la règle « humain seulement ».</p>
+<figure class="scroll">
+<svg viewBox="0 0 900 170" role="img" aria-label="neomind et l'UI consomment le contrat cdamux ; T3 reste à côté.">
+  <rect x="10" y="20" width="170" height="44" rx="8" class="g"/><text x="95" y="47" text-anchor="middle">neomind</text>
+  <rect x="10" y="90" width="170" height="44" rx="8" class="g"/><text x="95" y="117" text-anchor="middle">UI lisible</text>
+  <path d="M180 42 L290 70"/><path d="M180 112 L290 88"/>
+  <rect x="290" y="46" width="250" height="66" rx="8" class="a"/><text x="415" y="74" text-anchor="middle" class="h">events + say + answer</text><text x="415" y="96" text-anchor="middle" class="m">CLI local ou API tailnet</text>
+  <path d="M540 79 L640 79"/>
+  <rect x="640" y="52" width="110" height="54" rx="8"/><text x="695" y="84" text-anchor="middle">cdamux</text>
+  <rect x="780" y="52" width="110" height="54" rx="8" class="r"/><text x="835" y="76" text-anchor="middle">T3 Code</text><text x="835" y="96" text-anchor="middle" class="m">à part</text>
+  <path class="d bad" d="M750 79 L780 79"/>
+</svg>
+</figure>
+
+<!-- ============ 5 ============ -->
+<h2 id="options">5. Options, classées</h2>
+<p class="muted">Efforts : estimation de jugement, en PR de taille « une carte ». Non mesurés.</p>
+<div class="scroll">
+<table>
+<tr><th>Rang</th><th>Option</th><th>Effort</th><th>Risques</th><th>Ce qu'on perd</th></tr>
+<tr><td><strong>1</strong></td><td><strong>cdamux + son contrat ouvert + un client lisible</strong> (neomind desktop, sinon web). Vue : asks à traiter, workers, PR et checks, réponses en markdown.</td><td>Moyen : environ 4 à 6 PR, puis de l'entretien</td><td>Une UI de plus à maintenir ; tentation de refaire T3</td><td>Rien. Pas de confort de diff de T3 : ouvrir la PR</td></tr>
+<tr><td>2</td><td><strong>Extension sur un hôte ouvert : Paseo</strong> (Apache-2.0, <a href="https://github.com/getpaseo/paseo/blob/main/LICENSE">LICENSE</a>). Un plugin ajoute un écran avec RPC côté démon, visible aussi sur mobile (<a href="https://paseo.sh/docs/plugins">docs plugins</a>) ; un plugin « provider » peut envelopper un processus et reprendre une session (<a href="https://paseo.sh/docs/plugins/providers">providers</a>).</td><td>Petit à moyen : 2 à 4 PR</td><td>API sans garantie de stabilité affichée ; affichage de sessions tmux existantes <span class="t nv">non vérifié</span> ; second démon sur l'hôte</td><td>Rien côté cdamux ; dépendance à un tiers</td></tr>
+<tr><td>3</td><td><strong>T3 Code tel quel, à côté</strong>, pour le travail interactif en solo avec les skills. Aucune intégration.</td><td>Très petit</td><td>Deux mondes ; « Full access » par défaut ; télémétrie par défaut</td><td>Dans T3 : sandbox, gate, journal, neomind</td></tr>
+<tr><td>4</td><td><strong>T3 non forké + adaptateur</strong> : agent ACP maison (un thread = un orchestrateur), ou pont qui réveille un thread avec <code>t3 thread send</code>.</td><td>Moyen : 3 à 5 PR</td><td>Élevé : l'arbre des workers reste invisible dans T3. Aucun plugin possible ; le <a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/custom-frontends.md">frontend personnalisé</a> reste lié au protocole T3 et au desktop. De plus <code>worker spawn</code> exige un parent avec une session tmux (<code>worker.rs:2009-2016</code>)</td><td>La lisibilité multi-workers, qui était le but</td></tr>
+<tr><td>5</td><td><strong>Remplacer l'orchestration cdamux</strong> par T3 (ou <a href="https://github.com/stablyai/orca">Orca</a>, MIT, mobile, orchestration) et garder le kit.</td><td>Moyen à gros : migration des habitudes et des skills</td><td>Dépendance à une feuille de route externe</td><td>Sandbox OS, gate de merge, <code>run</code>, paliers, contrat neomind, board foam</td></tr>
+<tr><td>6</td><td><strong>Forker T3 avec cdamux en backend</strong></td><td>Très gros, permanent</td><td>Très élevé (§1)</td><td>Le temps passé sur le kit et cdamux</td></tr>
+</table>
+</div>
+<p><strong>Autres outils vus de loin :</strong> <a href="https://github.com/slopus/happy">Happy</a> (MIT, mobile chiffré de bout en bout, relais) recouvre surtout neomind. Vibe Kanban serait en fin de vie et Conductor est propriétaire et Mac seulement (source secondaire : <a href="https://dev.to/nora_podium/vibe-kanban-alternatives-in-2026-where-to-run-your-coding-agents-now-that-the-board-is-retired-3ki">article</a>, <span class="t nv">non vérifié</span>). Orca n'a été regardé que par sa page d'accueil.</p>
+<p>La carte <code>foam/board/cdamux-rich-app.md</code> (app native Rust, client du cœur) va dans le sens du rang 1. Recommandation : ne pas commencer par du natif ; un web servi par <code>cdamuxd</code> couvre desktop et téléphone.</p>
+
+<h2 id="exp">La plus petite expérience (3 jours)</h2>
+<p><strong>Hypothèse à prouver ou tuer :</strong> « ce qui manque est une vue lisible sur le contrat actuel, pas un autre orchestrateur ».</p>
+<div class="scroll">
+<table>
+<tr><th>Jour</th><th>À faire</th><th>Résultat</th></tr>
+<tr><td>0 (15 min)</td><td>Écrire les 5 moments où le terminal vous a gêné.</td><td>La grille de notation</td></tr>
+<tr><td>1</td><td>Page jetable, hors dépôt, en lecture : <code>cdamux events --follow --since 0 --json</code>, <code>orch ls --json</code>, <code>proj tasks --json</code>. Trois blocs : à répondre, en cours, prêt à merger. Réponses en terminal.</td><td>Liste des données absentes du contrat</td></tr>
+<tr><td>2</td><td>Travailler un vrai lot avec cette page. Compter les retours à tmux et leur raison.</td><td>Un chiffre</td></tr>
+<tr><td>3</td><td>Même matin, en témoin : T3 Code v0.1.18 sur un dépôt sans secrets, mode « Supervised », <code>DO_NOT_TRACK=1</code>, <code>CLAUDE_CONFIG_DIR</code> dédié. Une tâche déléguée à deux enfants.</td><td>Note sur les mêmes 5 points</td></tr>
+</table>
+</div>
+<p><strong>La recommandation tient si</strong> la page couvre au moins 4 des 5 points et que les retours à tmux tombent à des cas de débogage.<br>
+<strong>Elle tombe si</strong> les 5 points sont des diffs, des terminaux ou de l'édition (une page de suivi ne suffit pas : évaluer Paseo), ou si, au jour 3, vous êtes prêt à renoncer à la sandbox et au gate pour le confort de T3 (alors option 5, pas un fork).</p>
+
+<h2 id="questions">Questions auxquelles vous seul pouvez répondre</h2>
+<ol>
+<li>Qu'est-ce qui est illisible, précisément : longues réponses, diffs, asks, vue d'ensemble, graphe ?</li>
+<li>L'app neomind peut-elle tourner sur desktop et devenir <em>l'</em>interface, ou doit-elle rester la télécommande ?</li>
+<li>Avez-vous encore besoin de vous brancher sur le TUI d'un agent ?</li>
+<li>La sandbox OS et le gate de merge sont-ils non négociables ? (La recommandation suppose que oui.)</li>
+<li>cdamux est-il un produit que vous voulez entretenir et publier, ou un moyen à remplacer dès qu'un outil suffit ?</li>
+<li>Acceptez-vous un relais cloud tiers et un compte pour le distant, ou tailnet uniquement ?</li>
+<li>Quels hôtes et quelles CLI doivent absolument marcher ?</li>
+</ol>
+
+<h2 id="limites">Ce qui n'a pas été vérifié</h2>
+<ul>
+<li>Rien n'a été exécuté : ni T3 Code, ni Paseo, Orca ou Happy, ni cdamux. Aucune capture d'écran.</li>
+<li>Les pages web et fichiers distants ont été lus à travers un outil de récupération qui <strong>résume</strong> : noms de fichiers, chiffres et nuances peuvent être imparfaits. Les listes de répertoires de GitHub étaient tronquées. Une requête <code>curl</code> vers l'API GitHub a été refusée par les permissions de la session.</li>
+<li>Toutes les « absences » côté T3 (sandbox propre, gate de merge, boucle de verify, flux d'événements, équivalent d'<code>elevate</code>, garde de disque) portent sur la documentation lue, pas sur une lecture du code.</li>
+<li>Non trouvé ou non testé : feuille de route de T3 ; stabilité de son protocole ; auto-hébergement de son relais ; chargement des hooks utilisateur par son adaptateur Claude ; réveil d'un thread T3 par un outil externe ; conditions d'usage d'un abonnement via le SDK.</li>
+<li>Le dépôt privé neomind n'a pas été lu. Les chiffres d'étoiles et de PR sont ceux affichés le jour de l'étude.</li>
+<li>Les efforts par option sont des jugements, sans mesure.</li>
+</ul>
+
+</main>
+</body>
+</html>

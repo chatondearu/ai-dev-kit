@@ -35,6 +35,15 @@ Map of Content (MOC). Start here before product or architecture decisions.
 - [[research/orchestration-v2|Orchestration v2 study]] (board vs messages, pull vs push, context budget; decision card [[board/orch-v2-decision|orch-v2-decision]])
 - [Factory review 2026-12-30](research/factory-review-2026-12-30.html) (HTML, French: flows, figures, ranked recommendations; study only, nothing decided). Plan, phases 0 and 1 approved 2026-12-31: [PLAN-factory-throughput](plans/PLAN-factory-throughput.md) ([review page](plans/PLAN-factory-throughput.html), French)
 
+## Current direction (2027-01-02)
+
+[[decisions/ADR-035-kit-decoupled-cdamux-contract-replaceable-ui|ADR-035]]: the kit is decoupled from cdamux, cdamux's contract is opened, the interface is a replaceable client.
+
+- [[prd/PRD-kit-cdamux-decoupling|PRD]] · [[plans/PLAN-kit-cdamux-decoupling|plan]]
+- This week: [[board/decouple-0-view-experiment|3-day experiment]] · [[board/decouple-1-neutral-parent-protocol|neutral parent protocol]] · [[board/decouple-2-cdamux-skills|orchestrator skill under cdamux]]
+- Open questions: [several subscriptions](research/multi-account-2027-01.md) ([[board/decouple-q-multi-account|card]]) · [server cdamux](research/cdamux-server-2027-01.md) ([[board/decouple-q-server|card]])
+- [T3 Code or cdamux](research/t3code-vs-cdamux-2027-01.html) (HTML, French: the study behind ADR-035)
+
 ## Decisions (ADRs)
 
 Index: [[decisions/index|All ADRs]]
@@ -79,6 +88,7 @@ Index: [[decisions/index|All ADRs]]
 
 | PRD | Status |
 | --- | ------ |
+| [[prd/PRD-kit-cdamux-decoupling|PRD kit / cdamux decoupling]] kit without cdamux, any interface (plan: [[plans/PLAN-kit-cdamux-decoupling|PLAN]]; [[decisions/ADR-035-kit-decoupled-cdamux-contract-replaceable-ui|ADR-035]]) | approved |
 | [[archive/prd/PRD-1005-cdamux-tui-redesign|PRD-1005]] cdamux TUI redesign: external open, Fleet badges, orchestration graph (plan: [[archive/plans/PLAN-1005-cdamux-tui-redesign|PLAN-1005]]; slices #1006–#1013; 0.1.0 is out, #1006 first) | approved |
 | [[archive/prd/PRD-682-orch-removal-docs-sweep|PRD-682]] remove orch.sh, docs sweep, skill triage, foam diet (plan: [[archive/plans/PLAN-682-orch-removal-docs-sweep|PLAN-682]]; slices #763–#770) | shipped |
 | [[archive/prd/PRD-681-orch-parity-shim|PRD-681]] orch.sh parity (review, frontier, pr-fix, watch) and shims; [[decisions/ADR-033-cdamux-run-parity-shim|ADR-033]] (plan: [[archive/plans/PLAN-681-orch-parity-shim|PLAN-681]]; slices #750–#762) | shipped |

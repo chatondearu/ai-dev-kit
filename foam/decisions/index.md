@@ -40,6 +40,7 @@ Status values: `proposed` | `accepted` | `deprecated` | `superseded`.
 | [[ADR-032-cdamux-merge-locks-queue|ADR-032]] | `cdamux merge`, run lock and job queue (supersedes ADR-020 queue in part, amends ADR-002 run lock; accepts ADR-016) | accepted | #architecture #cdamux #autonomy #security |
 | [[ADR-033-cdamux-run-parity-shim|ADR-033]] | `cdamux run` parity: review task kind, frontier, `--watch`, bash shims (amends ADR-006, supersedes the ADR-002 poller in part) | accepted | #architecture #cdamux #autonomy |
 | [[ADR-034-fleet-side-tabs-preview-and-graph|ADR-034]] | Fleet side tabs: Preview and Orch graph only (supersedes ADR-012, amends ADR-021 and ADR-022) | accepted | #architecture #cdamux #ux |
+| [[ADR-035-kit-decoupled-cdamux-contract-replaceable-ui|ADR-035]] | The kit is decoupled from cdamux, and any interface can drive cdamux (no T3 Code fork) | accepted | #architecture #cdamux #tooling #ux |
 
 ## Template
 
